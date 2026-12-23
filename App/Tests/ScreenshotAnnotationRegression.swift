@@ -30,6 +30,7 @@ private enum ScreenshotAnnotationRegression {
             precondition(MingCute.image(name).isValid)
         }
         try await checkPinMenu()
+        try await checkPinBorderAndExternalHUD()
         checkToolbarCursor()
         checkInspectorHeight()
         checkBeautifyPreview()
@@ -247,6 +248,169 @@ private enum ScreenshotAnnotationRegression {
             precondition(presenter.activeOverlay == nil)
         }
         print("PASS pin More menu anchors, shared glass surface, overflow-only actions, opacity and dismissal")
+    }
+
+    private static func checkPinBorderAndExternalHUD() async throws {
+        let originalBrand = BrandTheme.shared.color
+        defer { BrandTheme.shared.color = originalBrand }
+
+        // 1. Default resting border uses the selected brand color (not hover-only green).
+        let lightAppearance = NSAppearance(named: .aqua)!
+        let darkAppearance = NSAppearance(named: .darkAqua)!
+        for brand in [BrandColor.purple, .blue, .orange] {
+            BrandTheme.shared.color = brand
+            let resting = ScreenshotPinBorderStyle.resolved(
+                isActive: false,
+                isCollapsed: false,
+                size: CGSize(width: 240, height: 140)
+            )
+            precondition(resting.lineWidth == 2.0, "Default pin border must be visible at rest")
+            for appearance in [lightAppearance, darkAppearance] {
+                var actual: NSColor?
+                var expected: NSColor?
+                appearance.performAsCurrentDrawingAppearance {
+                    actual = resting.color.usingColorSpace(.sRGB)
+                    expected = brand.nsColor.withAlphaComponent(0.9).usingColorSpace(.sRGB)
+                }
+                guard let actual, let expected else { preconditionFailure("Unable to resolve brand border color") }
+                precondition(
+                    abs(actual.redComponent - expected.redComponent) < 0.01
+                        && abs(actual.greenComponent - expected.greenComponent) < 0.01
+                        && abs(actual.blueComponent - expected.blueComponent) < 0.01
+                        && abs(actual.alphaComponent - expected.alphaComponent) < 0.01,
+                    "Pin resting border must match brand color \(brand.rawValue)"
+                )
+            }
+        }
+
+        // Render a resting (non-hovered, non-focused) pin canvas and sample its edge pixel to confirm brand color.
+        BrandTheme.shared.color = .purple
+        let whiteCtx = CGContext(data: nil, width: 120, height: 120, bitsPerComponent: 8, bytesPerRow: 0,
+                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        whiteCtx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+        whiteCtx.fill(CGRect(x: 0, y: 0, width: 120, height: 120))
+        let whiteImage = whiteCtx.makeImage()!
+
+        let borderRect = CGRect(x: 200, y: 200, width: 60, height: 60)
+        let borderPanel = ScreenshotPinPanel(contentRect: borderRect)
+        borderPanel.appearance = lightAppearance
+        let borderPin = ScreenshotPinWindowController(
+            id: UUID(), image: whiteImage, artwork: nil, label: nil, initialScreenRect: borderRect,
+            callbacks: ScreenshotPinCallbacks(onEdit: { _, _, _, _, _, _ in }, onCopy: { _ in },
+                                              onSave: { _, _ in }, onAskAI: { _, _ in }),
+            makePanel: { _ in borderPanel }, onClose: { _ in }, onCloseAll: {}
+        )
+        defer { borderPin.dismiss() }
+        let borderCanvas = borderPanel.contentView!
+        borderCanvas.appearance = lightAppearance
+        guard let rep = borderCanvas.bitmapImageRepForCachingDisplay(in: borderCanvas.bounds) else {
+            preconditionFailure("Failed to allocate pin border bitmap")
+        }
+        borderCanvas.cacheDisplay(in: borderCanvas.bounds, to: rep)
+        // Sample the middle of the top edge (away from rounded corners) where the 2pt brand border sits.
+        guard let edgeColor = rep.colorAt(x: Int(rep.pixelsWide / 2), y: 0)?.usingColorSpace(.sRGB) else {
+            preconditionFailure("Failed to sample pin border pixel")
+        }
+        // Purple brand color in light mode is #6A4FE0 (B > R > G), definitely not green (G > R, G > B).
+        precondition(
+            edgeColor.blueComponent > 0.7 && edgeColor.blueComponent > edgeColor.greenComponent + 0.3,
+            "Resting pin edge should draw purple brand border, got \(edgeColor)"
+        )
+
+        // Tiny pin dimensions must clamp corner radius and border width safely.
+        precondition(ScreenshotPinBorderStyle.cornerRadius(for: CGSize(width: 16, height: 16)) == 4)
+        precondition(ScreenshotPinBorderStyle.resolved(isActive: false, isCollapsed: false, size: CGSize(width: 10, height: 10)).lineWidth <= 2.0)
+
+        // 2. External HUD threshold and geometry across edges and tiny/panoramic shapes.
+        precondition(!ScreenshotPinHUDLayout.shouldUseExternalHUD(pinSize: CGSize(width: 170, height: 84), isCollapsed: false))
+        precondition(ScreenshotPinHUDLayout.shouldUseExternalHUD(pinSize: CGSize(width: 169, height: 100), isCollapsed: false))
+        precondition(ScreenshotPinHUDLayout.shouldUseExternalHUD(pinSize: CGSize(width: 300, height: 83), isCollapsed: false))
+        precondition(ScreenshotPinHUDLayout.shouldUseExternalHUD(pinSize: CGSize(width: 40, height: 40), isCollapsed: false))
+        precondition(!ScreenshotPinHUDLayout.shouldUseExternalHUD(pinSize: CGSize(width: 40, height: 40), isCollapsed: true))
+
+        let visible = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let toolbarSize = CGSize(width: 312, height: 42)
+        let samplePins: [CGRect] = [
+            CGRect(x: 680, y: 420, width: 48, height: 48),     // center tiny square
+            CGRect(x: 680, y: 12, width: 40, height: 20),      // bottom-edge ultra-short
+            CGRect(x: 680, y: 868, width: 40, height: 20),     // top-edge ultra-short
+            CGRect(x: 1388, y: 856, width: 40, height: 24),    // top-right corner
+            CGRect(x: 12, y: 12, width: 40, height: 24),       // bottom-left corner
+            CGRect(x: 0, y: 450, width: 1440, height: 36),     // full-width short strip
+            CGRect(x: 20, y: 200, width: 48, height: 320),     // tall narrow strip
+        ]
+        for pinRect in samplePins {
+            let layout = ScreenshotPinHUDLayout(pinFrame: pinRect, visibleFrame: visible, toolbarSize: toolbarSize)
+            precondition(visible.contains(layout.toolbarFrame), "Toolbar must stay inside screen for \(pinRect)")
+            precondition(visible.contains(layout.closeFrame), "Close button must stay inside screen for \(pinRect)")
+            precondition(!layout.toolbarFrame.intersects(pinRect), "Toolbar must stay outside pin \(pinRect)")
+            precondition(!layout.closeFrame.intersects(pinRect), "Close button must stay outside pin \(pinRect)")
+            precondition(!layout.toolbarFrame.intersects(layout.closeFrame), "Toolbar and close must not overlap for \(pinRect)")
+        }
+
+        // Hover bridge keeps controls alive in the gap between the pin and external HUD controls.
+        let centerPin = CGRect(x: 680, y: 420, width: 48, height: 48)
+        let centerLayout = ScreenshotPinHUDLayout(pinFrame: centerPin, visibleFrame: visible, toolbarSize: toolbarSize)
+        precondition(centerLayout.toolbarBelow && centerLayout.closeOnRight)
+        precondition(centerLayout.isPointInHoverZone(CGPoint(x: centerPin.midX, y: centerPin.minY - 3), pinFrame: centerPin))
+        precondition(centerLayout.isPointInHoverZone(CGPoint(x: centerPin.maxX + 3, y: centerPin.midY), pinFrame: centerPin))
+        precondition(!centerLayout.isPointInHoverZone(CGPoint(x: 100, y: 100), pinFrame: centerPin))
+
+        // 3. End-to-end controller verification for tiny pins: internal HUD stays hidden, external toolbar + close mount outside.
+        let smallRects = [
+            CGRect(x: 400, y: 300, width: 60, height: 40),
+            CGRect(x: 400, y: 300, width: 280, height: 48),
+        ]
+        for smallRect in smallRects {
+            let panel = ScreenshotPinPanel(contentRect: smallRect)
+            let pin = ScreenshotPinWindowController(
+                id: UUID(), image: whiteImage, artwork: nil, label: nil, initialScreenRect: smallRect,
+                callbacks: ScreenshotPinCallbacks(onEdit: { _, _, _, _, _, _ in }, onCopy: { _ in },
+                                                  onSave: { _, _ in }, onAskAI: { _, _ in }),
+                makePanel: { _ in panel }, onClose: { _ in }, onCloseAll: {}
+            )
+            defer { pin.dismiss() }
+            let canvas = panel.contentView!
+            canvas.mouseEntered(with: NSEvent.enterExitEvent(with: .mouseEntered, location: .zero, modifierFlags: [],
+                                                            timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0,
+                                                            trackingNumber: 0, userData: nil)!)
+            canvas.layoutSubtreeIfNeeded()
+            precondition(canvas.subviews.allSatisfy(\.isHidden), "Small pin \(smallRect) must not place HUD controls inside the image")
+            guard let extToolbar = pin.externalToolbarPanel, let extClose = pin.externalClosePanel else {
+                preconditionFailure("Small pin \(smallRect) must create external toolbar and close panels on hover")
+            }
+            precondition(!extToolbar.frame.intersects(panel.frame), "External toolbar must sit outside \(smallRect)")
+            precondition(!extClose.frame.intersects(panel.frame), "External close button must sit outside \(smallRect)")
+            precondition(!extToolbar.frame.intersects(extClose.frame), "External toolbar and close must not overlap")
+
+            func anchor(in view: NSView) -> SettingsMoreMenuAnchorView? {
+                if let anchor = view as? SettingsMoreMenuAnchorView { return anchor }
+                for child in view.subviews where !child.isHidden {
+                    if let result = anchor(in: child) { return result }
+                }
+                return nil
+            }
+            guard let extToolbarContent = extToolbar.contentView, let moreAnchor = anchor(in: extToolbarContent) else {
+                preconditionFailure("Missing More button in external toolbar for \(smallRect)")
+            }
+            moreAnchor.openMenu()
+            try await Task.sleep(for: .milliseconds(200))
+            let presenter = SettingsMoreMenuPresenter.shared
+            guard let overlay = presenter.activeOverlay else {
+                preconditionFailure("External toolbar More button did not open shared menu")
+            }
+            precondition(
+                overlay.model.entries.filter(\.isSelectable).compactMap(\.title) == [
+                    L10n.text("提取文字"), L10n.text("折叠贴图"), L10n.text("关闭全部贴图"),
+                ],
+                "External full toolbar More menu should contain only overflow items"
+            )
+            overlay.model.onRequestClose()
+            try await Task.sleep(for: .milliseconds(180))
+            precondition(presenter.activeOverlay == nil)
+        }
+
+        print("PASS pin default brand border and small-pin external hover toolbar and close button")
     }
 
     private static func checkOCR() {

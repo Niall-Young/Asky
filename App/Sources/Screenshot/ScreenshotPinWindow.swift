@@ -64,6 +64,252 @@ enum ScreenshotPinBottomPillTier: Equatable {
     }
 }
 
+struct ScreenshotPinBorderStyle {
+    let color: NSColor
+    let lineWidth: CGFloat
+
+    @MainActor
+    static func resolved(
+        brandColor: BrandColor? = nil,
+        isActive: Bool,
+        isCollapsed: Bool,
+        size: CGSize
+    ) -> Self {
+        let resolvedBrand = brandColor ?? BrandTheme.shared.color
+        let minSide = min(size.width, size.height)
+        let baseWidth: CGFloat = isCollapsed ? 1.5 : 2.0
+        let lineWidth = minSide > 0 ? min(baseWidth, max(1.0, minSide / 4)) : baseWidth
+        let alpha: CGFloat = isActive ? 1.0 : 0.9
+        return Self(color: resolvedBrand.nsColor.withAlphaComponent(alpha), lineWidth: lineWidth)
+    }
+
+    static func cornerRadius(for size: CGSize) -> CGFloat {
+        let minSide = max(0, min(size.width, size.height))
+        if minSide >= 40 { return 10 }
+        return min(10, minSide * 0.25)
+    }
+}
+
+struct ScreenshotPinHUDLayout: Equatable {
+    static let minimumInternalSize = CGSize(width: 170, height: 84)
+    static let closeButtonSize = CGSize(width: 32, height: 32)
+    static let toolbarGap: CGFloat = 6
+    static let closeGap: CGFloat = 6
+    static let statusGap: CGFloat = 8
+    static let screenMargin: CGFloat = 8
+
+    let toolbarFrame: CGRect
+    let closeFrame: CGRect
+    let toolbarBelow: Bool
+    let closeOnRight: Bool
+
+    static func shouldUseExternalHUD(pinSize: CGSize, isCollapsed: Bool) -> Bool {
+        guard !isCollapsed else { return false }
+        return pinSize.width < minimumInternalSize.width || pinSize.height < minimumInternalSize.height
+    }
+
+    init(
+        pinFrame: CGRect,
+        visibleFrame: CGRect,
+        toolbarSize: CGSize,
+        closeSize: CGSize = Self.closeButtonSize
+    ) {
+        let safe = visibleFrame.insetBy(dx: Self.screenMargin, dy: Self.screenMargin)
+        let clampedToolbarWidth = min(toolbarSize.width, max(0, safe.width))
+        let clampedToolbarHeight = min(toolbarSize.height, max(0, safe.height))
+        let effectiveToolbarSize = CGSize(width: clampedToolbarWidth, height: clampedToolbarHeight)
+
+        let rawBelowY = pinFrame.minY - Self.toolbarGap - effectiveToolbarSize.height
+        let rawAboveY = pinFrame.maxY + Self.toolbarGap
+        let fitsBelow = rawBelowY >= safe.minY
+        let fitsAbove = rawAboveY + effectiveToolbarSize.height <= safe.maxY
+        let preferBelow = fitsBelow || (!fitsAbove && (pinFrame.minY - safe.minY) >= (safe.maxY - pinFrame.maxY))
+
+        let toolbarRawX = (pinFrame.midX - effectiveToolbarSize.width / 2).rounded()
+        let toolbarX = max(safe.minX, min(toolbarRawX, safe.maxX - effectiveToolbarSize.width))
+
+        // Place the close button outside the trailing edge first, then leading edge, then opposite side of toolbar.
+        let rightX = pinFrame.maxX + Self.closeGap
+        let leftX = pinFrame.minX - Self.closeGap - closeSize.width
+        let fitsRight = rightX + closeSize.width <= safe.maxX
+        let fitsLeft = leftX >= safe.minX
+
+        let topAlignedY = pinFrame.maxY - closeSize.height
+        let preferredSideY: CGFloat
+        if pinFrame.height < closeSize.height {
+            preferredSideY = preferBelow
+                ? max(pinFrame.minY, topAlignedY)
+                : min(topAlignedY, pinFrame.minY)
+        } else {
+            preferredSideY = topAlignedY
+        }
+        let clampedSideY = max(safe.minY, min(preferredSideY, safe.maxY - closeSize.height))
+
+        let resolvedClose: CGRect
+        let resolvedCloseOnRight: Bool
+        if fitsRight {
+            resolvedClose = CGRect(x: rightX.rounded(), y: clampedSideY.rounded(),
+                                   width: closeSize.width, height: closeSize.height)
+            resolvedCloseOnRight = true
+        } else if fitsLeft {
+            resolvedClose = CGRect(x: leftX.rounded(), y: clampedSideY.rounded(),
+                                   width: closeSize.width, height: closeSize.height)
+            resolvedCloseOnRight = false
+        } else {
+            // Ultra-wide pin reaching both horizontal edges: place close button on the opposite vertical side.
+            let altX = max(safe.minX, min((pinFrame.maxX - closeSize.width).rounded(), safe.maxX - closeSize.width))
+            let altY: CGFloat
+            if preferBelow {
+                let aboveCloseY = pinFrame.maxY + Self.closeGap
+                altY = aboveCloseY + closeSize.height <= safe.maxY
+                    ? aboveCloseY
+                    : max(safe.minY, min(pinFrame.minY - Self.closeGap - closeSize.height, safe.maxY - closeSize.height))
+            } else {
+                let belowCloseY = pinFrame.minY - Self.closeGap - closeSize.height
+                altY = belowCloseY >= safe.minY
+                    ? belowCloseY
+                    : max(safe.minY, min(pinFrame.maxY + Self.closeGap, safe.maxY - closeSize.height))
+            }
+            resolvedClose = CGRect(x: altX, y: altY.rounded(), width: closeSize.width, height: closeSize.height)
+            resolvedCloseOnRight = true
+        }
+
+        // Compute final toolbar Y while avoiding overlap with a side-placed close button on ultra-short edge pins.
+        let toolbarXRange = toolbarX..<(toolbarX + effectiveToolbarSize.width)
+        let closeHorizontallyOverlapsToolbar = resolvedClose.maxX > toolbarXRange.lowerBound
+            && resolvedClose.minX < toolbarXRange.upperBound
+
+        var finalToolbarBelow = preferBelow
+        var finalToolbarY: CGFloat
+        if preferBelow {
+            let bottomAnchor = (closeHorizontallyOverlapsToolbar && resolvedClose.minY < pinFrame.minY)
+                ? resolvedClose.minY
+                : pinFrame.minY
+            let candidateY = bottomAnchor - Self.toolbarGap - effectiveToolbarSize.height
+            if candidateY >= safe.minY {
+                finalToolbarY = candidateY
+            } else if fitsAbove {
+                finalToolbarBelow = false
+                let topAnchor = (closeHorizontallyOverlapsToolbar && resolvedClose.maxY > pinFrame.maxY)
+                    ? resolvedClose.maxY
+                    : pinFrame.maxY
+                finalToolbarY = min(safe.maxY - effectiveToolbarSize.height, topAnchor + Self.toolbarGap)
+            } else {
+                finalToolbarY = max(safe.minY, candidateY)
+            }
+        } else {
+            let topAnchor = (closeHorizontallyOverlapsToolbar && resolvedClose.maxY > pinFrame.maxY)
+                ? resolvedClose.maxY
+                : pinFrame.maxY
+            let candidateY = topAnchor + Self.toolbarGap
+            if candidateY + effectiveToolbarSize.height <= safe.maxY {
+                finalToolbarY = candidateY
+            } else if fitsBelow {
+                finalToolbarBelow = true
+                finalToolbarY = max(safe.minY, pinFrame.minY - Self.toolbarGap - effectiveToolbarSize.height)
+            } else {
+                finalToolbarY = max(safe.minY, safe.maxY - effectiveToolbarSize.height)
+            }
+        }
+
+        var finalToolbar = CGRect(
+            x: toolbarX.rounded(),
+            y: finalToolbarY.rounded(),
+            width: effectiveToolbarSize.width,
+            height: effectiveToolbarSize.height
+        )
+        var finalClose = resolvedClose
+
+        // Final safeguard against close/toolbar overlap in extreme corner configurations.
+        if finalClose.intersects(finalToolbar) {
+            if finalToolbar.maxX + Self.closeGap + finalClose.width <= safe.maxX {
+                finalClose.origin.x = (finalToolbar.maxX + Self.closeGap).rounded()
+                finalClose.origin.y = (finalToolbar.midY - finalClose.height / 2).rounded()
+            } else if finalToolbar.minX - Self.closeGap - finalClose.width >= safe.minX {
+                finalClose.origin.x = (finalToolbar.minX - Self.closeGap - finalClose.width).rounded()
+                finalClose.origin.y = (finalToolbar.midY - finalClose.height / 2).rounded()
+            } else {
+                let shiftedWidth = max(0, safe.width - finalClose.width - Self.closeGap)
+                finalToolbar.size.width = min(finalToolbar.width, shiftedWidth)
+                finalToolbar.origin.x = safe.minX.rounded()
+                finalClose.origin.x = (finalToolbar.maxX + Self.closeGap).rounded()
+                finalClose.origin.y = (finalToolbar.midY - finalClose.height / 2).rounded()
+            }
+        }
+
+        self.toolbarFrame = finalToolbar
+        self.closeFrame = finalClose
+        self.toolbarBelow = finalToolbarBelow
+        self.closeOnRight = resolvedCloseOnRight
+    }
+
+    func statusFrame(for statusSize: CGSize, pinFrame: CGRect, visibleFrame: CGRect) -> CGRect {
+        let safe = visibleFrame.insetBy(dx: Self.screenMargin, dy: Self.screenMargin)
+        let width = min(statusSize.width, max(0, safe.width))
+        let height = min(statusSize.height, max(0, safe.height))
+        let rawX = (pinFrame.midX - width / 2).rounded()
+        let x = max(safe.minX, min(rawX, safe.maxX - width))
+
+        let aboveY = pinFrame.maxY + Self.statusGap
+        let belowY = pinFrame.minY - Self.statusGap - height
+        let preferAbove = toolbarBelow
+        var y: CGFloat
+        if preferAbove {
+            y = aboveY + height <= safe.maxY ? aboveY : max(safe.minY, toolbarFrame.minY - Self.statusGap - height)
+        } else {
+            y = belowY >= safe.minY ? belowY : min(safe.maxY - height, toolbarFrame.maxY + Self.statusGap)
+        }
+        var rect = CGRect(x: x.rounded(), y: y.rounded(), width: width, height: height)
+        if rect.intersects(closeFrame) {
+            let shiftedAbove = max(pinFrame.maxY, closeFrame.maxY) + Self.statusGap
+            let shiftedBelow = min(pinFrame.minY, closeFrame.minY) - Self.statusGap - height
+            if preferAbove && shiftedAbove + height <= safe.maxY {
+                rect.origin.y = shiftedAbove.rounded()
+            } else if shiftedBelow >= safe.minY {
+                rect.origin.y = shiftedBelow.rounded()
+            }
+        }
+        return rect
+    }
+
+    /// Returns true if the screen-space pointer lies inside the pin, either external HUD panel,
+    /// or the narrow gap bridging the pin to the toolbar or close button.
+    func isPointInHoverZone(_ point: CGPoint, pinFrame: CGRect) -> Bool {
+        let paddedPin = pinFrame.insetBy(dx: -2, dy: -2)
+        if paddedPin.contains(point) || toolbarFrame.insetBy(dx: -2, dy: -2).contains(point)
+            || closeFrame.insetBy(dx: -2, dy: -2).contains(point) {
+            return true
+        }
+        if Self.bridgeRect(from: pinFrame, to: toolbarFrame).contains(point) {
+            return true
+        }
+        if Self.bridgeRect(from: pinFrame, to: closeFrame).contains(point) {
+            return true
+        }
+        return false
+    }
+
+    private static func bridgeRect(from a: CGRect, to b: CGRect) -> CGRect {
+        let minX = min(a.minX, b.minX)
+        let maxX = max(a.maxX, b.maxX)
+        let minY = min(a.minY, b.minY)
+        let maxY = max(a.maxY, b.maxY)
+        if b.maxY <= a.minY {
+            return CGRect(x: minX, y: b.maxY - 2, width: maxX - minX, height: (a.minY - b.maxY) + 4)
+        }
+        if b.minY >= a.maxY {
+            return CGRect(x: minX, y: a.maxY - 2, width: maxX - minX, height: (b.minY - a.maxY) + 4)
+        }
+        if b.minX >= a.maxX {
+            return CGRect(x: a.maxX - 2, y: minY, width: (b.minX - a.maxX) + 4, height: maxY - minY)
+        }
+        if b.maxX <= a.minX {
+            return CGRect(x: b.maxX - 2, y: minY, width: (a.minX - b.maxX) + 4, height: maxY - minY)
+        }
+        return a.union(b)
+    }
+}
+
 @MainActor
 @Observable
 private final class ScreenshotPinState {
@@ -111,11 +357,22 @@ final class ScreenshotPinWindowController {
     private let baseLogicalSize: CGSize
     private var expandedFrame: CGRect?
     private var statusBadgeTimer: Timer?
+    private var hoverHideTimer: Timer?
     private var isEditing = false
+    private var isCanvasHovered = false
+    private var isExternalToolbarHovered = false
+    private var isExternalCloseHovered = false
+    private var lastExternalLayout: ScreenshotPinHUDLayout?
     private let state = ScreenshotPinState()
     private let moreMenu = ScreenshotPinMenu()
     private let panel: ScreenshotPinPanel
     private let canvasView: ScreenshotPinCanvasView
+    private(set) var externalToolbarPanel: NSPanel?
+    private(set) var externalClosePanel: NSPanel?
+    private(set) var externalStatusPanel: NSPanel?
+    private var externalToolbarHost: PinInteractiveHostView<PinBottomPillHUD>?
+    private var externalCloseHost: PinInteractiveHostView<PinCloseButtonHUD>?
+    private var externalStatusHost: PinPassthroughBadgeHostView<PinStatusBadgeHUD>?
     private let callbacks: ScreenshotPinCallbacks
     private let onClose: (UUID) -> Void
     private let onCloseAll: () -> Void
@@ -162,6 +419,12 @@ final class ScreenshotPinWindowController {
             self?.state.isFocused = isKey
             self?.canvasView.needsDisplay = true
         }
+        panel.onFrameDidMove = { [weak self] in
+            self?.repositionExternalHUD()
+        }
+        canvas.onHoverChanged = { [weak self] hovered in
+            self?.handleCanvasHoverChanged(hovered)
+        }
         canvas.onZoomDelta = { [weak self] deltaY in
             self?.applyZoom(deltaY: deltaY)
         }
@@ -178,10 +441,33 @@ final class ScreenshotPinWindowController {
             self?.dismiss()
         }
 
-        let closeView = PinCloseButtonHUD(state: state) { [weak self] in self?.dismiss() }
-        let statusView = PinStatusBadgeHUD(state: state)
-        let bottomPillView = PinBottomPillHUD(
+        let closeView = makeCloseButtonHUD(showsLegacyShadow: true)
+        let statusView = makeStatusBadgeHUD(showsLegacyShadow: true)
+        let bottomPillView = makeBottomPillHUD(showsLegacyShadow: true)
+        let ocrView = PinOCRButtonHUD(state: state) { [weak self] in self?.edit(.ocr) }
+        canvas.installHUDControls(
+            closeView: closeView,
+            statusView: statusView,
+            bottomPillView: bottomPillView,
+            ocrView: ocrView
+        )
+
+        panel.contentView = canvas
+        panel.invalidateShadow()
+    }
+
+    private func makeCloseButtonHUD(showsLegacyShadow: Bool) -> PinCloseButtonHUD {
+        PinCloseButtonHUD(state: state, showsLegacyShadow: showsLegacyShadow) { [weak self] in self?.dismiss() }
+    }
+
+    private func makeStatusBadgeHUD(showsLegacyShadow: Bool) -> PinStatusBadgeHUD {
+        PinStatusBadgeHUD(state: state, showsLegacyShadow: showsLegacyShadow)
+    }
+
+    private func makeBottomPillHUD(showsLegacyShadow: Bool) -> PinBottomPillHUD {
+        PinBottomPillHUD(
             state: state,
+            showsLegacyShadow: showsLegacyShadow,
             onCycleOpacity: { [weak self] in self?.cycleOpacity() },
             onEdit: { [weak self] in self?.edit($0) },
             onCopy: { [weak self] in
@@ -199,8 +485,14 @@ final class ScreenshotPinWindowController {
             onShowMoreMenu: { [weak self] anchor in
                 guard let self else { return }
                 self.moreMenu.show(from: anchor, items: self.moreMenuItems) { [weak self] open in
-                    self?.state.isMenuOpen = open
-                    self?.canvasView.needsLayout = true
+                    guard let self else { return }
+                    self.state.isMenuOpen = open
+                    self.canvasView.needsLayout = true
+                    if open {
+                        self.cancelHoverHideTimer()
+                    } else {
+                        self.evaluateHoverStateAfterChange()
+                    }
                 }
             },
             onHideMoreMenu: { [weak self] in self?.moreMenu.dismiss() },
@@ -208,16 +500,240 @@ final class ScreenshotPinWindowController {
                 self?.resetZoom()
             }
         )
-        let ocrView = PinOCRButtonHUD(state: state) { [weak self] in self?.edit(.ocr) }
-        canvas.installHUDControls(
-            closeView: closeView,
-            statusView: statusView,
-            bottomPillView: bottomPillView,
-            ocrView: ocrView
-        )
+    }
 
-        panel.contentView = canvas
-        panel.invalidateShadow()
+    private var usesExternalHUD: Bool {
+        ScreenshotPinHUDLayout.shouldUseExternalHUD(pinSize: panel.frame.size, isCollapsed: state.isCollapsed)
+    }
+
+    private func targetVisibleFrame() -> CGRect {
+        let center = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
+        let screen = NSScreen.screens.first { $0.frame.contains(center) }
+            ?? panel.screen
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
+        return screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+    }
+
+    private func handleCanvasHoverChanged(_ hovered: Bool) {
+        isCanvasHovered = hovered
+        evaluateHoverStateAfterChange()
+    }
+
+    private func handleExternalToolbarHoverChanged(_ hovered: Bool) {
+        isExternalToolbarHovered = hovered
+        evaluateHoverStateAfterChange()
+    }
+
+    private func handleExternalCloseHoverChanged(_ hovered: Bool) {
+        isExternalCloseHovered = hovered
+        evaluateHoverStateAfterChange()
+    }
+
+    private func evaluateHoverStateAfterChange() {
+        let directlyHovered = isCanvasHovered || isExternalToolbarHovered || isExternalCloseHovered
+        if directlyHovered || state.isMenuOpen {
+            cancelHoverHideTimer()
+            if !state.isHovered {
+                state.isHovered = true
+                canvasView.needsLayout = true
+                canvasView.needsDisplay = true
+            }
+            syncExternalHUD()
+            return
+        }
+
+        if !usesExternalHUD {
+            cancelHoverHideTimer()
+            setHoveredFalse()
+            return
+        }
+
+        // In external HUD mode, keep controls alive briefly so the pointer can cross the gap
+        // between the pin and the external toolbar or close button.
+        scheduleHoverHideCheck()
+    }
+
+    private func cancelHoverHideTimer() {
+        hoverHideTimer?.invalidate()
+        hoverHideTimer = nil
+    }
+
+    private func scheduleHoverHideCheck() {
+        cancelHoverHideTimer()
+        hoverHideTimer = Timer.scheduledTimer(withTimeInterval: 0.24, repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.checkExternalHoverGraceExpiry()
+            }
+        }
+    }
+
+    private func checkExternalHoverGraceExpiry() {
+        hoverHideTimer = nil
+        guard !state.isMenuOpen else { return }
+        if isCanvasHovered || isExternalToolbarHovered || isExternalCloseHovered { return }
+        if let layout = lastExternalLayout, layout.isPointInHoverZone(NSEvent.mouseLocation, pinFrame: panel.frame) {
+            scheduleHoverHideCheck()
+            return
+        }
+        setHoveredFalse()
+    }
+
+    private func setHoveredFalse() {
+        if state.isHovered {
+            state.isHovered = false
+            canvasView.needsLayout = true
+            canvasView.needsDisplay = true
+        }
+        syncExternalHUD()
+    }
+
+    private func ensureExternalHUDPanels() {
+        if externalToolbarPanel == nil {
+            let host = PinInteractiveHostView(rootView: makeBottomPillHUD(showsLegacyShadow: false))
+            host.sizingOptions = []
+            let container = PinExternalHoverContainerView(hostedView: host)
+            container.onHoverChanged = { [weak self] hovered in
+                self?.handleExternalToolbarHoverChanged(hovered)
+            }
+            let child = makeExternalPanel(contentView: container, ignoresMouseEvents: false)
+            externalToolbarHost = host
+            externalToolbarPanel = child
+        }
+        if externalClosePanel == nil {
+            let host = PinInteractiveHostView(rootView: makeCloseButtonHUD(showsLegacyShadow: false))
+            host.sizingOptions = []
+            let container = PinExternalHoverContainerView(hostedView: host)
+            container.onHoverChanged = { [weak self] hovered in
+                self?.handleExternalCloseHoverChanged(hovered)
+            }
+            let child = makeExternalPanel(contentView: container, ignoresMouseEvents: false)
+            externalCloseHost = host
+            externalClosePanel = child
+        }
+    }
+
+    private func ensureExternalStatusPanel() {
+        guard externalStatusPanel == nil else { return }
+        let host = PinPassthroughBadgeHostView(rootView: makeStatusBadgeHUD(showsLegacyShadow: false))
+        host.sizingOptions = []
+        let container = PinExternalHoverContainerView(hostedView: host)
+        let child = makeExternalPanel(contentView: container, ignoresMouseEvents: true)
+        externalStatusHost = host
+        externalStatusPanel = child
+    }
+
+    private func makeExternalPanel(contentView: NSView, ignoresMouseEvents: Bool) -> NSPanel {
+        let child = PinExternalHUDPanel(contentRect: CGRect(x: 0, y: 0, width: 32, height: 32))
+        child.level = panel.level
+        child.collectionBehavior = panel.collectionBehavior
+        child.appearance = panel.effectiveAppearance
+        child.ignoresMouseEvents = ignoresMouseEvents
+        child.contentView = contentView
+        return child
+    }
+
+    private func syncExternalHUD() {
+        let external = usesExternalHUD
+        let showControls = external && (state.isHovered || state.isMenuOpen)
+        let showStatus = external && state.statusBadgeText != nil
+
+        if !showControls {
+            hideExternalPanel(externalToolbarPanel)
+            hideExternalPanel(externalClosePanel)
+            isExternalToolbarHovered = false
+            isExternalCloseHovered = false
+            lastExternalLayout = nil
+        }
+
+        if showControls || showStatus {
+            let visible = targetVisibleFrame()
+            let tier = ScreenshotPinBottomPillTier.forAvailableWidth(visible.width - 32)
+            if state.pillTier != tier { state.pillTier = tier }
+            if state.showsOCRButton { state.showsOCRButton = false }
+
+            ensureExternalHUDPanels()
+            let toolbarSize = measuredExternalToolbarSize()
+            let layout = ScreenshotPinHUDLayout(
+                pinFrame: panel.frame,
+                visibleFrame: visible,
+                toolbarSize: toolbarSize,
+                closeSize: ScreenshotPinHUDLayout.closeButtonSize
+            )
+            lastExternalLayout = layout
+
+            if showControls {
+                if let toolbarPanel = externalToolbarPanel, let toolbarHost = externalToolbarHost {
+                    presentExternalPanel(toolbarPanel, frame: layout.toolbarFrame)
+                    toolbarHost.frame = CGRect(origin: .zero, size: layout.toolbarFrame.size)
+                    toolbarHost.layoutSubtreeIfNeeded()
+                }
+                if let closePanel = externalClosePanel, let closeHost = externalCloseHost {
+                    presentExternalPanel(closePanel, frame: layout.closeFrame)
+                    closeHost.frame = CGRect(origin: .zero, size: layout.closeFrame.size)
+                    closeHost.layoutSubtreeIfNeeded()
+                }
+            }
+
+            if showStatus {
+                ensureExternalStatusPanel()
+                if let statusPanel = externalStatusPanel, let statusHost = externalStatusHost {
+                    statusHost.invalidateIntrinsicContentSize()
+                    statusHost.layoutSubtreeIfNeeded()
+                    let fit = statusHost.fittingSize
+                    let statusSize = CGSize(width: max(100, ceil(fit.width) + 8), height: max(32, ceil(fit.height) + 6))
+                    let statusFrame = layout.statusFrame(for: statusSize, pinFrame: panel.frame, visibleFrame: visible)
+                    presentExternalPanel(statusPanel, frame: statusFrame)
+                    statusHost.frame = CGRect(origin: .zero, size: statusFrame.size)
+                }
+            } else {
+                hideExternalPanel(externalStatusPanel)
+            }
+        } else {
+            hideExternalPanel(externalStatusPanel)
+        }
+    }
+
+    private func measuredExternalToolbarSize() -> CGSize {
+        guard let host = externalToolbarHost else { return CGSize(width: 312, height: 42) }
+        host.invalidateIntrinsicContentSize()
+        host.layoutSubtreeIfNeeded()
+        let fit = host.fittingSize
+        return CGSize(width: max(152, ceil(fit.width) + 8), height: max(40, ceil(fit.height) + 6))
+    }
+
+    private func presentExternalPanel(_ child: NSPanel, frame: CGRect) {
+        child.appearance = panel.effectiveAppearance
+        child.level = panel.level
+        if abs(child.frame.minX - frame.minX) > 0.5
+            || abs(child.frame.minY - frame.minY) > 0.5
+            || abs(child.frame.width - frame.width) > 0.5
+            || abs(child.frame.height - frame.height) > 0.5 {
+            child.setFrame(frame, display: true)
+        }
+        guard panel.isVisible else { return }
+        if child.parent !== panel {
+            panel.addChildWindow(child, ordered: .above)
+        }
+        if !child.isVisible {
+            child.orderFront(nil)
+        }
+        child.invalidateShadow()
+    }
+
+    private func hideExternalPanel(_ child: NSPanel?) {
+        guard let child else { return }
+        if child.parent === panel {
+            panel.removeChildWindow(child)
+        }
+        if child.isVisible {
+            child.orderOut(nil)
+        }
+    }
+
+    private func repositionExternalHUD() {
+        guard usesExternalHUD, (state.isHovered || state.isMenuOpen || state.statusBadgeText != nil) else { return }
+        syncExternalHUD()
     }
 
     func show() {
@@ -233,10 +749,19 @@ final class ScreenshotPinWindowController {
 
     private func hide() {
         moreMenu.dismiss(animated: false)
+        cancelHoverHideTimer()
         statusBadgeTimer?.invalidate()
         statusBadgeTimer = nil
         state.statusBadgeText = nil
+        isCanvasHovered = false
+        isExternalToolbarHovered = false
+        isExternalCloseHovered = false
         state.isHovered = false
+        state.isMenuOpen = false
+        lastExternalLayout = nil
+        hideExternalPanel(externalToolbarPanel)
+        hideExternalPanel(externalClosePanel)
+        hideExternalPanel(externalStatusPanel)
         canvasView.needsLayout = true
         ScreenshotTooltipPresenter.shared.hide()
         panel.orderOut(nil)
@@ -251,9 +776,11 @@ final class ScreenshotPinWindowController {
         state.zoomScale = nextScale
 
         let current = panel.frame
+        let minWidth = min(80, max(16, baseLogicalSize.width))
+        let minHeight = min(56, max(16, baseLogicalSize.height))
         let newSize = CGSize(
-            width: max(80, (baseLogicalSize.width * nextScale).rounded()),
-            height: max(56, (baseLogicalSize.height * nextScale).rounded())
+            width: max(minWidth, (baseLogicalSize.width * nextScale).rounded()),
+            height: max(minHeight, (baseLogicalSize.height * nextScale).rounded())
         )
         let newOrigin = CGPoint(
             x: (current.midX - newSize.width / 2).rounded(),
@@ -261,6 +788,8 @@ final class ScreenshotPinWindowController {
         )
         panel.setFrame(CGRect(origin: newOrigin, size: newSize), display: true)
         panel.invalidateShadow()
+        canvasView.needsLayout = true
+        syncExternalHUD()
         showStatusBadge(L10n.format("缩放: %d%%", state.zoomPercent))
     }
 
@@ -274,6 +803,8 @@ final class ScreenshotPinWindowController {
         )
         panel.setFrame(CGRect(origin: origin, size: baseLogicalSize), display: true)
         panel.invalidateShadow()
+        canvasView.needsLayout = true
+        syncExternalHUD()
         showStatusBadge(L10n.format("缩放: %d%%", 100))
     }
 
@@ -299,11 +830,13 @@ final class ScreenshotPinWindowController {
     private func showStatusBadge(_ text: String) {
         state.statusBadgeText = text
         canvasView.needsLayout = true
+        syncExternalHUD()
         statusBadgeTimer?.invalidate()
         statusBadgeTimer = Timer.scheduledTimer(withTimeInterval: 1.3, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 self?.state.statusBadgeText = nil
                 self?.canvasView.needsLayout = true
+                self?.syncExternalHUD()
             }
         }
     }
@@ -325,6 +858,7 @@ final class ScreenshotPinWindowController {
             let origin = CGPoint(x: panel.frame.minX, y: panel.frame.maxY - collapsedSize.height)
             panel.setFrame(CGRect(origin: origin, size: collapsedSize), display: true)
         }
+        syncExternalHUD()
         panel.invalidateShadow()
     }
 
@@ -471,6 +1005,7 @@ private final class PinMenuActionBox: NSObject {
 
 class ScreenshotPinPanel: NSPanel {
     var onKeyChange: ((Bool) -> Void)?
+    var onFrameDidMove: (() -> Void)?
 
     init(contentRect: CGRect) {
         super.init(
@@ -487,6 +1022,16 @@ class ScreenshotPinPanel: NSPanel {
         hidesOnDeactivate = false
         isMovableByWindowBackground = true
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleWindowDidMove),
+            name: NSWindow.didMoveNotification,
+            object: self
+        )
+    }
+
+    @objc private func handleWindowDidMove() {
+        onFrameDidMove?()
     }
 
     override var canBecomeKey: Bool { true }
@@ -503,7 +1048,29 @@ class ScreenshotPinPanel: NSPanel {
     }
 }
 
-// MARK: - Canvas View (1:1 Image + 1Capture-style Highlight Frame + Drag/Zoom/Opacity)
+private final class PinExternalHUDPanel: NSPanel {
+    init(contentRect: CGRect) {
+        super.init(
+            contentRect: contentRect,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        isFloatingPanel = true
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        animationBehavior = .none
+        hidesOnDeactivate = false
+        isMovableByWindowBackground = false
+        isReleasedWhenClosed = false
+    }
+
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+// MARK: - Canvas View (1:1 Image + Brand Border + Drag/Zoom/Opacity)
 
 private final class ScreenshotPinCanvasView: NSView {
     private let cgImage: CGImage
@@ -514,6 +1081,7 @@ private final class ScreenshotPinCanvasView: NSView {
     private var bottomPillHost: PinInteractiveHostView<PinBottomPillHUD>?
     private var ocrHost: PinInteractiveHostView<PinOCRButtonHUD>?
 
+    var onHoverChanged: ((Bool) -> Void)?
     var onZoomDelta: ((CGFloat) -> Void)?
     var onOpacityDelta: ((CGFloat) -> Void)?
     var onDoubleClick: (() -> Void)?
@@ -525,10 +1093,23 @@ private final class ScreenshotPinCanvasView: NSView {
         self.state = state
         super.init(frame: frame)
         wantsLayer = true
+        observeBrandColor()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    private func observeBrandColor() {
+        withObservationTracking {
+            _ = BrandTheme.shared.color
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.needsDisplay = true
+                self.observeBrandColor()
+            }
+        }
+    }
 
     override var acceptsFirstResponder: Bool { true }
 
@@ -562,13 +1143,14 @@ private final class ScreenshotPinCanvasView: NSView {
 
     override func layout() {
         super.layout()
+        let externalHUD = ScreenshotPinHUDLayout.shouldUseExternalHUD(pinSize: bounds.size, isCollapsed: state.isCollapsed)
         let showControls = state.isHovered || state.isMenuOpen
-        let showClose = showControls || state.isCollapsed
-        let showBottom = showControls && !state.isCollapsed
+        let showClose = (!externalHUD && showControls) || state.isCollapsed
+        let showBottom = !externalHUD && showControls && !state.isCollapsed
 
         if let closeHost {
             closeHost.isHidden = !showClose
-            let size = CGSize(width: 32, height: 32)
+            let size = ScreenshotPinHUDLayout.closeButtonSize
             let insetY: CGFloat = state.isCollapsed ? (bounds.height - size.height) / 2 : 7
             let insetX: CGFloat = 7
             closeHost.frame = CGRect(
@@ -580,7 +1162,7 @@ private final class ScreenshotPinCanvasView: NSView {
         }
 
         if let statusHost {
-            let hasBadge = !state.isCollapsed && state.statusBadgeText != nil
+            let hasBadge = !externalHUD && !state.isCollapsed && state.statusBadgeText != nil
             statusHost.isHidden = !hasBadge
             if hasBadge {
                 statusHost.layoutSubtreeIfNeeded()
@@ -600,7 +1182,7 @@ private final class ScreenshotPinCanvasView: NSView {
         var bottomPillWidth: CGFloat = 0
 
         if let bottomPillHost {
-            bottomPillHost.isHidden = !showBottom || bounds.width < 170 || bounds.height < 84
+            bottomPillHost.isHidden = !showBottom
             if !bottomPillHost.isHidden {
                 let tier = ScreenshotPinBottomPillTier.forAvailableWidth(bounds.width - 16)
                 if state.pillTier != tier { state.pillTier = tier }
@@ -621,7 +1203,7 @@ private final class ScreenshotPinCanvasView: NSView {
         if let ocrHost {
             let enoughRoomBesidePill = (bounds.width - bottomPillWidth) / 2 >= ocrSize.width + 14
             let showsOCR = showBottom && enoughRoomBesidePill && bounds.height >= 80
-            if state.showsOCRButton != showsOCR { state.showsOCRButton = showsOCR }
+            if !externalHUD && state.showsOCRButton != showsOCR { state.showsOCRButton = showsOCR }
             ocrHost.isHidden = !showsOCR
             if !ocrHost.isHidden {
                 ocrHost.frame = CGRect(
@@ -648,15 +1230,23 @@ private final class ScreenshotPinCanvasView: NSView {
     }
 
     override func mouseEntered(with event: NSEvent) {
-        state.isHovered = true
-        needsLayout = true
-        needsDisplay = true
+        if let onHoverChanged {
+            onHoverChanged(true)
+        } else {
+            state.isHovered = true
+            needsLayout = true
+            needsDisplay = true
+        }
     }
 
     override func mouseExited(with event: NSEvent) {
-        state.isHovered = false
-        needsLayout = true
-        needsDisplay = true
+        if let onHoverChanged {
+            onHoverChanged(false)
+        } else {
+            state.isHovered = false
+            needsLayout = true
+            needsDisplay = true
+        }
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -691,7 +1281,7 @@ private final class ScreenshotPinCanvasView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let cornerRadius: CGFloat = state.isCollapsed ? 10 : 10
+        let cornerRadius = ScreenshotPinBorderStyle.cornerRadius(for: bounds.size)
         let outerPath = CGPath(roundedRect: bounds, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil)
 
         ctx.saveGState()
@@ -714,25 +1304,31 @@ private final class ScreenshotPinCanvasView: NSView {
         }
         ctx.restoreGState()
 
-        // 1Capture-style crisp inner edge highlight when hovered or focused (tight to the trimmed content, zero hollow margin).
-        if !state.isCollapsed {
-            let highlighted = state.isHovered || state.isFocused
-            let strokeWidth: CGFloat = highlighted ? 2.0 : 0.75
-            let inset = strokeWidth / 2
+        // Always render a crisp brand-colored border around pinned screenshots so they stand out immediately.
+        let isActive = state.isHovered || state.isFocused
+        let border = ScreenshotPinBorderStyle.resolved(
+            isActive: isActive,
+            isCollapsed: state.isCollapsed,
+            size: bounds.size
+        )
+        let inset = border.lineWidth / 2
+        let borderRect = bounds.insetBy(dx: inset, dy: inset)
+        if borderRect.width > 0, borderRect.height > 0 {
+            let borderCorner = min(max(0, cornerRadius - inset), borderRect.width / 2, borderRect.height / 2)
             let borderPath = CGPath(
-                roundedRect: bounds.insetBy(dx: inset, dy: inset),
-                cornerWidth: max(0, cornerRadius - inset),
-                cornerHeight: max(0, cornerRadius - inset),
+                roundedRect: borderRect,
+                cornerWidth: borderCorner,
+                cornerHeight: borderCorner,
                 transform: nil
             )
+            var strokeColor: CGColor = border.color.cgColor
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                strokeColor = border.color.cgColor
+            }
             ctx.saveGState()
             ctx.addPath(borderPath)
-            if highlighted {
-                ctx.setStrokeColor(CGColor(srgbRed: 0.30, green: 0.85, blue: 0.25, alpha: 0.92))
-            } else {
-                ctx.setStrokeColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.14))
-            }
-            ctx.setLineWidth(strokeWidth)
+            ctx.setStrokeColor(strokeColor)
+            ctx.setLineWidth(border.lineWidth)
             ctx.strokePath()
             ctx.restoreGState()
         }
@@ -745,6 +1341,50 @@ private final class PinInteractiveHostView<Content: View>: NSHostingView<Content
     override var mouseDownCanMoveWindow: Bool { false }
 }
 
+/// Wraps an external HUD SwiftUI host inside a plain NSView container so SwiftUI
+/// never auto-resizes the owning panel, while tracking pointer enter/exit for hover bridging.
+private final class PinExternalHoverContainerView: NSView {
+    private let hostedView: NSView
+    private var trackingAreaRef: NSTrackingArea?
+    var onHoverChanged: ((Bool) -> Void)?
+
+    init(hostedView: NSView) {
+        self.hostedView = hostedView
+        super.init(frame: .zero)
+        hostedView.autoresizingMask = [.width, .height]
+        addSubview(hostedView)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        hostedView.frame = bounds
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingAreaRef { removeTrackingArea(existing) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        onHoverChanged?(true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        onHoverChanged?(false)
+    }
+}
+
 /// Non-interactive floating status pill (opacity/zoom badge) that never intercepts clicks or drags.
 private final class PinPassthroughBadgeHostView<Content: View>: NSHostingView<Content> {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -754,16 +1394,26 @@ private final class PinPassthroughBadgeHostView<Content: View>: NSHostingView<Co
 
 private struct PinCloseButtonHUD: View {
     @Bindable var state: ScreenshotPinState
+    var showsLegacyShadow: Bool = true
     let onClose: () -> Void
 
     var body: some View {
-        PinGlassCircleButton(symbol: "xmark", iconSize: 12.5, diameter: 28, tooltip: L10n.text("关闭贴图"), shortcut: "Esc", action: onClose)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        PinGlassCircleButton(
+            symbol: "xmark",
+            iconSize: 12.5,
+            diameter: 28,
+            tooltip: L10n.text("关闭贴图"),
+            shortcut: "Esc",
+            showsLegacyShadow: showsLegacyShadow,
+            action: onClose
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
 private struct PinStatusBadgeHUD: View {
     @Bindable var state: ScreenshotPinState
+    var showsLegacyShadow: Bool = true
 
     var body: some View {
         if let badge = state.statusBadgeText {
@@ -777,13 +1427,14 @@ private struct PinStatusBadgeHUD: View {
                     followsLiquidGlassSetting: true,
                     matchesActiveAppearance: true
                 )
-                .legacyFloatingShadow(radius: 10, y: 3)
+                .modifier(ConditionalLegacyFloatingShadow(enabled: showsLegacyShadow, radius: 10, y: 3))
         }
     }
 }
 
 private struct PinBottomPillHUD: View {
     @Bindable var state: ScreenshotPinState
+    var showsLegacyShadow: Bool = true
     let onCycleOpacity: () -> Void
     let onEdit: (ScreenshotEditorPanelMode) -> Void
     let onCopy: () -> Void
@@ -824,7 +1475,7 @@ private struct PinBottomPillHUD: View {
             followsLiquidGlassSetting: true,
             matchesActiveAppearance: true
         )
-        .legacyFloatingShadow(radius: 12, y: 4)
+        .modifier(ConditionalLegacyFloatingShadow(enabled: showsLegacyShadow, radius: 12, y: 4))
     }
 }
 
@@ -861,12 +1512,27 @@ private struct PinOCRButtonHUD: View {
     }
 }
 
+private struct ConditionalLegacyFloatingShadow: ViewModifier {
+    let enabled: Bool
+    let radius: CGFloat
+    let y: CGFloat
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.legacyFloatingShadow(radius: radius, y: y)
+        } else {
+            content
+        }
+    }
+}
+
 private struct PinGlassCircleButton: View {
     let symbol: String
     let iconSize: CGFloat
     let diameter: CGFloat
     let tooltip: String
     var shortcut: String? = nil
+    var showsLegacyShadow: Bool = true
     let action: () -> Void
     @State private var hovered = false
 
@@ -885,7 +1551,7 @@ private struct PinGlassCircleButton: View {
                     followsLiquidGlassSetting: true,
                     matchesActiveAppearance: true
                 )
-                .legacyFloatingShadow(radius: 8, y: 2)
+                .modifier(ConditionalLegacyFloatingShadow(enabled: showsLegacyShadow, radius: 8, y: 2))
                 .contentShape(Circle())
         }
         .buttonStyle(.pressless)
