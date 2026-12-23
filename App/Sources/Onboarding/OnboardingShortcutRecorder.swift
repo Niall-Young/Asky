@@ -26,8 +26,8 @@ struct OnboardingShortcutRecorder: View {
         .accessibilityHidden(true)
         .overlay {
             HotKeyRecorderControl(label: label, allowsPlainKey: false, allowsDoubleTapModifier: true,
-                                  onClear: nil, onRecordingChange: app.onHotKeyRecordingChange,
-                                  onVisualStateChange: nil) { code, modifiers, label in
+                                  onClear: nil, onRecordingChange: { app.onHotKeyRecordingChange?($0) },
+                                  onVisualStateChange: nil, presentsInWindow: true) { code, modifiers, label in
                 app.shortcutCoordinator.applyGlobal(.launcher, code: code, modifiers: modifiers, label: label)
             }
         }

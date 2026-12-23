@@ -98,7 +98,7 @@ final class SettingsEditingWindow: NSWindow {
         }
         if event.type == .leftMouseDown {
             if let recorder = firstResponder as? HotKeyRecorderField,
-               !recorder.bounds.contains(recorder.convert(event.locationInWindow, from: nil)) {
+               !recorder.containsRecordingClick(event.locationInWindow) {
                 makeFirstResponder(nil)
             } else {
                 endEditingIfOutsideClick(event)

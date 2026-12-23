@@ -120,6 +120,7 @@ struct HotKeyRecorderControl: NSViewRepresentable {
     let onClear: (() -> Void)?
     let onRecordingChange: ((Bool) -> Void)?
     let onVisualStateChange: ((Bool, Bool) -> Void)?
+    var presentsInWindow = false
     let apply: (UInt32, UInt32, String) -> HotKeyApplyResult
 
     func makeNSView(context: Context) -> HotKeyRecorderField {
@@ -139,6 +140,7 @@ struct HotKeyRecorderControl: NSViewRepresentable {
         view.onClear = onClear
         view.onRecordingChange = onRecordingChange
         view.onVisualStateChange = onVisualStateChange
+        view.presentsInWindow = presentsInWindow
         let spoken = label.isEmpty ? view.placeholder : label
         view.setAccessibilityLabel(String(format: NSLocalizedString("快捷键 %@，点击录制", comment: ""), spoken))
     }
@@ -302,6 +304,18 @@ final class HotKeyRecorderField: NSView {
     private var pendingTapResetWorkItem: DispatchWorkItem?
     private let popoverState = HotKeyRecorderPopoverState()
     private var popover: NSPopover?
+    var presentsInWindow = false
+    private var inWindowPopover: NSView?
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        presentsInWindow || super.acceptsFirstMouse(for: event)
+    }
+
+    func containsRecordingClick(_ point: NSPoint) -> Bool {
+        if bounds.contains(convert(point, from: nil)) { return true }
+        guard let inWindowPopover else { return false }
+        return inWindowPopover.bounds.contains(inWindowPopover.convert(point, from: nil))
+    }
 
     override var acceptsFirstResponder: Bool { true }
     override var isFlipped: Bool { true }
@@ -411,13 +425,28 @@ final class HotKeyRecorderField: NSView {
     private func showPopover() {
         guard let window else { return }
         closePopover()
+        let feedback = HotKeyRecorderPopoverView(state: popoverState) { [weak self] in
+            self?.window?.makeFirstResponder(nil)
+        }
+        // A floating tour changes its level when it loses key status. Keep the
+        // feedback in the same window so the recorder owns input throughout.
+        if presentsInWindow, let content = window.contentView {
+            let anchor = convert(bounds, to: content)
+            let size = HotKeyRecorderPopoverView.size
+            let host = NSHostingView(rootView: feedback.modifier(SettingsDialogBackground(cornerRadius: 16)))
+            host.sizingOptions = []
+            host.frame = NSRect(x: anchor.midX - size.width / 2,
+                                y: content.isFlipped ? anchor.maxY + 8 : anchor.minY - size.height - 8,
+                                width: size.width, height: size.height)
+            content.addSubview(host, positioned: .above, relativeTo: nil)
+            inWindowPopover = host
+            return
+        }
         let pop = NSPopover()
         pop.behavior = .applicationDefined
         pop.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         pop.contentSize = HotKeyRecorderPopoverView.size
-        let controller = NSHostingController(rootView: HotKeyRecorderPopoverView(state: popoverState) { [weak self] in
-            self?.window?.makeFirstResponder(nil)
-        })
+        let controller = NSHostingController(rootView: feedback)
         controller.preferredContentSize = HotKeyRecorderPopoverView.size
         pop.contentViewController = controller
         presentingPopover = true
@@ -433,6 +462,8 @@ final class HotKeyRecorderField: NSView {
     }
 
     private func closePopover() {
+        inWindowPopover?.removeFromSuperview()
+        inWindowPopover = nil
         popover?.close()
         popover = nil
     }

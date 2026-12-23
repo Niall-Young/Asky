@@ -207,6 +207,93 @@ enum ConfigurationBackupRegression {
         try require(host.fittingSize.height <= 500, "Backup import must fit in the 520 pt preview window")
     }
 
+    private static func assertLoginToggle() async {
+        let (writes, events) = AsyncStream<Bool>.makeStream()
+        let release = DispatchSemaphore(value: 0)
+        let login = LaunchAtLoginModel(query: { .notRegistered }, write: { enabled in
+            precondition(!Thread.isMainThread)
+            events.yield(enabled)
+            if !enabled { precondition(release.wait(timeout: .now() + 5) == .success) }
+            return enabled ? .requiresApproval : .notRegistered
+        })
+        login.setEnabled(false) { _, _ in preconditionFailure("Superseded request") }
+        precondition(!login.isEnabled)
+        var iterator = writes.makeAsyncIterator()
+        let first = await iterator.next()
+        precondition(first == false)
+        await withCheckedContinuation { done in
+            login.setEnabled(true) { status, error in
+                precondition(error == nil && status == .requiresApproval)
+                done.resume()
+            }
+            login.refresh()
+            precondition(login.isEnabled)
+            release.signal()
+        }
+        let last = await iterator.next()
+        precondition(last == true && login.pending == nil && login.status == .requiresApproval && !login.isEnabled)
+
+        let denied = LaunchAtLoginModel(query: { .enabled }, write: { _ in throw CocoaError(.fileWriteNoPermission) })
+        await withCheckedContinuation { done in
+            denied.setEnabled(false) { actual, error in
+                precondition(actual == .enabled && error != nil)
+                done.resume()
+            }
+            precondition(!denied.isEnabled)
+        }
+        precondition(denied.pending == nil && denied.isEnabled)
+    }
+
+    private static func checkOnboardingRecorder(root: URL) throws {
+        let app = try AppModel(root: root)
+        let flow = OnboardingFlow()
+        _ = flow.handle(.next)
+        let frame = NSRect(x: 0, y: 0, width: 720, height: 520)
+        let window = SettingsEditingWindow(contentRect: frame, styleMask: [.titled, .fullSizeContentView],
+                                           backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = NSHostingView(rootView: OnboardingView(app: app, flow: flow, navigate: { _ in }, close: {}))
+        host.sizingOptions = []
+        host.safeAreaRegions = []
+        host.frame = frame
+        let content = WindowSurface.solidContentView(host, cornerRadius: OnboardingView.radius)
+        window.contentView = content
+        content.layoutSubtreeIfNeeded()
+        host.layoutSubtreeIfNeeded()
+        var pauses: [Bool] = []
+        app.onHotKeyRecordingChange = { pauses.append($0) }
+        app.onHotKeyChange = { _, _ in true }
+        let original = app.preferences.launcherHotKey
+        let baseCount = content.subviews.count
+        // Exercise both keycaps without ever ordering a window or registering a global key.
+        for (x, code) in [(260.0, kVK_Escape), (415.0, kVK_F12)] {
+            let point = NSPoint(x: x, y: 302)
+            let target = content.hitTest(point) as? HotKeyRecorderField
+            try require(target?.presentsInWindow == true, "Both keycaps must target the in-window recorder")
+            guard let recorder = target else { return }
+            let click = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0,
+                                          windowNumber: window.windowNumber, context: nil, eventNumber: 1,
+                                          clickCount: 1, pressure: 1)!
+            recorder.mouseDown(with: click)
+            try require(recorder.recording && window.firstResponder === recorder && content.subviews.count == baseCount + 1,
+                        "Clicking a keycap must start recording inside the tour")
+            let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: code == kVK_Escape ? [] : [.control, .option],
+                                       timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "",
+                                       charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(code))!
+            window.sendEvent(key)
+            try require(!window.isVisible && !recorder.recording && content.subviews.count == baseCount,
+                        "Ending a recording must remove its feedback without opening a window")
+            if code == kVK_Escape {
+                try require(app.preferences.launcherHotKey == original, "Escape must keep the previous shortcut")
+            }
+        }
+        try require(pauses == [true, false, true, false], "Recording must pause and restore global shortcuts")
+        let saved = try AppModel(root: root).preferences.launcherHotKey
+        try require(saved.code == UInt32(kVK_F12) && saved.modifiers == UInt32(controlKey | optionKey),
+                    "The recorded launcher shortcut must survive reopening")
+    }
+
     private static func run() async throws {
         let baseTemp = FileManager.default.temporaryDirectory.appendingPathComponent("Asky-backup-\(UUID().uuidString)", isDirectory: true)
         let sourceRoot = baseTemp.appendingPathComponent("source", isDirectory: true)
@@ -215,6 +302,8 @@ enum ConfigurationBackupRegression {
         let minimalRoot = baseTemp.appendingPathComponent("minimal", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: baseTemp) }
 
+        await assertLoginToggle()
+        try checkOnboardingRecorder(root: baseTemp.appendingPathComponent("onboarding"))
         try checkBuiltInMigration(baseTemp)
 
         // 0. Default export filename format

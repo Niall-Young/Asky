@@ -105,6 +105,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     // Keep System Settings and other apps unobstructed while the user grants access.
     func windowDidResignKey(_ notification: Notification) {
         entrance.finish()
+        if window?.firstResponder is HotKeyRecorderField { window?.makeFirstResponder(nil) }
         window?.level = .normal
     }
     func windowDidBecomeKey(_ notification: Notification) { window?.level = .floating }
