@@ -161,9 +161,27 @@ enum ConfigurationBackupRegression {
                     "Both actions should finish the tour")
         try require(OnboardingFlow().step == .welcome, "Reopening the preview should start a new tour")
 
-        let gathered = OnboardingLaunchFrame(elapsed: 0.45)
-        let expanding = OnboardingLaunchFrame(elapsed: 0.55)
+        let visible = CGRect(x: 0, y: 108, width: 1470, height: 815)
+        let bounds = CGRect(x: 0, y: 0, width: 720, height: 520)
+        let window = OnboardingWindowController.initialFrame(size: bounds.size, visible: visible)
+        try require(visible.contains(window) && window.midX == visible.midX && window.midY > visible.midY,
+                    "Keep the welcome window above the center of the usable desktop")
+        let compact = CGRect(x: -1024, y: -320, width: 1024, height: 540)
+        try require(compact.contains(OnboardingWindowController.initialFrame(size: bounds.size, visible: compact)),
+                    "The raised window must fit on a small secondary screen")
+
+        try require(OnboardingLaunchFrame.inwardDistance(at: 0.16) > 0.8
+                    && OnboardingLaunchFrame.inwardDistance(at: 0.32) > 0.5
+                    && OnboardingLaunchFrame.inwardDistance(at: 0.64) == 0,
+                    "The inward flight should be visible near the edges before gathering at the center")
+        let gathered = OnboardingLaunchFrame(elapsed: 0.82)
+        let expanding = OnboardingLaunchFrame(elapsed: 0.95)
         let landed = OnboardingLaunchFrame(elapsed: OnboardingLaunchFrame.duration)
+        let center = CGPoint(x: 735 - window.minX, y: 478 - window.minY)
+        let opening = gathered.opening(in: bounds, from: center)
+        try require(opening.midX == center.x && opening.midY == center.y
+                    && landed.opening(in: bounds, from: center) == bounds,
+                    "The window should expand from the screen center into its raised frame")
         try require(gathered.solid == 1 && gathered.expansion == 0 && expanding.expansion > 0
                     && expanding.expansion < 1, "The mark must gather before the window expands")
         try require(landed.content == 1 && landed.expansion == 1 && landed.markScale == 1 && landed.lift == 1,

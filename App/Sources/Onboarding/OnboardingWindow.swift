@@ -77,12 +77,9 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         WindowSurface.register(window)
         window.setContentSize(frame.size)
         window.center()
-        // NSWindow.center() biases the window upward. The opening starts at the display midpoint.
         if let screen = window.screen, screen.visibleFrame.height >= window.frame.height {
-            let centered = NSRect(x: screen.frame.midX - window.frame.width / 2,
-                                  y: screen.frame.midY - window.frame.height / 2,
-                                  width: window.frame.width, height: window.frame.height)
-            window.setFrame(window.constrainFrameRect(centered, to: screen), display: false)
+            let target = Self.initialFrame(size: window.frame.size, visible: screen.visibleFrame)
+            window.setFrame(window.constrainFrameRect(target, to: screen), display: false)
         }
         self.window = window
         presentation.show(window, level: .floating) { [weak self] window, alpha in
@@ -92,6 +89,13 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
             }
             window.alphaValue = alpha
         }
+    }
+
+    static func initialFrame(size: CGSize, visible: CGRect) -> CGRect {
+        let lift = min(64, (visible.height - size.height) * 0.08)
+        return CGRect(x: (visible.midX - size.width / 2).rounded(),
+                      y: (visible.midY - size.height / 2 + lift).rounded(),
+                      width: size.width, height: size.height)
     }
 
     func close() {
