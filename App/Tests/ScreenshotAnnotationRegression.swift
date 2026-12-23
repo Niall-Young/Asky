@@ -73,13 +73,22 @@ private enum ScreenshotAnnotationRegression {
         precondition(ocr.preferredSelectedCopyText == ocr.boxedText)
         let panel = HiddenPanel(contentRect: CGRect(x: 0, y: 0, width: 712, height: 500),
                                 styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        let host = NSHostingView(rootView: ScreenshotOCRInspector(ocr: ocr))
+        let inspector = ScreenshotOCRInspector(ocr: ocr)
+        let host = NSHostingView(rootView: inspector.environment(\.colorScheme, .light))
         host.frame = CGRect(x: 400, y: 0, width: 312, height: 500)
         panel.contentView!.addSubview(host)
         host.layoutSubtreeIfNeeded()
         guard let view = ocr.textView else { preconditionFailure("Missing extracted text view") }
         precondition(!view.isEditable && view.isSelectable && view.string == ocr.boxedText)
         view.setSelectedRange(NSRange(location: 6, length: 2))
+        for scheme in [ColorScheme.light, .dark] {
+            host.rootView = inspector.environment(\.colorScheme, scheme)
+            host.layoutSubtreeIfNeeded()
+            let colors = view.selectedTextAttributes
+            precondition(colors[.backgroundColor] as? NSColor == NSColor(SolidWindowPalette.actionFill(scheme)))
+            precondition(colors[.foregroundColor] as? NSColor == NSColor(SolidWindowPalette.actionForeground(scheme)))
+            precondition(view.font?.pointSize == 14 && view.selectedRange() == NSRange(location: 6, length: 2))
+        }
         precondition(ocr.preferredSelectedCopyText == "世界" && ocr.fullText == "Hello 世界\nSecond")
         ocr.selectBlock(at: CGPoint(x: 0.2, y: 0.7))
         precondition(ocr.selectedBlockIndices == [2] && ocr.preferredSelectedCopyText == "Second")

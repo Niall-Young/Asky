@@ -132,7 +132,9 @@ private struct OCRTextScrollView: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let view = scroll.documentView as? OCRExtractedTextView else { return }
-        let color = ThemeColor.kText.nsColor(for: context.environment.colorScheme)
+        let scheme = context.environment.colorScheme
+        view.selectedTextAttributes = ChatTextSelection.attributes(for: scheme)
+        let color = ThemeColor.kText.nsColor(for: scheme)
         guard view.string != text else {
             if view.textColor != color { view.textColor = color }
             return
@@ -140,7 +142,7 @@ private struct OCRTextScrollView: NSViewRepresentable {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = 4
         view.textStorage?.setAttributedString(NSAttributedString(string: text, attributes: [
-            .font: NSFont.systemFont(ofSize: 13), .foregroundColor: color, .paragraphStyle: paragraph
+            .font: NSFont.systemFont(ofSize: 14), .foregroundColor: color, .paragraphStyle: paragraph
         ]))
         view.setSelectedRange(NSRange(location: 0, length: 0))
         view.scrollToBeginningOfDocument(nil)
