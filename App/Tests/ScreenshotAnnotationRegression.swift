@@ -30,6 +30,7 @@ private enum ScreenshotAnnotationRegression {
             precondition(MingCute.image(name).isValid)
         }
         try await checkPinMenu()
+        checkToolbarCursor()
         checkInspectorHeight()
         checkBeautifyPreview()
         checkTransparentWindow()
@@ -445,6 +446,31 @@ private enum ScreenshotAnnotationRegression {
             precondition(ScreenshotImageEncoder.samplePixel(in: preview, x: 24, y: y) == red)
         }
         print("PASS transparent single-window configuration and clipped preview shadow")
+    }
+
+    private static func checkToolbarCursor() {
+        let bar = CGRect(x: -1100, y: 300, width: 800, height: 46)
+        func usesArrow(_ x: CGFloat, _ y: CGFloat, inspector: CGRect? = nil) -> Bool {
+            ScreenshotSelectionOverlaySession.toolbarContains(CGPoint(x: x, y: y), toolbar: bar, inspector: inspector)
+        }
+        // Sweep across buttons, separators and both edges on a secondary display.
+        for x in stride(from: bar.minX, through: bar.maxX, by: 0.5) {
+            for y in [bar.minY, bar.midY, bar.maxY] {
+                precondition(usesArrow(x, y))
+            }
+        }
+        precondition(!usesArrow(bar.maxX + 0.5, bar.midY))
+        for y in [bar.minY - 42 - 6, bar.maxY + 6] {
+            let inspector = CGRect(x: bar.minX + 10, y: y, width: 260, height: 42)
+            for row in stride(from: min(bar.midY, inspector.midY), through: max(bar.midY, inspector.midY), by: 0.5) {
+                precondition(usesArrow(inspector.midX, row, inspector: inspector))
+            }
+            let gapY = y < bar.minY ? bar.minY - 3 : bar.maxY + 3
+            precondition(!usesArrow(inspector.minX - 0.5, gapY, inspector: inspector))
+            precondition(!usesArrow(inspector.maxX + 0.5, gapY, inspector: inspector))
+            precondition(!usesArrow(inspector.midX, gapY))
+            precondition(!usesArrow(inspector.midX, inspector.midY))
+        }
     }
 
     private static func checkInspectorHeight() {

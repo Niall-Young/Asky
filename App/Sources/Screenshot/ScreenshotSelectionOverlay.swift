@@ -135,6 +135,12 @@ final class ScreenshotSelectionOverlaySession {
             canvas.onHoverChanged = { [weak self] displayID in
                 self?.clearHoverOnOtherDisplays(except: displayID)
             }
+            canvas.isPointerOverToolbar = { [weak self] in
+                guard let self, let toolbarPanel, toolbarPanel.isVisible else { return false }
+                // A queued canvas event can predate entry into the floating panel.
+                let inspector = inspectorPanel.flatMap { $0.isVisible ? $0.frame : nil }
+                return Self.toolbarContains(NSEvent.mouseLocation, toolbar: toolbarPanel.frame, inspector: inspector)
+            }
             canvas.onSelectionChanged = { [weak self] displayID, rectInScreen, windowCandidate, isDragging in
                 self?.handleSelectionChanged(
                     displayID: displayID,
@@ -406,6 +412,19 @@ final class ScreenshotSelectionOverlaySession {
         presentInspector()
     }
 
+    static func toolbarContains(_ point: CGPoint, toolbar: CGRect, inspector: CGRect?) -> Bool {
+        // Include the glass edges, button spacing and dividers, even where no control is hit.
+        func covers(_ frame: CGRect) -> Bool {
+            (frame.minX...frame.maxX).contains(point.x) && (frame.minY...frame.maxY).contains(point.y)
+        }
+        if covers(toolbar) { return true }
+        guard let inspector else { return false }
+        if covers(inspector) { return true }
+        // Bridge only the shared width of the two rows, whichever is above the other.
+        return point.x >= max(toolbar.minX, inspector.minX) && point.x <= min(toolbar.maxX, inspector.maxX)
+            && covers(toolbar.union(inspector))
+    }
+
     private func presentInspector() {
         guard let session = annotationCanvas?.session, session.showsInspector,
               let toolbar = toolbarPanel, toolbar.isVisible,
@@ -656,6 +675,7 @@ private final class ScreenshotOverlayCanvasView: NSView {
     private var dragMode: DragMode = .none
 
     var onHoverChanged: ((CGDirectDisplayID) -> Void)?
+    var isPointerOverToolbar: (() -> Bool)?
     var onSelectionChanged: ((CGDirectDisplayID, CGRect?, ScreenshotWindowCandidate?, Bool) -> Void)?
     var onConfirmDefault: (() -> Void)?
     var onCancel: (() -> Void)?
@@ -1128,6 +1148,10 @@ private final class ScreenshotOverlayCanvasView: NSView {
     }
 
     private func updateCursor(at point: CGPoint) {
+        if isPointerOverToolbar?() == true {
+            NSCursor.arrow.set()
+            return
+        }
         guard let selectionLocal else {
             NSCursor.crosshair.set()
             return
