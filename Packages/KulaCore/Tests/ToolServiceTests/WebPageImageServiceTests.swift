@@ -62,6 +62,7 @@ import Testing
           <img src="/opaque-2.png" style="width: 24px; height: 24px;">
           <img src="/opaque-3.png" aria-hidden="true">
           <img src="/opaque-4.png" role="presentation">
+          <img src="/site-header.jpg" class="custom-logo" alt="KAIXIN">
           <img src="/photos/sparrow.jpg" alt="麻雀">
           <img src="/photos/silicon-valley.jpg" alt="硅谷">
         </main>
@@ -139,6 +140,73 @@ import Testing
         ])
         #expect(images[0].alt == "千岛湖（浙江水库）")
         #expect(images[1].alt == "泄洪中的新安江水电站")
+    }
+
+    @Test func parsesWikidataFallbackTargetsForImageFreeWikipediaPages() throws {
+        let summary = Data("""
+        {
+          "title": "王楚然",
+          "description": "中国女演员",
+          "wikibase_item": "Q51885007"
+        }
+        """.utf8)
+        let meta = try #require(WebPageImageService.wikipediaSummaryMetadata(from: summary))
+        #expect(meta == .init(alt: "王楚然（中国女演员）", wikibaseItem: "Q51885007"))
+
+        let wikidata = Data("""
+        {
+          "entities": {
+            "Q51885007": {
+              "sitelinks": {
+                "enwiki": {"title": "Wang Churan"}
+              },
+              "claims": {
+                "P18": [
+                  {"mainsnak": {"datavalue": {"value": "Logo.svg"}}},
+                  {"mainsnak": {"datavalue": {"value": "Wang Churan - Fireworks of My Heart.png"}}}
+                ]
+              }
+            }
+          }
+        }
+        """.utf8)
+        let target = try #require(WebPageImageService.wikidataFallbackTarget(from: wikidata, qid: "Q51885007"))
+        #expect(target == .init(englishTitle: "Wang Churan", commonsFileName: "Wang Churan - Fireworks of My Heart.png"))
+    }
+
+    @Test func parsesBaiduBaikeLemmaURLsAndLemmaCardImages() throws {
+        let baikeURL = try #require(URL(string: "https://baike.baidu.com/item/%E7%8E%8B%E6%A5%9A%E7%84%B6/4101461"))
+        let wapURL = try #require(URL(string: "https://wapbaike.baidu.com/item/%E8%A5%BF%E6%B9%96"))
+        let nonItem = try #require(URL(string: "https://baike.baidu.com/search?word=test"))
+        #expect(WebPageImageService.baiduBaikeLemma(from: baikeURL) == .init(name: "王楚然"))
+        #expect(WebPageImageService.baiduBaikeLemma(from: wapURL) == .init(name: "西湖"))
+        #expect(WebPageImageService.baiduBaikeLemma(from: nonItem) == nil)
+
+        let card = Data("""
+        {
+          "title": "王楚然",
+          "desc": "中国内地女演员、歌手",
+          "image": "https://bkimg.cdn.bcebos.com/pic/4e4a20a4462309f79052cbe2a2571bf3d7ca7acb78b3?x-bce-process=image/format,f_auto",
+          "imageWidth": 1009,
+          "imageHeight": 1442
+        }
+        """.utf8)
+        let candidates = WebPageImageService.baiduBaikeCandidates(cardData: card, sourceURL: baikeURL)
+        #expect(candidates.count == 1)
+        #expect(candidates[0].url == "https://bkimg.cdn.bcebos.com/pic/4e4a20a4462309f79052cbe2a2571bf3d7ca7acb78b3?x-bce-process=image/format,f_auto")
+        #expect(candidates[0].alt == "王楚然（中国内地女演员、歌手）")
+        #expect(candidates[0].width == 1009)
+        #expect(candidates[0].height == 1442)
+
+        let wideBanner = Data("""
+        {
+          "title": "广告",
+          "image": "https://bkimg.cdn.bcebos.com/pic/banner.jpg",
+          "imageWidth": 1600,
+          "imageHeight": 400
+        }
+        """.utf8)
+        #expect(WebPageImageService.baiduBaikeCandidates(cardData: wideBanner, sourceURL: baikeURL).isEmpty)
     }
 
     @Test func filterByProbeDropsTinyIconsEnrichesDimensionsAndKeepsSlowFallbacksLast() async throws {

@@ -11,20 +11,21 @@ public struct WebReadPageTool: ToolAdapter {
     private let call: FreeWebMCP.Call
     private let coordinator: FreeWebCoordinator
     private let readImages: @Sendable (String) async throws -> [JSONValue]
+    private let probeRemoteImages: @Sendable ([JSONValue]) async -> [JSONValue]
     private let localFetch: LocalFetch?
 
     public init() {
         call = FreeWebMCP.call
         coordinator = .shared
         readImages = { url in
-            try await WebPageImageService.images(from: url).map {
-                var row: [String: JSONValue] = ["url": .string($0.url), "alt": .string($0.alt), "sourceURL": .string($0.sourceURL)]
-                if let width = $0.width, let height = $0.height {
-                    row["width"] = .number(Double(width))
-                    row["height"] = .number(Double(height))
-                }
-                return .object(row)
+            try await WebPageImageService.images(from: url).map(Self.encodeCandidate)
+        }
+        probeRemoteImages = { rows in
+            let candidates = rows.compactMap { row -> WebPageImageService.Candidate? in
+                guard let url = row["url"]?.stringValue, let sourceURL = row["sourceURL"]?.stringValue else { return nil }
+                return WebPageImageService.Candidate(url: url, alt: row["alt"]?.stringValue ?? "", sourceURL: sourceURL)
             }
+            return await WebPageImageService.filterByProbe(candidates, limit: 8).map(Self.encodeCandidate)
         }
         localFetch = { url in
             try await WebLocalPageFetcher.shared.fetch(url: url)
@@ -33,11 +34,26 @@ public struct WebReadPageTool: ToolAdapter {
 
     init(call: @escaping FreeWebMCP.Call, coordinator: FreeWebCoordinator = FreeWebCoordinator(),
          readImages: @escaping @Sendable (String) async throws -> [JSONValue] = { _ in [] },
-         localFetch: LocalFetch? = nil) {
+         localFetch: LocalFetch? = nil,
+         probeRemoteImages: @escaping @Sendable ([JSONValue]) async -> [JSONValue] = { $0 }) {
         self.call = call
         self.coordinator = coordinator
         self.readImages = readImages
+        self.probeRemoteImages = probeRemoteImages
         self.localFetch = localFetch
+    }
+
+    private static func encodeCandidate(_ candidate: WebPageImageService.Candidate) -> JSONValue {
+        var row: [String: JSONValue] = [
+            "url": .string(candidate.url),
+            "alt": .string(candidate.alt),
+            "sourceURL": .string(candidate.sourceURL)
+        ]
+        if let width = candidate.width, let height = candidate.height {
+            row["width"] = .number(Double(width))
+            row["height"] = .number(Double(height))
+        }
+        return .object(row)
     }
 
     public var executionTimeout: Duration? { .seconds(140) }
@@ -104,19 +120,7 @@ public struct WebReadPageTool: ToolAdapter {
 
         if arguments["imagesOnly"] == true {
             return AdapterOutput(output: try await coordinator.run(key: "page-images:" + url) {
-                do {
-                    let images = try await readImages(url)
-                    return ["status": .string(images.isEmpty ? "images_not_found" : "images_found"),
-                        "url": .string(url), "contentType": "image_metadata", "images": .array(images),
-                        "cached": false, "coalesced": false,
-                        "retrievedAt": .string(ISO8601DateFormatter().string(from: Date())),
-                        "attempts": [["provider": "page_metadata", "status": "read", "imageCount": .number(Double(images.count))]]]
-                } catch {
-                    try Task.checkCancellation()
-                    if error is CancellationError || (error as? URLError)?.code == .cancelled { throw error }
-                    return ["status": "images_unavailable", "url": .string(url), "contentType": "image_metadata",
-                        "images": [], "attempts": [["provider": "page_metadata", "status": "unavailable"]]]
-                }
+                try await readImagesOnly(url: url)
             })
         }
 
@@ -125,6 +129,83 @@ public struct WebReadPageTool: ToolAdapter {
             try await read(url: url, includeImages: includeImages)
         }
         return AdapterOutput(output: Self.project(cached, offset: offset, objective: objective))
+    }
+
+    private func readImagesOnly(url: String) async throws -> JSONValue {
+        var attempts: [JSONValue] = []
+        var localFailed = false
+        do {
+            let images = try await readImages(url)
+            attempts.append(["provider": "page_metadata", "status": "read", "imageCount": .number(Double(images.count))])
+            if !images.isEmpty {
+                return [
+                    "status": "images_found",
+                    "url": .string(url),
+                    "contentType": "image_metadata",
+                    "images": .array(images),
+                    "cached": false,
+                    "coalesced": false,
+                    "retrievedAt": .string(ISO8601DateFormatter().string(from: Date())),
+                    "attempts": .array(attempts)
+                ]
+            }
+        } catch {
+            try Task.checkCancellation()
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { throw error }
+            localFailed = true
+            attempts.append(["provider": "page_metadata", "status": "unavailable"])
+        }
+
+        // Fallback to at most 2 free remote providers (prioritizing Jina for JS-rendered SPAs)
+        // when local metadata yields no images. Never return full page text in imagesOnly mode.
+        var anyRemoteSucceeded = false
+        var triedRemote = 0
+        let remoteOrder: [FreeWebProvider] = [.jina] + (await coordinator.providers())
+        for provider in remoteOrder {
+            try Task.checkCancellation()
+            if triedRemote >= 2 { break }
+            if let skipped = await coordinator.skip(provider) { attempts.append(skipped); continue }
+            triedRemote += 1
+            do {
+                let (toolName, args) = remoteFetchRequest(provider: provider, url: url)
+                let result = try await call(provider, toolName, args)
+                let parsed = try parseRemoteFetchResult(result, provider: provider, requestedURL: url)
+                anyRemoteSucceeded = true
+                let rawCandidates = WebPageImages.candidates(in: parsed.body, sourceURL: parsed.finalURL)
+                let images = rawCandidates.isEmpty ? [] : await probeRemoteImages(rawCandidates)
+                attempts.append(["provider": .string(provider.rawValue), "status": "read",
+                                 "imageCount": .number(Double(images.count))])
+                if !images.isEmpty {
+                    return [
+                        "status": "images_found",
+                        "url": .string(url),
+                        "contentType": "image_metadata",
+                        "images": .array(images),
+                        "cached": false,
+                        "coalesced": false,
+                        "retrievedAt": .string(ISO8601DateFormatter().string(from: Date())),
+                        "attempts": .array(attempts)
+                    ]
+                }
+            } catch {
+                try Task.checkCancellation()
+                if error is CancellationError || (error as? URLError)?.code == .cancelled { throw error }
+                attempts.append(try FreeWebMCP.failure(error, provider: provider))
+                await coordinator.record(error, provider: provider)
+            }
+        }
+
+        let status = (localFailed && !anyRemoteSucceeded) ? "images_unavailable" : "images_not_found"
+        return [
+            "status": .string(status),
+            "url": .string(url),
+            "contentType": "image_metadata",
+            "images": [],
+            "cached": false,
+            "coalesced": false,
+            "retrievedAt": .string(ISO8601DateFormatter().string(from: Date())),
+            "attempts": .array(attempts)
+        ]
     }
 
     private func read(url: String, includeImages: Bool) async throws -> JSONValue {
