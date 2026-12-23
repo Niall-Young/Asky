@@ -130,7 +130,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
     /// Light or dark tiles that blur into dark surfaces need a hairline rim to stay defined.
     var iconNeedsDarkSurfaceRim: Bool {
         switch self {
-        case .apps, .builtIn, .shortcutAliases, .calculator, .terminal, .mcp: true
+        case .apps, .builtIn, .shortcutAliases, .calculator, .terminal, .screenshot, .mcp: true
         default: false
         }
     }
