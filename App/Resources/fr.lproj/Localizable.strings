@@ -1468,7 +1468,6 @@
 "完成并复制" = "Terminer et copier";
 "导出格式" = "Format d'exportation";
 "屏幕录制权限" = "Accès à l'enregistrement d'écran";
-"展开贴图" = "Déplier l'épingle";
 "截完显示可拖拽预览浮窗" = "Afficher un aperçu déplaçable après la capture";
 "预览浮窗位置" = "Position de l’aperçu";
 "左上角" = "En haut à gauche";
@@ -1479,14 +1478,12 @@
 "已复制并保存截图" = "Capture copiée et enregistrée";
 "已复制截图" = "Capture copiée";
 "已复制识别文字" = "Texte reconnu copié";
-"已折叠贴图" = "Épingle réduite";
 "已贴图置顶" = "Épinglé à l'écran";
 "已链接 %@" = "%@ lié";
 "应用窗口" = "Fenêtre d'app";
 "当前模型暂不支持识图，已自动提取文字填入对话" = "Le modèle actuel ne prend pas en charge les images ; le texte extrait a été inséré";
 "截图包含鼠标指针" = "Inclure le curseur";
 "截图捕获失败，请重试" = "Échec de la capture, veuillez réessayer";
-"折叠贴图" = "Réduire l'épingle";
 "拖拽预览图可直接分享到其他应用或 AI 对话" = "Glissez la miniature pour partager vers d'autres apps ou le chat IA";
 "捕获与浮窗" = "Capture et aperçu";
 "提取文字" = "Extraire le texte";

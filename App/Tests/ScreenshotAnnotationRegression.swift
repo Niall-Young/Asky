@@ -30,7 +30,7 @@ private enum ScreenshotAnnotationRegression {
             precondition(MingCute.image(name).isValid)
         }
         try await checkPinMenu()
-        try await checkPinBorderAndExternalHUD()
+        checkPinBorderAndExternalHUD()
         checkToolbarCursor()
         checkInspectorHeight()
         checkBeautifyPreview()
@@ -159,6 +159,35 @@ private enum ScreenshotAnnotationRegression {
         print("PASS pin suspension, restoration, replacement, return transitions and dismissal for annotation, beautify and OCR")
     }
 
+    private static func moreAnchor(in view: NSView) -> SettingsMoreMenuAnchorView? {
+        if let anchor = view as? SettingsMoreMenuAnchorView { return anchor }
+        for child in view.subviews where !child.isHidden {
+            if let result = moreAnchor(in: child) { return result }
+        }
+        return nil
+    }
+
+    private static func checkCloseAll(in view: NSView) {
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+            preconditionFailure("Could not render pin controls")
+        }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        // The red Close All icon must be fully visible at the trailing edge of the pill.
+        let scale = CGFloat(rep.pixelsWide) / view.bounds.width
+        let inset = Int(8 * scale)
+        var pixels = CGRect.null
+        for y in inset..<(rep.pixelsHigh - inset) {
+            for x in (rep.pixelsWide / 2)..<(rep.pixelsWide - inset) {
+                guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                      color.alphaComponent > 0.5, color.redComponent > color.greenComponent + 0.25,
+                      color.redComponent > color.blueComponent + 0.25 else { continue }
+                pixels = pixels.union(CGRect(x: x, y: y, width: 1, height: 1))
+            }
+        }
+        precondition(pixels.width >= 10 * scale && pixels.height >= 10 * scale,
+                     "Missing or clipped Close All Pins icon in \(view.bounds)")
+    }
+
     private static func checkPinMenu() async throws {
         let visible = CGRect(x: -1440, y: 160, width: 1440, height: 860)
         for y in [visible.minY + 20, visible.midY, visible.maxY - 48] {
@@ -180,20 +209,22 @@ private enum ScreenshotAnnotationRegression {
                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         let expectations: [(width: CGFloat, titles: [String])] = [
             (170, [L10n.text("保存图片"), L10n.text("提取文字"), L10n.text("问 Asky"),
-                   L10n.text("透明度"), L10n.text("重置大小"), L10n.text("折叠贴图"), L10n.text("关闭全部贴图")]),
+                   L10n.text("透明度"), L10n.text("重置大小")]),
             (220, [L10n.text("保存图片"), L10n.text("提取文字"),
-                   L10n.text("透明度"), L10n.text("重置大小"), L10n.text("折叠贴图"), L10n.text("关闭全部贴图")]),
-            (340, [L10n.text("提取文字"), L10n.text("折叠贴图"), L10n.text("关闭全部贴图")]),
-            (480, [L10n.text("折叠贴图"), L10n.text("关闭全部贴图")]),
+                   L10n.text("透明度"), L10n.text("重置大小")]),
+            (322, []), (340, []), (480, []),
         ]
         for (width, expectedTitles) in expectations {
             let rect = CGRect(x: 100, y: 80, width: width, height: 100)
             let panel = ScreenshotPinPanel(contentRect: rect)
+            panel.appearance = NSAppearance(named: width == 322 ? .darkAqua : .aqua)
+            var closedAll = 0
+            var closedCurrent = 0
             let pin = ScreenshotPinWindowController(
                 id: UUID(), image: context.makeImage()!, artwork: nil, label: nil, initialScreenRect: rect,
                 callbacks: ScreenshotPinCallbacks(onEdit: { _, _, _, _, _, _ in }, onCopy: { _ in },
                                                   onSave: { _, _ in }, onAskAI: { _, _ in }),
-                makePanel: { _ in panel }, onClose: { _ in }, onCloseAll: {}
+                makePanel: { _ in panel }, onClose: { _ in closedCurrent += 1 }, onCloseAll: { closedAll += 1 }
             )
             defer { pin.dismiss() }
             let canvas = panel.contentView!
@@ -202,18 +233,19 @@ private enum ScreenshotAnnotationRegression {
                                                             trackingNumber: 0, userData: nil)!)
             canvas.layoutSubtreeIfNeeded()
             if let contextMenu = canvas.menu(for: NSEvent()) {
-                precondition(contextMenu.items.filter { !$0.isSeparatorItem }.count == 11)
+                let titles = contextMenu.items.filter { !$0.isSeparatorItem }.map(\.title)
+                precondition(titles.count == 10 && titles.suffix(2) == [L10n.text("关闭贴图"), L10n.text("关闭全部贴图")])
+                contextMenu.performActionForItem(at: contextMenu.numberOfItems - 1)
+                precondition(closedAll == 1 && closedCurrent == 0)
             } else {
                 preconditionFailure("Missing pin right-click context menu")
             }
-            func anchor(in view: NSView) -> SettingsMoreMenuAnchorView? {
-                if let anchor = view as? SettingsMoreMenuAnchorView { return anchor }
-                for child in view.subviews where !child.isHidden {
-                    if let result = anchor(in: child) { return result }
-                }
-                return nil
+            checkCloseAll(in: canvas)
+            if expectedTitles.isEmpty {
+                precondition(moreAnchor(in: canvas) == nil, "Full pin toolbar should not have a More menu")
+                continue
             }
-            guard let button = anchor(in: canvas) else { preconditionFailure("Missing pin menu trigger") }
+            guard let button = moreAnchor(in: canvas) else { preconditionFailure("Missing pin menu trigger") }
             let origin = panel.convertToScreen(button.convert(button.bounds, to: nil))
             button.openMenu()
             try await Task.sleep(for: .milliseconds(200))
@@ -247,10 +279,10 @@ private enum ScreenshotAnnotationRegression {
             try await Task.sleep(for: .milliseconds(180))
             precondition(presenter.activeOverlay == nil)
         }
-        print("PASS pin More menu anchors, shared glass surface, overflow-only actions, opacity and dismissal")
+        print("PASS direct Close All Pins, pin More menu anchors, shared glass surface, overflow-only actions, opacity and dismissal")
     }
 
-    private static func checkPinBorderAndExternalHUD() async throws {
+    private static func checkPinBorderAndExternalHUD() {
         let originalBrand = BrandTheme.shared.color
         defer { BrandTheme.shared.color = originalBrand }
 
@@ -261,7 +293,6 @@ private enum ScreenshotAnnotationRegression {
             BrandTheme.shared.color = brand
             let resting = ScreenshotPinBorderStyle.resolved(
                 isActive: false,
-                isCollapsed: false,
                 size: CGSize(width: 240, height: 140)
             )
             precondition(resting.lineWidth == 2.0, "Default pin border must be visible at rest")
@@ -319,14 +350,13 @@ private enum ScreenshotAnnotationRegression {
 
         // Tiny pin dimensions must clamp corner radius and border width safely.
         precondition(ScreenshotPinBorderStyle.cornerRadius(for: CGSize(width: 16, height: 16)) == 4)
-        precondition(ScreenshotPinBorderStyle.resolved(isActive: false, isCollapsed: false, size: CGSize(width: 10, height: 10)).lineWidth <= 2.0)
+        precondition(ScreenshotPinBorderStyle.resolved(isActive: false, size: CGSize(width: 10, height: 10)).lineWidth <= 2.0)
 
         // 2. External HUD threshold and geometry across edges and tiny/panoramic shapes.
-        precondition(!ScreenshotPinHUDLayout.shouldUseExternalHUD(pinSize: CGSize(width: 170, height: 84), isCollapsed: false))
-        precondition(ScreenshotPinHUDLayout.shouldUseExternalHUD(pinSize: CGSize(width: 169, height: 100), isCollapsed: false))
-        precondition(ScreenshotPinHUDLayout.shouldUseExternalHUD(pinSize: CGSize(width: 300, height: 83), isCollapsed: false))
-        precondition(ScreenshotPinHUDLayout.shouldUseExternalHUD(pinSize: CGSize(width: 40, height: 40), isCollapsed: false))
-        precondition(!ScreenshotPinHUDLayout.shouldUseExternalHUD(pinSize: CGSize(width: 40, height: 40), isCollapsed: true))
+        precondition(!ScreenshotPinHUDLayout.shouldUseExternalHUD(pinSize: CGSize(width: 170, height: 84)))
+        precondition(ScreenshotPinHUDLayout.shouldUseExternalHUD(pinSize: CGSize(width: 169, height: 100)))
+        precondition(ScreenshotPinHUDLayout.shouldUseExternalHUD(pinSize: CGSize(width: 300, height: 83)))
+        precondition(ScreenshotPinHUDLayout.shouldUseExternalHUD(pinSize: CGSize(width: 40, height: 40)))
 
         let visible = CGRect(x: 0, y: 0, width: 1440, height: 900)
         let toolbarSize = CGSize(width: 312, height: 42)
@@ -384,19 +414,9 @@ private enum ScreenshotAnnotationRegression {
             precondition(!extToolbar.frame.intersects(extClose.frame), "External toolbar and close must not overlap")
             precondition(extToolbar.frame.width >= 280, "External full toolbar must fit all buttons without clipping, got width \(extToolbar.frame.width)")
 
-            func anchor(in view: NSView) -> SettingsMoreMenuAnchorView? {
-                if let anchor = view as? SettingsMoreMenuAnchorView { return anchor }
-                for child in view.subviews where !child.isHidden {
-                    if let result = anchor(in: child) { return result }
-                }
-                return nil
-            }
-            guard let extToolbarContent = extToolbar.contentView, let moreAnchor = anchor(in: extToolbarContent) else {
-                preconditionFailure("Missing More button in external toolbar for \(smallRect)")
-            }
-            let moreFrameInToolbar = moreAnchor.convert(moreAnchor.bounds, to: extToolbarContent)
-            precondition(extToolbarContent.bounds.contains(moreFrameInToolbar),
-                         "More button \(moreFrameInToolbar) must lie fully inside external toolbar \(extToolbarContent.bounds)")
+            guard let extToolbarContent = extToolbar.contentView else { preconditionFailure("Missing external toolbar") }
+            precondition(moreAnchor(in: extToolbarContent) == nil)
+            checkCloseAll(in: extToolbarContent)
             if let toolbarRep = extToolbarContent.bitmapImageRepForCachingDisplay(in: extToolbarContent.bounds) {
                 extToolbarContent.cacheDisplay(in: extToolbarContent.bounds, to: toolbarRep)
                 for (cx, cy) in [(0, 0), (toolbarRep.pixelsWide - 1, 0), (0, toolbarRep.pixelsHigh - 1),
@@ -405,21 +425,6 @@ private enum ScreenshotAnnotationRegression {
                     precondition(alpha < 0.05, "External toolbar corner (\(cx),\(cy)) must stay transparent (unclipped capsule), got alpha \(alpha)")
                 }
             }
-            moreAnchor.openMenu()
-            try await Task.sleep(for: .milliseconds(200))
-            let presenter = SettingsMoreMenuPresenter.shared
-            guard let overlay = presenter.activeOverlay else {
-                preconditionFailure("External toolbar More button did not open shared menu")
-            }
-            precondition(
-                overlay.model.entries.filter(\.isSelectable).compactMap(\.title) == [
-                    L10n.text("提取文字"), L10n.text("折叠贴图"), L10n.text("关闭全部贴图"),
-                ],
-                "External full toolbar More menu should contain only overflow items"
-            )
-            overlay.model.onRequestClose()
-            try await Task.sleep(for: .milliseconds(180))
-            precondition(presenter.activeOverlay == nil)
         }
 
         print("PASS pin default brand border and small-pin external hover toolbar and close button")

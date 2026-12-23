@@ -1468,7 +1468,6 @@
 "完成并复制" = "Listo y copiar";
 "导出格式" = "Formato de exportación";
 "屏幕录制权限" = "Permiso de grabación de pantalla";
-"展开贴图" = "Expandir fijación";
 "截完显示可拖拽预览浮窗" = "Mostrar una vista previa que se pueda arrastrar tras la captura";
 "预览浮窗位置" = "Posición de la vista previa";
 "左上角" = "Arriba a la izquierda";
@@ -1479,14 +1478,12 @@
 "已复制并保存截图" = "Captura copiada y guardada";
 "已复制截图" = "Captura copiada";
 "已复制识别文字" = "Texto reconocido copiado";
-"已折叠贴图" = "Fijación contraída";
 "已贴图置顶" = "Fijado en pantalla";
 "已链接 %@" = "%@ vinculado";
 "应用窗口" = "Ventana de app";
 "当前模型暂不支持识图，已自动提取文字填入对话" = "El modelo actual no admite imágenes; se insertó el texto extraído";
 "截图包含鼠标指针" = "Incluir cursor del ratón";
 "截图捕获失败，请重试" = "Error al capturar la pantalla, inténtalo de nuevo";
-"折叠贴图" = "Contraer fijación";
 "拖拽预览图可直接分享到其他应用或 AI 对话" = "Arrastra la miniatura para compartir en otras apps o en el chat de IA";
 "捕获与浮窗" = "Captura y superposición";
 "提取文字" = "Extraer texto";
