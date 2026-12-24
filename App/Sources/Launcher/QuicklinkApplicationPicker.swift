@@ -127,10 +127,19 @@ struct QuicklinkApplicationPicker: View {
             if !template.isEmpty { try? await Task.sleep(for: .milliseconds(120)) }
             guard !Task.isCancelled else { return }
             let target = try? Quicklink.resolve(template: template, context: .init(query: "query", clipboard: "clipboard")).get()
-            let path = target.flatMap { NSWorkspace.shared.urlForApplication(toOpen: $0.url)?.path }
-            guard path != defaultPath else { return }
+            let path = await Self.defaultApplicationPath(for: target?.url)
+            guard !Task.isCancelled, path != defaultPath else { return }
             defaultPath = path
             menu.update(apps: apps, defaultPath: path, selected: form.applicationPath)
+        }
+    }
+
+    private static func defaultApplicationPath(for url: URL?) async -> String? {
+        guard let url else { return nil }
+        return await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(returning: NSWorkspace.shared.urlForApplication(toOpen: url)?.path)
+            }
         }
     }
 

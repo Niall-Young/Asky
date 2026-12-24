@@ -2,6 +2,21 @@ import AppKit
 import SwiftUI
 import Theme
 
+extension NSSavePanel {
+    /// Single-selection settings pickers share the same cancellation and window fallback.
+    func beginSettingsSelection(_ onSelect: @escaping @MainActor (URL) -> Void) {
+        let completion: @MainActor (NSApplication.ModalResponse) -> Void = { response in
+            guard response == .OK, let url = self.url else { return }
+            onSelect(url)
+        }
+        if let window = NSApp.keyWindow {
+            beginSheetModal(for: window, completionHandler: completion)
+        } else {
+            begin(completionHandler: completion)
+        }
+    }
+}
+
 extension View {
     /// Present above the entire settings split view, including its sidebar.
     func settingsDialog<Dialog: View>(isPresented: Bool, @ViewBuilder content: () -> Dialog) -> some View {

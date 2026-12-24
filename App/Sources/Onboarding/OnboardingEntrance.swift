@@ -6,6 +6,17 @@ import SwiftUI
 /// The panel never receives clicks, captures the desktop or becomes key.
 @MainActor
 final class OnboardingEntrance: NSObject {
+    @MainActor private final class Target: NSObject {
+        weak var entrance: OnboardingEntrance?
+
+        @objc func tick(_ link: CADisplayLink) {
+            guard let entrance else { link.invalidate(); return }
+            entrance.step(link)
+        }
+    }
+
+    isolated deinit { finish() }
+
     private weak var window: NSWindow?
     private var flow: OnboardingFlow?
     private var panel: NSPanel?
@@ -50,7 +61,9 @@ final class OnboardingEntrance: NSObject {
         self.panel = panel
         window.addChildWindow(panel, ordered: .above)
 
-        let link = panel.displayLink(target: self, selector: #selector(step(_:)))
+        let proxy = Target()
+        proxy.entrance = self
+        let link = panel.displayLink(target: proxy, selector: #selector(Target.tick(_:)))
         let maximum = screen.maximumFramesPerSecond
         let refresh = Float(maximum > 0 ? maximum : 60)
         link.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, refresh), maximum: refresh, preferred: refresh)
@@ -58,7 +71,8 @@ final class OnboardingEntrance: NSObject {
         self.link = link
     }
 
-    @objc private func step(_ link: CADisplayLink) {
+    private func step(_ link: CADisplayLink) {
+        guard link === self.link else { return }
         guard let window, window.isVisible, let flow, let host,
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { finish(); return }
         let start = startTime ?? link.timestamp

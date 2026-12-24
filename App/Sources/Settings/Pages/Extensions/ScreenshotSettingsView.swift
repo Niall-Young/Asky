@@ -180,10 +180,12 @@ struct ScreenshotSettingsView: View {
         panel.allowsMultipleSelection = false
         panel.prompt = L10n.text("选择")
         panel.directoryURL = directory
-        guard panel.runModal() == .OK, let chosen = panel.url?.standardizedFileURL,
-              chosen.path != directory.path else { return }
-        app.preferences.screenshotSaveDirectoryPath = chosen.path == URL.downloadsDirectory.path ? nil : chosen.path
-        app.settingsToast.showSuccess(L10n.text("已保存"))
+        panel.beginSettingsSelection { url in
+            let chosen = url.standardizedFileURL
+            guard chosen.path != directory.path else { return }
+            app.preferences.screenshotSaveDirectoryPath = chosen.path == URL.downloadsDirectory.path ? nil : chosen.path
+            app.settingsToast.showSuccess(L10n.text("已保存"))
+        }
     }
 }
 

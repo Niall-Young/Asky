@@ -882,5 +882,174 @@ class SwiftSafetyTests(unittest.TestCase):
             self.assertFalse(any('GoodChrome.swift' in e for e in errors), errors)
 
 
+class RuntimeSafetyTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def swift(self, code, path='App/Sources/Example.swift'):
+        file = self.root / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(code, encoding='utf-8')
+
+    def assertLines(self, check, rule, lines):
+        errors = check(self.root)
+        self.assertEqual([e.split(': ')[0] for e in errors],
+                         [f'App/Sources/Example.swift:{line}' for line in lines], errors)
+        self.assertTrue(all(f': [{rule}] ' in e for e in errors), errors)
+
+    def test_e27_tracks_nested_executor_boundaries_and_exact_lines(self):
+        self.swift('''func run() async throws {
+            DispatchQueue.global(qos: .utility).async {
+                p.waitUntilExit()
+                Task { if ready { try input.readToEnd() } }
+            }
+            defer { p.waitUntilExit() }
+            try await blockingWork { try input.readToEnd() }
+            Task.detached(priority: .utility) { input.readDataToEndOfFile() }
+            Task(operation: { p.waitUntilExit() })
+            Task<Void, Never>(priority: .low) { p.waitUntilExit() }
+        }
+        actor Worker { func read() { try? input.readToEnd() } }
+        ''')
+        self.assertLines(rules.check_cooperative_pool_blocking, 'E27', [4, 6, 8, 9, 10, 12])
+
+    def test_e27_allows_blocking_workers_and_ignores_noncode(self):
+        self.swift('''func worker(callback: () async -> Void) { p.waitUntilExit() }
+            func run() async {
+                // p.waitUntilExit()
+                let sample = "input.readToEnd()"
+                Task { queue.async { p.waitUntilExit() } }
+                Task.detached { queue.sync(execute: { input.readDataToEndOfFile() }) }
+                await blockingWork { if ready { try? input.readToEnd() } }
+                /* } p.waitUntilExit() */
+            }
+        ''')
+        self.assertEqual(rules.check_cooperative_pool_blocking(self.root), [])
+
+    def test_e27_e29_source_roots_and_test_exclusion(self):
+        for folder in ['App/Sources', 'Packages/KulaCore/Sources', 'MCPBridge/Sources', 'App/Tests']:
+            self.swift('Task { p.waitUntilExit() }; Darwin.kill(pid, SIGKILL)', f'{folder}/ProcessSupport.swift')
+        for check in (rules.check_cooperative_pool_blocking, rules.check_subprocess_tree_termination):
+            errors = check(self.root)
+            self.assertEqual(len(errors), 3, errors)
+            self.assertFalse(any('Tests/' in e for e in errors))
+
+    def test_e28_checks_both_entry_points_and_each_nested_file_url(self):
+        self.swift('''let view = WKWebView()
+            // config.allowsContentJavaScript = false
+            let text = "config.userContentController.add(rules)"
+            view.loadFileURL(file, allowingReadAccessTo: file)
+            view.loadFileURL(resolve(file),
+                allowingReadAccessTo: resolve(file).deletingLastPathComponent())
+            view.loadFileURL(resolved, allowingReadAccessTo: parent)
+        ''')
+        self.assertLines(rules.check_wkwebview_preview_security, 'E28', [1, 1, 5, 7])
+        self.swift('''config.defaultWebpagePreferences.allowsContentJavaScript = false
+            view.loadFileURL(file, allowingReadAccessTo: file)''')
+        self.assertLines(rules.check_wkwebview_preview_security, 'E28', [2])
+        self.swift('''config.userContentController.add(rules)
+            let view = WKWebView(frame: .zero, configuration: config)''')
+        self.assertLines(rules.check_wkwebview_preview_security, 'E28', [2])
+
+    def test_e28_accepts_local_and_shared_policy_only_when_used(self):
+        policy = '''enum HTMLPreviewPolicy {
+            static func apply(_ config: WKWebViewConfiguration, rules: WKContentRuleList) {
+                config.defaultWebpagePreferences.allowsContentJavaScript = false
+                config.userContentController.add(rules)
+            }
+        }'''
+        self.swift(policy, 'App/Sources/Policy.swift')
+        preview = '''let view = WKWebView(frame: .zero, configuration: config)
+            view.loadFileURL(resolved, allowingReadAccessTo: resolved)'''
+        self.swift(preview)
+        self.assertLines(rules.check_wkwebview_preview_security, 'E28', [1, 1])
+        self.swift('HTMLPreviewPolicy.apply(config, rules: rules)\n' + preview)
+        self.assertEqual(rules.check_wkwebview_preview_security(self.root), [])
+        self.swift(policy + preview)
+        self.assertEqual(rules.check_wkwebview_preview_security(self.root), [])
+
+    def test_e28_rejects_message_handlers_and_incomplete_blockers(self):
+        source = '''let view = WKWebView(frame: .zero, configuration: config)
+            config.defaultWebpagePreferences.allowsContentJavaScript = false
+            let source = #"""
+            [{"trigger":{"url-filter":"^https?:"},"action":{"type":"block"}}]
+            """#
+            let rules = try await store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: source)
+            config.userContentController.add(self, name: "handler")
+            view.loadFileURL(file, allowingReadAccessTo: file)
+        '''
+        self.swift(source)
+        self.assertLines(rules.check_wkwebview_preview_security, 'E28', [3, 1])
+        self.swift(source.replace('^https?:', '.*').replace('self, name: "handler"', 'rules'))
+        self.assertEqual(rules.check_wkwebview_preview_security(self.root), [])
+
+    def test_e29_exact_module_paths_and_raw_signals(self):
+        for path in ('DirectActions/ProcessSupport.swift', 'DirectActions/Terminal.swift', 'ToolService/PluginProcess.swift'):
+            self.swift('kill(pid, SIGKILL)', f'Packages/KulaCore/Sources/{path}')
+        self.swift('''PluginProcessTree.terminate(process)
+            killpg(group, SIGTERM)
+            // kill(pid, 0)
+            let sample = "Darwin.kill(pid, SIGKILL)"
+            func kill() {}
+            kill(pid, SIGTERM)
+            Darwin.kill (pid, SIGKILL)''')
+        self.assertLines(rules.check_subprocess_tree_termination, 'E29', [6, 7])
+
+    def test_e30_display_link_and_file_panels_allow_alerts(self):
+        self.swift('''window.displayLink(target: proxy, selector: tick)
+            panel.displayLink(
+                target: self, selector: tick)
+            let picker = NSOpenPanel()
+            picker.runModal()
+            NSSavePanel().runModal()
+            func open(_ dialog: NSOpenPanel) { dialog.runModal() }
+            picker.beginSheetModal(for: window) { _ in }
+            picker.begin { _ in }
+            let alert = NSAlert()
+            alert.runModal()
+            // picker.runModal()
+            let sample = "window.displayLink(target: self)"
+        ''')
+        self.assertLines(rules.check_ui_lifecycle_and_io_hazards, 'E30', [2, 5, 6, 7])
+
+    def test_e30_view_body_checks_io_only_inside_views(self):
+        self.swift('''struct Row: SwiftUI.View {
+            var body: some SwiftUI.View {
+                if FileManager.default.fileExists(atPath: path) {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: path))
+                }
+                let url = NSWorkspace.shared.urlForApplication(toOpen: link)
+                Task.detached { FileManager.default.fileExists(atPath: path) }
+                DispatchQueue.global().async { NSWorkspace.shared.icon(forFile: path) }
+                Task { @MainActor in NSWorkspace.shared.icon(forFile: path) }
+            }
+            func worker() { FileManager.default.fileExists(atPath: path) }
+        }
+        struct Model { var body: some View { NSWorkspace.shared.icon(forFile: path) } }
+        ''')
+        self.assertLines(rules.check_ui_lifecycle_and_io_hazards, 'E30', [3, 4, 6, 9])
+
+    def test_e30_requires_unconditional_click_through_on_the_same_overlay(self):
+        self.swift('''func open() {
+            passive.level = .screenSaver
+            passive.ignoresMouseEvents = true
+            overlay.level = .screenSaver
+            if testing { overlay.ignoresMouseEvents = true }
+            level = .screenSaver
+            ignoresMouseEvents = false
+            // NSApplication.didResignActiveNotification
+            other.level = .screenSaver
+            other.ignoresMouseEvents = true
+            if interactive { other.ignoresMouseEvents = false }
+        }''')
+        self.assertLines(rules.check_ui_lifecycle_and_io_hazards, 'E30', [4, 6, 9])
+        self.swift('''panel.level = .screenSaver
+            center.addObserver(forName: NSApplication.didResignActiveNotification,
+                               object: nil, queue: .main) { _ in cancel() }''')
+        self.assertEqual(rules.check_ui_lifecycle_and_io_hazards(self.root), [])
+
+
 if __name__ == '__main__':
     unittest.main()

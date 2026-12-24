@@ -91,7 +91,7 @@ struct BackupSettingsView: View {
         panel.title = NSLocalizedString("导出配置", comment: "")
         panel.message = NSLocalizedString("不含 API Key 与本机权限", comment: "")
 
-        let handleURL: (URL) -> Void = { url in
+        panel.beginSettingsSelection { url in
             do {
                 let data = try ConfigurationBackupService.exportData(from: app, sections: selection)
                 try data.write(to: url, options: .atomic)
@@ -103,15 +103,6 @@ struct BackupSettingsView: View {
                     message: error.localizedDescription
                 )
             }
-        }
-
-        if let window = NSApp.keyWindow {
-            panel.beginSheetModal(for: window) { response in
-                guard response == .OK, let url = panel.url else { return }
-                handleURL(url)
-            }
-        } else if panel.runModal() == .OK, let url = panel.url {
-            handleURL(url)
         }
     }
 
@@ -163,7 +154,7 @@ struct BackupImportButton<Label: View>: View {
         panel.allowsMultipleSelection = false
         panel.title = NSLocalizedString("导入配置", comment: "")
 
-        let handleURL: (URL) -> Void = { url in
+        panel.beginSettingsSelection { url in
             do {
                 let values = try url.resourceValues(forKeys: [.fileSizeKey])
                 if let size = values.fileSize, size > AskyConfigurationBackup.maxImportFileBytes {
@@ -186,15 +177,6 @@ struct BackupImportButton<Label: View>: View {
                     message: error.localizedDescription
                 )
             }
-        }
-
-        if let window = NSApp.keyWindow {
-            panel.beginSheetModal(for: window) { response in
-                guard response == .OK, let url = panel.url else { return }
-                handleURL(url)
-            }
-        } else if panel.runModal() == .OK, let url = panel.url {
-            handleURL(url)
         }
     }
 

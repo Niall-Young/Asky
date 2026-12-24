@@ -199,12 +199,13 @@ struct AICapabilitiesSettingsView: View {
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
         panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let path = url.path.hasPrefix(home + "/") ? "~" + url.path.dropFirst(home.count) : url.path
-        guard !settings.skillDirectories.contains(path) else { return }
-        settings.skillDirectories.append(path)
-        save()
+        panel.beginSettingsSelection { url in
+            let home = FileManager.default.homeDirectoryForCurrentUser.path
+            let path = url.path.hasPrefix(home + "/") ? "~" + url.path.dropFirst(home.count) : url.path
+            guard !settings.skillDirectories.contains(path) else { return }
+            settings.skillDirectories.append(path)
+            save()
+        }
     }
 
     // MARK: persistence

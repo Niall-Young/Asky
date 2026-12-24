@@ -380,9 +380,10 @@ struct PluginExtensionSettingsView: View {
         if !trimmedLocalDirectory.isEmpty {
             panel.directoryURL = URL(filePath: trimmedLocalDirectory).deletingLastPathComponent()
         }
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        localDirectory = url.path
-        repositoryError = ""
+        panel.beginSettingsSelection { url in
+            localDirectory = url.path
+            repositoryError = ""
+        }
     }
     private func installFromDialog() {
         do {
