@@ -14,11 +14,14 @@ enum MCPToolPermission {
         }
     }
 
-    var tone: SettingsStatusBadge.Tone {
+    @MainActor @ViewBuilder var tag: some View {
         switch self {
-        case .readOnly: .neutral
-        case .write: .warning
-        case .destructive: .negative
+        case .readOnly:
+            LauncherCommandTag(text: title)
+        case .write:
+            InlineTag(text: title, foreground: .kWarning, fill: ThemeColor.kBackgroundWarningSubtle)
+        case .destructive:
+            InlineTag(text: title, foreground: .kTextNegative, fill: ThemeColor.kTextNegative.opacity(0.1))
         }
     }
 }
@@ -281,7 +284,7 @@ private struct MCPToolRow: View {
                         .foregroundStyle(ThemeColor.kText)
                         .lineLimit(1).truncationMode(.middle)
                         .help(tool.remoteName)
-                    SettingsStatusBadge(title: tool.permission.title, tone: tool.permission.tone)
+                    tool.permission.tag
                 }
                 .opacity(enabled ? 1 : 0.55)
                 Spacer(minLength: 0)
