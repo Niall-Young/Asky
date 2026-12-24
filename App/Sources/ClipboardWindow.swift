@@ -421,7 +421,10 @@ final class ClipboardController {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.panel.level = .floating
-                ContentPreviewWindow.quick.captureShortcut(in: self.panel) { [weak self] event in
+                ContentPreviewWindow.quick.captureShortcut(
+                    in: self.panel,
+                    shortcuts: [self.app.preferences.shortcut(.clipboardPreview)]
+                ) { [weak self] event in
                     self?.previewFile(for: event) != nil
                 }
             }

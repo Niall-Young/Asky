@@ -243,7 +243,11 @@ final class LauncherController {
             guard let self else { return }
             if key {
                 self.applyInputSourceIfFocused()
-                ContentPreviewWindow.quick.captureShortcut(in: self.panel) { [weak self] event in
+                let previewShortcuts = [
+                    self.model.actionPreferences.shortcut(.launcherPreview),
+                    self.model.actionPreferences.shortcut(.clipboardPreview),
+                ]
+                ContentPreviewWindow.quick.captureShortcut(in: self.panel, shortcuts: previewShortcuts) { [weak self] event in
                     guard let self else { return false }
                     if self.presentation.isClipboard && self.model.activeForm == nil {
                         return self.clipboard.previewFile(for: event) != nil

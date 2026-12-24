@@ -79,6 +79,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
 
     var isVisible: Bool { isWindowLoaded && window?.isVisible == true }
     var isExpanded: Bool { chromeState.isExpanded }
+    var isCapturingSystemShortcut: Bool { shortcutCapture != nil }
 
     func show(image: NSImage, label: String) {
         let level = NSApp.keyWindow?.level ?? .normal
@@ -237,7 +238,12 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         isShowing(from: owner) && window?.isVisible == true && window?.frame.contains(point) == true
     }
 
-    func captureShortcut(in panel: NSPanel, when shouldRoute: @escaping (NSEvent) -> Bool) {
+    func captureShortcut(in panel: NSPanel, shortcuts: [LauncherActionShortcut],
+                         when shouldRoute: @escaping (NSEvent) -> Bool) {
+        guard shortcuts.contains(where: \.requiresSystemPreviewCapture) else {
+            releaseShortcut(in: panel)
+            return
+        }
         shortcutWindow = panel
         shouldRouteShortcut = shouldRoute
         if shortcutCapture == nil {
@@ -310,7 +316,9 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
 
     func windowDidBecomeKey(_ notification: Notification) {
         guard let panel = window as? PreviewPanel, originPanel != nil else { return }
-        captureShortcut(in: panel) { [weak panel] event in panel?.shortcut.matches(event) == true }
+        captureShortcut(in: panel, shortcuts: [panel.shortcut]) { [weak panel] event in
+            panel?.shortcut.matches(event) == true
+        }
     }
 
     func windowDidResignKey(_ notification: Notification) {

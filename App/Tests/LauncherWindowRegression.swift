@@ -272,6 +272,7 @@ enum LauncherWindowRegression {
 
         func key(_ code: UInt16, _ modifiers: NSEvent.ModifierFlags, in window: NSWindow, repeatKey: Bool = false) {
             let character = switch code {
+            case 16: "y"
             case 36: "\r"
             case 40: "k"
             case 49: " "
@@ -301,8 +302,11 @@ enum LauncherWindowRegression {
         func previewShortcut(_ code: UInt16, _ modifiers: NSEvent.ModifierFlags, in window: NSWindow) async throws {
             guard systemKeys else { key(code, modifiers, in: window); return }
             try require(window.isKeyWindow, "the target window must own the keyboard before posting a shortcut")
-            var flags: CGEventFlags = .maskControl
+            var flags: CGEventFlags = []
+            if modifiers.contains(.command) { flags.insert(.maskCommand) }
+            if modifiers.contains(.control) { flags.insert(.maskControl) }
             if modifiers.contains(.shift) { flags.insert(.maskShift) }
+            if modifiers.contains(.option) { flags.insert(.maskAlternate) }
             for down in [true, false] {
                 let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)!
                 event.flags = flags
@@ -311,8 +315,8 @@ enum LauncherWindowRegression {
             }
         }
 
-        func open(_ label: String, from panel: NSWindow, code: UInt16 = 49,
-                  modifiers: NSEvent.ModifierFlags = .control) async throws -> NSWindow {
+        func open(_ label: String, from panel: NSWindow, code: UInt16 = 16,
+                  modifiers: NSEvent.ModifierFlags = .command) async throws -> NSWindow {
             try await previewShortcut(code, modifiers, in: panel)
             for _ in 0..<15 {
                 if let preview = ContentPreviewWindow.quick.window, preview.isKeyWindow, preview.title == label { break }
@@ -397,7 +401,7 @@ enum LauncherWindowRegression {
             for url in [markdown, image, video, csv, json, source] {
                 try selectLauncherFile(url)
                 try require(model.secondaryActions.first?.title == "快速预览" &&
-                            model.secondaryActions.first?.shortcut == "⌃ Space",
+                            model.secondaryActions.first?.shortcut == "⌘ Y",
                             "supported files show Quick Preview first with its shortcut")
                 let preview = try await open(url.lastPathComponent, from: launcherPanel)
                 if let expected = [csv: csvText, json: jsonText, source: sourceText][url] {
@@ -481,13 +485,13 @@ enum LauncherWindowRegression {
             if item.filePaths == [csv.path] { try await checkText(csvText, in: preview, highlighted: false) }
             else if item.filePaths == [video.path] { try await checkVideo(in: preview) }
             else if item.kind == .text { try await checkText(clipboardText, in: preview, highlighted: false) }
-            try await previewShortcut(49, .control, in: preview)
+            try await previewShortcut(16, .command, in: preview)
             try await Task.sleep(for: .milliseconds(100))
             try require(!preview.isVisible && clipboardPanel.isKeyWindow && clipboard.selectedItem?.id == item.id,
-                        "Control-Space closes the preview and restores the clipboard selection")
+                        "Command-Y closes the preview and restores the clipboard selection")
         }
         clipboard.select(entries[5])
-        key(49, .control, in: clipboardPanel)
+        key(16, .command, in: clipboardPanel)
         try require(ContentPreviewWindow.quick.window?.isVisible == false, "a batch of files has no single-file preview")
         for item in entries.dropFirst(5) {
             clipboard.select(item)
@@ -527,7 +531,7 @@ enum LauncherWindowRegression {
                     "clicking the first clipboard menu row opens the Markdown preview")
         if let preview = ContentPreviewWindow.quick.window { key(53, [], in: preview) }
         try await Task.sleep(for: .milliseconds(100))
-        key(49, .control, in: clipboardPanel)
+        key(16, .command, in: clipboardPanel)
         try require(ContentPreviewWindow.quick.window?.isVisible == false, "the old shortcut is released on remap")
         let preview = try await open(markdown.lastPathComponent, from: clipboardPanel, code: 35, modifiers: [.control, .shift])
         clipboard.hide()

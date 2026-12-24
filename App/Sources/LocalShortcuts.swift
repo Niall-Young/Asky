@@ -120,7 +120,7 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
         case .copyName: .init(code: 47, modifiers: 768, label: "⌘⇧ .")
         case .copyCommandLink: .init(code: 8, modifiers: 768, label: "⇧⌘ C")
         case .fileInfo: .init(code: 34, modifiers: 256, label: "⌘ I")
-        case .launcherPreview, .clipboardPreview: .init(code: 49, modifiers: 4096, label: "⌃ Space")
+        case .launcherPreview, .clipboardPreview: .init(code: 16, modifiers: 256, label: "⌘ Y")
         case .execute, .quickInsert: .init(code: 36, modifiers: 0, label: "↵")
         case .askAI: .init(code: 36, modifiers: 768, label: "⇧⌘ ↵")
         case .launcherMore, .previewMore: .init(code: 40, modifiers: 256, label: "⌘ K")
@@ -221,6 +221,11 @@ extension LauncherActionShortcut {
     }
 
     var isDoubleTapModifier: Bool { doubleTapModifier != nil }
+
+    /// Only Control-Space collides with macOS's system input-source switcher and needs a session event tap.
+    var requiresSystemPreviewCapture: Bool {
+        code == UInt32(kVK_Space) && modifiers == UInt32(controlKey)
+    }
 
     func hasSameKeys(as other: Self) -> Bool { code == other.code && modifiers == other.modifiers }
 
