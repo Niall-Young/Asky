@@ -330,4 +330,141 @@ struct ScreenshotCoreTests {
         #expect(cropped.width == 100)
         #expect(cropped.height == 80)
     }
+
+    @Test func detectsUnobstructedWindowOnScreen() {
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let topNonOverlapping = ScreenshotWindowCandidate(
+            windowID: 1, ownerPID: 10, ownerName: "TopAside", title: "",
+            frame: CGRect(x: 20, y: 20, width: 160, height: 120), layer: 3, alpha: 1
+        )
+        let launcher = ScreenshotWindowCandidate(
+            windowID: 2, ownerPID: 20, ownerName: "Asky", title: "",
+            frame: CGRect(x: 300, y: 200, width: 600, height: 380), layer: 3, alpha: 1
+        )
+        let occludedBehind = ScreenshotWindowCandidate(
+            windowID: 3, ownerPID: 30, ownerName: "Safari", title: "",
+            frame: CGRect(x: 250, y: 150, width: 800, height: 500), layer: 0, alpha: 1
+        )
+        let partialOffscreen = ScreenshotWindowCandidate(
+            windowID: 4, ownerPID: 40, ownerName: "Offscreen", title: "",
+            frame: CGRect(x: -50, y: 200, width: 200, height: 200), layer: 0, alpha: 1
+        )
+        let windows = [topNonOverlapping, launcher, occludedBehind, partialOffscreen]
+
+        #expect(ScreenshotCropGeometry.isWindowUnobstructed(topNonOverlapping, in: windows, screenFrame: screen))
+        #expect(ScreenshotCropGeometry.isWindowUnobstructed(launcher, in: windows, screenFrame: screen))
+        #expect(!ScreenshotCropGeometry.isWindowUnobstructed(occludedBehind, in: windows, screenFrame: screen))
+        #expect(!ScreenshotCropGeometry.isWindowUnobstructed(partialOffscreen, in: windows, screenFrame: screen))
+    }
+
+    private func makeRGBAImage(width: Int, height: Int, fill: (Int, Int) -> (UInt8, UInt8, UInt8, UInt8)) throws -> CGImage {
+        let bytesPerRow = width * 4
+        var buffer = [UInt8](repeating: 0, count: height * bytesPerRow)
+        for y in 0..<height {
+            for x in 0..<width {
+                let (r, g, b, a) = fill(x, y)
+                let off = y * bytesPerRow + x * 4
+                buffer[off] = r
+                buffer[off + 1] = g
+                buffer[off + 2] = b
+                buffer[off + 3] = a
+            }
+        }
+        let colorSpace = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let provider = try #require(CGDataProvider(data: Data(buffer) as CFData))
+        return try #require(CGImage(
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: bytesPerRow,
+            space: colorSpace,
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: false,
+            intent: .defaultIntent
+        ))
+    }
+
+    private func readRGBA(_ image: CGImage, x: Int, y: Int) throws -> (UInt8, UInt8, UInt8, UInt8) {
+        let bytesPerRow = image.width * 4
+        var buffer = [UInt8](repeating: 0, count: image.height * bytesPerRow)
+        let colorSpace = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let ctx = try #require(CGContext(
+            data: &buffer,
+            width: image.width,
+            height: image.height,
+            bitsPerComponent: 8,
+            bytesPerRow: bytesPerRow,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let off = y * bytesPerRow + x * 4
+        return (buffer[off], buffer[off + 1], buffer[off + 2], buffer[off + 3])
+    }
+
+    @Test func compositesDisplayBackdropWithRoundedMaskAndShadow() throws {
+        // Real on-screen Liquid Glass appearance (bright frosted light gray ~238).
+        let displayCrop = try makeRGBAImage(width: 40, height: 30) { _, _ in (238, 240, 242, 255) }
+
+        // Isolated shadowless window capture: darkened opaque interior (118) with transparent corners
+        // and a 1px anti-aliased edge at (1, 1) with alpha = 128.
+        let windowMask = try makeRGBAImage(width: 40, height: 30) { x, y in
+            if x == 0 && y == 0 { return (0, 0, 0, 0) }
+            if x == 1 && y == 1 { return (59, 59, 59, 128) }
+            return (118, 118, 118, 255)
+        }
+
+        // Shadowless composite: keeps transparent corner, bright frosted interior, anti-aliased edge.
+        let shadowless = ScreenshotImageEncoder.compositingDisplayWindowBackdrop(
+            displayCrop: displayCrop, windowMask: windowMask, shadowedWindow: nil
+        )
+        #expect(shadowless.width == 40 && shadowless.height == 30)
+        #expect(try readRGBA(shadowless, x: 0, y: 0) == (0, 0, 0, 0))
+        #expect(try readRGBA(shadowless, x: 20, y: 15) == (238, 240, 242, 255))
+        let aaShadowless = try readRGBA(shadowless, x: 1, y: 1)
+        #expect(aaShadowless.3 == 128)
+        #expect(abs(Int(aaShadowless.0) - 119) <= 2)
+
+        // Shadowed capture (60x50): window sits at offset (10, 8), surrounded by black shadow (alpha = 80).
+        let shadowed = try makeRGBAImage(width: 60, height: 50) { x, y in
+            let cx = x - 10
+            let cy = y - 8
+            if (0..<40).contains(cx) && (0..<30).contains(cy) {
+                if cx == 0 && cy == 0 { return (0, 0, 0, 80) }
+                if cx == 1 && cy == 1 { return (59, 59, 59, 168) } // 128 + 80 * (1 - 128/255)
+                return (118, 118, 118, 255)
+            }
+            if (4..<56).contains(x) && (2..<46).contains(y) {
+                return (0, 0, 0, 80)
+            }
+            return (0, 0, 0, 0)
+        }
+
+        let composited = ScreenshotImageEncoder.compositingDisplayWindowBackdrop(
+            displayCrop: displayCrop, windowMask: windowMask, shadowedWindow: shadowed
+        )
+        #expect(composited.width == 60 && composited.height == 50)
+        // Outer shadow and corner shadow remain untouched.
+        #expect(try readRGBA(composited, x: 5, y: 5) == (0, 0, 0, 80))
+        #expect(try readRGBA(composited, x: 10, y: 8) == (0, 0, 0, 80))
+        // Interior switches from darkened (118) to real screen Liquid Glass (238, 240, 242).
+        #expect(try readRGBA(composited, x: 30, y: 23) == (238, 240, 242, 255))
+        // Anti-aliased edge keeps shadow alpha behind bright glass RGB without dark fringe.
+        let aaShadowed = try readRGBA(composited, x: 11, y: 9)
+        #expect(aaShadowed.3 == 168)
+        #expect(abs(Int(aaShadowed.0) - 119) <= 2)
+    }
+
+    @Test func preservesPureAlphaTransparentWindowWithoutSubstitutingDisplayCrop() throws {
+        let displayCrop = try makeRGBAImage(width: 40, height: 30) { _, _ in (250, 250, 250, 255) }
+        // Pure semi-transparent window (alphaValue = 0.5, no opaque CABackdropLayer).
+        let windowMask = try makeRGBAImage(width: 40, height: 30) { _, _ in (64, 64, 64, 128) }
+        let result = ScreenshotImageEncoder.compositingDisplayWindowBackdrop(
+            displayCrop: displayCrop, windowMask: windowMask, shadowedWindow: nil
+        )
+        #expect(try readRGBA(result, x: 20, y: 15) == (64, 64, 64, 128))
+    }
 }

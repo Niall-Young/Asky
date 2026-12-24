@@ -159,6 +159,29 @@ public enum ScreenshotCropGeometry {
         isSelectableWindowLayer(candidate.layer) && selection == candidate.frame
     }
 
+    /// Returns `true` when `candidate` sits completely within `screenFrame` and no higher-z window
+    /// in front-to-back `candidates` overlaps its frame. In that state the frozen display crop holds
+    /// the exact on-screen appearance of translucent (`NSGlassEffectView` / `NSVisualEffectView`)
+    /// backdrops without any occluding window stamped on top.
+    public static func isWindowUnobstructed(
+        _ candidate: ScreenshotWindowCandidate,
+        in candidates: [ScreenshotWindowCandidate],
+        screenFrame: CGRect
+    ) -> Bool {
+        guard screenFrame.insetBy(dx: -1, dy: -1).contains(candidate.frame) else {
+            return false
+        }
+        for other in candidates {
+            if other.windowID == candidate.windowID {
+                return true
+            }
+            if other.frame.intersects(candidate.frame) {
+                return false
+            }
+        }
+        return false
+    }
+
     /// Returns the frontmost selectable window (normal or floating overlay) containing `point`
     /// in AppKit global coordinates. `candidates` must be ordered front-to-back.
     public static func bestWindow(

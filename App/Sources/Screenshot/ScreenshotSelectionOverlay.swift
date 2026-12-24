@@ -534,14 +534,35 @@ final class ScreenshotSelectionOverlaySession {
         // Shadow padding would shift vectors out of their display-local viewport.
         let annotated = annotationCanvas?.session.document.annotations.isEmpty == false
         let shadow = includeWindowShadow && !annotated && (action == .copy || action == .save || action == .askAI)
+        let unobstructed = ScreenshotCropGeometry.isWindowUnobstructed(
+            candidate, in: displayFrame.windows, screenFrame: displayFrame.screenFrame
+        )
         pendingCapture = Task { [weak self, includeCursor] in
             let clean = await snappedWindow.value
             guard !Task.isCancelled else { return }
-            var image = clean ?? crop
-            if shadow, let framed = try? await ScreenshotCaptureEngine.captureWindow(
+            let image: CGImage
+            if let clean {
+                if shadow, let framed = try? await ScreenshotCaptureEngine.captureWindow(
+                    windowID: candidate.windowID, includeShadow: true, includeCursor: includeCursor
+                ) {
+                    image = unobstructed
+                        ? ScreenshotImageEncoder.compositingDisplayWindowBackdrop(
+                            displayCrop: crop, windowMask: clean, shadowedWindow: framed
+                        )
+                        : framed
+                } else {
+                    image = unobstructed
+                        ? ScreenshotImageEncoder.compositingDisplayWindowBackdrop(
+                            displayCrop: crop, windowMask: clean, shadowedWindow: nil
+                        )
+                        : clean
+                }
+            } else if shadow, let framed = try? await ScreenshotCaptureEngine.captureWindow(
                 windowID: candidate.windowID, includeShadow: true, includeCursor: includeCursor
             ) {
                 image = framed
+            } else {
+                image = crop
             }
             guard let self, !Task.isCancelled else { return }
             self.pendingCapture = nil

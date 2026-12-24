@@ -702,7 +702,25 @@ private enum ScreenshotAnnotationRegression {
         for y in [24, 115, 120] {
             precondition(ScreenshotImageEncoder.samplePixel(in: preview, x: 24, y: y) == red)
         }
-        print("PASS transparent single-window configuration and clipped preview shadow")
+
+        // Preview tray thumbnail view must preserve transparent margins instead of filling opaque charcoal.
+        let nsWindowImage = NSImage(cgImage: window, size: NSSize(width: 160, height: 100))
+        let previewSurface = DraggableScreenshotNSView(image: nsWindowImage, fileURL: URL(filePath: "/tmp/test.png"))
+        previewSurface.frame = CGRect(x: 0, y: 0, width: 160, height: 100)
+        precondition(!previewSurface.isOpaque)
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 160, pixelsHigh: 100,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .calibratedRGB, bytesPerRow: 0, bitsPerPixel: 0
+        )!
+        previewSurface.cacheDisplay(in: previewSurface.bounds, to: rep)
+        let cornerColor = rep.colorAt(x: 2, y: 2)!
+        precondition(cornerColor.alphaComponent < 0.01,
+                     "DraggableScreenshotNSView must not paint an opaque dark fill under transparent edges")
+        let centerColor = rep.colorAt(x: 80, y: 50)!
+        precondition(centerColor.alphaComponent > 0.99,
+                     "DraggableScreenshotNSView must still draw the opaque screenshot body")
+        print("PASS transparent single-window configuration, clipped preview shadow, and transparent preview tray")
     }
 
     private static func checkFloatingSurfaceLegacyFallback() {

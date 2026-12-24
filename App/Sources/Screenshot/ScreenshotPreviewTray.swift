@@ -376,7 +376,7 @@ private struct DraggableScreenshotSurface: NSViewRepresentable {
     }
 }
 
-private final class DraggableScreenshotNSView: NSView, NSDraggingSource {
+final class DraggableScreenshotNSView: NSView, NSDraggingSource {
     private var image: NSImage
     private var fileURL: URL
     private var mouseDownLocation: CGPoint?
@@ -388,10 +388,13 @@ private final class DraggableScreenshotNSView: NSView, NSDraggingSource {
         self.fileURL = fileURL
         super.init(frame: .zero)
         wantsLayer = true
+        layer?.backgroundColor = NSColor.clear.cgColor
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    override var isOpaque: Bool { false }
 
     func update(image: NSImage, fileURL: URL) {
         self.image = image
@@ -400,11 +403,6 @@ private final class DraggableScreenshotNSView: NSView, NSDraggingSource {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        if let ctx = NSGraphicsContext.current?.cgContext {
-            ctx.setFillColor(CGColor(srgbRed: 0.14, green: 0.14, blue: 0.14, alpha: 1))
-            ctx.fill(bounds)
-        }
-
         let imgSize = image.size
         guard imgSize.width > 0, imgSize.height > 0 else { return }
         let scale = max(bounds.width / imgSize.width, bounds.height / imgSize.height)
