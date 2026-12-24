@@ -104,9 +104,11 @@ Asky 的官方功能随应用提供，需要更多功能时可以[开发自己�
 
 在 **设置 › MCP › 添加 MCP 服务** 中填写本地命令与参数（stdio），或输入远程地址（Streamable HTTP 或 SSE）。也可点击 **添加** 左侧的 **编辑 JSON**，在弹窗中粘贴 `mcpServers` 配置，一次添加多个本地或远程服务。
 
-服务列表显示名称和当前状态（如已启用、未启用、需授权或连接失败）。点击服务可查看连接与授权状态、启用、停用或删除服务。
+服务列表显示名称和当前状态（如已启用、未启用、需授权或连接失败）。点击服务后，可用 **启用** 开关控制连接，或点击 **配置** 在弹窗中修改表单或编辑 JSON。要删除服务，点击详情页右上角的垃圾桶并确认。
 
-添加需要 OAuth 的远程服务后，Asky 会自动进入该服务详情并打开浏览器完成登录授权；也可随时在详情页顶部点击 **授权登录** 或 **取消**。支持动态注册的服务（如 Figma、Cloudflare）无需填写客户端信息；其他服务可在 **编辑 JSON** 中配置 `oauth.clientId` 与 `scopes`。OAuth 令牌保存在钥匙串中，不会显示在 JSON 编辑器里。
+添加需要 OAuth 的远程服务后，Asky 会自动进入该服务详情并打开浏览器。详情页的 **授权登录** 行显示授权状态，点击可登录、取消正在进行的授权、重新授权或退出授权。
+
+支持动态注册的服务（如 Figma、Cloudflare）无需填写客户端信息。其他服务可在 **编辑 JSON** 中配置 `oauth.clientId` 与 `scopes`。OAuth 令牌保存在钥匙串中，不会显示在 JSON 编辑器里。
 
 启用的服务会在启动时自动连接。点击服务可查看各工具的权限，勾选或取消勾选即可启用或停用工具。点击「工具」右侧的刷新按钮可重新连接服务并更新列表。
 
@@ -355,9 +357,11 @@ Both are available to Asky’s own AI by default and can also be explicitly enab
 
 In **Settings › MCP › Add MCP Server**, enter a local command and arguments (stdio) or a remote URL (Streamable HTTP or SSE). To add multiple local or remote servers at once, select **Edit JSON** to the left of **Add** and paste a `mcpServers` configuration into the dialog.
 
-The list shows each server’s name and current status (such as On, Off, Authorization required, or Connection failed). Select a server to check its connection and authorization status, enable or disable it, or remove it.
+The list shows each server’s name and current status (such as On, Off, Authorization required, or Connection failed). Select a server to turn it on or off with **Enable**. Choose **Configure** to edit the form or JSON in a dialog. To remove the server, click the trash icon in the top-right corner and confirm.
 
-After adding a remote server that requires OAuth, Asky opens its details and launches your browser to sign in automatically; you can also select **Sign in** or **Cancel** at the top of the details page at any time. Servers that support dynamic registration (such as Figma and Cloudflare) need no client details; for other servers, configure `oauth.clientId` and `scopes` in **Edit JSON**. OAuth tokens stay in Keychain and never appear in the JSON editor.
+When you add a remote server that requires OAuth, Asky opens its details and launches your browser for sign-in. The **Sign in** row shows the authorization status. Select it to sign in, cancel a pending request, renew access, or sign out.
+
+Servers that support dynamic registration (such as Figma and Cloudflare) need no client details. For other servers, configure `oauth.clientId` and `scopes` in **Edit JSON**. OAuth tokens stay in Keychain and never appear in the JSON editor.
 
 Enabled servers connect at startup. Select a server to review each tool’s permissions and use the checkboxes to enable or disable individual tools. Use the refresh button next to **Tools** to reconnect to the server and update the list.
 

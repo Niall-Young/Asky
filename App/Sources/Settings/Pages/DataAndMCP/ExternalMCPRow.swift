@@ -50,27 +50,30 @@ struct MCPServerState: Equatable {
         Task { await app.tools.externalMCP.cancelOAuth(id: id) }
     }
 
-    @MainActor func oauthActions(_ app: AppModel, id: String, includeLogin: Bool = true) -> [SettingsMoreMenuItem] {
-        var items: [SettingsMoreMenuItem] = []
-        if supportsOAuth && includeLogin {
-            items.append(.action(loginTitle, icon: "person.crop.circle", disabled: authorizing || status == .connecting) {
-                authorize(app, id: id)
-            })
-        }
-        if hasCredential {
-            items.append(.action(L10n.text("退出授权"), icon: "xmark", disabled: authorizing) {
-                logout(app, id: id)
-            })
-        }
-        return items
-    }
-
-    @MainActor private func logout(_ app: AppModel, id: String) {
+    @MainActor func logout(_ app: AppModel, id: String) {
         guard !authorizing else { return }
         Task {
             do { try await app.tools.externalMCP.clearOAuth(id: id) }
             catch { app.settingsToast.showError(error.localizedDescription) }
         }
+    }
+}
+
+extension MCPServerState {
+    init(server: ExternalMCPServerConfig, status: ExternalMCPServerStatus, challenged: Bool,
+         hasCredential: Bool, authorizing: Bool) {
+        let hasAuthHeader = server.headerKeys.contains { $0.lowercased() == "authorization" }
+        // A remote endpoint without a custom header need not implement OAuth.
+        let supportsOAuth = server.kind == .remote && !hasAuthHeader &&
+            (server.oauth != nil || challenged || status.authorizationDetail != nil || hasCredential || authorizing)
+        self.init(name: server.name, enabled: server.enabled, status: status, disabledTools: server.disabledTools,
+                  supportsOAuth: supportsOAuth, hasCredential: hasCredential, authorizing: authorizing)
+    }
+
+    var authorizationSummary: String {
+        if authorizing { return L10n.text("授权中") }
+        if status.authorizationDetail != nil { return L10n.text("需授权") }
+        return hasCredential ? L10n.text("已授权") : L10n.text("未授权")
     }
 }
 

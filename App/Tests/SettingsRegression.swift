@@ -3359,6 +3359,56 @@ enum SettingsRegression {
             }
         }
 
+        let scheme: ColorScheme = window.appearance?.name == .darkAqua ? .dark : .light
+        func snapshot(_ view: NSView, _ name: String) throws {
+            guard CommandLine.arguments.contains("--snapshots") else { return }
+            let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            try bitmap.representation(using: .png, properties: [:])!.write(
+                to: URL(filePath: "build/external-mcp-\(name)-\(scheme).png"))
+        }
+        let desktop = ExternalMCPServerConfig(name: "Figma Desktop", kind: .remote, url: "http://127.0.0.1:3845/mcp")
+        let local = ExternalMCPServerConfig(name: "Local", kind: .local, command: "npx", args: Array(repeating: "arg", count: 20))
+        for server in [desktop, local] {
+            var closed = false
+            let host = try await mount(Color.clear.frame(width: 800, height: 580).settingsDialog(isPresented: true) {
+                ExternalMCPEditor(app: model, server: .init(config: server)) { closed = true }
+            }.environment(\.colorScheme, scheme))
+            let overlays = host.subviews.compactMap { $0 as? SettingsDialogOverlay }
+            precondition(overlays.count == 1 && !window.isKeyWindow)
+            let card = overlays[0].card
+            precondition(card.bounds.width == SettingsMetrics.dialogWidthStandard && card.bounds.height < 580)
+            let fields = descendants(card).compactMap { $0 as? NSTextField }
+            precondition(fields.contains { $0.stringValue == server.name })
+            if server.kind == .remote {
+                precondition(fields.contains { $0.stringValue == desktop.url })
+                try snapshot(card, "configuration")
+            } else {
+                precondition(descendants(card).compactMap { $0 as? NSScrollView }.contains {
+                    ($0.documentView?.bounds.height ?? 0) > $0.contentSize.height
+                })
+            }
+            let buttons = descendants(card).compactMap { $0 as? LegacyCompatibleButton }
+            precondition(buttons.contains { $0.keyEquivalent == "\r" && $0.isEnabled })
+            let cancel = buttons.first { $0.keyEquivalent == "\u{1b}" }!
+            _ = cancel.sendAction(cancel.action, to: cancel.target)
+            precondition(closed)
+        }
+
+        if CommandLine.arguments.contains("--snapshots") {
+            for oauth in [false, true] {
+                let state = MCPServerState(server: desktop, status: oauth ? .needsAuthorization("") : .connected(tools: [], connectedAt: Date()),
+                                           challenged: oauth, hasCredential: false, authorizing: false)
+                let page = try await mount(ExternalMCPDetail(app: model, id: desktop.id, state: state, back: {})
+                    .toggleStyle(.settingsSwitch)
+                    .frame(width: SettingsMetrics.detailMinimumWidth, height: 360)
+                    .overlay(alignment: .topTrailing) { SettingsWindowCloseButton {}.padding(.top, 10).padding(.trailing, 12) }
+                    .background(SolidWindowPalette.settingsWindowBackground(scheme))
+                    .environment(\.colorScheme, scheme))
+                try snapshot(page, oauth ? "oauth" : "detail")
+            }
+        }
+
         let mixed = #"{"mcpServers":{"local":{"command":"npx"},"remote":{"url":"https://example.com/mcp"}}}"#
         for editing in [false, true] {
             var saved: [ParsedExternalMCPServer] = []
@@ -4643,15 +4693,27 @@ enum SettingsRegression {
         precondition(mcpServerSummary(enabled: true, status: .connecting, authorizing: false) == L10n.text("连接中"))
         precondition(mcpServerSummary(enabled: true, status: .connected(tools: [], connectedAt: Date()), authorizing: false) == L10n.text("已启用"))
         precondition(mcpServerSummary(enabled: false, status: required, authorizing: false) == L10n.text("未启用"))
-        let failedRemote = MCPServerState(name: "Remote", enabled: true, status: .failed("err"), supportsOAuth: true)
-        precondition(!failedRemote.showsAuthorizationBanner && failedRemote.showsInlineLogin)
-        let challengedRemote = MCPServerState(name: "Remote", enabled: true, status: required, supportsOAuth: true)
-        precondition(challengedRemote.showsAuthorizationBanner && !challengedRemote.showsInlineLogin)
-        let connectedRemote = MCPServerState(name: "Remote", enabled: true,
-                                             status: .connected(tools: [], connectedAt: Date()), supportsOAuth: true)
-        precondition(!connectedRemote.showsAuthorizationBanner && !connectedRemote.showsInlineLogin)
-        let localServer = MCPServerState(name: "Local", enabled: true, status: .failed("err"), supportsOAuth: false)
-        precondition(!localServer.showsAuthorizationBanner && !localServer.showsInlineLogin)
+        var server = ExternalMCPServerConfig(name: "Remote", kind: .remote)
+        func state(_ status: ExternalMCPServerStatus, challenged: Bool = false, credential: Bool = false,
+                   authorizing: Bool = false) -> MCPServerState {
+            MCPServerState(server: server, status: status, challenged: challenged,
+                           hasCredential: credential, authorizing: authorizing)
+        }
+        let connected = ExternalMCPServerStatus.connected(tools: [], connectedAt: Date())
+        precondition(!state(connected).supportsOAuth && state(connected).showsTools)
+        precondition(!state(.failed("err")).supportsOAuth)
+        precondition(state(required).supportsOAuth && !state(required).showsTools)
+        precondition(state(required, credential: true).authorizationSummary == L10n.text("需授权"))
+        precondition(state(.disconnected, challenged: true).supportsOAuth)
+        precondition(state(connected, credential: true).authorizationSummary == L10n.text("已授权"))
+        precondition(state(connected, authorizing: true).showsTools)
+        precondition(state(required, authorizing: true).authorizationSummary == L10n.text("授权中"))
+        server.oauth = .init(clientID: "test")
+        precondition(state(.disabled).supportsOAuth)
+        server.headerKeys = ["aUtHoRiZaTiOn"]
+        precondition(!state(required, challenged: true).supportsOAuth)
+        server = .init(name: "Local", kind: .local)
+        precondition(!state(.disconnected).supportsOAuth && state(.disconnected).showsTools)
         precondition(required.authorizationDetail == "fixture")
         precondition(ExternalMCPServerStatus.disconnected.authorizationDetail == nil)
         let json = #"{"name":"mock","url":"https://example.com/mcp","oauth":{"clientId":"client","scopes":["read","write"],"clientSecret":"private-value"}}"#

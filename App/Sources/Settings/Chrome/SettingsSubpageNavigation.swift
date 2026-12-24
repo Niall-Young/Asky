@@ -261,12 +261,19 @@ struct SettingsModuleHeader: View {
     }
 }
 
+struct SettingsPageIconAction {
+    let image: Image
+    let title: String
+    let identifier: String
+    let action: () -> Void
+}
+
 /// Hosts a Settings page whose header floats above its content: scrolling content travels beneath
 /// the header and fades out, instead of being clipped below a divider line.
 struct SettingsPageScaffold<Header: View, Content: View>: View {
     private let moduleHeader: SettingsModuleHeader?
     private let search: SettingsPageSearch?
-    private let share: (() -> Void)?
+    private let iconAction: SettingsPageIconAction?
     @ViewBuilder var header: Header
     @ViewBuilder var content: Content
     @State private var moduleTitleCovered = false
@@ -276,16 +283,20 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
          search: SettingsPageSearch? = nil, share: (() -> Void)? = nil,
          @ViewBuilder content: () -> Content) where Header == SettingsTitlebarDragArea {
         self.search = search
-        self.share = share
+        self.iconAction = share.map {
+            SettingsPageIconAction(image: Image("ChatShare"), title: L10n.text("分享使用情况"),
+                                   identifier: "settings-usage-share", action: $0)
+        }
         self.moduleHeader = SettingsModuleHeader(tab: tab, title: title ?? tab.title, subtitle: subtitle ?? tab.moduleDescription)
         self.header = SettingsTitlebarDragArea()
         self.content = content()
     }
 
-    init(search: SettingsPageSearch? = nil, @ViewBuilder header: () -> Header,
+    init(search: SettingsPageSearch? = nil, iconAction: SettingsPageIconAction? = nil,
+         @ViewBuilder header: () -> Header,
          @ViewBuilder content: () -> Content) {
         self.search = search
-        self.share = nil
+        self.iconAction = iconAction
         self.moduleHeader = nil
         self.header = header()
         self.content = content()
@@ -315,18 +326,18 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
                     headerSlot
                     if let search {
                         search
-                    } else if let share {
-                        Button(action: share) {
-                            Image("ChatShare").resizable().scaledToFit().frame(width: 16, height: 16)
+                    } else if let iconAction {
+                        Button(action: iconAction.action) {
+                            iconAction.image.resizable().scaledToFit().frame(width: 16, height: 16)
                                 .foregroundStyle(ThemeColor.kIconSubtle)
                                 .frame(width: SettingsMetrics.controlHeight, height: SettingsMetrics.controlHeight)
                         }
                         .buttonStyle(GlassCircleButtonStyle())
-                        .help(L10n.text("分享使用情况"))
-                        .accessibilityLabel(L10n.text("分享使用情况"))
-                        .accessibilityIdentifier("settings-usage-share")
+                        .help(iconAction.title)
+                        .accessibilityLabel(iconAction.title)
+                        .accessibilityIdentifier(iconAction.identifier)
                     }
-                    if search != nil || share != nil {
+                    if search != nil || iconAction != nil {
                         // The window owns the close button, 12 pt from the trailing edge.
                         SettingsTitlebarDragArea().frame(width: 8 + SettingsMetrics.controlHeight + 12)
                     } else if moduleHeader == nil {
@@ -344,7 +355,7 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
                 SettingsCompactModuleTitle(
                     title: moduleHeader.title,
                     visible: moduleTitleCovered,
-                    trailingPadding: search == nil && share == nil ? 56 : 12,
+                    trailingPadding: search == nil && iconAction == nil ? 56 : 12,
                     reduceMotion: reduceMotion
                 )
             }

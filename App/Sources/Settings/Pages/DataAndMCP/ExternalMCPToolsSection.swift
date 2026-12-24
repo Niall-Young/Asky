@@ -28,24 +28,18 @@ extension ExternalMCPTool {
 }
 
 extension MCPServerState {
-    var showsAuthorizationBanner: Bool {
-        supportsOAuth && (status.authorizationDetail != nil || authorizing)
-    }
-
-    var showsInlineLogin: Bool {
-        supportsOAuth && !isConnected && !showsAuthorizationBanner
-    }
-
-    var isConnected: Bool {
+    var showsTools: Bool {
         if case .connected = status { return true }
-        return false
+        return !supportsOAuth || (status.authorizationDetail == nil && !authorizing)
     }
 }
 
-struct ExternalMCPAuthorizationRow: View {
+struct ExternalMCPAuthorizationDialog: View {
     let app: AppModel
     let state: MCPServerState
     let id: String
+
+    let close: () -> Void
 
     private var detail: String? {
         if state.authorizing { return L10n.text("正在浏览器中等待完成授权") }
@@ -54,25 +48,32 @@ struct ExternalMCPAuthorizationRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                ExternalMCPStatusLabel(status: state.status, authorizing: state.authorizing)
-                if let detail {
-                    Text(detail)
-                        .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                        .lineLimit(2).truncationMode(.middle)
-                        .help(detail)
+        SettingsDialogScaffold(
+            title: L10n.text("授权"),
+            width: SettingsMetrics.dialogWidthCompact,
+            primaryTitle: state.loginTitle,
+            primaryDisabled: !state.enabled || state.authorizing || state.status == .connecting,
+            primaryAction: { state.authorize(app, id: id) },
+            cancelTitle: state.authorizing ? L10n.text("取消") : L10n.text("关闭"),
+            close: {
+                if state.authorizing { state.cancelAuthorization(app, id: id) }
+                close()
+            },
+            leadingLink: state.hasCredential ? SettingsDialogLink(
+                title: L10n.text("退出授权"), identifier: "external-mcp-logout", disabled: state.authorizing,
+                action: { state.logout(app, id: id) }
+            ) : nil
+        ) {
+            SettingsDialogCard {
+                SettingsCardRow {
+                    HStack(spacing: 12) {
+                        SettingsRowLabel(title: state.name, subtitle: detail)
+                        Spacer(minLength: 0)
+                        Text(state.authorizationSummary)
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                            .fixedSize()
+                    }
                 }
-            }
-            Spacer(minLength: 0)
-            if state.authorizing {
-                SettingsButton(L10n.text("取消")) {
-                    state.cancelAuthorization(app, id: id)
-                }
-            }
-            SettingsButton(state.loginTitle, isLoading: state.authorizing, isProminent: true) {
-                state.authorize(app, id: id)
             }
         }
     }
@@ -95,22 +96,6 @@ struct ExternalMCPToolsHeader: View {
             .help(L10n.text("刷新连接"))
         }
         .padding(.trailing, SettingsMetrics.rowHorizontalPadding - 6)
-    }
-}
-
-struct ExternalMCPAuthorizationActions: View {
-    let app: AppModel
-    let state: MCPServerState
-    let id: String
-
-    var body: some View {
-        if state.authorizing, case .connected = state.status {
-            SettingsActivityIndicator()
-                .frame(width: SettingsMetrics.rowActionSize)
-        } else {
-            SettingsRowActions(items: state.oauthActions(app, id: id,
-                                                         includeLogin: !state.showsAuthorizationBanner && !state.showsInlineLogin))
-        }
     }
 }
 
@@ -145,18 +130,6 @@ struct ExternalMCPToolsSection: View, Equatable {
                     }
                 }
                 Spacer(minLength: 0)
-                if state.showsAuthorizationBanner || state.showsInlineLogin {
-                    if state.authorizing {
-                        SettingsButton(L10n.text("取消")) {
-                            state.cancelAuthorization(app, id: id)
-                        }
-                    }
-                    SettingsButton(state.loginTitle, isLoading: state.authorizing,
-                                   isProminent: state.showsAuthorizationBanner) {
-                        state.authorize(app, id: id)
-                    }
-                    .disabled(!state.enabled || state.status == .connecting)
-                }
             }
         }
     }

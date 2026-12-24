@@ -53,10 +53,11 @@ struct DataAndMCPSettingsView: View {
                     SettingsForm { mcpSections }
                 }
             case .addExternalMCP:
-                ExternalMCPEditor(app: app, id: nil, state: .init())
+                ExternalMCPEditor(app: app) {
+                    if router.dataAndMCPPath.last == .addExternalMCP { back() }
+                }
             case .editExternalMCP(let id):
-                ExternalMCPEditor(app: app, id: id, state: serverState(external.servers.first { $0.id == id }))
-                    .equatable()
+                ExternalMCPDetail(app: app, id: id, state: serverState(external.servers.first { $0.id == id }), back: back)
             }
         }
         .environment(\.mcpApplicationPaths, applicationPaths)
@@ -70,11 +71,7 @@ struct DataAndMCPSettingsView: View {
         guard let server else { return .init() }
         let id = server.id
         let status = external.statuses[id] ?? .disconnected
-        let hasAuthHeader = server.headerKeys.contains { $0.lowercased() == "authorization" }
-        let supportsOAuth = server.kind == .remote && !hasAuthHeader
-        return MCPServerState(name: server.name, enabled: server.enabled, status: status,
-                              disabledTools: server.disabledTools,
-                              supportsOAuth: supportsOAuth,
+        return MCPServerState(server: server, status: status, challenged: external.challengedIDs.contains(id),
                               hasCredential: credentialIDs.contains(id), authorizing: external.authorizingIDs.contains(id))
     }
 
