@@ -6,7 +6,7 @@ import Security
 
 struct ExternalMCPAuthRequiredError: LocalizedError {
     let challenge: MCPBearerChallenge
-    var errorDescription: String? { "MCP 服务需要授权，请登录后重试" }
+    var errorDescription: String? { CoreLocalization.text("MCP 服务需要授权，请登录后重试") }
 
     init(_ header: String? = nil) { challenge = MCPBearerChallenge(header) }
 }
@@ -101,7 +101,7 @@ final class ExternalMCPOAuthClient: Sendable {
               let host = url.host?.lowercased(), !host.isEmpty, url.user == nil, url.password == nil,
               url.fragment == nil, url.scheme?.lowercased() == "https" ||
                 (url.scheme?.lowercased() == "http" && ["127.0.0.1", "localhost", "::1", "[::1]"].contains(host))
-        else { throw oauthError("OAuth 地址必须使用 HTTPS 或本机回环地址") }
+        else { throw oauthError(CoreLocalization.text("OAuth 地址必须使用 HTTPS 或本机回环地址")) }
         return url
     }
 
@@ -141,10 +141,10 @@ final class ExternalMCPOAuthClient: Sendable {
         guard (200..<300).contains(http.statusCode) else { throw oauthError("OAuth · HTTP \(http.statusCode)") }
         var data = Data()
         for try await byte in bytes {
-            guard data.count < 1_048_576 else { throw oauthError("OAuth 响应过大") }
+            guard data.count < 1_048_576 else { throw oauthError(CoreLocalization.text("OAuth 响应过大")) }
             data.append(byte)
         }
-        guard let decoded = try? JSONDecoder().decode(T.self, from: data) else { throw oauthError("OAuth 响应无效") }
+        guard let decoded = try? JSONDecoder().decode(T.self, from: data) else { throw oauthError(CoreLocalization.text("OAuth 响应无效")) }
         return decoded
     }
 
@@ -169,10 +169,10 @@ final class ExternalMCPOAuthClient: Sendable {
 
         let audience = try resource.map { try Self.resource($0.resource) } ?? server
         guard Self.matches(audience, server: server), resource?.authorization_servers.isEmpty != true else {
-            throw oauthError("OAuth 资源与 MCP 服务地址不匹配")
+            throw oauthError(CoreLocalization.text("OAuth 资源与 MCP 服务地址不匹配"))
         }
         let issuer = try Self.endpoint(resource?.authorization_servers.first ?? root.absoluteString)
-        guard issuer.query == nil else { throw oauthError("OAuth 授权服务器地址无效") }
+        guard issuer.query == nil else { throw oauthError(CoreLocalization.text("OAuth 授权服务器地址无效")) }
         let authority = origin(issuer).absoluteString
         var suffix = issuer.path(percentEncoded: true)
         if suffix.hasSuffix("/") { suffix.removeLast() }
@@ -181,14 +181,14 @@ final class ExternalMCPOAuthClient: Sendable {
                           authority + oidc + suffix, authority + suffix + oidc]
         for address in candidates where visited.insert(address).inserted {
             guard let metadata = try await request(Self.endpoint(address), as: Metadata.self, discovery: true) else { continue }
-            guard metadata.issuer == issuer.absoluteString else { throw oauthError("OAuth 授权服务器标识不匹配") }
+            guard metadata.issuer == issuer.absoluteString else { throw oauthError(CoreLocalization.text("OAuth 授权服务器标识不匹配")) }
             guard metadata.code_challenge_methods_supported?.contains("S256") == true else {
-                throw oauthError("OAuth 授权服务器未声明支持 PKCE S256")
+                throw oauthError(CoreLocalization.text("OAuth 授权服务器未声明支持 PKCE S256"))
             }
             return (audience, resource?.scopes_supported ?? [], metadata)
         }
         // March 2025 servers without either metadata document use fixed endpoints.
-        guard resource == nil, challenge.resourceMetadata == nil else { throw oauthError("找不到 OAuth 授权服务器配置") }
+        guard resource == nil, challenge.resourceMetadata == nil else { throw oauthError(CoreLocalization.text("找不到 OAuth 授权服务器配置")) }
         return (server, [], Metadata(issuer: authority, authorization_endpoint: authority + "/authorize",
                                      token_endpoint: authority + "/token", registration_endpoint: authority + "/register",
                                      code_challenge_methods_supported: nil, scopes_supported: nil,
@@ -200,21 +200,21 @@ final class ExternalMCPOAuthClient: Sendable {
             return Client(client_id: id, client_secret: server.secrets.oauthClientSecret, token_endpoint_auth_method: nil)
         }
         guard let registration = metadata.registration_endpoint else {
-            throw oauthError("此服务不支持动态注册，请在 MCP 配置中填写 Client ID")
+            throw oauthError(CoreLocalization.text("此服务不支持动态注册，请在 MCP 配置中填写 Client ID"))
         }
         let payload: [String: Any] = ["client_name": "Asky", "redirect_uris": [redirect.absoluteString],
                                       "grant_types": ["authorization_code", "refresh_token"],
                                       "response_types": ["code"], "token_endpoint_auth_method": "none"]
         guard let registered = try await request(Self.endpoint(registration), as: Client.self,
                                                  body: JSONSerialization.data(withJSONObject: payload), json: true),
-              !registered.client_id.isEmpty else { throw oauthError("OAuth 客户端注册失败") }
+              !registered.client_id.isEmpty else { throw oauthError(CoreLocalization.text("OAuth 客户端注册失败")) }
         return registered
     }
 
     private static func random() throws -> String {
         var bytes = [UInt8](repeating: 0, count: 32)
         guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
-            throw oauthError("无法生成 OAuth 随机参数")
+            throw oauthError(CoreLocalization.text("无法生成 OAuth 随机参数"))
         }
         return Data(bytes).base64URL
     }
@@ -279,7 +279,7 @@ final class ExternalMCPOAuthClient: Sendable {
         let body = params.map { $0.key + "=" + formEncode($0.value) }.joined(separator: "&")
         guard let token = try await request(credential.tokenEndpoint, as: Token.self, body: Data(body.utf8), basic: basic),
               !token.access_token.isEmpty, token.access_token.rangeOfCharacter(from: .controlCharacters) == nil,
-              (token.token_type ?? "Bearer").lowercased() == "bearer" else { throw oauthError("OAuth 令牌无效") }
+              (token.token_type ?? "Bearer").lowercased() == "bearer" else { throw oauthError(CoreLocalization.text("OAuth 令牌无效")) }
         var result = credential
         result.accessToken = token.access_token
         result.refreshToken = token.refresh_token ?? credential.refreshToken
@@ -393,7 +393,8 @@ private final class OAuthLoopback: @unchecked Sendable {
                 result = .failure(oauthError("OAuth code · " + CoreLocalization.text("响应无效")))
             }
             let success = (try? result.get()) != nil
-            let message = success ? "授权已完成，可以关闭此页面返回 Asky" : "授权未完成，请返回 Asky 重试"
+            let message = success ? CoreLocalization.text("授权已完成，可以关闭此页面返回 Asky")
+                                  : CoreLocalization.text("授权未完成，请返回 Asky 重试")
             let body = "<!doctype html><meta charset=utf-8><title>Asky</title><p>\(message)</p>"
             let response = "HTTP/1.1 \(success ? "200 OK" : "400 Bad Request")\r\nContent-Type: text/html; charset=utf-8\r\n" +
                 "Content-Length: \(body.utf8.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n\(body)"

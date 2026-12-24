@@ -144,6 +144,7 @@ struct ExternalMCPScaleTests {
         await #expect(throws: ToolError.self) { try await stale.execute([:]) }
         try await manager.setDisabledTools(["item_002", "item_001"], serverID: id)
         #expect(await manager.definitions().count == 24)
+        #expect(await manager.snapshot().deferredToolLoading == false)
         #expect(await manager.guidance().joined().contains("item_025"))
         #expect(await manager.guidance().joined().contains(name) == false)
         try await manager.save([server("Renamed", count: 26)], replacing: id)
@@ -157,6 +158,7 @@ struct ExternalMCPScaleTests {
         try await fresh.setToolEnabled(true, remoteName: "item_002", serverID: id)
         #expect(await fresh.adapter(named: "mcp_Renamed__item_002", origin: agent) != nil)
         #expect(await fresh.isDeferredToolLoadingActive())
+        #expect(await fresh.snapshot().deferredToolLoading)
         await fresh.disconnectAll()
     }
 

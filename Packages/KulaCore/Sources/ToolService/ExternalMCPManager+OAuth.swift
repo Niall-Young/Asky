@@ -30,12 +30,18 @@ extension ExternalMCPManager {
             throw ToolError(.invalidArguments, "Authorization · " + ExternalMCPConfigJSON.invalid.message)
         }
         let challenge = oauth.challenges[id] ?? MCPBearerChallenge(nil)
-        oauth.authorizations[id]?.cancel()
+        guard oauth.authorizations[id] == nil else { throw CancellationError() }
         let grant = Task {
             try await ExternalMCPOAuthClient().authorize(server, challenge: challenge, openURL: openURL)
         }
         oauth.authorizations[id] = grant
-        defer { if oauth.authorizations[id] == grant { oauth.authorizations[id] = nil } }
+        publish()
+        defer {
+            if oauth.authorizations[id] == grant {
+                oauth.authorizations[id] = nil
+                publish()
+            }
+        }
         let credential = try await withTaskCancellationHandler {
             try await grant.value
         } onCancel: { grant.cancel() }

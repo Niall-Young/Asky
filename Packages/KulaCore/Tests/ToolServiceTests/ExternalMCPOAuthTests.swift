@@ -24,7 +24,7 @@ struct ExternalMCPOAuthTests {
                 defer { session.invalidateAndCancel() }
                 let (body, response) = try await session.data(from: url)
                 #expect((response as? HTTPURLResponse)?.statusCode == 200)
-                #expect(String(decoding: body, as: UTF8.self).contains("授权已完成"))
+                #expect(String(decoding: body, as: UTF8.self).contains(CoreLocalization.text("授权已完成，可以关闭此页面返回 Asky")))
             }
         }
 
@@ -90,6 +90,28 @@ struct ExternalMCPOAuthTests {
         #expect(try ExternalMCPOAuthClient.resource("HTTPS://EXAMPLE.COM:443/mcp?query=secret").absoluteString == "https://example.com/mcp")
     }
 
+    @Test func toolPreferencesSurviveOAuthEdits() async throws {
+        try await withServer("normal") { f in
+            try await f.authorize()
+            try await f.manager.setToolEnabled(false, remoteName: "read", serverID: f.id)
+            let saved = try await f.manager.server(id: f.id)
+            let json = try ExternalMCPConfigJSON.serialize([saved])
+            try await f.manager.save(ExternalMCPConfigJSON.parse(json), replacing: f.id)
+            #expect(await f.manager.hasOAuthCredential(id: f.id))
+            #expect(await f.manager.definitions().isEmpty)
+            let reloaded = ExternalMCPManager(store: f.store, secrets: f.secrets)
+            let restored = try await reloaded.server(id: f.id)
+            #expect(restored.config.disabledTools == ["read"])
+            #expect(restored.secrets.oauth == saved.secrets.oauth)
+            try await f.manager.clearOAuth(id: f.id)
+            #expect(await f.manager.snapshot().challengedIDs.contains(f.id))
+            try await f.authorize()
+            #expect(await f.manager.definitions().isEmpty)
+            try await f.manager.setToolEnabled(true, remoteName: "read", serverID: f.id)
+            #expect(await f.manager.definitions().count == 1)
+        }
+    }
+
     @Test func fullLifecycle() async throws {
         try await withServer("normal") { f in
             try await f.authorize()
@@ -98,6 +120,9 @@ struct ExternalMCPOAuthTests {
             #expect(try await f.read().output["content"] == ["ok"])
             let stored = try #require(f.secrets.load()[f.id])
             #expect(!stored.isEmpty)
+            let catalog = try ExternalMCPManager.tools([["name": "read", "description": "access-A refresh-A dcr-secret"]],
+                                                       server: f.config, secrets: stored)
+            #expect(catalog.first?.description == "••• ••• •••")
             #expect(stored.oauth?.scope == "read write")
             #expect(stored.oauth?.resource.absoluteString == f.config.url)
             #expect(stored.oauth?.expiresAt?.timeIntervalSinceNow ?? 0 > 3000)
@@ -230,6 +255,10 @@ struct ExternalMCPOAuthTests {
             let url = try await withTimeout(.seconds(5)) {
                 var iterator = started.makeAsyncIterator()
                 return try #require(await iterator.next())
+            }
+            #expect(await f.manager.snapshot().authorizingIDs.contains(f.id))
+            await #expect(throws: CancellationError.self) {
+                try await f.manager.authorizeOAuth(id: f.id) { _ in Issue.record("Opened a second browser") }
             }
             let redirect = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "redirect_uri" }?.value)
             try await f.manager.delete(id: f.id)

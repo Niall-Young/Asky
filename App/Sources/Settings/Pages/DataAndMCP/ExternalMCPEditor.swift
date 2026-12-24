@@ -3,7 +3,7 @@ import SwiftUI
 import Theme
 import ToolService
 
-private struct MCPField: Identifiable {
+struct MCPField: Identifiable {
     let id = UUID()
     var key = ""
     var value = ""
@@ -14,11 +14,14 @@ private struct MCPField: Identifiable {
     }
 }
 
-private struct MCPDraft {
+struct MCPDraft {
     var name = ""
     var kind = ExternalMCPTransportKind.local
     var command = ""
     var url = ""
+    var clientID = ""
+    var scopes = ""
+    private var hadOAuth = false
     var arguments: [MCPField] = []
     var environment: [MCPField] = []
     var headers: [MCPField] = []
@@ -31,6 +34,9 @@ private struct MCPDraft {
         kind = c.kind
         command = c.command
         url = c.url
+        clientID = c.oauth?.clientID ?? ""
+        scopes = c.oauth?.scopes.joined(separator: " ") ?? ""
+        hadOAuth = c.oauth != nil
         arguments = c.args.map { MCPField(value: $0) }
         environment = c.envKeys.map { MCPField(key: $0, value: server.secrets.env[$0] ?? "") }
         headers = c.headerKeys.map { MCPField(key: $0, value: server.secrets.headers[$0] ?? "") }
@@ -42,7 +48,7 @@ private struct MCPDraft {
     }
 
     var isBlank: Bool {
-        [name, command, url].allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } &&
+        [name, command, url, clientID, scopes].allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } &&
         arguments.allSatisfy(\.isBlank) && environment.allSatisfy(\.isBlank) && headers.allSatisfy(\.isBlank)
     }
 
@@ -53,8 +59,13 @@ private struct MCPDraft {
             guard !key.isEmpty, values[key] == nil else { throw ExternalMCPConfigJSON.invalid }
             values[key] = field.value
         }
+        let client = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let requested = scopes.split(whereSeparator: \.isWhitespace).map(String.init)
+        // An explicit empty config resets a previously configured static client to automatic registration.
+        let oauth = kind == .remote && (hadOAuth || !client.isEmpty || !requested.isEmpty)
+            ? ExternalMCPOAuthConfig(clientID: client.isEmpty ? nil : client, scopes: requested) : nil
         return ParsedExternalMCPServer(config: .init(name: name, kind: kind, command: command,
-                                                     args: arguments.map(\.value), url: url),
+                                                     args: arguments.map(\.value), url: url, oauth: oauth),
                                        secrets: kind == .local ? .init(env: values) : .init(headers: values))
     }
 }
@@ -62,7 +73,8 @@ private struct MCPDraft {
 struct ExternalMCPEditor: View, Equatable {
     let app: AppModel
     let id: String?
-    let status: ExternalMCPServerStatus
+    let state: MCPServerState
+    @State private var showsOAuth = false
     @State private var draft = MCPDraft()
     @State private var initialJSON: String?
     @State private var saving = false
@@ -71,7 +83,7 @@ struct ExternalMCPEditor: View, Equatable {
 
     // Other servers publish through the same snapshot. Compare only this editor’s inputs.
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.app === rhs.app && lhs.id == rhs.id && lhs.status == rhs.status
+        lhs.app === rhs.app && lhs.id == rhs.id && lhs.state == rhs.state
     }
 
     private var title: String { id == nil ? L10n.text("添加 MCP 服务") : L10n.text("编辑 MCP 服务") }
@@ -84,19 +96,21 @@ struct ExternalMCPEditor: View, Equatable {
             SettingsForm {
                 Section(L10n.text("配置")) {
                     formFields
+                        .disabled(state.authorizing)
                     HStack(spacing: SettingsMetrics.rowSpacing) {
                         if let errorText { errorLabel(errorText) }
                         Spacer()
                         SettingsButton(L10n.text("编辑 JSON"), action: openJSON)
                             .accessibilityIdentifier("external-mcp-edit-json")
+                            .disabled(state.authorizing)
                         SettingsButton(id == nil ? L10n.text("添加") : L10n.text("保存"),
                                        isLoading: saving, isProminent: true, action: save)
-                            .disabled(draft.incomplete)
+                            .disabled(draft.incomplete || state.authorizing)
                     }
                 }
                 if let id {
                     Section(L10n.text("工具")) {
-                        ExternalMCPToolsSection(status: status, manager: manager, id: id)
+                        ExternalMCPToolsSection(app: app, state: state, id: id)
                             .equatable()
                     }
                 }
@@ -116,6 +130,7 @@ struct ExternalMCPEditor: View, Equatable {
             guard !loaded else { return }
             do {
                 if let id { draft = MCPDraft(try await manager.server(id: id)) }
+                showsOAuth = !draft.clientID.isEmpty || !draft.scopes.isEmpty
                 loaded = true
             } catch { errorText = error.localizedDescription }
         }
@@ -136,6 +151,22 @@ struct ExternalMCPEditor: View, Equatable {
         } else {
             SettingsTextField("URL", text: $draft.url, prompt: Text(verbatim: "https://example.com/mcp"))
             fields(L10n.text("请求头"), rows: $draft.headers, keyLabel: L10n.text("请求头名称"))
+            Button { showsOAuth.toggle() } label: {
+                HStack {
+                    Text(L10n.text("OAuth（可选）"))
+                    Spacer()
+                    Image(mingCute: "chevron.right", size: 13)
+                        .foregroundStyle(ThemeColor.kIconSubtle)
+                        .rotationEffect(.degrees(showsOAuth ? 90 : 0))
+                        .accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressless)
+            if showsOAuth {
+                SettingsTextField("Client ID", text: $draft.clientID)
+                SettingsTextField("Scopes", text: $draft.scopes, prompt: Text(verbatim: "read write"))
+            }
         }
     }
 

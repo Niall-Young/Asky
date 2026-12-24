@@ -4629,6 +4629,25 @@ enum SettingsRegression {
             return try JSONDecoder().decode(ExternalMCPTool.self, from: JSONValue.object(fields).canonicalData())
         }
 
+        let required = ExternalMCPServerStatus.needsAuthorization("fixture")
+        let label = ExternalMCPStatusLabel(status: required).presentation
+        precondition(label.title == L10n.text("需授权") && label.color.native == ThemeColor.kWarning.native)
+        precondition(required.authorizationDetail == "fixture")
+        precondition(ExternalMCPServerStatus.disconnected.authorizationDetail == nil)
+        let json = #"{"name":"mock","url":"https://example.com/mcp","oauth":{"clientId":"client","scopes":["read","write"],"clientSecret":"private-value"}}"#
+        let entry = try ExternalMCPConfigJSON.parse(json)[0]
+        var draft = MCPDraft(entry)
+        let serialized = try ExternalMCPConfigJSON.serialize([draft.server()])
+        let restored = try ExternalMCPConfigJSON.parse(serialized)[0]
+        precondition(restored.config.oauth == entry.config.oauth && !serialized.contains("private-value"))
+        draft.clientID = ""
+        draft.scopes = ""
+        let reset = try draft.server()
+        precondition(reset.config.oauth == .init())
+        draft.kind = .local
+        let local = try draft.server()
+        precondition(local.config.oauth == nil)
+
         let read = try tool("get_node", read: true, description: "  Fetch\n\n  a\tlayer   by ID\r\n",
                             schema: ["required": ["id"], "properties": [
                                 "id": ["type": "string", "description": "Node ID"],
@@ -4650,6 +4669,10 @@ enum SettingsRegression {
         precondition(MCPToolSummary(tools).counts == [.readOnly: 1, .write: 1, .destructive: 1])
         precondition(MCPToolSummary([read, read]).text == "2 " + MCPToolPermission.readOnly.title)
         precondition(MCPToolSummary([]).text.isEmpty)
+        let partial = MCPToolSummary(tools, disabled: [write.remoteName, "stale"])
+        precondition(partial.enabled == 2 && partial.text == L10n.format("已启用 %d / %d 个工具", 2, 3))
+        precondition(MCPToolSummary(tools, disabled: Set(tools.map(\.remoteName))).enabled == 0)
+        precondition(MCPToolSummary(tools, disabled: ["stale"]).text == MCPToolSummary(tools).text)
         precondition(read.descriptionSummary == "Fetch a layer by ID" && read.description.contains("\n\n"))
         let parameters = read.parameters
         precondition(parameters.map(\.name) == ["depth", "id", "scale"])

@@ -1501,3 +1501,12 @@
 "连接中" = "Connecting";
 "已连接 · %d 个工具" = "Connected · %d tools";
 "刷新连接" = "Refresh Connection";
+"需授权" = "Authorization required";
+"授权中" = "Authorizing";
+"授权登录" = "Sign in";
+"退出授权" = "Sign out";
+"OAuth（可选）" = "OAuth (optional)";
+"写入" = "Write";
+"危险" = "Danger";
+"已启用 %d / %d 个工具" = "%d of %d tools enabled";
+"按需检索工具" = "Tools load on demand";

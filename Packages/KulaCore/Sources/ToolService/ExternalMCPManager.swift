@@ -25,19 +25,28 @@ public actor ExternalMCPManager {
         for config in state.servers { state.statuses[config.id] = config.enabled ? .disconnected : .disabled }
     }
 
-    public func snapshot() -> ExternalMCPSnapshot { state }
+    public func snapshot() -> ExternalMCPSnapshot {
+        var result = state
+        result.authorizingIDs = Set(oauth.authorizations.keys)
+        result.challengedIDs = Set(oauth.challenges.keys)
+        result.deferredToolLoading = isDeferredToolLoadingActive()
+        return result
+    }
 
     public func updates() -> AsyncStream<ExternalMCPSnapshot> {
         let id = UUID()
         let (stream, observer) = AsyncStream<ExternalMCPSnapshot>.makeStream(bufferingPolicy: .bufferingNewest(1))
         observer.onTermination = { [weak self] _ in Task { await self?.removeObserver(id) } }
         observers[id] = observer
-        observer.yield(state)
+        observer.yield(snapshot())
         return stream
     }
 
     private func removeObserver(_ id: UUID) { observers[id] = nil }
-    private func publish() { for observer in observers.values { observer.yield(state) } }
+    func publish() {
+        let update = snapshot()
+        for observer in observers.values { observer.yield(update) }
+    }
 
     func secrets() throws -> [String: ExternalMCPServerSecrets] {
         if let cachedSecrets { return cachedSecrets }
@@ -85,12 +94,14 @@ public actor ExternalMCPManager {
         var configs = state.servers
         var values: [String: ExternalMCPServerSecrets]?
         var changed = [String]()
+        var endpointChanged = false
         for entry in entries {
             var server = try entry.validated()
             var config = server.config
             let index = configs.firstIndex { $0.id == id }
             if let id {
                 guard let index else { throw ExternalMCPConfigJSON.invalid }
+                endpointChanged = configs[index].url != config.url
                 config.id = id
                 config.enabled = configs[index].enabled
                 config.disabledTools = configs[index].disabledTools
@@ -105,8 +116,9 @@ public actor ExternalMCPManager {
             if let index { configs[index] = config } else { configs.append(config) }
             changed.append(config.id)
         }
+        // Keep discovery metadata for reauthorization only while editing the same resource.
         try persist(configs, values: values)
-        for id in changed { oauth.challenges[id] = nil }
+        if let id, endpointChanged { oauth.challenges[id] = nil }
         await refresh(changed)
     }
 
@@ -164,7 +176,6 @@ public actor ExternalMCPManager {
     // Invalidate adapters before the first suspension, including requests waiting for approval.
     func refresh(_ ids: [String], connect: Bool = true, revision: UUID = UUID()) async {
         catalog.removeServers(ids)
-        catalog = catalog.filter { !affected.contains($0.value.serverID) }
         let pending = ids.map { id in
             let config = state.servers.first { $0.id == id }
             oauth.cancel(id)
@@ -252,7 +263,7 @@ public actor ExternalMCPManager {
     static func tools(_ entries: [JSONValue], server: ExternalMCPServerConfig, secrets: ExternalMCPServerSecrets) throws -> [ExternalMCPTool] {
         var seen = Set<String>()
         let prefix = "mcp_\(slug(server.name))__"
-        let redactions = (Array(secrets.env.values) + secrets.headers.values).filter { !$0.isEmpty }.sorted { $0.count > $1.count }
+        let redactions = secrets.redactionValues
         return try entries.map { entry in
             guard let name = entry["name"]?.stringValue, !name.isEmpty else { throw mcpConnectionError }
             let exposed = prefix + slug(name)

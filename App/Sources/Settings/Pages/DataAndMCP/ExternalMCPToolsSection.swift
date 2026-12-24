@@ -6,25 +6,11 @@ import ToolService
 enum MCPToolPermission: CaseIterable {
     case readOnly, write, destructive
 
-    // The existing “允许写入（需确认）” describes an Asky MCP setting, not a tool's effect.
-    private static let labels: (write: String, destructive: String) = {
-        switch CoreLocalization.normalizedLanguage() {
-        case "en": ("Write", "Danger")
-        case "es": ("Escritura", "Peligro")
-        case "fr": ("Écriture", "Danger")
-        case "ja": ("書き込み", "危険")
-        case "ko": ("쓰기", "위험")
-        case "pt": ("Escrita", "Perigo")
-        case "zh-Hant": ("寫入", "危險")
-        default: ("写入", "危险")
-        }
-    }()
-
     var title: String {
         switch self {
         case .readOnly: L10n.text("只读")
-        case .write: Self.labels.write
-        case .destructive: Self.labels.destructive
+        case .write: L10n.text("写入")
+        case .destructive: L10n.text("危险")
         }
     }
 
@@ -72,12 +58,20 @@ extension ExternalMCPTool {
 struct MCPToolSummary {
     private(set) var counts: [MCPToolPermission: Int] = [:]
 
-    init(_ tools: [ExternalMCPTool]) {
-        for tool in tools { counts[tool.permission, default: 0] += 1 }
+    let total: Int
+    private(set) var enabled = 0
+
+    init(_ tools: [ExternalMCPTool], disabled: Set<String> = []) {
+        total = tools.count
+        for tool in tools {
+            counts[tool.permission, default: 0] += 1
+            if !disabled.contains(tool.remoteName) { enabled += 1 }
+        }
     }
 
     var text: String {
-        MCPToolPermission.allCases.compactMap { permission in
+        if enabled < total { return L10n.format("已启用 %d / %d 个工具", enabled, total) }
+        return MCPToolPermission.allCases.compactMap { permission in
             counts[permission].map { "\($0) \(permission.title)" }
         }.joined(separator: " · ")
     }
@@ -105,33 +99,49 @@ struct MCPToolFilter: Hashable {
 }
 
 struct ExternalMCPToolsSection: View, Equatable {
-    let status: ExternalMCPServerStatus
-    let manager: ExternalMCPManager
+    let app: AppModel
+    let state: MCPServerState
+    private var status: ExternalMCPServerStatus { state.status }
     let id: String
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.manager === rhs.manager && lhs.id == rhs.id && lhs.status == rhs.status
+        lhs.app === rhs.app && lhs.id == rhs.id && lhs.state == rhs.state
     }
 
     var body: some View {
         let tools = connectedTools
-        let summary = MCPToolSummary(tools)
+        let disabled = Set(state.disabledTools)
+        let summary = MCPToolSummary(tools, disabled: disabled)
         VStack(alignment: .leading, spacing: SettingsMetrics.rowSpacing) {
             HStack {
                 VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
                     ExternalMCPStatusLabel(status: status)
-                    if !tools.isEmpty {
-                        Text(summary.text)
+                    if let detail = status.authorizationDetail, !detail.isEmpty {
+                        Text(detail)
+                            .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else if !tools.isEmpty {
+                        Text(state.deferred ? summary.text + " · " + L10n.text("按需检索工具") : summary.text)
                             .font(.system(size: SettingsMetrics.rowSubtitleSize))
                             .foregroundStyle(ThemeColor.kTextSubtle)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 8)
-                SettingsButton(L10n.text("重新连接"), systemImage: "arrow.clockwise", isLoading: status == .connecting) {
-                    Task { await manager.reconnect(id: id) }
+                let showLogin = state.supportsOAuth && (status.authorizationDetail != nil || state.authorizing ||
+                                                        (status == .disconnected && !state.hasCredential))
+                if showLogin {
+                    SettingsButton(state.loginTitle, isLoading: state.authorizing, isProminent: true) {
+                        state.authorize(app, id: id)
+                    }
+                } else {
+                    SettingsButton(L10n.text("重新连接"), systemImage: "arrow.clockwise", isLoading: status == .connecting) {
+                        Task { await app.tools.externalMCP.reconnect(id: id) }
+                    }
+                    .disabled(status == .disabled || status == .connecting)
                 }
-                .disabled(status == .disabled || status == .connecting)
+                SettingsRowActions(items: state.oauthActions(app, id: id, includeLogin: !showLogin))
             }
             if case .failed(let message) = status {
                 Text(message)
@@ -144,8 +154,13 @@ struct ExternalMCPToolsSection: View, Equatable {
                     .help(message)
             }
             if case .connected(_, let connectedAt) = status, !tools.isEmpty {
-                MCPToolList(tools: tools, mixedPermissions: summary.counts.count > 1)
-                    .id(connectedAt)
+                MCPToolList(tools: tools, mixedPermissions: summary.counts.count > 1, disabled: disabled) { name, enabled in
+                    Task {
+                        do { try await app.tools.externalMCP.setToolEnabled(enabled, remoteName: name, serverID: id) }
+                        catch { app.settingsToast.showError(error.localizedDescription) }
+                    }
+                }
+                .id(connectedAt)
             }
         }
     }
@@ -159,6 +174,8 @@ struct ExternalMCPToolsSection: View, Equatable {
 private struct MCPToolList: View {
     let tools: [ExternalMCPTool]
     let mixedPermissions: Bool
+    let disabled: Set<String>
+    let setEnabled: (String, Bool) -> Void
     @State private var filter = MCPToolFilter()
     @State private var results: [ExternalMCPTool]?
     @FocusState private var focused: Bool
@@ -219,13 +236,17 @@ private struct MCPToolList: View {
 
     private func rows(_ matches: [ExternalMCPTool]) -> some View {
         ForEach(matches, id: \.exposedToolName) { tool in
-            MCPToolRow(tool: tool)
+            MCPToolRow(tool: tool, enabled: Binding(
+                get: { !disabled.contains(tool.remoteName) },
+                set: { setEnabled(tool.remoteName, $0) }
+            ))
         }
     }
 }
 
 private struct MCPToolRow: View {
     let tool: ExternalMCPTool
+    @Binding var enabled: Bool
     @State private var expanded = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -234,43 +255,49 @@ private struct MCPToolRow: View {
         let expandable = !summary.isEmpty || tool.inputSchema["properties"]?.objectValue?.isEmpty == false
         VStack(alignment: .leading, spacing: 0) {
             SettingsCardDivider().padding(.horizontal, -SettingsMetrics.rowHorizontalPadding)
-            Button {
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { expanded.toggle() }
-            } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        Text(tool.remoteName)
-                            .font(.system(size: SettingsMetrics.rowTitleSize, weight: .medium))
-                            .foregroundStyle(ThemeColor.kText)
-                            .lineLimit(1).truncationMode(.middle)
-                            .help(tool.remoteName)
-                        Text(tool.permission.title)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(tool.permission.color)
-                            .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(tool.permission.color.opacity(0.10), in: RoundedRectangle(cornerRadius: 4))
-                            .fixedSize()
-                        Spacer(minLength: 0)
-                        if expandable {
-                            Image(mingCute: "chevron.right", size: 13)
-                                .foregroundStyle(ThemeColor.kIconSubtle)
-                                .rotationEffect(.degrees(expanded ? 90 : 0))
-                                .accessibilityHidden(true)
+            HStack(spacing: 10) {
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { expanded.toggle() }
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
+                            Text(tool.remoteName)
+                                .font(.system(size: SettingsMetrics.rowTitleSize, weight: .medium))
+                                .foregroundStyle(ThemeColor.kText)
+                                .lineLimit(1).truncationMode(.middle)
+                                .help(tool.remoteName)
+                            Text(tool.permission.title)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(tool.permission.color)
+                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                .background(tool.permission.color.opacity(0.10), in: RoundedRectangle(cornerRadius: 4))
+                                .fixedSize()
+                            Spacer(minLength: 0)
+                            if expandable {
+                                Image(mingCute: "chevron.right", size: 13)
+                                    .foregroundStyle(ThemeColor.kIconSubtle)
+                                    .rotationEffect(.degrees(expanded ? 90 : 0))
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        if !expanded && !summary.isEmpty {
+                            Text(summary)
+                                .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                                .foregroundStyle(ThemeColor.kTextSubtle)
+                                .lineLimit(1)
                         }
                     }
-                    if !expanded && !summary.isEmpty {
-                        Text(summary)
-                            .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                            .lineLimit(1)
-                    }
+                    .padding(.vertical, SettingsMetrics.rowVerticalPadding)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                .padding(.vertical, SettingsMetrics.rowVerticalPadding)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+                .buttonStyle(.pressless)
+                .disabled(!expandable)
+                .opacity(enabled ? 1 : 0.6)
+                Toggle(tool.remoteName, isOn: $enabled)
+                    .toggleStyle(SettingsCheckboxStyle())
+                    .accessibilityIdentifier("external-mcp-tool-" + tool.exposedToolName)
             }
-            .buttonStyle(.pressless)
-            .disabled(!expandable)
             if expanded {
                 details
                     .padding(.bottom, SettingsMetrics.rowVerticalPadding)

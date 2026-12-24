@@ -1,13 +1,75 @@
+import AppKit
+import Contracts
 import SwiftUI
 import Theme
 import ToolService
 
+extension ExternalMCPServerStatus {
+    var authorizationDetail: String? {
+        if case .needsAuthorization(let detail) = self { return detail }
+        return nil
+    }
+}
+
+struct MCPServerState: Equatable {
+    var status: ExternalMCPServerStatus = .disconnected
+    var disabledTools: [String] = []
+    var deferred = false
+    var supportsOAuth = false
+    var hasCredential = false
+    var authorizing = false
+
+    var loginTitle: String {
+        if authorizing { return L10n.text("授权中") }
+        return hasCredential ? L10n.text("重新授权") : L10n.text("授权登录")
+    }
+
+    @MainActor func authorize(_ app: AppModel, id: String) {
+        guard !authorizing else { return }
+        Task {
+            do {
+                try await app.tools.externalMCP.authorizeOAuth(id: id) { url in
+                    let opened = await MainActor.run { NSWorkspace.shared.open(url) }
+                    guard opened else {
+                        throw ToolError(.adapterFailure, L10n.text("无法打开链接，请检查网址或默认浏览器。"))
+                    }
+                }
+            } catch is CancellationError {
+                // The server was removed, disconnected or already has an authorization in progress.
+            } catch { app.settingsToast.showError(error.localizedDescription) }
+        }
+    }
+
+    @MainActor func oauthActions(_ app: AppModel, id: String, includeLogin: Bool = true) -> [SettingsMoreMenuItem] {
+        var items: [SettingsMoreMenuItem] = []
+        if supportsOAuth && includeLogin {
+            items.append(.action(loginTitle, icon: "person.crop.circle", disabled: authorizing || status == .connecting) {
+                authorize(app, id: id)
+            })
+        }
+        if hasCredential {
+            items.append(.action(L10n.text("退出授权"), icon: "xmark", disabled: authorizing) {
+                logout(app, id: id)
+            })
+        }
+        return items
+    }
+
+    @MainActor private func logout(_ app: AppModel, id: String) {
+        guard !authorizing else { return }
+        Task {
+            do { try await app.tools.externalMCP.clearOAuth(id: id) }
+            catch { app.settingsToast.showError(error.localizedDescription) }
+        }
+    }
+}
+
 struct ExternalMCPStatusLabel: View {
     let status: ExternalMCPServerStatus
 
-    private var presentation: (title: String, color: ThemeColor) {
+    var presentation: (title: String, color: ThemeColor) {
         switch status {
-        case .needsAuthorization: (L10n.text("未授权"), .kWarning)
+        case .needsAuthorization: (L10n.text("需授权"), .kWarning)
         case .disabled: (L10n.text("已停用"), .kTextDisabled)
         case .disconnected: (L10n.text("未连接"), .kTextSubtlest)
         case .connecting: (L10n.text("连接中"), .kWarning)
@@ -56,15 +118,17 @@ extension ExternalMCPServerConfig {
 struct ExternalMCPRow: View {
     let app: AppModel
     let server: ExternalMCPServerConfig
-    let status: ExternalMCPServerStatus
+    let state: MCPServerState
+    private var status: ExternalMCPServerStatus { state.status }
     @Environment(\.mcpApplicationPaths) private var paths
     @State private var deleting = false
 
     private func edit() { app.settingsRouter.dataAndMCPPath.append(.editExternalMCP(id: server.id)) }
 
     private var actions: [SettingsMoreMenuItem] {
-        [
-            .action(L10n.text("刷新连接"), icon: "arrow.clockwise", disabled: !server.enabled || status == .connecting) {
+        state.oauthActions(app, id: server.id) + [
+            .action(L10n.text("刷新连接"), icon: "arrow.clockwise",
+                    disabled: !server.enabled || status == .connecting || state.authorizing) {
                 Task { await app.tools.externalMCP.reconnect(id: server.id) }
             },
             .action(L10n.text("编辑"), icon: "edit-3", edit),
@@ -105,7 +169,11 @@ struct ExternalMCPRow: View {
                         HStack(spacing: 8) {
                             ExternalMCPStatusLabel(status: status)
                             Rectangle().fill(ThemeColor.kBorder).frame(width: 1, height: 11)
-                            if case .failed(let error) = status {
+                            if state.authorizing {
+                                Text(state.loginTitle).foregroundStyle(ThemeColor.kTextSubtle)
+                            } else if let detail = status.authorizationDetail, !detail.isEmpty {
+                                Text(detail).foregroundStyle(ThemeColor.kTextSubtlest).help(endpoint)
+                            } else if case .failed(let error) = status {
                                 Text(error).foregroundStyle(ThemeColor.kTextNegative).help(error)
                             } else {
                                 Text(endpoint).foregroundStyle(ThemeColor.kTextSubtlest).help(endpoint)
@@ -122,6 +190,7 @@ struct ExternalMCPRow: View {
             Toggle(server.name, isOn: enabled)
                 .toggleStyle(.settingsSwitch(showsLabel: false))
                 .controlSize(.small)
+                .disabled(state.authorizing)
             SettingsRowActions(items: actions, rowTitle: server.name, alwaysUseMenu: true)
                 .settingsTrailingIcon()
         }

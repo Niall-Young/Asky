@@ -15,6 +15,7 @@ struct DataAndMCPSettingsView: View {
     @State private var folderError: String?
 
     @State private var external = ExternalMCPSnapshot()
+    @State private var credentialIDs: Set<String> = []
     @State private var instances: [MCPInstance] = []
     @State private var applicationPaths: [String: String] = [:]
     @State private var showingConnectDialog = false
@@ -36,9 +37,9 @@ struct DataAndMCPSettingsView: View {
                     SettingsForm { mcpSections }
                 }
             case .addExternalMCP:
-                ExternalMCPEditor(app: app, id: nil, status: .disconnected)
+                ExternalMCPEditor(app: app, id: nil, state: .init())
             case .editExternalMCP(let id):
-                ExternalMCPEditor(app: app, id: id, status: external.statuses[id] ?? .disconnected)
+                ExternalMCPEditor(app: app, id: id, state: serverState(external.servers.first { $0.id == id }))
                     .equatable()
             }
         }
@@ -51,6 +52,17 @@ struct DataAndMCPSettingsView: View {
 
     private var askyMCPSummary: String {
         mcpEnabledBinding().wrappedValue ? L10n.text("已启用") : L10n.text("未启用")
+    }
+
+    private func serverState(_ server: ExternalMCPServerConfig?) -> MCPServerState {
+        guard let server else { return .init() }
+        let id = server.id
+        let status = external.statuses[id] ?? .disconnected
+        let supportsOAuth = server.kind == .remote &&
+            (status.authorizationDetail != nil || server.oauth != nil || external.challengedIDs.contains(id))
+        return MCPServerState(status: status, disabledTools: server.disabledTools,
+                              deferred: external.deferredToolLoading, supportsOAuth: supportsOAuth,
+                              hasCredential: credentialIDs.contains(id), authorizing: external.authorizingIDs.contains(id))
     }
 
     private var rootView: some View {
@@ -68,7 +80,7 @@ struct DataAndMCPSettingsView: View {
                                 .foregroundStyle(ThemeColor.kTextSubtle)
                         }
                         ForEach(external.servers) { server in
-                            ExternalMCPRow(app: app, server: server, status: external.statuses[server.id] ?? .disconnected)
+                            ExternalMCPRow(app: app, server: server, state: serverState(server))
                         }
                     }
                     Section {
@@ -85,7 +97,16 @@ struct DataAndMCPSettingsView: View {
             .task(id: app.settingsRouter.dataAndMCPSection) {
                 guard app.settingsRouter.dataAndMCPSection == .mcp else { return }
                 reloadMCP()
-                for await update in await app.tools.externalMCP.updates() { external = update }
+                let manager = app.tools.externalMCP
+                for await update in await manager.updates() {
+                    var ids = Set<String>()
+                    for server in update.servers where server.oauth != nil {
+                        if await manager.hasOAuthCredential(id: server.id) { ids.insert(server.id) }
+                    }
+                    guard !Task.isCancelled else { return }
+                    credentialIDs = ids
+                    external = update
+                }
             }
             .task(id: app.settingsRouter.dataAndMCPSection == .mcp ? app.applicationIndexRevision : nil) {
                 guard app.settingsRouter.dataAndMCPSection == .mcp else { return }

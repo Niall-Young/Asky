@@ -110,10 +110,13 @@ public struct ExternalMCPServerSecrets: Codable, Sendable, Hashable {
     }
 
     // A server can echo credentials in a tool response, description or diagnostic.
-    func redacting(_ text: String) -> String {
+    var redactionValues: [String] {
         let tokens = [oauth?.accessToken, oauth?.refreshToken, oauth?.clientSecret, oauthClientSecret].compactMap { $0 }
         return (Array(env.values) + headers.values + tokens).filter { !$0.isEmpty }.sorted { $0.count > $1.count }
-            .reduce(text) { $0.replacingOccurrences(of: $1, with: "•••") }
+    }
+
+    func redacting(_ text: String) -> String {
+        redactionValues.reduce(text) { $0.replacingOccurrences(of: $1, with: "•••") }
     }
 
     func redacting(_ value: JSONValue) -> JSONValue {
@@ -164,7 +167,7 @@ public struct ExternalMCPTool: Sendable, Hashable, Codable {
     var definition: ToolDefinition {
         let destructive = destructiveHint == true
         let read = readOnlyHint == true && !destructive
-        return ToolDefinition(name: exposedToolName, summary: "\(serverName) · \(remoteName) — \(description)",
+        return ToolDefinition(name: exposedToolName, summary: compactSummary,
                               inputSchema: inputSchema, source: .plugins, effect: read ? .read : .write,
                               writeKind: read ? nil : (destructive ? .delete : .handoff),
                               confirmation: read ? .never : (destructive ? .always : .explicitDirectOtherwiseConfirm),
@@ -179,6 +182,9 @@ public enum ExternalMCPServerStatus: Sendable, Hashable {
 
 public struct ExternalMCPSnapshot: Sendable {
     public var servers: [ExternalMCPServerConfig] = []
+    public internal(set) var authorizingIDs: Set<String> = []
+    public internal(set) var challengedIDs: Set<String> = []
+    public internal(set) var deferredToolLoading = false
     public var statuses: [String: ExternalMCPServerStatus] = [:]
     public init() {}
 }
