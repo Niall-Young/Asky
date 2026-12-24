@@ -244,6 +244,7 @@ final class SettingsMenuSessionController<Overlay: NSView> {
         let isScrollable: () -> Bool
         let shouldIgnoreKeyDown: () -> Bool
         let onMoveHighlight: (Int) -> Void
+        var onSubmenuKey: ((UInt16) -> Bool)?
         let onConfirm: (Bool) -> Bool
         let onDismissed: () -> Void
         var monitor: Any?
@@ -369,7 +370,13 @@ final class SettingsMenuSessionController<Overlay: NSView> {
             ]
             session.observers = names.map { name in
                 center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.dismiss(sessionID: sessionID, animated: false) }
+                    MainActor.assumeIsolated {
+                        if name == NSWindow.didResignKeyNotification,
+                           ScreenshotSelectionOverlaySession.isOverlayVisible {
+                            return
+                        }
+                        self?.dismiss(sessionID: sessionID, animated: false)
+                    }
                 }
             }
         }
@@ -379,17 +386,20 @@ final class SettingsMenuSessionController<Overlay: NSView> {
         ) { [weak self] event in
             let consumed: Bool = MainActor.assumeIsolated {
                 guard let self, let current = self.activeSession, current.id == sessionID,
-                      !current.isClosing() else { return false }
+                      !current.isClosing(),
+                      !ScreenshotSelectionOverlaySession.isOverlayVisible else { return false }
+                // A nonactivating child panel can host the menu while its parent keeps keyboard focus.
                 let sameWindow = event.window != nil && event.window === current.window
+                let inOverlayWindow = event.window != nil && event.window === current.overlay.window
 
                 switch event.type {
                 case .leftMouseDown, .rightMouseDown:
-                    if sameWindow && current.containsWindowPoint(event.locationInWindow) { return false }
+                    if inOverlayWindow && current.containsWindowPoint(event.locationInWindow) { return false }
                     self.dismiss(sessionID: sessionID, animated: true)
-                    return sameWindow
+                    return sameWindow || inOverlayWindow
 
                 case .scrollWheel:
-                    if sameWindow && current.containsWindowPoint(event.locationInWindow) {
+                    if inOverlayWindow && current.containsWindowPoint(event.locationInWindow) {
                         return !current.isScrollable()
                     }
                     self.dismiss(sessionID: sessionID, animated: true)
@@ -398,6 +408,7 @@ final class SettingsMenuSessionController<Overlay: NSView> {
                 case .keyDown:
                     guard sameWindow || event.window == nil else { return false }
                     if current.shouldIgnoreKeyDown() { return false }
+                    if current.onSubmenuKey?(event.keyCode) == true { return true }
                     switch event.keyCode {
                     case 53, 48: // Escape, Tab
                         self.dismiss(sessionID: sessionID, animated: true)

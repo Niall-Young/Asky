@@ -114,10 +114,7 @@ extension SurfacePanel {
         let view = ClipboardStatusToast(message: toast.message, kind: toast.kind, lineLimit: lineLimit, inPanel: true)
         let size = Self.fittingSize(of: view, maxWidth: maxWidth)
         let radius = min(size.width, size.height) / 2
-        setSurface(view, size: size, cornerRadius: radius)
-        if let contentView {
-            WindowSurface.updateCorners(of: contentView, radius: radius, circular: true)
-        }
+        setSurface(view, size: size, cornerRadius: radius, circular: true)
         locksKeyAppearance = true
         return size
     }

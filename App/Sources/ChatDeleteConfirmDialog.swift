@@ -180,14 +180,20 @@ struct ChatLocalEventMonitor: NSViewRepresentable {
                               onKeyDown: { [weak self] in self?.current?.onKeyDown($0) ?? false },
                               dismiss: { [weak self] in self?.current?.dismiss() })
                 globalPress = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-                    Task { @MainActor in self?.current?.dismiss() }
+                    Task { @MainActor in
+                        guard !ScreenshotSelectionOverlaySession.isOverlayVisible else { return }
+                        self?.current?.dismiss()
+                    }
                 }
             case .modal:
                 // A modal consumes scrolling and ignores other windows, unlike a popover.
                 modalMonitor = NSEvent.addLocalMonitorForEvents(
                     matching: [.leftMouseDown, .rightMouseDown, .scrollWheel, .keyDown]
                 ) { [weak self] event in
-                    let consumed = MainActor.assumeIsolated { self?.current?.handleModalEvent(event) == true }
+                    let consumed = MainActor.assumeIsolated {
+                        guard !ScreenshotSelectionOverlaySession.isOverlayVisible else { return false }
+                        return self?.current?.handleModalEvent(event) == true
+                    }
                     return consumed ? nil : event
                 }
             }

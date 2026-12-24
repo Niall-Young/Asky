@@ -4,6 +4,7 @@ import os
 import Contracts
 import LocalStore
 import Search
+import ScreenshotCore
 import ToolService
 import AgentHost
 import Adapters
@@ -416,6 +417,7 @@ final class AppModel {
     @ObservationIgnored var onLauncherPopToRootBehaviorChange: (() -> Void)?
     @ObservationIgnored let quickActionRunner = QuickActionRunner()
     @ObservationIgnored var onQuickActionsChange: (() -> Void)?
+    @ObservationIgnored var onScreenshotPreviewPositionChange: ((ScreenshotPreviewPosition) -> Void)?
     var quickActionHotKeyErrors: [String: String] = [:]
     var snippetHotKeyErrors: [String: String] = [:]
     var applicationHotKeyErrors: [String: String] = [:]
@@ -476,9 +478,13 @@ final class AppModel {
             if preferences.quickActions != oldValue.quickActions {
                 onQuickActionsChange?()
             }
+            if preferences.screenshotPreviewPosition != oldValue.screenshotPreviewPosition {
+                onScreenshotPreviewPositionChange?(preferences.screenshotPreviewPosition)
+            }
             let browserChanged = preferences.browserSearchEnabled != oldValue.browserSearchEnabled
             let featuresChanged = browserChanged || preferences.contactsEnabled != oldValue.contactsEnabled
                 || preferences.colorPickerEnabled != oldValue.colorPickerEnabled
+                || preferences.screenshotEnabled != oldValue.screenshotEnabled
                 || preferences.snippetsEnabled != oldValue.snippetsEnabled
                 || preferences.notepadEnabled != oldValue.notepadEnabled
                 || preferences.windowManagementEnabled != oldValue.windowManagementEnabled
@@ -992,6 +998,11 @@ final class AppModel {
 
     nonisolated static let standaloneCommands = [
         ("colorPicker", "屏幕取色", "co"),
+        ("screenshotArea", "截图", "cap"),
+        ("screenshotFullScreen", "全屏截图", "capf"),
+        ("screenshotScroll", "滚动截长图", "capl"),
+        ("screenshotOCR", "截图取字", "capo"),
+        ("screenshotPin", "贴图", "capp"),
         ("windowPreviousDisplay", "切换到上一块屏幕", "prev"),
         ("windowNextDisplay", "切换到下一块屏幕", "next"),
         ("tabs", "搜索开启的标签页", "st"),

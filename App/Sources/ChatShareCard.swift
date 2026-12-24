@@ -798,7 +798,8 @@ final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowDidResignKey(_ notification: Notification) {
-        guard let window, window.isVisible, !isAutoDismissSuspended else { return }
+        guard let window, window.isVisible, !isAutoDismissSuspended,
+              !ScreenshotSelectionOverlaySession.isOverlayVisible else { return }
         dismiss()
     }
 

@@ -4,6 +4,7 @@ import Contracts
 import DirectActions
 import LocalStore
 import Router
+import ScreenshotCore
 import Search
 import ToolService
 
@@ -323,6 +324,7 @@ final class LauncherModel {
     var onOpenNewChat: (() -> Void)?
     var onOpenNotepad: ((NotepadCommand) -> Void)?
     var onOpenNotepadNote: ((String) -> Void)?
+    var onExecuteScreenshot: ((ScreenshotCommand, Bool) -> Void)?
     var onAskAIHandoff: ((AgentDraftHandoff) -> Void)?
     var onEnterClipboard: (String) -> Void = { _ in }
     var onLeaveClipboard: () -> Void = {}

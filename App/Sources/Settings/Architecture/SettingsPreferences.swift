@@ -3,7 +3,17 @@ import Carbon.HIToolbox
 import Contracts
 import DirectActions
 import LocalStore
+import ScreenshotCore
 import ToolService
+
+extension ScreenshotBeautifySettings {
+    // The preference is a style recipe. Only the editor can enable it for a capture.
+    var preferredStyle: Self {
+        var style = self
+        style.isEnabled = false
+        return style
+    }
+}
 
 enum FolderBackspaceBehavior: String, Codable, Sendable { case parent, exitNavigation }
 enum LauncherWindowMode: String, Codable, CaseIterable, Sendable { case compact, expanded }
@@ -32,6 +42,31 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var launcherPopToRootBehavior: LauncherPopToRootBehavior = .fiveMinutes
     var launcherInputSourceID: String?
     var colorPickerEnabled = true
+    var screenshotBeautifySettings = ScreenshotBeautifySettings()
+    var screenshotEnabled = true
+    var screenshotExportFormat: ScreenshotExportFormat = .png
+    var screenshotSaveDirectoryPath: String?
+
+    var resolvedScreenshotSaveDirectory: URL {
+        guard let path = screenshotSaveDirectoryPath, !path.isEmpty else { return .downloadsDirectory }
+        return URL(filePath: (path as NSString).expandingTildeInPath, directoryHint: .isDirectory).standardizedFileURL
+    }
+
+    var screenshotDefaultAction: ScreenshotDefaultAction = .copyOnly
+    var screenshotIncludeWindowShadow = true
+    var screenshotIncludeCursor = false
+    var screenshotPreviewPosition: ScreenshotPreviewPosition = .bottomLeft {
+        didSet { screenshotShowPreviewOverlay = screenshotPreviewPosition.isEnabled }
+    }
+    // Older clients and backups only know the switch. Preserve an already enabled corner.
+    var screenshotShowPreviewOverlay = true {
+        didSet {
+            if screenshotShowPreviewOverlay != screenshotPreviewPosition.isEnabled {
+                screenshotPreviewPosition = screenshotShowPreviewOverlay ? .bottomLeft : .off
+            }
+        }
+    }
+    var screenshotPreviewAutoDismissSeconds: Double = 6.0
     var browserSearchEnabled = true
     var screenColorFormat: ScreenColorFormat = .hex
     var defaultCurrencyCode = CurrencyPresentation.defaultCode
@@ -356,6 +391,9 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case folderBackspaceBehavior, showFilesInRootSearch, launcherWindowMode, launcherPopToRootBehavior, launcherInputSourceID
         case colorPickerEnabled, browserSearchEnabled, screenColorFormat
+        case screenshotBeautifySettings, screenshotEnabled, screenshotExportFormat, screenshotSaveDirectoryPath
+        case screenshotDefaultAction, screenshotIncludeWindowShadow, screenshotIncludeCursor
+        case screenshotShowPreviewOverlay, screenshotPreviewPosition, screenshotPreviewAutoDismissSeconds
         case defaultCurrencyCode, defaultTimeZoneIdentifier, useNumberGroupingSeparator
         case searchCommandHotKeys, terminalHotKey, systemActionHotKeys, quicklinkHotKeys, calculationHotKeys
         case brandColor, agentAvatar, customAgentAvatar, appearance, showMenuBarIcon, showDockIcon
@@ -395,6 +433,19 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         launcherPopToRootBehavior = try c.decodeIfPresent(LauncherPopToRootBehavior.self, forKey: .launcherPopToRootBehavior) ?? d.launcherPopToRootBehavior
         launcherInputSourceID = try c.decodeIfPresent(String.self, forKey: .launcherInputSourceID)
         colorPickerEnabled = try c.decodeIfPresent(Bool.self, forKey: .colorPickerEnabled) ?? d.colorPickerEnabled
+        let beautify = try c.decodeIfPresent(ScreenshotBeautifySettings.self, forKey: .screenshotBeautifySettings)
+        screenshotBeautifySettings = beautify?.preferredStyle ?? d.screenshotBeautifySettings
+        screenshotEnabled = try c.decodeIfPresent(Bool.self, forKey: .screenshotEnabled) ?? d.screenshotEnabled
+        screenshotExportFormat = try c.decodeIfPresent(ScreenshotExportFormat.self, forKey: .screenshotExportFormat) ?? d.screenshotExportFormat
+        screenshotSaveDirectoryPath = try c.decodeIfPresent(String.self, forKey: .screenshotSaveDirectoryPath)
+        screenshotDefaultAction = try c.decodeIfPresent(ScreenshotDefaultAction.self, forKey: .screenshotDefaultAction) ?? d.screenshotDefaultAction
+        screenshotIncludeWindowShadow = try c.decodeIfPresent(Bool.self, forKey: .screenshotIncludeWindowShadow) ?? d.screenshotIncludeWindowShadow
+        screenshotIncludeCursor = try c.decodeIfPresent(Bool.self, forKey: .screenshotIncludeCursor) ?? d.screenshotIncludeCursor
+        let showPreview = try c.decodeIfPresent(Bool.self, forKey: .screenshotShowPreviewOverlay) ?? d.screenshotShowPreviewOverlay
+        screenshotPreviewPosition = try c.decodeIfPresent(ScreenshotPreviewPosition.self, forKey: .screenshotPreviewPosition)
+            ?? (showPreview ? .bottomLeft : .off)
+        screenshotShowPreviewOverlay = screenshotPreviewPosition.isEnabled
+        screenshotPreviewAutoDismissSeconds = try c.decodeIfPresent(Double.self, forKey: .screenshotPreviewAutoDismissSeconds) ?? d.screenshotPreviewAutoDismissSeconds
         browserSearchEnabled = try c.decodeIfPresent(Bool.self, forKey: .browserSearchEnabled) ?? d.browserSearchEnabled
         let savedFormat = try c.decodeIfPresent(String.self, forKey: .screenColorFormat)
         screenColorFormat = savedFormat.flatMap(ScreenColorFormat.init(rawValue:)) ?? d.screenColorFormat
@@ -520,6 +571,16 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         try c.encode(launcherPopToRootBehavior, forKey: .launcherPopToRootBehavior)
         try c.encodeIfPresent(launcherInputSourceID, forKey: .launcherInputSourceID)
         try c.encode(colorPickerEnabled, forKey: .colorPickerEnabled)
+        try c.encode(screenshotBeautifySettings.preferredStyle, forKey: .screenshotBeautifySettings)
+        try c.encode(screenshotEnabled, forKey: .screenshotEnabled)
+        try c.encode(screenshotExportFormat, forKey: .screenshotExportFormat)
+        try c.encodeIfPresent(screenshotSaveDirectoryPath, forKey: .screenshotSaveDirectoryPath)
+        try c.encode(screenshotDefaultAction, forKey: .screenshotDefaultAction)
+        try c.encode(screenshotIncludeWindowShadow, forKey: .screenshotIncludeWindowShadow)
+        try c.encode(screenshotIncludeCursor, forKey: .screenshotIncludeCursor)
+        try c.encode(screenshotPreviewPosition, forKey: .screenshotPreviewPosition)
+        try c.encode(screenshotPreviewPosition.isEnabled, forKey: .screenshotShowPreviewOverlay)
+        try c.encode(screenshotPreviewAutoDismissSeconds, forKey: .screenshotPreviewAutoDismissSeconds)
         try c.encode(browserSearchEnabled, forKey: .browserSearchEnabled)
         try c.encode(screenColorFormat, forKey: .screenColorFormat)
         try c.encode(defaultCurrencyCode, forKey: .defaultCurrencyCode)

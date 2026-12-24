@@ -464,11 +464,13 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
         removeDismissMonitors()
         globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             Task { @MainActor [weak self] in
+                guard !ScreenshotSelectionOverlaySession.isOverlayVisible else { return }
                 self?.hide()
             }
         }
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] event in
             guard let self, let panel = self.panel, panel.isVisible else { return event }
+            if ScreenshotSelectionOverlaySession.isOverlayVisible { return event }
             if event.type == .keyDown && event.keyCode == 53 {
                 self.hide()
                 return nil

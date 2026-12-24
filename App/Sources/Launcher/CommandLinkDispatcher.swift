@@ -3,6 +3,7 @@ import Contracts
 import CryptoKit
 import DirectActions
 import Router
+import ScreenshotCore
 import ToolService
 
 /// Local grants are deliberately outside SettingsPreferences and configuration backups.
@@ -295,6 +296,12 @@ struct CommandLinkDispatcher {
                         else { launcher.showSearch(query: "") }
                         model.setFilter(filter, query: text)
                     }
+                }
+            }
+            if let screenshotCommand = ScreenshotCommand(rawValue: id) {
+                guard text.isEmpty else { return nil }
+                return Command(title) {
+                    model.onExecuteScreenshot?(screenshotCommand, false)
                 }
             }
             if ["colorPicker", "windowPreviousDisplay", "windowNextDisplay"].contains(id) {

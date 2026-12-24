@@ -56,6 +56,19 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索、
 - **窗口管理**：分屏、快捷键预设与多窗口场景
 - **系统动作**可控制音量、外观与媒体播放，支持单独配置快捷键与确认选项。在「设置 › 启动器 › 系统动作」开启「显示菜单栏图标」后，下方会出现「菜单栏开关项」，可选择开关并调整顺序。点击菜单栏图标即可打开原生液态玻璃开关浮层。
 - **屏幕取色**：按所选格式复制色值，保留最近 200 种颜色
+- **截图**：支持区域与智能窗口吸附截图、多显示器冻结选区、像素放大镜（按 `C` 复制色值）、滚动截长图、全屏截图、贴图置顶、OCR 取字、可拖拽预览浮窗（支持 PNG / JPEG / HEIC），以及与 AI 对话的双向联动（选区/预览卡「问 Asky」与对话 `+` 号菜单「链接 {应用名}」静默直截上一活跃窗口）；在「设置 › 功能 › 截图」统一配置导出格式、保存位置、浮窗与各命令快捷键
+  - 将截图保存为文件时，默认存到「下载」文件夹。点击「保存位置」右侧的「更多操作」可更换目录、在访达中打开目录或恢复默认位置。
+  - 在选区工具栏点击「滚动截长图」图标，或直接用 `capl` 框选区域，即可实时拼接长图。支持手动滚动与「自动滚动」，自动识别固定顶栏/底栏与侧边滚动条，并在侧边浮窗实时预览，完成后可直接复制、保存、贴图或进入标注编辑。
+  - 预览浮窗默认显示在左下角，可选屏幕四角或关闭。把截图拖入其他应用或 Asky 对话后，浮窗会在对方接收时自动关闭。取消拖放则保留浮窗，按原设置计时。
+  - 用 `capo` 截图取字，或从选区、预览卡、贴图或编辑器打开「提取文字」。在左侧点选或框选文字块，也可在右侧划选文字，按 `⌘C` 复制选中内容。点「复制全部」可复制整张截图的文字。在已启用「美化」时切换到「提取文字」会保留左侧美化预览，两者之间可无缝切换。
+  - 在选区直接画形状、尾部渐细的直箭头、笔迹（`B`）和荧光线，也可添加文字、步骤序号、马赛克、模糊、聚光灯和放大镜。选中标注后可拖移或缩放。圆角矩形可选预设圆角，也可拖动左上角内侧的圆点微调。主工具栏支持撤销（`⌘Z`）、重做（`⇧⌘Z`）和贴图置顶（`P`）。
+  - 按 `T` 后点击输入文字，或拖出文本框。文字会自动换行，按 `Shift + Return` 手动换行，按 `Return` 确认。双击文字可重新编辑，拖动四角可调整文本框大小。
+  - 从选区、预览卡或贴图进入「编辑标注」或「美化」可继续调整原图上的标注和背景，并在工具栏直接开关美化（从选区进入美化时，关闭美化会带动画返回原选区并保留标注与参数）。下次打开「美化」会沿用上次的样式，普通截图默认不启用美化。重新编辑已美化的预览卡或贴图时，会保留原来的样式。
+  - 贴图默认带有品牌色边框。将指针移到贴图上，可直接复制或保存图片。点击右侧独立的「更多」按钮，菜单会从按钮处展开并覆盖工具栏。小贴图的工具栏会浮在图外。点右上角的 × 关闭当前贴图，或在「更多」中选择「关闭全部贴图」。
+  - 在「更多」中点击或悬停在「透明度」或「缩放比例」上，即可从侧边子菜单选择预设值。缩放选回 100% 可恢复原始大小。右键菜单也提供全部操作。
+  - 从贴图打开「编辑标注」「美化」或「提取文字」时，原贴图会暂时隐藏；在工具栏直接关闭刚进入的「美化」或「提取文字」（以及关闭编辑器）会带动画回到原贴图位置。在编辑器里再次按 `P` 置顶，会用编辑后的图片替换原贴图。
+  - 可选 25 套渐变、纯色、亮暗网格、6 张内置图片、10 款艺术壁纸、当前桌面壁纸和本机已有的 macOS 系统壁纸。在「自定义」中可一次导入多张 PNG、JPEG、HEIC、WebP 或 TIFF 图片，保存在本机。
+  - 调整位置、内边距、圆角、阴影和背景柔焦。画布可自动适配或选用 16:9、4:3、1:1、3:2、4:5、9:16，按原图像素向外扩展。复制、保存和「问 Asky」使用合成图。可编辑状态仅随编辑窗口、预览卡和贴图保留。
 - **浏览器搜索**：搜索 Chrome、Safari、Dia 与 ego(lite) 的标签页、书签和浏览历史
 
 全新安装默认开启以上功能；升级会保留原有开关、关键词、快捷键和数据，未安装或已停用的功能可在各自设置页开启。
@@ -166,6 +179,7 @@ brew install --cask niall-young/asky/asky
 | 网页搜索 / 终端命令 | `go 关键词`、`gh 关键词` / `> pwd` |
 | 计算与换算 | `math 12+1`、`unit 2 km to m`、`fx 10 USD`、`calc` |
 | 屏幕取色 | `co` 后回车取色，`coh` 查看历史，`coh ff9317` 搜索 |
+| 截图 | `cap` 区域/窗口截图，`capl` 滚动截长图，`capf` 全屏截图，`capo` 截图取字，`capp` 贴图；对话输入框 `+` 号支持「链接 {应用名}」直截上一活跃窗口 |
 | 浏览器搜索 | `bm` 后按空格搜索书签，`st` 后按空格搜索已打开的标签页，`hy` 后按空格搜索浏览历史。选中一条历史记录后按 `⌘C` 复制链接 |
 | 切屏 | `prev` / `next` 后回车 |
 | 通用 | `⌘,` 打开设置；`⌘K` 展开「更多」操作；`⌘P` 筛选内容类型；`Esc` 逐级返回或隐藏面板 |
@@ -277,6 +291,19 @@ New installations start with four tools turned off. Enable Notepad and Window Ma
 - **Window Management**: tiling, shortcut presets, and multi-window scenes
 - **System Actions** let you control volume, appearance, and media playback, each with its own shortcut and confirmation options. Turn on **Show menu bar icon** in **Settings › Launcher › System Actions**. Use **Menu Bar Switches** directly below it to choose and reorder switches. Click the menu bar icon to open the native Liquid Glass popover.
 - **Pick Screen Color**: copy colors in your preferred format and keep the last 200 distinct colors
+- **Screenshot**: multi-display frozen area and smart window capture with a live pixel loupe (press `C` to copy color), scrolling long screenshots, full-screen capture, floating pin windows, OCR text extraction, draggable preview cards (PNG / JPEG / HEIC), and two-way AI chat integration (**Ask Asky** actions plus **Link {App}** in the chat `+` menu to silently capture the previous active app window); configure export format, folder, overlay, and shortcuts in **Settings › Features › Screenshot**
+  - When you save a screenshot to disk, it goes to Downloads by default. Use **More Actions** next to **Save Location** to change the folder, open it in Finder, or restore the default.
+  - Click **Scrolling Screenshot** in the selection toolbar or use `capl` to select a region and stitch a tall screenshot live. Scroll manually or toggle **Auto-Scroll**, with automatic sticky header/footer and scrollbar handling plus a live side preview; finish directly to copy, save, pin, or edit.
+  - Previews appear at the bottom left by default. Choose any screen corner or turn previews off. When another app or Asky chat accepts a drop, the preview closes automatically. Canceling a drag keeps the preview and resumes its usual timer.
+  - Use `capo` or open **Extract Text** from a selection, preview card, pin, or editor. Click a text block or drag over the image on the left, or select text on the right. Press `⌘C` to copy the selection or choose **Copy All** for the entire screenshot. Opening **Extract Text** while **Beautify** is active keeps the beautified preview on the left, and you can switch seamlessly between both panels.
+  - Draw shapes, straight arrows with tapered tails, pen strokes (`B`), and highlights directly on the selection. Add text, step numbers, pixelation, blur, spotlights, or magnifiers. Select an annotation to move or resize it. For rounded rectangles, choose a radius preset or drag the dot inside the top-left corner. The main toolbar includes Undo (`⌘Z`), Redo (`⇧⌘Z`), and Pin (`P`).
+  - Press `T`, then click to type or drag to draw a text box. Text wraps automatically. Press `Shift + Return` for a new line and `Return` to finish. Double-click text to edit it or drag a corner to resize the box.
+  - Open **Edit annotations** or **Beautify** from the selection, a preview card, or a pin to keep editing the original screenshot and toggle Beautify directly from the toolbar (turning Beautify off after entering from a selection animates back to the original selection while preserving annotations and settings). Beautify remembers your last style and stays off for ordinary captures. Reopening a beautified preview or pin preserves its own style.
+  - Pinned screenshots have a brand-colored border. Hover over a pin to copy or save the image. Click the separate **More** button on the right to expand the menu over the toolbar. The toolbar floats outside small pins. Click × in the top-right corner to close the current pin, or choose **Close All Pins** under **More**.
+  - Under **More**, click or hover over **Opacity** or **Zoom** to choose a preset from a submenu that opens alongside it. Choose **100%** under **Zoom** to restore the original size. Right-click a pin for the full list of actions.
+  - Opening **Edit annotations**, **Beautify**, or **Extract Text** from a pin hides that pin until you close the editor. Turning off **Beautify** or **Extract Text** from the toolbar after entering that mode (or closing the editor) animates back to the pin’s original position, unless you press `P` in the editor to replace it with the edited image.
+  - Choose from 25 gradients, solid colors, light and dark grids, six built-in images, ten artistic wallpapers, your current desktop, and macOS wallpapers available on your Mac. Under **Custom**, import multiple PNG, JPEG, HEIC, WebP, or TIFF images at once and keep them locally.
+  - Adjust position, padding, corner radius, shadow, and background blur. The canvas expands around the original pixels using Auto, 16:9, 4:3, 1:1, 3:2, 4:5, or 9:16. Copy, Save, and **Ask Asky** use a flattened image. Editable layers stay with the editor, preview card, and pin.
 - **Browser Search**: find tabs, bookmarks, and browsing history in Chrome, Safari, Dia, and ego(lite)
 
 These features are on for new installations. Upgrades preserve previous switches, keywords, shortcuts, and data; removed or previously uninstalled features stay off until enabled in their settings.
@@ -387,6 +414,7 @@ In **Settings › Advanced › Backup**, export 12 categories to a single JSON f
 | Web Search / Terminal Command | `go keyword`, `gh keyword` / `> pwd` |
 | Calculator / Units / Currency | `math 12+1`, `unit 2 km to m`, `fx 10 USD`, `calc` |
 | Pick Screen Color | Type `co` then Return to pick, `coh` for history, `coh ff9317` to search |
+| Screenshot | `cap` for area/window capture, `capl` for scrolling capture, `capf` for full screen, `capo` for OCR, `capp` to pin; use **Link {App}** in the AI chat `+` menu to capture the previous active window |
 | Browser Search | `bm` then Space for bookmarks, `st` then Space for open tabs, `hy` then Space for history. Press `⌘C` to copy the selected history entry’s URL |
 | Switch displays | `prev` / `next`, then `Return` |
 | General | `⌘,` opens Settings; `⌘K` opens More; `⌘P` filters by type; `Esc` steps back or hides the panel |

@@ -353,6 +353,7 @@ private struct LauncherMorphingAppMenu: View {
             .allowsHitTesting(false)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { event in
+            guard !ScreenshotSelectionOverlaySession.isOverlayVisible else { return }
             if let owner = menuAnchor.view?.window, event.object as? NSWindow === owner {
                 setPresented(false)
             }

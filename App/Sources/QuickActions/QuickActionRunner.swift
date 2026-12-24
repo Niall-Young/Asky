@@ -245,7 +245,10 @@ final class QuickActionRunner {
         guard panel == nil else { return }
         let panel = QuickActionPanel()
         panel.handle = { [weak self] event in self?.handle(event) ?? false }
-        panel.onBlur = { [weak self] in self?.dismiss() }
+        panel.onBlur = { [weak self] in
+            guard let self, !ScreenshotSelectionOverlaySession.isOverlayVisible else { return }
+            self.dismiss()
+        }
         panel.onActiveAppearanceChange = { [weak self] active in self?.matchesActiveAppearance = active }
         panel.animationBehavior = .none
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .transient]

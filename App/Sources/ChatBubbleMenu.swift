@@ -278,6 +278,7 @@ struct ChatBubblePopoverPresentation: ViewModifier {
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { event in
+                guard !ScreenshotSelectionOverlaySession.isOverlayVisible else { return }
                 if let owner = menuView.view?.window, event.object as? NSWindow === owner {
                     dismissImmediately()
                 }

@@ -58,6 +58,28 @@ final class WindowPresentation: NSObject {
     /// which normal Asky windows were covered by external windows before an external activation
     /// (such as a Dock click) pulls them to the front.
     private weak var lastActiveExternalApp: NSRunningApplication?
+
+    /// Returns the most recently active external application (or frontmost external window's app)
+    /// for features like AI chat's "链接 {App}" window snapshot action.
+    var linkableExternalApplication: NSRunningApplication? {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        if let preferred = previousExternalApp ?? lastActiveExternalApp,
+           !preferred.isTerminated,
+           preferred.processIdentifier != ownPID {
+            return preferred
+        }
+        let primaryMaxY = ScreenshotCaptureEngine.primaryScreenMaxY(from: NSScreen.screens)
+        if let frontWindow = ScreenshotCaptureEngine.currentWindowCandidates(
+            primaryMaxY: primaryMaxY,
+            excludingPIDs: [ownPID],
+            excludingWindowIDs: []
+        ).first,
+           let running = NSRunningApplication(processIdentifier: frontWindow.ownerPID),
+           !running.isTerminated {
+            return running
+        }
+        return nil
+    }
     private var inactiveBackgroundAnchors: [BackgroundWindowAnchor] = []
     private var inactiveSnapshotTask: Task<Void, Never>?
     private var externalActivationContext: ExternalActivationContext?

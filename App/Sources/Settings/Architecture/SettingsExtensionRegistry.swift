@@ -58,6 +58,7 @@ enum SettingsExtensionRegistry {
     static let all: [any SettingsExtensionDescriptor] = [
         SearchExtensionDescriptor(),
         ClipboardExtensionDescriptor(),
+        ScreenshotExtensionDescriptor(),
         SnippetsExtensionDescriptor(),
         NotepadExtensionDescriptor(),
         SearchFeatureDescriptor(id: .calendar, titleKey: "日历", subtitleKey: "查看、搜索和新建日程"),

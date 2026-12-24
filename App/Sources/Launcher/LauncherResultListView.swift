@@ -381,6 +381,7 @@ struct LauncherResultSections {
         if result.target.kind.hasPrefix("plugin-") { return L10n.text("插件", table: .plugins) }
         if QuitAskyCommand.isResult(result) { return title(.app) }
         if result.target.kind == "search-command", BuiltInSearchFeature.owner(of: result.target.identifier) == .colorPicker { return L10n.text("取色") }
+        if result.target.kind == "search-command", BuiltInSearchFeature.owner(of: result.target.identifier) == .screenshot { return L10n.text("截图") }
         if result.target.kind == "window-command" {
             return L10n.text("窗口分屏")
         }

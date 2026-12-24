@@ -307,6 +307,7 @@ final class ChatSelectionMenu {
         panel.orderFront(nil)
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .scrollWheel, .keyDown]) { [weak self] event in
             guard let self else { return event }
+            if ScreenshotSelectionOverlaySession.isOverlayVisible { return event }
             if event.type == .keyDown {
                 if event.keyCode == 53 { self.close(); return nil }
                 // Let the text responder process shortcuts/Shift-arrows before changing its range.
@@ -325,7 +326,10 @@ final class ChatSelectionMenu {
         }
         resignObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification,
             object: parent, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.close() }
+                MainActor.assumeIsolated {
+                    guard !ScreenshotSelectionOverlaySession.isOverlayVisible else { return }
+                    self?.close()
+                }
             }
     }
 

@@ -1,16 +1,31 @@
+import ScreenshotCore
 import SwiftUI
 import Theme
 import ToolService
 
 enum BuiltInSearchFeature: CaseIterable, Sendable {
-    case colorPicker, browserSearch
+    case colorPicker, screenshot, browserSearch
 
-    var module: SettingsExtensionID { self == .colorPicker ? .colorPicker : .chrome }
+    var module: SettingsExtensionID {
+        switch self {
+        case .colorPicker: .colorPicker
+        case .screenshot: .screenshot
+        case .browserSearch: .chrome
+        }
+    }
     var enabledKey: WritableKeyPath<SettingsPreferences, Bool> {
-        self == .colorPicker ? \.colorPickerEnabled : \.browserSearchEnabled
+        switch self {
+        case .colorPicker: \.colorPickerEnabled
+        case .screenshot: \.screenshotEnabled
+        case .browserSearch: \.browserSearchEnabled
+        }
     }
     var commandIDs: [String] {
-        self == .colorPicker ? ["colorPicker", "colorHistory"] : ["bookmark", "tabs", "browserHistory"]
+        switch self {
+        case .colorPicker: ["colorPicker", "colorHistory"]
+        case .screenshot: ScreenshotCommand.allCommandIDs
+        case .browserSearch: ["bookmark", "tabs", "browserHistory"]
+        }
     }
 
     private static let owners = Dictionary(uniqueKeysWithValues: allCases.flatMap { feature in

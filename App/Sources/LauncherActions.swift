@@ -17,8 +17,8 @@ enum LauncherActionIcon: Equatable {
     case asky
     /// A bundled named asset.
     case asset(String)
-    /// An already resolved image.
-    case appImage(NSImage)
+    /// Draw padded app artwork larger without changing the icon's layout frame.
+    case appImage(NSImage, drawingSize: CGFloat? = nil)
     /// The logo of the application that performs the action.
     case application(bundleID: String)
     case applicationBundle(path: String)
@@ -112,8 +112,8 @@ struct LauncherActionIconView: View {
             logo(Image("AskyLogo"))
         case .asset(let name):
             logo(Image(name))
-        case .appImage(let image):
-            logo(Image(nsImage: LauncherActionAppIconCache.rasterized(image)))
+        case .appImage(let image, let drawingSize):
+            logo(Image(nsImage: LauncherActionAppIconCache.rasterized(image)), drawingSize: drawingSize)
         case .application, .applicationBundle, .defaultAppForFile, .defaultAppForURL:
             if let request = icon.artworkRequest {
                 LauncherSystemArtwork(request: request, fallback: .applications, isApplicationRow: false)
@@ -121,12 +121,13 @@ struct LauncherActionIconView: View {
         }
     }
 
-    private func logo(_ image: Image) -> some View {
-        image
+    private func logo(_ image: Image, drawingSize: CGFloat? = nil) -> some View {
+        let side = drawingSize ?? size
+        return image
             .resizable()
             .interpolation(.high)
             .scaledToFit()
-            .frame(width: size, height: size)
+            .frame(width: side, height: side)
     }
 }
 
