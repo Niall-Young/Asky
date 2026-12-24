@@ -354,6 +354,51 @@ enum ComposerModelRegression {
         let button = add.convert(add.bounds, to: chatHost)
         let scroll = editor.enclosingScrollView!
         precondition(abs(scroll.convert(scroll.bounds, to: chatHost).minX - button.maxX) < 1)
+        // Screenshot OCR must append even if the user has selected existing text,
+        // and use the live draft after recognition rather than an earlier snapshot.
+        let messagesBeforeOCR = chat.items.count
+        chat.prefillDraft("保留：先比较 A / B")
+        try await settle()
+        editor.setSelectedRange(NSRange(location: 0, length: 2))
+        let revisionBeforeOCR = chat.composerResetRevision
+        precondition(chat.appendScreenshotOCRText("  OCR CHECK 123  "))
+        try await settle()
+        precondition(editor.string == "保留：先比较 A / B\n\nOCR CHECK 123")
+        precondition(chat.draft == editor.string && chat.pendingTextInsertions.isEmpty)
+        precondition(chat.composerResetRevision == revisionBeforeOCR)
+        let draftWithOCR = chat.draft
+        let focusRevision = chat.quoteFocusRevision
+        precondition(!chat.appendScreenshotOCRText(nil))
+        precondition(!chat.appendScreenshotOCRText(" \n\t "))
+        try await settle()
+        precondition(chat.draft == draftWithOCR && editor.string == draftWithOCR)
+        precondition(chat.quoteFocusRevision == focusRevision && chat.composerResetRevision == revisionBeforeOCR)
+        // A later editor edit (while recognition was in progress) is preserved.
+        chat.prefillDraft("更新后的草稿")
+        try await settle()
+        precondition(chat.appendScreenshotOCRText("第二次识别"))
+        try await settle()
+        precondition(editor.string == "更新后的草稿\n\n第二次识别" && chat.draft == editor.string)
+        // Empty composers get no leading separator.
+        chat.prefillDraft("")
+        try await settle()
+        precondition(chat.appendScreenshotOCRText("OCR ONLY"))
+        try await settle()
+        precondition(editor.string == "OCR ONLY" && chat.draft == editor.string)
+        try await settle()
+        precondition(chat.items.count == messagesBeforeOCR && !chat.isRunning)
+        precondition(editor.string == "OCR ONLY" && chat.pendingTextInsertions.isEmpty)
+
+        // A hidden window with unsent text must not be torn down during OCR.
+        let hidden = AgentWindowController(model: AgentModel(app: app), presentation: WindowPresentation())
+        hidden.prewarmIfNeeded()
+        hidden.model.prefillDraft("隐藏的草稿")
+        hidden.releaseIfIdle()
+        precondition(hidden.hasLoadedWindow)
+        hidden.model.prefillDraft("")
+        hidden.releaseIfIdle()
+        precondition(!hidden.hasLoadedWindow)
+
         chat.prefillDraft("🔎Ask后文")
         try await settle()
         try checkDrops(editor: editor, chat: chat, root: root)

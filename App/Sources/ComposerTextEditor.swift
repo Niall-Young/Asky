@@ -6,6 +6,12 @@ import Theme
 struct ComposerPlainTextInsertion: Identifiable, Equatable {
     let id = UUID()
     let text: String
+    let appendToEnd: Bool
+
+    init(text: String, appendToEnd: Bool = false) {
+        self.text = text
+        self.appendToEnd = appendToEnd
+    }
 }
 
 /// Keeps line height and baseline consistent so the composer height and caret stay steady.
@@ -1186,6 +1192,14 @@ private final class ComposerTextView: NSTextView {
         insertPlainString(string)
     }
 
+    /// Appends incoming context without replacing a user's selection or marked text.
+    func appendPlainString(_ text: String) {
+        guard !text.isEmpty, !composing, let storage = textStorage else { return }
+        let separator = string.isEmpty || string.hasSuffix("\n\n") ? "" : (string.hasSuffix("\n") ? "\n" : "\n\n")
+        setSelectedRange(NSRange(location: storage.length, length: 0))
+        insertPlainString(separator + text)
+    }
+
     func insertPlainString(_ string: String) {
         if hasMarkedText() { unmarkText() }
         let range = selectedRange()
@@ -1369,7 +1383,13 @@ struct ComposerTextEditor: NSViewRepresentable {
                 guard !editor.composing else { return }
                 let pending = parent.pendingTextInsertions.filter { appliedInsertionIDs.insert($0.id).inserted }
                 guard !pending.isEmpty else { return }
-                for insertion in pending { editor.insertPlainString(insertion.text) }
+                for insertion in pending {
+                    if insertion.appendToEnd {
+                        editor.appendPlainString(insertion.text)
+                    } else {
+                        editor.insertPlainString(insertion.text)
+                    }
+                }
                 parent.consumeTextInsertions(pending.map(\.id))
             }
         }

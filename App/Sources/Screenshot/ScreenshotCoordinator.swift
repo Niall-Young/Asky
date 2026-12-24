@@ -497,8 +497,11 @@ final class ScreenshotCoordinator {
             if !supportsImages {
                 // Current model does not support vision: fall back gracefully to OCR text extraction.
                 let text = await ScreenshotOutputStore.shared.recognizeText(at: stagedURL)
-                let recognized = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                self.agentWindow.showPrefilling(prompt: recognized, startNewConversation: false)
+                guard self.agentWindow.model.appendScreenshotOCRText(text) else {
+                    WindowRoomHUD.shared.show(L10n.text("未识别到文字"), kind: .warning)
+                    return
+                }
+                self.agentWindow.show()
                 WindowRoomHUD.shared.show(L10n.text("当前模型暂不支持识图，已自动提取文字填入对话"), kind: .warning)
                 return
             }
