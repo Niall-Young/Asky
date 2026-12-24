@@ -63,12 +63,8 @@ struct ExternalMCPEditor: View {
     let app: AppModel
     let id: String?
     let status: ExternalMCPServerStatus
-    @Environment(\.colorScheme) private var scheme
     @State private var draft = MCPDraft()
-    @State private var json = ""
-    @State private var jsonMode = false
-    @State private var jsonFocused = false
-    @State private var originalJSON = ""
+    @State private var initialJSON: String?
     @State private var saving = false
     @State private var loaded = false
     @State private var errorText: String?
@@ -81,40 +77,30 @@ struct ExternalMCPEditor: View {
             SettingsSubpageHeader(title: title, onBack: back)
         } content: {
             SettingsForm {
-                Section {
-                    if jsonMode {
-                        SettingsMultilineTextEditor(text: $json, isFocused: $jsonFocused,
-                            placeholder: #"{"mcpServers":{"github":{"command":"npx","args":[]}}}"#,
-                            accessibilityLabel: L10n.text("编辑 JSON"), scrollsContent: true)
-                            .frame(height: 280)
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .settingsInputChrome(scheme: scheme, focused: jsonFocused)
-                            .onChange(of: json) { _, _ in errorText = nil }
-                    } else {
-                        formFields
-                    }
-                    HStack {
+                Section(L10n.text("配置")) {
+                    formFields
+                    HStack(spacing: SettingsMetrics.rowSpacing) {
                         if let errorText { errorLabel(errorText) }
                         Spacer()
+                        SettingsButton(L10n.text("编辑 JSON"), action: openJSON)
+                            .accessibilityIdentifier("external-mcp-edit-json")
                         SettingsButton(id == nil ? L10n.text("添加") : L10n.text("保存"),
                                        isLoading: saving, isProminent: true, action: save)
-                            .disabled(saving || !loaded || (jsonMode ? jsonIsBlank : draft.incomplete))
-                    }
-                } header: {
-                    SettingsListHeader(title: L10n.text("配置")) {
-                        Button(action: switchMode) {
-                            HStack(spacing: 5) {
-                                Image(systemName: jsonMode ? "list.bullet" : "chevron.left.forwardslash.chevron.right")
-                                Text(jsonMode ? L10n.text("表单编辑") : L10n.text("编辑 JSON"))
-                            }
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                        }
-                        .buttonStyle(.pressless)
+                            .disabled(draft.incomplete)
                     }
                 }
                 if let id { toolsSection(id) }
             }
             .disabled(saving || !loaded)
+        }
+        .settingsDialog(isPresented: initialJSON != nil) {
+            if let initialJSON {
+                ExternalMCPJSONDialog(text: initialJSON, kind: draft.kind, editing: id != nil, save: { entries in
+                    try await manager.save(entries, replacing: id)
+                    self.initialJSON = nil
+                    back()
+                }, close: { self.initialJSON = nil })
+            }
         }
         .task {
             guard !loaded else { return }
@@ -204,27 +190,11 @@ struct ExternalMCPEditor: View {
         Text(message).font(.system(size: SettingsMetrics.errorTextSize)).foregroundStyle(ThemeColor.kTextNegative)
     }
 
-    private var jsonIsBlank: Bool { json.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-
-    private func switchMode() {
+    private func openJSON() {
         do {
-            if jsonMode {
-                if json != originalJSON && !(originalJSON.isEmpty && jsonIsBlank) {
-                    let entries = try ExternalMCPConfigJSON.parse(json)
-                    guard entries.count == 1, let entry = entries.first else { throw singleServerError }
-                    draft = MCPDraft(entry)
-                }
-            } else {
-                json = try draft.isBlank ? "" : ExternalMCPConfigJSON.serialize([draft.server()])
-                originalJSON = json
-            }
+            initialJSON = try draft.isBlank ? "" : ExternalMCPConfigJSON.serialize([draft.server()])
             errorText = nil
-            jsonMode.toggle()
         } catch { errorText = error.localizedDescription }
-    }
-
-    private var singleServerError: ToolError {
-        ToolError(.invalidArguments, L10n.text("表单或编辑模式仅支持一个 MCP 服务"))
     }
 
     private func back() {
@@ -239,10 +209,68 @@ struct ExternalMCPEditor: View {
         Task {
             defer { saving = false }
             do {
-                let entries = try jsonMode ? ExternalMCPConfigJSON.parse(json) : [draft.server()]
-                guard id == nil || entries.count == 1 else { throw singleServerError }
-                try await manager.save(entries, replacing: id)
+                try await manager.save([draft.server()], replacing: id)
                 back()
+            } catch { errorText = error.localizedDescription }
+        }
+    }
+}
+
+struct ExternalMCPJSONDialog: View {
+    @State var text: String
+    let kind: ExternalMCPTransportKind
+    let editing: Bool
+    let save: ([ParsedExternalMCPServer]) async throws -> Void
+    let close: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    @State private var focused = false
+    @State private var saving = false
+    @State private var errorText: String?
+
+    var body: some View {
+        SettingsDialogScaffold(
+            title: L10n.text("编辑 JSON"),
+            width: SettingsMetrics.dialogWidthStandard,
+            primaryTitle: saving ? L10n.text("保存中…") : (editing ? L10n.text("保存") : L10n.text("添加")),
+            primaryDisabled: saving || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            primaryAction: submit,
+            cancelTitle: L10n.text("取消"),
+            close: { if !saving { close() } }
+        ) {
+            VStack(alignment: .leading, spacing: 8) {
+                SettingsMultilineTextEditor(
+                    text: $text, isFocused: $focused,
+                    placeholder: kind == .local
+                        ? #"{"mcpServers":{"github":{"command":"npx","args":[]}}}"#
+                        : #"{"mcpServers":{"github":{"url":"https://example.com/mcp"}}}"#,
+                    accessibilityLabel: L10n.text("编辑 JSON"), scrollsContent: true
+                )
+                .frame(height: 280)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .settingsInputChrome(scheme: scheme, focused: focused)
+                .disabled(saving)
+                .onChange(of: text) { _, _ in errorText = nil }
+                if let errorText {
+                    Text(errorText)
+                        .font(.system(size: SettingsMetrics.errorTextSize))
+                        .foregroundStyle(ThemeColor.kTextNegative)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    private func submit() {
+        guard !saving else { return }
+        saving = true
+        Task {
+            defer { saving = false }
+            do {
+                let entries = try ExternalMCPConfigJSON.parse(text)
+                guard !editing || entries.count == 1 else {
+                    throw ToolError(.invalidArguments, L10n.text("表单或编辑模式仅支持一个 MCP 服务"))
+                }
+                try await save(entries)
             } catch { errorText = error.localizedDescription }
         }
     }

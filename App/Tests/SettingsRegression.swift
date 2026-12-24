@@ -3347,6 +3347,41 @@ enum SettingsRegression {
             }
         }
 
+        let mixed = #"{"mcpServers":{"local":{"command":"npx"},"remote":{"url":"https://example.com/mcp"}}}"#
+        for editing in [false, true] {
+            var saved: [ParsedExternalMCPServer] = []
+            var closed = false
+            let host = try await mount(Color.clear.frame(width: 800, height: 580).settingsDialog(isPresented: true) {
+                ExternalMCPJSONDialog(text: editing ? mixed : "", kind: .local, editing: editing,
+                                      save: { saved = $0 }, close: { closed = true })
+            })
+            guard let overlay = host.subviews.compactMap({ $0 as? SettingsDialogOverlay }).first,
+                  let editor = overlay.initialFocusControl as? NSTextView,
+                  window.firstResponder === editor else { fatalError("MCP JSON editor must receive focus") }
+            let buttons = descendants(overlay).compactMap { $0 as? LegacyCompatibleButton }
+            let submit = buttons.first { $0.keyEquivalent == "\r" }!
+            let cancel = buttons.first { $0.keyEquivalent == "\u{1b}" }!
+            precondition(submit.isEnabled == editing)
+            func tryJSON(_ json: String) async throws {
+                editor.string = json
+                editor.didChangeText()
+                try await Task.sleep(for: .milliseconds(80))
+                precondition(submit.isEnabled)
+                _ = submit.sendAction(submit.action, to: submit.target)
+                try await Task.sleep(for: .milliseconds(80))
+                precondition(editor.string == json && !closed && !window.isVisible)
+            }
+            try await tryJSON(editing ? mixed : "{")
+            precondition(saved.isEmpty)
+            if editing {
+                _ = cancel.sendAction(cancel.action, to: cancel.target)
+                precondition(closed && saved.isEmpty)
+            } else {
+                try await tryJSON(mixed)
+                precondition(saved.map(\.config.kind) == [.local, .remote])
+            }
+        }
+
         try await checkTabs(MCPConnectClientDialog(
             app: model, connectedNames: [], onConnectPreset: { _ in fatalError() },
             onConnectCustom: { _, _ in fatalError() }, close: {}
