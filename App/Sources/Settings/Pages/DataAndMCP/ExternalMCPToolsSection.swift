@@ -14,15 +14,8 @@ enum MCPToolPermission {
         }
     }
 
-    @MainActor @ViewBuilder var tag: some View {
-        switch self {
-        case .readOnly:
-            LauncherCommandTag(text: title)
-        case .write:
-            InlineTag(text: title, foreground: .kWarning, fill: ThemeColor.kBackgroundWarningSubtle)
-        case .destructive:
-            InlineTag(text: title, foreground: .kTextNegative, fill: ThemeColor.kTextNegative.opacity(0.1))
-        }
+    @MainActor var tag: LauncherCommandTag {
+        LauncherCommandTag(text: title)
     }
 }
 

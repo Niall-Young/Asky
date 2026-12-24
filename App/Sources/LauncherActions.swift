@@ -458,25 +458,7 @@ struct LauncherKeyCapTag: View {
     }
 }
 
-/// Inline labels beside row titles share the same geometry, independent of their semantic colors.
-struct InlineTag<Fill: ShapeStyle>: View {
-    let text: String
-    let foreground: ThemeColor
-    let fill: Fill
-
-    var body: some View {
-        Text(verbatim: text)
-            .font(LauncherTypography.rowTag)
-            .foregroundStyle(foreground)
-            .lineLimit(1)
-            .fixedSize()
-            .padding(.horizontal, 6)
-            .frame(minWidth: LauncherCommandTag.height)
-            .frame(height: LauncherCommandTag.height)
-            .background(fill, in: RoundedRectangle(cornerRadius: LauncherCommandTag.cornerRadius, style: .continuous))
-    }
-}
-
+/// Filled background pill used for command keywords and aliases in Launcher rows (distinct from bordered shortcut keycaps).
 struct LauncherCommandTag: View {
     static let height: CGFloat = 18
     static let cornerRadius: CGFloat = 6
@@ -485,8 +467,18 @@ struct LauncherCommandTag: View {
     var emphasized = false
 
     var body: some View {
-        InlineTag(text: text, foreground: .kTextSubtle,
-                  fill: emphasized ? ThemeColor.kBackgroundTagSelected : ThemeColor.kBackgroundTag)
+        Text(verbatim: text)
+            .font(LauncherTypography.rowTag)
+            .foregroundStyle(ThemeColor.kTextSubtle)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 6)
+            .frame(minWidth: Self.height)
+            .frame(height: Self.height)
+            .background(
+                emphasized ? ThemeColor.kBackgroundTagSelected : ThemeColor.kBackgroundTag,
+                in: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+            )
     }
 }
 

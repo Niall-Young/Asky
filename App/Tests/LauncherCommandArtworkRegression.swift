@@ -549,10 +549,9 @@ enum LauncherCommandArtworkRegression {
                          "Expected an 18 pt tag with 6 pt padding on each side")
         }
         for permission in [MCPToolPermission.readOnly, .write, .destructive] {
-            let reference = NSBitmapImageRep(data: pixels(LauncherCommandTag(text: permission.title), scheme, 2))!
-            let tag = NSBitmapImageRep(data: pixels(permission.tag, scheme, 2))!
-            precondition(tag.pixelsHigh == reference.pixelsHigh && tag.pixelsWide == reference.pixelsWide,
-                         "MCP permission tags must match Launcher command tag dimensions")
+            let reference = LauncherCommandTag(text: permission.title)
+            precondition(pixels(permission.tag, scheme, 2) == pixels(reference, scheme, 2),
+                         "All MCP permissions must use the neutral Launcher tag style")
         }
         let normalTagPixels = pixels(LauncherCommandTag(text: "go", emphasized: false), scheme, 2)
         let tagBitmap = NSBitmapImageRep(data: normalTagPixels)!
