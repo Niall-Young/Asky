@@ -350,6 +350,28 @@ struct ModelStreamTimeoutTests {
         #expect(box.text == "abcdefgh")
     }
 
+    @Test func proxyCommentsDoNotExtendTheModelDeadlineOrSignalActivity() async throws {
+        let comments = Array(repeating: Data(": keep-alive\n\n".utf8), count: 100)
+        let server = try ScriptedSSEServer(script: .init(chunks: comments + [SSEChunk.delta("late"), SSEChunk.done],
+                                                        interval: 0.05))
+        let base = try await server.start()
+        defer { server.stop() }
+        let connection = ModelHTTPConnection(timeouts: .streaming)
+        defer { connection.session.invalidateAndCancel() }
+        let request = try Self.streamingRequest(base, idle: 0.5)
+        let activity = TextBox()
+        let start = ContinuousClock.now
+        do {
+            _ = try await NativeModelClient.send(request, session: connection.session, delta: { _ in },
+                                                 onActivity: { activity.append("pulse") })
+            Issue.record("Comment-only stream should time out")
+        } catch {
+            #expect(NativeModelError.userMessage(for: error) == ModelFailureReason.timeout.userMessage)
+        }
+        #expect(activity.text.isEmpty)
+        #expect(start.duration(to: .now) < .seconds(4))
+    }
+
     @Test func stalledStreamStillFailsAfterTheStallTimeout() async throws {
         let server = try ScriptedSSEServer(script: .init(chunks: [SSEChunk.delta("a")], interval: 0.05))
         let base = try await server.start()

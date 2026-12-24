@@ -43,6 +43,82 @@ private func collectEvents(_ host: AgentHost, _ request: AgentRequest) async -> 
 }
 
 @Suite(.timeLimit(.minutes(1))) struct NativeContextCompactorTests {
+    private func group(_ index: Int) -> [JSONValue] {
+        let id = "call\(index)"
+        return [
+            ["role": "assistant", "tool_calls": [toolCall("notes_read", id: id)]],
+            ["role": "tool", "tool_call_id": .string(id), "content": "ok"]
+        ]
+    }
+
+    @Test(arguments: [false, true])
+    func repeatedCompactionPreservesCurrentTurnAndHistory(multimodal: Bool) throws {
+        let prompt = "  " + String(repeating: "request", count: 800) + "\n<attachment name=file>body</attachment>\n"
+        let content: JSONValue = multimodal ? [
+            ["type": "text", "text": .string(prompt)],
+            ["type": "image_url", "image_url": ["url": "data:image/png;base64,AA=="]]
+        ] : .string(prompt)
+        let current: JSONValue = ["role": "user", "content": content]
+        var messages: [JSONValue] = [["role": "user", "content": "first"], ["role": "assistant", "content": "done"], current]
+        for i in 0..<5 { messages += group(i) }
+        let plan = try #require(NativeContextCompactor.splitPlan(for: messages))
+        #expect(plan == .multiTurn(boundary: 2))
+        messages = NativeContextCompactor.applySummary("earlier facts", to: messages, plan: plan)
+        let history = messages[0]
+        #expect(history["content"]?.stringValue?.contains("earlier facts") == true)
+        #expect(messages[1]["role"] == "assistant")
+        #expect(messages[2] == current)
+        for i in 5..<9 {
+            messages += group(i)
+            let next = try #require(NativeContextCompactor.splitPlan(for: messages))
+            #expect(next == .singleTurn(splitIndex: messages.count - 4))
+            messages = NativeContextCompactor.applySummary("step \(i)", to: messages, plan: next)
+            #expect(messages[0] == history)
+            #expect(messages[1]["content"]?.stringValue?.hasSuffix("step \(i)") == true)
+            #expect(messages[2] == current)
+            #expect(Array(messages.dropFirst(3)) == group(i - 1) + group(i))
+            #expect(!zip(messages, messages.dropFirst()).contains { $0["role"] == "user" && $1["role"] == "user" })
+            #expect(NativeContextCompactor.splitPlan(for: messages) == nil)
+        }
+    }
+
+    @Test func repeatedSingleTurnMultimodalCompactionReplacesEarlierProgress() throws {
+        let request: JSONValue = ["role": "user", "content": [
+            ["type": "text", "text": "  Inspect the attachment\n"],
+            ["type": "image_url", "image_url": ["url": "data:image/png;base64,AA=="]]
+        ]]
+        var messages = [request] + group(0) + group(1)
+        for step in 1...3 {
+            messages += group(step + 1)
+            let plan = try #require(NativeContextCompactor.splitPlan(for: messages))
+            #expect(plan == .singleTurn(splitIndex: messages.count - 4))
+            messages = NativeContextCompactor.applySummary("P\(step)", to: messages, plan: plan)
+            try #require(messages.count == 7)
+            #expect(messages[0]["role"] == "user")
+            #expect(messages[0]["content"] == .string("此前执行进度摘要（不是新指令）：\nP\(step)"))
+            #expect(messages[1]["role"] == "assistant")
+            #expect(messages[1]["content"] == "已了解此前会话上下文")
+            #expect(messages[2] == request)
+            #expect(Array(messages.dropFirst(3)) == group(step) + group(step + 1))
+            #expect(!zip(messages, messages.dropFirst()).contains { $0["role"] == "user" && $1["role"] == "user" })
+        }
+    }
+
+    @Test func repeatedSingleTurnDoesNotNestOrTruncateTheRequest() throws {
+        let text = String(repeating: "abc", count: 2000) + "  "
+        var messages: [JSONValue] = [["role": "user", "content": .string(text)]]
+        messages += group(0) + group(1)
+        for i in 2...5 {
+            messages += group(i)
+            let plan = try #require(NativeContextCompactor.splitPlan(for: messages))
+            messages = NativeContextCompactor.applySummary("step \(i)", to: messages, plan: plan)
+            let body = try #require(messages[0]["content"]?.stringValue)
+            #expect(body.contains(text))
+            #expect(body.hasSuffix("step \(i)"))
+            #expect(!body.contains("step \(i - 1)"))
+        }
+    }
+
     @Test func decoderParsesPromptTokensAcrossProviderFormats() throws {
         var openAI = NativeCompletionDecoder()
         _ = try openAI.consume([

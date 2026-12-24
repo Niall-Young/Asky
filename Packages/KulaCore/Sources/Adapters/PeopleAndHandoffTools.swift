@@ -1,15 +1,138 @@
 import Foundation
+import os
 import AppKit
 @preconcurrency import Contacts
 import Contracts
 import ToolService
 import DirectActions
 
+/// Synchronous framework calls need their own queues. Bind the flag explicitly
+/// around the synchronous callbacks (including the optional Messages name lookup).
+enum PeopleLookup {
+    static let contacts = DispatchQueue(label: "asky.contacts.lookup", qos: .userInitiated)
+    static let messages = DispatchQueue(label: "asky.messages.lookup", qos: .userInitiated)
+    @TaskLocal private static var cancellation: OSAllocatedUnfairLock<Bool>?
+
+    static var isCancelled: Bool { Task.isCancelled || cancellation?.withLock { $0 } == true }
+    static func checkCancellation() throws {
+        if isCancelled { throw CancellationError() }
+    }
+
+    static func run<T: Sendable>(on queue: DispatchQueue = contacts,
+                                 _ work: @escaping @Sendable () throws -> T) async throws -> T {
+        let flag = OSAllocatedUnfairLock(initialState: false)
+        let waiter = OSAllocatedUnfairLock<CheckedContinuation<T, Error>?>(initialState: nil)
+        @Sendable func takeWaiter() -> CheckedContinuation<T, Error>? {
+            waiter.withLock { value in
+                defer { value = nil }
+                return value
+            }
+        }
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                waiter.withLock { $0 = continuation }
+                if flag.withLock({ $0 }) {
+                    takeWaiter()?.resume(throwing: CancellationError())
+                    return
+                }
+                queue.async {
+                    let result = Result {
+                        try $cancellation.withValue(flag) {
+                            try checkCancellation()
+                            let value = try work()
+                            try checkCancellation()
+                            return value
+                        }
+                    }
+                    takeWaiter()?.resume(with: result)
+                }
+            }
+        } onCancel: {
+            flag.withLock { $0 = true }
+            takeWaiter()?.resume(throwing: CancellationError())
+        }
+    }
+}
+
 // MARK: Contacts
 
 public final class ContactsBridge: @unchecked Sendable {
     let store = CNContactStore()
+    private let cache = IndexCache()
+    func invalidateContactIndex() { cache.invalidate() }
     public init() {}
+
+    struct Index: Sendable {
+        var records: [SearchRecord] = []
+        var positions: [String: Int] = [:]
+        var names: [String: String] = [:]
+
+        mutating func append(_ record: SearchRecord) {
+            let person = record.person
+            guard positions[person.id] == nil else { return }
+            positions[person.id] = records.count
+            records.append(record)
+            guard !person.name.isEmpty else { return }
+            for handle in person.handles { names[MessagesHistoryReader.normalize(handle)] = person.name }
+        }
+    }
+
+    final class IndexCache: @unchecked Sendable {
+        private struct State {
+            var index: Index?
+            var expires = ContinuousClock.now
+            var generation = 0
+        }
+        private let state = OSAllocatedUnfairLock(initialState: State())
+        private let loading = NSLock()
+        private var observer: NSObjectProtocol?
+
+        init() {
+            observer = NotificationCenter.default.addObserver(forName: .CNContactStoreDidChange,
+                                                               object: nil, queue: nil) { [weak self] _ in
+                self?.invalidate()
+            }
+        }
+
+        deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
+
+        func invalidate() {
+            state.withLock {
+                $0.generation += 1
+                $0.index = nil
+            }
+        }
+
+        func load(now: ContinuousClock.Instant = .now, _ build: () throws -> Index) throws -> Index {
+            try loading.withLock {
+                try PeopleLookup.checkCancellation()
+                let snapshot = state.withLock { $0 }
+                if let index = snapshot.index, now < snapshot.expires { return index }
+                let index = try build()
+                try PeopleLookup.checkCancellation()
+                state.withLock { current in
+                    // A mid-scan change requires a fresh scan on the next lookup.
+                    // The current caller can still use the records just enumerated.
+                    guard current.generation == snapshot.generation else { return }
+                    current.index = index
+                    current.expires = now + .seconds(60)
+                }
+                return index
+            }
+        }
+    }
+
+    private func index() throws -> Index {
+        try cache.load {
+            var index = Index()
+            let request = CNContactFetchRequest(keysToFetch: Self.keys)
+            try store.enumerateContacts(with: request) { contact, stop in
+                if PeopleLookup.isCancelled { stop.pointee = true; return }
+                index.append(self.searchRecord(contact))
+            }
+            return index
+        }
+    }
 
     public var authorized: Bool {
         SystemPermissions.contactsState == .authorized
@@ -87,6 +210,7 @@ public final class ContactsBridge: @unchecked Sendable {
         let request = CNSaveRequest()
         request.add(contact, toContainerWithIdentifier: nil)
         try store.execute(request)
+        invalidateContactIndex()
         return contact.identifier
     }
 
@@ -217,7 +341,7 @@ public final class ContactsBridge: @unchecked Sendable {
 
         var ranked: [(rank: Int, person: Person)] = []
         for record in records {
-            guard !Task.isCancelled else { return [] }
+            guard !PeopleLookup.isCancelled else { return [] }
             let primaryNorms = record.primaryNames.map(normalize).filter { !$0.isEmpty }
             let primaryCompacts = primaryNorms.map(compact).filter { !$0.isEmpty }
             let secondaryNorms = record.secondaryNames.map(normalize).filter { !$0.isEmpty }
@@ -295,28 +419,24 @@ public final class ContactsBridge: @unchecked Sendable {
         guard authorized else { throw ToolError(.permissionDenied, CoreLocalization.text("未获得通讯录访问权限")) }
         let query = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard allowEmpty || !query.isEmpty, limit > 0 else { return [] }
-        try Task.checkCancellation()
+        try PeopleLookup.checkCancellation()
         // Identify My Card before truncating results. Other tools keep their normal ranking.
         let myCardID = forLauncher ? launcherMyCardID : nil
         // Apple's predicateForContacts(matchingName:) only matches word prefixes, so searching "爸"
-        // misses "老爸" or "张爸爸". Combine it with a full unified scan for substring and nickname matches.
+        // misses "老爸" or "张爸爸". Combine it with the cached unified records for substring and nickname matches.
         let predicateMatched: [CNContact] = query.isEmpty ? [] : (try? store.unifiedContacts(
             matching: CNContact.predicateForContacts(matchingName: query),
             keysToFetch: Self.keys
         )) ?? []
-        try Task.checkCancellation()
+        try PeopleLookup.checkCancellation()
         let predicateIDs = Set(predicateMatched.map(\.identifier))
-        var records: [SearchRecord] = []
-        var seenIDs: Set<String> = []
-        let request = CNContactFetchRequest(keysToFetch: Self.keys)
-        try store.enumerateContacts(with: request) { contact, stop in
-            if Task.isCancelled { stop.pointee = true; return }
-            guard seenIDs.insert(contact.identifier).inserted else { return }
-            records.append(self.searchRecord(contact, myCardID: myCardID))
+        let snapshot = try index()
+        var records = snapshot.records
+        if let myCardID, let position = snapshot.positions[myCardID] {
+            records[position].person.isMyCard = true
         }
-        try Task.checkCancellation()
         if query.isEmpty { return Self.browse(records, limit: limit) }
-        for contact in predicateMatched where seenIDs.insert(contact.identifier).inserted {
+        for contact in predicateMatched where snapshot.positions[contact.identifier] == nil {
             records.append(self.searchRecord(contact, myCardID: myCardID))
         }
         return Self.match(query: query, in: records, predicateMatchedIDs: predicateIDs, limit: limit)
@@ -325,13 +445,13 @@ public final class ContactsBridge: @unchecked Sendable {
     /// Keep photos and personal details out of the full scan and the AI tools.
     func launcherPeople(_ query: String, limit: Int, allowEmpty: Bool) throws -> [Person] {
         var people = try search(query, limit: limit, allowEmpty: allowEmpty, forLauncher: true)
-        try Task.checkCancellation()
+        try PeopleLookup.checkCancellation()
         guard !people.isEmpty, authorized else { return [] }
         let predicate = CNContact.predicateForContacts(withIdentifiers: people.map(\.id))
         let matches = try? store.unifiedContacts(matching: predicate, keysToFetch: Self.launcherDetailKeys)
         let byID = Dictionary((matches ?? []).map { ($0.identifier, $0) }, uniquingKeysWith: { first, _ in first })
         for i in people.indices {
-            try Task.checkCancellation()
+            try PeopleLookup.checkCancellation()
             if let card = byID[people[i].id] {
                 people[i].thumbnailImageData = card.thumbnailImageData
                 people[i].additionalFields = Self.additionalFields(card)
@@ -351,14 +471,7 @@ public final class ContactsBridge: @unchecked Sendable {
     /// Normalized phone/email → display name, for labelling Messages senders. Empty without Contacts access.
     public func nameIndex() -> [String: String] {
         guard authorized else { return [:] }
-        var index: [String: String] = [:]
-        let request = CNContactFetchRequest(keysToFetch: Self.keys)
-        try? store.enumerateContacts(with: request) { contact, _ in
-            let p = self.person(contact)
-            guard !p.name.isEmpty else { return }
-            for handle in p.handles { index[MessagesHistoryReader.normalize(handle)] = p.name }
-        }
-        return index
+        return (try? index().names) ?? [:]
     }
 }
 
@@ -371,7 +484,9 @@ public struct ContactsSearchTool: ToolAdapter {
                        source: .contacts, effect: .read, confirmation: .never, externallyExposable: true)
     }
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
-        let r = try contacts.search(try Args.requiredString(a, "name"), limit: Args.int(a["limit"], default: 10, max: 50))
+        let r = try await PeopleLookup.run {
+            try contacts.search(try Args.requiredString(a, "name"), limit: Args.int(a["limit"], default: 10, max: 50))
+        }
         return AdapterOutput(output: .array(r.map {
             var entry: [String: JSONValue] = [
                 "id": .string($0.id),
@@ -452,7 +567,7 @@ public struct MessagesDraftTool: ToolAdapter {
     }
 
     public func preview(_ a: JSONValue) async throws -> ConfirmationPreview {
-        let r = try recipient(a)
+        let r = try await PeopleLookup.run { try recipient(a) }
         return ConfirmationPreview(target: "Messages：\(r.display)", changes: ["草稿：" + (try Args.requiredString(a, "body"))],
                                    note: "只会打开草稿，需要你在 Messages 中手动发送")
     }
@@ -471,7 +586,7 @@ public struct MessagesDraftTool: ToolAdapter {
     }
 
     private func executeDraft(_ a: JSONValue, openImmediately: Bool) async throws -> AdapterOutput {
-        let r = try recipient(a)
+        let r = try await PeopleLookup.run { try recipient(a) }
         let body = try Args.requiredString(a, "body")
         let url = Self.draftURL(handle: r.handle, body: body)
         if !openImmediately {

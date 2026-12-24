@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync, cpSync, readFileSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import { createHash } from "node:crypto";
 import { runInNewContext } from "node:vm";
 
@@ -289,4 +290,41 @@ test("capability data is callback-only and action props are discriminated", t =>
   assert.equal(result.toast, "private");
   assert.deepEqual(JSON.parse(result.text), {clipboard:"field"});
   assert.deepEqual(JSON.parse(send().text), {clipboard:"field"});
+});
+
+test("a reclaimed runtime restores callbacks before action and submit, ignoring stale indices", t => {
+  const root = fixture(t, "reclaim");
+  cpSync(new URL("../../examples/plugins/bookmarks/", import.meta.url), root,
+    { recursive:true, filter: p => !p.endsWith("/build") });
+  run("build", root);
+  const {value} = load(root)().actions[0];
+  for (const type of ["action", "submit"]) {
+    assert.equal(load(root)({type, value}).depth, 1);
+    assert.equal(load(root)({type, value:"9999"}).depth, 0);
+    assert.equal(load(root)({type, value:"invalid"}).depth, 0);
+    assert.equal(load(root)({type, value:null}).depth, 0);
+  }
+});
+
+test("runner aborts the plugin and exits despite open handles when its host disappears", {timeout: 5000}, async t => {
+  const entry = fixture(t, "hanging.mjs");
+  writeFileSync(entry, [
+    "export default {tools:{hang:{execute(_, {signal}) {",
+    '  signal.addEventListener("abort", () => process.stderr.write("aborted"));',
+    '  process.stderr.write("ready");',
+    "  setInterval(() => {}, 1000);",
+    "  return new Promise(() => {});",
+    "}}}};"
+  ].join("\n"));
+  const runner = fileURLToPath(new URL("../../PluginSupport/plugin-runner.mjs", import.meta.url));
+  const worker = spawn(process.execPath, [runner]);
+  t.after(() => { if (worker.exitCode === null) worker.kill("SIGKILL"); });
+  const closed = once(worker, "close");
+  const ready = once(worker.stderr, "data");
+  worker.stdin.write(JSON.stringify({entry, tool:"hang"}) + "\n");
+  assert.equal(String((await ready)[0]), "ready");
+  const abort = once(worker.stderr, "data");
+  worker.stdin.end();
+  assert.equal(String((await abort)[0]), "aborted");
+  assert.deepEqual(await closed, [1, null]);
 });

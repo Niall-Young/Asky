@@ -9,7 +9,6 @@ final class Link: @unchecked Sendable {
     private let lock = NSLock()
     private let socketPath: String
     private let credential: String
-    private var client: MCPLinkClient?
 
     init(socketPath: String, credential: String) {
         self.socketPath = socketPath
@@ -20,16 +19,16 @@ final class Link: @unchecked Sendable {
         try lock.withLock {
             for attempt in 0..<2 {
                 do {
-                    let c = try client ?? MCPLinkClient(socketPath: socketPath, credential: credential)
-                    client = c
+                    // Scope the socket to the request, even for long-lived IDE processes.
+                    let c = try MCPLinkClient(socketPath: socketPath, credential: credential,
+                                              parentInput: STDIN_FILENO, parentOutput: STDOUT_FILENO)
                     return try body(c)
+                } catch is CancellationError {
+                    exit(0)
                 } catch MCPLinkError.closed where attempt == 0 {
                     // Only an incomplete send or a retryable handshake/list can reach here.
                     // A lost tools/call reply is outcomeUnknown and must propagate.
-                    client = nil
-                } catch {
-                    client = nil
-                    throw error
+                    continue
                 }
             }
             throw MCPLinkError.closed

@@ -93,6 +93,7 @@ extension ContactsBridge {
         let request = CNSaveRequest()
         request.update(updated)
         try store.execute(request)
+        invalidateContactIndex()
     }
 
     public func deleteContact(id: String, expectedName: String) throws {
@@ -103,5 +104,6 @@ extension ContactsBridge {
         let request = CNSaveRequest()
         request.delete(target)
         try store.execute(request)
+        invalidateContactIndex()
     }
 }

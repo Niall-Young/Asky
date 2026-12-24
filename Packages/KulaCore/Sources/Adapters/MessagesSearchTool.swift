@@ -53,14 +53,16 @@ public struct MessagesSearchTool: ToolAdapter {
             limit = Int(n)
         }
         let reader = self.reader, names = self.names
-        let result = try await Task.detached(priority: .userInitiated) {
+        let result = try await PeopleLookup.run(on: PeopleLookup.messages) { [limit] in
+            guard enabled() else { throw ToolError(.sourceDisabled, CoreLocalization.text("短信读取已关闭，本次结果未提供给 AI")) }
             let index = names()
+            try PeopleLookup.checkCancellation()
             var reader = reader
             reader.maxTextLength = 2000
             return try reader.search(query: query, since: from, until: to, limit: limit) {
-                index[MessagesHistoryReader.normalize($0)]
+                PeopleLookup.isCancelled ? nil : index[MessagesHistoryReader.normalize($0)]
             }
-        }.value
+        }
         // Revocation during a query must also prevent results from reaching the model.
         guard enabled() else { throw ToolError(.sourceDisabled, CoreLocalization.text("短信读取已关闭，本次结果未提供给 AI")) }
         return AdapterOutput(output: [
