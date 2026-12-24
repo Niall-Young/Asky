@@ -71,8 +71,7 @@ struct DataAndMCPSettingsView: View {
         let id = server.id
         let status = external.statuses[id] ?? .disconnected
         let hasAuthHeader = server.headerKeys.contains { $0.lowercased() == "authorization" }
-        let supportsOAuth = server.kind == .remote && !hasAuthHeader &&
-            (status.authorizationDetail != nil || server.oauth != nil || external.challengedIDs.contains(id))
+        let supportsOAuth = server.kind == .remote && !hasAuthHeader
         return MCPServerState(name: server.name, enabled: server.enabled, status: status,
                               disabledTools: server.disabledTools,
                               supportsOAuth: supportsOAuth,

@@ -4643,6 +4643,15 @@ enum SettingsRegression {
         precondition(mcpServerSummary(enabled: true, status: .connecting, authorizing: false) == L10n.text("连接中"))
         precondition(mcpServerSummary(enabled: true, status: .connected(tools: [], connectedAt: Date()), authorizing: false) == L10n.text("已启用"))
         precondition(mcpServerSummary(enabled: false, status: required, authorizing: false) == L10n.text("未启用"))
+        let failedRemote = MCPServerState(name: "Remote", enabled: true, status: .failed("err"), supportsOAuth: true)
+        precondition(!failedRemote.showsAuthorizationBanner && failedRemote.showsInlineLogin)
+        let challengedRemote = MCPServerState(name: "Remote", enabled: true, status: required, supportsOAuth: true)
+        precondition(challengedRemote.showsAuthorizationBanner && !challengedRemote.showsInlineLogin)
+        let connectedRemote = MCPServerState(name: "Remote", enabled: true,
+                                             status: .connected(tools: [], connectedAt: Date()), supportsOAuth: true)
+        precondition(!connectedRemote.showsAuthorizationBanner && !connectedRemote.showsInlineLogin)
+        let localServer = MCPServerState(name: "Local", enabled: true, status: .failed("err"), supportsOAuth: false)
+        precondition(!localServer.showsAuthorizationBanner && !localServer.showsInlineLogin)
         precondition(required.authorizationDetail == "fixture")
         precondition(ExternalMCPServerStatus.disconnected.authorizationDetail == nil)
         let json = #"{"name":"mock","url":"https://example.com/mcp","oauth":{"clientId":"client","scopes":["read","write"],"clientSecret":"private-value"}}"#

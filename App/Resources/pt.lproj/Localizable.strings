@@ -1507,3 +1507,4 @@
 "写入" = "Escrita";
 "危险" = "Perigo";
 "正在浏览器中等待完成授权" = "Conclua o login no seu navegador";
+"支持 OAuth 的远程服务在添加后会自动打开浏览器登录" = "Servidores remotos com OAuth abrem o navegador para fazer login após adicionar";

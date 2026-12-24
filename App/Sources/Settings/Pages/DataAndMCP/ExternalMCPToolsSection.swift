@@ -28,9 +28,12 @@ extension ExternalMCPTool {
 }
 
 extension MCPServerState {
-    var showsLogin: Bool {
-        supportsOAuth && (status.authorizationDetail != nil || authorizing ||
-                          (status == .disconnected && !hasCredential))
+    var showsAuthorizationBanner: Bool {
+        supportsOAuth && (status.authorizationDetail != nil || authorizing)
+    }
+
+    var showsInlineLogin: Bool {
+        supportsOAuth && !isConnected && !showsAuthorizationBanner
     }
 
     var isConnected: Bool {
@@ -105,7 +108,8 @@ struct ExternalMCPAuthorizationActions: View {
             SettingsActivityIndicator()
                 .frame(width: SettingsMetrics.rowActionSize)
         } else {
-            SettingsRowActions(items: state.oauthActions(app, id: id, includeLogin: !state.showsLogin))
+            SettingsRowActions(items: state.oauthActions(app, id: id,
+                                                         includeLogin: !state.showsAuthorizationBanner && !state.showsInlineLogin))
         }
     }
 }
@@ -141,15 +145,17 @@ struct ExternalMCPToolsSection: View, Equatable {
                     }
                 }
                 Spacer(minLength: 0)
-                if state.showsLogin {
+                if state.showsAuthorizationBanner || state.showsInlineLogin {
                     if state.authorizing {
                         SettingsButton(L10n.text("取消")) {
                             state.cancelAuthorization(app, id: id)
                         }
                     }
-                    SettingsButton(state.loginTitle, isLoading: state.authorizing, isProminent: true) {
+                    SettingsButton(state.loginTitle, isLoading: state.authorizing,
+                                   isProminent: state.showsAuthorizationBanner) {
                         state.authorize(app, id: id)
                     }
+                    .disabled(!state.enabled || state.status == .connecting)
                 }
             }
         }

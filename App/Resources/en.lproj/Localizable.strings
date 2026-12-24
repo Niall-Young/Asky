@@ -1507,3 +1507,4 @@
 "写入" = "Write";
 "危险" = "Danger";
 "正在浏览器中等待完成授权" = "Finish signing in in your browser";
+"支持 OAuth 的远程服务在添加后会自动打开浏览器登录" = "Remote servers with OAuth open your browser to sign in after adding";

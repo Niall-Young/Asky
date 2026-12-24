@@ -96,6 +96,14 @@ struct ExternalMCPOAuthTests {
         #expect(ExternalMCPOAuthClient.registrationAuthMethod(["private_key_jwt"]) == nil)
     }
 
+    @Test func stepUpForbiddenBearerTriggersAuthorization() async throws {
+        try await withServer("step-up") { f in
+            try await f.authorize()
+            #expect(await f.manager.hasOAuthCredential(id: f.id))
+            #expect(await f.manager.definitions().map(\.name) == ["mcp_mock__read"])
+        }
+    }
+
     @Test func confidentialDCRWithBasicAuth() async throws {
         try await withServer("basic") { f in
             try await f.authorize()
@@ -320,7 +328,8 @@ class Handler(BaseHTTPRequestHandler):
     def unauthorized(self):
         value = 'Bearer realm="MCP"'
         if not static: value += ', resource_metadata="' + base + '/metadata", scope="read write"'
-        self.reply(401, headers={"WWW-Authenticate":'Basic realm="local, test", ' + value})
+        status = 403 if mode == "step-up" else 401
+        self.reply(status, headers={"WWW-Authenticate":'Basic realm="local, test", ' + value})
 
     def do_GET(self):
         global challenge

@@ -135,10 +135,13 @@ actor MCPHTTP: ExternalMCPTransport {
             credential = current
             if let current { request.setValue("Bearer " + current.accessToken, forHTTPHeaderField: "Authorization") }
             let (bytes, response) = try await session.bytes(for: request)
-            guard let http = response as? HTTPURLResponse, http.statusCode == 401 else { return (bytes, response) }
+            guard let http = response as? HTTPURLResponse,
+                  http.statusCode == 401 || (http.statusCode == 403 &&
+                      http.value(forHTTPHeaderField: "WWW-Authenticate")?.lowercased().contains("bearer") == true)
+            else { return (bytes, response) }
             bytes.task.cancel()
             let required = ExternalMCPAuthRequiredError(http.value(forHTTPHeaderField: "WWW-Authenticate"))
-            guard attempt == 0, let rejected = current?.accessToken, let tokenProvider else { throw required }
+            guard http.statusCode == 401, attempt == 0, let rejected = current?.accessToken, let tokenProvider else { throw required }
             do {
                 current = try await tokenProvider(rejected)
                 guard current != nil else { throw required }

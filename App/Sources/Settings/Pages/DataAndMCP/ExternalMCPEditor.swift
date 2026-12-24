@@ -96,7 +96,7 @@ struct ExternalMCPEditor: View, Equatable {
             SettingsSubpageHeader(title: title, onBack: back)
         } content: {
             SettingsForm {
-                if let id, state.showsLogin {
+                if let id, state.showsAuthorizationBanner {
                     Section(L10n.text("授权")) {
                         ExternalMCPAuthorizationRow(app: app, state: state, id: id)
                     }
@@ -128,7 +128,7 @@ struct ExternalMCPEditor: View, Equatable {
                             .disabled(!loaded || draft.incomplete || state.authorizing)
                     }
                 }
-                if let id, !state.showsLogin || state.isConnected {
+                if let id, !state.showsAuthorizationBanner || state.isConnected {
                     Section {
                         ExternalMCPToolsSection(app: app, state: state, id: id)
                             .equatable()
@@ -195,6 +195,11 @@ struct ExternalMCPEditor: View, Equatable {
         } else {
             SettingsTextField("URL", text: $draft.url, prompt: Text(verbatim: "https://example.com/mcp"))
             fields(L10n.text("请求头"), rows: $draft.headers, keyLabel: L10n.text("请求头名称"))
+            if id == nil, !draft.headers.contains(where: { $0.key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "authorization" }) {
+                Text(L10n.text("支持 OAuth 的远程服务在添加后会自动打开浏览器登录"))
+                    .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                    .foregroundStyle(ThemeColor.kTextSubtlest)
+            }
             if showsCustomOAuth {
                 SettingsTextField("Client ID", text: $draft.clientID)
                 SettingsTextField("Scopes", text: $draft.scopes, prompt: Text(verbatim: "read write"))
