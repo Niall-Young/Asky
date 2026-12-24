@@ -5,6 +5,51 @@ import TextRecognition
 @testable import ToolService
 
 @Suite @MainActor struct ClipboardSearchTests {
+    @Test func longTextSearchKeepsSuffixUnicodeAndWholeItemSemantics() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ClipboardStore(try LocalStore(inMemoryWithRoot: root))
+        let prefix = String(repeating: "q", count: 131072)
+        let values = [prefix + " LaTePrObE", "重庆银行 " + prefix + " 末尾📝",
+                      "  HTTPS://example.org/" + prefix + "\n", prefix + "\nfoo@example.org",
+                      " \t用户+one@域名.公司\n", "foo@example.org " + prefix]
+        for (index, value) in values.enumerated() {
+            try store.insert(.init(kind: .text, text: value, byteSize: value.utf8.count, contentHash: "large-\(index)"))
+        }
+        func matches(_ query: String, _ scope: ClipboardAccess.SearchScope = .all) -> [String] {
+            ClipboardAccess.search(in: store, query: query, scope: scope).compactMap(\.text)
+        }
+        #expect(matches("lateprobe") == [values[0]])
+        #expect(matches("cqyh 末尾") == [values[1]])
+        #expect(matches("chongqing 末尾") == [values[1]])
+        #expect(matches("", .link) == [values[2]])
+        #expect(matches("", .email) == [values[4]])
+        #expect(matches("unrelated").isEmpty)
+        #expect(ClipboardAccess.searchPage(in: store, query: "", isCancelled: { true }).items.isEmpty)
+    }
+
+    @Test func previewCannotEscapeAsPayloadOrResolveAfterDeletion() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ClipboardStore(try LocalStore(inMemoryWithRoot: root))
+        let item = ClipboardItem(kind: .text, text: "whole text", byteSize: 10, contentHash: "whole")
+        try store.insert(item)
+        let row = item.previewingText("whole…")
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        #expect(!ClipboardAccess.copy(row, to: board))
+        #expect(!ClipboardAccess.copyPlainText(row, to: board))
+        #expect(ClipboardAccess.dragItem(for: row) == nil)
+        let full = try #require(row.original(in: store))
+        #expect(ClipboardAccess.copyPlainText(full, to: board))
+        #expect(board.string(forType: .string) == item.text)
+        #expect(ClipboardAccess.dragItem(for: full)?.string(forType: .string) == item.text)
+        try store.delete(ids: [item.id])
+        #expect(row.original(in: store) == nil)
+        try store.insert(.init(id: item.id, kind: .text, text: "other", byteSize: 5, contentHash: "different"))
+        #expect(row.original(in: store) == nil)
+    }
+
     @Test func linksAndEmailsMatchWholeItemsBeforePaging() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

@@ -354,6 +354,11 @@ public enum TimeZoneConverter {
         _ = chineseTimeRegex
     }
 
+    /// Entry commands do not require the localized zone-name tables.
+    public static func isEntryKeyword(_ input: String) -> Bool {
+        universalEntryKeywords.contains(compact(fold(input)))
+    }
+
     /// Parses timezone conversion queries.
     /// Examples: "UTC 8", "时区 南非", "南非现在几点", "时差 纽约 东京", "东京, 纽约, 南非", "UTC 8 to Tokyo".
     public static func parse(_ input: String, defaultTarget: String = TimeZonePresentation.defaultIdentifier) -> TimeZoneQuery? {
@@ -368,8 +373,7 @@ public enum TimeZoneConverter {
             .replacingOccurrences(of: "　", with: " ")
 
         // 1. Universal entry keyword ("时区", "世界时间", "tz", "timezone", "world clock")
-        let compactLower = compact(fold(normalized))
-        if universalEntryKeywords.contains(compactLower) {
+        if isEntryKeyword(normalized) {
             let sourceID = TimeZonePresentation.normalizedIdentifier(defaultTarget)
             let targetID = TimeZonePresentation.targetIdentifiers(
                 from: sourceID,

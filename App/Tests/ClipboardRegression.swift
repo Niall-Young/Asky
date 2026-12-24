@@ -14,7 +14,7 @@ enum ClipboardRegression {
     static func main() {
         let application = NSApplication.shared
         let defaultRun = CommandLine.arguments.count == 1
-        let offscreen = defaultRun || ["--toast-surfaces", "--read-gate", "--lifecycle-offscreen"].contains(where: CommandLine.arguments.contains)
+        let offscreen = defaultRun || ["--pagination", "--toast-surfaces", "--read-gate", "--lifecycle-offscreen"].contains(where: CommandLine.arguments.contains)
         application.setActivationPolicy(offscreen ? .prohibited : .accessory)
         if let index = CommandLine.arguments.firstIndex(of: "--paste-receiver") {
             startPasteReceiver(at: URL(filePath: CommandLine.arguments[index + 1]))
@@ -820,6 +820,7 @@ enum ClipboardRegression {
                 try await waitForSearch(controller)
                 controller.hide()
                 if let hiddenPanel { precondition(!hiddenPanel.isVisible && !NSApp.isActive) }
+                try? FileManager.default.removeItem(at: root)
                 print("Clipboard list selection, search and appearance passed")
                 application.terminate(nil)
             } catch { fputs("Clipboard regression failed: \(error)\n", stderr); exit(1) }
@@ -853,6 +854,20 @@ enum ClipboardRegression {
         defer { board.releaseGlobally() }
         let item = ClipboardItem(kind: .text, text: large, byteSize: large.utf8.count, contentHash: "large")
         precondition(ClipboardAccess.copy(item, to: board) && board.string(forType: .string) == large)
+        let store = app.clipboardStore
+        try store.insert(item)
+        let previewController = ClipboardController(app: app, pasteTargetProvider: { .unavailable })
+        previewController.refresh()
+        try await waitForSearch(previewController)
+        let row = previewController.items[0]
+        precondition(row.isTextPreview && row.text == preview && row.byteSize == large.utf8.count)
+        let original = row.original(in: store)!
+        precondition(ClipboardInformationModel(item: original).characterCount == large.count)
+        precondition(ClipboardAccess.copy(original, to: board) && board.string(forType: .string) == large)
+        precondition(ClipboardAccess.dragItem(for: original)?.string(forType: .string) == large)
+        try store.delete(ids: [item.id])
+        precondition(row.original(in: store) == nil)
+        previewController.hide()
         let monitor = ClipboardMonitor(app: app, pasteboard: board)
         func expectInterval(_ expected: TimeInterval?) async throws {
             for _ in 0..<100 where monitor.pollingInterval != expected {

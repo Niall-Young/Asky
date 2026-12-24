@@ -509,7 +509,7 @@ public enum ClipboardAccess {
     nonisolated public static func isAvailable(_ item: ClipboardItem) -> Bool {
         switch item.kind {
         case .text:
-            return item.text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+            return !item.isTextPreview && item.text?.unicodeScalars.contains { !CharacterSet.whitespacesAndNewlines.contains($0) } == true
         case .file:
             return availableFiles(for: item) != nil
         case .image:

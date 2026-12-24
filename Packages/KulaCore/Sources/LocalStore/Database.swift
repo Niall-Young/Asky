@@ -155,6 +155,22 @@ public final class Database: @unchecked Sendable {
         return rows
     }
 
+    /// Decode a fixed projection while stepping the statement, without a dictionary per row.
+    /// The statement and its column buffers are only valid during the callback.
+    func mapRows<T>(_ sql: String, _ args: [SQLBindable?], decode: (OpaquePointer?) -> T) throws -> [T] {
+        lock.lock()
+        defer { lock.unlock() }
+        let stmt = try prepare(sql, args)
+        defer { sqlite3_finalize(stmt) }
+        var rows = [T]()
+        while true {
+            let rc = sqlite3_step(stmt)
+            if rc == SQLITE_DONE { return rows }
+            guard rc == SQLITE_ROW else { throw error(rc) }
+            rows.append(decode(stmt))
+        }
+    }
+
     public func scalarInt(_ sql: String, _ args: [SQLBindable?] = []) throws -> Int {
         try query(sql, args).first.flatMap { r in r.values.values.first }.flatMap { v -> Int? in
             if case .int(let i) = v { return Int(i) }

@@ -181,6 +181,7 @@ private struct TranscriptGroupRow: View, Equatable {
     let isRunning: Bool
     let pinned: Bool
     let arrivalTransition: TranscriptReplyTransition.ActiveTransition?
+    @State private var selection = ChatSelectionGroup()
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.model === rhs.model && lhs.bubblePopover === rhs.bubblePopover &&
@@ -189,16 +190,28 @@ private struct TranscriptGroupRow: View, Equatable {
             lhs.pinned == rhs.pinned && lhs.arrivalTransition == rhs.arrivalTransition
     }
 
+    // Keep the group marker and its identity in the stack. Only ordinary, inactive
+    // single-message turns can defer their native controls until they approach it.
+    private var estimatedHeight: CGFloat? {
+        guard !group.isRunning, group.streamingReply.isEmpty, group.streamingHiddenIDs.isEmpty,
+              group.items.count == 1, let item = group.items.first,
+              item.kind == .assistant || item.kind == .user,
+              item.attachments.isEmpty, item.quotes.isEmpty, item.generatedFiles.isEmpty,
+              item.segments?.isEmpty != false, !item.isStreaming else { return nil }
+        let lines = max(1, (item.text.utf8.count + 63) / 64)
+        return CGFloat(min(lines, 500)) * 20 + 24
+    }
+
     var body: some View {
-        let formStates = group.items.compactMap { item -> ResponseGroupView.FormSnapshot? in
-            guard item.kind == .assistant, ChatReplyContent.resolve(item.text).form != nil else { return nil }
-            return .init(id: item.id, answers: model.formAnswers(item.id), active: !isRunning && item.canAnswerForm)
-        }
-        let linkURLs = group.content.compactMap(ChatLinkCardCandidate.firstLink(for:))
-        TranscriptGroupWindow(pinned: pinned, linkURLs: linkURLs) {
+        TranscriptGroupWindow(pinned: pinned, estimatedHeight: estimatedHeight, selection: selection,
+                              links: { group.content.compactMap(ChatLinkCardCandidate.firstLink(for:)) }) {
+            let formStates = group.items.compactMap { item -> ResponseGroupView.FormSnapshot? in
+                guard item.kind == .assistant, ChatReplyContent.resolve(item.text).form != nil else { return nil }
+                return .init(id: item.id, answers: model.formAnswers(item.id), active: !isRunning && item.canAnswerForm)
+            }
             ResponseGroupView(group: group, layout: layout, model: model, bubblePopover: bubblePopover,
                               brandColor: brandColor, canDelete: canDelete, formStates: formStates,
-                              arrivalTransition: arrivalTransition).equatable()
+                              arrivalTransition: arrivalTransition, selection: selection).equatable()
         }
     }
 }
@@ -316,8 +329,8 @@ struct Transcript: View {
                 onNearTop: { triggerAutoLoadOlder() },
                 onNearBottom: { triggerAutoLoadNewer() }
             ) {
-                // The model already bounds this window to 120 records. Measure it eagerly:
-                // lazy height estimates changed during scrolling and moved native text offscreen.
+                // Keep stable group markers even for rows whose rich content is out of range.
+                // Prepend compensation relies on their document coordinates.
                 VStack(alignment: .leading, spacing: 0) {
                     if hasOlder && !isRunning {
                         TranscriptHistoryLoadingRow(
@@ -344,6 +357,7 @@ struct Transcript: View {
                                 || (navigationTarget != nil && group.items.contains { $0.id == navigationTarget }),
                             arrivalTransition: arrivalTransition
                         ).equatable()
+                            .geometryGroup()
                             .background { TranscriptPositionMarker(prefix: "transcript-group-", id: group.id) }
                             .padding(.top, layout.topSpacing)
                     }

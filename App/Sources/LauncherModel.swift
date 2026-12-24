@@ -85,7 +85,20 @@ final class LauncherModel {
     var windowTerminationObserver: NSObjectProtocol?
     var windowSpaceObserver: NSObjectProtocol?
     @ObservationIgnored var windowRefreshTask: Task<Void, Never>?
-    var contactsPermission: @MainActor () -> PermissionState = { SystemPermissions.contactsState }
+    @ObservationIgnored private var contactStatusOverride: (@MainActor () -> PermissionState)?
+    var contactsPermission: @MainActor () -> PermissionState {
+        get { contactStatusOverride ?? { SystemPermissions.contactsState } }
+        set { contactStatusOverride = newValue }
+    }
+
+    private func rootContactStatus() async -> PermissionState {
+        if let contactStatusOverride { return contactStatusOverride() }
+        return await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(returning: SystemPermissions.contactsState)
+            }
+        }
+    }
     var requestContactsPermission: @MainActor () async -> PermissionState = {
         (try? await SystemPermissions.request(.contacts)) ?? SystemPermissions.contactsState
     }
@@ -407,6 +420,19 @@ final class LauncherModel {
         }
         rebuildProviders()
         if searchProviders == nil { prewarm() }
+        // Locale tables are independent of provider indexing. A simultaneous read of
+        // a Swift static would block the main thread until initialization finishes.
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            TimeZoneConverter.prewarm()
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.timeZonesReady = true
+                guard self.deferredZoneRevision == self.inputRevision,
+                      TimeZoneConverter.parse(self.query, defaultTarget: self.app.preferences.defaultTimeZoneIdentifier) != nil
+                else { return }
+                self.update()
+            }
+        }
     }
 
     isolated deinit {
@@ -423,7 +449,6 @@ final class LauncherModel {
         Task.detached(priority: .userInitiated) {
             PinyinMatcher.prewarm()
             CurrencyQuery.prewarm()
-            TimeZoneConverter.prewarm()
         }
         let apps = apps
         Task.detached(priority: .utility) {
@@ -672,6 +697,7 @@ final class LauncherModel {
 
     /// Suspends transient overlays and background tasks while keeping the current query, scope, or form intact across a passive hide.
     func suspendForHide() {
+        deferredZoneRevision = nil
         suspendActions()
         isPresented = false
         closeActionsMenu()
@@ -917,6 +943,9 @@ final class LauncherModel {
         }
     }
 
+    @ObservationIgnored private var timeZonesReady = false
+    @ObservationIgnored private var deferredZoneRevision: Int?
+
     func update() {
         if appliedHiddenPaths != app.preferences.hiddenApplicationPaths {
             appliedHiddenPaths = app.preferences.hiddenApplicationPaths
@@ -1042,7 +1071,14 @@ final class LauncherModel {
         } else if isTerminalScope && inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             route = .empty
         } else {
-            route = commandInput.map { .keyword($0.command, query: $0.text) } ?? router.route(query)
+            // During cold start even ordinary mixed text may hit the locale tables.
+            // Entry commands stay immediate. Recheck only the current revision.
+            let raw = query
+            let deferZone = !timeZonesReady && commandInput == nil && !raw.isEmpty
+                && !TimeZoneConverter.isEntryKeyword(raw)
+            if deferZone { deferredZoneRevision = inputRevision }
+            route = commandInput.map { .keyword($0.command, query: $0.text) }
+                ?? router.route(raw, includeTimeZone: !deferZone)
         }
         cachedRoute = route
         isSearching = router.includesSearch(route) && searchProviderCount > 0
@@ -1092,7 +1128,7 @@ final class LauncherModel {
         batches = router.includesSearch(route) ? retainedBatches(for: query) : []
         var excludedSources: Set<SearchSource> = []
         if filter == .all, router.includesSearch(route), searchSources.contains(.contact),
-           !app.isSearchCommandEnabled("contacts") || query.hasPrefix("@") || contactsPermission() != .authorized {
+           !app.isSearchCommandEnabled("contacts") || query.hasPrefix("@") {
             excludedSources.insert(.contact)
         }
         if router.includesSearch(route), searchProviders == nil {
@@ -1150,6 +1186,20 @@ final class LauncherModel {
                     do { if !browsing { try await Task.sleep(for: debounce) } }
                     catch { return }
                     guard let self, !Task.isCancelled, revision == self.inputRevision else { return }
+                    // Authorization can involve synchronous IPC. Check only surviving
+                    // root queries, before the contact provider can see any input.
+                    if self.filter == .all, self.searchSources.contains(.contact),
+                       !excludedSources.contains(.contact), await self.rootContactStatus() != .authorized {
+                        guard !Task.isCancelled, revision == self.inputRevision else { return }
+                        excludedSources.insert(.contact)
+                        self.remainingSearchProviders -= 1
+                        if self.remainingSearchProviders == 0 {
+                            self.isSearching = false
+                            self.publish()
+                            return
+                        }
+                    }
+                    guard !Task.isCancelled, revision == self.inputRevision else { return }
                     self.coordinator.query(text, excluding: excludedSources, allowEmpty: browsing, onPreview: { [weak self] previewBatch in
                         guard let self, revision == self.inputRevision else { return }
                         self.batches.removeAll { $0.provider == previewBatch.provider }

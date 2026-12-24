@@ -26,11 +26,32 @@ struct ReplyStreamMarkdown {
         return min(end, count)
     }
 
-    init(_ source: String, streaming: Bool) {
+    // A trailing token can still change meaning. Only checkpoint complete
+    // lines, carrying fence state and character offsets across provider ticks.
+    private struct Checkpoint {
+        var prefix: Substring
+        var fence: ChatMarkdownFenceTracker
+        var count: Int
+        var spans: [Range<Int>]
+    }
+    private var checkpoint: Checkpoint?
+
+    init(_ source: String, streaming: Bool, continuing previous: Self? = nil) {
         var fence = ChatMarkdownFenceTracker(includesBlockquotes: true)
-        let lines = source.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        var start = source.startIndex
+        if let saved = previous?.checkpoint, StreamingMarkdownBlocks.matchesPrefix(saved.prefix, in: source),
+           saved.prefix.last != "\r" {
+            start = source.utf8.index(start, offsetBy: saved.prefix.utf8.count)
+            count = saved.count
+            spans = saved.spans
+            fence = saved.fence
+        }
+        let lines = source[start...].split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
         for (index, line) in lines.enumerated() {
             if index > 0 { count += 1 }
+            if streaming && index == lines.count - 1 {
+                checkpoint = Checkpoint(prefix: source[..<line.startIndex], fence: fence, count: count, spans: spans)
+            }
             let text = String(line)
             if fence.consumes(text) {
                 // Code is literal. Only the fence itself must not flash as inline syntax.
@@ -257,7 +278,7 @@ struct ReplyStreamMarkdown {
     }
 
     private static func isPartialAngleAutolink(in chars: [Character], from start: Int) -> Bool {
-        guard start < chars.count, chars[start] == "<" else { return false }
+        guard start < chars.count, chars.count - start <= 9, chars[start] == "<" else { return false }
         let tail = String(chars[(start + 1)...]).lowercased()
         if tail.isEmpty { return true }
         return "https://".hasPrefix(tail) || "http://".hasPrefix(tail) || "mailto:".hasPrefix(tail)

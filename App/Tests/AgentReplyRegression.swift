@@ -4130,7 +4130,75 @@ enum AgentReplyRegression {
         print("Historical transcript regression passed: tools, failure/permission state, interrupted tool, notices, errors, grouping, timing and pagination")
     }
 
+    private static func checkMarkdownHandoff() {
+        let blocks = StreamingMarkdownBlocks()
+        let table = "| A | B |\n|---|---|\n| x | y |"
+        precondition(blocks.split(table + "\n\nTail") == [table, "Tail"])
+        precondition(blocks.canReuse(for: table + "\n\nTail complete"))
+        precondition(!blocks.canReuse(for: table + "\n\n[id]: https://example.org"))
+        precondition(!blocks.canReuse(for: table + "\n\n![a](image.png)"))
+        precondition(!blocks.canReuse(for: "corrected\n\nTail"))
+
+        var previous: ReplyStreamMarkdown?
+        let lines = "👩‍💻 **strong**\r\n> ~~~ts\n> let x = 1\n> ~~~\n\n正文。[示例](https://example.org)\nwww.example.org"
+        for source in (0...lines.count).map({ String(lines.prefix($0)) }) + ["rewrite\ntext", "new\r", "new\r\nline"] {
+            for streaming in [false, true] {
+                let incremental = ReplyStreamMarkdown(source, streaming: streaming, continuing: previous)
+                let full = ReplyStreamMarkdown(source, streaming: streaming)
+                precondition(incremental.count == full.count && incremental.steps == full.steps)
+                for step in 0...full.steps {
+                    precondition(incremental.end(from: 0, advancing: step) == full.end(from: 0, advancing: step))
+                }
+                if streaming { previous = incremental }
+            }
+        }
+
+        func math(_ display: Bool = false, _ color: NSColor = .black, _ size: CGFloat = 14) -> ChatMathRenderer.Rendered {
+            ChatMathRenderer.render(.init(source: "x^2", display: display), color: color, fontSize: size)!
+        }
+        let image = math()
+        precondition(math() === image && math(true) !== image && math(false, .white) !== image)
+        precondition(math(false, .black, 18) !== image)
+        ChatMathRenderer.purgeCache()
+        precondition(math() !== image)
+        ChatMathRenderer.purgeCache()
+        func number(_ i: Int) -> ChatMathRenderer.Rendered {
+            ChatMathRenderer.render(.init(source: String(i), display: false), color: .black)!
+        }
+        let hot = number(0), cold = number(1)
+        for i in 2..<256 { _ = number(i) }
+        precondition(number(0) === hot)
+        _ = number(256)
+        precondition(number(0) === hot && number(1) !== cold)
+        ChatMathRenderer.purgeCache()
+
+        let text = (1...12).map { "Line **\($0)**" }.joined(separator: "\n\n")
+        let host = NSHostingView(rootView: ChatMarkdownView(text: text, isStreaming: true))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 600),
+                              styleMask: .borderless, backing: .buffered, defer: true)
+        window.contentView = host
+        defer { window.contentView = nil }
+        func first(_ view: NSView) -> ChatSelectableTextView? {
+            if let view = view as? ChatSelectableTextView, view.string == "Line 1" { return view }
+            return view.subviews.lazy.compactMap { first($0) }.first
+        }
+        host.layoutSubtreeIfNeeded()
+        guard let original = first(host), let selection = original.selectionGroup else {
+            preconditionFailure("Missing native stream selection")
+        }
+        original.setSelectedRange(NSRange(location: 0, length: 4))
+        host.rootView = ChatMarkdownView(text: text + " completed", isStreaming: true)
+        host.layoutSubtreeIfNeeded()
+        host.rootView = ChatMarkdownView(text: text + " completed")
+        host.layoutSubtreeIfNeeded()
+        precondition(first(host) === original && selection.selectedText == "Line")
+        selection.selectAll()
+        precondition(selection.selectedText == (1...12).map { "Line \($0)" }.joined(separator: "\n") + " completed")
+        precondition(!window.isVisible)
+    }
+
     private static func streamingMarkdownRegression() async throws {
+        checkMarkdownHandoff()
         let split = StreamingMarkdownBlocks()
         let fence = "~~~swift\nlet a = 1\n\nlet b = 2\n~~~"
         let math = "$$\nx\n\ny\n$$"

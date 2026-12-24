@@ -163,6 +163,38 @@ enum TranscriptScrollRegression {
         precondition(bareBody.textStorage?.attribute(.link, at: bareIntro.utf16.count + bareHost.utf16.count, effectiveRange: nil) == nil)
         model.handle(.taskState(taskID: "bare-url", .cancelled), conversationID: chat)
         model.finishTask(conversationID: chat)
+        // Prepend offscreen history while reading and selecting an existing reply.
+        let history = try store.create(title: "Reading position")
+        for i in 0..<72 {
+            try store.append(conversationID: history, role: i.isMultiple(of: 2) ? "user" : "assistant",
+                             text: "Reading \(i)\n\nSecond **paragraph**")
+        }
+        model.open(history)
+        try await Task.sleep(for: .milliseconds(400))
+        try await move(to: 500)
+        host.layoutSubtreeIfNeeded()
+        func historyMarker(_ view: NSView) -> TranscriptMarkerNSView? {
+            if let view = view as? TranscriptMarkerNSView, view.viewport != nil { return view }
+            return view.subviews.lazy.compactMap { historyMarker($0) }.first
+        }
+        guard let viewport = historyMarker(host)?.viewport, let clip = viewport.scroll?.contentView,
+              let selected = textViews(host).first(where: {
+                  let y = clip.convert($0.bounds, from: $0).minY - clip.bounds.minY
+                  return $0.string.hasPrefix("Reading ") && y > 120 && y < 450
+              }) else { preconditionFailure("Missing visible history text") }
+        let before = clip.convert(selected.bounds, from: selected).minY - clip.bounds.minY
+        let original = selected.string
+        selected.setSelectedRange(NSRange(location: 0, length: 7))
+        let previousCount = model.items.count
+        viewport.preserveReadingPosition { model.loadOlder(limit: AgentModel.scrollPage) }
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(500))
+        host.layoutSubtreeIfNeeded()
+        let after = clip.convert(selected.bounds, from: selected).minY - clip.bounds.minY
+        precondition(model.items.count == previousCount + AgentModel.scrollPage)
+        precondition(selected.window === window && selected.string == original && selected.localSelectedContent == "Reading")
+        precondition(abs(before - after) <= 0.5, "Prepend moved selection from \(before) to \(after)")
+        precondition(!window.isVisible && !NSApp.isActive)
         print("Transcript scroll passed (\(appearance.rawValue))")
     }
 }

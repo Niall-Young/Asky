@@ -1,4 +1,5 @@
 import AppKit
+import os
 import SwiftUI
 import Contracts
 import LocalStore
@@ -126,12 +127,13 @@ final class ClipboardController {
     private let dragSource = ClipboardDragSource()
     private enum SearchOutcome: Sendable {
         case unchanged
-        case page(ClipboardAccess.SearchPage, changedItems: [ClipboardItem]?)
+        case page(cursor: ClipboardItem?, hasMore: Bool, changedItems: [ClipboardItem]?)
     }
 
     private var refreshTimer: Timer?
     private var searchTask: Task<Void, Never>?
-    private var searchWorker: Task<(SearchOutcome, Int), Never>?
+    @ObservationIgnored private var payloadTask: Task<Void, Never>?
+    @ObservationIgnored private var previewWarmup: Task<Void, Never>?
     private var searchGeneration = 0
     private var pendingDeletionIDs: Set<String> = []
     private var clearingHistory = false
@@ -379,7 +381,8 @@ final class ClipboardController {
         for observer in panelObservers { NotificationCenter.default.removeObserver(observer) }
         refreshTimer?.invalidate()
         searchTask?.cancel()
-        searchWorker?.cancel()
+        payloadTask?.cancel()
+        previewWarmup?.cancel()
         toastDismissTask?.cancel()
         pasteTask?.cancel()
     }
@@ -513,8 +516,10 @@ final class ClipboardController {
     private func cancelSearch() {
         searchTask?.cancel()
         searchTask = nil
-        searchWorker?.cancel()
-        searchWorker = nil
+        payloadTask?.cancel()
+        payloadTask = nil
+        previewWarmup?.cancel()
+        previewWarmup = nil
         searchGeneration += 1
         if isLoading { searchRevision = nil }
         isLoading = false
@@ -627,6 +632,7 @@ final class ClipboardController {
         hasLoadedOnce = false
         panel.orderOut(nil)
         panel.contentView = nil
+        pageCursor = nil
         items = []
         ClipboardDetailCache.clear()
         ClipboardAccess.purgePreviewCaches()
@@ -709,6 +715,12 @@ final class ClipboardController {
     }
 
     private func showPreview(_ file: PreviewFile, for item: ClipboardItem) {
+        if item.isTextPreview {
+            withOriginal(item) { controller, original in
+                if let full = PreviewFile(clipboardItem: original) { controller.showPreview(full, for: original) }
+            }
+            return
+        }
         if case .video = file, let root = hostPanel.contentView {
             Self.pauseEmbeddedPlayers(in: root)
         }
@@ -799,13 +811,21 @@ final class ClipboardController {
     var shortcutPreferences: SettingsPreferences { app.preferences }
 
     func askAIWithSelectedItem() {
+        if let item = selectedItem {
+            withOriginal(item) { $0.askAI(with: $1) }
+        } else {
+            askAI(with: nil)
+        }
+    }
+
+    private func askAI(with selectedItem: ClipboardItem?) {
         guard let onAskAIHandoff else { return }
         let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
         var contextTitle: String?
         var contextPayload: String?
         if let item = selectedItem {
             if let text = item.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
-                contextTitle = String(text.replacingOccurrences(of: "\n", with: " ").prefix(24))
+                contextTitle = String(text.prefix(24)).replacingOccurrences(of: "\n", with: " ")
                 contextPayload = "选中剪贴板文本：\n\(String(text.prefix(2_000)))"
             } else if let ocr = item.ocrText?.trimmingCharacters(in: .whitespacesAndNewlines), !ocr.isEmpty {
                 contextTitle = item.sourceApp ?? L10n.text("图片", table: .clipboard)
@@ -837,7 +857,7 @@ final class ClipboardController {
     private func requestPage(append: Bool, debounce: Bool = false, onlyIfChanged: Bool = false, resetSelection: Bool = false) {
         guard !clearingHistory else { return }
         searchTask?.cancel()
-        searchWorker?.cancel()
+        if !append && !onlyIfChanged { previewWarmup?.cancel() }
         searchGeneration += 1
         let excludedIDs = pendingDeletionIDs
         let previousItems = items
@@ -858,27 +878,39 @@ final class ClipboardController {
             // Read committed rows immediately. Keep optimistic deletions hidden even if
             // a thumbnail is still blocking the writer when this search starts.
             guard !Task.isCancelled, self != nil else { return }
-            let worker = Task.detached(priority: .userInitiated) {
-                let revision = store.changeRevision
-                if revision == previousRevision { return (SearchOutcome.unchanged, revision) }
-                let page = ClipboardAccess.searchPage(in: store, query: value, scope: activeScope,
-                                                      limit: limit, before: cursor)
-                // Equality can compare megabytes of text when a refresh returns the same rows.
-                let visible = page.items.filter { !excludedIDs.contains($0.id) }
-                let next = append ? previousItems + visible : visible
-                return (.page(page, changedItems: next == previousItems ? nil : next), revision)
+            let cancelled = OSAllocatedUnfairLock(initialState: false)
+            let (outcome, revision): (SearchOutcome, Int) = await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        let revision = store.changeRevision
+                        guard revision != previousRevision else {
+                            continuation.resume(returning: (.unchanged, revision))
+                            return
+                        }
+                        let page = ClipboardAccess.searchPage(in: store, query: value, scope: activeScope,
+                            limit: limit, before: cursor, isCancelled: { cancelled.withLock { $0 } })
+                        let visible = page.items.compactMap { item in
+                            excludedIDs.contains(item.id) ? nil : ClipboardTextPreview.row(item)
+                        }
+                        let next = append ? previousItems + visible : visible
+                        var boundary = page.cursor
+                        boundary?.text = nil
+                        boundary?.ocrText = nil
+                        continuation.resume(returning: (.page(cursor: boundary, hasMore: page.hasMore,
+                            changedItems: next == previousItems ? nil : next), revision))
+                    }
+                }
+            } onCancel: {
+                cancelled.withLock { $0 = true }
             }
-            self?.searchWorker = worker
-            let (outcome, revision) = await worker.value
             guard let self, !Task.isCancelled, generation == self.searchGeneration else { return }
-            self.searchWorker = nil
             self.searchTask = nil
             self.isLoading = false
             self.hasLoadedOnce = true
             switch outcome {
             case .unchanged:
                 return
-            case .page(let page, let changedItems):
+            case .page(let boundary, let hasMore, let changedItems):
                 // Capture before the next refresh; a write during the scan must trigger another read.
                 if !append { self.searchRevision = revision; self.lastFullRefresh = Date() }
                 let selectedID = resetSelection ? nil : self.selectedItem?.id
@@ -893,9 +925,24 @@ final class ClipboardController {
                 } else if resetSelection {
                     self.selection = 0
                 }
-                self.pageCursor = page.cursor
-                self.hasMore = page.hasMore
+                if !append, changedItems != nil {
+                    self.warmNearbyImage()
+                }
+                self.pageCursor = boundary
+                self.hasMore = hasMore
             }
+        }
+    }
+
+    /// Speculate on at most one nearby image after the initial page settles.
+    /// Changing the query or closing cancels the work before it can refill the cache.
+    private func warmNearbyImage() {
+        previewWarmup?.cancel()
+        guard query.isEmpty, selectedItem?.kind != .image,
+              let path = items.dropFirst(max(0, selection + 1)).prefix(4).first(where: { $0.kind == .image })?.filePath else { return }
+        previewWarmup = Task {
+            do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
+            _ = await ClipboardAccess.thumbnail(at: path, maxPixelSize: 1600)
         }
     }
 
@@ -921,6 +968,10 @@ final class ClipboardController {
     /// Release keyboard focus for the original app before dispatching its paste shortcut.
     func pasteSelection(keepingOpen: Bool = false, as format: PasteFormat = .original) {
         guard let item = selectedItem else { return }
+        withOriginal(item) { $0.paste($1, keepingOpen: keepingOpen, as: format) }
+    }
+
+    private func paste(_ item: ClipboardItem, keepingOpen: Bool, as format: PasteFormat) {
         let copied = switch format {
         case .original: ClipboardAccess.copy(item)
         case .plainText: ClipboardAccess.copyPlainText(item)
@@ -979,8 +1030,32 @@ final class ClipboardController {
         }
     }
 
+    fileprivate var historyStore: ClipboardStore { app.clipboardStore }
+
+    /// Resolve the exact selected payload off the main actor, dropping actions
+    /// cancelled by dismissal, deletion, or a subsequent user action.
+    private func withOriginal(_ item: ClipboardItem, perform: @escaping @MainActor (ClipboardController, ClipboardItem) -> Void) {
+        payloadTask?.cancel()
+        guard item.isTextPreview else { perform(self, item); return }
+        let store = historyStore
+        let selectionAtRequest = selectedItem?.id
+        payloadTask = Task { [weak self] in
+            let original = await withCheckedContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    continuation.resume(returning: item.original(in: store))
+                }
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.payloadTask = nil
+            guard self.selectedItem?.id == selectionAtRequest,
+                  self.items.contains(where: { $0.id == item.id && $0.contentHash == item.contentHash }) else { return }
+            guard let original else { self.finishCopy(false); return }
+            perform(self, original)
+        }
+    }
+
     func copy(_ item: ClipboardItem) {
-        finishCopy(ClipboardAccess.copy(item))
+        withOriginal(item) { $0.finishCopy(ClipboardAccess.copy($1)) }
     }
 
     func copy(_ text: String, from item: ClipboardItem) {
@@ -1000,6 +1075,13 @@ final class ClipboardController {
     /// AppKit drag with eagerly written pasteboard data; SwiftUI `.onDrag` promises are ignored by Chromium/Electron targets.
     func beginDrag(_ item: ClipboardItem, from view: NSView, event: NSEvent) {
         guard !dragSource.active, event.type == .leftMouseDragged else { return }
+        if item.isTextPreview {
+            withOriginal(item) { [weak view] controller, original in
+                guard let view, view.window != nil, NSEvent.pressedMouseButtons & 1 != 0 else { return }
+                controller.beginDrag(original, from: view, event: event)
+            }
+            return
+        }
         guard let pasteboardItems = ClipboardAccess.dragItems(for: item) else {
             status = StatusToast(message: NSLocalizedString("无法拖拽：原始内容已不可用", comment: ""), kind: .error)
             return
@@ -1161,7 +1243,7 @@ struct ClipboardShellContentView: View {
                     }
                 }
             } else {
-                ClipboardListView(controller: controller)
+                ClipboardListView(controller: controller).equatable()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1244,9 +1326,9 @@ struct ClipboardHistoryView: View {
     @Bindable var controller: ClipboardController
 
     var body: some View {
+        // WindowSurface already clips the hosting layer and the glass container.
         ClipboardShellContentView(controller: controller)
             .windowSurfaceBackground(in: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .circular))
-            .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .circular))
     }
 }
 
@@ -1354,24 +1436,29 @@ private struct ClipboardActionsMenu: View {
     }
 }
 
-private struct ClipboardListView: View {
+private struct ClipboardListView: View, Equatable {
+    // Query edits update the header. Observation invalidates this subtree only
+    // when the rows, selection, or another property it actually reads changes.
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.controller === rhs.controller }
+
     let controller: ClipboardController
     @State private var pointerSelectedID: String?
 
     var body: some View {
-        let showsDetail = controller.selectedItem != nil
+        let selectedID = controller.selectedItem?.id
+        let showsDetail = selectedID != nil
         HStack(spacing: 0) {
             ScrollViewReader { proxy in
                 LauncherScrollView(footerHeight: LauncherLayout.actionBarHeight, origin: "clipboard-list-origin") {
                     LazyVStack(spacing: LauncherLayout.rowSpacing) {
                         ForEach(controller.items) { item in
-                            ClipboardHistoryRow(item: item, controller: controller) {
+                            ClipboardHistoryRow(item: item, controller: controller, selected: item.id == selectedID) {
                                 if controller.selectedItem?.id != item.id {
                                     pointerSelectedID = item.id
                                     controller.select(item)
                                 }
                             }
-                                .id(item.id)
+                                .equatable()
                                 .onAppear {
                                     if item.id == controller.items.last?.id { controller.loadMore() }
                                 }
@@ -1400,7 +1487,8 @@ private struct ClipboardListView: View {
                 Rectangle().fill(ThemeColor.kBorder).frame(width: 1)
                     .padding(.top, 12)
                     .padding(.bottom, LauncherLayout.actionBarHeight + 12)
-                ClipboardListDetail(item: item).id(item.id)
+                ClipboardListDetail(item: item, store: controller.historyStore)
+                    .id(item.kind == .text ? nil : item.id)
                     .padding(.bottom, LauncherLayout.actionBarHeight)
             }
         }
@@ -1410,16 +1498,20 @@ private struct ClipboardListView: View {
     }
 }
 
-private struct ClipboardHistoryRow: View {
+private struct ClipboardHistoryRow: View, Equatable {
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.selected == rhs.selected && lhs.controller === rhs.controller && lhs.item == rhs.item
+    }
+
     @State private var loadedKey: String?
     @State private var loadedImage: CGImage?
     @State private var loadedFavicon: NSImage?
     @State private var fileIcon: NSImage?
     let item: ClipboardItem
     let controller: ClipboardController
+    let selected: Bool
     let onPointerSelect: () -> Void
     @State private var hovering = false
-    private var selected: Bool { controller.selectedItem?.id == item.id }
     private var thumbPath: String? { item.thumbPath ?? item.filePath }
     private var thumbLoadKey: String { "\(item.id)|\(thumbPath ?? "")" }
     private var linkURL: URL? {
@@ -1569,6 +1661,11 @@ enum ClipboardDetailImageState {
 enum ClipboardTextPreview {
     static let byteLimit = 32 * 1024
 
+    static func row(_ item: ClipboardItem) -> ClipboardItem {
+        guard item.kind == .text, let text = item.text, text.utf8.count > byteLimit else { return item }
+        return item.previewingText(bounded(text))
+    }
+
     static func bounded(_ text: String, limit: Int = byteLimit) -> String {
         let bytes = text.utf8
         guard bytes.count > limit else { return text }
@@ -1596,29 +1693,34 @@ private enum ClipboardDetailCache {
 
     static func clear() { cache.removeAllObjects() }
 
-    static func load(_ item: ClipboardItem) async -> ClipboardInformationModel? {
+    static func load(_ item: ClipboardItem, store: ClipboardStore?) async -> ClipboardInformationModel? {
         let key = ClipboardDetailImageState.loadKey(for: item) as NSString
         if let entry = cache.object(forKey: key),
            item.kind != .file || entry.created.duration(to: .now) < .seconds(5) {
             return entry.value
         }
-        let value: ClipboardInformationModel = await withCheckedContinuation { continuation in
+        let value: ClipboardInformationModel? = await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(returning: ClipboardInformationModel(item: item))
+                let original = item.isTextPreview ? store.flatMap { item.original(in: $0) } : item
+                continuation.resume(returning: original.map(ClipboardInformationModel.init(item:)))
             }
         }
-        guard !Task.isCancelled else { return nil }
+        guard let value, !Task.isCancelled else { return nil }
         cache.setObject(Entry(value), forKey: key)
         return value
     }
 }
 
 struct ClipboardListDetail: View {
-    @State private var information: ClipboardInformationModel?
+    @State private var loadedInformation: (key: String, value: ClipboardInformationModel)?
+    private var information: ClipboardInformationModel? {
+        loadedInformation?.key == imageLoadKey ? loadedInformation?.value : nil
+    }
     @State private var fileIcon: NSImage?
     @State private var loadedKey: String?
     @State private var loadedState: ClipboardDetailImageState?
     let item: ClipboardItem
+    var store: ClipboardStore?
 
     private var imageLoadKey: String { ClipboardDetailImageState.loadKey(for: item) }
     private var imageState: ClipboardDetailImageState {
@@ -1670,12 +1772,7 @@ struct ClipboardListDetail: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(.horizontal, GlassWindowLayout.contentInset)
                 } else {
-                    LauncherScrollView(topInset: GlassWindowLayout.contentInset, continuousText: true) {
-                        Text(verbatim: ClipboardTextPreview.bounded(item.text ?? ""))
-                            .textStyle(.resultPrimary).textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .topLeading)
-                            .padding(.horizontal, GlassWindowLayout.contentInset)
-                    }
+                    PreviewWrappedText(text: ClipboardTextPreview.bounded(item.text ?? ""), clipboardID: item.id)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1685,8 +1782,8 @@ struct ClipboardListDetail: View {
             }
         }
         .task(id: imageLoadKey) {
-            guard let value = await ClipboardDetailCache.load(item), !Task.isCancelled else { return }
-            information = value
+            guard let value = await ClipboardDetailCache.load(item, store: store), !Task.isCancelled else { return }
+            loadedInformation = (imageLoadKey, value)
             if item.kind == .file, value.videoURL == nil {
                 let image = await ClipboardAccess.fileIcon(for: item)
                 if !Task.isCancelled { fileIcon = image }

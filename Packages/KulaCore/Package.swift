@@ -61,3 +61,12 @@ let package = Package(
     ],
     swiftLanguageModes: [.v6]
 )
+
+// SwiftPM builds unrelated executables during swift test. Keep the default gate lean.
+if Context.environment["ASKY_SKIP_STRESS_BUILD"] != "1" {
+    package.products.append(.executable(name: "asky-stress", targets: ["asky-stress"]))
+    package.targets.append(.executableTarget(
+        name: "asky-stress", dependencies: ["Contracts", "LocalStore", "ToolService", "Search",
+                                           "ScreenshotCore", "MCPGateway", "DirectActions", "TextRecognition"]
+    ))
+}

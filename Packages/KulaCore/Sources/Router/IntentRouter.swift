@@ -44,6 +44,10 @@ public struct IntentRouter: Sendable {
 
     /// Priority: explicit terminal → calculation → unit / currency / timezone → keyword → conversation → search.
     public func route(_ raw: String) -> Route {
+        route(raw, includeTimeZone: true)
+    }
+
+    public func route(_ raw: String, includeTimeZone: Bool) -> Route {
         let input = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if input.isEmpty { return .empty }
         if let command = LauncherInputState.matchTerminal(raw, keyword: terminalKeyword) {
@@ -53,7 +57,7 @@ public struct IntentRouter: Sendable {
         if let v = Calculator.evaluate(input) { return .calculation(expression: input, value: v) }
         if let c = UnitConverter.convert(input) { return .conversion(c) }
         if let q = CurrencyQuery.parse(input, defaultTarget: defaultCurrencyCode) { return .currency(q) }
-        if let tz = TimeZoneConverter.parse(input, defaultTarget: defaultTimeZoneIdentifier) { return .timeZone(tz) }
+        if includeTimeZone, let tz = TimeZoneConverter.parse(input, defaultTarget: defaultTimeZoneIdentifier) { return .timeZone(tz) }
         if let (cmd, q) = keywords.match(input) { return .keyword(cmd, query: q) }
         if Self.isConversation(input) { return .conversation(prompt: input) }
         return .search(query: input)

@@ -78,6 +78,15 @@ import DirectActions
         } else { Issue.record("expected currency") }
     }
 
+    @Test func coldRoutingDefersOnlyZoneLookup() {
+        #expect(router.route("pr", includeTimeZone: false) == .search(query: "pr"))
+        #expect(router.route("1+2", includeTimeZone: false) == router.route("1+2"))
+        #expect(router.route("UTC 8", includeTimeZone: false) == .search(query: "UTC 8"))
+        #expect(TimeZoneConverter.isEntryKeyword("World Clock"))
+        #expect(TimeZoneConverter.isEntryKeyword("时区"))
+        #expect(!TimeZoneConverter.isEntryKeyword("project"))
+    }
+
     @Test func timeZoneAndCustomDefaults() {
         if case .timeZone(let q) = router.route("UTC 8") {
             #expect(q.source.identifier == "UTC" && q.target.identifier == "Asia/Shanghai" && q.hour == 8 && q.minute == 0)

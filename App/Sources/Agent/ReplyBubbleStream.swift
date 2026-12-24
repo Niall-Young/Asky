@@ -126,14 +126,16 @@ final class ReplyBubbleStream {
             reset()
             return
         }
-        var priorDraftRevealed = entries.filter(\.isDraft).reduce(0) { $0 + $1.revealed }
+        let drafts = entries.filter(\.isDraft)
+        var priorDraftRevealed = drafts.reduce(0) { $0 + $1.revealed }
         let committedNarrations = entries.filter { !$0.isDraft && $0.item.kind == .toolNarration && $0.revealed < $0.plan.count }
         entries = committedNarrations
         finished = true
         activeResponseID = bubbles.first?.responseID ?? activeResponseID
 
-        for bubble in bubbles {
-            let plan = ReplyStreamMarkdown(bubble.text, streaming: false)
+        for (index, bubble) in bubbles.enumerated() {
+            let plan = ReplyStreamMarkdown(bubble.text, streaming: false,
+                                           continuing: drafts.indices.contains(index) ? drafts[index].plan : nil)
             guard plan.count > 0 else { continue }
             let carried = min(priorDraftRevealed, plan.count)
             priorDraftRevealed -= carried
@@ -177,9 +179,10 @@ final class ReplyBubbleStream {
         newDrafts.reserveCapacity(parts.count)
         for (index, text) in parts.enumerated() {
             let isLast = index == parts.count - 1
-            let plan = ReplyStreamMarkdown(text, streaming: !finished && isLast)
+            let previous = existingDrafts.indices.contains(index) ? existingDrafts[index] : nil
+            let plan = ReplyStreamMarkdown(text, streaming: !finished && isLast, continuing: previous?.plan)
             guard plan.count > 0 else { continue }
-            let id = existingDrafts.indices.contains(index) ? existingDrafts[index].item.id : UUID().uuidString
+            let id = previous?.item.id ?? UUID().uuidString
             var item = ChatItem(id: id, kind: .assistant, text: text, responseID: responseID)
             if plan.count < text.count { item.text = String(text.prefix(plan.count)) }
             let carried = min(priorDraftRevealed, plan.count)

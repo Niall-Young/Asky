@@ -188,10 +188,10 @@ final class TranscriptViewport {
             }
             return view.subviews.flatMap { collect($0, prefixes: prefixes) }
         }
-        var markers = registered(prefixes: ["transcript-reply-", "transcript-item-"])
-        if markers.isEmpty {
-            markers = registered(prefixes: ["transcript-group-"])
-        }
+        // An unmeasured group has no item marker yet. Include its outer
+        // marker so a jump into estimated history anchors to the visible turn
+        // instead of a previously rendered item several screens away.
+        var markers = registered(prefixes: ["transcript-reply-", "transcript-item-", "transcript-group-"])
         if markers.isEmpty {
             markers = collect(document, prefixes: ["transcript-reply-", "transcript-item-"])
         }
@@ -211,10 +211,14 @@ final class TranscriptViewport {
             if abs(lhs.rect.minY - rhs.rect.minY) > 0.5 { return lhs.rect.minY < rhs.rect.minY }
             return lhs.rect.maxY < rhs.rect.maxY
         }
-        let fullyStarted = sorted.filter { $0.rect.minY >= visibleTop - 4 && $0.rect.minY < visibleBottom }
+        // Preserve item-level precision inside multi-bubble turns. Group markers
+        // are only a fallback when the visible item has yet to materialize.
+        let items = sorted.filter { !$0.id.rawValue.hasPrefix("transcript-group-") }
+        let visible = items.contains { $0.rect.maxY > visibleTop && $0.rect.minY < visibleBottom } ? items : sorted
+        let fullyStarted = visible.filter { $0.rect.minY >= visibleTop - 4 && $0.rect.minY < visibleBottom }
         var candidates = !fullyStarted.isEmpty
             ? fullyStarted
-            : sorted.filter { $0.rect.maxY > visibleTop && $0.rect.minY < visibleBottom }
+            : visible.filter { $0.rect.maxY > visibleTop && $0.rect.minY < visibleBottom }
         if candidates.isEmpty {
             candidates = sorted.filter { $0.rect.intersects(clipBounds) }
         }
@@ -725,31 +729,35 @@ private struct TranscriptGroupCollapseObserver: View {
 /// then stop participating in every scroll frame. Group position markers stay outside.
 struct TranscriptGroupWindow<Content: View>: View {
     struct Placement: Equatable {
-        /// 0: within one viewport of the visible area, 1: within three, 2: farther away.
+        /// 0 loads content, 1 keeps nearby groups mounted, 2 allows idle eviction.
         var zone: Int
         var width: CGFloat
     }
 
     let pinned: Bool
-    var linkURLs: [URL] = []
-    @ViewBuilder let content: Content
+    let estimatedHeight: CGFloat?
+    let selection: ChatSelectionGroup
+    let links: () -> [URL]
+    @ViewBuilder let content: () -> Content
     @Environment(\.transcriptViewport) private var viewport
     @State private var placement = Placement(zone: 0, width: 0)
-    @State private var near = true
+    @State private var near = false
     @State private var measured: CGSize?
     /// Native Markdown settles its height asynchronously; never freeze a provisional height.
     @State private var settled = false
 
     private var hasPendingLinkCards: Bool {
-        !linkURLs.isEmpty && linkURLs.contains { !ChatLinkCard.isLayoutSettled(for: $0) }
+        links().contains { !ChatLinkCard.isLayoutSettled(for: $0) }
     }
 
     var body: some View {
         Group {
-            if !pinned, !near, settled, let measured, abs(measured.width - placement.width) <= 0.5 {
+            if !pinned, !near, measured == nil, let estimatedHeight {
+                Color.clear.frame(maxWidth: .infinity).frame(height: estimatedHeight)
+            } else if !pinned, !near, settled, let measured, abs(measured.width - placement.width) <= 0.5 {
                 Color.clear.frame(maxWidth: .infinity).frame(height: measured.height)
             } else {
-                content
+                content()
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { measured = $0; settled = false }
                     .task(id: measured) {
@@ -766,9 +774,8 @@ struct TranscriptGroupWindow<Content: View>: View {
             guard let viewport = proxy.bounds(of: .scrollView) else {
                 return Placement(zone: 0, width: frame.width)
             }
-            // Prefetch generously ahead and keep a wider buffer alive to prevent mid-scroll
-            // native text rebuild hitches when scrolling back and forth.
-            let prefetchMargin = max(900, viewport.height * 1.5)
+            // Prepare the approaching edge and retain a larger region for reverse scrolling.
+            let prefetchMargin = min(120, viewport.height * 0.15)
             let keepMargin = max(2400, viewport.height * 4)
             let zone = frame.intersects(viewport.insetBy(dx: 0, dy: -prefetchMargin)) ? 0
                 : frame.intersects(viewport.insetBy(dx: 0, dy: -keepMargin)) ? 1 : 2
@@ -776,7 +783,7 @@ struct TranscriptGroupWindow<Content: View>: View {
         } action: { value in
             placement = value
             if value.zone == 0, !near {
-                if let viewport {
+                if let viewport, !pinned, !viewport.shouldSyncPreserveOnBoundsChange {
                     viewport.preserveReadingPositionForAsyncLayoutChange { near = true }
                 } else {
                     near = true
@@ -790,7 +797,7 @@ struct TranscriptGroupWindow<Content: View>: View {
                 TranscriptGroupCollapseObserver(
                     hasPendingWork: { hasPendingLinkCards },
                     onCollapse: {
-                        if placement.zone == 2 { near = false }
+                        if placement.zone == 2, selection.selectedText.isEmpty { near = false }
                     }
                 )
             }

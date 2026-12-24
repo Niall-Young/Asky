@@ -1,0 +1,1 @@
+../AgentHost/NativeContextCompactor.swift

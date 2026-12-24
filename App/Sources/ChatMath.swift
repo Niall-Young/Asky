@@ -118,15 +118,41 @@ enum ChatMathRenderer {
         let descent: CGFloat
         init(image: NSImage, descent: CGFloat) { self.image = image; self.descent = descent }
     }
-    private static let cache: NSCache<NSString, Rendered> = {
-        let cache = NSCache<NSString, Rendered>()
-        cache.countLimit = 256
-        cache.totalCostLimit = 32 * 1024 * 1024
-        return cache
-    }()
+    private struct Key: Hashable {
+        let formula: String
+        let display: Bool
+        let fontSize: CGFloat
+        let color: NSColor
+        let appearance: NSAppearance.Name
+    }
+
+    private struct Entry {
+        let rendered: Rendered
+        let cost: Int
+        var lastUse: UInt64
+    }
+
+    // Access is main-actor isolated. Keep the hit path constant time and bound
+    // the eviction scan to a small number of images, even for tiny formulae.
+    private static var cache: [Key: Entry] = [:]
+    private static var clock: UInt64 = 0
+    private static var bytes = 0
+    private static let byteLimit = 32 * 1024 * 1024
 
     static func purgeCache() {
-        cache.removeAllObjects()
+        cache.removeAll()
+        bytes = 0
+    }
+
+    private static func insert(_ rendered: Rendered, key: Key, cost: Int) {
+        guard cost <= byteLimit else { return }
+        while cache.count >= 256 || bytes + cost > byteLimit {
+            guard let oldest = cache.min(by: { $0.value.lastUse < $1.value.lastUse }) else { break }
+            bytes -= oldest.value.cost
+            cache.removeValue(forKey: oldest.key)
+        }
+        cache[key] = Entry(rendered: rendered, cost: cost, lastUse: clock)
+        bytes += cost
     }
 
     static func sourceImage(_ source: String, color: NSColor) -> NSImage {
@@ -141,8 +167,13 @@ enum ChatMathRenderer {
 
     static func render(_ formula: ChatMath.Formula, color: NSColor, fontSize: CGFloat? = nil) -> Rendered? {
         let resolvedFontSize = fontSize ?? (formula.display ? 18 : 14)
-        let key = "\(formula.display)|\(resolvedFontSize)|\(color.description)|\(formula.source)" as NSString
-        if let cached = cache.object(forKey: key) { return cached }
+        let key = Key(formula: formula.source, display: formula.display, fontSize: resolvedFontSize,
+                      color: color, appearance: NSAppearance.currentDrawing().name)
+        clock &+= 1
+        if let hit = cache[key] {
+            cache[key]?.lastUse = clock
+            return hit.rendered
+        }
         // Bound layout work for malformed or unexpectedly large streamed output.
         guard formula.source.count < 8192 else { return nil }
         guard let mathList = buildMathList(from: formula.source) else { return nil }
@@ -171,7 +202,7 @@ enum ChatMathRenderer {
         let image = NSImage(size: size)
         image.addRepresentation(bitmap)
         let rendered = Rendered(image: image, descent: display.descent + 2)
-        cache.setObject(rendered, forKey: key, cost: bitmap.bytesPerRow * bitmap.pixelsHigh)
+        insert(rendered, key: key, cost: bitmap.bytesPerRow * bitmap.pixelsHigh)
         return rendered
     }
 

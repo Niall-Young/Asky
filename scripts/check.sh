@@ -18,7 +18,7 @@ if git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
 fi
 
 (cd "$ROOT/MCPBridge" && swift build)
-(cd "$ROOT/Packages/KulaCore" && swift test)
+(cd "$ROOT/Packages/KulaCore" && ASKY_SKIP_STRESS_BUILD=1 swift test)
 
 if [[ "${1:-}" == "--app" ]]; then
   (cd "$ROOT" && xcodegen generate && xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug -derivedDataPath build/DerivedData -skipPackageUpdates build)

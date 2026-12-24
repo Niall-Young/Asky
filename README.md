@@ -257,6 +257,8 @@ Debug 和 Release 均使用 Developer ID Application 签名，Release 分发前�
 ./scripts/check.sh
 ```
 
+完成 Debug 构建后，运行 `scripts/run-stress.sh --tier quick --suite all` 可压测剪贴板、启动器搜索、AI 对话与表情、文件索引、存储、截图、插件及多窗口内存与空闲唤醒。使用 `--suite p0` 可只跑前三项。报告保存在 `build/stress-reports/`。全量测试、预算和基线对比见[压测指南](App/Tests/Stress/README.md)。
+
 Debug 构建后可用 `python3 App/Tests/run-launcher-window-regression.py --command-artwork` 离屏检查图标，`--forms` 检查表单，`--calendar` 检查日程筛选、操作菜单和深浅色日程列表，`--pop-to-root` 检查失焦状态保留与自动返回首页，`--snippets --commands-only` 检查片段指令，`--window-snap` 检查窗口拖动、吸附与脱离。
 
 | 目录 | 职责 |
@@ -509,6 +511,8 @@ Run repository rule checks and unit tests (pass `--app` to also build the Debug 
 ```sh
 ./scripts/check.sh
 ```
+
+After building Debug, run `scripts/run-stress.sh --tier quick --suite all` to benchmark clipboard, launcher search, AI chat and emoji, file indexing, storage, screenshots, plugins and multi-window memory and wakeups. Use `--suite p0` for the first three. Reports go to `build/stress-reports/`. See the [benchmark guide](App/Tests/Stress/README.md) for full runs, budgets and baseline comparisons.
 
 After a Debug build, use `python3 App/Tests/run-launcher-window-regression.py --command-artwork` to check icons offscreen. The flag `--forms` checks forms, `--calendar` checks calendar filters, actions and schedule views in light and dark modes, `--pop-to-root` checks blur state retention and pop-to-root timeouts, `--snippets --commands-only` checks snippet commands, and `--window-snap` checks window dragging, snapping, and release.
 

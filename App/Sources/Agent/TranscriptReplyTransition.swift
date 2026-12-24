@@ -132,6 +132,7 @@ struct ResponseGroupView: View, Equatable {
     var canDelete: Bool
     var formStates: [FormSnapshot]
     var arrivalTransition: TranscriptReplyTransition.ActiveTransition?
+    var selection: ChatSelectionGroup? = nil
     @State private var replySelection = ChatSelectionGroup()
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
@@ -140,6 +141,7 @@ struct ResponseGroupView: View, Equatable {
             && lhs.brandColor == rhs.brandColor
             && lhs.canDelete == rhs.canDelete
             && lhs.formStates == rhs.formStates
+            && lhs.selection === rhs.selection
             && lhs.arrivalTransition == rhs.arrivalTransition
     }
 
@@ -175,7 +177,7 @@ struct ResponseGroupView: View, Equatable {
         return VStack(alignment: .leading, spacing: 6) {
             ChatBubble(item: item, model: model, bubblePopover: bubblePopover,
                 grouping: grouping, fullTurnText: fullTurnText)
-                .environment(\.chatSelectionGroup, item.kind == .assistant ? replySelection : nil)
+                .environment(\.chatSelectionGroup, item.kind == .assistant ? (selection ?? replySelection) : nil)
             if item.needsPermissionSettings {
                 Button(NSLocalizedString("管理权限…", comment: "")) { model.openSettings(permissions: true) }
                     .buttonStyle(.link)

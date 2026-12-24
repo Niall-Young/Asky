@@ -2289,6 +2289,33 @@ enum LauncherWindowRegression {
             throw NSError(domain: "StaleSelection", code: 2,
                           userInfo: [NSLocalizedDescriptionKey: "scoped search did not settle: \(model.results.map(\.title))"])
         }
+        let longWord = String(repeating: "x", count: 500)
+        let matcher = BuiltInCommandMatcher(longWord)
+        try require(matcher.matches(in: [longWord]) && !matcher.matches(in: ["xylophone"]),
+                    "A long exact trigger remains valid without matching unrelated short aliases")
+        try require(BuiltInCommandMatcher("con cre").matches(in: ["Create Contact"]) &&
+                    BuiltInCommandMatcher("联系人").matches(in: ["创建联系人"]),
+                    "Aliases preserve unordered word prefixes and localized substring matches")
+
+        let zones = LauncherModel(app: app, searchProviders: [])
+        zones.query = "UTC 8"
+        for _ in 0..<200 where zones.timeZoneConversion == nil { try await Task.sleep(for: .milliseconds(10)) }
+        try require(zones.timeZoneConversion?.source.formattedTime == "08:00",
+                    "A current cold-start time zone query must resolve after warmup")
+
+        // Superseded root queries must not probe Contacts or leak old results.
+        let contacts = LauncherModel(app: app, searchProviders: [CompactProvider(source: .contact, results: [])])
+        var checks = 0
+        contacts.contactsPermission = { checks += 1; return .denied }
+        contacts.query = "pr"
+        contacts.query = "proj"
+        contacts.query = "project"
+        try require(checks == 0, "Contact authorization must stay off the synchronous setter path")
+        for _ in 0..<100 where contacts.isSearching { try await Task.sleep(for: .milliseconds(10)) }
+        try require(checks == 1 && !contacts.isSearching && contacts.remainingSearchProviders == 0,
+                    "Only the latest query checks authorization, and denial must finish an all-contact search")
+        try require(contacts.batches.isEmpty && contacts.query == "project", "No stale contact or time zone results")
+
         // A concrete file match precedes the grouped generic browser searches.
         let folderURL = root.appending(path: "orca", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)

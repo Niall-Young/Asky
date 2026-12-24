@@ -89,7 +89,8 @@ class ChatSelectableTextView: NSTextView {
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
-        if newSize.width > 0, let container = textContainer, !container.widthTracksTextView {
+        if newSize.width > 0, let container = textContainer, !container.widthTracksTextView,
+           container.containerSize.width != newSize.width {
             container.containerSize = NSSize(width: newSize.width, height: .greatestFiniteMagnitude)
         }
     }

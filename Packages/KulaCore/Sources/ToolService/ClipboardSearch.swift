@@ -39,15 +39,18 @@ extension ClipboardAccess {
     /// The web URL represented by a clipboard text item that is exactly one http(s) link.
     /// A bare `www.` address is upgraded to https so it can be opened and looked up.
     nonisolated public static func linkURL(for item: ClipboardItem) -> URL? {
-        guard item.kind == .text, let text = item.text else { return nil }
+        guard item.kind == .text, !item.isTextPreview, let text = item.text else { return nil }
         return linkURL(from: text)
     }
 
     /// Parse a single copied link; surrounding whitespace is ignored, but embedded whitespace means plain text.
     nonisolated public static func linkURL(from text: String) -> URL? {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty, !value.contains(where: \.isWhitespace) else { return nil }
-        let address = value.lowercased().hasPrefix("www.") ? "https://" + value : value
+        let prefix = value.prefix(6).lowercased()
+        let bare = prefix.hasPrefix("www.")
+        guard bare || prefix.hasPrefix("http:") || prefix.hasPrefix("https:"),
+              !value.contains(where: \.isWhitespace) else { return nil }
+        let address = bare ? "https://" + value : value
         guard let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased()),
               url.host?.isEmpty == false else { return nil }
         return url
@@ -57,15 +60,15 @@ extension ClipboardAccess {
     /// The cursor tracks scanned rows, including unavailable and unmatched records.
     nonisolated public static func searchPage(in store: ClipboardStore, query: String,
         scope: SearchScope = .all, limit: Int = 40,
-        before: ClipboardItem? = nil) -> SearchPage {
+        before: ClipboardItem? = nil, isCancelled: () -> Bool = { Task.isCancelled }) -> SearchPage {
         guard limit > 0 else { return SearchPage(items: [], cursor: before, hasMore: false) }
         let tokens = FTSQuery.tokens(query).map { QueryToken(raw: $0, pinyin: PinyinMatcher.normalizeQuery($0)) }
         var result: [ClipboardItem] = []
         var cursor = before
-        while !Task.isCancelled {
+        while !isCancelled() {
             let batch = store.page(limit: 128, before: cursor)
             for item in batch {
-                guard !Task.isCancelled else { return SearchPage(items: [], cursor: before, hasMore: false) }
+                guard !isCancelled() else { return SearchPage(items: [], cursor: before, hasMore: false) }
                 cursor = item
                 // Filter in-memory text/metadata before touching the filesystem for availability.
                 guard matches(item, tokens: tokens, scope: scope), isAvailable(item) else { continue }
@@ -97,6 +100,7 @@ extension ClipboardAccess {
             guard linkURL(for: item) != nil else { return false }
         case .email:
             guard item.kind == .text, let text = item.text else { return false }
+            guard text.withCString({ memchr($0, 64, text.utf8.count) != nil }) else { return false } // @
             let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !value.contains(where: \.isWhitespace), value.contains("@"),
                   value.wholeMatch(of: /[\w.%+-]+@[\w-]+(?:\.[\w-]+)+/) != nil else { return false }
@@ -105,6 +109,7 @@ extension ClipboardAccess {
         }
         guard !tokens.isEmpty else { return true }
 
+        if item.kind == .text, let text = item.text { return matchesTokens(tokens, in: text) }
         let haystack = contentFields(for: item).joined(separator: " ")
         guard !haystack.isEmpty else { return false }
         return matchesTokens(tokens, in: haystack)
@@ -123,6 +128,24 @@ extension ClipboardAccess {
     }
 
     nonisolated private static func matchesTokens(_ tokens: [QueryToken], in haystack: String) -> Bool {
+        // Large logs often contain only ASCII. For ASCII words in these locales
+        // byte matching is sufficient, with no Han characters to transliterate.
+        if haystack.utf8.count > 32768,
+           tokens.allSatisfy({ $0.raw.utf8.allSatisfy { $0 < 128 } }),
+           let language = Locale.current.language.languageCode?.identifier,
+           language == "en" || language == "zh",
+           // Every non-ASCII scalar requires more UTF-8 than UTF-16 code units.
+           haystack.utf8.count == haystack.utf16.count {
+            let lower = haystack.lowercased()
+            return tokens.allSatisfy { token in
+                let needle = token.raw.lowercased()
+                return lower.withCString { text in
+                    needle.withCString { pattern in
+                        memmem(text, lower.utf8.count, pattern, needle.utf8.count) != nil
+                    }
+                }
+            }
+        }
         var unmatched = tokens.filter { !haystack.localizedCaseInsensitiveContains($0.raw) }
         if unmatched.isEmpty { return true }
         guard unmatched.contains(where: { $0.pinyin != nil }),

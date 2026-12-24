@@ -337,12 +337,18 @@ private enum LauncherEmptySearchRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-empty-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
+        // Scope availability is independent of the injected providers below.
+        app.browserSearch.tabsEnabled = [.chrome]
+        app.browserSearch.bookmarkEnabled = [.chrome]
         let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
         try require(model.emptySearchTitle == nil)
         model.query = "calc "
+        // A cold history snapshot is loaded asynchronously, as is a later invalidation.
+        await model.calculatorHistoryTask?.value
         try require(model.emptySearchTitle == L10n.text("暂无计算与换算记录", table: .launcher))
         ToolService.saveCalculatorHistory(expression: "2 + 3", result: "5", in: app.store)
         model.inputText = "阿飞"
+        await model.calculatorHistoryTask?.value
         try require(model.results.map(\.target.kind) == ["scoped-ask-ai"])
         try require(model.emptySearchTitle == nil && model.status == nil)
 

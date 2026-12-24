@@ -45,7 +45,12 @@ public final class ThumbnailService: Sendable {
         if let hit = target.value(for: key) { return hit.image }
         let image: CGImage? = await limiter.withPermit {
             if Task.isCancelled { return nil }
-            return Self.decode(url: url, maxPixelSize: maxPixelSize)
+            if let hit = target.value(for: key) { return hit.image }
+            return await withCheckedContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    continuation.resume(returning: Self.decode(url: url, maxPixelSize: maxPixelSize))
+                }
+            }
         }
         guard let image, !Task.isCancelled else { return nil }
         let t = Thumbnail(image: image)

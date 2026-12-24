@@ -1,6 +1,7 @@
 import Foundation
 import Contracts
 import os
+import SQLite3
 
 // MARK: - Executions (dedupe + persistence of tool calls)
 
@@ -799,6 +800,24 @@ public struct ClipboardItem: Sendable, Hashable, Identifiable {
     public var contentHash: String
     public var createdAt: Date
 
+    /// A list projection must never be used as a copy, paste, or drag payload.
+    public private(set) var isTextPreview = false
+
+    public func previewingText(_ preview: String) -> Self {
+        guard kind == .text else { return self }
+        var result = self
+        result.text = preview
+        result.isTextPreview = true
+        return result
+    }
+
+    public func original(in store: ClipboardStore) -> Self? {
+        guard isTextPreview else { return self }
+        guard let value = store.item(id: id), value.kind == kind, value.contentHash == contentHash,
+              value.createdAt > Date().addingTimeInterval(-store.retentionInterval) else { return nil }
+        return value
+    }
+
     private static let imageTitleFormatter: OSAllocatedUnfairLock<DateFormatter> = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -1016,12 +1035,25 @@ public struct ClipboardStore: Sendable {
     /// Stable keyset pages; new captures do not shift an older page's boundary.
     public func page(limit: Int, before: ClipboardItem? = nil) -> [ClipboardItem] {
         let cutoff = Date().addingTimeInterval(-retentionInterval)
-        let boundary = before == nil ? "" : " AND (created_at < ? OR (created_at = ? AND id < ?))"
+        let boundary = before == nil ? "" : " AND (created_at, id) < (?, ?)"
         var arguments: [any SQLBindable] = [cutoff]
-        if let before { arguments += [before.createdAt, before.createdAt, before.id] }
+        if let before { arguments += [before.createdAt, before.id] }
         arguments.append(limit)
-        return ((try? db.query("SELECT * FROM clipboard WHERE created_at > ?" + boundary
-            + " ORDER BY created_at DESC, id DESC LIMIT ?", arguments)) ?? []).map(Self.decode)
+        let sql = """
+            SELECT id, kind, text, ocr_text, file_path, thumb_path, file_paths_json,
+                   byte_size, source_app, source_bundle_id, pinned, content_hash, created_at
+            FROM clipboard WHERE created_at > ?
+            """ + boundary + " ORDER BY created_at DESC, id DESC LIMIT ?"
+        return (try? db.mapRows(sql, arguments) { stmt in
+            func string(_ index: Int32) -> String? {
+                sqlite3_column_text(stmt, index).map { String(cString: $0) }
+            }
+            return ClipboardItem(id: string(0) ?? "", kind: ClipboardKind(rawValue: string(1) ?? "") ?? .text,
+                                 text: string(2), ocrText: string(3), filePath: string(4), thumbPath: string(5),
+                                 filePaths: Self.decodePaths(string(6)), byteSize: Int(sqlite3_column_int64(stmt, 7)),
+                                 sourceApp: string(8), sourceBundleID: string(9), pinned: sqlite3_column_int(stmt, 10) == 1,
+                                 contentHash: string(11) ?? "", createdAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 12)))
+        }) ?? []
     }
 
     public func search(_ text: String, limit: Int = 20) -> [ClipboardItem] {
@@ -1145,11 +1177,13 @@ public struct ClipboardStore: Sendable {
 
     public func totalBytes() -> Int { (try? db.scalarInt("SELECT COALESCE(SUM(byte_size), 0) FROM clipboard")) ?? 0 }
 
+    private static func decodePaths(_ raw: String?) -> [String] {
+        guard let raw, !raw.isEmpty, raw != "[]" else { return [] }
+        return JSONText.decode(raw, as: [String].self) ?? []
+    }
+
     static func decode(_ r: Row) -> ClipboardItem {
-        let rawPaths = r.string("file_paths_json")
-        let filePaths: [String] = (rawPaths == nil || rawPaths == "[]" || rawPaths?.isEmpty == true)
-            ? []
-            : (JSONText.decode(rawPaths, as: [String].self) ?? [])
+        let filePaths = decodePaths(r.string("file_paths_json"))
         return ClipboardItem(id: r.string("id") ?? "", kind: ClipboardKind(rawValue: r.string("kind") ?? "") ?? .text,
                              text: r.string("text"), ocrText: r.string("ocr_text"), filePath: r.string("file_path"), thumbPath: r.string("thumb_path"),
                              filePaths: filePaths,

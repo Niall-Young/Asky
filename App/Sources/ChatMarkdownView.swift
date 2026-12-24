@@ -95,12 +95,29 @@ struct MarkdownTextStyle {
 }
 
 /// Each streaming view retains completed source blocks. Only the unfinished
-/// suffix needs scanning and parsing on append. The final render uses the full
-/// document again for cross-block references and exact Markdown spacing.
+/// suffix needs scanning and parsing on append. Preserve those same native
+/// views on completion unless a document-wide Markdown construct needs resolving.
 @MainActor
 final class StreamingMarkdownBlocks {
     private var completed: [String] = []
-    private var prefix = ""
+    private var prefix: Substring = ""
+
+    static func matchesPrefix(_ prefix: Substring, in source: String) -> Bool {
+        guard !prefix.isEmpty else { return true }
+        let length = prefix.utf8.count
+        guard source.utf8.count >= length else { return false }
+        return source.utf8.withContiguousStorageIfAvailable { bytes in
+            prefix.utf8.withContiguousStorageIfAvailable { expected in
+                memcmp(bytes.baseAddress!, expected.baseAddress!, length) == 0
+            } ?? source.utf8.starts(with: prefix.utf8)
+        } ?? source.utf8.starts(with: prefix.utf8)
+    }
+
+    func canReuse(for source: String) -> Bool {
+        // References, HTML and adjacent image galleries need the whole document.
+        !completed.isEmpty && Self.matchesPrefix(prefix, in: source)
+            && !source.contains("]:") && !source.contains("![") && !source.contains("<")
+    }
 
     private static func startsListItem(_ line: Substring) -> Bool {
         let digits = line.prefix { $0.isASCII && $0.isNumber }
@@ -110,7 +127,7 @@ final class StreamingMarkdownBlocks {
     }
 
     func split(_ source: String) -> [String] {
-        if !source.utf8.starts(with: prefix.utf8) {
+        if !Self.matchesPrefix(prefix, in: source) {
             completed.removeAll()
             prefix = ""
         }
@@ -150,8 +167,48 @@ final class StreamingMarkdownBlocks {
             }
             if line.endIndex < source.endIndex { lineStart = source.index(after: line.endIndex) }
         }
-        if blockStart != start { prefix = String(source[..<blockStart]) }
+        if blockStart != start { prefix = source[..<blockStart] }
         return completed + [String(source[blockStart...])]
+    }
+}
+
+// A standard VStack probes each Markdown view at several heights to distribute
+// available space. A reply always wants its intrinsic height at the given width.
+private struct MarkdownColumn: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let proposal = ProposedViewSize(width: proposal.width, height: nil)
+        var size = CGSize.zero
+        for child in subviews {
+            let measured = child.sizeThatFits(proposal)
+            size.width = max(size.width, measured.width)
+            size.height += measured.height
+        }
+        size.height += CGFloat(max(0, subviews.count - 1)) * MarkdownTextStyle.paragraphGap
+        return size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let proposal = ProposedViewSize(width: proposal.width, height: nil)
+        var y = bounds.minY
+        for child in subviews {
+            child.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading, proposal: proposal)
+            y += child.sizeThatFits(proposal).height + MarkdownTextStyle.paragraphGap
+        }
+    }
+}
+
+// Stable subtrees bound the diff to the last few blocks. Native selection still
+// traverses every text view in document order, including across page boundaries.
+private struct MarkdownPage: View, Equatable {
+    let blocks: [String]
+    let compactQuote: Bool
+
+    var body: some View {
+        MarkdownColumn {
+            ForEach(blocks.indices, id: \.self) { index in
+                ChatMarkdownView(text: blocks[index], compactQuote: compactQuote).equatable()
+            }
+        }
     }
 }
 
@@ -193,19 +250,45 @@ struct ChatMarkdownView: View, Equatable {
     }
 
     var body: some View {
-        if isStreaming, fileDirectory == nil {
+        if fileDirectory == nil, isStreaming || streamingBlocks.canReuse(for: text) {
             let blocks = streamingBlocks.split(text)
-            VStack(alignment: .leading, spacing: MarkdownTextStyle.paragraphGap) {
-                ForEach(blocks.indices, id: \.self) { index in
-                    ChatMarkdownView(text: blocks[index], compactQuote: compactQuote)
-                        .equatable()
-                        .environment(\.chatMarkdownInBubble, inBubble && blocks.count == 1)
+            let pageSize = 8
+            MarkdownColumn {
+                ForEach(0..<((blocks.count + pageSize - 1) / pageSize), id: \.self) { page in
+                    let start = page * pageSize
+                    MarkdownPage(blocks: Array(blocks[start..<min(blocks.count, start + pageSize)]),
+                                 compactQuote: compactQuote).equatable().geometryGroup()
                 }
             }
+            .environment(\.chatMarkdownInBubble, inBubble && blocks.count == 1)
             .environment(\.chatSelectionGroup, selectionGroup)
+        } else if fileDirectory == nil, !compactQuote, Self.isProse(text) {
+            // A single paragraph still goes through the same parser and the same
+            // native selectable view as the MarkdownUI paragraph style.
+            ChatInlineText(markdown: ChatMarkdownCache.shared.paragraph(for: text))
+                .fixedSize(horizontal: false, vertical: true)
+                .lineSpacing(resolvedLineSpacing)
+                .textSelection(.enabled)
+                .environment(\.chatSelectionGroup, selectionGroup)
+                .environment(\.chatInlineForeground, resolvedForeground)
         } else {
             rendered
         }
+    }
+
+    private static func isProse(_ text: String) -> Bool {
+        guard let first = text.first, first.isLetter || first.isNumber,
+              !text.contains("$"), !text.contains("\\"), !text.contains("!["),
+              !text.contains("<"), !text.contains("\r") else { return false }
+        // Reject any possible block boundary or list marker.
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            guard let first = line.first, first.isLetter || first.isNumber else { return false }
+            if first.isNumber {
+                let rest = line.drop(while: { $0.isNumber })
+                if rest.first == "." || rest.first == ")" { return false }
+            }
+        }
+        return true
     }
 
     private var rendered: some View {
@@ -384,7 +467,7 @@ struct ChatMarkdownView: View, Equatable {
     }
 
     static func isBareURLPrefixStart(in chars: [Character], at start: Int) -> Bool {
-        guard start < chars.count else { return false }
+        guard start < chars.count, chars.count - start <= 8 else { return false }
         let tail = String(chars[start...]).lowercased()
         guard !tail.isEmpty else { return false }
         if start == 0 || !isASCIIAlphanumeric(chars[start - 1]) {
@@ -940,6 +1023,7 @@ private final class ChatMarkdownCache {
 
     private let galleryCache = ChatRenderCache<String, [ChatGalleryPart]>(limit: 256)
     private let markdownContentCache = ChatRenderCache<String, MarkdownContent>(limit: 256)
+    private let paragraphs = ChatRenderCache<String, String>(limit: 256)
     private let inlineCache = ChatRenderCache<String, AttributedString>(limit: 1024)
     private let bulletCache = ChatRenderCache<BulletKey, NSTextAttachment>(limit: 32)
 
@@ -971,6 +1055,13 @@ private final class ChatMarkdownCache {
         return parts
     }
 
+    func paragraph(for source: String) -> String {
+        if let cached = paragraphs[source] { return cached }
+        let rendered = markdownContent(for: source).renderMarkdown()
+        paragraphs[source] = rendered
+        return rendered
+    }
+
     func parsedInline(_ markdown: String) -> AttributedString {
         if let hit = inlineCache[markdown] { return hit }
         let sanitized = ChatMarkdownView.prepareMarkdown(markdown)
@@ -989,6 +1080,7 @@ private final class ChatMarkdownCache {
     }
 
     func purge() {
+        paragraphs.removeAll()
         galleryCache.removeAll()
         markdownContentCache.removeAll()
         inlineCache.removeAll()

@@ -1362,8 +1362,9 @@ struct PreviewMarkdownBlockImage: View {
     }
 }
 
-private struct PreviewWrappedText: NSViewRepresentable {
+struct PreviewWrappedText: NSViewRepresentable {
     let text: String
+    var clipboardID: String?
 
     private static let font = NSFont.systemFont(ofSize: 14, weight: .regular)
     private static let paragraphStyle: NSParagraphStyle = {
@@ -1380,6 +1381,10 @@ private struct PreviewWrappedText: NSViewRepresentable {
         scroll.autohidesScrollers = true
         scroll.installAskyScrollIndicator(axes: .vertical)
         let view = scroll.documentView as! NSTextView
+        if clipboardID != nil {
+            view.layoutManager?.allowsNonContiguousLayout = true
+            view.layoutManager?.backgroundLayoutEnabled = false
+        }
         view.drawsBackground = false
         view.isEditable = false
         view.isSelectable = true
@@ -1397,12 +1402,29 @@ private struct PreviewWrappedText: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        guard let view = scroll.documentView as? NSTextView, view.string != text else { return }
+        guard let view = scroll.documentView as? NSTextView else { return }
+        let id = clipboardID.map { NSUserInterfaceItemIdentifier($0) }
+        guard view.identifier != id || view.string != text else { return }
+        view.identifier = id
+        var style = Self.paragraphStyle
+        // A long unbroken token has no word boundaries. Let TextKit wrap it
+        // directly at characters instead of scanning the paragraph for breaks.
+        if clipboardID != nil, text.utf8.count > 4096,
+           text.rangeOfCharacter(from: .whitespacesAndNewlines) == nil {
+            let wrapped = NSMutableParagraphStyle()
+            wrapped.lineSpacing = style.lineSpacing
+            wrapped.lineBreakMode = .byCharWrapping
+            style = wrapped
+        }
         let styled = NSAttributedString(string: text, attributes: [
             .font: Self.font,
             .foregroundColor: NSColor.labelColor,
-            .paragraphStyle: Self.paragraphStyle
+            .paragraphStyle: style
         ])
+        if clipboardID != nil {
+            view.setSelectedRange(NSRange(location: 0, length: 0))
+            view.textContainer?.lineBreakMode = style.lineBreakMode
+        }
         view.textStorage?.setAttributedString(styled)
         view.scrollToBeginningOfDocument(nil)
     }

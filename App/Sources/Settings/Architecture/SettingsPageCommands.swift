@@ -80,6 +80,10 @@ struct SettingsPagesLauncherDomain: LauncherDomainHandler {
     func rootSearchResults(for query: String, pinyinQuery: [UInt8]?, in model: LauncherModel) -> [SearchResult] {
         guard !query.isEmpty else { return [] }
         let app = model.app
+        func matchesPinyin(_ title: String) -> Bool {
+            guard let pinyinQuery, pinyinQuery.count >= 2, let candidate = PinyinCandidate(title) else { return false }
+            return PinyinMatcher.matchesCommandName(queryBytes: pinyinQuery, in: candidate)
+        }
         let group = SettingsPageCommands.groupTitle
         let showAll = SettingsPageCommands.groupTriggers.contains { $0.caseInsensitiveCompare(query) == .orderedSame }
             || (query.count >= 2 && group.localizedCaseInsensitiveContains(query))
@@ -91,7 +95,7 @@ struct SettingsPagesLauncherDomain: LauncherDomainHandler {
             let matches = exact || showAll
                 || title.localizedStandardContains(query)
                 || (!alias.isEmpty && alias.localizedStandardContains(query))
-                || PinyinMatcher.matchesCommandName(query, in: title)
+                || matchesPinyin(title)
             guard matches else { return nil }
             return SearchResult(
                 source: .keyword,
