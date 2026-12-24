@@ -25,6 +25,7 @@ struct ToolResultCardView: View {
     }
 
     var body: some View {
+        let border = SolidWindowPalette.chatCardBorder(contrast: contrast)
         let bubbleShape = UnevenRoundedRectangle(
             cornerRadii: grouping.cornerRadii(for: .leading, outerRadius: Self.cardCornerRadius),
             style: .circular
@@ -32,7 +33,7 @@ struct ToolResultCardView: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             Rectangle()
-                .fill(SolidWindowPalette.separator(scheme))
+                .fill(border)
                 .frame(height: 1)
 
             content
@@ -50,7 +51,7 @@ struct ToolResultCardView: View {
             bubbleShape.fill(SolidWindowPalette.chatBubble(scheme))
         }
         .overlay {
-            bubbleShape.strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
+            bubbleShape.strokeBorder(border, lineWidth: 1)
         }
         .contextMenu {
             if let action = displayCard.action {

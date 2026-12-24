@@ -48,6 +48,7 @@ struct ChatGeneratedFileCard: View {
 
     var body: some View {
         let currentSizeLine = sizeLine(exists: exists)
+        let border = SolidWindowPalette.chatCardBorder(contrast: contrast)
         let bubbleShape = UnevenRoundedRectangle(
             cornerRadii: grouping.cornerRadii(
                 for: .leading,
@@ -62,7 +63,7 @@ struct ChatGeneratedFileCard: View {
 
             if exists {
                 Rectangle()
-                    .fill(SolidWindowPalette.separator(scheme))
+                    .fill(border)
                     .frame(height: 1)
 
                 if let preview, preview.hasVisualStage {
@@ -85,7 +86,7 @@ struct ChatGeneratedFileCard: View {
             bubbleShape.fill(SolidWindowPalette.chatBubble(scheme))
         }
         .overlay {
-            bubbleShape.strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
+            bubbleShape.strokeBorder(border, lineWidth: 1)
         }
         .clipShape(bubbleShape)
         .contentShape(bubbleShape)

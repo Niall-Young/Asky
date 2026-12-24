@@ -916,7 +916,7 @@ enum SolidWindowPalette {
         scheme == .dark ? gray(0x21) : gray(0xF8)
     }
 
-    /// Subtle hairline border for solid cards and tool cards.
+    /// Subtle hairline border for solid cards.
     static func cardBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast = .standard) -> Color {
         if contrast == .increased {
             return scheme == .dark ? gray(0x4E) : gray(0xBC)
@@ -1056,6 +1056,11 @@ enum SolidWindowPalette {
     /// Keep assistant replies, typing dots, tool cards and notices distinct over both dark and light frosted backdrops.
     static func chatBubble(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.07)
+    }
+
+    /// The outline and header divider blend with the translucent chat bubble.
+    static func chatCardBorder(contrast: ColorSchemeContrast) -> ThemeColor {
+        contrast == .increased ? .kBorderPrimary : .kBorder
     }
 
     /// Opaque base for sent messages, their brand tint and inline capability badges.
