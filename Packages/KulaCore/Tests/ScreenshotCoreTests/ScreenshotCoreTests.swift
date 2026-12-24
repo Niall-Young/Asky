@@ -255,4 +255,79 @@ struct ScreenshotCoreTests {
         #expect(trimmed.width == 40)
         #expect(trimmed.height == 30)
     }
+
+    @Test func cropsPaddedShadowCaptureSymmetricallyWithoutClippingShadow() throws {
+        // Oversized canvas (200x160) holding a 100x60 window at x=20..<120, y=12..<72
+        // with soft shadow extending to x=2..<136 (slightly shorter on right due to AA) and y=2..<100.
+        let width = 200
+        let height = 160
+        let bytesPerRow = width * 4
+        var buffer = [UInt8](repeating: 0, count: height * bytesPerRow)
+        for y in 2..<100 {
+            for x in 2..<136 {
+                let offset = y * bytesPerRow + x * 4
+                let inBody = (20..<120).contains(x) && (12..<72).contains(y)
+                buffer[offset] = inBody ? 220 : 0
+                buffer[offset + 1] = inBody ? 220 : 0
+                buffer[offset + 2] = inBody ? 220 : 0
+                buffer[offset + 3] = inBody ? 255 : 12
+            }
+        }
+        let colorSpace = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let provider = try #require(CGDataProvider(data: Data(buffer) as CFData))
+        let image = try #require(CGImage(
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: bytesPerRow,
+            space: colorSpace,
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: false,
+            intent: .defaultIntent
+        ))
+
+        let cropped = ScreenshotImageEncoder.croppingPaddedShadowCapture(image)
+        // Left margin = 20, window body width = 100 => right margin must also be 20 (total width = 140).
+        #expect(cropped.width == 140)
+        // Top shadow starts at y=2 and ends at y=99 => bottom safety margin mirrors top (99 + 1 + 2 = 102).
+        #expect(cropped.height == 102)
+    }
+
+    @Test func cropsPaddedShadowCaptureWhenWindowHasNoShadow() throws {
+        let width = 160
+        let height = 120
+        let bytesPerRow = width * 4
+        var buffer = [UInt8](repeating: 0, count: height * bytesPerRow)
+        for y in 0..<80 {
+            for x in 0..<100 {
+                let offset = y * bytesPerRow + x * 4
+                buffer[offset] = 200
+                buffer[offset + 1] = 200
+                buffer[offset + 2] = 200
+                buffer[offset + 3] = 255
+            }
+        }
+        let colorSpace = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let provider = try #require(CGDataProvider(data: Data(buffer) as CFData))
+        let image = try #require(CGImage(
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: bytesPerRow,
+            space: colorSpace,
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: false,
+            intent: .defaultIntent
+        ))
+
+        let cropped = ScreenshotImageEncoder.croppingPaddedShadowCapture(image)
+        #expect(cropped.width == 100)
+        #expect(cropped.height == 80)
+    }
 }

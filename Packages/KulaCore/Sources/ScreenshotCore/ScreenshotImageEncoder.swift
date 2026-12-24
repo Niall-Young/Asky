@@ -158,4 +158,81 @@ public enum ScreenshotImageEncoder {
         let cropRect = CGRect(x: minX, y: minY, width: trimmedWidth, height: trimmedHeight)
         return image.cropping(to: cropRect) ?? image
     }
+
+    /// Trims the trailing empty right/bottom slack from an oversized `scalesToFit = false` single-window
+    /// shadow capture while keeping the window's horizontal shadow padding strictly left/right symmetric
+    /// (`leftMargin == rightMargin`) and preserving every visible shadow pixel.
+    public static func croppingPaddedShadowCapture(_ image: CGImage) -> CGImage {
+        let width = image.width
+        let height = image.height
+        guard width > 2, height > 2 else { return image }
+
+        let alphaInfo = image.alphaInfo
+        let hasAlpha = alphaInfo != .none && alphaInfo != .noneSkipFirst && alphaInfo != .noneSkipLast
+        guard hasAlpha else { return image }
+
+        let bytesPerRow = width * 4
+        var buffer = [UInt8](repeating: 0, count: height * bytesPerRow)
+        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(
+                data: &buffer,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: bytesPerRow,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else {
+            return image
+        }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+        var anyMinX = width
+        var anyMinY = height
+        var anyMaxX = -1
+        var anyMaxY = -1
+        var bodyMinX = width
+        var bodyMaxX = -1
+
+        for y in 0..<height {
+            let rowOffset = y * bytesPerRow
+            for x in 0..<width {
+                let alpha = buffer[rowOffset + x * 4 + 3]
+                if alpha >= 1 {
+                    if x < anyMinX { anyMinX = x }
+                    if x > anyMaxX { anyMaxX = x }
+                    if y < anyMinY { anyMinY = y }
+                    if y > anyMaxY { anyMaxY = y }
+                    if alpha >= 240 {
+                        if x < bodyMinX { bodyMinX = x }
+                        if x > bodyMaxX { bodyMaxX = x }
+                    }
+                }
+            }
+        }
+
+        guard anyMaxX >= anyMinX, anyMaxY >= anyMinY else { return image }
+
+        let fallbackWidth = min(width, anyMaxX + 1 + anyMinX)
+        let cropWidth: Int
+        if bodyMaxX >= bodyMinX, (bodyMaxX - bodyMinX + 1) >= 16 {
+            let leftMargin = bodyMinX
+            let symmetricWidth = bodyMaxX + 1 + leftMargin
+            if symmetricWidth - 1 >= anyMaxX {
+                cropWidth = min(width, symmetricWidth)
+            } else {
+                cropWidth = fallbackWidth
+            }
+        } else {
+            cropWidth = fallbackWidth
+        }
+
+        let cropHeight = min(height, anyMaxY + 1 + anyMinY)
+        if cropWidth == width, cropHeight == height {
+            return image
+        }
+        guard cropWidth >= 16, cropHeight >= 16 else { return image }
+        let cropRect = CGRect(x: 0, y: 0, width: cropWidth, height: cropHeight)
+        return image.cropping(to: cropRect) ?? image
+    }
 }

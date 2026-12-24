@@ -669,13 +669,20 @@ private enum ScreenshotAnnotationRegression {
 
     private static func checkTransparentWindow() {
         let frame = CGRect(x: -204.5, y: 200.5, width: 80.5, height: 50)
-        for shadow in [true, false] {
-            let config = ScreenshotCaptureEngine.windowConfiguration(frame: frame, scale: 2,
-                                                                      includeShadow: shadow, includeCursor: false)
-            precondition(config.width == 161 && config.height == 100)
-            precondition(!config.shouldBeOpaque && config.backgroundColor.alpha == 0)
-            precondition(config.ignoreShadowsSingleWindow == !shadow)
-        }
+        let shadowless = ScreenshotCaptureEngine.windowConfiguration(frame: frame, scale: 2,
+                                                                     includeShadow: false, includeCursor: false)
+        precondition(shadowless.width == 161 && shadowless.height == 100)
+        precondition(shadowless.scalesToFit)
+        precondition(!shadowless.shouldBeOpaque && shadowless.backgroundColor.alpha == 0)
+        precondition(shadowless.ignoreShadowsSingleWindow)
+
+        let shadowed = ScreenshotCaptureEngine.windowConfiguration(frame: frame, scale: 2,
+                                                                   includeShadow: true, includeCursor: false)
+        let expectedPad = Int((ScreenshotCaptureEngine.shadowCanvasPaddingPoints * 2).rounded())
+        precondition(shadowed.width == 161 + expectedPad && shadowed.height == 100 + expectedPad)
+        precondition(!shadowed.scalesToFit)
+        precondition(!shadowed.shouldBeOpaque && shadowed.backgroundColor.alpha == 0)
+        precondition(!shadowed.ignoreShadowsSingleWindow)
         let context = CGContext(data: nil, width: 160, height: 100, bitsPerComponent: 8, bytesPerRow: 0,
                                 space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!

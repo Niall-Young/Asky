@@ -140,6 +140,11 @@ enum ScreenshotCaptureEngine {
         )
     }
 
+    /// Extra canvas headroom (in points) added when capturing a single window with drop shadow via
+    /// `SCStreamConfiguration` (`scalesToFit = false`) so ScreenCaptureKit renders at 1:1 native pixels
+    /// instead of shrinking and asymmetrically letterboxing the window inside its shadowless frame.
+    static let shadowCanvasPaddingPoints: CGFloat = 320
+
     /// Captures a specific window cleanly with transparent rounded corners and optional drop shadow.
     @MainActor
     static func captureWindow(
@@ -154,19 +159,43 @@ enum ScreenshotCaptureEngine {
         guard let scWindow = content.windows.first(where: { $0.windowID == windowID }) else {
             throw ScreenshotCaptureError.windowNotFound
         }
+        return try await captureSingleWindow(scWindow, includeShadow: includeShadow, includeCursor: includeCursor)
+    }
+
+    @MainActor
+    private static func captureSingleWindow(
+        _ scWindow: SCWindow,
+        includeShadow: Bool,
+        includeCursor: Bool
+    ) async throws -> CGImage {
         let filter = SCContentFilter(desktopIndependentWindow: scWindow)
+        if includeShadow, #available(macOS 26.0, *) {
+            let screenshotConfig = SCScreenshotConfiguration()
+            screenshotConfig.showsCursor = includeCursor
+            screenshotConfig.ignoreShadows = false
+            screenshotConfig.includeChildWindows = false
+            let output = try await SCScreenshotManager.captureScreenshot(
+                contentFilter: filter,
+                configuration: screenshotConfig
+            )
+            if let image = output.sdrImage {
+                return image
+            }
+        }
         let scale = filter.pointPixelScale > 0 ? CGFloat(filter.pointPixelScale) : scaleFactor(forCGRect: scWindow.frame)
         let config = windowConfiguration(frame: scWindow.frame, scale: scale,
                                          includeShadow: includeShadow, includeCursor: includeCursor)
-        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        return includeShadow ? ScreenshotImageEncoder.croppingPaddedShadowCapture(image) : image
     }
 
     static func windowConfiguration(frame: CGRect, scale: CGFloat, includeShadow: Bool,
                                     includeCursor: Bool) -> SCStreamConfiguration {
         let config = SCStreamConfiguration()
-        config.width = max(1, Int((frame.width * scale).rounded()))
-        config.height = max(1, Int((frame.height * scale).rounded()))
-        config.scalesToFit = true
+        let padding = includeShadow ? shadowCanvasPaddingPoints : 0
+        config.width = max(1, Int(((frame.width + padding) * scale).rounded()))
+        config.height = max(1, Int(((frame.height + padding) * scale).rounded()))
+        config.scalesToFit = !includeShadow
         config.showsCursor = includeCursor
         config.ignoreShadowsSingleWindow = !includeShadow
         config.shouldBeOpaque = false
@@ -207,17 +236,7 @@ enum ScreenshotCaptureEngine {
             throw ScreenshotCaptureError.windowNotFound
         }
 
-        let filter = SCContentFilter(desktopIndependentWindow: scWindow)
-        let scale = scaleFactor(forCGRect: scWindow.frame)
-        let config = SCStreamConfiguration()
-        config.width = max(1, Int((scWindow.frame.width * scale).rounded()))
-        config.height = max(1, Int((scWindow.frame.height * scale).rounded()))
-        config.scalesToFit = true
-        config.showsCursor = false
-        config.ignoreShadowsSingleWindow = !includeShadow
-        config.capturesAudio = false
-
-        let cgImage = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        let cgImage = try await captureSingleWindow(scWindow, includeShadow: includeShadow, includeCursor: false)
         let appName = scWindow.owningApplication?.applicationName
             ?? fallbackAppName
             ?? NSRunningApplication(processIdentifier: pid)?.localizedName
