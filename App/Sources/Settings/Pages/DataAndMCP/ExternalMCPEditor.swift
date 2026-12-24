@@ -81,7 +81,6 @@ struct ExternalMCPEditor: View, Equatable {
     @State private var saving = false
     @State private var loaded = false
     @State private var deleting = false
-    @State private var toolFilter = MCPToolFilter()
     @State private var errorText: String?
 
     // Other servers publish through the same snapshot. Compare only this editor’s inputs.
@@ -118,6 +117,9 @@ struct ExternalMCPEditor: View, Equatable {
                         }
                         if let errorText { errorLabel(errorText) }
                         Spacer()
+                        if let id {
+                            ExternalMCPAuthorizationActions(app: app, state: state, id: id)
+                        }
                         SettingsButton(L10n.text("编辑 JSON"), action: openJSON)
                             .accessibilityIdentifier("external-mcp-edit-json")
                             .disabled(!loaded || state.authorizing)
@@ -128,10 +130,10 @@ struct ExternalMCPEditor: View, Equatable {
                 }
                 if let id, !state.showsLogin || state.isConnected {
                     Section {
-                        ExternalMCPToolsSection(app: app, state: state, id: id, filter: toolFilter)
+                        ExternalMCPToolsSection(app: app, state: state, id: id)
                             .equatable()
                     } header: {
-                        ExternalMCPToolsHeader(app: app, state: state, id: id, filter: $toolFilter)
+                        ExternalMCPToolsHeader(app: app, state: state, id: id)
                     }
                 }
             }

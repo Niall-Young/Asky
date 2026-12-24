@@ -75,7 +75,7 @@ struct DataAndMCPSettingsView: View {
             (status.authorizationDetail != nil || server.oauth != nil || external.challengedIDs.contains(id))
         return MCPServerState(name: server.name, enabled: server.enabled, status: status,
                               disabledTools: server.disabledTools,
-                              deferred: external.deferredToolLoading, supportsOAuth: supportsOAuth,
+                              supportsOAuth: supportsOAuth,
                               hasCredential: credentialIDs.contains(id), authorizing: external.authorizingIDs.contains(id))
     }
 

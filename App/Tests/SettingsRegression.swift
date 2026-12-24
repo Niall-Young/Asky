@@ -27,7 +27,9 @@ enum SettingsRegression {
         if CommandLine.arguments.contains("--external-mcp-tools") {
             NSApplication.shared.setActivationPolicy(.prohibited)
             do {
-                try assertExternalMCPTools()
+                let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                defer { try? FileManager.default.removeItem(at: root) }
+                try assertExternalMCPTools(AppModel(root: root))
                 print("External MCP tool regressions passed")
                 return
             } catch {
@@ -4617,7 +4619,7 @@ enum SettingsRegression {
         precondition(NSImage(named: SettingsTab.mcp.iconAsset) != nil && NSImage(named: "AskyLogo") != nil)
     }
 
-    private static func assertExternalMCPTools() throws {
+    private static func assertExternalMCPTools(_ model: AppModel) throws {
         func tool(_ name: String, read: Bool? = nil, destructive: Bool? = nil,
                   description: String = "") throws -> ExternalMCPTool {
             var fields: [String: JSONValue] = [
@@ -4657,11 +4659,6 @@ enum SettingsRegression {
         let local = try draft.server()
         precondition(local.config.oauth == nil)
 
-        let read = try tool("get_node", read: true, description: "  Fetch\n\n  a\tlayer   by ID\r\n")
-        let write = try tool("set_style", description: "Change a layer")
-        let delete = try tool("remove_node", read: true, destructive: true, description: "Remove a layer")
-        let tools = [read, write, delete]
-        precondition(read.permission == .readOnly && write.permission == .write && delete.permission == .destructive)
         let hints: [Bool?] = [nil, false, true]
         for readHint in hints {
             for destructive in hints {
@@ -4671,33 +4668,31 @@ enum SettingsRegression {
             }
         }
 
-        precondition(MCPToolFilter(query: "  ").matches(in: tools) == tools)
-        precondition(MCPToolFilter(scope: .write).matches(in: tools) == [write, delete])
-        precondition(MCPToolFilter(scope: .readOnly).matches(in: tools) == [read])
-        precondition(MCPToolFilter(query: " NODE ").matches(in: tools) == [read, delete])
-        precondition(MCPToolFilter(query: "fetch a layer").matches(in: tools) == [read])
-        precondition(MCPToolFilter(query: "mcp_design__set").matches(in: tools) == [write])
-        precondition(MCPToolFilter(scope: .write, query: "CHANGE").matches(in: tools) == [write])
-        precondition(MCPToolFilter(scope: .readOnly, query: "remove").matches(in: tools).isEmpty)
         let prompt = String(repeating: "Read the design document.\n", count: 70)
         let many = try (0..<500).map { try tool("tool_\($0)", read: $0.isMultiple(of: 2), description: prompt) }
-        precondition(MCPToolFilter(scope: .write, query: "tool_499").matches(in: many) == [many[499]])
+
+        func headerSize(_ count: Int) -> CGSize {
+            let state = MCPServerState(status: .connected(tools: Array(many.prefix(count)), connectedAt: Date()))
+            let header = ExternalMCPToolsHeader(app: model, state: state, id: "fixture")
+            return NSHostingView(rootView: header.fixedSize()).fittingSize
+        }
+        precondition(headerSize(1) == headerSize(500), "The tools header must stay the same for long lists")
 
         func listHeight(_ count: Int) -> CGFloat {
-            let list = MCPToolList(tools: Array(many.prefix(count)), disabled: [], filter: MCPToolFilter()) { _, _ in }
+            let list = MCPToolList(tools: Array(many.prefix(count)), disabled: []) { _, _ in }
             let host = NSHostingView(rootView: list.frame(width: 480))
             return host.fittingSize.height
         }
         let eight = listHeight(8), nine = listHeight(9), ten = listHeight(10)
         precondition(abs((nine - eight) - (ten - nine)) <= 1,
-                     "Crossing the search threshold must add only a tool row to the card")
+                     "Each additional tool must add exactly one row to the card")
         precondition(listHeight(20) - ten >= 10 * SettingsMetrics.rowMinHeight,
                      "Additional tools must extend the settings page without a separate scrolling area")
     }
 
     private static func assertSettingsArchitecture(_ model: AppModel) async throws {
         assertMCPServiceIcons()
-        try assertExternalMCPTools()
+        try assertExternalMCPTools(model)
         // 1. Sidebar ownership and declarative extension registry parity
         let allGroupedTabs = SettingsSidebarGroup.allCases.flatMap(\.tabs)
         precondition(allGroupedTabs.count == Set(allGroupedTabs).count,

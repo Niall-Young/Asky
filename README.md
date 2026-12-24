@@ -95,7 +95,7 @@ Asky 的官方功能随应用提供，需要更多功能时可以[开发自己�
 
 添加需要 OAuth 的远程服务后，Asky 会自动进入该服务详情并打开浏览器完成登录授权；也可随时在详情页顶部点击 **授权登录** 或 **取消**。支持动态注册的服务（如 Figma、Cloudflare）无需填写客户端信息；其他服务可在 **编辑 JSON** 中配置 `oauth.clientId` 与 `scopes`。OAuth 令牌保存在钥匙串中，不会显示在 JSON 编辑器里。
 
-启用的服务会在启动时自动连接。点击服务可查看各工具的权限，勾选或取消勾选即可启用或停用工具。服务提供的工具超过 8 个时，可在列表上方搜索，或点击漏斗图标按权限筛选。
+启用的服务会在启动时自动连接。点击服务可查看各工具的权限，勾选或取消勾选即可启用或停用工具。点击「工具」右侧的刷新按钮可重新连接服务并更新列表。
 
 启用的工具超过 24 个时，Asky 会按需检索和加载。只有 Asky 内置 AI 能调用这些工具。
 
@@ -332,7 +332,7 @@ The list shows each server’s name and current status (such as On, Off, Authori
 
 After adding a remote server that requires OAuth, Asky opens its details and launches your browser to sign in automatically; you can also select **Sign in** or **Cancel** at the top of the details page at any time. Servers that support dynamic registration (such as Figma and Cloudflare) need no client details; for other servers, configure `oauth.clientId` and `scopes` in **Edit JSON**. OAuth tokens stay in Keychain and never appear in the JSON editor.
 
-Enabled servers connect at startup. Select a server to review each tool’s permissions and use the checkboxes to enable or disable individual tools. If a server offers more than 8 tools, use the search field above the list or click the funnel icon to filter by permission.
+Enabled servers connect at startup. Select a server to review each tool’s permissions and use the checkboxes to enable or disable individual tools. Use the refresh button next to **Tools** to reconnect to the server and update the list.
 
 When more than 24 tools are enabled, Asky searches for and loads them on demand. Only Asky’s built-in AI can use these tools.
 

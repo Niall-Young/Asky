@@ -16,7 +16,6 @@ struct MCPServerState: Equatable {
     var enabled = false
     var status: ExternalMCPServerStatus = .disconnected
     var disabledTools: [String] = []
-    var deferred = false
     var supportsOAuth = false
     var hasCredential = false
     var authorizing = false
