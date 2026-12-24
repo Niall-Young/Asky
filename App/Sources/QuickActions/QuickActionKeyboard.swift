@@ -159,17 +159,13 @@ final class QuickActionPanel: SurfacePanel {
             if !handle(pendingReturn) { onBlur() }
             return true
         }
-        if [36, 76].contains(event.keyCode) {
-            let modifiers = event.modifierFlags.intersection([.shift, .command, .option, .control])
-            guard modifiers.isEmpty else {
-                pendingReturn = nil
-                onBlur()
-                return false
-            }
+        let modifiers = event.modifierFlags.intersection([.shift, .command, .option, .control])
+        if [36, 76].contains(event.keyCode), modifiers.isEmpty {
             if !event.isARepeat { pendingReturn = event }
             return true
         }
         if handle(event) { return true }
+        pendingReturn = nil
         onBlur()
         return false
     }

@@ -350,12 +350,14 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
             guard let self, !self.isClosed else { return }
             if let onReturnToSelection = self.onReturnToSelection {
                 self.closeReason = .returnToSelection
-                // Raise the frozen panels above this window before removing its last frame.
-                onReturnToSelection(self.currentArtwork)
+                let artwork = self.currentArtwork
+                // Let window dismissal yield activation while the overlay is still suspended.
+                self.close()
+                onReturnToSelection(artwork)
             } else {
                 self.closeReason = .dismiss
+                self.close()
             }
-            self.close()
         }
     }
 

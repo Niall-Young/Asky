@@ -370,7 +370,7 @@ private struct DraggableScreenshotSurface: NSViewRepresentable {
     let onDragEnd: (Bool) -> Void
 
     func makeNSView(context: Context) -> DraggableScreenshotNSView {
-        DraggableScreenshotNSView(image: item.thumbnail, fileURL: item.fileURL)
+        DraggableScreenshotNSView(item: item)
     }
 
     func updateNSView(_ nsView: DraggableScreenshotNSView, context: Context) {
@@ -380,50 +380,18 @@ private struct DraggableScreenshotSurface: NSViewRepresentable {
     }
 }
 
-// The provider retains this delegate in userInfo until the receiver has finished,
-// even when the preview card disappears as soon as the drag ends.
-private final class ScreenshotFilePromise: NSObject, NSFilePromiseProviderDelegate {
-    private static let queue = OperationQueue()
-    private let image: CGImage
-    private let format: ScreenshotExportFormat
-    private let dpi: Double
-    private let filename: String
-
-    init(_ item: ScreenshotPreviewItem) {
-        image = item.cgImage
-        format = item.format
-        dpi = Double(item.scaleFactor) * 72
-        filename = ScreenshotFilenameBuilder.makeFilename(label: item.label, format: item.format)
-    }
-
-    func filePromiseProvider(_ provider: NSFilePromiseProvider, fileNameForType fileType: String) -> String {
-        filename
-    }
-
-    func operationQueue(for provider: NSFilePromiseProvider) -> OperationQueue { Self.queue }
-
-    func filePromiseProvider(_ provider: NSFilePromiseProvider, writePromiseTo url: URL,
-                             completionHandler: @escaping (Error?) -> Void) {
-        do {
-            try ScreenshotImageEncoder.encode(image, format: format, dpi: dpi).write(to: url, options: .atomic)
-            completionHandler(nil)
-        } catch {
-            completionHandler(error)
-        }
-    }
-}
-
-final class DraggableScreenshotNSView: NSView, NSDraggingSource {
-    private var image: NSImage
-    private var fileURL: URL?
-    private var item: ScreenshotPreviewItem?
+class DraggableScreenshotNSView: NSView, NSDraggingSource {
+    private var item: ScreenshotPreviewItem
+    private let store: ScreenshotOutputStore
+    private var preparation: Task<Void, Never>?
+    private var stagedURL: URL?
     private var mouseDownLocation: CGPoint?
     var onDragBegin: () -> Void = {}
     var onDragEnd: (Bool) -> Void = { _ in }
 
-    init(image: NSImage, fileURL: URL?) {
-        self.image = image
-        self.fileURL = fileURL
+    init(item: ScreenshotPreviewItem, store: ScreenshotOutputStore = .shared) {
+        self.item = item
+        self.store = store
         super.init(frame: .zero)
         wantsLayer = true
         layer?.backgroundColor = NSColor.clear.cgColor
@@ -435,13 +403,14 @@ final class DraggableScreenshotNSView: NSView, NSDraggingSource {
     override var isOpaque: Bool { false }
 
     func update(item: ScreenshotPreviewItem) {
+        guard item.id != self.item.id else { return }
+        cancelPreparation()
         self.item = item
-        image = item.thumbnail
-        fileURL = item.fileURL
         needsDisplay = true
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        let image = item.thumbnail
         let imgSize = image.size
         guard imgSize.width > 0, imgSize.height > 0 else { return }
         let scale = max(bounds.width / imgSize.width, bounds.height / imgSize.height)
@@ -465,6 +434,19 @@ final class DraggableScreenshotNSView: NSView, NSDraggingSource {
 
     override func mouseUp(with event: NSEvent) {
         mouseDownLocation = nil
+        cancelPreparation()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { cancelPreparation() }
+    }
+
+    private func cancelPreparation() {
+        guard let preparation else { return }
+        preparation.cancel()
+        self.preparation = nil
+        onDragEnd(false)
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -473,19 +455,40 @@ final class DraggableScreenshotNSView: NSView, NSDraggingSource {
         guard hypot(current.x - start.x, current.y - start.y) >= 4 else { return }
         mouseDownLocation = nil
 
-        let writer: NSPasteboardWriting
-        if let fileURL {
-            writer = fileURL as NSURL
-        } else if let item {
-            let delegate = ScreenshotFilePromise(item)
-            let provider = NSFilePromiseProvider(fileType: item.format.utTypeIdentifier, delegate: delegate)
-            provider.userInfo = delegate
-            writer = provider
-        } else {
+        // Pause auto-dismiss before awaiting the encoder. A click or short
+        // movement never stages a file, and saved screenshots use their own URL.
+        onDragBegin()
+        if let url = item.fileURL {
+            startDragging(url, event: event)
             return
         }
-        let draggingItem = NSDraggingItem(pasteboardWriter: writer)
-        draggingItem.setDraggingFrame(bounds, contents: image)
+        preparation = Task { [weak self, store, item] in
+            do {
+                let url = try await store.stage(item.cgImage, label: item.label, format: item.format,
+                                                dpi: Double(item.scaleFactor) * 72)
+                guard let self, !Task.isCancelled, self.window != nil else {
+                    await store.remove(url)
+                    return
+                }
+                self.preparation = nil
+                self.stagedURL = url
+                self.startDragging(url, event: event)
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                self.preparation = nil
+                self.onDragEnd(false)
+                WindowRoomHUD.shared.show(L10n.text("保存截图失败"), kind: .error)
+            }
+        }
+    }
+
+    private func startDragging(_ url: URL, event: NSEvent) {
+        let draggingItem = NSDraggingItem(pasteboardWriter: url as NSURL)
+        draggingItem.setDraggingFrame(bounds, contents: item.thumbnail)
+        startSession(with: draggingItem, event: event)
+    }
+
+    func startSession(with draggingItem: NSDraggingItem, event: NSEvent) {
         beginDraggingSession(with: [draggingItem], event: event, source: self)
     }
 
@@ -493,11 +496,15 @@ final class DraggableScreenshotNSView: NSView, NSDraggingSource {
         .copy
     }
 
-    func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
-        onDragBegin()
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        finishDrag(succeeded: !operation.isEmpty)
     }
 
-    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
-        onDragEnd(!operation.isEmpty)
+    func finishDrag(succeeded: Bool) {
+        if let url = stagedURL {
+            stagedURL = nil
+            Task { [store] in await store.finishDrag(url, succeeded: succeeded) }
+        }
+        onDragEnd(succeeded)
     }
 }

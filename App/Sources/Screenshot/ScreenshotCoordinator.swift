@@ -545,9 +545,13 @@ actor ScreenshotOutputStore {
     // Directory enumeration can canonicalize /var to /private/var. Match by
     // filename inside this single staging directory, retaining the original URL.
     private var activeFiles: [String: URL] = [:]
+    private var droppedFiles: [String: Task<Void, Never>] = [:]
+    private let dropRetention: Duration
 
-    init(directory: URL = FileManager.default.temporaryDirectory.appendingPathComponent("AskyScreenshots", isDirectory: true)) {
+    init(directory: URL = FileManager.default.temporaryDirectory.appendingPathComponent("AskyScreenshots", isDirectory: true),
+         dropRetention: Duration = .seconds(30)) {
         tempStagingDirectory = directory
+        self.dropRetention = dropRetention
     }
 
     struct Result: Sendable {
@@ -582,13 +586,17 @@ actor ScreenshotOutputStore {
                       thumbnail: preview ? ScreenshotImageEncoder.thumbnail(image) : nil)
     }
 
-    func stage(_ image: CGImage, label: String?) throws -> URL {
+    func stage(_ image: CGImage, label: String?, format: ScreenshotExportFormat = .png, dpi: Double = 144) throws -> URL {
+        try Task.checkCancellation()
+        let data = try ScreenshotImageEncoder.encode(image, format: format, dpi: dpi)
+        try Task.checkCancellation()
         let fm = FileManager.default
         try fm.createDirectory(at: tempStagingDirectory, withIntermediateDirectories: true,
                                attributes: [.posixPermissions: 0o700])
-        let filename = ScreenshotFilenameBuilder.makeFilename(label: label)
-        let url = ScreenshotFilenameBuilder.uniqueURL(in: tempStagingDirectory, filename: filename)
-        let data = try ScreenshotImageEncoder.encode(image, format: .png)
+        let filename = ScreenshotFilenameBuilder.makeFilename(label: label, format: format)
+        let url = ScreenshotFilenameBuilder.uniqueURL(in: tempStagingDirectory, filename: filename) { candidate in
+            activeFiles[candidate.lastPathComponent] != nil || FileManager.default.fileExists(atPath: candidate.path)
+        }
         guard fm.createFile(atPath: url.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
             try? fm.removeItem(at: url)
             throw CocoaError(.fileWriteUnknown)
@@ -602,12 +610,26 @@ actor ScreenshotOutputStore {
         return await OCRHelperClient.recognizeSingle(at: url)
     }
 
+    func finishDrag(_ url: URL, succeeded: Bool) {
+        guard succeeded else { remove(url); return }
+        // URL drop receivers may only start reading after the source card closes.
+        droppedFiles[url.lastPathComponent] = Task { [dropRetention] in
+            do { try await Task.sleep(for: dropRetention) } catch { return }
+            guard !Task.isCancelled else { return }
+            remove(url)
+        }
+    }
+
     func remove(_ url: URL) {
+        droppedFiles.removeValue(forKey: url.lastPathComponent)?.cancel()
         guard let url = activeFiles.removeValue(forKey: url.lastPathComponent) else { return }
         try? FileManager.default.removeItem(at: url)
     }
 
     func purgeStaleFiles() {
+        for name in droppedFiles.keys {
+            if let url = activeFiles[name] { remove(url) }
+        }
         let fm = FileManager.default
         guard let files = try? fm.contentsOfDirectory(at: tempStagingDirectory, includingPropertiesForKeys: [.isRegularFileKey]) else { return }
         for url in files where activeFiles[url.lastPathComponent] == nil && url.lastPathComponent.hasPrefix("Asky_") {

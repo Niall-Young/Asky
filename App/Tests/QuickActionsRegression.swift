@@ -154,6 +154,19 @@ enum QuickActionsRegression {
         }
         blurred = false
         precondition(!panel.routeEditorKey(event(0)) && blurred)
+
+        let remapped = preview()
+        panel.handle = { event in
+            guard let intent = remapped.intent(for: event, focused: nil) else { return false }
+            invoked.append(intent)
+            return true
+        }
+        invoked.removeAll()
+        blurred = false
+        precondition(panel.routeEditorKey(event(36, .command)))
+        precondition(!blurred && invoked == [.invoke(.quickInsert)])
+        precondition(!panel.routeEditorKey(release) && invoked.count == 1)
+        precondition(!panel.routeEditorKey(event(36, .shift)) && blurred)
         precondition(!panel.isVisible && !panel.isKeyWindow)
     }
 

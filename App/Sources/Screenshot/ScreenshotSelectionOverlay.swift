@@ -72,6 +72,8 @@ final class ScreenshotSelectionOverlaySession {
     private var isPresented = false
     private var isCompleted = false
     private var isSuspendedForEditor = false
+    private var editorReturnDeadline: ContinuousClock.Instant?
+    private var preEditorPID: pid_t?
     private var savedBeautifySettings: ScreenshotBeautifySettings
     private let onBeautifySettingsChange: ((ScreenshotBeautifySettings) -> Void)?
     // Freeze the shadowless window at snap time, before drawing or opening either inspector.
@@ -83,6 +85,7 @@ final class ScreenshotSelectionOverlaySession {
     private let colorFormat: ScreenColorFormat
     private let includeWindowShadow: Bool
     private let includeCursor: Bool
+    private let makeToolbarPanel: @MainActor () -> SurfacePanel
     private let makePanel: @MainActor (CGRect) -> ScreenshotOverlayPanel
     private let onEnterEditor: @MainActor (ScreenshotEditorPanelMode, CGRect, String?, ScreenshotArtwork) -> Void
     private let onComplete: @MainActor (ScreenshotOverlayOutcome) -> Void
@@ -95,6 +98,7 @@ final class ScreenshotSelectionOverlaySession {
         includeCursor: Bool,
         defaultBeautifySettings: ScreenshotBeautifySettings = .init(),
         makePanel: @escaping @MainActor (CGRect) -> ScreenshotOverlayPanel = ScreenshotOverlayPanel.init(contentRect:),
+        makeToolbarPanel: @escaping @MainActor () -> SurfacePanel = SurfacePanel.init,
         onBeautifySettingsChange: ((ScreenshotBeautifySettings) -> Void)? = nil,
         onEnterEditor: @escaping @MainActor (ScreenshotEditorPanelMode, CGRect, String?, ScreenshotArtwork) -> Void,
         onComplete: @escaping @MainActor (ScreenshotOverlayOutcome) -> Void
@@ -106,6 +110,7 @@ final class ScreenshotSelectionOverlaySession {
         self.includeCursor = includeCursor
         savedBeautifySettings = defaultBeautifySettings.preferredStyle
         self.makePanel = makePanel
+        self.makeToolbarPanel = makeToolbarPanel
         self.onBeautifySettingsChange = onBeautifySettingsChange
         self.onEnterEditor = onEnterEditor
         self.onComplete = onComplete
@@ -227,13 +232,25 @@ final class ScreenshotSelectionOverlaySession {
         ]
         for (center, name) in notifications {
             let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
-                if name == NSWorkspace.didActivateApplicationNotification,
-                   let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-                   app.processIdentifier == ProcessInfo.processInfo.processIdentifier { return }
-                MainActor.assumeIsolated { self?.cancelAfterFocusLoss() }
+                let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if name == NSWorkspace.didActivateApplicationNotification {
+                        if pid == ProcessInfo.processInfo.processIdentifier { return }
+                        if self.isReturningFromEditor, pid == nil || self.preEditorPID == nil || pid == self.preEditorPID { return }
+                    } else if name == NSApplication.didResignActiveNotification, self.isReturningFromEditor {
+                        return
+                    }
+                    self.cancelAfterFocusLoss()
+                }
             }
             observers.append((center, token))
         }
+    }
+
+    private var isReturningFromEditor: Bool {
+        guard let editorReturnDeadline else { return false }
+        return .now < editorReturnDeadline
     }
 
     private func cancelAfterFocusLoss() {
@@ -251,8 +268,11 @@ final class ScreenshotSelectionOverlaySession {
         observers.removeAll()
     }
 
-    private func suspendForEditor() {
-        guard !isSuspendedForEditor else { return }
+    func suspendForEditor() {
+        guard isPresented, !isSuspendedForEditor else { return }
+        editorReturnDeadline = nil
+        let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        preEditorPID = pid == ProcessInfo.processInfo.processIdentifier ? nil : pid
         isSuspendedForEditor = true
         Self.visibleOverlaySessionCount = max(0, Self.visibleOverlaySessionCount - 1)
         removeKeyMonitor()
@@ -269,6 +289,10 @@ final class ScreenshotSelectionOverlaySession {
     func resumeFromEditor(with artwork: ScreenshotArtwork) {
         guard isSuspendedForEditor, !isCompleted, let displayID = activeDisplayID,
               let selection = activeSelection, let canvas = annotationCanvas else { return }
+        // The regular editor can yield activation after close() returns. Only
+        // suppress that focus handoff, never Escape, Space or display changes.
+        let deadline = ContinuousClock.now.advanced(by: .milliseconds(450))
+        editorReturnDeadline = deadline
         isSuspendedForEditor = false
         Self.visibleOverlaySessionCount += 1
         if savedBeautifySettings != artwork.selectionSettings {
@@ -283,9 +307,14 @@ final class ScreenshotSelectionOverlaySession {
             panel.displayIfNeeded()
             panel.orderFrontRegardless()
         }
-        canvasViews[displayID]?.window?.makeKey()
         installKeyMonitor()
+        canvasViews[displayID]?.window?.makeKey()
         presentToolbar(for: selection, onDisplayID: displayID)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isPresented, !self.isSuspendedForEditor,
+                  self.editorReturnDeadline == deadline, self.activeDisplayID == displayID else { return }
+            self.canvasViews[displayID]?.window?.makeKey()
+        }
     }
 
     func dismiss(restoreFocus: Bool = true) {
@@ -459,7 +488,7 @@ final class ScreenshotSelectionOverlaySession {
         if let existing = toolbarPanel {
             panel = existing
         } else {
-            let created = SurfacePanel()
+            let created = makeToolbarPanel()
             created.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
             created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
             created.locksKeyAppearance = true
