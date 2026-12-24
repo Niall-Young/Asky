@@ -109,9 +109,11 @@ struct ExternalMCPEditor: View, Equatable {
                     }
                 }
                 if let id {
-                    Section(L10n.text("工具")) {
+                    Section {
                         ExternalMCPToolsSection(app: app, state: state, id: id)
                             .equatable()
+                    } header: {
+                        ExternalMCPToolsHeader(app: app, state: state, id: id)
                     }
                 }
             }

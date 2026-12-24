@@ -74,7 +74,7 @@ struct ExternalMCPStatusLabel: View {
         case .disconnected: (L10n.text("未连接"), .kTextSubtlest)
         case .connecting: (L10n.text("连接中"), .kWarning)
         case .failed: (L10n.text("连接失败"), .kTextNegative)
-        case .connected(let tools, _): (L10n.format("已连接 · %d 个工具", tools.count), .kTextPositive)
+        case .connected: (L10n.text("已连接"), .kTextPositive)
         }
     }
 
@@ -141,6 +141,14 @@ struct ExternalMCPRow: View {
         server.kind == .local ? ([server.command] + server.args).joined(separator: " ") : server.url
     }
 
+    private var subtitle: (text: String, color: ThemeColor) {
+        switch status {
+        case .failed(let reason): (reason, .kTextNegative)
+        case .needsAuthorization(let detail) where !detail.isEmpty: (detail, .kWarning)
+        default: (endpoint, .kTextSubtlest)
+        }
+    }
+
     private var enabled: Binding<Bool> {
         Binding(get: { server.enabled }, set: { value in
             Task {
@@ -162,27 +170,37 @@ struct ExternalMCPRow: View {
                         SettingsListGlyph(asset: SettingsTab.mcp.iconAsset)
                     }
                     VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                        Text(server.name)
-                            .font(.system(size: SettingsMetrics.rowTitleSize, weight: .medium))
-                            .foregroundStyle(ThemeColor.kText)
-                            .lineLimit(1).truncationMode(.middle)
                         HStack(spacing: 8) {
-                            ExternalMCPStatusLabel(status: status)
-                            Rectangle().fill(ThemeColor.kBorder).frame(width: 1, height: 11)
+                            Text(server.name)
+                                .font(.system(size: SettingsMetrics.rowTitleSize))
+                                .foregroundStyle(ThemeColor.kText)
+                                .lineLimit(1).truncationMode(.middle)
                             if state.authorizing {
-                                Text(state.loginTitle).foregroundStyle(ThemeColor.kTextSubtle)
-                            } else if let detail = status.authorizationDetail, !detail.isEmpty {
-                                Text(detail).foregroundStyle(ThemeColor.kTextSubtlest).help(endpoint)
-                            } else if case .failed(let error) = status {
-                                Text(error).foregroundStyle(ThemeColor.kTextNegative).help(error)
+                                Text(state.loginTitle)
+                                    .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                                    .foregroundStyle(ThemeColor.kTextSubtle)
                             } else {
-                                Text(endpoint).foregroundStyle(ThemeColor.kTextSubtlest).help(endpoint)
+                                switch status {
+                                case .connecting, .needsAuthorization, .failed:
+                                    ExternalMCPStatusLabel(status: status)
+                                default: EmptyView()
+                                }
                             }
                         }
-                        .lineLimit(1).truncationMode(.middle)
-                        .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                        let detail = subtitle
+                        Text(detail.text)
+                            .foregroundStyle(detail.color)
+                            .lineLimit(1).truncationMode(.middle)
+                            .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                            .help(detail.text == endpoint ? endpoint : detail.text + "\n" + endpoint)
                     }
-                    Spacer(minLength: 0)
+                    Spacer(minLength: 8)
+                    if case .connected(let tools, _) = status {
+                        Text(L10n.format("%d 个工具", tools.count))
+                            .font(.system(size: SettingsMetrics.rowTitleSize))
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                            .fixedSize()
+                    }
                 }
                 .contentShape(Rectangle())
             }

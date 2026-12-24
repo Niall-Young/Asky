@@ -1499,7 +1499,7 @@
 "连接失败" = "Falha na conexão";
 "删除此 MCP 服务？" = "Excluir este servidor MCP?";
 "连接中" = "Conectando";
-"已连接 · %d 个工具" = "Conectado · %d ferramentas";
+"%d 个工具" = "%d ferramentas";
 "刷新连接" = "Atualizar conexão";
 "需授权" = "Autorização necessária";
 "授权中" = "Autorizando";
@@ -1509,4 +1509,5 @@
 "写入" = "Escrita";
 "危险" = "Perigo";
 "已启用 %d / %d 个工具" = "%d de %d ferramentas ativadas";
-"按需检索工具" = "Ferramentas carregadas sob demanda";
+"已启用 %d / %d" = "%d de %d ativadas";
+"按需加载" = "Carregamento sob demanda";

@@ -69,6 +69,10 @@ struct MCPToolSummary {
         }
     }
 
+    var header: String {
+        enabled == total ? String(total) : L10n.format("已启用 %d / %d", enabled, total)
+    }
+
     var text: String {
         if enabled < total { return L10n.format("已启用 %d / %d 个工具", enabled, total) }
         return MCPToolPermission.allCases.compactMap { permission in
@@ -98,10 +102,54 @@ struct MCPToolFilter: Hashable {
     }
 }
 
+private extension MCPServerState {
+    var showsLogin: Bool {
+        supportsOAuth && (status.authorizationDetail != nil || authorizing ||
+                          (status == .disconnected && !hasCredential))
+    }
+}
+
+struct ExternalMCPToolsHeader: View {
+    let app: AppModel
+    let state: MCPServerState
+    let id: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(L10n.text("工具"))
+            if case .connected(let tools, _) = state.status {
+                let summary = MCPToolSummary(tools, disabled: Set(state.disabledTools))
+                Text(summary.header)
+                    .font(.system(size: SettingsMetrics.rowSubtitleSize).monospacedDigit())
+                    .foregroundStyle(ThemeColor.kTextSubtle)
+                    .help(summary.text)
+                if state.deferred {
+                    Text(L10n.text("按需加载"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(ThemeColor.kTextSubtlest)
+                }
+            }
+            Spacer(minLength: 4)
+            SettingsIconButton(systemImage: "arrow.clockwise", isLoading: state.status == .connecting) {
+                Task { await app.tools.externalMCP.reconnect(id: id) }
+            }
+            .disabled(state.status == .disabled || state.authorizing)
+            .accessibilityLabel(L10n.text("刷新连接"))
+            .help(L10n.text("刷新连接"))
+            if state.authorizing, case .connected = state.status {
+                SettingsActivityIndicator()
+                    .frame(width: SettingsMetrics.rowActionSize)
+            } else {
+                SettingsRowActions(items: state.oauthActions(app, id: id, includeLogin: !state.showsLogin))
+            }
+        }
+        .padding(.trailing, SettingsMetrics.rowHorizontalPadding - 6)
+    }
+}
+
 struct ExternalMCPToolsSection: View, Equatable {
     let app: AppModel
     let state: MCPServerState
-    private var status: ExternalMCPServerStatus { state.status }
     let id: String
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
@@ -109,117 +157,92 @@ struct ExternalMCPToolsSection: View, Equatable {
     }
 
     var body: some View {
-        let tools = connectedTools
-        let disabled = Set(state.disabledTools)
-        let summary = MCPToolSummary(tools, disabled: disabled)
-        VStack(alignment: .leading, spacing: SettingsMetrics.rowSpacing) {
-            HStack {
+        if case .connected(let tools, let connectedAt) = state.status, !tools.isEmpty {
+            MCPToolList(tools: tools, disabled: Set(state.disabledTools)) { name, enabled in
+                Task {
+                    do { try await app.tools.externalMCP.setToolEnabled(enabled, remoteName: name, serverID: id) }
+                    catch { app.settingsToast.showError(error.localizedDescription) }
+                }
+            }
+            .id(connectedAt)
+        } else {
+            HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                    ExternalMCPStatusLabel(status: status)
-                    if let detail = status.authorizationDetail, !detail.isEmpty {
-                        Text(detail)
-                            .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                            .fixedSize(horizontal: false, vertical: true)
-                    } else if !tools.isEmpty {
-                        Text(state.deferred ? summary.text + " · " + L10n.text("按需检索工具") : summary.text)
-                            .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                            .fixedSize(horizontal: false, vertical: true)
+                    ExternalMCPStatusLabel(status: state.status)
+                    if case .failed(let message) = state.status {
+                        reason(message, color: .kTextNegative)
+                    } else if let detail = state.status.authorizationDetail, !detail.isEmpty {
+                        reason(detail, color: .kTextSubtle)
                     }
                 }
-                Spacer(minLength: 8)
-                let showLogin = state.supportsOAuth && (status.authorizationDetail != nil || state.authorizing ||
-                                                        (status == .disconnected && !state.hasCredential))
-                if showLogin {
+                Spacer(minLength: 0)
+                if state.showsLogin {
                     SettingsButton(state.loginTitle, isLoading: state.authorizing, isProminent: true) {
                         state.authorize(app, id: id)
                     }
-                } else {
-                    SettingsButton(L10n.text("重新连接"), systemImage: "arrow.clockwise", isLoading: status == .connecting) {
-                        Task { await app.tools.externalMCP.reconnect(id: id) }
-                    }
-                    .disabled(status == .disabled || status == .connecting)
                 }
-                SettingsRowActions(items: state.oauthActions(app, id: id, includeLogin: !showLogin))
-            }
-            if case .failed(let message) = status {
-                Text(message)
-                    .font(.system(size: SettingsMetrics.errorTextSize))
-                    .foregroundStyle(ThemeColor.kTextNegative)
-                    .lineLimit(2).truncationMode(.middle)
-                    .padding(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(ThemeColor.kTextNegative.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
-                    .help(message)
-            }
-            if case .connected(_, let connectedAt) = status, !tools.isEmpty {
-                MCPToolList(tools: tools, mixedPermissions: summary.counts.count > 1, disabled: disabled) { name, enabled in
-                    Task {
-                        do { try await app.tools.externalMCP.setToolEnabled(enabled, remoteName: name, serverID: id) }
-                        catch { app.settingsToast.showError(error.localizedDescription) }
-                    }
-                }
-                .id(connectedAt)
             }
         }
     }
 
-    private var connectedTools: [ExternalMCPTool] {
-        if case .connected(let tools, _) = status { return tools }
-        return []
+    private func reason(_ message: String, color: ThemeColor) -> some View {
+        Text(message)
+            .font(.system(size: SettingsMetrics.rowSubtitleSize))
+            .foregroundStyle(color)
+            .lineLimit(2).truncationMode(.middle)
+            .help(message)
     }
 }
 
 private struct MCPToolList: View {
     let tools: [ExternalMCPTool]
-    let mixedPermissions: Bool
     let disabled: Set<String>
     let setEnabled: (String, Bool) -> Void
     @State private var filter = MCPToolFilter()
     @State private var results: [ExternalMCPTool]?
     @FocusState private var focused: Bool
     @Environment(\.colorScheme) private var scheme
-    private static let inlineLimit = 6
+    @State private var contentHeight: CGFloat = 0
+    private static let maxHeight: CGFloat = 400
+    private static let searchThreshold = 8
 
     var body: some View {
         let matches = results ?? tools
         VStack(spacing: 0) {
-            if tools.count > Self.inlineLimit || mixedPermissions {
+            if tools.count > Self.searchThreshold || filter != MCPToolFilter() {
                 HStack(spacing: 10) {
                     SettingsSearchField(query: $filter.query, focus: $focused, placeholder: L10n.text("搜索…"),
                                         identifier: "external-mcp-tools-search", surface: .page)
                         .overlay(alignment: .leading) { SettingsSearchField.magnifier.padding(.leading, 10) }
                         .settingsInputChrome(scheme: scheme, focused: focused, cornerRadius: 8)
-                    if filter != MCPToolFilter() {
-                        Text("\(matches.count) / \(tools.count)")
-                            .font(.system(size: SettingsMetrics.rowSubtitleSize).monospacedDigit())
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                            .fixedSize()
-                    }
-                    SettingsSegmentedControl(selection: $filter.scope,
-                                             options: [(.all, L10n.text("全部")), (.readOnly, MCPToolPermission.readOnly.title),
-                                                       (.write, MCPToolPermission.write.title)],
-                                             accessibilityLabel: L10n.text("访问权限"))
+                    SettingsChoice(selection: $filter.scope,
+                                   options: [(.all, L10n.text("全部")), (.readOnly, MCPToolPermission.readOnly.title),
+                                             (.write, MCPToolPermission.write.title)],
+                                   triggerSize: .compact)
                         .fixedSize()
+                        .accessibilityLabel(L10n.text("访问权限"))
                 }
-                .padding(.bottom, SettingsMetrics.rowSpacing)
+                .padding(.vertical, SettingsMetrics.rowVerticalPadding)
+                SettingsCardDivider().padding(.horizontal, -SettingsMetrics.rowHorizontalPadding)
             }
             if matches.isEmpty {
                 Text(L10n.text("没有匹配的内容"))
                     .foregroundStyle(ThemeColor.kTextSubtle)
-                    .padding(.vertical, 16)
-            } else if matches.count <= Self.inlineLimit {
-                VStack(spacing: 0) { rows(matches) }
+                    .padding(.vertical, 18)
             } else {
-                // A bounded viewport keeps SettingsForm from measuring every tool in its outer VStack.
-                SettingsScrollView {
+                // Measure the rows, never the viewport. Search and expansion can both change the height.
+                AskyScrollView {
                     LazyVStack(spacing: 0) { rows(matches) }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                            contentHeight = height
+                        }
                 }
-                .frame(height: 300)
+                .frame(height: contentHeight > 0 ? min(Self.maxHeight, contentHeight) : Self.maxHeight)
+                .scrollDisabled(contentHeight <= Self.maxHeight)
                 .id(filter)
             }
         }
+        .padding(.vertical, -SettingsMetrics.rowVerticalPadding)
         .task(id: filter) { [filter] in
             guard filter != MCPToolFilter() else {
                 results = nil
@@ -236,7 +259,7 @@ private struct MCPToolList: View {
 
     private func rows(_ matches: [ExternalMCPTool]) -> some View {
         ForEach(matches, id: \.exposedToolName) { tool in
-            MCPToolRow(tool: tool, enabled: Binding(
+            MCPToolRow(tool: tool, divider: tool.exposedToolName != matches.first?.exposedToolName, enabled: Binding(
                 get: { !disabled.contains(tool.remoteName) },
                 set: { setEnabled(tool.remoteName, $0) }
             ))
@@ -246,39 +269,30 @@ private struct MCPToolList: View {
 
 private struct MCPToolRow: View {
     let tool: ExternalMCPTool
+    let divider: Bool
     @Binding var enabled: Bool
     @State private var expanded = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private func toggleDetails() {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { expanded.toggle() }
+    }
 
     var body: some View {
         let summary = tool.descriptionSummary
         let expandable = !summary.isEmpty || tool.inputSchema["properties"]?.objectValue?.isEmpty == false
         VStack(alignment: .leading, spacing: 0) {
-            SettingsCardDivider().padding(.horizontal, -SettingsMetrics.rowHorizontalPadding)
-            HStack(spacing: 10) {
-                Button {
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { expanded.toggle() }
-                } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 8) {
+            if divider { SettingsCardDivider().padding(.horizontal, -SettingsMetrics.rowHorizontalPadding) }
+            HStack(spacing: 8) {
+                Button(action: toggleDetails) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 7) {
                             Text(tool.remoteName)
-                                .font(.system(size: SettingsMetrics.rowTitleSize, weight: .medium))
+                                .font(.system(size: 13.5, weight: .medium))
                                 .foregroundStyle(ThemeColor.kText)
                                 .lineLimit(1).truncationMode(.middle)
                                 .help(tool.remoteName)
-                            Text(tool.permission.title)
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(tool.permission.color)
-                                .padding(.horizontal, 6).padding(.vertical, 2)
-                                .background(tool.permission.color.opacity(0.10), in: RoundedRectangle(cornerRadius: 4))
-                                .fixedSize()
-                            Spacer(minLength: 0)
-                            if expandable {
-                                Image(mingCute: "chevron.right", size: 13)
-                                    .foregroundStyle(ThemeColor.kIconSubtle)
-                                    .rotationEffect(.degrees(expanded ? 90 : 0))
-                                    .accessibilityHidden(true)
-                            }
+                            MCPToolBadge(title: tool.permission.title, color: tool.permission.color)
                         }
                         if !expanded && !summary.isEmpty {
                             Text(summary)
@@ -287,54 +301,99 @@ private struct MCPToolRow: View {
                                 .lineLimit(1)
                         }
                     }
-                    .padding(.vertical, SettingsMetrics.rowVerticalPadding)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                    .padding(.vertical, 10)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.pressless)
                 .disabled(!expandable)
-                .opacity(enabled ? 1 : 0.6)
+                .opacity(enabled ? 1 : 0.55)
                 Toggle(tool.remoteName, isOn: $enabled)
                     .toggleStyle(SettingsCheckboxStyle())
                     .accessibilityIdentifier("external-mcp-tool-" + tool.exposedToolName)
+                Button(action: toggleDetails) {
+                    Image(mingCute: "chevron.right", size: 11)
+                        .foregroundStyle(ThemeColor.kIconSubtle)
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                        .frame(width: 22, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.pressless)
+                .opacity(expandable ? 1 : 0)
+                .disabled(!expandable)
+                .accessibilityHidden(true)
+                .padding(.trailing, -5)
             }
             if expanded {
                 details
-                    .padding(.bottom, SettingsMetrics.rowVerticalPadding)
+                    .padding(.bottom, 12)
             }
         }
     }
 
+    @Environment(\.displayScale) private var scale
+
     private var details: some View {
         let parameters = tool.parameters
+        let surface = RoundedRectangle(cornerRadius: 8, style: .continuous)
         return VStack(alignment: .leading, spacing: 10) {
             if !tool.description.isEmpty {
-                Text(tool.description).fixedSize(horizontal: false, vertical: true)
+                Text(tool.description.trimmingCharacters(in: .whitespacesAndNewlines))
+                    .font(.system(size: 12))
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            HStack {
-                Text(L10n.text("参数")).fontWeight(.medium)
-                if parameters.isEmpty { Text(CoreLocalization.text("无")) }
-            }
-            ForEach(parameters, id: \.name) { parameter in
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(parameter.name).monospaced().foregroundStyle(ThemeColor.kText)
-                            .lineLimit(1).truncationMode(.middle).help(parameter.name)
-                        if !parameter.type.isEmpty {
-                            Text(parameter.type).lineLimit(1).truncationMode(.middle)
+            if !parameters.isEmpty {
+                if !tool.description.isEmpty {
+                    Rectangle().fill(ThemeColor.kBorder).frame(height: 1 / scale)
+                }
+                Text(L10n.text("参数"))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(ThemeColor.kText)
+                ForEach(parameters, id: \.name) { parameter in
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 7) {
+                            Text(parameter.name)
+                                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                                .foregroundStyle(ThemeColor.kText)
+                                .lineLimit(1).truncationMode(.middle).help(parameter.name)
+                            if parameter.required { MCPToolBadge(title: L10n.text("必填"), color: .kTextSubtle) }
+                            Spacer(minLength: 4)
+                            if !parameter.type.isEmpty {
+                                Text(parameter.type)
+                                    .font(.system(size: 11.5, design: .monospaced))
+                                    .foregroundStyle(ThemeColor.kTextSubtlest)
+                                    .lineLimit(1).truncationMode(.middle)
+                            }
                         }
-                        if parameter.required {
-                            Text(L10n.text("必填")).fontWeight(.medium).fixedSize()
+                        if !parameter.description.isEmpty {
+                            Text(parameter.description)
+                                .font(.system(size: 11.5))
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                    }
-                    if !parameter.description.isEmpty {
-                        Text(parameter.description).fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
         }
-        .font(.system(size: SettingsMetrics.rowSubtitleSize))
         .foregroundStyle(ThemeColor.kTextSubtle)
         .textSelection(.enabled)
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(surface.fill(ThemeColor.kBackgroundNeutral.opacity(0.6)))
+        .overlay(surface.strokeBorder(ThemeColor.kBorder, lineWidth: 1 / scale))
+    }
+}
+
+private struct MCPToolBadge: View {
+    let title: String
+    let color: ThemeColor
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: 10.5, weight: .medium))
+            .foregroundStyle(color)
+            .padding(.horizontal, 7).padding(.vertical, 2)
+            .background(color.opacity(0.09), in: Capsule())
+            .fixedSize()
     }
 }

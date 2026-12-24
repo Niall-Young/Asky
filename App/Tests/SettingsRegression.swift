@@ -4670,6 +4670,8 @@ enum SettingsRegression {
         precondition(MCPToolSummary([read, read]).text == "2 " + MCPToolPermission.readOnly.title)
         precondition(MCPToolSummary([]).text.isEmpty)
         let partial = MCPToolSummary(tools, disabled: [write.remoteName, "stale"])
+        precondition(MCPToolSummary(tools).header == "3")
+        precondition(partial.header == L10n.format("已启用 %d / %d", 2, 3))
         precondition(partial.enabled == 2 && partial.text == L10n.format("已启用 %d / %d 个工具", 2, 3))
         precondition(MCPToolSummary(tools, disabled: Set(tools.map(\.remoteName))).enabled == 0)
         precondition(MCPToolSummary(tools, disabled: ["stale"]).text == MCPToolSummary(tools).text)
