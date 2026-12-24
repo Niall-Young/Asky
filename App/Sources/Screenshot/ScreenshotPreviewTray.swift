@@ -266,7 +266,7 @@ private struct ScreenshotPreviewCardView: View {
 
             // Bottom quick action strip
             HStack(spacing: 3) {
-                PreviewCardActionButton(symbol: "edit-3", tooltip: L10n.text("编辑标注")) { onEdit(false) }
+                PreviewCardActionButton(symbol: "line-squiggle", tooltip: L10n.text("编辑标注")) { onEdit(false) }
                 PreviewCardActionButton(symbol: "magic-3", tooltip: L10n.text("美化")) { onEdit(true) }
                 PreviewCardActionButton(symbol: "copy", tooltip: L10n.text("复制"), action: onCopy)
                 PreviewCardActionButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存"), action: onSave)

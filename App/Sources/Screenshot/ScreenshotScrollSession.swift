@@ -925,7 +925,7 @@ private struct ScreenshotScrollToolbarView: View {
 
             ScrollToolbarDivider()
 
-            ScrollToolbarButton(symbol: "edit-3", tooltip: L10n.text("标注与编辑"), action: onEdit)
+            ScrollToolbarButton(symbol: "line-squiggle", tooltip: L10n.text("标注与编辑"), action: onEdit)
             ScrollToolbarButton(symbol: "pin", tooltip: L10n.text("贴图置顶"), action: onPin)
             ScrollToolbarButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存到文件夹"), shortcut: "⌘S", action: onSave)
             ScrollToolbarButton(symbol: "xmark", tooltip: L10n.text("取消"), shortcut: "Esc", action: onCancel)
