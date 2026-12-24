@@ -91,7 +91,9 @@ Asky 的官方功能随应用提供，需要更多功能时可以[开发自己�
 
 在 **设置 › MCP › 添加 MCP 服务** 中填写本地命令与参数（stdio），或输入远程地址（Streamable HTTP 或 SSE）。也可点击 **添加** 左侧的 **编辑 JSON**，在弹窗中粘贴 `mcpServers` 配置，一次添加多个本地或远程服务。
 
-远程服务显示「需授权」时，点击 **授权登录**，在浏览器中完成 OAuth 授权。支持动态注册的服务无需填写客户端信息。其他服务可在 **OAuth（可选）** 中填写 Client ID 和以空格分隔的 Scopes。OAuth 令牌保存在钥匙串中，不会显示在 JSON 编辑器里。
+服务列表显示名称和启用状态。点击服务可查看连接状态、启用、停用或删除服务。
+
+远程服务详情中显示「需授权」时，点击 **授权登录**，在浏览器中完成 OAuth 授权。支持动态注册的服务无需填写客户端信息。其他服务可在 **OAuth（可选）** 中填写 Client ID 和以空格分隔的 Scopes。OAuth 令牌保存在钥匙串中，不会显示在 JSON 编辑器里。
 
 启用的服务会在启动时自动连接。点击服务可查看工具权限、参数并逐项停用工具。启用的工具超过 24 个时，Asky 会按需检索和加载。只有 Asky 内置 AI 能调用这些工具。
 
@@ -322,7 +324,9 @@ Both are available to Asky’s own AI by default and can also be explicitly enab
 
 In **Settings › MCP › Add MCP Server**, enter a local command and arguments (stdio) or a remote URL (Streamable HTTP or SSE). To add multiple local or remote servers at once, select **Edit JSON** to the left of **Add** and paste a `mcpServers` configuration into the dialog.
 
-When a remote server shows **Authorization required**, select **Sign in** and complete OAuth authorization in your browser. Servers that support dynamic registration need no client details. For other servers, enter the Client ID and space-separated Scopes under **OAuth (optional)**. OAuth tokens stay in Keychain and never appear in the JSON editor.
+The list shows each server’s name and whether it’s enabled. Select a server to check its connection, enable or disable it, or remove it.
+
+If a remote server’s details show **Authorization required**, select **Sign in** and complete OAuth authorization in your browser. Servers that support dynamic registration need no client details. For other servers, enter the Client ID and space-separated Scopes under **OAuth (optional)**. OAuth tokens stay in Keychain and never appear in the JSON editor.
 
 Enabled servers connect at startup. Select a server to inspect permissions and parameters or disable individual tools. When more than 24 tools are enabled, Asky searches for and loads them on demand. Only Asky’s built-in AI can use these tools.
 

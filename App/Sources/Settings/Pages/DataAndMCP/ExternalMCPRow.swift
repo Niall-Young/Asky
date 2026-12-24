@@ -12,6 +12,8 @@ extension ExternalMCPServerStatus {
 }
 
 struct MCPServerState: Equatable {
+    var name = ""
+    var enabled = false
     var status: ExternalMCPServerStatus = .disconnected
     var disabledTools: [String] = []
     var deferred = false
@@ -116,109 +118,21 @@ extension ExternalMCPServerConfig {
 }
 
 struct ExternalMCPRow: View {
-    let app: AppModel
     let server: ExternalMCPServerConfig
-    let state: MCPServerState
-    private var status: ExternalMCPServerStatus { state.status }
+    let action: () -> Void
     @Environment(\.mcpApplicationPaths) private var paths
-    @State private var deleting = false
-
-    private func edit() { app.settingsRouter.dataAndMCPPath.append(.editExternalMCP(id: server.id)) }
-
-    private var actions: [SettingsMoreMenuItem] {
-        state.oauthActions(app, id: server.id) + [
-            .action(L10n.text("刷新连接"), icon: "arrow.clockwise",
-                    disabled: !server.enabled || status == .connecting || state.authorizing) {
-                Task { await app.tools.externalMCP.reconnect(id: server.id) }
-            },
-            .action(L10n.text("编辑"), icon: "edit-3", edit),
-            .divider,
-            .action(L10n.text("删除"), icon: "delete-3", destructive: true) { deleting = true }
-        ]
-    }
-
-    private var endpoint: String {
-        server.kind == .local ? ([server.command] + server.args).joined(separator: " ") : server.url
-    }
-
-    private var subtitle: (text: String, color: ThemeColor) {
-        switch status {
-        case .failed(let reason): (reason, .kTextNegative)
-        case .needsAuthorization(let detail) where !detail.isEmpty: (detail, .kWarning)
-        default: (endpoint, .kTextSubtlest)
-        }
-    }
-
-    private var enabled: Binding<Bool> {
-        Binding(get: { server.enabled }, set: { value in
-            Task {
-                do { try await app.tools.externalMCP.setEnabled(value, id: server.id) }
-                catch { app.settingsToast.showError(error.localizedDescription) }
-            }
-        })
-    }
 
     var body: some View {
-        HStack(spacing: SettingsMetrics.listIconSpacing) {
-            Button(action: edit) {
-                HStack(spacing: SettingsMetrics.listIconSpacing) {
-                    if let path = server.applicationPath(in: paths) {
-                        let size = SettingsMetrics.listIconSize
-                        ModelProviderIcon(image: ToolService.launcherIcon(filePath: path), size: size * 1.25)
-                            .frame(width: size, height: size)
-                    } else {
-                        SettingsListGlyph(asset: SettingsTab.mcp.iconAsset)
-                    }
-                    VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                        HStack(spacing: 8) {
-                            Text(server.name)
-                                .font(.system(size: SettingsMetrics.rowTitleSize))
-                                .foregroundStyle(ThemeColor.kText)
-                                .lineLimit(1).truncationMode(.middle)
-                            if state.authorizing {
-                                Text(state.loginTitle)
-                                    .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                                    .foregroundStyle(ThemeColor.kTextSubtle)
-                            } else {
-                                switch status {
-                                case .connecting, .needsAuthorization, .failed:
-                                    ExternalMCPStatusLabel(status: status)
-                                default: EmptyView()
-                                }
-                            }
-                        }
-                        let detail = subtitle
-                        Text(detail.text)
-                            .foregroundStyle(detail.color)
-                            .lineLimit(1).truncationMode(.middle)
-                            .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                            .help(detail.text == endpoint ? endpoint : detail.text + "\n" + endpoint)
-                    }
-                    Spacer(minLength: 8)
-                    if case .connected(let tools, _) = status {
-                        Text(L10n.format("%d 个工具", tools.count))
-                            .font(.system(size: SettingsMetrics.rowTitleSize))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                            .fixedSize()
-                    }
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.pressless)
-            Toggle(server.name, isOn: enabled)
-                .toggleStyle(.settingsSwitch(showsLabel: false))
-                .controlSize(.small)
-                .disabled(state.authorizing)
-            SettingsRowActions(items: actions, rowTitle: server.name, alwaysUseMenu: true)
-                .settingsTrailingIcon()
-        }
-        .appDialog(L10n.text("删除此 MCP 服务？"), isPresented: $deleting, message: server.name,
-                   buttons: [L10n.text("删除"), L10n.text("取消")], destructive: true) { response in
-            guard response == 0 else { return }
-            Task {
-                do { try await app.tools.externalMCP.delete(id: server.id) }
-                catch { app.settingsToast.showError(error.localizedDescription) }
+        SettingsNavigationRow(server.name, value: mcpEnabledSummary(server.enabled), action: action) {
+            if let path = server.applicationPath(in: paths) {
+                let size = SettingsMetrics.listIconSize
+                ModelProviderIcon(image: ToolService.launcherIcon(filePath: path), size: size * 1.25)
+                    .frame(width: size, height: size)
+            } else {
+                SettingsListGlyph(asset: SettingsTab.mcp.iconAsset)
             }
         }
+        .lineLimit(1)
+        .truncationMode(.middle)
     }
 }

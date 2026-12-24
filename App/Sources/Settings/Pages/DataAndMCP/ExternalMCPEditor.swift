@@ -79,6 +79,7 @@ struct ExternalMCPEditor: View, Equatable {
     @State private var initialJSON: String?
     @State private var saving = false
     @State private var loaded = false
+    @State private var deleting = false
     @State private var errorText: String?
 
     // Other servers publish through the same snapshot. Compare only this editor’s inputs.
@@ -95,17 +96,26 @@ struct ExternalMCPEditor: View, Equatable {
         } content: {
             SettingsForm {
                 Section(L10n.text("配置")) {
+                    if let id {
+                        Toggle(L10n.text("启用"), isOn: enabledBinding(id))
+                            .disabled(state.authorizing)
+                    }
                     formFields
-                        .disabled(state.authorizing)
+                        .disabled(!loaded || state.authorizing)
                     HStack(spacing: SettingsMetrics.rowSpacing) {
+                        if id != nil {
+                            SettingsRowActions(items: [
+                                .action(L10n.text("删除"), icon: "delete-3", destructive: true) { deleting = true }
+                            ])
+                        }
                         if let errorText { errorLabel(errorText) }
                         Spacer()
                         SettingsButton(L10n.text("编辑 JSON"), action: openJSON)
                             .accessibilityIdentifier("external-mcp-edit-json")
-                            .disabled(state.authorizing)
+                            .disabled(!loaded || state.authorizing)
                         SettingsButton(id == nil ? L10n.text("添加") : L10n.text("保存"),
                                        isLoading: saving, isProminent: true, action: save)
-                            .disabled(draft.incomplete || state.authorizing)
+                            .disabled(!loaded || draft.incomplete || state.authorizing)
                     }
                 }
                 if let id {
@@ -117,7 +127,17 @@ struct ExternalMCPEditor: View, Equatable {
                     }
                 }
             }
-            .disabled(saving || !loaded)
+            .disabled(saving)
+        }
+        .appDialog(L10n.text("删除此 MCP 服务？"), isPresented: $deleting, message: state.name,
+                   buttons: [L10n.text("删除"), L10n.text("取消")], destructive: true) { response in
+            guard response == 0, let id else { return }
+            Task {
+                do {
+                    try await manager.delete(id: id)
+                    back()
+                } catch { app.settingsToast.showError(error.localizedDescription) }
+            }
         }
         .settingsDialog(isPresented: initialJSON != nil) {
             if let initialJSON {
@@ -136,6 +156,15 @@ struct ExternalMCPEditor: View, Equatable {
                 loaded = true
             } catch { errorText = error.localizedDescription }
         }
+    }
+
+    private func enabledBinding(_ id: String) -> Binding<Bool> {
+        Binding(get: { state.enabled }, set: { value in
+            Task {
+                do { try await manager.setEnabled(value, id: id) }
+                catch { app.settingsToast.showError(error.localizedDescription) }
+            }
+        })
     }
 
     @ViewBuilder private var formFields: some View {

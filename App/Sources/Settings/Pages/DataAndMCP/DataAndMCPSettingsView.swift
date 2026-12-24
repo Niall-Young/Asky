@@ -6,6 +6,10 @@ import SwiftUI
 import Theme
 import ToolService
 
+func mcpEnabledSummary(_ enabled: Bool) -> String {
+    enabled ? L10n.text("已启用") : L10n.text("未启用")
+}
+
 /// Data sources and MCP share the connection editors.
 struct DataAndMCPSettingsView: View {
     @Bindable var app: AppModel
@@ -50,17 +54,14 @@ struct DataAndMCPSettingsView: View {
         if !app.settingsRouter.dataAndMCPPath.isEmpty { app.settingsRouter.dataAndMCPPath.removeLast() }
     }
 
-    private var askyMCPSummary: String {
-        mcpEnabledBinding().wrappedValue ? L10n.text("已启用") : L10n.text("未启用")
-    }
-
     private func serverState(_ server: ExternalMCPServerConfig?) -> MCPServerState {
         guard let server else { return .init() }
         let id = server.id
         let status = external.statuses[id] ?? .disconnected
         let supportsOAuth = server.kind == .remote &&
             (status.authorizationDetail != nil || server.oauth != nil || external.challengedIDs.contains(id))
-        return MCPServerState(status: status, disabledTools: server.disabledTools,
+        return MCPServerState(name: server.name, enabled: server.enabled, status: status,
+                              disabledTools: server.disabledTools,
                               deferred: external.deferredToolLoading, supportsOAuth: supportsOAuth,
                               hasCredential: credentialIDs.contains(id), authorizing: external.authorizingIDs.contains(id))
     }
@@ -80,11 +81,13 @@ struct DataAndMCPSettingsView: View {
                                 .foregroundStyle(ThemeColor.kTextSubtle)
                         }
                         ForEach(external.servers) { server in
-                            ExternalMCPRow(app: app, server: server, state: serverState(server))
+                            ExternalMCPRow(server: server) {
+                                app.settingsRouter.dataAndMCPPath.append(.editExternalMCP(id: server.id))
+                            }
                         }
                     }
                     Section {
-                        SettingsNavigationRow(L10n.text("Asky MCP"), value: askyMCPSummary) {
+                        SettingsNavigationRow(L10n.text("Asky MCP"), value: mcpEnabledSummary(mcpEnabledBinding().wrappedValue)) {
                             app.settingsRouter.dataAndMCPPath.append(.askyMCP)
                         } leading: {
                             Image("AskyLogo").renderingMode(.original).resizable().scaledToFit()
