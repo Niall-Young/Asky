@@ -43,6 +43,7 @@ final class PluginUISession {
               command.command.mode == .noView || (background && command.command.mode == .menuBar) else { return nil }
         defer { close() }
         let source = try await manager.uiSource(command)
+        try Task.checkCancellation()
         if background {
             guard command.command.supportsBackground,
                   source.plugin.configuration["$background." + command.command.name]?.boolValue == true else { return nil }

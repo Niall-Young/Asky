@@ -800,7 +800,8 @@ final class AppModel {
     @ObservationIgnored private var historyCleanupTask: Task<Void, Never>?
     private let memoryMaintenance = MemoryMaintenance()
     @ObservationIgnored private var memoryMaintenanceTask: Task<Void, Never>?
-    @ObservationIgnored private var isRunningMemoryMaintenance = false
+    @ObservationIgnored private var activeMaintenance: Task<Void, Never>?
+    @ObservationIgnored private var shuttingDown = false
     private var historyOperations = 0
     @ObservationIgnored var activeConversationIDs: Set<String> = []
     @ObservationIgnored var conversationDraftPaths: (() -> Set<String>)?
@@ -1210,7 +1211,9 @@ final class AppModel {
         )
         gateway = MCPGateway(store: store, tools: tools, resources: resourceContext)
         terminal = TerminalRunner(spillDirectory: store.outputDirectory)
-        hostBox.setOnNotepadChanged { [weak self] in self?.notepadModel.reloadFromStore() }
+        hostBox.setOnNotepadChanged { [weak self] in
+            Task { await self?.notepadModel.reloadFromStore() }
+        }
         hostBox.setOnPreferencesChanged { [weak self] updated in self?.preferences = updated }
         hostBox.setIsMCPListening { [weak self] in self?.isMCPListening ?? false }
         Task { [weak self, changes = tools.plugins.uiPluginChanges] in
@@ -1264,7 +1267,12 @@ final class AppModel {
         updater.setAutomatic(preferences.automaticUpdates)
     }
 
-    func shutdown() async {
+    func stopForTermination() {
+        guard !shuttingDown else { return }
+        shuttingDown = true
+        terminal.stop()
+        mcpServer?.stop()
+        activeMaintenance?.cancel()
         chromeRevision += 1
         browserHistoryStates = [:]
         BrowserHistoryService.clearCache()
@@ -1273,21 +1281,24 @@ final class AppModel {
         memoryMaintenanceTask?.cancel()
         memoryMaintenanceTask = nil
         updater.setAutomatic(false)
-        updater.installOnQuit()
-        mcpServer?.stop()
+    }
+
+    func shutdown() async {
+        stopForTermination()
         await tools.externalMCP.disconnectAll(shutdown: true)
         await ToolService.shutdownSystemActions()
         await agent?.shutdown()
+        if !Task.isCancelled { updater.installOnQuit() }
     }
 
     /// Drains pending history rollover summaries, idle conversations in `ExtractionQueue`, and consolidates
     /// the memory folder when due. Shared by turn-end hooks and the periodic idle loop so concurrent runs never overlap.
     func runMemoryMaintenance() {
         let shouldRunMemory = !settings.memoryExtractionPaused && settings.enabledSources.contains(.memory)
-        guard !isRunningMemoryMaintenance else { return }
-        isRunningMemoryMaintenance = true
-        Task { [weak self, store, memory, memoryMaintenance] in
-            defer { self?.isRunningMemoryMaintenance = false }
+        guard !shuttingDown, activeMaintenance == nil else { return }
+        activeMaintenance = Task { [weak self, store, memory, memoryMaintenance] in
+            defer { self?.activeMaintenance = nil }
+            guard !Task.isCancelled else { return }
             await memoryMaintenance.run(store: store, memory: memory, memoryEnabled: shouldRunMemory) { @MainActor [weak self] in
                 guard let self, let cfg = self.modelConfiguration else { return nil }
                 return await self.backgroundCompletion(for: cfg)

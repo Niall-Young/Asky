@@ -39,7 +39,7 @@ private final class NotepadScrollView: NSScrollView {
 /// Stores rich semantic attributes and atomic `NSTextAttachment`s directly in `NSTextStorage`
 /// (zero hidden Markdown syntax characters), with ProseMirror-style InputRules, reliable
 /// format toggling/clearing, native Undo/Redo, IME safety, and lossless Markdown serialization.
-final class NotepadTextView: NSTextView {
+final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
     var placeholderText: String = "" {
         didSet {
             if oldValue != placeholderText { needsDisplay = true }
@@ -99,7 +99,30 @@ final class NotepadTextView: NSTextView {
     let blockControls = NotepadBlockControls()
     var images: NotepadImages?
     var lastAppliedFormatNonce: UInt64 = 0
-    var onMarkdownChange: ((String) -> Void)?
+    private var editTask: Task<Void, Never>?
+    private var pendingEdit: ((String) -> Void)?
+    var hasPendingEdit: Bool { pendingEdit != nil || hasMarkedText() }
+
+    func scheduleEdit(_ commit: @escaping (String) -> Void) {
+        editTask?.cancel()
+        pendingEdit = commit
+        editTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+            self?.flushPendingEdit()
+        }
+    }
+
+    func flushPendingEdit() {
+        guard let commit = pendingEdit, !hasMarkedText() else { return }
+        discardPendingEdit()
+        commit(markdownString)
+    }
+
+    func discardPendingEdit() {
+        editTask?.cancel()
+        editTask = nil
+        pendingEdit = nil
+    }
     private var documentID = UUID()
     private var isApplyingInternalMutation = false
     /// Preserves active block semantics (list/heading/quote/code) across macOS IME composition
@@ -153,15 +176,27 @@ final class NotepadTextView: NSTextView {
         }
     }
 
-    func applyTypographyToStorage() {
+    private var changedRange: NSRange?
+    private var multipleChanges = false
+
+    func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions,
+                     range editedRange: NSRange, changeInLength delta: Int) {
+        guard !isApplyingInternalMutation, editedMask.contains(.editedCharacters) else { return }
+        if changedRange != nil { multipleChanges = true }
+        changedRange = editedRange
+    }
+
+    func applyTypographyToStorage(editedRange: NSRange? = nil) {
         insertionPointColor = editorTextColor
-        markdown.render(in: self)
+        markdown.render(in: self, editedRange: editedRange)
+        changedRange = nil
+        multipleChanges = false
     }
 
     override func didChangeText() {
         super.didChangeText()
         guard !isApplyingInternalMutation, !hasMarkedText() else { return }
-        applyTypographyToStorage()
+        applyTypographyToStorage(editedRange: multipleChanges ? nil : changedRange)
     }
 
     func updateMarkdownSelection() {
@@ -171,7 +206,6 @@ final class NotepadTextView: NSTextView {
     private func notifyDocumentChanged() {
         needsDisplay = true
         guard !hasMarkedText() else { return }
-        onMarkdownChange?(markdownString)
         if let delegate {
             let note = Notification(name: NSText.didChangeNotification, object: self)
             delegate.textDidChange?(note)
@@ -309,6 +343,7 @@ final class NotepadTextView: NSTextView {
     // MARK: - Document Load
 
     func replaceEntireDocument(_ newMarkdown: String) {
+        discardPendingEdit()
         if hasMarkedText() {
             inputContext?.discardMarkedText()
             unmarkText()
@@ -328,6 +363,7 @@ final class NotepadTextView: NSTextView {
         )
         isApplyingInternalMutation = true
         if let storage = textStorage {
+            storage.delegate = self
             storage.beginEditing()
             storage.setAttributedString(parsed)
             storage.endEditing()
@@ -718,7 +754,7 @@ final class NotepadTextView: NSTextView {
         registerUndoReplacement(range: newSliceRange, restore: oldSlice, restoreSelection: beforeSelection,
                                 redoSlice: newSlice, redoSelection: newSelection)
         setClampedSelection(newSelection)
-        applyTypographyToStorage()
+        applyTypographyToStorage(editedRange: newSliceRange)
         notifyDocumentChanged()
         breakUndoCoalescing()
     }
@@ -742,7 +778,7 @@ final class NotepadTextView: NSTextView {
             target.registerUndoReplacement(range: restoredRange, restore: redoSlice, restoreSelection: redoSelection,
                                            redoSlice: restore, redoSelection: restoreSelection)
             target.setClampedSelection(restoreSelection)
-            target.applyTypographyToStorage()
+            target.applyTypographyToStorage(editedRange: restoredRange)
             target.notifyDocumentChanged()
         }
     }
@@ -916,7 +952,7 @@ final class NotepadTextView: NSTextView {
             }
         }
         if repairedAttributes {
-            applyTypographyToStorage()
+            applyTypographyToStorage(editedRange: affectedLines)
             notifyDocumentChanged()
         }
 
@@ -1928,7 +1964,10 @@ final class NotepadTextView: NSTextView {
     }
 
     override func readSelection(from board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
-        if Self.imageTypes.contains(type), pasteImage(from: board) { return true }
+        if Self.imageTypes.contains(type) {
+            if pasteImage(from: board) { return true }
+            return pasteMarkdownOrPlainText(from: board)
+        }
         return super.readSelection(from: board, type: type)
     }
 
@@ -1938,8 +1977,12 @@ final class NotepadTextView: NSTextView {
     }
 
     override func pasteAsPlainText(_ sender: Any?) {
-        guard !hasMarkedText(), let storage = textStorage,
-              let pasted = NSPasteboard.general.string(forType: .string) else { return }
+        guard let text = pasteText(from: .general) else { return }
+        pastePlainText(text)
+    }
+
+    private func pastePlainText(_ pasted: String) {
+        guard !hasMarkedText(), let storage = textStorage else { return }
         separateCaretFromAdjacentAttachmentIfNeeded()
         let selection = selectedRange()
         let blockStyle = storage.length > 0
@@ -1952,15 +1995,33 @@ final class NotepadTextView: NSTextView {
         scrollRangeToVisible(selectedRange())
     }
 
-    private func pasteMarkdownOrPlainText(from board: NSPasteboard) {
+    private func fileURLs(from board: NSPasteboard) -> [URL] {
+        guard board.types?.contains(.fileURL) == true else { return [] }
+        return board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+    }
+
+    private func pasteText(from board: NSPasteboard) -> String? {
+        let limit = 512 * 1024
+        if let text = board.string(forType: .string), !text.isEmpty {
+            return text.limitedPaste(maxBytes: limit)
+        }
+        let names = fileURLs(from: board).map(\.lastPathComponent)
+        if !names.isEmpty { return names.joined(separator: "\n").limitedPaste(maxBytes: limit) }
+        guard let data = board.data(forType: .rtf), data.count <= limit,
+              let text = NSAttributedString(rtf: data, documentAttributes: nil)?.string else { return nil }
+        return text.limitedPaste(maxBytes: limit)
+    }
+
+    @discardableResult
+    func pasteMarkdownOrPlainText(from board: NSPasteboard) -> Bool {
         guard !hasMarkedText(), textStorage != nil,
-              let pasted = board.string(forType: .string), !pasted.isEmpty else { return }
+              let pasted = pasteText(from: board), !pasted.isEmpty else { return false }
         separateCaretFromAdjacentAttachmentIfNeeded()
         let selection = selectedRange()
         let insideCode = markdown.isCode(at: selection.location)
-        if insideCode {
-            pasteAsPlainText(nil)
-            return
+        if insideCode || board.types?.contains(.fileURL) == true {
+            pastePlainText(pasted)
+            return true
         }
         let parsed = NotepadDocumentCodec.deserialize(
             pasted,
@@ -1974,19 +2035,23 @@ final class NotepadTextView: NSTextView {
             s.replaceCharacters(in: selection, with: parsed)
         }
         scrollRangeToVisible(selectedRange())
+        return true
     }
 
     func pasteImage(from board: NSPasteboard) -> Bool {
         guard !hasMarkedText(), images != nil else { return false }
-        if let type = board.availableType(from: [.png, .tiff]) {
+        // Finder also publishes a TIFF of the file icon. Never decode that in
+        // preference to the files, or to a spreadsheet's text representation.
+        if board.types?.contains(.fileURL) != true {
+            guard let type = board.availableType(from: [.png, .tiff]),
+                  type != .tiff || board.availableType(from: [.string, .rtf]) == nil else { return false }
             insertImage(board.data(forType: type))
             return true
         }
-        let options: [NSPasteboard.ReadingOptionKey: Any] = [
-            .urlReadingFileURLsOnly: true, .urlReadingContentsConformToTypes: [UTType.image.identifier]
-        ]
-        guard let files = board.readObjects(forClasses: [NSURL.self], options: options) as? [URL],
-              !files.isEmpty else { return false }
+        let files = fileURLs(from: board)
+        guard !files.isEmpty, files.allSatisfy({
+            (try? $0.resourceValues(forKeys: [.contentTypeKey]).contentType?.conforms(to: .image)) == true
+        }) else { return false }
         if files.count == 1 {
             insertImage(try? Data(contentsOf: files[0], options: .mappedIfSafe))
         } else {
@@ -2208,7 +2273,7 @@ struct NotepadEditorView: NSViewRepresentable {
                   let textView = notification.object as? NotepadTextView else { return }
             textView.needsDisplay = true
             guard !textView.hasMarkedText() else { return }
-            onTextChange(textView.markdownString)
+            textView.scheduleEdit(onTextChange)
         }
 
         func scheduleFocus(nonce: UInt64) {

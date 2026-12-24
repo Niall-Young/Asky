@@ -33,9 +33,19 @@ for path in sorted(maps.glob("*.modulemap")):
 for relative in ["swift-cmark/src/include", "swift-cmark/extensions/include"]:
     command += ["-I", str(derived_data / "SourcePackages/checkouts" / relative)]
 
-command += [str(path) for path in sources]
+# Reuse a fresh Debug build just like the energy regression. Retain source
+# compilation when iterating on edits that have not been built in Xcode.
+objects = derived_data / "Build/Intermediates.noindex/Asky.build/Debug/Asky.build/Objects-normal" / platform.machine()
+links = objects / "Asky.LinkFileList"
+app = products / "Asky.app/Contents/MacOS/Asky"
+if links.exists() and app.exists() and all(path.stat().st_mtime <= app.stat().st_mtime for path in sources):
+    command += ["-D", "ASKY_TEST_BUILT_APP", "-I", str(objects)]
+    command += [path for path in links.read_text().splitlines() if Path(path).name != "AskyApp.o"]
+else:
+    command += ["-whole-module-optimization"]
+    command += [str(path) for path in sources]
+    command += [str(path) for path in sorted(products.glob("*.o"))]
 command += [str(root / "App/Tests/NotepadRegression.swift")]
-command += [str(path) for path in sorted(products.glob("*.o"))]
 
 artifacts = derived_data / "NotepadRegression" if "ASKY_DERIVED_DATA" in os.environ else root / "build"
 artifacts.mkdir(parents=True, exist_ok=True)

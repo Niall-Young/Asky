@@ -155,6 +155,54 @@ private struct TranscriptHistoryLoadingRow: View {
     }
 }
 
+@MainActor
+private final class TranscriptLayoutContext {
+    let viewport = TranscriptViewport()
+    let activity = TranscriptScrollActivity()
+    lazy var stabilizer = TranscriptLayoutStabilizer(
+        placement: { [weak viewport] id in viewport?.placementRelativeToViewport(messageID: id) ?? .visible },
+        isScrolling: { [weak activity] in activity?.isScrolling == true },
+        stabilize: { [weak viewport] update in
+            if let viewport { viewport.preserveReadingPositionForAsyncLayoutChange(update) }
+            else { update() }
+        }
+    )
+}
+
+/// Keep form resolution, answer observation and link discovery inside the row.
+/// A changing stream in another group must not repeat these lookups.
+private struct TranscriptGroupRow: View, Equatable {
+    let group: ChatResponseGroup
+    let layout: ChatGroupBubbleLayout
+    let model: AgentModel
+    let bubblePopover: ChatBubblePopoverController
+    let brandColor: BrandColor
+    let canDelete: Bool
+    let isRunning: Bool
+    let pinned: Bool
+    let arrivalTransition: TranscriptReplyTransition.ActiveTransition?
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.model === rhs.model && lhs.bubblePopover === rhs.bubblePopover &&
+            lhs.group == rhs.group && lhs.layout == rhs.layout && lhs.brandColor == rhs.brandColor &&
+            lhs.canDelete == rhs.canDelete && lhs.isRunning == rhs.isRunning &&
+            lhs.pinned == rhs.pinned && lhs.arrivalTransition == rhs.arrivalTransition
+    }
+
+    var body: some View {
+        let formStates = group.items.compactMap { item -> ResponseGroupView.FormSnapshot? in
+            guard item.kind == .assistant, ChatReplyContent.resolve(item.text).form != nil else { return nil }
+            return .init(id: item.id, answers: model.formAnswers(item.id), active: !isRunning && item.canAnswerForm)
+        }
+        let linkURLs = group.content.compactMap(ChatLinkCardCandidate.firstLink(for:))
+        TranscriptGroupWindow(pinned: pinned, linkURLs: linkURLs) {
+            ResponseGroupView(group: group, layout: layout, model: model, bubblePopover: bubblePopover,
+                              brandColor: brandColor, canDelete: canDelete, formStates: formStates,
+                              arrivalTransition: arrivalTransition).equatable()
+        }
+    }
+}
+
 struct Transcript: View {
     let model: AgentModel
     let bottomInset: CGFloat
@@ -170,10 +218,11 @@ struct Transcript: View {
     private let state: AgentTaskState?
     private let longWaitStatus: AgentLongWaitNarration.Status?
 
-    @State private var viewport = TranscriptViewport()
+    @State private var layoutContext = TranscriptLayoutContext()
+    private var viewport: TranscriptViewport { layoutContext.viewport }
+    private var scrollActivity: TranscriptScrollActivity { layoutContext.activity }
     @State private var pacer = TranscriptPrependPacer()
     @State private var replyTransition = TranscriptReplyTransition()
-    @State private var scrollActivity = TranscriptScrollActivity()
     @State private var historyLoader = TranscriptHistoryLoader()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -288,31 +337,13 @@ struct Transcript: View {
                             currentThinkingGroupID: thinkingGroupID,
                             isStagingPrepend: pacer.isStaging
                         )
-                        let formStates = group.items.compactMap { item -> ResponseGroupView.FormSnapshot? in
-                            guard item.kind == .assistant, ChatReplyContent.resolve(item.text).form != nil else { return nil }
-                            return ResponseGroupView.FormSnapshot(
-                                id: item.id,
-                                answers: model.formAnswers(item.id),
-                                active: !isRunning && item.canAnswerForm
-                            )
-                        }
-                        let linkURLs = group.content.compactMap(ChatLinkCardCandidate.firstLink(for:))
-                        TranscriptGroupWindow(
+                        TranscriptGroupRow(
+                            group: group, layout: layout, model: model, bubblePopover: bubblePopover,
+                            brandColor: brandColor, canDelete: canDelete, isRunning: isRunning,
                             pinned: index >= latestIndex - 1
                                 || (navigationTarget != nil && group.items.contains { $0.id == navigationTarget }),
-                            linkURLs: linkURLs
-                        ) {
-                            ResponseGroupView(
-                                group: group,
-                                layout: layout,
-                                model: model,
-                                bubblePopover: bubblePopover,
-                                brandColor: brandColor,
-                                canDelete: canDelete,
-                                formStates: formStates,
-                                arrivalTransition: arrivalTransition
-                            ).equatable()
-                        }
+                            arrivalTransition: arrivalTransition
+                        ).equatable()
                             .background { TranscriptPositionMarker(prefix: "transcript-group-", id: group.id) }
                             .padding(.top, layout.topSpacing)
                     }
@@ -335,25 +366,7 @@ struct Transcript: View {
             }
             .environment(\.transcriptScrollActivity, scrollActivity)
             .environment(\.transcriptViewport, viewport)
-            .environment(\.transcriptLayoutStabilizer, {
-                let vp = viewport
-                let activity = scrollActivity
-                return TranscriptLayoutStabilizer(
-                    placement: { [weak vp] messageID in
-                        vp?.placementRelativeToViewport(messageID: messageID) ?? .visible
-                    },
-                    isScrolling: { [weak activity] in
-                        activity?.isScrolling == true
-                    },
-                    stabilize: { [weak vp] update in
-                        if let vp {
-                            vp.preserveReadingPositionForAsyncLayoutChange(update)
-                        } else {
-                            update()
-                        }
-                    }
-                )
-            }())
+            .environment(\.transcriptLayoutStabilizer, layoutContext.stabilizer)
             .onChange(of: thinkingGroupID) { _, newThinkingID in
                 replyTransition.commitIfNeeded(
                     currentThinkingGroupID: newThinkingID,
@@ -441,7 +454,7 @@ struct Transcript: View {
         return result.filter { $0.showsThinkingIndicator || !$0.content.isEmpty }
     }
 
-    static func label(_ s: AgentTaskState) -> String {
+    nonisolated static func label(_ s: AgentTaskState) -> String {
         switch s {
         case .starting: NSLocalizedString("正在启动…", comment: "")
         case .running: NSLocalizedString("思考中…", comment: "")

@@ -25,12 +25,16 @@ except subprocess.TimeoutExpired:
     legacy.communicate()
 print("Original terminateLater hang reproduced")
 
+subprocess.run([str(BINARY), "--stuck"], timeout=5, check=True)
 result = subprocess.run([str(BINARY)], capture_output=True, text=True, timeout=5, check=True)
 assert "native regression passed" in result.stdout, result
 print(result.stdout.strip())
 
 source = (ROOT / "Packages/KulaCore/Sources/ToolService/AppUpdate.swift").read_text()
 script = source.split('static let swapScript = """', 1)[1].split('"""', 1)[0]
+# The extracted Swift string still contains interpolation. Stub registration too
+# so these disposable bundles never enter the user's Launch Services database.
+script = script.replace(r"\(lsregister)", "/usr/bin/true")
 with tempfile.TemporaryDirectory(prefix="asky-update-regression-") as directory:
     root = Path(directory)
     installed = root / "Applications/Asky.app"

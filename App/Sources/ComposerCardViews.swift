@@ -1284,7 +1284,7 @@ private struct PastedTextPreviewPopover: View {
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(ThemeColor.kText.color(for: colorScheme))
                 Spacer(minLength: 12)
-                if let onExpandToDraft {
+                if let onExpandToDraft, AgentModel.canExpandPastedText(snippet) {
                     Button(NSLocalizedString("展开到输入框", comment: ""), action: onExpandToDraft)
                         .buttonStyle(SolidActionButtonStyle(radius: 6, horizontalPadding: 8, minHeight: 24))
                 }

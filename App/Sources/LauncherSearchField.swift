@@ -99,7 +99,7 @@ struct LauncherSearchField: NSViewRepresentable {
         func controlTextDidChange(_ notification: Notification) {
             guard let field = notification.object as? NSTextField,
                   (field.currentEditor() as? NSTextView)?.hasMarkedText() != true else { return }
-            parent.text = field.stringValue
+            parent.text = CompletionTextField.searchText(field.stringValue)
             // SwiftUI can defer pushing a transformed Binding back into its TextField.
             // Update the live editor during the same delegate callback instead.
             synchronize(field)
@@ -109,7 +109,7 @@ struct LauncherSearchField: NSViewRepresentable {
             let editor = field.currentEditor() as? NSTextView
             defer { (field as? CompletionTextField)?.updateCompletion() }
             guard editor?.hasMarkedText() != true else { return }
-            let value = parent.text
+            let value = CompletionTextField.searchText(parent.text)
             let editorNeedsUpdate = editor.map { $0.string != value } ?? false
             if field.stringValue != value { field.stringValue = value }
             if let editor, editorNeedsUpdate {
@@ -162,6 +162,31 @@ struct LauncherSearchField: NSViewRepresentable {
 /// A display-only suffix: it never enters the binding, selection, clipboard, or IME buffer.
 @MainActor
 final class CompletionTextField: NSTextField {
+    nonisolated static func searchText(_ text: String) -> String {
+        let prefix = text.limitedPaste(maxBytes: 16 * 1024).prefix(2_048)
+        return String(prefix.map { $0.isNewline ? " " : $0 })
+    }
+
+    /// Bound the replacement before AppKit lays out the field editor.
+    private final class SearchFormatter: Formatter {
+        override func string(for obj: Any?) -> String? { obj as? String }
+
+        override func getObjectValue(_ obj: AutoreleasingUnsafeMutablePointer<AnyObject?>?,
+                                     for string: String, errorDescription error: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool {
+            obj?.pointee = string as NSString
+            return true
+        }
+
+        override func isPartialStringValid(_ partialString: String,
+                                           newEditingString newString: AutoreleasingUnsafeMutablePointer<NSString?>?,
+                                           errorDescription error: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool {
+            let bounded = CompletionTextField.searchText(partialString)
+            guard bounded != partialString else { return true }
+            newString?.pointee = bounded as NSString
+            return false
+        }
+    }
+
     private let suffix = CompletionLabel(labelWithString: "")
     private struct CompletionLayout: Equatable {
         let completion: String
@@ -181,6 +206,7 @@ final class CompletionTextField: NSTextField {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
+        formatter = SearchFormatter()
         usesSingleLineMode = true
         cell?.wraps = false
         cell?.isScrollable = true

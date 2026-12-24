@@ -229,7 +229,36 @@ final class NotepadMarkdown: NSObject {
         editor.needsDisplay = true
     }
 
-    func render(in editor: NotepadTextView) {
+    private var renderedLength = 0
+    private var decorationID = 0
+
+    // The codec has already converted fences into semantic attributes. Extend
+    // edits to neighboring lines for paragraph spacing, and to whole affected
+    // quote/code groups so their decorations and highlighting remain coherent.
+    private func stylingRange(_ edit: NSRange?, in storage: NSTextStorage) -> NSRange {
+        let full = NSRange(location: 0, length: storage.length)
+        guard let edit, edit.location != NSNotFound, NSMaxRange(edit) <= storage.length,
+              storage.length > 0 else { return full }
+        let text = storage.string as NSString
+        let start = max(0, edit.location - 1)
+        let end = min(storage.length, NSMaxRange(edit) + 1)
+        var range = text.lineRange(for: NSRange(location: start, length: end - start))
+        func grouped(_ position: Int, _ other: Int) -> Bool {
+            let style = blockStyle(at: position, in: storage)
+            let adjacent = blockStyle(at: other, in: storage)
+            if let id = style.codeBlockID { return id == adjacent.codeBlockID }
+            return style.quoteDepth != nil && adjacent.quoteDepth != nil
+        }
+        while range.location > 0, grouped(range.location, range.location - 1) {
+            range = NSUnionRange(range, text.lineRange(for: NSRange(location: range.location - 1, length: 0)))
+        }
+        while NSMaxRange(range) < storage.length, grouped(NSMaxRange(range) - 1, NSMaxRange(range)) {
+            range = NSUnionRange(range, text.lineRange(for: NSRange(location: NSMaxRange(range), length: 0)))
+        }
+        return range
+    }
+
+    func render(in editor: NotepadTextView, editedRange: NSRange? = nil) {
         guard !editor.hasMarkedText(), let storage = editor.textStorage else { return }
         let scheme = editor.editorScheme
         let typography = NotepadTextView.typography
@@ -237,7 +266,18 @@ final class NotepadMarkdown: NSObject {
         let totalLength = storage.length
         let containerWidth = editor.availableContentWidth
 
-        blocks.removeAll(keepingCapacity: true)
+        let range = stylingRange(editedRange, in: storage)
+        let delta = totalLength - renderedLength
+        renderedLength = totalLength
+        let oldEnd = NSMaxRange(range) - delta
+        let before = blocks.filter { NSMaxRange($0.range) < range.location }
+        let after = blocks.compactMap { block -> NotepadCodeBlock? in
+            guard block.start >= oldEnd, block.start < totalLength - delta else { return nil }
+            if delta == 0 { return block }
+            let shifted = NSRange(location: block.start + delta, length: block.range.length)
+            return NotepadCodeBlock(id: block.id, range: shifted, rawLanguage: block.rawLanguage)
+        }
+        blocks = before
 
         if totalLength > 0 {
             struct ParagraphInfo {
@@ -248,8 +288,8 @@ final class NotepadMarkdown: NSObject {
             }
 
             var paragraphs: [ParagraphInfo] = []
-            var offset = 0
-            while offset < totalLength {
+            var offset = range.location
+            while offset < NSMaxRange(range) {
                 let lineRange = nsText.lineRange(for: NSRange(location: offset, length: 0))
                 let lineEnd = NSMaxRange(lineRange)
                 var contentEnd = lineEnd
@@ -286,8 +326,6 @@ final class NotepadMarkdown: NSObject {
 
             // Build visual attributes per paragraph while preserving every semantic attribute & attachment.
             storage.beginEditing()
-            var quoteOrdinal = 0
-            var codeOrdinal = 0
             var activeQuoteID = 0
             var codeDecorations: [String: NotepadBlockDecoration] = [:]
 
@@ -298,7 +336,8 @@ final class NotepadMarkdown: NSObject {
                 let paragraphStyle: NSMutableParagraphStyle
                 var blockAttrs: [NSAttributedString.Key: Any] = [.notepadBlock: p.style]
 
-                let prevStyle = idx > 0 ? paragraphs[idx - 1].style : nil
+                let prevStyle = idx > 0 ? paragraphs[idx - 1].style :
+                    (lineRange.location > 0 ? blockStyle(at: lineRange.location - 1, in: storage) : nil)
                 let spacing = Self.paragraphSpacing(for: p.style, previous: prevStyle, hasAttachment: p.hasAttachment)
 
                 switch p.style.kind {
@@ -363,8 +402,8 @@ final class NotepadMarkdown: NSObject {
                     }
                 case let .quote(depth):
                     if activeQuoteID == 0 {
-                        quoteOrdinal += 1
-                        activeQuoteID = quoteOrdinal
+                        decorationID &+= 1
+                        activeQuoteID = decorationID
                     }
                     baseFont = NotepadTextView.editorFont
                     baseColor = ThemeColor.kTextSubtle.nsColor(for: scheme)
@@ -386,13 +425,13 @@ final class NotepadMarkdown: NSObject {
                     let entry = codeRangesByID[id]
                     let isFirst = entry?.firstIdx == idx
                     let isLast = entry?.lastIdx == idx
-                    paragraphStyle = Self.codeParagraph(isFirst: isFirst, isLast: isLast, startsAtDocumentTop: idx == 0)
+                    paragraphStyle = Self.codeParagraph(isFirst: isFirst, isLast: isLast, startsAtDocumentTop: lineRange.location == 0)
                     let decoration: NotepadBlockDecoration
                     if let existing = codeDecorations[id] {
                         decoration = existing
                     } else {
-                        codeOrdinal += 1
-                        decoration = NotepadBlockDecoration(id: codeOrdinal, color: ThemeColor.kBackgroundNeutral.nsColor(for: scheme))
+                        decorationID &+= 1
+                        decoration = NotepadBlockDecoration(id: decorationID, color: ThemeColor.kBackgroundNeutral.nsColor(for: scheme))
                         codeDecorations[id] = decoration
                     }
                     blockAttrs[.notepadCodeBlock] = decoration
@@ -482,7 +521,7 @@ final class NotepadMarkdown: NSObject {
             }
 
             // Apply syntax highlighting over each code block using the shared token cache.
-            for block in blocks where block.range.length > 0 && block.range.length <= SyntaxHighlighter.maxLength {
+            for block in blocks.dropFirst(before.count) where block.range.length > 0 && block.range.length <= SyntaxHighlighter.maxLength {
                 let code = nsText.substring(with: block.range)
                 if let resolved = block.language ?? NotepadCodeBlock.automaticLanguage(for: code) {
                     applyHighlight(code, as: resolved, in: storage, offset: block.range.location, scheme: scheme)
@@ -492,6 +531,7 @@ final class NotepadMarkdown: NSObject {
             storage.endEditing()
         }
 
+        blocks.append(contentsOf: after)
         editor.needsLayout = true
         editor.needsDisplay = true
         editor.blockControls.synchronize(in: editor)

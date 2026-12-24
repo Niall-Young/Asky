@@ -83,7 +83,7 @@ targets:
         NSContactsUsageDescription: Asky 在本机搜索联系人，并在你发起的任务中确认联系人
         NSAppleEventsUsageDescription: Asky 用于列出与切换浏览器标签、在授权的备忘录文件夹中搜索与追加内容
         # Development diagnostics can locate source fixtures through this path.
-        KHSourceRoot: $(SRCROOT)
+        KHSourceRoot: $(ASKY_SOURCE_ROOT)
         CFBundleURLTypes:
           - CFBundleTypeRole: Viewer
             CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
@@ -111,14 +111,23 @@ targets:
       configs:
         Release:
           OTHER_CODE_SIGN_FLAGS: "$(inherited) --timestamp"
+          ASKY_SOURCE_ROOT: ""
+          INFOPLIST_FILE: "$(DERIVED_FILE_DIR)/AskyRelease.plist"
           EXCLUDED_SOURCE_FILE_NAMES: "$(inherited) Onboarding.xcassets Onboarding.strings"
         Debug:
           # Notification Center launches the registered app for the sender's bundle ID.
           PRODUCT_BUNDLE_IDENTIFIER: app.kulahere.KulaHere.Debug
           ASKY_DISPLAY_NAME: Asky Debug
+          ASKY_SOURCE_ROOT: "$(SRCROOT)"
           # Keep the existing single-executable Debug layout.
           ENABLE_DEBUG_DYLIB: NO
     preBuildScripts:
+      # ToolService treats the presence of this key as a source build, even if empty.
+      - name: Prepare release metadata
+        inputFiles: ["$(SRCROOT)/App/Info.plist"]
+        outputFiles: ["$(DERIVED_FILE_DIR)/AskyRelease.plist"]
+        script: |
+          /usr/bin/plutil -remove KHSourceRoot -o "$SCRIPT_OUTPUT_FILE_0" "$SCRIPT_INPUT_FILE_0"
       - name: Protect workspace Debug signing
         basedOnDependencyAnalysis: false
         script: |

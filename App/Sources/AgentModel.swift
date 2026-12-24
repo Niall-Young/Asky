@@ -8,6 +8,17 @@ import ToolService
 import Scheduler
 import os
 
+extension String {
+    func limitedPaste(maxBytes: Int) -> String {
+        guard utf8.count > maxBytes else { return self }
+        var end = utf8.index(startIndex, offsetBy: maxBytes)
+        while end.samePosition(in: unicodeScalars) == nil { end = utf8.index(before: end) }
+        if let boundary = String.Index(end, within: self) { return String(self[..<boundary]) }
+        // Remove the incomplete grapheme once, even for a long combining sequence.
+        return String(String(decoding: utf8[..<end], as: UTF8.self).dropLast())
+    }
+}
+
 struct ChatItem: Identifiable, Hashable {
     enum Kind: Hashable { case user, assistant, tool(ExecutionStatus?), toolNarration, notice, error }
     let id: String
@@ -308,7 +319,7 @@ final class AgentModel {
     static let pastedTextCollapseNewlineThreshold = 5
 
     static func shouldCollapsePastedText(_ text: String) -> Bool {
-        text.count >= pastedTextCollapseCharacterThreshold
+        text.utf8.count > 64 * 1024 || text.prefix(pastedTextCollapseCharacterThreshold).count >= pastedTextCollapseCharacterThreshold
             || text.reduce(0) { $0 + ($1 == "\n" ? 1 : 0) } >= pastedTextCollapseNewlineThreshold
     }
 
@@ -440,7 +451,7 @@ final class AgentModel {
     @discardableResult
     func collapsePastedTextIfNeeded(_ text: String) -> Bool {
         guard Self.shouldCollapsePastedText(text) else { return false }
-        let snippet = MessagePastedText(text: text)
+        let snippet = MessagePastedText(text: text.limitedPaste(maxBytes: 2 * 1024 * 1024))
         pastedTexts.append(snippet)
         quoteFocusRevision += 1
         return true
@@ -450,7 +461,12 @@ final class AgentModel {
         pastedTexts.removeAll { $0.id == id }
     }
 
+    static func canExpandPastedText(_ snippet: MessagePastedText) -> Bool {
+        snippet.text.utf8.count <= 64 * 1024
+    }
+
     func expandPastedTextToDraft(_ snippet: MessagePastedText) {
+        guard Self.canExpandPastedText(snippet) else { return }
         pastedTexts.removeAll { $0.id == snippet.id }
         pendingTextInsertions.append(ComposerPlainTextInsertion(text: snippet.text))
         quoteFocusRevision += 1
@@ -1804,6 +1820,19 @@ final class AgentModel {
 
     // MARK: Generated File Card Actions
 
+    static func requiresFinderReveal(_ url: URL) -> Bool {
+        let blocked: Set<String> = [
+            "app", "terminal", "command", "tool", "workflow", "action", "pkg", "mpkg", "dmg",
+            "inetloc", "webloc", "fileloc", "applescript", "scpt", "scptd", "osa", "sh", "zsh",
+            "bash", "mobileconfig", "shortcut", "url", "alias"
+        ]
+        let file = url.resolvingSymlinksInPath()
+        guard !blocked.contains(url.pathExtension.lowercased()), !blocked.contains(file.pathExtension.lowercased()),
+              let values = try? file.resourceValues(forKeys: [.contentTypeKey, .isAliasFileKey, .isExecutableKey]),
+              values.isAliasFile != true, values.isExecutable != true, let type = values.contentType else { return true }
+        return [UTType.executable, .bundle, .application, .script].contains { type.conforms(to: $0) }
+    }
+
     func previewGeneratedFile(_ card: GeneratedFileCard) {
         let url = URL(filePath: card.path)
         guard FileManager.default.fileExists(atPath: url.path) else {
@@ -1812,7 +1841,7 @@ final class AgentModel {
         }
         if let preview = PreviewFile(url: url), preview.isAvailable {
             ContentPreviewWindow.shared.show(file: preview, label: card.fileName)
-        } else if !GeneratedFileService.openWithDefaultApp(url) {
+        } else if Self.requiresFinderReveal(url) || !GeneratedFileService.openWithDefaultApp(url) {
             ToolService.revealInFinder(url)
         }
     }

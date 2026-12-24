@@ -136,6 +136,12 @@ final class NotepadImages {
         pendingRemoval.removeAll()
     }
 
+    func purgePreviews() {
+        loading.removeAll()
+        displayed.removeAllObjects()
+        previews.removeAllObjects()
+    }
+
     func clear() {
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return }
         pendingRemoval.formUnion(names.map { Self.prefix + $0 })

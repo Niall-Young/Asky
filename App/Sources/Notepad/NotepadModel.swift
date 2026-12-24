@@ -37,7 +37,10 @@ final class NotepadModel {
     /// Incremented whenever the active document changes programmatically so the editor
     /// replaces its text, resets selection to the start, and resets scroll position.
     private(set) var editorDocumentNonce: UInt64 = 0 {
-        didSet { images.removeUnused(in: notes) }
+        didSet {
+            revision &+= 1
+            images.removeUnused(in: notes)
+        }
     }
     private(set) var editorFocusNonce: UInt64 = 0
     private(set) var searchFocusNonce: UInt64 = 0
@@ -54,7 +57,6 @@ final class NotepadModel {
     @ObservationIgnored private var pendingNote: NoteItem?
     @ObservationIgnored private var lastSavedFrame: NotepadWindowRect?
     private let saveQueue = DispatchQueue(label: "app.asky.notepad.saves", qos: .utility)
-    @ObservationIgnored private var terminateObserver: NSObjectProtocol?
 
     private static let saveDebounceNanoseconds: UInt64 = 1_000_000_000
     private static let frameDebounceNanoseconds: UInt64 = 250_000_000
@@ -71,24 +73,12 @@ final class NotepadModel {
         if let active = selectedNote {
             self.draftText = active.content
         }
-        terminateObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.willTerminateNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.flushPendingSave()
-            }
-        }
     }
 
     isolated deinit {
         toastTask?.cancel()
         saveTask?.cancel()
         frameSaveTask?.cancel()
-        if let terminateObserver {
-            NotificationCenter.default.removeObserver(terminateObserver)
-        }
     }
 
     var noteCount: Int { notes.count }
@@ -115,10 +105,24 @@ final class NotepadModel {
 
     // MARK: - Window Session Transitions
 
-    func prepareForShow() {
+    // Read on the same serial queue as writes. A suspended read must never
+    // replace a newer selection or text entered while the database was busy.
+    @ObservationIgnored private var revision: UInt64 = 0
+
+    private func loadAfterSaving() async -> NotepadState? {
         flushPendingSave()
+        revision &+= 1
+        let expected = revision
+        let state = await withCheckedContinuation { continuation in
+            saveQueue.async { [store] in continuation.resume(returning: store.loadState()) }
+        }
+        guard !Task.isCancelled, expected == revision, editor?.hasPendingEdit != true else { return nil }
+        return state
+    }
+
+    func prepareForShow() async {
+        guard let state = await loadAfterSaving() else { return }
         clearToast()
-        let state = store.loadState()
         lastSavedFrame = state.windowFrame
         notes = state.notes
         picker = nil
@@ -140,9 +144,8 @@ final class NotepadModel {
         editorFocusNonce &+= 1
     }
 
-    func reloadFromStore() {
-        flushPendingSave()
-        let state = store.loadState()
+    func reloadFromStore() async {
+        guard let state = await loadAfterSaving() else { return }
         notes = state.notes
         if let selectedNoteID, let updated = notes.first(where: { $0.id == selectedNoteID }) {
             if draftText != updated.content {
@@ -173,9 +176,8 @@ final class NotepadModel {
         editorFocusNonce &+= 1
     }
 
-    func prepareForSearch() {
-        flushPendingSave()
-        let state = store.loadState()
+    func prepareForSearch() async {
+        guard let state = await loadAfterSaving() else { return }
         lastSavedFrame = state.windowFrame
         notes = state.notes
         if selectedNoteID == nil || !notes.contains(where: { $0.id == selectedNoteID }) {
@@ -203,6 +205,7 @@ final class NotepadModel {
 
     func userDidEditText(_ newText: String) {
         guard newText != draftText else { return }
+        revision &+= 1
         images.trackReferences(in: draftText)
         draftText = newText
         showingPostDeleteEmptyState = false
@@ -210,11 +213,12 @@ final class NotepadModel {
         // Lazy creation on first non-empty input: never persist empty notes when opened with 0 notes.
         if selectedNoteID == nil {
             guard !newText.isEmpty else { return }
-            flushPendingSave()
             do {
                 let created = try store.createNote(content: newText)
                 forwardStack.removeAll()
                 selectedNoteID = created.id
+                // Older queued saves also select their note. Restore creation order.
+                saveQueue.async { [store] in try? store.setLastSelectedNoteID(created.id) }
                 notes.insert(created, at: notes.firstIndex(where: { !$0.isPinned }) ?? notes.endIndex)
             } catch {
                 NSLog("Notepad createNote failed: %@", error.localizedDescription)
@@ -248,15 +252,17 @@ final class NotepadModel {
         }
     }
 
-    func flushPendingSave() {
+    func flushPendingSave(wait: Bool = false) {
+        editor?.flushPendingEdit()
         saveTask?.cancel()
-        submitPendingSave(wait: true)
+        submitPendingSave(wait: wait)
     }
 
-    // Snapshot on the main actor. A synchronous flush also drains any earlier autosave
-    // before a selection change, deletion or termination, even if nothing else is dirty.
+    // Only termination needs a synchronous barrier. UI transitions use the
+    // in-memory snapshot immediately and enqueue writes in selection order.
     private func submitPendingSave(wait: Bool) {
         saveTask = nil
+        guard wait || pendingNote != nil || !pendingPins.isEmpty else { return }
         let save: @Sendable () -> Void = { [store, pins = pendingPins, note = pendingNote] in
             for (id, pinned) in pins {
                 do {
@@ -315,11 +321,10 @@ final class NotepadModel {
     private func recordOpen(id: String) {
         guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
         let now = Date()
-        do {
-            try store.setLastSelectedNoteID(id, openedAt: now)
-            notes[index].lastOpenedAt = now
-        } catch {
-            NSLog("Notepad recordOpen failed: %@", error.localizedDescription)
+        notes[index].lastOpenedAt = now
+        saveQueue.async { [store] in
+            do { try store.setLastSelectedNoteID(id, openedAt: now) }
+            catch { NSLog("Notepad recordOpen failed: %@", error.localizedDescription) }
         }
     }
 
@@ -386,6 +391,7 @@ final class NotepadModel {
 
     func togglePin(id: String) {
         guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
+        revision &+= 1
         // Coalesce repeated clicks on the same row.
         notes[index].isPinned.toggle()
         pendingPins[id] = notes[index].isPinned
@@ -436,18 +442,20 @@ final class NotepadModel {
     @discardableResult
     func performDelete(id: String, showFeedback: Bool = true) -> Bool {
         flushPendingSave()
-        guard notes.contains(where: { $0.id == id }) else { return false }
+        guard let index = notes.firstIndex(where: { $0.id == id }) else { return false }
         do {
             let wasSelected = (selectedNoteID == id || selectedNoteID == nil)
-            let outcome = try store.deleteNote(id: id)
+            _ = try store.deleteNote(id: id)
             if let deleted = notes.first(where: { $0.id == id }) { images.trackReferences(in: deleted.content) }
-            notes = outcome.remaining
+            // A queued write may still be pending for a different note.
+            notes.removeAll { $0.id == id }
+            revision &+= 1
             backStack.removeAll { $0 == id }
             forwardStack.removeAll { $0 == id }
             if wasSelected {
-                selectedNoteID = outcome.nextSelectedID
-                if let nextID = outcome.nextSelectedID,
-                   let nextNote = notes.first(where: { $0.id == nextID }) {
+                selectedNoteID = notes.indices.contains(index) ? notes[index].id : notes.last?.id
+                if let nextNote = selectedNote {
+                    let nextID = nextNote.id
                     if backStack.last == nextID { backStack.removeLast() }
                     if forwardStack.last == nextID { forwardStack.removeLast() }
                     recordOpen(id: nextID)
@@ -458,6 +466,7 @@ final class NotepadModel {
                         editorFocusNonce &+= 1
                     }
                 } else {
+                    saveQueue.async { [store] in try? store.setLastSelectedNoteID(nil) }
                     draftText = ""
                     picker = nil
                     searchQuery = ""
@@ -465,7 +474,7 @@ final class NotepadModel {
                     editorDocumentNonce &+= 1
                 }
             } else if let selectedNoteID, notes.contains(where: { $0.id == selectedNoteID }) {
-                try store.setLastSelectedNoteID(selectedNoteID)
+                saveQueue.async { [store] in try? store.setLastSelectedNoteID(selectedNoteID) }
                 images.removeUnused(in: notes)
             } else {
                 images.removeUnused(in: notes)
@@ -495,9 +504,10 @@ final class NotepadModel {
         saveTask?.cancel()
         saveTask = nil
         pendingNote = nil
-        saveQueue.sync {}
+        editor?.discardPendingEdit()
         do {
             try store.clearAllNotes()
+            saveQueue.async { [store] in try? store.setLastSelectedNoteID(nil) }
             images.clear()
         } catch {
             NSLog("Notepad clearAllNotes failed: %@", error.localizedDescription)
@@ -556,11 +566,10 @@ final class NotepadModel {
 
     private func saveWindowFrameNow(_ rect: NotepadWindowRect) {
         guard rect != lastSavedFrame else { return }
-        do {
-            try store.setWindowFrame(rect)
-            lastSavedFrame = rect
-        } catch {
-            NSLog("Notepad setWindowFrame failed: %@", error.localizedDescription)
+        lastSavedFrame = rect
+        saveQueue.async { [store] in
+            do { try store.setWindowFrame(rect) }
+            catch { NSLog("Notepad setWindowFrame failed: %@", error.localizedDescription) }
         }
     }
 }

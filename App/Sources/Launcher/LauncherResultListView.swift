@@ -4,11 +4,44 @@ import SwiftUI
 import Theme
 import ToolService
 
+// Keep hover state below the list's section building and per-row metadata lookups.
+private protocol HoverableLauncherRow: View {
+    var hovered: Bool { get set }
+}
+
+extension ResultRow: HoverableLauncherRow {}
+extension AnswerPairView: HoverableLauncherRow {}
+extension TimeZoneResultRow: HoverableLauncherRow {}
+extension MenuItemResultRow: HoverableLauncherRow {}
+
+private extension HoverableLauncherRow {
+    func trackingHover(enabled: Bool) -> some View {
+        LauncherRowHover(row: self, enabled: enabled)
+    }
+}
+
+private struct LauncherRowHover<Row: HoverableLauncherRow>: View {
+    let row: Row
+    let enabled: Bool
+    @State private var inside = false
+
+    var body: some View {
+        var content = row
+        content.hovered = enabled && inside
+        return content.contentShape(Rectangle())
+            .onHover { inside = enabled && $0 }
+            .onChange(of: enabled) { _, enabled in if !enabled { inside = false } }
+    }
+}
+
 struct LauncherResultListView: View {
     @Bindable var model: LauncherModel
     let maxHeight: CGFloat
     @State private var pointerSelection: Int?
-    @State private var hoveredID: String?
+    private var hoverEnabled: Bool {
+        !model.isActionsMenuPresented && !model.isAppMenuPresented &&
+            !model.typeMenu.isPresented && !model.tagMenu.isPresented
+    }
 
     private var visibleResults: [SearchResult] {
         model.results
@@ -77,18 +110,6 @@ struct LauncherResultListView: View {
                 singleColumnBody
             }
         }
-        .onChange(of: model.isActionsMenuPresented) { _, presented in
-            if presented { hoveredID = nil }
-        }
-        .onChange(of: model.isAppMenuPresented) { _, presented in
-            if presented { hoveredID = nil }
-        }
-        .onChange(of: model.typeMenu.isPresented) { _, presented in
-            if presented { hoveredID = nil }
-        }
-        .onChange(of: model.tagMenu.isPresented) { _, presented in
-            if presented { hoveredID = nil }
-        }
     }
 
     private func sectionHeader(_ title: String) -> some View {
@@ -133,19 +154,9 @@ struct LauncherResultListView: View {
                                 quicklink: model.quicklink(for: r),
                                 windowRoomIconSymbol: model.windowRoomIconSymbol(for: r),
                                 sample: model.colorEntry(for: r)?.color,
-                                compact: true,
-                                hovered: hoveredID == r.id
-                            )
+                                compact: true
+                            ).trackingHover(enabled: hoverEnabled)
                             .contentShape(Rectangle())
-                            .onHover { inside in
-                                guard !model.isActionsMenuPresented, !model.isAppMenuPresented,
-                                      !model.typeMenu.isPresented, !model.tagMenu.isPresented else {
-                                    hoveredID = nil
-                                    return
-                                }
-                                if inside { hoveredID = r.id }
-                                else if hoveredID == r.id { hoveredID = nil }
-                            }
                             .onTapGesture {
                                 if model.selection != i {
                                     pointerSelection = i
@@ -243,9 +254,9 @@ struct LauncherResultListView: View {
                         case .result(let i, let r):
                             Group {
                                 if i == 0, model.hasAnswerCard {
-                                    AnswerPairView(model: model, selected: i == model.selection, hovered: hoveredID == r.id)
+                                    AnswerPairView(model: model, selected: i == model.selection).trackingHover(enabled: hoverEnabled)
                                 } else if r.source == .timeZone {
-                                    TimeZoneResultRow(model: model, result: r, selected: i == model.selection, hovered: hoveredID == r.id)
+                                    TimeZoneResultRow(model: model, result: r, selected: i == model.selection).trackingHover(enabled: hoverEnabled)
                                 } else if r.target.kind == "application-menu-item" {
                                     MenuItemResultRow(
                                         applicationPath: model.menuSearchApplicationPath,
@@ -253,9 +264,8 @@ struct LauncherResultListView: View {
                                         menuPath: r.subtitle,
                                         showsPath: !model.isMenuSearchBrowsing,
                                         shortcutBadge: model.menuItemShortcutLabel(for: r),
-                                        selected: i == model.selection,
-                                        hovered: hoveredID == r.id
-                                    )
+                                        selected: i == model.selection
+                                    ).trackingHover(enabled: hoverEnabled)
                                 } else {
                                     ResultRow(result: r, selected: i == model.selection, keyword: model.keyword(for: r),
                                               commandTag: model.commandTag(for: r),
@@ -267,20 +277,10 @@ struct LauncherResultListView: View {
                                               windowRoomIconSymbol: model.windowRoomIconSymbol(for: r),
                                               category: rowCategory,
                                               historyGrant: model.historyGrant(for: r),
-                                              alias: model.configuredAlias(for: r),
-                                              hovered: hoveredID == r.id)
+                                              alias: model.configuredAlias(for: r)).trackingHover(enabled: hoverEnabled)
                                 }
                             }
                             .contentShape(Rectangle())
-                            .onHover { inside in
-                                guard !model.isActionsMenuPresented, !model.isAppMenuPresented,
-                                      !model.typeMenu.isPresented, !model.tagMenu.isPresented else {
-                                    hoveredID = nil
-                                    return
-                                }
-                                if inside { hoveredID = r.id }
-                                else if hoveredID == r.id { hoveredID = nil }
-                            }
                             .onTapGesture {
                                 if model.selection != i {
                                     pointerSelection = i

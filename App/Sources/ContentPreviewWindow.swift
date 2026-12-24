@@ -1560,6 +1560,7 @@ private struct NativeHTMLPreview: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
         let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = context.coordinator
         view.setValue(true, forKey: "drawsBackground")
@@ -1568,8 +1569,18 @@ private struct NativeHTMLPreview: NSViewRepresentable {
 
     func updateNSView(_ view: WKWebView, context: Context) {
         guard context.coordinator.loadedURL != url else { return }
-        context.coordinator.loadedURL = url
-        view.loadFileURL(url, allowingReadAccessTo: url)
+        let coordinator = context.coordinator
+        coordinator.loadedURL = url
+        view.stopLoading()
+        Task { [weak view, weak coordinator] in
+            guard let rules = await HTMLPreviewPolicy.rules.value, let view, let coordinator,
+                  coordinator.loadedURL == url, url.isFileURL else { return }
+            if !coordinator.installedRules {
+                view.configuration.userContentController.add(rules)
+                coordinator.installedRules = true
+            }
+            view.loadFileURL(url, allowingReadAccessTo: url)
+        }
     }
 
     static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) {
@@ -1582,6 +1593,7 @@ private struct NativeHTMLPreview: NSViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate {
         var loadedURL: URL?
+        var installedRules = false
 
         func webView(
             _ webView: WKWebView,
@@ -1589,13 +1601,11 @@ private struct NativeHTMLPreview: NSViewRepresentable {
             decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
         ) {
             guard let targetURL = navigationAction.request.url else {
-                decisionHandler(.allow)
+                decisionHandler(.cancel)
                 return
             }
             let scheme = targetURL.scheme?.lowercased() ?? ""
-            if scheme == "file" {
-                decisionHandler(targetURL.standardizedFileURL.path == loadedURL?.standardizedFileURL.path ? .allow : .cancel)
-            } else if scheme == "about" || scheme == "data" || scheme == "blob" {
+            if HTMLPreviewPolicy.allows(targetURL, file: loadedURL) {
                 decisionHandler(.allow)
             } else if navigationAction.navigationType == .linkActivated,
                       ["http", "https", "mailto"].contains(scheme) {

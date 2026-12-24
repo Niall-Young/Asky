@@ -250,6 +250,7 @@ struct SystemActionConfigDialog: View {
     let action: SystemAction
     let close: () -> Void
     @State private var draft: SystemActionConfigDraft
+    @State private var excludedAppInfo: [String: (name: String, icon: NSImage)] = [:]
 
     init(app: AppModel, action: SystemAction, close: @escaping () -> Void) {
         self.app = app
@@ -329,18 +330,28 @@ struct SystemActionConfigDialog: View {
     }
 
     private func excludedAppRow(bundleID: String) -> some View {
-        let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
-        let displayName = appURL.map { FileManager.default.displayName(atPath: $0.path) } ?? bundleID
+        let info = excludedAppInfo[bundleID]
         return HStack(spacing: 8) {
-            if let appURL {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: appURL.path))
+            if let info {
+                Image(nsImage: info.icon)
                     .resizable().scaledToFit().frame(width: 20, height: 20)
             }
-            Text(displayName).fileNameLineLimit(1)
+            Text(info?.name ?? bundleID).fileNameLineLimit(1)
             Spacer()
             SettingsButton(L10n.text("移除", table: .systemActions)) {
                 draft.excludedApps.remove(bundleID)
             }
+        }
+        .task(id: bundleID) {
+            guard excludedAppInfo[bundleID] == nil else { return }
+            let resolved = await Task.detached(priority: .utility) { () -> (String, String)? in
+                guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return nil }
+                return (FileManager.default.displayName(atPath: url.path), url.path)
+            }.value
+            guard let (name, path) = resolved, !Task.isCancelled else { return }
+            guard let icon = await ToolService.loadLauncherPresentation(for: .file(path: path))?.icon,
+                  !Task.isCancelled else { return }
+            excludedAppInfo[bundleID] = (name, icon)
         }
     }
 
@@ -351,12 +362,16 @@ struct SystemActionConfigDialog: View {
         panel.allowsMultipleSelection = true
         panel.allowedContentTypes = [.application]
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        guard panel.runModal() == .OK else { return }
-        for url in panel.urls {
-            if let bundleID = Bundle(url: url)?.bundleIdentifier, !bundleID.isEmpty {
-                draft.excludedApps.insert(bundleID)
+        let completion: @MainActor (NSApplication.ModalResponse) -> Void = { response in
+            guard response == .OK else { return }
+            for url in panel.urls {
+                if let bundleID = Bundle(url: url)?.bundleIdentifier, !bundleID.isEmpty {
+                    draft.excludedApps.insert(bundleID)
+                }
             }
         }
+        if let window = NSApp.keyWindow { panel.beginSheetModal(for: window, completionHandler: completion) }
+        else { panel.begin(completionHandler: completion) }
     }
 }
 

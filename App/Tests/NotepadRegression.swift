@@ -1,3 +1,6 @@
+#if ASKY_TEST_BUILT_APP
+@testable import Asky
+#endif
 import AppKit
 import Carbon.HIToolbox
 import Contracts
@@ -52,6 +55,7 @@ enum NotepadRegression {
 
         try await checkPersistenceAndEmptyGuard(root: tempRoot.appendingPathComponent("persist", isDirectory: true))
         try await checkMultiNoteCRUDSearchAndEmptyStates(root: tempRoot.appendingPathComponent("crud", isDirectory: true))
+        try await checkPendingEditorChanges(root: tempRoot.appendingPathComponent("editor"))
         try await checkImages(root: tempRoot.appendingPathComponent("images"))
         try checkActions(root: tempRoot.appendingPathComponent("actions", isDirectory: true))
         try await checkPickerScrolling(root: tempRoot.appendingPathComponent("picker-scroll"))
@@ -72,8 +76,8 @@ enum NotepadRegression {
                     "Fresh NotepadModel must show blank editor directly, not post-delete empty state")
 
         // Opening, flushing, and hiding with no input must leave 0 persisted notes.
-        model.prepareForShow()
-        model.flushPendingSave()
+        await model.prepareForShow()
+        model.flushPendingSave(wait: true)
         model.handleWindowWillHide()
         try require(NotepadStore(store: store).notes().isEmpty,
                     "Closing without typing must persist zero empty notes")
@@ -90,7 +94,7 @@ enum NotepadRegression {
         // Persist window frame and reload in a fresh store/model instance.
         let savedRect = NSRect(x: 140, y: 180, width: 510, height: 560)
         model.saveWindowFrameNow(savedRect)
-        model.flushPendingSave()
+        model.flushPendingSave(wait: true)
 
         let reopenedStore = try LocalStore(root: root)
         let reopenedModel = NotepadModel(store: reopenedStore)
@@ -117,7 +121,10 @@ enum NotepadRegression {
         try require(reopenedModel.store.notes() == reopenedModel.notes, "Debounced save must persist the live edit timestamp")
         reopenedModel.userDidEditText("flush on hide")
         reopenedModel.handleWindowWillHide()
-        try require(reopenedModel.store.notes().first?.content == "flush on hide", "Hide must synchronously flush the last edit")
+        for _ in 0..<50 where reopenedModel.store.notes().first?.content != "flush on hide" {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try require(reopenedModel.store.notes().first?.content == "flush on hide", "Hide must enqueue the last edit immediately")
         print("1. Persistence and empty-note guard passed")
     }
 
@@ -194,7 +201,7 @@ enum NotepadRegression {
         model.togglePin(id: firstID)
         try require(model.filteredNotes.first?.isPinned == true && model.searchQuery == "alpha" &&
                     model.selectedNoteID == activeID, "Rapid pin changes must preserve the filter and editor")
-        model.flushPendingSave()
+        model.flushPendingSave(wait: true)
         try require(model.store.notes().first?.id == firstID && model.store.notes().first?.isPinned == true,
                     "Flushing must preserve the final pin state")
         model.togglePin(id: firstID)
@@ -221,9 +228,11 @@ enum NotepadRegression {
         try require(model.performDelete(id: orderBeforeDelete[2]), "Deleting an existing note must succeed")
         try require(model.toast == StatusToast(message: L10n.text("已删除笔记", table: .notepad), kind: .success),
                     "Deleting a note must show a success toast")
-        try require(model.selectedNoteID == orderBeforeDelete[0]
-                    && NotepadStore(store: store).loadState().lastSelectedNoteID == orderBeforeDelete[0],
-                    "Deleting a non-selected note must preserve active and persisted selection")
+        try require(model.selectedNoteID == orderBeforeDelete[0],
+                    "Deleting a non-selected note must preserve active selection immediately")
+        model.flushPendingSave(wait: true)
+        try require(NotepadStore(store: store).loadState().lastSelectedNoteID == orderBeforeDelete[0],
+                    "Deleting a non-selected note must preserve persisted selection after queued writes")
 
         // Recreate third note so we can test deleting selected first, selected last, and final remaining note.
         model.prepareForNewNote()
@@ -266,6 +275,41 @@ enum NotepadRegression {
         print("2. Multi-note CRUD, search, sorting and empty states passed")
     }
 
+    private static func checkPendingEditorChanges(root: URL) async throws {
+        let model = NotepadModel(store: try LocalStore(root: root))
+        let editor = NotepadTextView(frame: NSRect(x: 0, y: 0, width: 360, height: 400))
+        let coordinator = NotepadEditorView.Coordinator(allowsAutoFocus: false, onTextChange: model.userDidEditText)
+        editor.delegate = coordinator
+        coordinator.textView = editor
+        model.editor = editor
+        defer { withExtendedLifetime(coordinator) {} }
+        editor.replaceEntireDocument("")
+        for char in "rapid" { editor.insertText(String(char), replacementRange: editor.selectedRange()) }
+        try require(editor.hasPendingEdit && model.notes.isEmpty, "Typing should coalesce before serialization")
+        model.openActions()
+        try require(model.draftText == "rapid" && !editor.hasPendingEdit, "Menu must see the live draft")
+        model.closePicker()
+        editor.insertText(" edit", replacementRange: editor.selectedRange())
+        model.prepareForNewNote()
+        editor.replaceEntireDocument("")
+        editor.insertText("second", replacementRange: editor.selectedRange())
+        try await Task.sleep(for: .milliseconds(300))
+        try require(model.notes.map(\.content) == ["second", "rapid edit"], "Debounce crossed a document boundary")
+        model.handleWindowWillHide()
+        await model.prepareForShow()
+        try require(model.draftText == "second", "Queued writes must preserve selection across hide and reopen")
+
+        editor.replaceEntireDocument("first\n\nother\n\n~~~swift\nlet value = 1\n~~~\n\nend")
+        let start = editor.markdown.blocks.first!.start
+        editor.insertText("abc", replacementRange: NSRange(location: 0, length: 0))
+        try require(editor.markdown.blocks.first?.start == start + 3, "Edit must shift later code blocks")
+        editor.insertText("x", replacementRange: NSRange(location: start + 4, length: 0))
+        let incremental = editor.markdown.blocks
+        editor.applyTypographyToStorage()
+        try require(editor.markdown.blocks == incremental, "Incremental code block metadata diverged")
+        editor.discardPendingEdit()
+    }
+
     private static func checkImages(root: URL) async throws {
         let model = NotepadModel(store: try LocalStore(root: root))
         let board = NSPasteboard.withUniqueName()
@@ -284,6 +328,20 @@ enum NotepadRegression {
         guard let data = NSImage(named: "ShareCardBackdropLight")?.tiffRepresentation else {
             throw CocoaError(.fileReadUnknown)
         }
+        board.setData(data, forType: .tiff)
+        board.setString("A\tB", forType: .string)
+        try require(!editor.pasteImage(from: board), "Spreadsheet text wins over TIFF")
+        board.clearContents()
+        let textFile = root.appending(path: "note.md")
+        try "notes".write(to: textFile, atomically: true, encoding: .utf8)
+        board.setString(textFile.absoluteString, forType: .fileURL)
+        board.setData(data, forType: .tiff)
+        try require(!editor.pasteImage(from: board), "Finder file icons are not inline images")
+        let other = NotepadTextView(frame: editor.frame)
+        other.replaceEntireDocument("")
+        try require(other.pasteMarkdownOrPlainText(from: board) && other.string == textFile.lastPathComponent,
+                    "Finder non-image paste must fall back to the filename")
+        board.clearContents()
         board.setData(data, forType: .tiff)
         try require(editor.pasteImage(from: board), "Image paste must be recognized")
         let source = editor.markdownString
@@ -464,7 +522,7 @@ enum NotepadRegression {
     private static func checkPickerScrolling(root: URL) async throws {
         let model = NotepadModel(store: try LocalStore(root: root))
         for index in 0..<24 { _ = try model.store.createNote(content: "Sample \(index)") }
-        model.prepareForShow()
+        await model.prepareForShow()
         let size = NSSize(width: 360, height: 320)
         let panel = OffscreenEditingPanel(contentRect: NSRect(origin: .zero, size: size),
                                           styleMask: NotepadPanel.windowStyle, backing: .buffered, defer: false)
@@ -526,7 +584,7 @@ enum NotepadRegression {
         let model = NotepadModel(store: try LocalStore(root: root))
         _ = try model.store.createNote(content: "笔记一")
         _ = try model.store.createNote(content: "笔记二")
-        model.prepareForShow()
+        await model.prepareForShow()
         let size = NotepadWindowController.defaultSize
         let panel = OffscreenEditingPanel(contentRect: NSRect(origin: .zero, size: size),
                                           styleMask: NotepadPanel.windowStyle, backing: .buffered, defer: false)
@@ -747,7 +805,7 @@ enum NotepadRegression {
         _ = try sample.store.createNote(content: "Welcome to Asky Notepad!", now: Date().addingTimeInterval(-6 * day))
         _ = try sample.store.createNote(content: "#", now: Date().addingTimeInterval(-5 * day))
         _ = try sample.store.createNote(content: "")
-        sample.prepareForSearch()
+        await sample.prepareForSearch()
 
         let outDir = renderOutputDirectory
         if let outDir {
@@ -1248,7 +1306,7 @@ enum NotepadRegression {
                     try clickPin()
                     try require(sample.selectedNote?.isPinned == false && sample.isNoteListOpen,
                                 "The pin must stay clickable in the same place when Delete disappears")
-                    sample.flushPendingSave()
+                    sample.flushPendingSave(wait: true)
                     try require(sample.store.notes().first?.isPinned == false, "Unpinning must survive reload")
                 }
                 if mode.name == "list-menu" {
@@ -1579,6 +1637,7 @@ enum NotepadRegression {
                     storage.attribute(.notepadQuote, at: quoteMarkedLoc, effectiveRange: nil) != nil,
                     "Quote bar decoration must remain visible during Chinese IME composition")
         editor.insertText("第二行", replacementRange: NSRange(location: NSNotFound, length: 0))
+        editor.flushPendingEdit()
         try require(editor.markdownString == "> 你发了开始分开了\n> 第二行" &&
                     latestMarkdown == "> 你发了开始分开了\n> 第二行",
                     "Chinese IME commit on quote line must preserve quote and notify model: \(editor.markdownString.debugDescription)")
@@ -1618,6 +1677,7 @@ enum NotepadRegression {
         editor.setMarkedText("diyixiang", selectedRange: NSRange(location: 9, length: 0),
                              replacementRange: NSRange(location: NSNotFound, length: 0))
         editor.insertText("第一项", replacementRange: NSRange(location: NSNotFound, length: 0))
+        editor.flushPendingEdit()
         try require(editor.markdownString == "- 第一项" && latestMarkdown == "- 第一项",
                     "Chinese IME commit on empty bullet line must serialize '- 第一项' and notify: \(editor.markdownString.debugDescription)")
 
@@ -1628,6 +1688,7 @@ enum NotepadRegression {
         editor.setMarkedText("dierxiang", selectedRange: NSRange(location: 9, length: 0),
                              replacementRange: NSRange(location: NSNotFound, length: 0))
         editor.insertText("第二项", replacementRange: NSRange(location: NSNotFound, length: 0))
+        editor.flushPendingEdit()
         try require(editor.markdownString == "- 第一项\n- 第二项" &&
                     latestMarkdown == "- 第一项\n- 第二项",
                     "Second bullet item via Chinese IME failed: \(editor.markdownString.debugDescription)")
@@ -2288,7 +2349,7 @@ enum NotepadRegression {
         let todayNote = try app.notepadModel.store.createNote(content: "# Today Plan\n- [x] Ship search view", now: now)
         let earlierDate = cal.date(byAdding: .month, value: -2, to: now) ?? now.addingTimeInterval(-60 * 86400)
         let earlierNote = try app.notepadModel.store.createNote(content: "# Archive Note\nOlder markdown body", now: earlierDate)
-        app.notepadModel.prepareForShow()
+        await app.notepadModel.prepareForShow()
 
         try require(NotepadSearchGroup.group(for: app.notepadModel.notes.first(where: { $0.id == pinnedNote.id })!, now: now, calendar: cal) == .pinned,
                     "Pinned note must group under .pinned")

@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var systemActionsMenuBar: SystemActionsMenuBarController!
     private var replyNotifications: AgentReplyNotifications?
     private var clipboard: ClipboardMonitor!
+    private var lastActivationRefresh: ContinuousClock.Instant?
     private let pluginBackground = PluginBackground()
     private var snippetExpander: SnippetExpansionService?
     private var reminders: ProactiveReminders!
@@ -396,7 +397,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let files = self?.launcherModel.files else { return }
+                guard let self, let files = self.launcherModel?.files else { return }
+                let now = ContinuousClock.now
+                if let lastActivationRefresh = self.lastActivationRefresh, now - lastActivationRefresh < .seconds(30) { return }
+                self.lastActivationRefresh = now
                 Task.detached(priority: .utility) { files.refreshIndex() }
             }
         }
@@ -426,6 +430,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func handleMemoryPressure(critical: Bool) {
         launcher.hide()
+        notepadWindow?.releaseIfHidden()
         ClipboardAccess.purgeAllCaches()
         ToolService.purgeIconCaches()
         ChatEmojiGlyphCache.shared.purge()
@@ -537,7 +542,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if CommandLine.arguments.contains("--diagnose-launcher") { return .terminateNow }
         #endif
         guard let model else { return .terminateNow }
-        return termination.request { [self] in
+        return termination.request(prepare: { [self] in
+            pluginBackground.stop()
+            model.stopForTermination()
             settingsWindow?.close()
             appearanceObserver?.stop()
             appearanceObserver = nil
@@ -551,10 +558,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             snippetExpander?.stop()
             notepadWindow?.hide(force: true)
             screenshotCoordinator?.dismissTransientUI()
-            model.notepadModel.flushPendingSave()
+            model.notepadModel.flushPendingSave(wait: true)
             launcher?.hide()
             reminders?.stop()
             model.confirmations.rejectAll()
+        }) {
             // Pi and its process group must be gone before the app exits (no orphans).
             await model.shutdown()
         }
@@ -1190,10 +1198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
 
         case .colorPicker:
-            guard model.isSearchCommandEnabled("colorPicker") else { return }
-            let wasVisible = launcher.isVisible
-            launcher.hide()
-            launcherModel.pickScreenColor(afterHiding: wasVisible)
+            performExternalURLRoute(.command(AskyCommandLink(.command, "colorPicker")))
         }
     }
 

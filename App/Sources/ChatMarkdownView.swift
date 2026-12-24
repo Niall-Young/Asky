@@ -94,6 +94,50 @@ struct MarkdownTextStyle {
     }
 }
 
+/// Each streaming view retains completed source blocks. Only the unfinished
+/// suffix needs scanning and parsing on append. The final render uses the full
+/// document again for cross-block references and exact Markdown spacing.
+@MainActor
+final class StreamingMarkdownBlocks {
+    private var completed: [String] = []
+    private var prefix = ""
+
+    func split(_ source: String) -> [String] {
+        if !source.utf8.starts(with: prefix.utf8) {
+            completed.removeAll()
+            prefix = ""
+        }
+        let start = source.utf8.index(source.startIndex, offsetBy: prefix.utf8.count)
+        let tail = source[start...]
+        guard tail.contains("\n\n") else { return completed + [String(tail)] }
+        var fence = ChatMarkdownFenceTracker(includesBlockquotes: true)
+        var mathEnd: String?
+        var blockStart = start
+        var lineStart = start
+        var blank = false
+        for line in tail.split(separator: "\n", omittingEmptySubsequences: false) {
+            let value = String(line)
+            let trimmed = value.trimmingCharacters(in: .whitespaces)
+            if blank && !trimmed.isEmpty && line.first?.isWhitespace != true {
+                let block = String(source[blockStart..<lineStart]).trimmingCharacters(in: .newlines)
+                if !block.isEmpty { completed.append(block) }
+                blockStart = lineStart
+            }
+            blank = false
+            if let end = mathEnd {
+                if trimmed.contains(end) { mathEnd = nil }
+            } else if !fence.consumes(value) {
+                if trimmed.hasPrefix("$$"), !trimmed.dropFirst(2).contains("$$") { mathEnd = "$$" }
+                else if trimmed.hasPrefix("\\["), !trimmed.contains("\\]") { mathEnd = "\\]" }
+                else { blank = trimmed.isEmpty }
+            }
+            if line.endIndex < source.endIndex { lineStart = source.index(after: line.endIndex) }
+        }
+        if blockStart != start { prefix = String(source[..<blockStart]) }
+        return completed + [String(source[blockStart...])]
+    }
+}
+
 /// Shared by live replies, reopened history and local file previews; the stored content remains Markdown source.
 struct ChatMarkdownView: View, Equatable {
     let text: String
@@ -103,6 +147,8 @@ struct ChatMarkdownView: View, Equatable {
     /// Compact non-interactive rendering used inside sent reply quote bubbles so formatted
     /// Markdown, LaTeX formulas, tables, and code blocks keep their real structure.
     var compactQuote: Bool = false
+    var isStreaming = false
+    @State private var streamingBlocks = StreamingMarkdownBlocks()
     @Environment(\.chatSelectionGroup) private var replySelection
     @State private var localSelection = ChatSelectionGroup()
     private var selectionGroup: ChatSelectionGroup { replySelection ?? localSelection }
@@ -110,7 +156,7 @@ struct ChatMarkdownView: View, Equatable {
     @Environment(\.chatMarkdownInBubble) private var inBubble
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.text == rhs.text && lhs.fileDirectory == rhs.fileDirectory && lhs.compactQuote == rhs.compactQuote
+        lhs.text == rhs.text && lhs.fileDirectory == rhs.fileDirectory && lhs.compactQuote == rhs.compactQuote && lhs.isStreaming == rhs.isStreaming
     }
 
     private var resolvedFontSize: CGFloat { compactQuote ? 12.5 : MarkdownTextStyle.preview.fontSize }
@@ -130,6 +176,22 @@ struct ChatMarkdownView: View, Equatable {
     }
 
     var body: some View {
+        if isStreaming, fileDirectory == nil {
+            let blocks = streamingBlocks.split(text)
+            VStack(alignment: .leading, spacing: MarkdownTextStyle.paragraphGap) {
+                ForEach(blocks.indices, id: \.self) { index in
+                    ChatMarkdownView(text: blocks[index], compactQuote: compactQuote)
+                        .equatable()
+                        .environment(\.chatMarkdownInBubble, inBubble && blocks.count == 1)
+                }
+            }
+            .environment(\.chatSelectionGroup, selectionGroup)
+        } else {
+            rendered
+        }
+    }
+
+    private var rendered: some View {
         let parts = galleryParts
         let standaloneCode = inBubble && fileDirectory == nil && parts.count == 1 && {
             if case .markdown(let content) = parts[0] {
@@ -137,9 +199,12 @@ struct ChatMarkdownView: View, Equatable {
             }
             return false
         }()
-        Self.blocks(parts, spacing: compactQuote ? 8 : 14) { content in
+        return Self.blocks(parts, spacing: compactQuote ? 8 : 14) { content in
             markdown(content, standaloneCodeBlock: standaloneCode)
         }
+        .environment(\.openURL, OpenURLAction { url in
+            ChatSourceTextView.isDirectOpenableLink(url) ? .systemAction : .discarded
+        })
         .environment(\.chatSelectionGroup, compactQuote ? nil : selectionGroup)
         .environment(\.chatInlineForeground, resolvedForeground)
         .environment(\.chatMarkdownCompactQuote, compactQuote)
