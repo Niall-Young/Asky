@@ -413,7 +413,7 @@ struct Composer: View {
         ]
         if model.isScreenshotEnabled, let targetApp = model.linkableExternalApp {
             let appName = targetApp.localizedName ?? L10n.text("应用窗口")
-            let appIcon: LauncherActionIcon? = targetApp.icon.map { .appImage($0) }
+            let appIcon: LauncherActionIcon? = targetApp.icon.map { .appImage($0, drawingSize: 22) }
             items.insert(
                 .action(L10n.format("链接 %@", appName), actionIcon: appIcon) {
                     compactState.expand()
