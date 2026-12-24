@@ -288,6 +288,42 @@ import TextRecognition
         #expect(rep.pixelsWide > 0 && rep.pixelsHigh > 0)
     }
 
+    @Test func structuredOCRWireFormatAndReadingOrder() {
+        let blocks: [OCRHelperProtocol.TextBlock] = [
+            .init(text: "third", x: 0.1, y: 0.1, width: 0.2, height: 0.1),
+            .init(text: "right", x: 0.6, y: 0.8, width: 0.2, height: 0.1),
+            .init(text: "左", x: 0.1, y: 0.78, width: 0.2, height: 0.1),
+            .init(text: "middle", x: 0.6, y: 0.5, width: 0.2, height: 0.1),
+        ]
+        let data = OCRHelperProtocol.encodeBlocksLine(blocks)
+        #expect(data.last == 0x0A)
+        #expect(OCRHelperProtocol.decodeBlocks(data) == blocks)
+        #expect(OCRHelperProtocol.decodeBlocks(Data(data.prefix(10))) == nil)
+        #expect(OCRHelperProtocol.sortBlocksReadingOrder(blocks) == [blocks[2], blocks[1], blocks[3], blocks[0]])
+        let selection = ScreenshotOCRSelection(blocks)
+        #expect(selection.text() == "左 right\nmiddle\nthird")
+        let hits = selection.indices(intersecting: CGRect(x: 0.22, y: 0.15, width: 0.5, height: 0.3))
+        #expect(hits == [2, 1, 3])
+        #expect(selection.text(indices: Set(hits)) == "左 right\nmiddle")
+        #expect(selection.text(indices: [2, 0]) == "左\nthird")
+        #expect(selection.indices(intersecting: CGRect(x: 0, y: 0, width: 0.05, height: 1)).isEmpty)
+    }
+
+    @Test func structuredOCRHelperRecognizesTextAndDistinguishesBlankFromFailure() async throws {
+        let helper = try #require(Self.builtOCRHelper())
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        #expect(OCRHelperProtocol.blocksFlag == "--blocks")
+        #expect(OCRHelperProtocol.runHelper(paths: ["--blocks"]) == 64)
+        #expect(await OCRHelperClient.recognizeBlocks(at: url, executable: helper) == nil)
+        try renderTextPNG("").write(to: url)
+        #expect(await OCRHelperClient.recognizeBlocks(at: url, executable: helper) == [])
+        try renderTextPNG("Hello Poster 4321").write(to: url)
+        let blocks = try #require(await OCRHelperClient.recognizeBlocks(at: url, executable: helper))
+        #expect(blocks.contains { $0.text.contains("4321") })
+        #expect(blocks.allSatisfy { $0.width > 0 && $0.height > 0 && !$0.text.isEmpty })
+    }
+
     @Test func ocrHelperTimeoutLeavesRoomForColdNeuralEngineCompile() {
         // A cold compile took up to ~30 s standalone; killing the helper mid-compile discards it.
         #expect(OCRHelperClient.timeoutSeconds(for: 1) >= 120)

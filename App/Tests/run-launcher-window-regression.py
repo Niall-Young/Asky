@@ -36,6 +36,9 @@ test_source = ("PluginLauncherRegression.swift" if "--plugins" in sys.argv else
                "LauncherFilterSearchRegression.swift" if "--filter-search" in sys.argv else
                "LauncherFileSearchRegression.swift" if "--file-search" in sys.argv else
                "LauncherFolderRegression.swift" if "--folders" in sys.argv else "LauncherWindowRegression.swift")
+if "--screenshot-annotation" in sys.argv:
+    test_source = "ScreenshotAnnotationRegression.swift"
+    command += ["-j", "4"]
 if "--window-snap" in sys.argv:
     test_source = "WindowSnapRegression.swift"
     command += ["-j", "4"]

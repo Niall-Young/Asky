@@ -140,7 +140,7 @@ final class FormPickerOverlayController {
     /// Handles mouse, scroll, and keyboard events for an open picker overlay.
     /// Returns `true` when the event should be consumed.
     func handleLocalEvent(_ event: NSEvent) -> Bool {
-        guard isPresented else { return false }
+        guard isPresented, !ScreenshotSelectionOverlaySession.isOverlayVisible else { return false }
         let point = event.locationInWindow
         let window = event.window
         if event.type == .scrollWheel {
@@ -263,6 +263,7 @@ struct FormPickerOverlayPresentation: ViewModifier {
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { event in
+                guard !ScreenshotSelectionOverlaySession.isOverlayVisible else { return }
                 if let owner = controller.panelView?.window, event.object as? NSWindow === owner {
                     controller.dismiss(animated: false)
                 }

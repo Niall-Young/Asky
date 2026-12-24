@@ -21,6 +21,7 @@ let package = Package(
         .library(name: "MCPLink", targets: ["MCPLink"]),
         .library(name: "MCPGateway", targets: ["MCPGateway"]),
         .library(name: "TextRecognition", targets: ["TextRecognition"]),
+        .library(name: "ScreenshotCore", targets: ["ScreenshotCore"]),
         .executable(name: "asky-ocr", targets: ["asky-ocr"]),
     ],
     targets: [
@@ -31,6 +32,7 @@ let package = Package(
         .target(name: "Resources"),
         .target(name: "LocalStore", dependencies: ["Contracts"], linkerSettings: [.linkedLibrary("sqlite3")]),
         .target(name: "TextRecognition"),
+        .target(name: "ScreenshotCore", dependencies: ["Contracts"]),
         .target(name: "CurlShim", linkerSettings: [.linkedLibrary("curl")]),
         .executableTarget(name: "asky-ocr", dependencies: ["TextRecognition"]),
         .target(name: "ToolService", dependencies: ["Contracts", "LocalStore", "DirectActions", "Resources", "TextRecognition", "CurlShim"], linkerSettings: [.linkedLibrary("xml2")]),
@@ -55,6 +57,7 @@ let package = Package(
         .testTarget(name: "SearchTests", dependencies: ["Search", "LocalStore"]),
         .testTarget(name: "AdaptersTests", dependencies: ["Adapters", "ToolService", "LocalStore"]),
         .testTarget(name: "MCPGatewayTests", dependencies: ["MCPGateway", "MCPLink", "ToolService", "LocalStore"]),
+        .testTarget(name: "ScreenshotCoreTests", dependencies: ["ScreenshotCore"]),
     ],
     swiftLanguageModes: [.v6]
 )

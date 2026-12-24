@@ -4,6 +4,7 @@ import Contracts
 import DirectActions
 import LocalStore
 import Router
+import ScreenshotCore
 import Search
 import ToolService
 
@@ -467,7 +468,9 @@ extension LauncherModel {
             let calendarCommand = CalendarCommand(rawValue: command.id)
             let isCategory = command.id == AppModel.quicklinkCreate.0 || calendarCommand != nil || snippetCommand != nil || notepadCommand != nil
                 || ContactsCommand(rawValue: command.id) != nil || LauncherFilter(commandID: command.id) != nil
-                || ["newChat", "clipboard", "bookmark", "browserHistory", "tabs", "link", "colorPicker", "windowPreviousDisplay", "windowNextDisplay"].contains(command.id)
+                || ["newChat", "clipboard", "bookmark", "browserHistory", "tabs", "link", "colorPicker",
+                    "screenshotArea", "screenshotFullScreen", "screenshotScroll", "screenshotOCR", "screenshotPin",
+                    "windowPreviousDisplay", "windowNextDisplay"].contains(command.id)
             var exactTitle = false
             var categoryName = false
             if isCategory && !trimmed.isEmpty {
@@ -523,6 +526,16 @@ extension LauncherModel {
             ["tab", "tabs", "chrome tabs", "search tabs", "open tabs", "标签页"]
         case "colorPicker":
             ["color picker", "colour picker", "eyedropper", "取色"]
+        case "screenshotArea":
+            ["screenshot", "capture", "snip", "截屏", "区域截图", "窗口截图"]
+        case "screenshotFullScreen":
+            ["full screenshot", "fullscreen", "screen capture", "全屏", "截全屏"]
+        case "screenshotScroll":
+            ["scroll screenshot", "long screenshot", "scrolling capture", "长截图", "截长图", "滚动截图"]
+        case "screenshotOCR":
+            ["ocr", "text recognition", "extract text", "文字识别", "识别文字", "取字"]
+        case "screenshotPin":
+            ["pin", "pin image", "float", "贴图", "置顶图片"]
         case "colorHistory":
             ["color history", "颜色历史"]
         case "link", "quickLinks", AppModel.quicklinkCreate.0:
@@ -634,6 +647,11 @@ extension LauncherModel {
         if r.target.identifier == "colorPicker" {
             onHide()
             pickScreenColor(afterHiding: true)
+            return
+        }
+        if let screenshotCommand = ScreenshotCommand(rawValue: r.target.identifier) {
+            onHide()
+            onExecuteScreenshot?(screenshotCommand, true)
             return
         }
         if r.target.identifier == "windowPreviousDisplay" || r.target.identifier == "windowNextDisplay" {

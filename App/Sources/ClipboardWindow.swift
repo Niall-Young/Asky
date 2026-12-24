@@ -444,6 +444,7 @@ final class ClipboardController {
     }
 
     private func handleBlur() {
+        guard !ScreenshotSelectionOverlaySession.isOverlayVisible else { return }
         if let hostCallbacks {
             hostCallbacks.handleBlur()
             return

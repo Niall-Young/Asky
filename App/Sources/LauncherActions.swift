@@ -17,8 +17,8 @@ enum LauncherActionIcon: Equatable {
     case asky
     /// A bundled named asset.
     case asset(String)
-    /// An already resolved image.
-    case appImage(NSImage)
+    /// Draw padded app artwork larger without changing the icon's layout frame.
+    case appImage(NSImage, drawingSize: CGFloat? = nil)
     /// The logo of the application that performs the action.
     case application(bundleID: String)
     case applicationBundle(path: String)
@@ -112,8 +112,8 @@ struct LauncherActionIconView: View {
             logo(Image("AskyLogo"))
         case .asset(let name):
             logo(Image(name))
-        case .appImage(let image):
-            logo(Image(nsImage: LauncherActionAppIconCache.rasterized(image)))
+        case .appImage(let image, let drawingSize):
+            logo(Image(nsImage: LauncherActionAppIconCache.rasterized(image)), drawingSize: drawingSize)
         case .application, .applicationBundle, .defaultAppForFile, .defaultAppForURL:
             if let request = icon.artworkRequest {
                 LauncherSystemArtwork(request: request, fallback: .applications, isApplicationRow: false)
@@ -121,12 +121,13 @@ struct LauncherActionIconView: View {
         }
     }
 
-    private func logo(_ image: Image) -> some View {
-        image
+    private func logo(_ image: Image, drawingSize: CGFloat? = nil) -> some View {
+        let side = drawingSize ?? size
+        return image
             .resizable()
             .interpolation(.high)
             .scaledToFit()
-            .frame(width: size, height: size)
+            .frame(width: side, height: side)
     }
 }
 
@@ -487,10 +488,16 @@ struct MoreActionRowLabel: View {
     let title: String
     let shortcut: String?
     var minimumGap: CGFloat = 8
+    var glyphColor: ThemeColor?
 
     var body: some View {
         HStack(spacing: 8) {
-            LauncherActionIconView(icon: icon, size: 18)
+            let leadingIcon = LauncherActionIconView(icon: icon, size: 18)
+            if case .glyph = icon, let glyphColor {
+                leadingIcon.foregroundStyle(glyphColor)
+            } else {
+                leadingIcon
+            }
             Text(title).lineLimit(1)
             Spacer(minLength: minimumGap)
             if let shortcut { LauncherActionKeyCap(value: shortcut).fixedSize() }
@@ -538,7 +545,8 @@ struct LauncherActionsMenu: View {
                     }
                     Button { model.performLauncherAction(action) } label: {
                         MoreActionRowLabel(icon: Self.icon(for: action), title: action.localizedTitle,
-                                           shortcut: action.shortcut, minimumGap: 0)
+                                           shortcut: action.shortcut, minimumGap: 0,
+                                           glyphColor: action.isNegative ? nil : .kIcon)
                             .truncationMode(action.titleArgument == nil ? .tail : .middle)
                             .foregroundStyle(action.isNegative ? ThemeColor.kTextNegative : ThemeColor.kText)
                     }

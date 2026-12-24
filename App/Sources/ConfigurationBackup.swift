@@ -269,6 +269,9 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
         case .commands:
             ["aliases", "contactsEnabled", "pluginHotKeys", "pluginsEnabled", "pluginsHotKey", "applicationHotKeys", "hiddenApplicationPaths", "hiddenShortcutNames", "commandKeywords", "searchCommandHotKeys",
              "disabledBuiltInCommands", "disabledSearchCommands", "screenColorFormat", "colorPickerEnabled", "browserSearchEnabled",
+             "screenshotBeautifySettings", "screenshotEnabled", "screenshotExportFormat", "screenshotSaveDirectoryPath", "screenshotDefaultAction",
+             "screenshotIncludeWindowShadow", "screenshotIncludeCursor", "screenshotShowPreviewOverlay",
+             "screenshotPreviewPosition", "screenshotPreviewAutoDismissSeconds",
              "systemActionsEnabled", "showSystemActionsMenuBarIcon", "systemActionsMenuBarItems", "disabledSystemActions", "systemActionAliases", "systemActionsHotKey", "systemActionHotKeys",
              "systemActionConfirmationOverrides", "systemActionVolumeStep", "systemActionExcludedApps", "systemActionEjectScope", "systemActionsNowPlayingEnabled",
              "systemSettingsEnabled", "disabledSystemSettings", "systemSettingAliases", "systemSettingHotKeys", "systemSettingsHotKey",
@@ -536,7 +539,10 @@ enum ConfigurationBackupCodec {
             // Early v2 command exports omitted plugin shortcuts.
             var requiredPrefs = Set(try object(encoder.encode(SettingsPreferences())).keys)
                 .subtracting(["pluginHotKeys", "pluginsHotKey", "notepadHotKey", "showNotepadMenuBarIcon",
-                              "showSystemActionsMenuBarIcon", "systemActionsMenuBarItems"])
+                              "showSystemActionsMenuBarIcon", "systemActionsMenuBarItems",
+                              "screenshotBeautifySettings", "screenshotEnabled", "screenshotExportFormat", "screenshotSaveDirectoryPath",
+                              "screenshotDefaultAction", "screenshotIncludeWindowShadow", "screenshotIncludeCursor",
+                              "screenshotShowPreviewOverlay", "screenshotPreviewPosition", "screenshotPreviewAutoDismissSeconds"])
             if backup.includesSearchFeatureSwitches != true { requiredPrefs.subtract(["colorPickerEnabled", "browserSearchEnabled"]) }
             if backup.includesBuiltInSwitches != true { requiredPrefs.remove("snippetsEnabled") }
             if backup.includesContactsFeatureSwitch != true { requiredPrefs.remove("contactsEnabled") }

@@ -1,0 +1,1614 @@
+import AppKit
+import ScreenCaptureKit
+import ScreenshotCore
+import SwiftUI
+import TextRecognition
+
+@main @MainActor
+private enum ScreenshotAnnotationRegression {
+    // Exercise AppKit's real text view without showing or focusing a window.
+    private final class HiddenPanel: NSPanel {
+        override var canBecomeKey: Bool { false }
+        override func makeKey() {}
+        override func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {}
+    }
+
+    static func main() async throws {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        let symbols: [ScreenshotAnnotationTool: String] = [
+            .pen: "screenshot-pencil", .highlighter: "mark-pen", .text: "text-2",
+            .stepNumber: "numbers-09-sort-ascending", .mosaic: "mosaic",
+            .spotlight: "focus", .magnifier: "image-upscale",
+        ]
+        for (tool, name) in symbols {
+            precondition(tool.symbol == name && MingCute.image(name).isValid)
+        }
+        precondition(ScreenshotAnnotationTool.pen.shortcut == "B")
+        precondition(ScreenshotAnnotationTool.allCases.allSatisfy { $0.shortcut != "P" })
+        precondition(LauncherFunctionIcon.Kind.screenshotOCR.symbol == "scan-text")
+        for name in [LauncherFunctionIcon.Kind.screenshotOCR.symbol, "corner-up-left", "corner-up-right"] {
+            precondition(MingCute.image(name).isValid)
+        }
+        try await checkPinMenu()
+        checkPinBorderAndExternalHUD()
+        checkFloatingSurfaceLegacyFallback()
+        checkToolbarCursor()
+        checkInspectorHeight()
+        checkBeautifyPreview()
+        checkTransparentWindow()
+        checkSelection()
+        checkBeautifyTransition()
+        checkPinEditing()
+        try await checkOverlayConcurrencyAndCleanup()
+        try await checkBeautifyPreferences()
+        try await checkWallpaperPreview()
+        checkOCR()
+        for overlay in [true, false] { checkText(inOverlay: overlay) }
+        print("PASS screenshot icons, inspector heights, text input, re-editing, export and history in overlay and editor")
+    }
+
+    private static func checkPinEditing() {
+        final class OffscreenPin: ScreenshotPinPanel {
+            var orders: [Bool] = []
+            override var canBecomeKey: Bool { false }
+            override func orderFrontRegardless() { orders.append(true) }
+            override func orderOut(_ sender: Any?) { orders.append(false) }
+            override func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {}
+        }
+
+        let context = CGContext(data: nil, width: 400, height: 200, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let image = context.makeImage()!
+        let rect = CGRect(x: 40, y: 60, width: 200, height: 100)
+        let artwork = ScreenshotArtwork(image: image, viewport: rect, document: .init())
+        for mode in [ScreenshotEditorPanelMode.none, .beautify, .ocr] {
+            let panel = OffscreenPin(contentRect: rect)
+            var finish: (@MainActor (ScreenshotEditorWindow.CloseReason) -> Void)?
+            var closed: [UUID] = []
+            let id = UUID()
+            let callbacks = ScreenshotPinCallbacks(onEdit: { input, _, source, requested, originRect, completion in
+                precondition(input === image && source?.image === image && requested == mode)
+                precondition(originRect == rect)
+                precondition(panel.orders.last == false, "Hide the pin before opening the editor")
+                finish = completion
+            }, onCopy: { _ in }, onSave: { _, _ in }, onAskAI: { _, _ in })
+            let pin = ScreenshotPinWindowController(
+                id: id, image: image, artwork: artwork, label: nil, initialScreenRect: rect,
+                callbacks: callbacks, makePanel: { _ in panel }, onClose: { closed.append($0) }, onCloseAll: {}
+            )
+            pin.show()
+            panel.alphaValue = 0.6
+            let frame = panel.frame
+            pin.edit(mode)
+            pin.edit(mode)
+            precondition(panel.orders == [true, false] && closed.isEmpty)
+            finish?(.dismiss)
+            precondition(panel.orders == [true, false, true] && closed.isEmpty)
+            precondition(panel.frame == frame && abs(panel.alphaValue - 0.6) < 0.001)
+            pin.edit(mode)
+            if mode == .ocr {
+                pin.dismiss()
+                finish?(.dismiss)
+            } else {
+                finish?(.pin)
+            }
+            precondition(closed == [id] && panel.orders.filter { $0 }.count == 2)
+        }
+
+        // Beautified pin maps originScreenRect to its inner screenshot frame.
+        let beautySettings = ScreenshotBeautifySettings(isEnabled: true, backdrop: .gradient(.aurora), padding: 72,
+                                                        cornerRadius: 18, aspectRatio: .ratio1x1, position: .center)
+        let beautifiedArtwork = ScreenshotArtwork(image: image, viewport: rect, document: .init(), beautify: beautySettings)
+        let beautyLayout = ScreenshotBeautifyLayout(image: image, settings: beautySettings)
+        let beautyFrame = CGRect(x: 100, y: 120, width: 320, height: 320)
+        var capturedOrigin: CGRect?
+        let beautyPanel = OffscreenPin(contentRect: beautyFrame)
+        let beautyPin = ScreenshotPinWindowController(
+            id: UUID(), image: image, artwork: beautifiedArtwork, label: nil, initialScreenRect: beautyFrame,
+            callbacks: ScreenshotPinCallbacks(onEdit: { _, _, _, _, originRect, completion in
+                capturedOrigin = originRect
+                completion(.dismiss)
+            }, onCopy: { _ in }, onSave: { _, _ in }, onAskAI: { _, _ in }),
+            makePanel: { _ in beautyPanel }, onClose: { _ in }, onCloseAll: {}
+        )
+        beautyPin.show()
+        beautyPin.edit(.ocr)
+        let expectedInner = CGRect(
+            x: beautyFrame.minX + beautyLayout.frame.minX * (beautyFrame.width / beautyLayout.canvas.width),
+            y: beautyFrame.minY + beautyLayout.frame.minY * (beautyFrame.height / beautyLayout.canvas.height),
+            width: beautyLayout.frame.width * (beautyFrame.width / beautyLayout.canvas.width),
+            height: beautyLayout.frame.height * (beautyFrame.height / beautyLayout.canvas.height)
+        )
+        precondition(capturedOrigin != nil && abs(capturedOrigin!.minX - expectedInner.minX) < 0.01 &&
+                     abs(capturedOrigin!.minY - expectedInner.minY) < 0.01 &&
+                     abs(capturedOrigin!.width - expectedInner.width) < 0.01 &&
+                     abs(capturedOrigin!.height - expectedInner.height) < 0.01)
+
+        // Turning off Beautify or OCR returns to the pin/selection unless the user entered annotation mode or edited.
+        var pinBeautify = ScreenshotEditorReturnState(source: .pin(wasBeautified: false), entryPanel: .beautify, initialPanel: .beautify)
+        precondition(pinBeautify.actionForToggleBeautify(currentPanel: .beautify, hasAnnotationEdits: false) == .returnToSource)
+        precondition(pinBeautify.actionForToggleBeautify(currentPanel: .beautify, hasAnnotationEdits: true) == .setPanel(.none))
+        precondition(pinBeautify.actionForToggleOCR(currentPanel: .beautify, isBeautifyActive: true, hasAnnotationEdits: false) == .setPanel(.ocr))
+        precondition(pinBeautify.actionForToggleOCR(currentPanel: .ocr, isBeautifyActive: true, hasAnnotationEdits: false) == .dismissOCR)
+
+        var pinOCR = ScreenshotEditorReturnState(source: .pin(wasBeautified: false), entryPanel: .ocr, initialPanel: .ocr)
+        precondition(pinOCR.actionForToggleOCR(currentPanel: .ocr, isBeautifyActive: false, hasAnnotationEdits: false) == .returnToSource)
+        pinOCR.exitOCRForAnnotation()
+        precondition(pinOCR.actionForToggleOCR(currentPanel: .ocr, isBeautifyActive: false, hasAnnotationEdits: false) == .dismissOCR)
+
+        var beautifiedPinOCR = ScreenshotEditorReturnState(source: .pin(wasBeautified: true), entryPanel: .ocr, initialPanel: .ocr)
+        precondition(beautifiedPinOCR.actionForToggleOCR(currentPanel: .ocr, isBeautifyActive: true, hasAnnotationEdits: false) == .returnToSource)
+        precondition(beautifiedPinOCR.actionForToggleBeautify(currentPanel: .ocr, hasAnnotationEdits: false) == .setPanel(.beautify))
+        precondition(beautifiedPinOCR.actionForToggleOCR(currentPanel: .ocr, isBeautifyActive: true, hasAnnotationEdits: false) == .dismissOCR)
+
+        var beautifiedPinBeautify = ScreenshotEditorReturnState(source: .pin(wasBeautified: true), entryPanel: .beautify, initialPanel: .beautify)
+        precondition(beautifiedPinBeautify.actionForToggleBeautify(currentPanel: .beautify, hasAnnotationEdits: false) == .setPanel(.none))
+
+        var pinAnnotate = ScreenshotEditorReturnState(source: .pin(wasBeautified: false), entryPanel: .none, initialPanel: .none)
+        precondition(pinAnnotate.actionForToggleBeautify(currentPanel: .beautify, hasAnnotationEdits: false) == .setPanel(.none))
+        precondition(pinAnnotate.actionForToggleOCR(currentPanel: .ocr, isBeautifyActive: false, hasAnnotationEdits: false) == .dismissOCR)
+
+        var selectionOCR = ScreenshotEditorReturnState(source: .selection, entryPanel: .ocr, initialPanel: .ocr)
+        precondition(selectionOCR.actionForToggleOCR(currentPanel: .ocr, isBeautifyActive: false, hasAnnotationEdits: false) == .returnToSource)
+        var selectionBeautify = ScreenshotEditorReturnState(source: .selection, entryPanel: .beautify, initialPanel: .beautify)
+        precondition(selectionBeautify.actionForToggleBeautify(currentPanel: .beautify, hasAnnotationEdits: true) == .returnToSource)
+        precondition(selectionBeautify.actionForToggleOCR(currentPanel: .ocr, isBeautifyActive: true, hasAnnotationEdits: false) == .dismissOCR)
+
+        var standalone = ScreenshotEditorReturnState(source: .standalone, entryPanel: .beautify, initialPanel: .beautify)
+        precondition(standalone.actionForToggleBeautify(currentPanel: .beautify, hasAnnotationEdits: false) == .setPanel(.none))
+        precondition(standalone.actionForToggleOCR(currentPanel: .ocr, isBeautifyActive: false, hasAnnotationEdits: false) == .dismissOCR)
+
+        print("PASS pin suspension, restoration, replacement, return transitions and dismissal for annotation, beautify and OCR")
+    }
+
+    private static func moreAnchor(in view: NSView) -> SettingsMoreMenuAnchorView? {
+        if let anchor = view as? SettingsMoreMenuAnchorView { return anchor }
+        for child in view.subviews where !child.isHidden {
+            if let result = moreAnchor(in: child) { return result }
+        }
+        return nil
+    }
+
+    private static func checkPinMenu() async throws {
+        let visible = CGRect(x: -1440, y: 160, width: 1440, height: 860)
+        for y in [visible.minY + 20, visible.midY, visible.maxY - 48] {
+            for x in [visible.minX + 12 + 84, visible.maxX - 48] {
+                let anchor = CGRect(x: x, y: y, width: 36, height: 36)
+                let layout = ScreenshotPinMenuLayout(anchor: anchor, visibleFrame: visible,
+                                                     size: CGSize(width: 168, height: 406))
+                func screenRect(_ rect: CGRect) -> CGRect {
+                    CGRect(x: layout.frame.minX + rect.minX, y: layout.frame.maxY - rect.maxY,
+                           width: rect.width, height: rect.height)
+                }
+                precondition(screenRect(layout.trigger) == anchor)
+                let menu = screenRect(layout.placement.menuRect)
+                precondition(visible.contains(menu))
+                precondition(menu.contains(CGRect(x: anchor.maxX - 120, y: anchor.minY, width: 120, height: 36)))
+                if y != visible.midY { precondition(layout.placement.expandsUpward == (y < visible.midY)) }
+            }
+        }
+
+        let context = CGContext(data: nil, width: 400, height: 200, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let expectedTitles = [L10n.text("编辑标注"), L10n.text("美化"), L10n.text("提取文字"), L10n.text("问 Asky"),
+                              L10n.text("透明度"), L10n.text("缩放比例"), L10n.text("关闭全部贴图")]
+        let screenFrame = NSScreen.main!.visibleFrame
+        for width: CGFloat in [170, 220, 322, 340, 480] {
+            let rect = CGRect(x: screenFrame.minX + 100, y: screenFrame.minY + 80, width: width, height: 100)
+            let panel = ScreenshotPinPanel(contentRect: rect)
+            panel.appearance = NSAppearance(named: width == 322 ? .darkAqua : .aqua)
+            var closedAll = 0
+            var closedCurrent = 0
+            let pin = ScreenshotPinWindowController(
+                id: UUID(), image: context.makeImage()!, artwork: nil, label: nil, initialScreenRect: rect,
+                callbacks: ScreenshotPinCallbacks(onEdit: { _, _, _, _, _, _ in }, onCopy: { _ in },
+                                                  onSave: { _, _ in }, onAskAI: { _, _ in }),
+                makePanel: { _ in panel }, onClose: { _ in closedCurrent += 1 }, onCloseAll: { closedAll += 1 }
+            )
+            defer { pin.dismiss() }
+            let canvas = panel.contentView!
+            canvas.mouseEntered(with: NSEvent.enterExitEvent(with: .mouseEntered, location: .zero, modifierFlags: [],
+                                                            timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0,
+                                                            trackingNumber: 0, userData: nil)!)
+            canvas.layoutSubtreeIfNeeded()
+            if let contextMenu = canvas.menu(for: NSEvent()) {
+                let titles = contextMenu.items.filter { !$0.isSeparatorItem }.map(\.title)
+                precondition(titles.count == 10 && titles.suffix(2) == [L10n.text("关闭贴图"), L10n.text("关闭全部贴图")])
+                let opacity = contextMenu.item(withTitle: L10n.text("透明度"))!.submenu!
+                let zoom = contextMenu.item(withTitle: L10n.text("缩放比例"))!.submenu!
+                precondition(opacity.items.map(\.title) == ["100%", "80%", "60%", "40%"])
+                precondition(zoom.items.map(\.title) == ["25%", "50%", "75%", "100%", "125%", "150%", "200%", "300%", "400%"])
+                precondition(zoom.item(withTitle: "100%")?.state == .on)
+                zoom.performActionForItem(at: zoom.indexOfItem(withTitle: "200%"))
+                precondition(panel.frame.size == CGSize(width: width * 2, height: rect.height * 2))
+                zoom.performActionForItem(at: zoom.indexOfItem(withTitle: "100%"))
+                precondition(panel.frame == rect)
+                canvas.layoutSubtreeIfNeeded()
+                contextMenu.performActionForItem(at: contextMenu.numberOfItems - 1)
+                precondition(closedAll == 1 && closedCurrent == 0)
+            } else {
+                preconditionFailure("Missing pin right-click context menu")
+            }
+            guard let button = moreAnchor(in: canvas) else { preconditionFailure("Missing pin menu trigger") }
+            let close = canvas.subviews.first { $0.frame.size == ScreenshotPinHUDLayout.closeButtonSize }!
+            precondition(!close.isHidden)
+            let origin = panel.convertToScreen(button.convert(button.bounds, to: nil))
+            button.openMenu()
+            canvas.layoutSubtreeIfNeeded()
+            precondition(!close.isHidden, "The pin close button must remain mounted behind the menu")
+            try await Task.sleep(for: .milliseconds(200))
+            let presenter = SettingsMoreMenuPresenter.shared
+            guard let overlay = presenter.activeOverlay, let window = overlay.window else {
+                preconditionFailure("Pin did not open the shared menu")
+            }
+            let model = overlay.model
+            precondition(!window.isVisible && !panel.isVisible && window !== panel)
+            precondition(model.motion == .quick && model.isExpanded && model.menuRows == .settings)
+            precondition(model.triggerRect.size == CGSize(width: 36, height: 36))
+            precondition(window.level > panel.level)
+            let toolbar = CGRect(x: origin.maxX - 120, y: origin.minY, width: 120, height: 36)
+            let menu = model.placement.menuRect
+            let screenMenu = CGRect(x: window.frame.minX + menu.minX, y: window.frame.maxY - menu.maxY,
+                                    width: menu.width, height: menu.height)
+            precondition(screenMenu.contains(toolbar), "Menu \(screenMenu) must cover toolbar \(toolbar) on pin \(panel.frame)")
+            for x in [toolbar.minX + 22, toolbar.minX + 56, origin.midX] {
+                let point = window.convertPoint(fromScreen: CGPoint(x: x, y: origin.midY))
+                precondition(overlay.containsWindowPoint(point) && overlay.hitTest(point) != nil)
+            }
+            precondition(window.frame.minX + model.triggerRect.minX == origin.minX)
+            precondition(window.frame.maxY - model.triggerRect.maxY == origin.minY)
+            precondition(model.entries.filter(\.isSelectable).compactMap(\.title) == expectedTitles,
+                         "Width \(width) got \(model.entries.filter(\.isSelectable).compactMap(\.title))")
+            precondition(model.entries.filter(\.isSelectable).allSatisfy { $0.resolvedActionIcon != nil })
+            let root = model.placement.menuRect
+            precondition(root.size == SettingsMoreMenuPlacement.contentSize(entries: model.entries))
+            let opacity = model.entries.first { $0.title == L10n.text("透明度") }!
+            let zoom = model.entries.first { $0.title == L10n.text("缩放比例") }!
+            precondition(opacity.value == "100%" && zoom.value == "100%")
+            precondition(model.entries.first?.icon == "line-squiggle" && model.entries.last?.icon == "xmark.circle")
+            for x in [visible.minX + 12 + 84, visible.maxX - 48] {
+                for y in [visible.minY + 20, visible.maxY - 48] {
+                    let layout = ScreenshotPinMenuLayout(anchor: CGRect(x: x, y: y, width: 36, height: 36),
+                                                         visibleFrame: visible, size: root.size, entries: model.entries)
+                    precondition(layout.submenuRects.count == 2)
+                    for child in layout.submenuRects.values {
+                        let parent = layout.placement.menuRect
+                        precondition(x < visible.midX ? child.minX > parent.maxX : child.maxX < parent.minX)
+                        let screen = CGRect(x: layout.frame.minX + child.minX, y: layout.frame.maxY - child.maxY,
+                                            width: child.width, height: child.height)
+                        precondition(visible.contains(screen))
+                    }
+                }
+            }
+            model.onInvoke(opacity.id)
+            precondition(model.submenuEntries.compactMap(\.title) == ["100%", "80%", "60%", "40%"])
+            precondition(model.submenuEntries.first?.trailingIcon == "checkmark")
+            precondition(model.entries.compactMap(\.title) == expectedTitles && model.placement.menuRect == root)
+            canvas.layoutSubtreeIfNeeded()
+            precondition(!close.isHidden && moreAnchor(in: canvas) === button)
+            let child = model.submenuRect!
+            let point = CGPoint(x: child.midX, y: window.frame.height - child.midY)
+            precondition(overlay.containsWindowPoint(point) && overlay.hitTest(point) != nil)
+            precondition(model.handleSubmenuKey(53) && model.submenuRect == nil && !model.isClosing)
+            precondition(!overlay.containsWindowPoint(point))
+            model.moveHighlight(delta: 1)
+            precondition(model.highlightedID == zoom.id && model.handleSubmenuKey(124))
+            let selected = model.submenuEntries.first { $0.title == "100%" }!
+            precondition(selected.trailingIcon == "checkmark" && model.highlightedID == selected.id)
+            precondition(model.handleSubmenuKey(123) && model.submenuRect == nil)
+            model.hover(zoom.id, inSubmenu: false)
+            try await Task.sleep(for: .milliseconds(240))
+            precondition(model.placement.menuRect == root && model.submenuID == zoom.id)
+            if width == 322 {
+                model.onInvoke(model.submenuEntries.first { $0.title == "150%" }!.id)
+                precondition(panel.frame.size == CGSize(width: 483, height: 150))
+                let reset = canvas.menu(for: NSEvent())!.item(withTitle: L10n.text("缩放比例"))!.submenu!
+                precondition(reset.item(withTitle: "150%")?.state == .on)
+                reset.performActionForItem(at: reset.indexOfItem(withTitle: "100%"))
+                precondition(panel.frame.size == rect.size)
+            } else if width == 480 {
+                model.onInvoke(model.entries.last!.id)
+                precondition(closedAll == 2 && closedCurrent == 0)
+            } else {
+                model.onInvoke(opacity.id)
+                model.onInvoke(model.submenuEntries.first { $0.title == "60%" }!.id)
+                precondition(abs(panel.alphaValue - 0.6) < 0.001)
+                let updated = canvas.menu(for: NSEvent())!.item(withTitle: L10n.text("透明度"))!.submenu!
+                precondition(updated.item(withTitle: "60%")?.state == .on)
+            }
+            try await Task.sleep(for: .milliseconds(180))
+            precondition(presenter.activeOverlay == nil)
+            canvas.layoutSubtreeIfNeeded()
+            precondition(!close.isHidden, "Close must stay visible while the pin is hovered")
+        }
+        print("PASS pin More menu, side submenus, keyboard navigation, opacity, zoom, reset and Close All Pins")
+    }
+
+    private static func checkPinBorderAndExternalHUD() {
+        let originalBrand = BrandTheme.shared.color
+        defer { BrandTheme.shared.color = originalBrand }
+
+        // 1. Default resting border uses the selected brand color (not hover-only green).
+        let lightAppearance = NSAppearance(named: .aqua)!
+        let darkAppearance = NSAppearance(named: .darkAqua)!
+        for brand in [BrandColor.purple, .blue, .orange] {
+            BrandTheme.shared.color = brand
+            let resting = ScreenshotPinBorderStyle.resolved(
+                isActive: false,
+                size: CGSize(width: 240, height: 140)
+            )
+            precondition(resting.lineWidth == 2.0, "Default pin border must be visible at rest")
+            for appearance in [lightAppearance, darkAppearance] {
+                var actual: NSColor?
+                var expected: NSColor?
+                appearance.performAsCurrentDrawingAppearance {
+                    actual = resting.color.usingColorSpace(.sRGB)
+                    expected = brand.nsColor.withAlphaComponent(0.9).usingColorSpace(.sRGB)
+                }
+                guard let actual, let expected else { preconditionFailure("Unable to resolve brand border color") }
+                precondition(
+                    abs(actual.redComponent - expected.redComponent) < 0.01
+                        && abs(actual.greenComponent - expected.greenComponent) < 0.01
+                        && abs(actual.blueComponent - expected.blueComponent) < 0.01
+                        && abs(actual.alphaComponent - expected.alphaComponent) < 0.01,
+                    "Pin resting border must match brand color \(brand.rawValue)"
+                )
+            }
+        }
+
+        // Render a resting (non-hovered, non-focused) pin canvas and sample its edge pixel to confirm brand color.
+        BrandTheme.shared.color = .purple
+        let whiteCtx = CGContext(data: nil, width: 120, height: 120, bitsPerComponent: 8, bytesPerRow: 0,
+                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        whiteCtx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+        whiteCtx.fill(CGRect(x: 0, y: 0, width: 120, height: 120))
+        let whiteImage = whiteCtx.makeImage()!
+
+        let borderRect = CGRect(x: 200, y: 200, width: 60, height: 60)
+        let borderPanel = ScreenshotPinPanel(contentRect: borderRect)
+        borderPanel.appearance = lightAppearance
+        let borderPin = ScreenshotPinWindowController(
+            id: UUID(), image: whiteImage, artwork: nil, label: nil, initialScreenRect: borderRect,
+            callbacks: ScreenshotPinCallbacks(onEdit: { _, _, _, _, _, _ in }, onCopy: { _ in },
+                                              onSave: { _, _ in }, onAskAI: { _, _ in }),
+            makePanel: { _ in borderPanel }, onClose: { _ in }, onCloseAll: {}
+        )
+        defer { borderPin.dismiss() }
+        let borderCanvas = borderPanel.contentView!
+        borderCanvas.appearance = lightAppearance
+        guard let rep = borderCanvas.bitmapImageRepForCachingDisplay(in: borderCanvas.bounds) else {
+            preconditionFailure("Failed to allocate pin border bitmap")
+        }
+        borderCanvas.cacheDisplay(in: borderCanvas.bounds, to: rep)
+        // Sample the middle of the top edge (away from rounded corners) where the 2pt brand border sits.
+        guard let edgeColor = rep.colorAt(x: Int(rep.pixelsWide / 2), y: 0)?.usingColorSpace(.sRGB) else {
+            preconditionFailure("Failed to sample pin border pixel")
+        }
+        // Purple brand color in light mode is #6A4FE0 (B > R > G), definitely not green (G > R, G > B).
+        precondition(
+            edgeColor.blueComponent > 0.7 && edgeColor.blueComponent > edgeColor.greenComponent + 0.3,
+            "Resting pin edge should draw purple brand border, got \(edgeColor)"
+        )
+
+        // Standard pin corner radius matches LauncherLayout.shellCornerRadius (24 pt) and scales down on tiny pins.
+        precondition(ScreenshotPinBorderStyle.cornerRadius(for: CGSize(width: 240, height: 140)) == LauncherLayout.shellCornerRadius)
+        precondition(ScreenshotPinBorderStyle.cornerRadius(for: CGSize(width: 16, height: 16)) < 8)
+        precondition(ScreenshotPinBorderStyle.resolved(isActive: false, size: CGSize(width: 10, height: 10)).lineWidth <= 2.0)
+
+        // 2. External HUD threshold and geometry across edges and tiny/panoramic shapes.
+        precondition(!ScreenshotPinHUDLayout.shouldUseExternalHUD(pinSize: CGSize(width: 170, height: 84)))
+        precondition(ScreenshotPinHUDLayout.shouldUseExternalHUD(pinSize: CGSize(width: 169, height: 100)))
+        precondition(ScreenshotPinHUDLayout.shouldUseExternalHUD(pinSize: CGSize(width: 300, height: 83)))
+        precondition(ScreenshotPinHUDLayout.shouldUseExternalHUD(pinSize: CGSize(width: 40, height: 40)))
+
+        let visible = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let toolbarSize = CGSize(width: 128, height: 42)
+        let samplePins: [CGRect] = [
+            CGRect(x: 680, y: 420, width: 48, height: 48),     // center tiny square
+            CGRect(x: 680, y: 12, width: 40, height: 20),      // bottom-edge ultra-short
+            CGRect(x: 680, y: 868, width: 40, height: 20),     // top-edge ultra-short
+            CGRect(x: 1388, y: 856, width: 40, height: 24),    // top-right corner
+            CGRect(x: 12, y: 12, width: 40, height: 24),       // bottom-left corner
+            CGRect(x: 0, y: 450, width: 1440, height: 36),     // full-width short strip
+            CGRect(x: 20, y: 200, width: 48, height: 320),     // tall narrow strip
+        ]
+        for pinRect in samplePins {
+            let layout = ScreenshotPinHUDLayout(pinFrame: pinRect, visibleFrame: visible, toolbarSize: toolbarSize)
+            precondition(visible.contains(layout.toolbarFrame), "Toolbar must stay inside screen for \(pinRect)")
+            precondition(visible.contains(layout.closeFrame), "Close button must stay inside screen for \(pinRect)")
+            precondition(!layout.toolbarFrame.intersects(pinRect), "Toolbar must stay outside pin \(pinRect)")
+            precondition(layout.closeFrame.intersects(pinRect), "Close button should straddle top-right corner of pin \(pinRect)")
+            precondition(!layout.toolbarFrame.intersects(layout.closeFrame), "Toolbar and close must not overlap for \(pinRect)")
+        }
+
+        // Hover bridge keeps controls alive in the gap between the pin and external HUD controls,
+        // while the close button straddles the top-right corner (overlapping part of the pin and extending outside).
+        let centerPin = CGRect(x: 680, y: 420, width: 48, height: 48)
+        let centerLayout = ScreenshotPinHUDLayout(pinFrame: centerPin, visibleFrame: visible, toolbarSize: toolbarSize)
+        precondition(centerLayout.toolbarBelow && centerLayout.closeOnRight)
+        precondition(centerLayout.closeFrame.intersects(centerPin) && !centerPin.contains(centerLayout.closeFrame))
+        precondition(centerLayout.closeFrame.maxX > centerPin.maxX && centerLayout.closeFrame.maxY > centerPin.maxY)
+        precondition(centerLayout.isPointInHoverZone(CGPoint(x: centerPin.midX, y: centerPin.minY - 3), pinFrame: centerPin))
+        precondition(centerLayout.isPointInHoverZone(CGPoint(x: centerLayout.closeFrame.midX, y: centerLayout.closeFrame.midY), pinFrame: centerPin))
+        precondition(!centerLayout.isPointInHoverZone(CGPoint(x: 100, y: 100), pinFrame: centerPin))
+
+        // 3. End-to-end controller verification for tiny pins: internal HUD stays hidden, external toolbar + close mount outside.
+        let smallRects = [
+            CGRect(x: 400, y: 300, width: 60, height: 40),
+            CGRect(x: 400, y: 300, width: 280, height: 48),
+        ]
+        for smallRect in smallRects {
+            let panel = ScreenshotPinPanel(contentRect: smallRect)
+            let pin = ScreenshotPinWindowController(
+                id: UUID(), image: whiteImage, artwork: nil, label: nil, initialScreenRect: smallRect,
+                callbacks: ScreenshotPinCallbacks(onEdit: { _, _, _, _, _, _ in }, onCopy: { _ in },
+                                                  onSave: { _, _ in }, onAskAI: { _, _ in }),
+                makePanel: { _ in panel }, onClose: { _ in }, onCloseAll: {}
+            )
+            defer { pin.dismiss() }
+            let canvas = panel.contentView!
+            canvas.mouseEntered(with: NSEvent.enterExitEvent(with: .mouseEntered, location: .zero, modifierFlags: [],
+                                                            timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0,
+                                                            trackingNumber: 0, userData: nil)!)
+            canvas.layoutSubtreeIfNeeded()
+            precondition(canvas.subviews.allSatisfy(\.isHidden), "Small pin \(smallRect) must not place HUD controls inside the image")
+            guard let extToolbar = pin.externalToolbarPanel, let extClose = pin.externalClosePanel else {
+                preconditionFailure("Small pin \(smallRect) must create external toolbar and close panels on hover")
+            }
+            precondition(!extToolbar.frame.intersects(panel.frame), "External toolbar must sit outside \(smallRect)")
+            precondition(extClose.frame.intersects(panel.frame) && !panel.frame.contains(extClose.frame),
+                         "External close button must straddle top-right corner of \(smallRect)")
+            precondition(!extToolbar.frame.intersects(extClose.frame), "External toolbar and close must not overlap")
+            precondition((120...130).contains(extToolbar.frame.width), "Unexpected toolbar width \(extToolbar.frame.width)")
+
+            guard let extToolbarContent = extToolbar.contentView else { preconditionFailure("Missing external toolbar") }
+            guard let anchor = moreAnchor(in: extToolbarContent) else { preconditionFailure("Missing external More button") }
+            if let toolbarRep = extToolbarContent.bitmapImageRepForCachingDisplay(in: extToolbarContent.bounds) {
+                extToolbarContent.cacheDisplay(in: extToolbarContent.bounds, to: toolbarRep)
+                for (cx, cy) in [(0, 0), (toolbarRep.pixelsWide - 1, 0), (0, toolbarRep.pixelsHigh - 1),
+                                 (toolbarRep.pixelsWide - 1, toolbarRep.pixelsHigh - 1)] {
+                    let alpha = toolbarRep.colorAt(x: cx, y: cy)?.alphaComponent ?? 1
+                    precondition(alpha < 0.05, "External toolbar corner (\(cx),\(cy)) must stay transparent (unclipped capsule), got alpha \(alpha)")
+                }
+            }
+            anchor.openMenu()
+            let presenter = SettingsMoreMenuPresenter.shared
+            guard let overlay = presenter.activeOverlay, let menuWindow = overlay.window else {
+                preconditionFailure("Missing external menu")
+            }
+            let model = overlay.model
+            precondition(menuWindow.level > extClose.level && menuWindow.level > extToolbar.level)
+            precondition(model.placement.menuRect.contains(model.triggerRect))
+            if smallRect.width == 60 {
+                // With a narrow pin the menu covers the close control. It must own the click there.
+                let center = CGPoint(x: extClose.frame.midX, y: extClose.frame.midY)
+                let point = menuWindow.convertPoint(fromScreen: center)
+                precondition(overlay.containsWindowPoint(point) && overlay.hitTest(point) != nil)
+            }
+            let closeFrame = extClose.frame
+            model.onInvoke(model.entries.first { $0.title == L10n.text("缩放比例") }!.id)
+            panel.setFrameOrigin(CGPoint(x: smallRect.minX + 20, y: smallRect.minY))
+            panel.onFrameDidMove?()
+            precondition(extClose.frame == closeFrame.offsetBy(dx: 20, dy: 0))
+            precondition(menuWindow.level > extClose.level)
+            model.onInvoke(model.submenuEntries.first { $0.title == "200%" }!.id)
+            precondition(panel.frame.size == CGSize(width: smallRect.width * 2, height: smallRect.height * 2))
+            presenter.dismiss(animated: false)
+        }
+
+        print("PASS pin default brand border and small-pin external hover toolbar and close button")
+    }
+
+    private static func checkOCR() {
+        let context = CGContext(data: nil, width: 400, height: 200, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let settings = ScreenshotBeautifySettings(isEnabled: true, backdrop: .gradient(.aurora), padding: 72,
+                                                  cornerRadius: 18, aspectRatio: .ratio1x1, position: .bottomRight)
+        let source = ScreenshotArtwork(image: context.makeImage()!, viewport: CGRect(x: 0, y: 0, width: 200, height: 100),
+                                       document: .init(), beautify: settings)
+        let beauty = ScreenshotBeautifySession(source: source, initialPanel: .ocr)
+        let layout = ScreenshotBeautifyLayout(image: source.image, settings: settings)
+        func checkPanel(_ mode: ScreenshotEditorPanelMode) {
+            precondition(beauty.panelMode == mode && beauty.settings == settings)
+            let output = ScreenshotBeautifyRenderer.render(baseImage: source.image, annotations: source.document,
+                                                           settings: beauty.settings, backdropImage: nil)!
+            precondition(output.width == Int(layout.canvas.width) && output.height == Int(layout.canvas.height))
+        }
+        checkPanel(.ocr)
+        beauty.dismissOCR()
+        checkPanel(.beautify)
+        beauty.setPanel(.ocr)
+        checkPanel(.ocr)
+        beauty.dismissOCR()
+        checkPanel(.beautify)
+        beauty.setPanel(.ocr)
+        checkPanel(.ocr)
+        let raw = source.forEditor(.ocr, settings: .init(backdrop: .none))
+        let fromOCR = ScreenshotBeautifySession(source: raw, initialPanel: .ocr, defaultBeautifySettings: raw.beautify)
+        precondition(!fromOCR.settings.isActive)
+        fromOCR.dismissOCR()
+        precondition(fromOCR.panelMode == .none && fromOCR.settings == raw.beautify)
+        fromOCR.setPanel(.ocr)
+        fromOCR.setPanel(.beautify)
+        precondition(fromOCR.settings.isActive && fromOCR.settings.backdrop == .gradient(.aurora))
+        fromOCR.setPanel(.none)
+        precondition(!fromOCR.settings.isEnabled)
+        fromOCR.setPanel(.beautify)
+        precondition(fromOCR.settings.isActive)
+
+        let ocr = ScreenshotOCRSession()
+        let blocks: [OCRHelperProtocol.TextBlock] = [
+            .init(text: "Hello", x: 0.125, y: 0.75, width: 0.25, height: 0.125),
+            .init(text: "世界", x: 0.5, y: 0.75, width: 0.25, height: 0.125),
+            .init(text: "Second", x: 0.125, y: 0.25, width: 0.25, height: 0.125),
+        ]
+        precondition(blocks[0].topLeftRect == CGRect(x: 0.125, y: 0.125, width: 0.25, height: 0.125))
+        ocr.finish(blocks)
+        precondition(ocr.fullText == "Hello 世界\nSecond" && ocr.preferredSelectedCopyText == nil)
+        ocr.updateMarquee(CGRect(x: 0.7, y: 0.2, width: -0.5, height: -0.1))
+        precondition(ocr.marqueeNormalizedRect != nil && ocr.selectedBlockIndices == [0, 1])
+        ocr.endMarquee()
+        precondition(ocr.marqueeNormalizedRect == nil && ocr.displayedText == "Hello 世界")
+        precondition(ocr.preferredSelectedCopyText == ocr.boxedText)
+        let panel = HiddenPanel(contentRect: CGRect(x: 0, y: 0, width: 712, height: 500),
+                                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        let inspector = ScreenshotOCRInspector(ocr: ocr)
+        let host = NSHostingView(rootView: inspector.environment(\.colorScheme, .light))
+        host.frame = CGRect(x: 400, y: 0, width: 312, height: 500)
+        panel.contentView!.addSubview(host)
+        host.layoutSubtreeIfNeeded()
+        guard let view = ocr.textView else { preconditionFailure("Missing extracted text view") }
+        precondition(!view.isEditable && view.isSelectable && view.string == ocr.boxedText)
+        view.setSelectedRange(NSRange(location: 6, length: 2))
+        for scheme in [ColorScheme.light, .dark] {
+            host.rootView = inspector.environment(\.colorScheme, scheme)
+            host.layoutSubtreeIfNeeded()
+            let colors = view.selectedTextAttributes
+            precondition(colors[.backgroundColor] as? NSColor == NSColor(SolidWindowPalette.actionFill(scheme)))
+            precondition(colors[.foregroundColor] as? NSColor == NSColor(SolidWindowPalette.actionForeground(scheme)))
+            precondition(view.font?.pointSize == 14 && view.selectedRange() == NSRange(location: 6, length: 2))
+        }
+        precondition(ocr.preferredSelectedCopyText == "世界" && ocr.fullText == "Hello 世界\nSecond")
+        ocr.selectBlock(at: CGPoint(x: 0.2, y: 0.7))
+        precondition(ocr.selectedBlockIndices == [2] && ocr.preferredSelectedCopyText == "Second")
+        ocr.selectBlock(at: CGPoint(x: 0.9, y: 0.8))
+        precondition(ocr.selectedBlockIndices.isEmpty && ocr.preferredSelectedCopyText == nil)
+        precondition(ocr.displayedText == ocr.fullText)
+        // Use the actual editor hierarchy at a fractional scale with asymmetric padding.
+        let canvas = ScreenshotAnnotationCanvasView(artwork: source, inOverlay: false)
+        precondition(!canvas.isOpaque && !canvas.artwork.beautify.isEnabled && canvas.artwork.image === source.image)
+        beauty.isPresented = true
+        let stage = NSHostingView(rootView: BeautifyStage(canvas: canvas, beauty: beauty, ocr: ocr,
+                                                           originScreenRect: nil, screenFrame: panel.frame))
+        stage.frame = CGRect(x: 0, y: 0, width: 400, height: 400)
+        panel.contentView!.addSubview(stage)
+        stage.layoutSubtreeIfNeeded()
+        let scale = 400 / layout.canvas.width
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: (layout.frame.minX + x) * scale, y: (layout.frame.minY + y) * scale)
+        }
+        let start = point(40, 180), end = point(270, 155), click = point(80, 60)
+        guard let input = stage.hitTest(start) else { preconditionFailure("Missing OCR overlay") }
+        precondition(input !== stage.hitTest(CGPoint(x: 10, y: 10)))
+        input.mouseDown(with: mouseEvent(.leftMouseDown, at: click))
+        input.mouseUp(with: mouseEvent(.leftMouseUp, at: click))
+        precondition(ocr.selectedBlockIndices == [2])
+        input.mouseDown(with: mouseEvent(.leftMouseDown, at: start))
+        input.mouseDragged(with: mouseEvent(.leftMouseDragged, at: end))
+        precondition(ocr.marqueeNormalizedRect != nil && ocr.selectedBlockIndices == [0, 1])
+        input.mouseUp(with: mouseEvent(.leftMouseUp, at: end))
+        precondition(ocr.marqueeNormalizedRect == nil && ocr.boxedText == "Hello 世界")
+        precondition(!panel.isVisible)
+        print("PASS screenshot OCR panel switching, geometry, marquee, selectable text and copy priority")
+    }
+
+    private static func checkBeautifyPreview() {
+        let blue = ScreenshotRGBColor(hex: 0x0000ff)
+        let red = ScreenshotRGBColor(hex: 0xff0000)
+        let context = CGContext(data: nil, width: 160, height: 100, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.setFillColor(blue.cgColor)
+        context.fill(CGRect(x: 0, y: 0, width: 160, height: 100))
+        let image = context.makeImage()!
+        func check(_ settings: ScreenshotBeautifySettings, scale: CGFloat) {
+            let layout = ScreenshotBeautifyLayout(image: image, settings: settings)
+            let renderer = ImageRenderer(content: BeautifyPreview(layout: layout, scale: scale, settings: settings, source: image) {
+                Color(cgColor: blue.cgColor)
+            })
+            renderer.scale = 2
+            let preview = renderer.cgImage!
+            // Pure red backdrop, blue content and black shadows cannot contribute green.
+            // Read the entire image, including antialiased pixels at fractional Retina offsets.
+            let rgba = CGContext(data: nil, width: preview.width, height: preview.height,
+                                 bitsPerComponent: 8, bytesPerRow: preview.width * 4,
+                                 space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            rgba.draw(preview, in: CGRect(x: 0, y: 0, width: preview.width, height: preview.height))
+            let bytes = rgba.data!.assumingMemoryBound(to: UInt8.self)
+            let leaks = (0..<(preview.width * preview.height)).count { bytes[$0 * 4 + 1] > 2 }
+            precondition(leaks == 0, "Found \(leaks) white edge pixels at \(settings), \(scale)")
+            guard scale == 0.5 else { return }
+            let export = ScreenshotBeautifyRenderer.render(baseImage: image, annotations: nil,
+                                                           settings: settings, backdropImage: nil)!
+            precondition(preview.width == export.width && preview.height == export.height)
+            let x = Int(layout.content.minX), y = Int(layout.canvas.height - layout.content.maxY)
+            let right = x + image.width - 1, bottom = y + image.height - 1
+            let midX = x + image.width / 2, midY = y + image.height / 2
+            for (px, py) in [(x, midY), (right, midY), (midX, y), (midX, bottom)] {
+                precondition(ScreenshotImageEncoder.samplePixel(in: preview, x: px, y: py) == blue)
+            }
+            for (px, py) in [(x, y), (right, y), (x, bottom), (right, bottom)] {
+                let pixel = ScreenshotImageEncoder.samplePixel(in: preview, x: px, y: py)!
+                let exported = ScreenshotImageEncoder.samplePixel(in: export, x: px, y: py)!
+                // Odd padding can antialias the outermost pixel. One pixel inward the content
+                // coverage must match export exactly, even when the two shadow kernels differ.
+                let ix = px == x ? x + 1 : right - 1
+                let iy = py == y ? y + 1 : bottom - 1
+                let inside = ScreenshotImageEncoder.samplePixel(in: preview, x: ix, y: iy)!
+                let reference = ScreenshotImageEncoder.samplePixel(in: export, x: ix, y: iy)!
+                let matches = exported.blue == 255 ? pixel.blue > 200 && pixel.red < 55 : pixel.blue == 0 && pixel.red > 0
+                precondition(matches && inside.blue == reference.blue && (settings.shadowIntensity > 0 || pixel == exported),
+                             "Mismatched preview corner at \(settings.position), \(px), \(py)")
+            }
+            if settings.shadowIntensity > 0, bottom + 2 < preview.height {
+                let shadow = ScreenshotImageEncoder.samplePixel(in: preview, x: midX, y: bottom + 2)!
+                precondition(shadow.red > 0 && shadow.red < 255 && shadow.blue == 0)
+            }
+        }
+        for position in ScreenshotBeautifyPosition.allCases {
+            for (padding, radius, shadow) in [(0.0, 0.0, 0.0), (24, 16, 0), (17, 36, 0.55), (53, 48, 1)] {
+                let settings = ScreenshotBeautifySettings(isEnabled: true, backdrop: .solid(red), padding: padding,
+                    cornerRadius: radius, shadowIntensity: shadow, aspectRatio: .ratio1x1, position: position)
+                check(settings, scale: 0.5)
+                check(settings, scale: 0.637)
+            }
+        }
+        print("PASS screenshot beautify preview placement and exported corners at all nine positions, 72 renders, zero white leaks")
+    }
+
+    private static func checkTransparentWindow() {
+        let frame = CGRect(x: -204.5, y: 200.5, width: 80.5, height: 50)
+        let shadowless = ScreenshotCaptureEngine.windowConfiguration(frame: frame, scale: 2,
+                                                                     includeShadow: false, includeCursor: false)
+        precondition(shadowless.width == 161 && shadowless.height == 100)
+        precondition(shadowless.scalesToFit)
+        precondition(!shadowless.shouldBeOpaque && shadowless.backgroundColor.alpha == 0)
+        precondition(shadowless.ignoreShadowsSingleWindow)
+
+        let shadowed = ScreenshotCaptureEngine.windowConfiguration(frame: frame, scale: 2,
+                                                                   includeShadow: true, includeCursor: false)
+        let expectedPad = Int((ScreenshotCaptureEngine.shadowCanvasPaddingPoints * 2).rounded())
+        precondition(shadowed.width == 161 + expectedPad && shadowed.height == 100 + expectedPad)
+        precondition(!shadowed.scalesToFit)
+        precondition(!shadowed.shouldBeOpaque && shadowed.backgroundColor.alpha == 0)
+        precondition(!shadowed.ignoreShadowsSingleWindow)
+        let context = CGContext(data: nil, width: 160, height: 100, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.addPath(CGPath(roundedRect: CGRect(x: 0, y: 0, width: 160, height: 100),
+                               cornerWidth: 40, cornerHeight: 40, transform: nil))
+        context.fillPath()
+        let window = context.makeImage()!
+        let red = ScreenshotRGBColor(hex: 0xff0000)
+        let settings = ScreenshotBeautifySettings(isEnabled: true, backdrop: .solid(red), padding: 20,
+                                                 cornerRadius: 6, shadowIntensity: 1, shadowBlur: 0)
+        let layout = ScreenshotBeautifyLayout(image: window, settings: settings)
+        let renderer = ImageRenderer(content: BeautifyPreview(layout: layout, scale: 1, settings: settings, source: window) {
+            Image(decorative: window, scale: 1)
+        })
+        let preview = renderer.cgImage!
+        // A rectangular caster would darken the pixels immediately below the transparent corner.
+        for y in [24, 115, 120] {
+            precondition(ScreenshotImageEncoder.samplePixel(in: preview, x: 24, y: y) == red)
+        }
+
+        // Preview tray thumbnail view must preserve transparent margins instead of filling opaque charcoal.
+        let nsWindowImage = NSImage(cgImage: window, size: NSSize(width: 160, height: 100))
+        let previewSurface = DraggableScreenshotNSView(image: nsWindowImage, fileURL: URL(filePath: "/tmp/test.png"))
+        previewSurface.frame = CGRect(x: 0, y: 0, width: 160, height: 100)
+        precondition(!previewSurface.isOpaque)
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 160, pixelsHigh: 100,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .calibratedRGB, bytesPerRow: 0, bitsPerPixel: 0
+        )!
+        previewSurface.cacheDisplay(in: previewSurface.bounds, to: rep)
+        let cornerColor = rep.colorAt(x: 2, y: 2)!
+        precondition(cornerColor.alphaComponent < 0.01,
+                     "DraggableScreenshotNSView must not paint an opaque dark fill under transparent edges")
+        let centerColor = rep.colorAt(x: 80, y: 50)!
+        precondition(centerColor.alphaComponent > 0.99,
+                     "DraggableScreenshotNSView must still draw the opaque screenshot body")
+        print("PASS transparent single-window configuration, clipped preview shadow, and transparent preview tray")
+    }
+
+    private static func checkFloatingSurfaceLegacyFallback() {
+        let savedLiquidGlass = SurfaceCompatibility.state.liquidGlassEnabled
+        defer { SurfaceCompatibility.state.liquidGlassEnabled = savedLiquidGlass }
+
+        let opaqueAccessibility = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+            || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+
+        func assertLegacyBackdrop(_ panel: SurfacePanel, expectedRadius: CGFloat, circular: Bool, label: String) {
+            guard let legacy = panel.contentView as? LegacySurfaceContainerView else {
+                preconditionFailure("\(label): expected LegacySurfaceContainerView when Liquid Glass is OFF")
+            }
+            legacy.layoutSubtreeIfNeeded()
+            precondition(legacy.layer?.cornerRadius == expectedRadius && legacy.layer?.masksToBounds == true,
+                         "\(label): unexpected legacy corner radius \(String(describing: legacy.layer?.cornerRadius))")
+            let expectedCurve: CALayerCornerCurve = circular ? .circular : .continuous
+            precondition(legacy.layer?.cornerCurve == expectedCurve,
+                         "\(label): unexpected legacy cornerCurve")
+            precondition(legacy.effectView.blendingMode == .behindWindow && legacy.effectView.state == .active,
+                         "\(label): LegacySurfaceContainerView must configure behind-window NSVisualEffectView")
+            precondition(legacy.effectView.isHidden == opaqueAccessibility,
+                         "\(label): effectView visibility must follow accessibility opacity")
+            precondition(legacy.washView.layer?.backgroundColor != nil,
+                         "\(label): LegacySurfaceContainerView must paint a non-nil wash/solid backing color")
+            precondition(legacy.extraOverlaySubviews.isEmpty,
+                         "\(label): extraOverlaySubviews must exclude effectView, washView, and hostedContent")
+        }
+
+        func assertNativeGlass(_ panel: SurfacePanel, expectedRadius: CGFloat, circular: Bool, label: String) {
+            guard #available(macOS 26, *), WindowSurface.usesNativeGlass else { return }
+            guard let glass = panel.contentView as? GlassSurfaceView else {
+                preconditionFailure("\(label): expected GlassSurfaceView when Liquid Glass is ON")
+            }
+            precondition(glass.cornerRadius == expectedRadius,
+                         "\(label): unexpected glass cornerRadius \(glass.cornerRadius)")
+            let expectedCurve: CALayerCornerCurve = circular ? .circular : .continuous
+            precondition(glass.layer?.cornerCurve == expectedCurve,
+                         "\(label): unexpected glass cornerCurve")
+        }
+
+        SurfaceCompatibility.state.liquidGlassEnabled = false
+
+        // 1. Screenshot selection overlay toolbar (Capsule SurfacePanel)
+        let session = ScreenshotAnnotationSession(document: .init())
+        session.activate(.rectangle)
+        let toolbarView = ScreenshotAnnotationToolbar(
+            session: session,
+            onBeautify: {}, onOCR: {}, onPin: {}, onAskAI: {}, onSave: {}, onCancel: {}, onCopy: {}
+        )
+        .windowSurfaceBackground(in: Capsule())
+        let toolbarProbe = NSHostingView(rootView: toolbarView)
+        toolbarProbe.layoutSubtreeIfNeeded()
+        let toolbarSize = CGSize(width: max(240, ceil(toolbarProbe.fittingSize.width)),
+                                 height: max(46, ceil(toolbarProbe.fittingSize.height)))
+        let toolbarPanel = SurfacePanel()
+        toolbarPanel.setSurface(toolbarView, size: toolbarSize, cornerRadius: toolbarSize.height / 2, circular: true, glass: true)
+        assertLegacyBackdrop(toolbarPanel, expectedRadius: toolbarSize.height / 2, circular: true, label: "ScreenshotToolbar")
+
+        // 2. Screenshot annotation inspector (Capsule SurfacePanel)
+        let inspectorView = ScreenshotAnnotationInspector(session: session)
+            .windowSurfaceBackground(in: Capsule())
+        let inspectorProbe = NSHostingView(rootView: inspectorView)
+        inspectorProbe.layoutSubtreeIfNeeded()
+        let inspectorSize = inspectorProbe.fittingSize
+        let inspectorPanel = SurfacePanel()
+        inspectorPanel.setSurface(inspectorView, size: inspectorSize, cornerRadius: inspectorSize.height / 2, circular: true, glass: true)
+        assertLegacyBackdrop(inspectorPanel, expectedRadius: inspectorSize.height / 2, circular: true, label: "ScreenshotInspector")
+
+        // 3. Screenshot instant tooltip (rounded SurfacePanel)
+        let tooltipPanel = ScreenshotTooltipPresenter.shared.presentSurfaceForTesting(text: "矩形", shortcut: "R")
+        assertLegacyBackdrop(tooltipPanel, expectedRadius: TooltipBubble.cornerRadiusWithShortcut, circular: false, label: "ScreenshotTooltip")
+
+        // 4. Structural guarantee: even a bare SurfacePanel view without .windowSurfaceBackground
+        // still gets LegacySurfaceContainerView's frosted blur + wash when Liquid Glass is OFF.
+        let barePanel = SurfacePanel()
+        barePanel.setSurface(Text(verbatim: "Bare").padding(8), size: CGSize(width: 80, height: 32), cornerRadius: 12, glass: true)
+        assertLegacyBackdrop(barePanel, expectedRadius: 12, circular: false, label: "BareGlassSurfacePanel")
+
+        // 5. Toggle Liquid Glass ON -> OFF live via WindowSurface.reconcile
+        SurfaceCompatibility.state.liquidGlassEnabled = true
+        for (panel, radius, circular, label) in [
+            (toolbarPanel, toolbarSize.height / 2, true, "ScreenshotToolbar"),
+            (inspectorPanel, inspectorSize.height / 2, true, "ScreenshotInspector"),
+            (tooltipPanel, TooltipBubble.cornerRadiusWithShortcut, false, "ScreenshotTooltip"),
+            (barePanel, CGFloat(12), false, "BareGlassSurfacePanel"),
+        ] {
+            WindowSurface.reconcile(panel)
+            assertNativeGlass(panel, expectedRadius: radius, circular: circular, label: label)
+        }
+        SurfaceCompatibility.state.liquidGlassEnabled = false
+        for (panel, radius, circular, label) in [
+            (toolbarPanel, toolbarSize.height / 2, true, "ScreenshotToolbar"),
+            (inspectorPanel, inspectorSize.height / 2, true, "ScreenshotInspector"),
+            (tooltipPanel, TooltipBubble.cornerRadiusWithShortcut, false, "ScreenshotTooltip"),
+            (barePanel, CGFloat(12), false, "BareGlassSurfacePanel"),
+        ] {
+            WindowSurface.reconcile(panel)
+            assertLegacyBackdrop(panel, expectedRadius: radius, circular: circular, label: label)
+        }
+        print("PASS screenshot floating surfaces keep frosted backdrop when Liquid Glass is OFF")
+    }
+
+    private static func checkToolbarCursor() {
+        let bar = CGRect(x: -1100, y: 300, width: 800, height: 46)
+        func usesArrow(_ x: CGFloat, _ y: CGFloat, inspector: CGRect? = nil) -> Bool {
+            ScreenshotSelectionOverlaySession.toolbarContains(CGPoint(x: x, y: y), toolbar: bar, inspector: inspector)
+        }
+        // Sweep across buttons, separators and both edges on a secondary display.
+        for x in stride(from: bar.minX, through: bar.maxX, by: 0.5) {
+            for y in [bar.minY, bar.midY, bar.maxY] {
+                precondition(usesArrow(x, y))
+            }
+        }
+        precondition(!usesArrow(bar.maxX + 0.5, bar.midY))
+        for y in [bar.minY - 42 - 6, bar.maxY + 6] {
+            let inspector = CGRect(x: bar.minX + 10, y: y, width: 260, height: 42)
+            for row in stride(from: min(bar.midY, inspector.midY), through: max(bar.midY, inspector.midY), by: 0.5) {
+                precondition(usesArrow(inspector.midX, row, inspector: inspector))
+            }
+            let gapY = y < bar.minY ? bar.minY - 3 : bar.maxY + 3
+            precondition(!usesArrow(inspector.minX - 0.5, gapY, inspector: inspector))
+            precondition(!usesArrow(inspector.maxX + 0.5, gapY, inspector: inspector))
+            precondition(!usesArrow(inspector.midX, gapY))
+            precondition(!usesArrow(inspector.midX, inspector.midY))
+        }
+    }
+
+    private static func checkInspectorHeight() {
+        let session = ScreenshotAnnotationSession(document: .init())
+        func check() {
+            let inspector = ScreenshotAnnotationInspector(session: session)
+            let overlay = NSHostingView(rootView: inspector)
+            let editor = NSHostingView(rootView: inspector
+                .nativeGlassBackground(in: Capsule(), followsLiquidGlassSetting: true)
+                .opacity(session.showsInspector ? 1 : 0))
+            precondition(overlay.fittingSize.height == 42 && editor.fittingSize.height == 42,
+                         "Unexpected inspector height for \(String(describing: session.tool))")
+        }
+        for tool in ScreenshotAnnotationTool.allCases {
+            session.activate(tool)
+            check()
+            if tool == .roundedRectangle {
+                // SwiftUI does not expose button accessibility children in an unordered panel.
+                // Compare the rendered selection for each preset with a non-preset radius.
+                func pixels(_ radius: CGFloat) -> [UInt8] {
+                    session.modify { $0.cornerRadius = radius }
+                    let inspector = ScreenshotAnnotationInspector(session: session)
+                    let host = NSHostingView(rootView: inspector.fixedSize().background(Color.white)
+                        .environment(\.colorScheme, .light))
+                    let panel = HiddenPanel(contentRect: CGRect(origin: .zero, size: host.fittingSize),
+                                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+                    panel.contentView = host
+                    host.layoutSubtreeIfNeeded()
+                    let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+                    host.cacheDisplay(in: host.bounds, to: rep)
+                    precondition(!panel.isVisible && host.bounds.height == 42)
+                    let width = Int(host.bounds.width)
+                    let context = CGContext(data: nil, width: width, height: 42,
+                                            bitsPerComponent: 8, bytesPerRow: width * 4,
+                                            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                    context.draw(rep.cgImage!, in: host.bounds)
+                    let bytes = context.data!.assumingMemoryBound(to: UInt8.self)
+                    return (0..<(width * 42)).map { bytes[$0 * 4] }
+                }
+                let baseline = pixels(11)
+                let width = baseline.count / 42
+                for (index, radius) in [0, 8, 14, 24, 36].enumerated() {
+                    let selected = pixels(CGFloat(radius))
+                    let center = width - 9 - 13 - (4 - index) * 27
+                    let changed = baseline.indices.filter { baseline[$0] != selected[$0] }
+                    precondition(changed.count > 100 && changed.allSatisfy { abs($0 % width - center) <= 14 },
+                                 "Expected only the radius \(radius) button to highlight")
+                    check()
+                }
+                print("PASS screenshot corner radius inspector presets and 42 pt height")
+            }
+            if tool == .mosaic {
+                session.modify { $0.brush = true }
+                check()
+            }
+        }
+    }
+
+    private static func mouseEvent(_ type: NSEvent.EventType, at location: CGPoint, count: Int = 1) -> NSEvent {
+        NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: 0,
+                           windowNumber: 0, context: nil, eventNumber: 1, clickCount: count, pressure: 1)!
+    }
+
+    private static func checkSelection() {
+        let viewport = CGRect(x: 0, y: 0, width: 240, height: 160)
+        let panel = HiddenPanel(contentRect: viewport, styleMask: [.borderless, .nonactivatingPanel],
+                                backing: .buffered, defer: true)
+        let context = CGContext(data: nil, width: 480, height: 320, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.scaleBy(x: 2, y: 2)
+        context.fill(viewport)
+        let artwork = ScreenshotArtwork(image: context.makeImage()!, viewport: viewport, document: .init())
+        let canvas = ScreenshotAnnotationCanvasView(artwork: artwork, inOverlay: true)
+        panel.contentView!.addSubview(canvas)
+
+        func render(_ item: ScreenshotAnnotation) -> CGImage {
+            canvas.session.document = .init()
+            canvas.session.document.put(item)
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+            canvas.draw(canvas.bounds)
+            return context.makeImage()!
+        }
+
+        func pixel(_ image: CGImage, at point: CGPoint) -> SampledRGB {
+            ScreenshotImageEncoder.samplePixel(in: image, x: Int(point.x * 2), y: image.height - 1 - Int(point.y * 2))!
+        }
+
+        func hasOutline(_ image: CGImage, around rect: CGRect) -> Bool {
+            // Sample more than one dash period to avoid landing entirely in a gap.
+            (-5...5).contains { offset in
+                let point = CGPoint(x: rect.midX + CGFloat(offset), y: rect.maxY + 2)
+                let color = pixel(image, at: point)
+                return color.blue > 150 && color.red < 80
+            }
+        }
+
+        let start = CGPoint(x: 60, y: 40)
+        let end = CGPoint(x: 180, y: 120)
+        let rectangle = ScreenshotAnnotation(tool: .rectangle, start: start, end: end)
+        let image = render(rectangle)
+        for corner in rectangle.handles {
+            precondition(pixel(image, at: corner) == SampledRGB(red: 255, green: 255, blue: 255))
+        }
+        precondition(!hasOutline(image, around: rectangle.bounds), "Handles replace the dashed box")
+        var text = ScreenshotAnnotation(tool: .text, start: start)
+        text.text = "Asky"
+        let selectedText = render(text)
+        precondition(hasOutline(selectedText, around: text.bounds), "Text still needs a selection outline")
+        for point in text.handles { precondition(pixel(selectedText, at: point).red == 255) }
+        let rounded = ScreenshotAnnotation(tool: .roundedRectangle, start: start, end: end)
+        let radiusHandle = rounded.cornerRadiusHandle(minInset: 14)!
+        let roundedImage = render(rounded)
+        precondition(pixel(roundedImage, at: radiusHandle).blue > 200)
+        precondition(canvas.hitTest(radiusHandle) === canvas)
+        let radiusTarget = CGPoint(x: start.x + 30, y: end.y - 30)
+        canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: radiusHandle))
+        canvas.mouseDragged(with: mouseEvent(.leftMouseDragged, at: radiusTarget))
+        precondition(canvas.session.document.selected == rounded)
+        canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: radiusTarget))
+        precondition(canvas.session.document.selected?.style.cornerRadius == 30)
+        precondition(canvas.session.document.selected?.bounds == rounded.bounds)
+        canvas.session.undo()
+        precondition(canvas.session.document.selected == rounded)
+        canvas.session.activate(.roundedRectangle)
+        precondition(canvas.session.style.cornerRadius == 30)
+        canvas.session.activate(nil)
+
+        for tool in ScreenshotAnnotationTool.allCases where tool != .text && tool != .stepNumber {
+            let item = ScreenshotAnnotation(tool: tool, start: start, end: end)
+            canvas.session.document = .init()
+            canvas.session.document.put(item)
+            let index = tool == .roundedRectangle ? 2 : item.handles.firstIndex(of: end)!
+            let handle = item.handles[index]
+            if tool == .roundedRectangle {
+                precondition(abs(hypot(end.x - 14 - handle.x, end.y - 14 - handle.y) - 14) < 0.0001)
+            }
+            let target = CGPoint(x: end.x + 12, y: end.y + 8)
+            precondition(canvas.hitTest(handle) === canvas)
+            canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: handle))
+            canvas.mouseDragged(with: mouseEvent(.leftMouseDragged, at: target))
+            canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: target))
+            var expected = item
+            expected.adjust(handle: index, to: target)
+            precondition(canvas.session.document.selected == expected, "Failed to resize \(tool)")
+        }
+        precondition(!panel.isVisible)
+        print("PASS screenshot selection outlines, corner handles and resize gestures")
+    }
+
+    private static func checkText(inOverlay: Bool) {
+        let panel = HiddenPanel(contentRect: CGRect(x: 0, y: 0, width: 800, height: 600),
+                                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        let image = CGContext(data: nil, width: 800, height: 600, bitsPerComponent: 8, bytesPerRow: 0,
+                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let viewport = CGRect(x: 100, y: 100, width: 400, height: 300)
+        let artwork = ScreenshotArtwork(image: image.makeImage()!, viewport: viewport, document: .init())
+        let canvas = ScreenshotAnnotationCanvasView(artwork: artwork, inOverlay: inOverlay)
+        canvas.frame = inOverlay ? viewport : CGRect(x: 0, y: 0, width: 200, height: 150)
+        panel.contentView!.addSubview(canvas)
+        let session = canvas.session
+        let toolbar = ScreenshotAnnotationToolbar(session: session, onBeautify: {},
+                                                 onOCR: {}, onPin: {}, onAskAI: {}, onSave: {}, onCancel: {}, onCopy: {})
+        let width = NSHostingView(rootView: toolbar).fittingSize.width
+        precondition(width > 0 && width <= 800 - 24, "Toolbar must fit an 800 pt editor")
+
+        func click(_ point: CGPoint, count: Int = 1) {
+            let location = canvas.convert(point, to: nil)
+            canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: location, count: count))
+            canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: location, count: count))
+        }
+
+        func activeEditor() -> NSTextView {
+            guard canvas.isEditingText, let editor = canvas.subviews.compactMap({ $0 as? NSTextView }).first,
+                  panel.firstResponder === editor else {
+                preconditionFailure("Click must leave the text editor ready for input")
+            }
+            precondition(!editor.drawsBackground && !editor.isHorizontallyResizable && editor.isVerticallyResizable)
+            precondition(editor.textContainer?.widthTracksTextView == true && editor.textContainer?.lineFragmentPadding == 0)
+            return editor
+        }
+
+        let textPoint = CGPoint(x: 72, y: 60)
+        let emptyPoint = CGPoint(x: 30, y: 110)
+        let selection = NSRange(location: NSNotFound, length: 0)
+        precondition(session.tool == nil && session.document.selected == nil && !session.showsInspector)
+        session.activate(.text)
+        click(CGPoint(x: 60, y: 60))
+        activeEditor().insertText("截图 Asky", replacementRange: selection)
+        click(emptyPoint)
+        precondition(!canvas.isEditingText && session.document.annotations.count == 1)
+        let original = session.document.annotations[0]
+        precondition(original.text == "截图 Asky" && session.document.selected == nil)
+
+        precondition(session.tool == .text)
+        click(textPoint)
+        precondition(!canvas.isEditingText && session.document.selectedID == original.id)
+        click(textPoint, count: 2)
+        let replacement = activeEditor()
+        precondition(replacement.selectedRange() == NSRange(location: 0, length: (original.text as NSString).length))
+        replacement.insertText("修改", replacementRange: selection)
+        replacement.insertNewline(nil)
+        precondition(!canvas.isEditingText && session.document.selected?.text == "修改")
+        precondition(session.document.selectedID == original.id && session.document.annotations.count == 1)
+        precondition(canvas.output() != nil)
+
+        precondition(session.tool == .text)
+        click(emptyPoint)
+        precondition(!canvas.isEditingText && session.document.selected == nil)
+        click(emptyPoint)
+        precondition(activeEditor().string.isEmpty)
+        session.activate(.text)
+        precondition(session.tool == nil && !canvas.isEditingText && !session.showsInspector)
+        precondition(session.document.annotations.count == 1)
+        click(textPoint)
+        precondition(session.tool == nil && session.document.selectedID == original.id && session.showsInspector)
+
+        session.activate(.magnifier)
+        precondition(!session.showsInspector && session.document.canUndo)
+        session.undo()
+        precondition(session.document.selected == original)
+        session.undo()
+        session.activate(nil)
+        precondition(!session.showsInspector && session.document.annotations.isEmpty && session.document.canRedo)
+        session.redo()
+        precondition(session.document.selected == original)
+
+        let scale = canvas.bounds.width / viewport.width
+        func key(_ code: UInt16, shift: Bool = false) {
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: shift ? [.shift] : [],
+                                        timestamp: 0, windowNumber: 0, context: nil, characters: "\r",
+                                        charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: code)!
+            activeEditor().keyDown(with: event)
+        }
+        func drag(_ from: CGPoint, _ to: CGPoint) {
+            let start = canvas.convert(from, to: nil)
+            let end = canvas.convert(to, to: nil)
+            canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: start))
+            canvas.mouseDragged(with: mouseEvent(.leftMouseDragged, at: end))
+            precondition(!canvas.isEditingText)
+            canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: end))
+        }
+
+        session.activate(.text)
+        let anchor = CGPoint(x: canvas.bounds.width - 6, y: canvas.bounds.height - 34)
+        drag(anchor, CGPoint(x: anchor.x + 1, y: anchor.y - 3))
+        let editor = activeEditor()
+        let initial = editor.frame
+        precondition(initial.width < 80 && initial.minX == canvas.bounds.width - 120)
+        let longText = "这是一段超过默认宽度的文本 ABC 123 456789"
+        editor.setMarkedText(longText, selectedRange: NSRange(location: longText.utf16.count, length: 0),
+                             replacementRange: selection)
+        precondition(editor.hasMarkedText() && editor.string == longText)
+        precondition(editor.frame.height > initial.height && editor.frame.width == 120)
+        precondition(editor.frame.maxX == canvas.bounds.maxX && editor.frame.maxY == initial.maxY)
+        editor.insertText(longText, replacementRange: editor.markedRange())
+        precondition(!editor.hasMarkedText() && editor.frame.width == 120)
+        editor.selectAll(nil)
+        editor.insertText("短", replacementRange: selection)
+        precondition(editor.frame.width < 80 && editor.frame.minX == initial.minX)
+        editor.selectAll(nil)
+        editor.insertText(longText, replacementRange: selection)
+        key(36)
+        let pointText = session.document.selected!
+        precondition(!canvas.isEditingText && pointText.text == longText && pointText.start == pointText.end)
+        precondition(pointText.textMaxWidth == 120 / scale && pointText.bounds.width == 120 / scale)
+        precondition(viewport.contains(pointText.bounds))
+        click(anchor, count: 2)
+        precondition(activeEditor().selectedRange() == NSRange(location: 0, length: longText.utf16.count))
+        precondition(activeEditor().frame.width == 120)
+        activeEditor().cancelOperation(nil)
+        precondition(!canvas.isEditingText && session.document.selected == pointText)
+
+        session.document = .init()
+        session.changed()
+        let topLeft = CGPoint(x: 36 * scale, y: 260 * scale)
+        let bottomRight = CGPoint(x: 146 * scale, y: 222 * scale)
+        drag(bottomRight, topLeft)
+        let box = activeEditor()
+        let region = box.frame
+        precondition(region.width == 110 * scale && region.height == 38 * scale && region.maxY == topLeft.y)
+        box.insertText("Hello Hello Hello", replacementRange: selection)
+        let wrapped = box.frame
+        precondition(wrapped.width == region.width && wrapped.height > region.height && wrapped.maxY == region.maxY)
+        key(36, shift: true)
+        precondition(canvas.isEditingText && box.string == "Hello Hello Hello\n")
+        precondition(box.frame.height > wrapped.height && box.frame.maxY == wrapped.maxY)
+        key(76, shift: true)
+        box.insertText("Asky", replacementRange: selection)
+        key(76)
+        let committed = session.document.selected!
+        precondition(!canvas.isEditingText && committed.text == "Hello Hello Hello\n\nAsky")
+        precondition(committed.start == CGPoint(x: 136, y: 360) && committed.end == CGPoint(x: 246, y: 322))
+        precondition(committed.bounds.width == 110 && committed.bounds.height > 38)
+        precondition(canvas.output() != nil && session.document.annotations.count == 1)
+        let middle = CGPoint(x: region.midX, y: region.midY)
+        click(middle, count: 2)
+        let reopened = activeEditor()
+        precondition(reopened.frame.width == region.width && reopened.string == committed.text)
+        precondition(reopened.selectedRange() == NSRange(location: 0, length: committed.text.utf16.count))
+        key(53)
+        precondition(!canvas.isEditingText && session.document.selected == committed)
+        let corner = committed.handles[1]
+        let local = CGPoint(x: (corner.x - viewport.minX) * scale, y: (corner.y - viewport.minY) * scale)
+        drag(local, CGPoint(x: local.x + 100 * scale, y: local.y - 8 * scale))
+        let resized = session.document.selected!
+        precondition(resized.bounds.width == 210 && resized.bounds.maxY == committed.bounds.maxY)
+        precondition(resized.text == committed.text && resized.id == committed.id)
+        session.undo()
+        precondition(session.document.selected == committed)
+        click(middle, count: 2)
+        activeEditor().insertText("  \n\n ", replacementRange: selection)
+        key(36)
+        precondition(session.document.annotations.isEmpty && !canvas.isEditingText)
+        if !inOverlay {
+            canvas.setFrameSize(NSSize(width: 194.75, height: 146.0625))
+            let layer = canvas.layer?.sublayers?.first { ($0.contents as? NSObject) === artwork.image }
+            precondition(layer?.isHidden == false && layer?.frame == canvas.bounds && layer?.contentsGravity == .resize)
+            precondition(canvas.layerContentsRedrawPolicy == .onSetNeedsDisplay)
+            precondition(canvas.layerContentsPlacement == .scaleAxesIndependently)
+            precondition(canvas.output() === artwork.image)
+        }
+        precondition(!panel.isVisible)
+        print("PASS screenshot text drag, wrapping, Shift+Return/Enter, IME, re-editing and resize at scale \(scale)")
+    }
+
+    private static func checkBeautifyPreferences() async throws {
+        let context = CGContext(data: nil, width: 64, height: 48, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let viewport = CGRect(x: 0, y: 0, width: 64, height: 48)
+        let original = ScreenshotArtwork(image: context.makeImage()!, viewport: viewport, document: .init())
+        var changes: [ScreenshotBeautifySettings] = []
+        let style = ScreenshotBeautifySettings(backdrop: .artisticWallpaper(.sandDunes), padding: 32,
+                                                cornerRadius: 12, shadowIntensity: 0.4, aspectRatio: .ratio4x5,
+                                                wallpaperBlur: 8, shadowBlur: 48, position: .bottomLeft)
+        let session = ScreenshotBeautifySession(source: original, initialPanel: .none,
+                                                defaultBeautifySettings: style) { changes.append($0) }
+        precondition(session.settings == style && !session.settings.isActive)
+        session.setPanel(.beautify)
+        precondition(changes.isEmpty && session.settings.isActive)
+        session.settings.padding = 95
+        session.settings.cornerRadius = 4
+        session.settings.shadowIntensity = 0.2
+        session.settings.shadowBlur = 24
+        session.settings.aspectRatio = .ratio16x9
+        session.settings.position = .topRight
+        session.settings.wallpaperBlur = 13
+        session.settings.backdrop = .artisticWallpaper(.roseQuartz)
+        precondition(changes.isEmpty)
+        session.flushPreferences()
+        precondition(changes == [session.settings.preferredStyle])
+        var prefs = SettingsPreferences()
+        prefs.screenshotBeautifySettings = session.settings
+        let saved = try JSONDecoder().decode(SettingsPreferences.self, from: JSONEncoder().encode(prefs))
+        precondition(saved.screenshotBeautifySettings == changes.last)
+        let next = ScreenshotBeautifySession(source: original, initialPanel: .beautify,
+                                             defaultBeautifySettings: saved.screenshotBeautifySettings)
+        precondition(next.settings == session.settings)
+        let ocrFirst = ScreenshotBeautifySession(source: original, initialPanel: .ocr,
+                                                 defaultBeautifySettings: saved.screenshotBeautifySettings) { changes.append($0) }
+        precondition(ocrFirst.panelMode == .ocr && !ocrFirst.settings.isActive && ocrFirst.settings == saved.screenshotBeautifySettings)
+        ocrFirst.setPanel(.beautify)
+        precondition(ocrFirst.panelMode == .beautify && ocrFirst.settings == session.settings && changes.count == 1)
+        let pin = original.forEditor(.beautify, settings: style)
+        let edit = ScreenshotBeautifySession(source: pin, initialPanel: .beautify,
+                                             defaultBeautifySettings: saved.screenshotBeautifySettings) { changes.append($0) }
+        precondition(edit.settings == pin.beautify && changes.count == 1)
+        edit.reset()
+        precondition(edit.settings.isEnabled && changes.last == ScreenshotBeautifySettings())
+        for missing in [ScreenshotBackdropStyle.customImage(id: UUID().uuidString),
+                        .systemWallpaper(path: "/System/Library/Desktop Pictures/missing-\(UUID()).heic")] {
+            var old = pin
+            old.beautify.backdrop = missing
+            let restored = ScreenshotBeautifySession(source: old, initialPanel: .beautify) { changes.append($0) }
+            precondition(restored.settings.backdrop == .gradient(.aurora) && changes.count == 2)
+        }
+
+        let store = session.store
+        let outside = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).png")
+        try ScreenshotImageEncoder.encode(original.image, format: .png).write(to: outside)
+        defer { try? FileManager.default.removeItem(at: outside) }
+        for path in [outside.path, "/System/Library/Desktop Pictures/../../.." + outside.path,
+                     "/Library/Desktop Pictures Copy/Bad.png", "/System/Library/Desktop Pictures/.thumbnails/Bad.jpg"] {
+            precondition(!store.isAvailableSystemWallpaper(path: path))
+            let rejected = await store.image(for: .systemWallpaper(path: path), screen: nil)
+            precondition(rejected == nil)
+        }
+        await store.refreshSystemWallpapers()
+        let wallpapers = store.systemWallpapers
+        precondition(Set(wallpapers.map(\.path)).count == wallpapers.count)
+        precondition(Set(wallpapers.map { $0.title.lowercased() }).count == wallpapers.count)
+        precondition(wallpapers.allSatisfy { store.isAvailableSystemWallpaper(path: $0.path)
+            && !$0.title.localizedCaseInsensitiveContains("thumbnail") && !$0.path.hasSuffix(".mov") })
+        let desktop = URL(fileURLWithPath: "/System/Library/Desktop Pictures", isDirectory: true)
+        let files = (try? FileManager.default.contentsOfDirectory(at: desktop, includingPropertiesForKeys: nil)) ?? []
+        for file in files where file.pathExtension.lowercased() == "heic" && store.isAvailableSystemWallpaper(path: file.path) {
+            precondition(wallpapers.contains { $0.path == file.resolvingSymlinksInPath().path })
+        }
+        let horizon = desktop.appending(path: ".wallpapers/Sonoma Horizon/Sonoma Horizon.heic")
+        if FileManager.default.fileExists(atPath: horizon.path) {
+            precondition(wallpapers.contains { $0.path == horizon.path && $0.title == "Sonoma Horizon" })
+        }
+        if let first = wallpapers.first {
+            let style = ScreenshotBackdropStyle.systemWallpaper(path: first.path)
+            let thumbnail = await store.image(for: style, screen: nil, thumbnail: true)
+            let cached = await store.image(for: style, screen: nil, thumbnail: true)
+            precondition(thumbnail != nil && thumbnail === cached)
+            if let thumbnail { precondition(max(thumbnail.width, thumbnail.height) <= 240) }
+            let full = await store.image(for: style, screen: nil)
+            precondition(full != nil)
+            if let full { precondition(max(full.width, full.height) <= 8192) }
+        }
+        print("PASS beautify preference migration, reset, pin styles, missing files and \(wallpapers.count) system wallpapers")
+    }
+
+    private static func checkWallpaperPreview() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "desktop.png")
+        func write(_ width: Int) throws -> CGImage {
+            let context = CGContext(data: nil, width: width, height: 120, bitsPerComponent: 8, bytesPerRow: 0,
+                                    space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            context.fill(CGRect(x: 0, y: 0, width: width, height: 120))
+            let image = context.makeImage()!
+            try ScreenshotImageEncoder.encode(image, format: .png).write(to: file, options: .atomic)
+            return image
+        }
+        let base = try write(3200)
+        var lookups = 0
+        let store = ScreenshotBackdropStore(root: folder) { _ in
+            lookups += 1
+            return file
+        }
+        let desktop = ScreenshotBackdropStyle.desktopWallpaper(blurred: false)
+        let blurred = ScreenshotBackdropStyle.desktopWallpaper(blurred: true)
+        let preview = await store.image(for: desktop, screen: nil, preview: true)
+        let full = await store.image(for: desktop, screen: nil)
+        precondition(preview?.width == 2560 && full?.width == 3200)
+        precondition(store.cachedImage(for: blurred, screen: nil, preview: true) === preview)
+        precondition(store.cachedImage(for: blurred, screen: nil, preview: false) === full)
+        let source = ScreenshotArtwork(image: base, viewport: CGRect(x: 0, y: 0, width: 1600, height: 60),
+                                       document: .init(), beautify: .init(isEnabled: true, backdrop: desktop))
+        let beauty = ScreenshotBeautifySession(source: source, initialPanel: .beautify, store: store)
+        precondition(beauty.wallpaper === preview && beauty.wallpaperLoad == nil)
+        let plain = source.forEditor(.ocr, settings: source.selectionSettings)
+        let ocr = ScreenshotBeautifySession(source: plain, initialPanel: .ocr,
+                                            defaultBeautifySettings: plain.beautify, store: store)
+        precondition(!ocr.settings.isActive && ocr.wallpaper === preview)
+        ocr.setPanel(.beautify)
+        precondition(ocr.settings.isActive && ocr.wallpaper === preview)
+        let initialLookups = lookups
+        for step in 0..<120 {
+            beauty.settings.backdrop = step.isMultiple(of: 2) ? blurred : desktop
+            beauty.settings.wallpaperBlur = Double(step % 31)
+            beauty.settings.padding = Double(step)
+            beauty.settings.cornerRadius = Double(step % 49)
+            beauty.settings.shadowIntensity = Double(step % 101) / 100
+            beauty.settings.shadowBlur = Double(step % 81)
+            beauty.settings.position = ScreenshotBeautifyPosition.allCases[step % 9]
+            beauty.settings.aspectRatio = step.isMultiple(of: 2) ? .auto : .ratio4x5
+            precondition(beauty.wallpaper === preview && !beauty.wallpaperFailed)
+        }
+        beauty.setPanel(.ocr)
+        beauty.setPanel(.beautify)
+        precondition(lookups == initialLookups && beauty.wallpaper === preview)
+        // Check the rendered backdrop too. A black wallpaper and black shadows cannot
+        // contribute any of the default Aurora gradient's blue channel.
+        let start = ContinuousClock.now
+        beauty.settings.position = .center
+        beauty.settings.aspectRatio = .ratio16x9
+        for step in 0..<60 {
+            beauty.settings.padding = Double(step + 20)
+            beauty.settings.wallpaperBlur = Double(step % 31)
+            let layout = ScreenshotBeautifyLayout(image: base, settings: beauty.settings)
+            let renderer = ImageRenderer(content: BeautifyPreview(layout: layout, scale: 800 / layout.canvas.width,
+                settings: beauty.settings, source: base, wallpaper: beauty.wallpaper, wallpaperFailed: beauty.wallpaperFailed) {
+                Color.black
+            })
+            let frame = renderer.cgImage!
+            precondition(ScreenshotImageEncoder.samplePixel(in: frame, x: 400, y: 30)!.blue < 3)
+        }
+        print("PASS 60 offscreen wallpaper frames at 800x450 in \(start.duration(to: .now))")
+        beauty.refreshDesktop(screen: nil)
+        precondition(beauty.wallpaper === preview && beauty.wallpaperLoad == nil)
+        _ = try write(1200)
+        beauty.refreshDesktop(screen: nil)
+        precondition(beauty.wallpaper === preview && !beauty.wallpaperFailed)
+        await beauty.wallpaperLoad?.value
+        precondition(beauty.wallpaper?.width == 1200 && beauty.wallpaper !== preview)
+        let replacement = beauty.wallpaper
+        let custom = ScreenshotBackdropStyle.customImage(id: try await store.importImage(file))
+        beauty.settings.backdrop = custom
+        precondition(beauty.wallpaper === replacement && !beauty.wallpaperFailed)
+        await beauty.wallpaperLoad?.value
+        precondition(beauty.wallpaper != nil && beauty.wallpaper === store.cachedImage(for: custom, screen: nil, preview: true))
+        beauty.settings.backdrop = .bundledWallpaper(id: "missing")
+        beauty.settings.backdrop = desktop
+        await Task.yield()
+        precondition(beauty.wallpaper === replacement && !beauty.wallpaperFailed)
+        beauty.settings.backdrop = .bundledWallpaper(id: "missing")
+        precondition(beauty.wallpaper === replacement && !beauty.wallpaperFailed)
+        await beauty.wallpaperLoad?.value
+        precondition(beauty.wallpaper == nil && beauty.wallpaperFailed)
+        print("PASS wallpaper preview and export caching, slider changes, desktop refresh, replacement and failed loads")
+    }
+
+    private static func checkMenuBarScrim(_ source: ScreenshotArtwork) {
+        let screen = CGRect(x: -1600, y: 300, width: 1600, height: 1000)
+        let visible = CGRect(x: -1530, y: 300, width: 1530, height: 967)
+        let bar = CGRect(x: -1600, y: 1267, width: 1600, height: 33)
+        precondition(ScreenshotMenuBarScrim.barFrame(screen: screen, visible: visible) == bar)
+        precondition(ScreenshotMenuBarScrim.barFrame(screen: screen, visible: screen) == nil)
+
+        for (resting, expected) in [(CGFloat(0), [CGFloat(0), 0.48, 0]),
+                                    (ScreenshotSelectionOverlaySession.scrimOpacity, [0.42, 0.48, 0.42])] {
+            let beauty = ScreenshotBeautifySession(source: source, initialPanel: .beautify,
+                                                   restingScrimOpacity: resting)
+            let panel = ScreenshotMenuBarScrim(beauty: beauty)
+            precondition(panel.level.rawValue > NSWindow.Level.statusBar.rawValue)
+            precondition(panel.level.rawValue < NSWindow.Level.popUpMenu.rawValue)
+            precondition(panel.ignoresMouseEvents && panel.styleMask.contains(.nonactivatingPanel))
+            precondition(!panel.canBecomeKey && !panel.canBecomeMain && !panel.hasShadow)
+            precondition(panel.constrainFrameRect(bar, to: nil) == bar)
+            panel.setFrame(bar, display: false)
+            let view = panel.contentView!
+            precondition(!panel.isVisible && view.bounds.size == bar.size)
+            for (presented, targetAlpha) in zip([false, true, false], expected) {
+                beauty.isPresented = presented
+                view.layoutSubtreeIfNeeded()
+                let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                let pixel = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)!.usingColorSpace(.sRGB)!
+                precondition(abs(pixel.alphaComponent - targetAlpha) < 0.005)
+                precondition(targetAlpha == 0 || pixel.redComponent + pixel.greenComponent + pixel.blueComponent < 0.01)
+            }
+        }
+        print("PASS screenshot menu bar scrim geometry, opacity, window level and input passthrough configuration")
+    }
+
+    private static func checkBeautifyTransition() {
+        let primary = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let centered = CGRect(x: 520, y: 350, width: 400, height: 200)
+        let center = BeautifyStageTransitionMetrics(originScreenRect: centered, screenFrame: primary, imageFrame: centered)
+        precondition(center.offset == .zero && center.scale == 1)
+
+        // The second display is to the left and above. The sidebar and asymmetric padding
+        // shift the image center to (500, 360) in the editor's top-leading coordinates.
+        let secondary = CGRect(x: -1600, y: 300, width: 1600, height: 1000)
+        let imageFrame = CGRect(x: 100, y: 160, width: 800, height: 400)
+        let topLeft = CGRect(x: -1600, y: 1100, width: 400, height: 200)
+        let bottomRight = CGRect(x: -400, y: 300, width: 400, height: 200)
+        for (origin, expected) in [(topLeft, CGSize(width: -300, height: -260)),
+                                   (bottomRight, CGSize(width: 900, height: 540))] {
+            let metrics = BeautifyStageTransitionMetrics(originScreenRect: origin, screenFrame: secondary, imageFrame: imageFrame)
+            precondition(metrics.offset == expected && metrics.scale == 0.5)
+        }
+        for (origin, image) in [(nil, imageFrame), (CGRect.zero, imageFrame), (topLeft, CGRect.zero)] as [(CGRect?, CGRect)] {
+            let metrics = BeautifyStageTransitionMetrics(originScreenRect: origin, screenFrame: secondary, imageFrame: image)
+            precondition(metrics.offset == .zero && metrics.scale == 1)
+        }
+
+        let context = CGContext(data: nil, width: 800, height: 400, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let viewport = CGRect(x: 132.5, y: 225, width: 400, height: 200)
+        let frozen = ScreenshotArtwork(image: context.makeImage()!, viewport: viewport, document: .init())
+        let overlay = ScreenshotAnnotationCanvasView(artwork: frozen, inOverlay: true)
+        let clean = context.makeImage()!
+        let entry = overlay.artwork.forEditor(.beautify, settings: .init(), cleanImage: clean)
+        checkMenuBarScrim(entry)
+        precondition(entry.image === clean && entry.viewport == viewport && entry.document.annotations.isEmpty)
+        precondition(entry.beautify.isEnabled)
+        let editor = ScreenshotAnnotationCanvasView(artwork: entry, inOverlay: false)
+        let arrow = ScreenshotAnnotation(tool: .arrow, start: CGPoint(x: 140, y: 260), end: CGPoint(x: 225, y: 360))
+        editor.session.document.put(arrow)
+        editor.session.document.translate(id: arrow.id, delta: CGSize(width: 40, height: 20))
+        var result = editor.artwork
+        result.beautify = .init(isEnabled: true, padding: 82, aspectRatio: .ratio1x1, position: .bottomRight)
+        overlay.session.document = result.document
+        overlay.session.changed()
+        let kept = result.selectionSettings
+        precondition(!kept.isEnabled && overlay.artwork.image === frozen.image)
+        let ocrEntry = overlay.artwork.forEditor(.ocr, settings: kept, cleanImage: clean)
+        precondition(ocrEntry.image === clean && ocrEntry.document == editor.session.document)
+        precondition(ocrEntry.beautify == kept && !ocrEntry.beautify.isEnabled)
+        let reopened = overlay.artwork.forEditor(.beautify, settings: kept, cleanImage: clean)
+        precondition(reopened.image === clean)
+        precondition(reopened.viewport == viewport && reopened.document == editor.session.document)
+        precondition(reopened.beautify == result.beautify)
+        overlay.session.undo()
+        precondition(overlay.session.document.selected == arrow)
+        let originalPin = ScreenshotPinPlacement(naturalSize: viewport.size, initialScreenRect: topLeft, visibleFrame: secondary)
+        precondition(originalPin.frame == topLeft && originalPin.zoom == 1)
+        let smallPin = ScreenshotPinPlacement(naturalSize: viewport.size, initialScreenRect: nil, visibleFrame: secondary)
+        precondition(smallPin.frame.size == viewport.size && smallPin.zoom == 1)
+        let panorama = ScreenshotPinPlacement(naturalSize: CGSize(width: 3200, height: 50),
+                                              initialScreenRect: nil, visibleFrame: secondary)
+        precondition(panorama.frame.size == CGSize(width: 1472, height: 23) && secondary.contains(panorama.frame))
+        print("PASS screenshot beautify transition geometry, clean capture viewport, annotations, history, settings and pin sizing")
+    }
+
+    private static func checkOverlayConcurrencyAndCleanup() async throws {
+        final class OffscreenOverlayPanel: ScreenshotOverlayPanel {
+            var isOffscreenVisible = false
+            var closedCount = 0
+            override var canBecomeKey: Bool { false }
+            override func makeKey() {}
+            override func orderFrontRegardless() { isOffscreenVisible = true }
+            override func orderOut(_ sender: Any?) { isOffscreenVisible = false }
+            override func close() {
+                isOffscreenVisible = false
+                closedCount += 1
+            }
+            override func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {}
+        }
+
+        let context = CGContext(data: nil, width: 400, height: 200, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let image = context.makeImage()!
+        let dualFrames = [
+            CapturedDisplayFrame(displayID: 1, screenFrame: CGRect(x: 0, y: 0, width: 1470, height: 956),
+                                 scaleFactor: 2, image: image, windows: []),
+            CapturedDisplayFrame(displayID: 2, screenFrame: CGRect(x: -2560, y: 0, width: 2560, height: 1440),
+                                 scaleFactor: 2, image: image, windows: []),
+        ]
+
+        // 1. Deallocating an undismissed overlay session must still close its panels and reset visibility.
+        var orphanPanels: [OffscreenOverlayPanel] = []
+        do {
+            var session: ScreenshotSelectionOverlaySession? = ScreenshotSelectionOverlaySession(
+                frames: dualFrames,
+                mode: .standard,
+                colorFormat: .hex,
+                includeWindowShadow: false,
+                includeCursor: false,
+                makePanel: { rect in
+                    let panel = OffscreenOverlayPanel(contentRect: rect)
+                    orphanPanels.append(panel)
+                    return panel
+                },
+                onEnterEditor: { _, _, _, _ in },
+                onComplete: { _ in }
+            )
+            session?.present()
+            precondition(orphanPanels.count == 2 && orphanPanels.allSatisfy(\.isOffscreenVisible))
+            precondition(ScreenshotSelectionOverlaySession.isOverlayVisible)
+            session = nil
+        }
+        precondition(orphanPanels.allSatisfy { !$0.isOffscreenVisible && $0.closedCount == 1 && $0.contentView == nil },
+                     "Deallocated overlay session must never leave live panels on screen")
+        precondition(!ScreenshotSelectionOverlaySession.isOverlayVisible,
+                     "Deallocated overlay session must decrement visibleOverlaySessionCount")
+
+        // 2. Concurrent execute(.area) triggers must cancel stale captures and only present the latest session.
+        let root = FileManager.default.temporaryDirectory
+            .appending(path: "asky-screenshot-concurrency-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let agent = AgentWindowController(model: AgentModel(app: app), presentation: WindowPresentation())
+        var createdPanels: [OffscreenOverlayPanel] = []
+        var captureContinuations: [CheckedContinuation<[CapturedDisplayFrame], Error>] = []
+
+        let coordinator = ScreenshotCoordinator(
+            app: app,
+            agentWindow: agent,
+            checkScreenRecordingPermission: { true },
+            captureDisplays: { _, _ in
+                try await withCheckedThrowingContinuation { continuation in
+                    captureContinuations.append(continuation)
+                }
+            },
+            makeOverlayPanel: { rect in
+                let panel = OffscreenOverlayPanel(contentRect: rect)
+                createdPanels.append(panel)
+                return panel
+            },
+            hideLauncher: {}
+        )
+
+        func pumpMainRunLoop() async {
+            for _ in 0..<8 {
+                await Task.yield()
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+        }
+
+        // 2a. Repeated triggers of the same command while capture is in flight deduplicate to a single capture.
+        coordinator.execute(.area, afterHidingLauncher: false)
+        await pumpMainRunLoop()
+        coordinator.execute(.area, afterHidingLauncher: false)
+        coordinator.execute(.area, afterHidingLauncher: false)
+        await pumpMainRunLoop()
+        precondition(captureContinuations.count == 1,
+                     "Duplicate in-flight triggers of the same command must deduplicate, got \(captureContinuations.count)")
+
+        // 2b. Switching commands mid-capture cancels stale captures and only presents the latest session.
+        coordinator.execute(.ocr, afterHidingLauncher: false)
+        await pumpMainRunLoop()
+        coordinator.execute(.area, afterHidingLauncher: false)
+        await pumpMainRunLoop()
+        precondition(captureContinuations.count == 3, "Expected 3 distinct overlapping captures, got \(captureContinuations.count)")
+
+        // Stale capture #1 and #2 finish first — neither may present any panel.
+        captureContinuations[0].resume(returning: dualFrames)
+        await pumpMainRunLoop()
+        precondition(createdPanels.isEmpty && !ScreenshotSelectionOverlaySession.isOverlayVisible,
+                     "Stale capture #1 must not present an overlay")
+
+        captureContinuations[1].resume(returning: dualFrames)
+        await pumpMainRunLoop()
+        precondition(createdPanels.isEmpty && !ScreenshotSelectionOverlaySession.isOverlayVisible,
+                     "Stale capture #2 must not present an overlay")
+
+        // Latest capture #3 finishes — exactly one dual-display session (2 panels) appears.
+        captureContinuations[2].resume(returning: dualFrames)
+        await pumpMainRunLoop()
+        precondition(createdPanels.count == 2 && createdPanels.allSatisfy(\.isOffscreenVisible),
+                     "Latest capture must present exactly 2 panels")
+        precondition(ScreenshotSelectionOverlaySession.isOverlayVisible)
+
+        // Pressing Escape (cancelOperation) on a panel dismisses both panels cleanly.
+        createdPanels[0].cancelOperation(nil)
+        precondition(createdPanels.allSatisfy { !$0.isOffscreenVisible && $0.closedCount == 1 && $0.contentView == nil })
+        precondition(!ScreenshotSelectionOverlaySession.isOverlayVisible)
+
+        // 3. Dismissing while a capture is still in flight cancels it so no late overlay appears.
+        captureContinuations.removeAll()
+        createdPanels.removeAll()
+        coordinator.execute(.area, afterHidingLauncher: false)
+        await pumpMainRunLoop()
+        precondition(captureContinuations.count == 1)
+        coordinator.dismissTransientUI()
+        captureContinuations[0].resume(returning: dualFrames)
+        await pumpMainRunLoop()
+        precondition(createdPanels.isEmpty && !ScreenshotSelectionOverlaySession.isOverlayVisible,
+                     "Dismissing mid-capture must suppress late overlay presentation")
+
+        // 4. Re-triggering while an overlay is already active dismisses the old session before showing the new one.
+        captureContinuations.removeAll()
+        createdPanels.removeAll()
+        coordinator.execute(.area, afterHidingLauncher: false)
+        await pumpMainRunLoop()
+        captureContinuations[0].resume(returning: dualFrames)
+        await pumpMainRunLoop()
+        precondition(createdPanels.count == 2 && createdPanels.allSatisfy(\.isOffscreenVisible))
+
+        coordinator.execute(.area, afterHidingLauncher: false)
+        await pumpMainRunLoop()
+        precondition(createdPanels.count == 2 && createdPanels.allSatisfy { !$0.isOffscreenVisible && $0.closedCount == 1 },
+                     "Re-triggering must dismiss the active overlay before capturing again")
+        captureContinuations[1].resume(returning: dualFrames)
+        await pumpMainRunLoop()
+        precondition(createdPanels.count == 4)
+        precondition(createdPanels[0...1].allSatisfy { !$0.isOffscreenVisible && $0.closedCount == 1 })
+        precondition(createdPanels[2...3].allSatisfy(\.isOffscreenVisible))
+        coordinator.dismissTransientUI()
+        precondition(createdPanels.allSatisfy { !$0.isOffscreenVisible && $0.closedCount == 1 && $0.contentView == nil })
+        precondition(!ScreenshotSelectionOverlaySession.isOverlayVisible)
+        print("PASS screenshot overlay concurrency, cancellation, re-trigger and deinit cleanup")
+    }
+}

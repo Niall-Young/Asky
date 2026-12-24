@@ -5,6 +5,7 @@ import Contracts
 import DirectActions
 import Foundation
 import LocalStore
+import ScreenshotCore
 import SwiftUI
 import ToolService
 
@@ -36,6 +37,54 @@ enum ConfigurationBackupRegression {
             }
         }
         application.run()
+    }
+
+    private static func checkScreenshotSaveDirectory() throws {
+        var settings = try JSONDecoder().decode(SettingsPreferences.self, from: Data("{}".utf8))
+        try require(settings.resolvedScreenshotSaveDirectory.path == URL.downloadsDirectory.path,
+                    "Missing screenshot directory must default to Downloads")
+        settings.screenshotSaveDirectoryPath = ""
+        try require(settings.resolvedScreenshotSaveDirectory.path == URL.downloadsDirectory.path,
+                    "Empty screenshot directory must default to Downloads")
+        settings.screenshotSaveDirectoryPath = URL.desktopDirectory.path
+        let data = try JSONEncoder().encode(settings)
+        settings = try JSONDecoder().decode(SettingsPreferences.self, from: data)
+        try require(settings.resolvedScreenshotSaveDirectory.path == URL.desktopDirectory.path,
+                    "Explicit Desktop selection must survive a round trip")
+        settings.screenshotSaveDirectoryPath = nil
+        try require(settings.resolvedScreenshotSaveDirectory.path == URL.downloadsDirectory.path,
+                    "Resetting the screenshot directory must restore Downloads")
+    }
+
+    private static func checkScreenshotPreviewMigration(_ commands: Data) throws {
+        var root = try JSONSerialization.jsonObject(with: commands) as! [String: Any]
+        var prefs = root["preferences"] as! [String: Any]
+        let style = prefs.removeValue(forKey: "screenshotBeautifySettings") as? [String: Any]
+        try require(style?["isEnabled"] as? Bool == false && style?["padding"] as? Double == 87,
+                    "Commands must include the last style without enabling beautification")
+        try require(prefs.removeValue(forKey: "screenshotPreviewPosition") as? String == "bottomLeft",
+                    "Commands must include the default preview corner")
+        for enabled in [false, true] {
+            prefs["screenshotShowPreviewOverlay"] = enabled
+            root["preferences"] = prefs
+            let migrated = try ConfigurationBackupCodec.decodeAndValidate(JSONSerialization.data(withJSONObject: root))
+            try require(migrated.preferences.screenshotBeautifySettings == .init(), "Legacy beautify defaults")
+            try require(migrated.preferences.screenshotPreviewPosition == (enabled ? .bottomLeft : .off)
+                        && migrated.preferences.screenshotShowPreviewOverlay == enabled, "Legacy preview switch migration")
+        }
+        prefs["screenshotPreviewPosition"] = "off"
+        root["preferences"] = prefs
+        var settings = try ConfigurationBackupCodec.decodeAndValidate(JSONSerialization.data(withJSONObject: root)).preferences
+        try require(!settings.screenshotShowPreviewOverlay, "Explicit corner must override the legacy switch")
+        for position in ScreenshotPreviewPosition.allCases {
+            settings.screenshotPreviewPosition = position
+            let data = try JSONEncoder().encode(settings)
+            let encoded = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+            let restored = try JSONDecoder().decode(SettingsPreferences.self, from: data)
+            try require(settings.screenshotShowPreviewOverlay == position.isEnabled
+                        && encoded["screenshotShowPreviewOverlay"] as? Bool == position.isEnabled
+                        && restored == settings, "Preview corner and legacy switch must round-trip together")
+        }
     }
 
     private static func checkBuiltInMigration(_ root: URL) throws {
@@ -114,7 +163,10 @@ enum ConfigurationBackupRegression {
         let restart = try AppModel(root: intermediate)
         try require(!restart.preferences.browserSearchEnabled && restart.preferences.colorPickerEnabled,
                     "Restart overwrote search switches")
+        fresh.preferences.screenshotBeautifySettings = .init(isEnabled: true, backdrop: .artisticWallpaper(.oceanWave),
+                                                             padding: 87, wallpaperBlur: 5, position: .bottomRight)
         let commands = try ConfigurationBackupService.exportData(from: fresh, sections: [.commands])
+        try checkScreenshotPreviewMigration(commands)
         var oldCommands = try JSONSerialization.jsonObject(with: commands) as! [String: Any]
         oldCommands.removeValue(forKey: "includesSearchFeatureSwitches")
         var oldPrefs = oldCommands["preferences"] as! [String: Any]
@@ -126,6 +178,8 @@ enum ConfigurationBackupRegression {
         try require(!restart.preferences.browserSearchEnabled, "Old command backup enabled browser search")
         try ConfigurationBackupService.applyImport(ConfigurationBackupCodec.decodeAndValidate(commands), mode: .replace, into: restart)
         try require(restart.preferences.browserSearchEnabled && restart.preferences.colorPickerEnabled, "Command import")
+        try require(restart.preferences.screenshotBeautifySettings == fresh.preferences.screenshotBeautifySettings.preferredStyle,
+                    "Command import must restore the beautify recipe")
 
         let data = try ConfigurationBackupService.exportData(from: fresh, sections: [.snippets])
         var legacy = try JSONSerialization.jsonObject(with: data) as! [String: Any]
@@ -306,6 +360,7 @@ enum ConfigurationBackupRegression {
 
         await assertLoginToggle()
         try checkOnboardingRecorder(root: baseTemp.appendingPathComponent("onboarding"))
+        try checkScreenshotSaveDirectory()
         try checkBuiltInMigration(baseTemp)
 
         // 0. Default export filename format

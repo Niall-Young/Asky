@@ -370,11 +370,9 @@ struct Composer: View {
             .padding(.bottom, isExpandedLayout ? AgentLayout.multilineComposerEditorBottomPadding : AgentLayout.composerToolbarInset)
 
             HStack(spacing: 6) {
-                SettingsMoreMenu(items: [
-                    .action(NSLocalizedString("上传文件", comment: ""), icon: "attachment", triggerFileImport),
-                    .action(NSLocalizedString("选择功能", comment: ""), icon: "at", insertCapabilityMention)
-                ], triggerIcon: Image(nsImage: MingCute.image("plus", size: 14, canvas: AgentLayout.composerButtonSize)),
-                   triggerIdentifier: "composer-add-menu", menuRows: AgentMenuLayout.rows)
+                SettingsMoreMenu(items: composerAddMenuItems,
+                                 triggerIcon: Image(nsImage: MingCute.image("plus", size: 14, canvas: AgentLayout.composerButtonSize)),
+                                 triggerIdentifier: "composer-add-menu", menuRows: AgentMenuLayout.rows)
                 .actionArrowCursor()
                 .accessibilityLabel(NSLocalizedString("添加", comment: ""))
 
@@ -407,6 +405,25 @@ struct Composer: View {
             .padding(.horizontal, AgentLayout.composerToolbarInset)
             .padding(.bottom, AgentLayout.composerToolbarInset)
         }
+    }
+
+    private var composerAddMenuItems: [SettingsMoreMenuItem] {
+        var items: [SettingsMoreMenuItem] = [
+            .action(NSLocalizedString("上传文件", comment: ""), icon: "attachment", triggerFileImport),
+            .action(NSLocalizedString("选择功能", comment: ""), icon: "at", insertCapabilityMention),
+        ]
+        if model.isScreenshotEnabled, let targetApp = model.linkableExternalApp {
+            let appName = targetApp.localizedName ?? L10n.text("应用窗口")
+            let appIcon: LauncherActionIcon? = targetApp.icon.map { .appImage($0, drawingSize: 22) }
+            items.insert(
+                .action(L10n.format("链接 %@", appName), actionIcon: appIcon) {
+                    compactState.expand()
+                    model.linkExternalAppWindow(targetApp)
+                },
+                at: 0
+            )
+        }
+        return items
     }
 
     private func updateMultilineState() {

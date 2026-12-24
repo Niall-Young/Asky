@@ -272,11 +272,6 @@ private struct AddCLIDialog: View {
                         .foregroundStyle(ThemeColor.kTextNegative)
                 }
                 if !suggestions.isEmpty {
-                    Text(NSLocalizedString("本机已安装", comment: ""))
-                        .padding(.leading, SettingsMetrics.rowHorizontalPadding)
-                        .font(.system(size: SettingsMetrics.sectionHeaderSize, weight: .medium))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                        .padding(.top, 8)
                     SettingsDialogCard {
                         ForEach(suggestions, id: \.self) { command in
                             if command != suggestions.first { SettingsCardDivider() }

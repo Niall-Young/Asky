@@ -23,6 +23,33 @@ public enum ImageTextRecognizer {
     }
 
     private nonisolated static func performRecognition(using handler: VNImageRequestHandler, fast: Bool = false) -> String? {
+        observations(using: handler, fast: fast)?.compactMap { candidate(in: $0) }.joined(separator: "\n")
+    }
+
+    public nonisolated static func recognizeBlocks(at url: URL) -> [OCRHelperProtocol.TextBlock]? {
+        recognizeBlocks(using: VNImageRequestHandler(url: url, options: [:]))
+    }
+
+    public nonisolated static func recognizeBlocks(in image: CGImage) -> [OCRHelperProtocol.TextBlock]? {
+        recognizeBlocks(using: VNImageRequestHandler(cgImage: image, options: [:]))
+    }
+
+    private nonisolated static func recognizeBlocks(using handler: VNImageRequestHandler) -> [OCRHelperProtocol.TextBlock]? {
+        guard let observations = observations(using: handler, fast: false) else { return nil }
+        return OCRHelperProtocol.sortBlocksReadingOrder(observations.compactMap { observation in
+            guard let text = candidate(in: observation) else { return nil }
+            let box = observation.boundingBox
+            return .init(text: text, x: box.minX, y: box.minY, width: box.width, height: box.height)
+        })
+    }
+
+    private nonisolated static func candidate(in observation: VNRecognizedTextObservation) -> String? {
+        guard let text = observation.topCandidates(1).first?.string.trimmingCharacters(in: .whitespacesAndNewlines),
+              !text.isEmpty else { return nil }
+        return text
+    }
+
+    private nonisolated static func observations(using handler: VNImageRequestHandler, fast: Bool) -> [VNRecognizedTextObservation]? {
         autoreleasepool {
             let request = VNRecognizeTextRequest()
             request.recognitionLevel = fast ? .fast : .accurate
@@ -34,10 +61,7 @@ public enum ImageTextRecognizer {
             } catch {
                 return nil
             }
-            let lines = (request.results ?? [])
-                .compactMap { $0.topCandidates(1).first?.string.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .filter { !$0.isEmpty }
-            return lines.joined(separator: "\n")
+            return request.results ?? []
         }
     }
 
@@ -313,7 +337,43 @@ public enum OCRHelperProtocol {
     public static let executableName = "asky-ocr"
     package static let fastFlag = "--fast"
     public static let thumbnailFlag = "--thumbnail"
+    public static let blocksFlag = "--blocks"
     public static let locateFlag = "--locate"
+
+    public struct TextBlock: Codable, Equatable, Sendable {
+        public var text: String
+        public var x: Double
+        public var y: Double
+        public var width: Double
+        public var height: Double
+
+        public init(text: String, x: Double, y: Double, width: Double, height: Double) {
+            self.text = text
+            self.x = x
+            self.y = y
+            self.width = width
+            self.height = height
+        }
+
+        /// Vision reports the lower-left corner. The screenshot overlay uses top-left coordinates.
+        public var topLeftRect: CGRect {
+            CGRect(x: x, y: 1 - y - height, width: width, height: height)
+        }
+    }
+
+    public static func sortBlocksReadingOrder(_ blocks: [TextBlock]) -> [TextBlock] {
+        ScreenshotOCRSelection(blocks).lines.flatMap { $0.map { blocks[$0] } }
+    }
+
+    public static func encodeBlocksLine(_ blocks: [TextBlock]) -> Data {
+        var data = (try? JSONEncoder().encode(blocks)) ?? Data()
+        data.append(0x0A)
+        return data
+    }
+
+    public static func decodeBlocks(_ output: Data) -> [TextBlock]? {
+        try? JSONDecoder().decode([TextBlock].self, from: output)
+    }
 
     public struct Result: Codable, Equatable, Sendable {
         public var path: String
@@ -386,6 +446,12 @@ public enum OCRHelperProtocol {
         output: FileHandle = .standardOutput
     ) -> Int32 {
         guard !paths.isEmpty else { return 64 }
+        if paths.first == blocksFlag {
+            guard paths.count == 2 else { return 64 }
+            guard let blocks = ImageTextRecognizer.recognizeBlocks(at: URL(filePath: paths[1])) else { return 1 }
+            output.write(encodeBlocksLine(blocks))
+            return 0
+        }
         if paths.first == thumbnailFlag {
             guard paths.count == 4, let maxPixelSize = Int(paths[3]), maxPixelSize > 0 else { return 64 }
             return writeThumbnail(from: URL(filePath: paths[1]), to: URL(filePath: paths[2]), maxPixelSize: maxPixelSize) ? 0 : 1

@@ -28,6 +28,7 @@ enum SettingsMoreMenuLayout {
 struct SettingsMoreMenuEntry: Identifiable {
     enum Kind {
         case action(title: String, disabled: Bool, destructive: Bool, handler: () -> Void)
+        case submenu(title: String, value: String, entries: [SettingsMoreMenuEntry])
         case divider
     }
 
@@ -36,23 +37,35 @@ struct SettingsMoreMenuEntry: Identifiable {
     var icon: String?
     var actionIcon: LauncherActionIcon?
     var shortcut: String? = nil
+    var trailingIcon: String? = nil
+
+    var children: [SettingsMoreMenuEntry] {
+        if case .submenu(_, _, let entries) = kind { return entries }
+        return []
+    }
+
+    var value: String? {
+        if case .submenu(_, let value, _) = kind { return value }
+        return nil
+    }
 
     var resolvedActionIcon: LauncherActionIcon? {
         actionIcon ?? icon.map { .glyph($0) }
     }
 
     var isSelectable: Bool {
-        if case .action(_, let disabled, _, _) = kind {
-            return !disabled
+        switch kind {
+        case .action(_, let disabled, _, _): !disabled
+        case .submenu: true
+        case .divider: false
         }
-        return false
     }
 
     var title: String? {
-        if case .action(let title, _, _, _) = kind {
-            return title
+        switch kind {
+        case .action(let title, _, _, _), .submenu(let title, _, _): title
+        case .divider: nil
         }
-        return nil
     }
 }
 
@@ -61,18 +74,16 @@ struct SettingsMoreMenuPlacement: Equatable {
     let alignment: Alignment
     let expandsUpward: Bool
 
-    static func compute(
-        triggerRect: CGRect,
-        containerSize: CGSize,
-        topInset: CGFloat,
-        entries: [SettingsMoreMenuEntry],
-        menuRows: MenuRowMetrics = .settings
-    ) -> SettingsMoreMenuPlacement {
-        let margin = SettingsChoiceLayout.edgeMargin
+    static func contentSize(entries: [SettingsMoreMenuEntry], menuRows: MenuRowMetrics = .settings) -> CGSize {
         let rowFont = menuRows.measurementFont
         let widestRow = entries.map { entry -> CGFloat in
             guard let title = entry.title else { return 0 }
             let titleWidth = ceil((title as NSString).size(withAttributes: [.font: rowFont]).width)
+            if let value = entry.value {
+                let valueWidth = ceil((value as NSString).size(withAttributes: [.font: rowFont]).width)
+                return titleWidth + 12 + valueWidth + SettingsChoiceLayout.iconSpacing + SettingsChoiceLayout.checkmarkSize
+            }
+            if entry.trailingIcon != nil { return titleWidth + SettingsChoiceLayout.iconSpacing + SettingsChoiceLayout.iconSize }
             guard let shortcut = entry.shortcut, !shortcut.isEmpty else { return titleWidth }
             let tokens = LauncherActionKeyCap.tokens(for: shortcut)
             let capsWidth = tokens.reduce(CGFloat(0)) { partial, token in
@@ -96,18 +107,9 @@ struct SettingsMoreMenuPlacement: Equatable {
             + 8
 
         let minimumWidth = max(SettingsMoreMenuLayout.minMenuWidth, menuRows.minimumWidth)
-        let maxAllowedWidth = max(
-            minimumWidth,
-            min(SettingsChoiceLayout.maxMenuWidth, containerSize.width - margin * 2)
-        )
-        let menuWidth = min(
-            maxAllowedWidth,
-            max(triggerRect.width, minimumWidth, idealWidth)
-        )
-
         let itemHeights: CGFloat = entries.reduce(0) { partial, entry in
             switch entry.kind {
-            case .action:
+            case .action, .submenu:
                 return partial + menuRows.height
             case .divider:
                 return partial + SettingsMoreMenuLayout.dividerRowHeight
@@ -116,12 +118,34 @@ struct SettingsMoreMenuPlacement: Equatable {
         let spacingTotal = CGFloat(max(0, entries.count - 1)) * SettingsChoiceLayout.rowSpacing
         let naturalHeight = SettingsChoiceLayout.menuPadding * 2 + itemHeights + spacingTotal
 
+        return CGSize(width: max(minimumWidth, idealWidth), height: naturalHeight)
+    }
+
+    static func compute(
+        triggerRect: CGRect,
+        containerSize: CGSize,
+        topInset: CGFloat,
+        entries: [SettingsMoreMenuEntry],
+        menuRows: MenuRowMetrics = .settings
+    ) -> SettingsMoreMenuPlacement {
+        let margin = SettingsChoiceLayout.edgeMargin
+        let size = contentSize(entries: entries, menuRows: menuRows)
+        let minimumWidth = max(SettingsMoreMenuLayout.minMenuWidth, menuRows.minimumWidth)
+        let maxAllowedWidth = max(
+            minimumWidth,
+            min(SettingsChoiceLayout.maxMenuWidth, containerSize.width - margin * 2)
+        )
+        let menuWidth = min(
+            maxAllowedWidth,
+            max(triggerRect.width, size.width)
+        )
+
         let geometry = SettingsMenuGeometry.resolve(
             triggerRect: triggerRect,
             containerSize: containerSize,
             topInset: topInset,
             menuWidth: menuWidth,
-            naturalHeight: naturalHeight
+            naturalHeight: size.height
         )
         return SettingsMoreMenuPlacement(
             menuRect: geometry.menuRect,
@@ -163,7 +187,7 @@ final class SettingsMoreMenuAnchorBox {
     weak var view: SettingsMoreMenuAnchorView?
 }
 
-private struct SettingsMoreMenuAnchorReader: NSViewRepresentable {
+struct SettingsMoreMenuAnchorReader: NSViewRepresentable {
     let box: SettingsMoreMenuAnchorBox
     let titles: [String]
     let isMenuOpen: Bool
@@ -347,6 +371,9 @@ final class SettingsMoreMenuOverlayModel {
     let menuRows: MenuRowMetrics
     let triggerRect: CGRect
     let placement: SettingsMoreMenuPlacement
+    let submenuRects: [Int: CGRect]
+    private(set) var submenuID: Int?
+    @ObservationIgnored private var hoverTask: Task<Void, Never>?
     var highlightedID: Int?
     var keyboardNavigationActive: Bool = false
     var isExpanded: Bool = false
@@ -364,6 +391,8 @@ final class SettingsMoreMenuOverlayModel {
         menuRows: MenuRowMetrics = .settings,
         motion: SettingsMenuMotion = .standard,
         aboveTriggerGap: CGFloat? = nil,
+        placement: SettingsMoreMenuPlacement? = nil,
+        submenuRects: [Int: CGRect] = [:],
         onInvoke: @escaping (Int) -> Void,
         onRequestClose: @escaping () -> Void
     ) {
@@ -372,10 +401,11 @@ final class SettingsMoreMenuOverlayModel {
         self.motion = motion
         self.aboveTriggerGap = aboveTriggerGap
         self.menuRows = menuRows
+        self.submenuRects = submenuRects
         self.triggerRect = triggerRect
         // A bottom toolbar stays visible while its choices unfold above it.
         let anchor = aboveTriggerGap.map { triggerRect.offsetBy(dx: 0, dy: -triggerRect.height - $0) } ?? triggerRect
-        self.placement = SettingsMoreMenuPlacement.compute(
+        self.placement = placement ?? SettingsMoreMenuPlacement.compute(
             triggerRect: anchor,
             containerSize: containerSize,
             topInset: topInset,
@@ -386,11 +416,73 @@ final class SettingsMoreMenuOverlayModel {
         self.onRequestClose = onRequestClose
     }
 
+    var submenuRect: CGRect? { submenuID.flatMap { submenuRects[$0] } }
+
+    var submenuEntries: [SettingsMoreMenuEntry] {
+        guard let submenuID else { return [] }
+        return entries.first { $0.id == submenuID }?.children ?? []
+    }
+
+    func openSubmenu(_ id: Int) {
+        guard submenuRects[id] != nil else { return }
+        hoverTask?.cancel()
+        submenuID = id
+        lastHoveredID = nil
+        let selected = submenuEntries.first { $0.trailingIcon == "checkmark" }
+        let initial = selected ?? submenuEntries.first(where: \.isSelectable)
+        highlightedID = keyboardNavigationActive ? initial?.id : nil
+    }
+
+    private func closeSubmenu() {
+        hoverTask?.cancel()
+        highlightedID = submenuID
+        lastHoveredID = submenuID
+        submenuID = nil
+    }
+
+    func hover(_ id: Int, inSubmenu: Bool) {
+        lastHoveredID = id
+        keyboardNavigationActive = false
+        guard !submenuRects.isEmpty else { return }
+        hoverTask?.cancel()
+        guard !inSubmenu, id != submenuID, submenuID != nil || submenuRects[id] != nil else { return }
+        // Give the pointer time to cross adjacent rows on its way into the child.
+        hoverTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(180))
+            guard !Task.isCancelled, let self, !self.isClosing else { return }
+            if self.submenuRects[id] != nil {
+                self.openSubmenu(id)
+            } else {
+                self.closeSubmenu()
+                self.lastHoveredID = id
+            }
+        }
+    }
+
+    func handleSubmenuKey(_ key: UInt16) -> Bool {
+        guard !submenuRects.isEmpty else { return false }
+        switch key {
+        case 123, 53: // Left or Escape
+            guard submenuID != nil else { return false }
+            closeSubmenu()
+            keyboardNavigationActive = true
+            return true
+        case 124: // Right
+            guard submenuID == nil, let id = keyboardNavigationActive ? highlightedID : lastHoveredID,
+                  submenuRects[id] != nil else { return false }
+            keyboardNavigationActive = true
+            openSubmenu(id)
+            return true
+        default: return false
+        }
+    }
+
     private var selectableIDs: [Int] {
-        entries.filter(\.isSelectable).map(\.id)
+        (submenuID == nil ? entries : submenuEntries).filter(\.isSelectable).map(\.id)
     }
 
     func moveHighlight(delta: Int) {
+        hoverTask?.cancel()
         let ids = selectableIDs
         guard !ids.isEmpty else { return }
         let anchorID: Int?
@@ -417,6 +509,8 @@ private struct SettingsMoreMenuRowView: View {
     let id: Int
     let title: String
     let shortcut: String?
+    let value: String?
+    let trailingIcon: String?
     let actionIcon: LauncherActionIcon?
     let menuRows: MenuRowMetrics
     let disabled: Bool
@@ -451,7 +545,16 @@ private struct SettingsMoreMenuRowView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: shortcut == nil ? 0 : 12)
-                if let shortcut, !shortcut.isEmpty {
+                if let value {
+                    Text(value)
+                        .font(menuRows.font.monospacedDigit())
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .padding(.trailing, SettingsChoiceLayout.iconSpacing)
+                }
+                if let trailingIcon {
+                    Image(mingCute: trailingIcon, size: SettingsChoiceLayout.checkmarkSize)
+                        .foregroundStyle(ThemeColor.kIconSubtle)
+                } else if let shortcut, !shortcut.isEmpty {
                     LauncherActionKeyCap(value: shortcut)
                         .fixedSize()
                         .opacity(disabled ? 0.45 : 1)
@@ -468,6 +571,7 @@ private struct SettingsMoreMenuRowView: View {
             }
         }
         .accessibilityLabel(title)
+        .accessibilityValue(value ?? "")
         .accessibilityIdentifier("settings-more-menu-item-\(id)")
     }
 }
@@ -490,15 +594,33 @@ private struct SettingsMoreMenuOverlayView: View {
             ) {
                 collapsedTrigger
             } menu: {
-                menuContainer(placement: placement)
+                menuContainer(entries: model.entries, rect: placement.menuRect)
             }
             .position(x: placement.menuRect.midX, y: placement.menuRect.midY)
-            .offset(y: model.aboveTriggerGap != nil && !model.isExpanded
-                    ? model.triggerRect.maxY - placement.menuRect.maxY : 0)
+            .offset(model.aboveTriggerGap != nil && !model.isExpanded ? collapsedOffset : .zero)
+
+            if model.isExpanded, let rect = model.submenuRect {
+                SettingsChoiceSurface(isExpanded: true, triggerSize: .zero, menuSize: rect.size,
+                                      alignment: .topLeading, motion: model.motion) {
+                    EmptyView()
+                } menu: {
+                    menuContainer(entries: model.submenuEntries, rect: rect, isSubmenu: true)
+                }
+                .position(x: rect.midX, y: rect.midY)
+                .transition(.opacity)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .ignoresSafeArea()
         .allowsHitTesting(!model.isClosing)
+    }
+
+    private var collapsedOffset: CGSize {
+        let menu = model.placement.menuRect
+        let trigger = model.triggerRect
+        let trailing = model.placement.alignment.horizontal == .trailing
+        return CGSize(width: trailing ? trigger.maxX - menu.maxX : trigger.minX - menu.minX,
+                      height: model.placement.expandsUpward ? trigger.maxY - menu.maxY : trigger.minY - menu.minY)
     }
 
     private var collapsedTrigger: some View {
@@ -508,9 +630,9 @@ private struct SettingsMoreMenuOverlayView: View {
             .frame(width: model.triggerRect.width, height: model.triggerRect.height)
     }
 
-    private func menuContainer(placement: SettingsMoreMenuPlacement) -> some View {
+    private func menuContainer(entries: [SettingsMoreMenuEntry], rect: CGRect, isSubmenu: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: SettingsChoiceLayout.rowSpacing) {
-            ForEach(model.entries) { entry in
+            ForEach(entries) { entry in
                 switch entry.kind {
                 case .divider:
                     Rectangle()
@@ -520,31 +642,29 @@ private struct SettingsMoreMenuOverlayView: View {
                         .frame(height: SettingsMoreMenuLayout.dividerRowHeight)
                         .accessibilityHidden(true)
                 case .action(let title, let disabled, let destructive, _):
-                    SettingsMoreMenuRowView(
-                        id: entry.id,
-                        title: title,
-                        shortcut: entry.shortcut,
-                        actionIcon: entry.resolvedActionIcon,
-                        menuRows: model.menuRows,
-                        disabled: disabled,
-                        destructive: destructive,
-                        isKeyboardHighlighted: model.keyboardNavigationActive && model.highlightedID == entry.id,
-                        onInvoke: model.onInvoke,
-                        onHover: { id in
-                            model.lastHoveredID = id
-                            if model.keyboardNavigationActive {
-                                model.keyboardNavigationActive = false
-                            }
-                        }
-                    )
+                    row(entry, title: title, disabled: disabled, destructive: destructive, isSubmenu: isSubmenu)
+                case .submenu(let title, _, _):
+                    row(entry, title: title, disabled: false, destructive: false, isSubmenu: false)
                 }
             }
         }
         .padding(SettingsChoiceLayout.menuPadding)
         .actionArrowCursor()
-        .frame(width: placement.menuRect.width, height: placement.menuRect.height)
+        .frame(width: rect.width, height: rect.height)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("settings-more-menu")
+        .accessibilityIdentifier(isSubmenu ? "settings-more-submenu" : "settings-more-menu")
+    }
+
+    private func row(_ entry: SettingsMoreMenuEntry, title: String, disabled: Bool, destructive: Bool,
+                     isSubmenu: Bool) -> some View {
+        SettingsMoreMenuRowView(
+            id: entry.id, title: title, shortcut: entry.shortcut, value: entry.value,
+            trailingIcon: entry.trailingIcon, actionIcon: entry.resolvedActionIcon,
+            menuRows: model.menuRows, disabled: disabled, destructive: destructive,
+            isKeyboardHighlighted: model.submenuID == entry.id || (model.keyboardNavigationActive && model.highlightedID == entry.id),
+            onInvoke: model.onInvoke,
+            onHover: { model.hover($0, inSubmenu: isSubmenu) }
+        )
     }
 }
 
@@ -574,10 +694,14 @@ final class SettingsMoreMenuOverlay: NSView {
 
     func containsWindowPoint(_ pointInWindow: NSPoint) -> Bool {
         containsSettingsMenuWindowPoint(pointInWindow, menuRect: model.placement.menuRect)
+            || model.submenuRect.map { containsSettingsMenuWindowPoint(pointInWindow, menuRect: $0) } == true
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard !model.isClosing, containsSettingsMenuSuperviewPoint(point, menuRect: model.placement.menuRect) else { return nil }
+        guard !model.isClosing,
+              containsSettingsMenuSuperviewPoint(point, menuRect: model.placement.menuRect)
+                || model.submenuRect.map({ containsSettingsMenuSuperviewPoint(point, menuRect: $0) }) == true
+        else { return nil }
         return super.hitTest(point)
     }
 }
@@ -617,9 +741,6 @@ final class SettingsMoreMenuPresenter {
         guard !entries.isEmpty,
               let resolved = anchor.resolveWindowPlacement() else { return nil }
 
-        sessions.teardownImmediately()
-        SettingsChoicePresenter.shared.dismiss(animated: false)
-
         let sessionID = UUID()
         let model = SettingsMoreMenuOverlayModel(
             id: sessionID,
@@ -638,29 +759,6 @@ final class SettingsMoreMenuPresenter {
             }
         )
 
-        let overlay = SettingsMoreMenuOverlay(model: model, triggerIcon: triggerIcon)
-        let session = SettingsMenuSessionController<SettingsMoreMenuOverlay>.Session(
-            id: sessionID,
-            window: resolved.window,
-            overlay: overlay,
-            motion: motion,
-            isClosing: { model.isClosing },
-            setClosing: { model.isClosing = $0 },
-            setExpanded: { model.isExpanded = $0 },
-            containsWindowPoint: { overlay.containsWindowPoint($0) },
-            isScrollable: { false },
-            shouldIgnoreKeyDown: { false },
-            onMoveHighlight: { model.moveHighlight(delta: $0) },
-            onConfirm: { [weak self] _ in
-                if let highlightedID = model.highlightedID, model.keyboardNavigationActive {
-                    self?.invoke(entryID: highlightedID, sessionID: sessionID)
-                } else {
-                    self?.dismiss(sessionID: sessionID, animated: true)
-                }
-                return true
-            },
-            onDismissed: { onOpenChanged(false) }
-        )
         // NSGlassEffectView composites only children of its content holder.
         let container: NSView
         if #available(macOS 26, *), let glass = resolved.contentView as? GlassSurfaceView {
@@ -668,21 +766,57 @@ final class SettingsMoreMenuPresenter {
         } else {
             container = resolved.contentView
         }
-        sessions.mount(session: session, in: container, onOpenChanged: onOpenChanged)
+        mount(model: model, triggerIcon: triggerIcon, window: resolved.window, in: container, onOpenChanged: onOpenChanged)
         return sessionID
+    }
+
+    func mount(model: SettingsMoreMenuOverlayModel, triggerIcon: Image, window: NSWindow,
+               in container: NSView, onOpenChanged: @escaping (Bool) -> Void) {
+        sessions.teardownImmediately()
+        SettingsChoicePresenter.shared.dismiss(animated: false)
+        let overlay = SettingsMoreMenuOverlay(model: model, triggerIcon: triggerIcon)
+        let session = SettingsMenuSessionController<SettingsMoreMenuOverlay>.Session(
+            id: model.id,
+            window: window,
+            overlay: overlay,
+            motion: model.motion,
+            isClosing: { model.isClosing },
+            setClosing: { model.isClosing = $0 },
+            setExpanded: { model.isExpanded = $0 },
+            containsWindowPoint: { overlay.containsWindowPoint($0) },
+            isScrollable: { false },
+            shouldIgnoreKeyDown: { false },
+            onMoveHighlight: { model.moveHighlight(delta: $0) },
+            onConfirm: { _ in
+                if let highlightedID = model.highlightedID, model.keyboardNavigationActive {
+                    model.onInvoke(highlightedID)
+                } else {
+                    model.onRequestClose()
+                }
+                return true
+            },
+            onDismissed: { onOpenChanged(false) }
+        )
+        if !model.submenuRects.isEmpty { session.onSubmenuKey = model.handleSubmenuKey }
+        sessions.mount(session: session, in: container, onOpenChanged: onOpenChanged)
     }
 
     func dismiss(sessionID: UUID? = nil, animated: Bool) {
         sessions.dismiss(sessionID: sessionID, animated: animated)
     }
 
-    private func invoke(entryID: Int, sessionID: UUID) {
+    func invoke(entryID: Int, sessionID: UUID) {
         guard let overlay = activeOverlay, sessions.isActive(sessionID: sessionID),
               !overlay.model.isClosing,
-              let entry = overlay.model.entries.first(where: { $0.id == entryID }),
-              case .action(_, let disabled, _, let handler) = entry.kind,
-              !disabled else { return }
-        dismiss(sessionID: sessionID, animated: true)
-        handler()
+              let entry = (overlay.model.entries + overlay.model.submenuEntries).first(where: { $0.id == entryID }),
+              entry.isSelectable else { return }
+        switch entry.kind {
+        case .submenu:
+            overlay.model.openSubmenu(entryID)
+        case .action(_, _, _, let handler):
+            dismiss(sessionID: sessionID, animated: true)
+            handler()
+        case .divider: break
+        }
     }
 }

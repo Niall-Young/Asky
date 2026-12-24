@@ -206,7 +206,10 @@ enum WindowSurface {
             config = glass.surfaceConfig
             overlays = glass.extraOverlaySubviews
         } else if let legacy = current as? LegacySurfaceContainerView {
-            guard wantsNativeGlass else { return }
+            if !wantsNativeGlass {
+                legacy.reconcileAppearance()
+                return
+            }
             hostedContent = legacy.hostedContent
             config = legacy.surfaceConfig
             overlays = legacy.extraOverlaySubviews
@@ -432,14 +435,18 @@ final class FrostedSurfaceContainerView: NSView {
     }
 }
 
-/// Container for pre-26 / legacy material surfaces so `window.contentView` is never a bare
-/// `NSHostingView` (keeping modal overlays mounted above dynamic SwiftUI platform subviews).
+/// Container for pre-26 / Liquid-Glass-off surfaces so `window.contentView` is never a bare
+/// `NSHostingView` (keeping modal overlays mounted above dynamic SwiftUI platform subviews)
+/// and always paints the shared behind-window frosted blur + neutral wash (or opaque fallback),
+/// preventing any `WindowSurface.glassContentView` window from ever degrading to transparent.
 final class LegacySurfaceContainerView: NSView {
+    let effectView = NSVisualEffectView(frame: .zero)
+    let washView = NSView(frame: .zero)
     private(set) weak var hostedContent: NSView?
     var surfaceConfig = WindowSurfaceConfiguration(nativeCornerRadius: 0, legacyCornerRadius: 0, circular: false)
 
     var extraOverlaySubviews: [NSView] {
-        subviews.filter { $0 !== hostedContent }
+        subviews.filter { $0 !== effectView && $0 !== washView && $0 !== hostedContent }
     }
 
     override func viewDidMoveToWindow() {
@@ -447,6 +454,12 @@ final class LegacySurfaceContainerView: NSView {
         if let window {
             WindowSurface.register(window)
         }
+        reconcileAppearance()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        reconcileAppearance()
     }
 
     func install(_ content: NSView, cornerRadius: CGFloat) {
@@ -455,6 +468,28 @@ final class LegacySurfaceContainerView: NSView {
         layer?.cornerRadius = cornerRadius
         layer?.cornerCurve = .continuous
         layer?.masksToBounds = true
+
+        effectView.frame = bounds
+        effectView.autoresizingMask = [.width, .height]
+        effectView.material = SolidWindowPalette.frostedBackdropMaterial
+        effectView.blendingMode = .behindWindow
+        effectView.state = .active
+        effectView.wantsLayer = true
+        effectView.layer?.cornerRadius = cornerRadius
+        effectView.layer?.cornerCurve = .continuous
+        effectView.layer?.masksToBounds = true
+        addSubview(effectView)
+
+        washView.frame = bounds
+        washView.autoresizingMask = [.width, .height]
+        washView.wantsLayer = true
+        washView.layer?.cornerRadius = cornerRadius
+        washView.layer?.cornerCurve = .continuous
+        washView.layer?.masksToBounds = true
+        addSubview(washView)
+
+        reconcileAppearance()
+
         content.frame = bounds
         content.autoresizingMask = [.width, .height]
         addSubview(content)
@@ -464,15 +499,27 @@ final class LegacySurfaceContainerView: NSView {
     func updateCorners(radius: CGFloat, circular: Bool) {
         surfaceConfig.update(radius: radius, circular: circular, forNativeGlass: false)
         let curve: CALayerCornerCurve = circular ? .circular : .continuous
-        layer?.cornerRadius = radius
-        layer?.cornerCurve = curve
-        layer?.masksToBounds = true
-        if let hostedContent {
-            hostedContent.wantsLayer = true
-            hostedContent.layer?.cornerRadius = radius
-            hostedContent.layer?.cornerCurve = curve
-            hostedContent.layer?.masksToBounds = true
+        let roundedViews: [NSView?] = [self, effectView, washView, hostedContent]
+        for view in roundedViews.compactMap({ $0 }) {
+            view.wantsLayer = true
+            view.layer?.cornerRadius = radius
+            view.layer?.cornerCurve = curve
+            view.layer?.masksToBounds = true
         }
+        reconcileAppearance()
+    }
+
+    func reconcileAppearance() {
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let workspace = NSWorkspace.shared
+        let opaque = workspace.accessibilityDisplayShouldReduceTransparency
+            || workspace.accessibilityDisplayShouldIncreaseContrast
+        effectView.isHidden = opaque
+        let washColor = opaque
+            ? SolidWindowPalette.windowBackgroundNSColor(isDark: isDark)
+            : SolidWindowPalette.frostedWindowWashNSColor(isDark: isDark)
+        washView.layer?.backgroundColor = washColor.cgColor
+        layer?.backgroundColor = opaque ? washColor.cgColor : nil
     }
 }
 
@@ -658,24 +705,9 @@ private struct WindowSurfaceBackground<S: InsettableShape>: ViewModifier {
     func body(content: Content) -> some View {
         // Keep `content`'s structural identity stable across live Liquid Glass /
         // accessibility toggles so hosted editors and scroll views are never rebuilt.
+        // `LegacySurfaceContainerView` supplies the AppKit behind-window blur + neutral wash
+        // (or opaque accessibility backing); SwiftUI adds the matching hairline edge stroke.
         content
-            .background {
-                if !usesNativeGlass {
-                    Group {
-                        if opaque {
-                            shape.fill(SolidWindowPalette.windowBackground(scheme))
-                        } else {
-                            ZStack {
-                                LegacyBackdropBlur(scheme: scheme)
-                                shape.fill(SolidWindowPalette.frostedWindowWash(scheme))
-                            }
-                            .clipShape(shape)
-                        }
-                    }
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                }
-            }
             .overlay {
                 if !usesNativeGlass {
                     shape.strokeBorder(
@@ -1337,26 +1369,28 @@ class SurfacePanel: NSPanel {
     override var canBecomeMain: Bool { false }
 
     /// Installs `view` on native glass, or as an opaque surface when `glass` is false.
-    func setSurface<V: View>(_ view: V, size: NSSize, cornerRadius: CGFloat, glass: Bool = true) {
+    func setSurface<V: View>(_ view: V, size: NSSize, cornerRadius: CGFloat,
+                             circular: Bool = false, glass: Bool = true) {
         setContentSize(size)
         let host = FirstMouseHostingView(rootView: view)
         host.sizingOptions = []
         host.frame = NSRect(origin: .zero, size: size)
         if glass {
             contentView = WindowSurface.glassContentView(host, cornerRadius: cornerRadius)
-            if !WindowSurface.usesNativeGlass, let surface = contentView {
-                WindowSurface.updateCorners(of: surface, radius: cornerRadius, circular: false)
+            if let surface = contentView, circular || !WindowSurface.usesNativeGlass {
+                WindowSurface.updateCorners(of: surface, radius: cornerRadius, circular: circular)
             }
         } else {
+            let curve: CALayerCornerCurve = circular ? .circular : .continuous
             if cornerRadius > 0 {
                 host.wantsLayer = true
                 host.layer?.cornerRadius = cornerRadius
-                host.layer?.cornerCurve = .continuous
+                host.layer?.cornerCurve = curve
                 host.layer?.masksToBounds = true
             }
             contentView = host
             if !WindowSurface.usesNativeGlass, cornerRadius > 0 {
-                WindowSurface.updateCorners(of: host, radius: cornerRadius, circular: false)
+                WindowSurface.updateCorners(of: host, radius: cornerRadius, circular: circular)
             }
         }
         applyLockedKeyAppearance()

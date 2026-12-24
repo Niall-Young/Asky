@@ -156,7 +156,7 @@ HOTSPOT_RULES: tuple[HotspotRule, ...] = (
     ),
     HotspotRule(
         id='H5-glass-morphing-compat',
-        title='Liquid Glass single-surface morphing & macOS < 26 compatibility',
+        title='Liquid Glass single-surface morphing, Liquid-Glass-off backdrops & macOS < 26 compatibility',
         patterns=(
             r'^App/Sources/SurfaceWindow\.swift$',
             r'^App/Sources/NativeGlassBackground\.swift$',
@@ -166,15 +166,19 @@ HOTSPOT_RULES: tuple[HotspotRule, ...] = (
             r'^App/Sources/Settings/Components/SettingsMoreMenu\.swift$',
             r'^App/Sources/Settings/Components/SettingsMenuOverlayCore\.swift$',
             r'^App/Sources/LauncherActions\.swift$',
+            r'^App/Sources/Screenshot/.*\.swift$',
+            r'^App/Sources/SystemActions/SystemActionsMenuBarPanel\.swift$',
         ),
-        history='1922a561, 648651ef, 321c10d9, c7684fe3, d16245b4, dc772741',
+        history='1922a561, 648651ef, 321c10d9, c7684fe3, d16245b4, dc772741, 871c107b',
         checklist=(
             'Keep single-surface `GlassEffectContainer` + `.glassEffect(.identity)`; never reintroduce `.glassEffectTransition(.matchedGeometry)` or `.glassEffectID(...)`.',
-            'Verify macOS < 26 / `SurfaceCompatibility.useLegacyMaterial` fallback branch renders and animates cleanly.',
+            'Every `WindowSurface.glassContentView` / `SurfacePanel.setSurface(..., glass: true)` window must pair with `.windowSurfaceBackground(in:)` (E26) and verify both Liquid Glass ON and OFF.',
+            'Verify macOS < 26 / `SurfaceCompatibility.useLegacyMaterial` fallback branch renders a frosted backdrop and border cleanly.',
         ),
         tests=(
             'python3 App/Tests/run-settings-regression.py',
             'python3 App/Tests/run-launcher-window-regression.py --quick-actions',
+            'python3 App/Tests/run-launcher-window-regression.py --screenshot-annotation',
         ),
     ),
     HotspotRule(

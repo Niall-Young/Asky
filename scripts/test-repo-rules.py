@@ -813,6 +813,74 @@ class SwiftSafetyTests(unittest.TestCase):
             }
         '''), [])
 
+    def test_e26_rejects_missing_window_surface_background_per_call_site(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            app = root / 'App/Sources'
+            app.mkdir(parents=True)
+            (app / 'SurfaceWindow.swift').write_text(
+                (Path(__file__).resolve().parent.parent / 'App/Sources/SurfaceWindow.swift').read_text(encoding='utf-8'),
+                encoding='utf-8',
+            )
+            (app / 'Overlay.swift').write_text('''
+                import SwiftUI
+                struct ReusableToolbar: View {
+                    var body: some View { Text("Toolbar") }
+                }
+                struct BadMenu: View {
+                    var body: some View { Text("Menu") }
+                }
+                final class Controller {
+                    func showGood(panel: SurfacePanel) {
+                        let view = ReusableToolbar().windowSurfaceBackground(in: Capsule())
+                        panel.setSurface(view, size: .zero, cornerRadius: 20, glass: true)
+                    }
+                    func showMissing(panel: SurfacePanel) {
+                        let view = ReusableToolbar()
+                        panel.setSurface(view, size: .zero, cornerRadius: 20, glass: true)
+                    }
+                    func showGlassWindow(panel: NSPanel) {
+                        let host = NSHostingView(rootView: BadMenu())
+                        panel.contentView = WindowSurface.glassContentView(host, cornerRadius: 16)
+                    }
+                    func showOpaque(panel: SurfacePanel) {
+                        panel.setSurface(ReusableToolbar(), size: .zero, cornerRadius: 12, glass: false)
+                    }
+                }
+            ''', encoding='utf-8')
+            errors = rules.check_glass_surface_fallback_invariants(root)
+            self.assertEqual(len(errors), 2, errors)
+            self.assertTrue(any('Overlay.swift:' in e and 'setSurface' in e for e in errors), errors)
+            self.assertTrue(any('Overlay.swift:' in e and 'WindowSurface.glassContentView' in e for e in errors), errors)
+
+    def test_e26_accepts_paired_view_structs_and_rejects_empty_legacy_container(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            app = root / 'App/Sources'
+            app.mkdir(parents=True)
+            (app / 'SurfaceWindow.swift').write_text('''
+                final class LegacySurfaceContainerView: NSView {
+                    private(set) weak var hostedContent: NSView?
+                    var extraOverlaySubviews: [NSView] { subviews.filter { $0 !== hostedContent } }
+                }
+            ''', encoding='utf-8')
+            (app / 'GoodChrome.swift').write_text('''
+                import SwiftUI
+                struct Chrome<Content: View>: View {
+                    let content: Content
+                    var body: some View { content.windowSurfaceBackground(in: RoundedRectangle(cornerRadius: 16)) }
+                }
+                final class Host {
+                    func install(window: NSWindow) {
+                        let host = NSHostingView(rootView: Chrome(content: Text("ok")))
+                        window.contentView = WindowSurface.glassContentView(host, cornerRadius: 16)
+                    }
+                }
+            ''', encoding='utf-8')
+            errors = rules.check_glass_surface_fallback_invariants(root)
+            self.assertTrue(any('LegacySurfaceContainerView' in e for e in errors), errors)
+            self.assertFalse(any('GoodChrome.swift' in e for e in errors), errors)
+
 
 if __name__ == '__main__':
     unittest.main()

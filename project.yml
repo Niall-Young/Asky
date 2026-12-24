@@ -150,7 +150,7 @@ targets:
       - package: SwiftMath
       - package: KulaCore
         products: [Contracts, Theme, Router, DirectActions, Resources, LocalStore, ToolService,
-                   AgentHost, Memory, Scheduler, Search, Adapters, MCPLink, MCPGateway]
+                   AgentHost, Memory, Scheduler, Search, Adapters, MCPLink, MCPGateway, ScreenshotCore]
       - target: asky-mcp
         copy:
           destination: executables

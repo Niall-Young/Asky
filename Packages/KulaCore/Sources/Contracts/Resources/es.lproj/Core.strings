@@ -680,6 +680,29 @@
 "近期保存的 Asky AI 对话列表" = "Lista de conversaciones recientes de Asky AI";
 "采集当前可见窗口并保存为多窗口场景" = "Capturar ventanas visibles actuales y guardar como sala de ventanas";
 "配置文件不是有效的 JSON：%@" = "El archivo de configuración no es un JSON válido: %@";
+"参数必须为 JSON 对象" = "Los argumentos deben ser un objeto JSON";
+"缺少参数 tool（目标工具名称）" = "Falta el parámetro tool (nombre de la herramienta destino)";
+"参数 tool 不能为空" = "El parámetro tool no puede estar vacío";
+"请直接调用元工具，不要通过 asky_call_tool 嵌套调用" = "Llama directamente a las metaherramientas sin anidarlas mediante asky_call_tool";
+"参数 %@ 类型无效" = "Tipo no válido para el parámetro %@";
+"参数 effect 仅支持 read 或 write" = "El parámetro effect solo admite read o write";
+"未知工具：%@，请先调用 asky_discover_tools 查询可用工具名称" = "Herramienta desconocida: %@; llama primero a asky_discover_tools para ver las herramientas disponibles";
+"按需发现当前 Asky 实例已授权的工具与参数定义，随后通过 asky_call_tool 执行；当前暂无已授权数据源，请在 Asky 设置中开启" = "Descubre bajo demanda las herramientas autorizadas y sus esquemas de parámetros para esta instancia de Asky y ejecútalas con asky_call_tool; aún no hay fuentes de datos autorizadas, actívalas en Ajustes de Asky";
+"（只读模式）" = " (solo lectura)";
+"按需发现当前 Asky 实例已授权的工具与参数定义，随后通过 asky_call_tool 执行；当前已授权数据源%@：%@" = "Descubre bajo demanda las herramientas autorizadas y sus esquemas de parámetros para esta instancia de Asky y ejecútalas con asky_call_tool; fuentes autorizadas%@: %@";
+"按关键词搜索工具名称、简介或数据源（支持中英文与空格分词）" = "Buscar herramientas por palabras clave en nombre, descripción o fuente (admite términos separados por espacios)";
+"按数据源 ID 精确过滤，例如 notepad、calendar、memory、chrome、web" = "Filtrar por ID exacto de fuente de datos, p. ej. notepad, calendar, memory, chrome, web";
+"按工具名列表批量获取完整 inputSchema" = "Obtener el inputSchema completo para una lista específica de nombres de herramientas";
+"按只读（read）或写入（write）过滤" = "Filtrar por solo lectura (read) o escritura (write)";
+"是否返回完整 inputSchema；指定 names/source 或少量关键词命中时默认返回，无条件浏览目录时默认省略以节省上下文" = "Si incluir el inputSchema completo; por defecto es true con names/source o pocas coincidencias, y false al explorar el catálogo completo para ahorrar contexto";
+"通过 asky_discover_tools 发现的目标工具名称" = "Nombre de la herramienta destino descubierta mediante asky_discover_tools";
+"传给目标工具的参数对象，无参数时可省略或传空对象" = "Objeto de argumentos para la herramienta destino; omítelo o pasa un objeto vacío si no requiere parámetros";
+"执行通过 asky_discover_tools 发现的 Asky 工具，写操作会自动触发 Asky 原生确认" = "Ejecuta una herramienta de Asky descubierta con asky_discover_tools; las escrituras siempre activan la confirmación nativa en Asky";
+"当前仅返回轻量目录以节省上下文；传 source、names、query 或 includeSchema: true 可获取完整 inputSchema，然后调用 asky_call_tool 执行" = "Se devolvió un catálogo ligero sin esquemas para ahorrar contexto; pasa source, names, query o includeSchema: true para obtener el inputSchema completo y luego llama a asky_call_tool";
+"未识别的数据源：%@，请参考 sources 字段中的已授权数据源" = "Fuente de datos no reconocida: %@; consulta las fuentes autorizadas en el campo sources";
+"当前实例尚未授权任何数据源，请在 Asky 设置中开启" = "Aún no hay fuentes de datos autorizadas para esta instancia; actívalas en Ajustes de Asky";
+"未匹配到工具，请放宽 query 或参考 sources 字段中的已授权数据源" = "No se encontraron herramientas coincidentes; amplía query o consulta el campo sources para ver las fuentes autorizadas";
+"Asky MCP 采用渐进式工具暴露：请先调用 asky_discover_tools 按数据源或关键词发现已授权工具与参数定义，再通过 asky_call_tool 执行" = "Asky MCP usa exposición progresiva de herramientas: llama primero a asky_discover_tools para descubrir las herramientas autorizadas y sus esquemas por fuente o palabra clave, y ejecútalas con asky_call_tool";
 
 /* External MCP */
 "请输入有效的 HTTP 或 HTTPS 地址" = "Introduce una URL HTTP o HTTPS válida";

@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import Theme
+import ToolService
 
 /// Keep the Settings row layout while macOS draws and operates the switch.
 struct SettingsSwitchToggleStyle: ToggleStyle {
@@ -309,6 +310,41 @@ extension SettingsFilePicker where Leading == EmptyView {
         ) {
             EmptyView()
         }
+    }
+}
+
+struct SettingsOutputDirectoryPicker: View {
+    let directory: URL
+    let canReset: Bool
+    let onChoose: (URL) -> Void
+    let onReset: () -> Void
+
+    var body: some View {
+        SettingsFilePicker(
+            value: (directory.path as NSString).abbreviatingWithTildeInPath,
+            helpText: directory.path,
+            valueColor: .kTextSubtle,
+            emptyButtonTitle: NSLocalizedString("更换…", comment: ""),
+            showsChooseButton: false,
+            moreMenuItems: menuItems,
+            onChoose: { onChoose(directory) }
+        )
+    }
+
+    private var menuItems: [SettingsMoreMenuItem] {
+        var items: [SettingsMoreMenuItem] = [
+            .action(NSLocalizedString("更换…", comment: ""), icon: "folder.open") {
+                onChoose(directory)
+            },
+            .action(NSLocalizedString("在访达中打开目录", comment: ""),
+                    actionIcon: .application(bundleID: "com.apple.finder")) {
+                GeneratedFileService.openOutputDirectory(directory)
+            }
+        ]
+        if canReset {
+            items.append(.action(NSLocalizedString("恢复默认", comment: ""), icon: "arrow.counterclockwise", onReset))
+        }
+        return items
     }
 }
 

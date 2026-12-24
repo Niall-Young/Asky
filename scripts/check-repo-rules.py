@@ -1289,6 +1289,142 @@ def check_swift_safety(root: Path) -> list[str]:
     return errors
 
 
+def _enclosing_func_body(source: str, pos: int) -> tuple[str | None, str]:
+    """Return (func_name, body_text) for the innermost Swift func/init enclosing `pos`."""
+    best: tuple[int, str | None, str] | None = None
+    for match in re.finditer(r'\b(?:func\s+([A-Za-z_][A-Za-z0-9_]*)|init)\b[^{]*\{', source):
+        if match.start() > pos:
+            break
+        open_idx = match.end() - 1
+        span = _extract_brace_block(source, open_idx)
+        if span is None:
+            continue
+        start, end = span
+        if start <= pos <= end:
+            if best is None or start > best[0]:
+                best = (start, match.group(1), source[start:end])
+    if best is None:
+        return None, source
+    return best[1], best[2]
+
+
+def check_glass_surface_fallback_invariants(root: Path) -> list[str]:
+    """Rule E26: Floating glass panels must never lose their backdrop when Liquid Glass is disabled.
+
+    Prevents recurring regressions where a SurfacePanel / WindowSurface.glassContentView window
+    looks normal with Liquid Glass enabled (via NSGlassEffectView) but turns completely transparent
+    when Liquid Glass is turned off (871c107b, screenshot overlay toolbar/inspector/tooltip).
+    """
+    errors: list[str] = []
+    app_sources = root / 'App/Sources'
+    if not app_sources.exists():
+        return errors
+
+    surface_window = app_sources / 'SurfaceWindow.swift'
+    if surface_window.exists():
+        src = strip_swift_line_comments(surface_window.read_text(encoding='utf-8'))
+        legacy_bodies = _find_type_body(src, re.compile(r'\bclass\s+LegacySurfaceContainerView\s*:[^{]*\{'))
+        if not legacy_bodies:
+            errors.append('App/Sources/SurfaceWindow.swift: [E26] LegacySurfaceContainerView is missing')
+        else:
+            for _, body, start in legacy_bodies:
+                line = src.count('\n', 0, start) + 1
+                required = (
+                    ('NSVisualEffectView', 'an active NSVisualEffectView behind-window blur'),
+                    ('.behindWindow', '.behindWindow blendingMode'),
+                    ('frostedWindowWashNSColor', 'SolidWindowPalette.frostedWindowWashNSColor'),
+                    ('windowBackgroundNSColor', 'SolidWindowPalette.windowBackgroundNSColor opaque fallback'),
+                    ('reconcileAppearance', 'reconcileAppearance()'),
+                )
+                for token, desc in required:
+                    if token not in body:
+                        errors.append(
+                            f'App/Sources/SurfaceWindow.swift:{line}: [E26] LegacySurfaceContainerView must supply {desc} '
+                            'so turning off Liquid Glass never produces a transparent window'
+                        )
+                overlay_m = re.search(r'\bvar\s+extraOverlaySubviews\b[^{]*\{([^}]*)\}', body, re.S)
+                if not overlay_m or not all(
+                    name in overlay_m.group(1) for name in ('effectView', 'washView', 'hostedContent')
+                ):
+                    errors.append(
+                        f'App/Sources/SurfaceWindow.swift:{line}: [E26] LegacySurfaceContainerView.extraOverlaySubviews '
+                        'must exclude effectView, washView, and hostedContent'
+                    )
+
+    # Index every SwiftUI View struct across App/Sources and compute which views apply
+    # .windowSurfaceBackground(in:) directly or transitively through a child View struct.
+    view_struct_re = re.compile(r'\bstruct\s+([A-Za-z_][A-Za-z0-9_]*)(?:\s*<[^>]*>)?\s*:[^{]*\bView\b[^{]*\{')
+    view_bodies: dict[str, str] = {}
+    file_sources: dict[Path, str] = {}
+    for path in sorted(app_sources.rglob('*.swift')):
+        code = _swift_code(path.read_text(encoding='utf-8'))
+        file_sources[path] = code
+        for match, body, _ in _find_type_body(code, view_struct_re):
+            name = match.group(1)
+            view_bodies[name] = view_bodies.get(name, '') + '\n' + body
+
+    views_with_bg: set[str] = {
+        name for name, body in view_bodies.items() if '.windowSurfaceBackground(' in body
+    }
+    changed = True
+    while changed:
+        changed = False
+        for name, body in view_bodies.items():
+            if name in views_with_bg:
+                continue
+            if any(re.search(rf'\b{re.escape(target)}\s*\(', body) for target in views_with_bg):
+                views_with_bg.add(name)
+                changed = True
+
+    def body_supplies_surface_bg(body: str, local_helpers: set[str] = frozenset()) -> bool:
+        if '.windowSurfaceBackground(' in body:
+            return True
+        if any(re.search(rf'\b{re.escape(view_name)}\s*\(', body) for view_name in views_with_bg):
+            return True
+        return any(re.search(rf'\b{re.escape(helper)}\s*\(', body) for helper in local_helpers)
+
+    call_re = re.compile(r'\bWindowSurface\.glassContentView\s*\(|\.\s*setSurface\s*\(')
+    func_header_re = re.compile(r'\bfunc\s+([A-Za-z_][A-Za-z0-9_]*)\b[^{]*\{')
+    for path, code in file_sources.items():
+        if path.name == 'SurfaceWindow.swift':
+            continue
+        rel = path.relative_to(root)
+        local_helpers: set[str] = set()
+        for fm, fbody, _ in _find_type_body(code, func_header_re):
+            if '.windowSurfaceBackground(' in fbody:
+                local_helpers.add(fm.group(1))
+        for match in call_re.finditer(code):
+            open_paren = match.end() - 1
+            close_paren = _skip_balanced(code, open_paren, '(', ')')
+            call_args = code[open_paren:close_paren]
+            if '.setSurface' in match.group(0) and re.search(r'\bglass\s*:\s*false\b', call_args):
+                continue
+            func_name, func_body = _enclosing_func_body(code, match.start())
+            if body_supplies_surface_bg(func_body, local_helpers):
+                continue
+            # Allow a file-local generic helper (e.g. `func install(_ content: some View, ...)`)
+            # when every caller in the same file supplies a View with .windowSurfaceBackground.
+            delegated_ok = False
+            if func_name:
+                caller_matches = [
+                    m for m in re.finditer(rf'(?<!func\s)\b{re.escape(func_name)}\s*\(', code)
+                    if not (match.start() - 50 <= m.start() <= match.end())
+                ]
+                if caller_matches:
+                    delegated_ok = all(
+                        body_supplies_surface_bg(_enclosing_func_body(code, cm.start())[1], local_helpers)
+                        for cm in caller_matches
+                    )
+            if not delegated_ok:
+                line = code.count('\n', 0, match.start()) + 1
+                errors.append(
+                    f'{rel}:{line}: [E26] glass window surface ({match.group(0).strip()}...) must pair its hosted '
+                    'SwiftUI view with .windowSurfaceBackground(in:) so turning off Liquid Glass keeps a frosted backdrop and border'
+                )
+
+    return errors
+
+
 def run_all_checks(root: Path) -> list[str]:
     checks = [
         check_toolservice_boundary,
@@ -1312,6 +1448,7 @@ def run_all_checks(root: Path) -> list[str]:
         check_concurrency_and_plist_safety,
         check_unlocalized_errors_and_core_keys,
         check_swift_safety,
+        check_glass_surface_fallback_invariants,
     ]
     errors: list[str] = []
     for check in checks:
@@ -1327,7 +1464,7 @@ def main() -> int:
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
-    print('PASS: all repository rule checks passed (E1-E25)')
+    print('PASS: all repository rule checks passed (E1-E26)')
     return 0
 
 

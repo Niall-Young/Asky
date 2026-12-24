@@ -680,6 +680,29 @@
 "近期保存的 Asky AI 对话列表" = "近期儲存的 Asky AI 對話清單";
 "采集当前可见窗口并保存为多窗口场景" = "擷取目前可見視窗並儲存為多視窗場景";
 "配置文件不是有效的 JSON：%@" = "設定檔不是有效的 JSON：%@";
+"参数必须为 JSON 对象" = "參數必須為 JSON 物件";
+"缺少参数 tool（目标工具名称）" = "缺少參數 tool（目標工具名稱）";
+"参数 tool 不能为空" = "參數 tool 不能為空";
+"请直接调用元工具，不要通过 asky_call_tool 嵌套调用" = "請直接呼叫中繼工具，不要透過 asky_call_tool 巢狀呼叫";
+"参数 %@ 类型无效" = "參數 %@ 型別無效";
+"参数 effect 仅支持 read 或 write" = "參數 effect 僅支援 read 或 write";
+"未知工具：%@，请先调用 asky_discover_tools 查询可用工具名称" = "未知工具：%@，請先呼叫 asky_discover_tools 查詢可用工具名稱";
+"按需发现当前 Asky 实例已授权的工具与参数定义，随后通过 asky_call_tool 执行；当前暂无已授权数据源，请在 Asky 设置中开启" = "按需探索目前 Asky 執行個體已授權的工具與參數定義，隨後透過 asky_call_tool 執行；目前尚無已授權資料來源，請在 Asky 設定中開啟";
+"（只读模式）" = "（唯讀模式）";
+"按需发现当前 Asky 实例已授权的工具与参数定义，随后通过 asky_call_tool 执行；当前已授权数据源%@：%@" = "按需探索目前 Asky 執行個體已授權的工具與參數定義，隨後透過 asky_call_tool 執行；目前已授權資料來源%@：%@";
+"按关键词搜索工具名称、简介或数据源（支持中英文与空格分词）" = "依關鍵字搜尋工具名稱、簡介或資料來源（支援中英文與空格分詞）";
+"按数据源 ID 精确过滤，例如 notepad、calendar、memory、chrome、web" = "依資料來源 ID 精確篩選，例如 notepad、calendar、memory、chrome、web";
+"按工具名列表批量获取完整 inputSchema" = "依工具名稱清單批次取得完整 inputSchema";
+"按只读（read）或写入（write）过滤" = "依唯讀（read）或寫入（write）篩選";
+"是否返回完整 inputSchema；指定 names/source 或少量关键词命中时默认返回，无条件浏览目录时默认省略以节省上下文" = "是否回傳完整 inputSchema；指定 names/source 或少量關鍵字命中時預設回傳，無條件瀏覽目錄時預設省略以節省上下文";
+"通过 asky_discover_tools 发现的目标工具名称" = "透過 asky_discover_tools 探索的目標工具名稱";
+"传给目标工具的参数对象，无参数时可省略或传空对象" = "傳給目標工具的參數物件，無參數時可省略或傳空物件";
+"执行通过 asky_discover_tools 发现的 Asky 工具，写操作会自动触发 Asky 原生确认" = "執行透過 asky_discover_tools 探索的 Asky 工具，寫入操作會自動觸發 Asky 原生確認";
+"当前仅返回轻量目录以节省上下文；传 source、names、query 或 includeSchema: true 可获取完整 inputSchema，然后调用 asky_call_tool 执行" = "目前僅回傳輕量目錄以節省上下文；傳入 source、names、query 或 includeSchema: true 可取得完整 inputSchema，再呼叫 asky_call_tool 執行";
+"未识别的数据源：%@，请参考 sources 字段中的已授权数据源" = "未識別的資料來源：%@，請參考 sources 欄位中的已授權資料來源";
+"当前实例尚未授权任何数据源，请在 Asky 设置中开启" = "目前執行個體尚未授權任何資料來源，請在 Asky 設定中開啟";
+"未匹配到工具，请放宽 query 或参考 sources 字段中的已授权数据源" = "未比對到工具，請放寬 query 或參考 sources 欄位中的已授權資料來源";
+"Asky MCP 采用渐进式工具暴露：请先调用 asky_discover_tools 按数据源或关键词发现已授权工具与参数定义，再通过 asky_call_tool 执行" = "Asky MCP 採用漸進式工具暴露：請先呼叫 asky_discover_tools 依資料來源或關鍵字探索已授權工具與參數定義，再透過 asky_call_tool 執行";
 
 /* External MCP */
 "请输入有效的 HTTP 或 HTTPS 地址" = "請輸入有效的 HTTP 或 HTTPS 網址";
