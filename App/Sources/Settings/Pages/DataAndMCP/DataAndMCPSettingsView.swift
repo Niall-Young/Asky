@@ -34,7 +34,6 @@ struct DataAndMCPSettingsView: View {
                     SettingsSubpageHeader(title: L10n.text("Asky MCP"), onBack: back)
                 } content: {
                     SettingsForm { mcpSections }
-                        .environment(\.mcpApplicationPaths, applicationPaths)
                 }
             case .addExternalMCP:
                 ExternalMCPEditor(app: app, id: nil, status: .disconnected)
@@ -42,6 +41,7 @@ struct DataAndMCPSettingsView: View {
                 ExternalMCPEditor(app: app, id: id, status: external.statuses[id] ?? .disconnected)
             }
         }
+        .environment(\.mcpApplicationPaths, applicationPaths)
     }
 
     private func back() {
@@ -76,6 +76,10 @@ struct DataAndMCPSettingsView: View {
                     Section {
                         SettingsNavigationRow(L10n.text("Asky MCP"), value: askyMCPSummary) {
                             app.settingsRouter.dataAndMCPPath.append(.askyMCP)
+                        } leading: {
+                            Image("AskyLogo").renderingMode(.original).resizable().scaledToFit()
+                                .frame(width: SettingsMetrics.listIconSize, height: SettingsMetrics.listIconSize)
+                                .accessibilityHidden(true)
                         }
                     }
                 }

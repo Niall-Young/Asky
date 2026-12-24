@@ -4592,7 +4592,23 @@ enum SettingsRegression {
         precondition(stateModel.syncRevision(for: .darkMode) == darkRev)
     }
 
+    private static func assertMCPServiceIcons() {
+        let figma = "/Applications/Figma.app"
+        let paths = ["figma": figma, "visual studio code": "/Applications/Visual Studio Code.app"]
+        let desktop = ExternalMCPServerConfig(name: "Figma Desktop", kind: .remote)
+        precondition(desktop.applicationPath(in: paths) == figma)
+        precondition(desktop.applicationPath(in: ["figma": figma, "figma desktop": "exact"]) == "exact")
+        let local = ExternalMCPServerConfig(name: "mcp-server-Visual_Studio_Code", kind: .local)
+        precondition(local.applicationPath(in: paths) == paths["visual studio code"])
+        let bundled = ExternalMCPServerConfig(name: "Design", kind: .local, command: figma + "/Contents/MacOS/server")
+        precondition(bundled.applicationPath(in: paths) == figma)
+        precondition(bundled.applicationPath(in: [:]) == nil)
+        precondition(ExternalMCPServerConfig(name: "Figma Files", kind: .remote).applicationPath(in: paths) == nil)
+        precondition(NSImage(named: SettingsTab.mcp.iconAsset) != nil && NSImage(named: "AskyLogo") != nil)
+    }
+
     private static func assertSettingsArchitecture(_ model: AppModel) async throws {
+        assertMCPServiceIcons()
         // 1. Sidebar ownership and declarative extension registry parity
         let allGroupedTabs = SettingsSidebarGroup.allCases.flatMap(\.tabs)
         precondition(allGroupedTabs.count == Set(allGroupedTabs).count,

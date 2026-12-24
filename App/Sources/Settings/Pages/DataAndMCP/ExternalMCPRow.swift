@@ -15,10 +15,36 @@ extension ExternalMCPServerStatus {
     }
 }
 
+extension ExternalMCPServerConfig {
+    func applicationPath(in paths: [String: String]) -> String? {
+        if kind == .local, command.contains(".app/Contents/"),
+           let bundle = paths.values.first(where: { command.hasPrefix($0 + "/Contents/") }) {
+            return bundle
+        }
+
+        let key = name.lowercased()
+        if let exact = paths[key] { return exact }
+
+        // Service names often wrap the app name, e.g. “Figma Desktop” or “mcp-server-figma”.
+        var words = key.split { $0.isWhitespace || $0 == "-" || $0 == "_" }
+        if words.first == "mcp" {
+            words.removeFirst()
+            if words.first == "server" { words.removeFirst() }
+        }
+        while !words.isEmpty {
+            if let path = paths[words.joined(separator: " ")] { return path }
+            guard let last = words.last, ["mcp", "server", "desktop"].contains(last) else { break }
+            words.removeLast()
+        }
+        return nil
+    }
+}
+
 struct ExternalMCPRow: View {
     let app: AppModel
     let server: ExternalMCPServerConfig
     let status: ExternalMCPServerStatus
+    @Environment(\.mcpApplicationPaths) private var paths
     @State private var deleting = false
 
     private func edit() { app.settingsRouter.dataAndMCPPath.append(.editExternalMCP(id: server.id)) }
@@ -47,7 +73,13 @@ struct ExternalMCPRow: View {
         HStack(spacing: SettingsMetrics.listIconSpacing) {
             Button(action: edit) {
                 HStack(spacing: SettingsMetrics.listIconSpacing) {
-                    SettingsListGlyph(symbol: server.kind == .local ? "terminal" : "globe")
+                    if let path = server.applicationPath(in: paths) {
+                        let size = SettingsMetrics.listIconSize
+                        ModelProviderIcon(image: ToolService.launcherIcon(filePath: path), size: size * 1.25)
+                            .frame(width: size, height: size)
+                    } else {
+                        SettingsListGlyph(asset: SettingsTab.mcp.iconAsset)
+                    }
                     VStack(alignment: .leading, spacing: 3) {
                         HStack {
                             Text(server.name).lineLimit(1).truncationMode(.middle)

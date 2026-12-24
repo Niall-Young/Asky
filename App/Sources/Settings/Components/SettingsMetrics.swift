@@ -135,10 +135,19 @@ struct SettingsCommandRow<Label: View, Controls: View, Checkbox: View>: View {
 
 /// Monochrome symbols occupy the same slot as full-color command artwork.
 struct SettingsListGlyph: View {
-    let symbol: String
+    private let image: Image
+
+    init(symbol: String) {
+        image = Image(mingCute: symbol, size: SettingsMetrics.listIconSize)
+    }
+
+    init(asset: String) {
+        image = Image(asset).renderingMode(.template).resizable()
+    }
 
     var body: some View {
-        Image(mingCute: symbol, size: SettingsMetrics.listIconSize)
+        image
+            .frame(width: SettingsMetrics.listIconSize, height: SettingsMetrics.listIconSize)
             .foregroundStyle(ThemeColor.kIconSubtle)
             .accessibilityHidden(true)
     }
