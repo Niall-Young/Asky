@@ -4662,15 +4662,6 @@ enum SettingsRegression {
                 precondition(sample.permission == expected)
             }
         }
-        precondition(MCPToolSummary(tools).counts == [.readOnly: 1, .write: 1, .destructive: 1])
-        precondition(MCPToolSummary([read, read]).text == "2 " + MCPToolPermission.readOnly.title)
-        precondition(MCPToolSummary([]).text.isEmpty)
-        let partial = MCPToolSummary(tools, disabled: [write.remoteName, "stale"])
-        precondition(MCPToolSummary(tools).header == "3")
-        precondition(partial.header == L10n.format("已启用 %d / %d", 2, 3))
-        precondition(partial.enabled == 2 && partial.text == L10n.format("已启用 %d / %d 个工具", 2, 3))
-        precondition(MCPToolSummary(tools, disabled: Set(tools.map(\.remoteName))).enabled == 0)
-        precondition(MCPToolSummary(tools, disabled: ["stale"]).text == MCPToolSummary(tools).text)
 
         precondition(MCPToolFilter(query: "  ").matches(in: tools) == tools)
         precondition(MCPToolFilter(scope: .write).matches(in: tools) == [write, delete])
@@ -4682,7 +4673,6 @@ enum SettingsRegression {
         precondition(MCPToolFilter(scope: .readOnly, query: "remove").matches(in: tools).isEmpty)
         let prompt = String(repeating: "Read the design document.\n", count: 70)
         let many = try (0..<500).map { try tool("tool_\($0)", read: $0.isMultiple(of: 2), description: prompt) }
-        precondition(MCPToolSummary(many).counts == [.readOnly: 250, .write: 250])
         precondition(MCPToolFilter(scope: .write, query: "tool_499").matches(in: many) == [many[499]])
 
         func listHeight(_ count: Int) -> CGFloat {

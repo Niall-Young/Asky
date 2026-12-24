@@ -3,7 +3,7 @@ import SwiftUI
 import Theme
 import ToolService
 
-enum MCPToolPermission: CaseIterable {
+enum MCPToolPermission {
     case readOnly, write, destructive
 
     var title: String {
@@ -28,32 +28,6 @@ extension ExternalMCPTool {
     var permission: MCPToolPermission {
         if destructiveHint == true { return .destructive }
         return readOnlyHint == true ? .readOnly : .write
-    }
-}
-
-struct MCPToolSummary {
-    private(set) var counts: [MCPToolPermission: Int] = [:]
-
-    let total: Int
-    private(set) var enabled = 0
-
-    init(_ tools: [ExternalMCPTool], disabled: Set<String> = []) {
-        total = tools.count
-        for tool in tools {
-            counts[tool.permission, default: 0] += 1
-            if !disabled.contains(tool.remoteName) { enabled += 1 }
-        }
-    }
-
-    var header: String {
-        enabled == total ? String(total) : L10n.format("已启用 %d / %d", enabled, total)
-    }
-
-    var text: String {
-        if enabled < total { return L10n.format("已启用 %d / %d 个工具", enabled, total) }
-        return MCPToolPermission.allCases.compactMap { permission in
-            counts[permission].map { "\($0) \(permission.title)" }
-        }.joined(separator: " · ")
     }
 }
 
@@ -100,17 +74,10 @@ struct ExternalMCPToolsHeader: View {
     var body: some View {
         HStack(spacing: 6) {
             Text(L10n.text("工具"))
-            if case .connected(let tools, _) = state.status {
-                let summary = MCPToolSummary(tools, disabled: Set(state.disabledTools))
-                Text(summary.header)
-                    .font(.system(size: SettingsMetrics.rowSubtitleSize).monospacedDigit())
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-                    .help(summary.text)
-                if state.deferred {
-                    Text(L10n.text("按需加载"))
-                        .font(.system(size: 12))
-                        .foregroundStyle(ThemeColor.kTextSubtlest)
-                }
+            if case .connected = state.status, state.deferred {
+                Text(L10n.text("按需加载"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(ThemeColor.kTextSubtlest)
             }
             Spacer(minLength: 4)
             if case .connected(let tools, _) = state.status, tools.count > Self.searchThreshold {
