@@ -39,6 +39,7 @@ struct DataAndMCPSettingsView: View {
                 ExternalMCPEditor(app: app, id: nil, status: .disconnected)
             case .editExternalMCP(let id):
                 ExternalMCPEditor(app: app, id: id, status: external.statuses[id] ?? .disconnected)
+                    .equatable()
             }
         }
         .environment(\.mcpApplicationPaths, applicationPaths)

@@ -59,7 +59,7 @@ private struct MCPDraft {
     }
 }
 
-struct ExternalMCPEditor: View {
+struct ExternalMCPEditor: View, Equatable {
     let app: AppModel
     let id: String?
     let status: ExternalMCPServerStatus
@@ -68,6 +68,11 @@ struct ExternalMCPEditor: View {
     @State private var saving = false
     @State private var loaded = false
     @State private var errorText: String?
+
+    // Other servers publish through the same snapshot. Compare only this editor’s inputs.
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.app === rhs.app && lhs.id == rhs.id && lhs.status == rhs.status
+    }
 
     private var title: String { id == nil ? L10n.text("添加 MCP 服务") : L10n.text("编辑 MCP 服务") }
     private var manager: ExternalMCPManager { app.tools.externalMCP }
@@ -89,7 +94,12 @@ struct ExternalMCPEditor: View {
                             .disabled(draft.incomplete)
                     }
                 }
-                if let id { toolsSection(id) }
+                if let id {
+                    Section(L10n.text("工具")) {
+                        ExternalMCPToolsSection(status: status, manager: manager, id: id)
+                            .equatable()
+                    }
+                }
             }
             .disabled(saving || !loaded)
         }
@@ -155,36 +165,6 @@ struct ExternalMCPEditor: View {
                 }
             }
         }
-    }
-
-    private func toolsSection(_ id: String) -> some View {
-        Section {
-            HStack {
-                status.badge
-                Spacer()
-                SettingsButton(L10n.text("重新连接"), systemImage: "arrow.clockwise", isLoading: status == .connecting) {
-                    Task { await manager.reconnect(id: id) }
-                }.disabled(status == .disabled || status == .connecting)
-            }
-            if case .failed(let message) = status { errorLabel(message) }
-            if case .connected(let tools, _) = status {
-                ForEach(tools, id: \.exposedToolName) { tool in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(tool.remoteName).lineLimit(1).truncationMode(.middle)
-                            if tool.readOnlyHint == true && tool.destructiveHint != true {
-                                SettingsStatusBadge(title: L10n.text("只读"))
-                            }
-                        }
-                        if !tool.description.isEmpty {
-                            Text(tool.description)
-                                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
-                        }
-                    }
-                }
-            }
-        } header: { Text(L10n.text("工具")) }
     }
 
     private func errorLabel(_ message: String) -> some View {

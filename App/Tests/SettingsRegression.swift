@@ -24,6 +24,15 @@ private struct TabCommandProvider: SearchProvider {
 @main @MainActor
 enum SettingsRegression {
     static func main() {
+        if CommandLine.arguments.contains("--external-mcp-tools") {
+            do {
+                try assertExternalMCPTools()
+                print("External MCP tool regressions passed")
+                return
+            } catch {
+                fatalError("External MCP fixture failed: \(error)")
+            }
+        }
         let application = NSApplication.shared
         let preview = CommandLine.arguments.contains("--preview")
         let keywordFocus = CommandLine.arguments.contains("--keyword-focus")
@@ -4607,8 +4616,65 @@ enum SettingsRegression {
         precondition(NSImage(named: SettingsTab.mcp.iconAsset) != nil && NSImage(named: "AskyLogo") != nil)
     }
 
+    private static func assertExternalMCPTools() throws {
+        func tool(_ name: String, read: Bool? = nil, destructive: Bool? = nil,
+                  description: String = "", schema: JSONValue = [:]) throws -> ExternalMCPTool {
+            var fields: [String: JSONValue] = [
+                "serverID": "fixture", "serverName": "Design", "remoteName": .string(name),
+                "exposedToolName": .string("mcp_design__" + name), "description": .string(description),
+                "inputSchema": schema
+            ]
+            fields["readOnlyHint"] = read.map(JSONValue.bool)
+            fields["destructiveHint"] = destructive.map(JSONValue.bool)
+            return try JSONDecoder().decode(ExternalMCPTool.self, from: JSONValue.object(fields).canonicalData())
+        }
+
+        let read = try tool("get_node", read: true, description: "  Fetch\n\n  a\tlayer   by ID\r\n",
+                            schema: ["required": ["id"], "properties": [
+                                "id": ["type": "string", "description": "Node ID"],
+                                "depth": ["type": ["integer", "null"]],
+                                "scale": ["anyOf": [["type": "number"], ["type": "string"]]]
+                            ]])
+        let write = try tool("set_style", description: "Change a layer")
+        let delete = try tool("remove_node", read: true, destructive: true, description: "Remove a layer")
+        let tools = [read, write, delete]
+        precondition(read.permission == .readOnly && write.permission == .write && delete.permission == .destructive)
+        let hints: [Bool?] = [nil, false, true]
+        for readHint in hints {
+            for destructive in hints {
+                let sample = try tool("sample", read: readHint, destructive: destructive)
+                let expected: MCPToolPermission = destructive == true ? .destructive : (readHint == true ? .readOnly : .write)
+                precondition(sample.permission == expected)
+            }
+        }
+        precondition(MCPToolSummary(tools).counts == [.readOnly: 1, .write: 1, .destructive: 1])
+        precondition(MCPToolSummary([read, read]).text == "2 " + MCPToolPermission.readOnly.title)
+        precondition(MCPToolSummary([]).text.isEmpty)
+        precondition(read.descriptionSummary == "Fetch a layer by ID" && read.description.contains("\n\n"))
+        let parameters = read.parameters
+        precondition(parameters.map(\.name) == ["depth", "id", "scale"])
+        precondition(parameters.map(\.type) == ["integer | null", "string", "number | string"])
+        precondition(parameters.map(\.required) == [false, true, false] && parameters[1].description == "Node ID")
+        let invalid = try tool("invalid", description: " \n ", schema: ["properties": []])
+        precondition(invalid.parameters.isEmpty && invalid.descriptionSummary.isEmpty && write.parameters.isEmpty)
+
+        precondition(MCPToolFilter(query: "  ").matches(in: tools) == tools)
+        precondition(MCPToolFilter(scope: .write).matches(in: tools) == [write, delete])
+        precondition(MCPToolFilter(scope: .readOnly).matches(in: tools) == [read])
+        precondition(MCPToolFilter(query: " NODE ").matches(in: tools) == [read, delete])
+        precondition(MCPToolFilter(query: "fetch a layer").matches(in: tools) == [read])
+        precondition(MCPToolFilter(query: "mcp_design__set").matches(in: tools) == [write])
+        precondition(MCPToolFilter(scope: .write, query: "CHANGE").matches(in: tools) == [write])
+        precondition(MCPToolFilter(scope: .readOnly, query: "remove").matches(in: tools).isEmpty)
+        let prompt = String(repeating: "Read the design document.\n", count: 70)
+        let many = try (0..<500).map { try tool("tool_\($0)", read: $0.isMultiple(of: 2), description: prompt) }
+        precondition(MCPToolSummary(many).counts == [.readOnly: 250, .write: 250])
+        precondition(MCPToolFilter(scope: .write, query: "tool_499").matches(in: many) == [many[499]])
+    }
+
     private static func assertSettingsArchitecture(_ model: AppModel) async throws {
         assertMCPServiceIcons()
+        try assertExternalMCPTools()
         // 1. Sidebar ownership and declarative extension registry parity
         let allGroupedTabs = SettingsSidebarGroup.allCases.flatMap(\.tabs)
         precondition(allGroupedTabs.count == Set(allGroupedTabs).count,
