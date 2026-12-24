@@ -88,6 +88,21 @@ struct ExternalMCPOAuthTests {
             _ = try ExternalMCPOAuthClient.endpoint("http://\(host):8080/test")
         }
         #expect(try ExternalMCPOAuthClient.resource("HTTPS://EXAMPLE.COM:443/mcp?query=secret").absoluteString == "https://example.com/mcp")
+        #expect(ExternalMCPOAuthClient.registrationAuthMethod(nil) == "none")
+        #expect(ExternalMCPOAuthClient.registrationAuthMethod([]) == "none")
+        #expect(ExternalMCPOAuthClient.registrationAuthMethod(["client_secret_basic", "client_secret_post", "none"]) == "none")
+        #expect(ExternalMCPOAuthClient.registrationAuthMethod(["client_secret_basic", "client_secret_post"]) == "client_secret_basic")
+        #expect(ExternalMCPOAuthClient.registrationAuthMethod(["client_secret_post"]) == "client_secret_post")
+        #expect(ExternalMCPOAuthClient.registrationAuthMethod(["private_key_jwt"]) == nil)
+    }
+
+    @Test func confidentialDCRWithBasicAuth() async throws {
+        try await withServer("basic") { f in
+            try await f.authorize()
+            #expect(await f.manager.hasOAuthCredential(id: f.id))
+            #expect(await f.manager.definitions().map(\.name) == ["mcp_mock__read"])
+            #expect(try await f.read().output["content"] == ["ok"])
+        }
     }
 
     @Test func toolPreferencesSurviveOAuthEdits() async throws {
@@ -261,12 +276,14 @@ struct ExternalMCPOAuthTests {
                 try await f.manager.authorizeOAuth(id: f.id) { _ in Issue.record("Opened a second browser") }
             }
             let redirect = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "redirect_uri" }?.value)
-            try await f.manager.delete(id: f.id)
+            await f.manager.cancelOAuth(id: f.id)
             await #expect(throws: CancellationError.self) { try await authorization.value }
+            #expect(!(await f.manager.snapshot().authorizingIDs.contains(f.id)))
             #expect(f.secrets.load().isEmpty)
             let session = URLSession(configuration: .ephemeral)
             defer { session.invalidateAndCancel() }
             await #expect(throws: URLError.self) { try await session.data(from: URL(string: redirect)!) }
+            try await f.manager.delete(id: f.id)
             let challenge = MCPBearerChallenge("Bearer resource_metadata=\"\(f.config.url.dropLast(4))/metadata\", scope=\"read write\"")
             do {
                 _ = try await ExternalMCPOAuthClient().authorize(.init(config: f.config), challenge: challenge,
@@ -325,6 +342,7 @@ class Handler(BaseHTTPRequestHandler):
             data = {"issuer":base+"/tenant", "authorization_endpoint":base+"/authorize",
                     "token_endpoint":"http://example.invalid/token" if mode == "insecure" else base+"/token",
                     "code_challenge_methods_supported":["plain" if mode == "no-pkce" else "S256"]}
+            if mode == "basic": data["token_endpoint_auth_methods_supported"] = ["client_secret_basic", "client_secret_post"]
             if mode != "no-client": data["registration_endpoint"] = base+"/register"
             return self.reply(data=data)
         if path == "/authorize":
@@ -349,15 +367,22 @@ class Handler(BaseHTTPRequestHandler):
         auth = self.headers.get("Authorization")
         if self.path == "/register":
             p = json.loads(body)
+            expected_method = "client_secret_basic" if mode == "basic" else "none"
             assert not auth and not static and p["client_name"] == "Asky"
-            assert p["token_endpoint_auth_method"] == "none" and p["response_types"] == ["code"]
+            assert p["token_endpoint_auth_method"] == expected_method and p["response_types"] == ["code"]
             assert p["grant_types"] == ["authorization_code","refresh_token"]
             redirect, = p["redirect_uris"]
-            return self.reply(201, {"client_id":client, "client_secret":"dcr-secret"})
+            reply = {"client_id":client, "client_secret":"dcr-secret"}
+            if mode == "basic": reply["token_endpoint_auth_method"] = "client_secret_basic"
+            return self.reply(201, reply)
         if self.path == "/token":
             p = parse_qs(body.decode(), strict_parsing=True)
             assert self.headers["Content-Type"] == "application/x-www-form-urlencoded"
-            assert p["client_id"] == [client] and p["client_secret"] == ["static-secret" if static else "dcr-secret"]
+            if mode == "basic":
+                expected_auth = "Basic " + base64.b64encode((client + ":dcr-secret").encode()).decode()
+                assert auth == expected_auth and "client_id" not in p and "client_secret" not in p
+            else:
+                assert p["client_id"] == [client] and p["client_secret"] == ["static-secret" if static else "dcr-secret"]
             assert p["resource"] == [base+"/mcp"]
             if p["grant_type"] == ["authorization_code"]:
                 assert p["code"] == ["a+b&c=1"] and (static or p["redirect_uri"] == [redirect])

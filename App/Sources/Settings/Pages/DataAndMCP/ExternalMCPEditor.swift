@@ -74,7 +74,8 @@ struct ExternalMCPEditor: View, Equatable {
     let app: AppModel
     let id: String?
     let state: MCPServerState
-    @State private var showsOAuth = false
+    @State private var showsCustomOAuth = false
+    @State private var initialURL = ""
     @State private var draft = MCPDraft()
     @State private var initialJSON: String?
     @State private var saving = false
@@ -96,6 +97,11 @@ struct ExternalMCPEditor: View, Equatable {
             SettingsSubpageHeader(title: title, onBack: back)
         } content: {
             SettingsForm {
+                if let id, state.showsLogin {
+                    Section(L10n.text("授权")) {
+                        ExternalMCPAuthorizationRow(app: app, state: state, id: id)
+                    }
+                }
                 Section(L10n.text("配置")) {
                     if let id {
                         Toggle(L10n.text("启用"), isOn: enabledBinding(id))
@@ -119,7 +125,7 @@ struct ExternalMCPEditor: View, Equatable {
                             .disabled(!loaded || draft.incomplete || state.authorizing)
                     }
                 }
-                if let id {
+                if let id, !state.showsLogin || state.isConnected {
                     Section {
                         ExternalMCPToolsSection(app: app, state: state, id: id, filter: toolFilter)
                             .equatable()
@@ -145,15 +151,18 @@ struct ExternalMCPEditor: View, Equatable {
                 ExternalMCPJSONDialog(text: initialJSON, kind: draft.kind, editing: id != nil, save: { entries in
                     try await manager.save(entries, replacing: id)
                     self.initialJSON = nil
-                    back()
+                    await finishSave(entries, reloadDraft: true)
                 }, close: { self.initialJSON = nil })
             }
         }
         .task {
             guard !loaded else { return }
             do {
-                if let id { draft = MCPDraft(try await manager.server(id: id)) }
-                showsOAuth = !draft.clientID.isEmpty || !draft.scopes.isEmpty
+                if let id {
+                    draft = MCPDraft(try await manager.server(id: id))
+                    initialURL = draft.url
+                }
+                showsCustomOAuth = !draft.clientID.isEmpty || !draft.scopes.isEmpty
                 loaded = true
             } catch { errorText = error.localizedDescription }
         }
@@ -183,19 +192,7 @@ struct ExternalMCPEditor: View, Equatable {
         } else {
             SettingsTextField("URL", text: $draft.url, prompt: Text(verbatim: "https://example.com/mcp"))
             fields(L10n.text("请求头"), rows: $draft.headers, keyLabel: L10n.text("请求头名称"))
-            Button { showsOAuth.toggle() } label: {
-                HStack {
-                    Text(L10n.text("OAuth（可选）"))
-                    Spacer()
-                    Image(mingCute: "chevron.right", size: 13)
-                        .foregroundStyle(ThemeColor.kIconSubtle)
-                        .rotationEffect(.degrees(showsOAuth ? 90 : 0))
-                        .accessibilityHidden(true)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.pressless)
-            if showsOAuth {
+            if showsCustomOAuth {
                 SettingsTextField("Client ID", text: $draft.clientID)
                 SettingsTextField("Scopes", text: $draft.scopes, prompt: Text(verbatim: "read write"))
             }
@@ -253,10 +250,41 @@ struct ExternalMCPEditor: View, Equatable {
         Task {
             defer { saving = false }
             do {
-                try await manager.save([draft.server()], replacing: id)
-                back()
+                let entry = try draft.server()
+                try await manager.save([entry], replacing: id)
+                await finishSave([entry], reloadDraft: false)
             } catch { errorText = error.localizedDescription }
         }
+    }
+
+    @MainActor private func finishSave(_ entries: [ParsedExternalMCPServer], reloadDraft: Bool) async {
+        let targetID = id ?? (entries.count == 1 ? entries[0].config.id : nil)
+        let savedURL = entries.count == 1 ? entries[0].config.url : nil
+        let shouldAutoAuthorize = id == nil || (savedURL != nil && savedURL != initialURL)
+        if let targetID {
+            let snapshot = await manager.snapshot()
+            if case .needsAuthorization = snapshot.statuses[targetID] {
+                if id == nil {
+                    let route = DataAndMCPRoute.editExternalMCP(id: targetID)
+                    if app.settingsRouter.dataAndMCPPath.last == .addExternalMCP {
+                        app.settingsRouter.dataAndMCPPath[app.settingsRouter.dataAndMCPPath.count - 1] = route
+                    } else {
+                        app.settingsRouter.dataAndMCPPath.append(route)
+                    }
+                } else {
+                    if reloadDraft, let refreshed = try? await manager.server(id: targetID) {
+                        draft = MCPDraft(refreshed)
+                        showsCustomOAuth = !draft.clientID.isEmpty || !draft.scopes.isEmpty
+                    }
+                    if let savedURL { initialURL = savedURL }
+                }
+                if shouldAutoAuthorize {
+                    MCPServerState.startAuthorization(app, id: targetID)
+                }
+                return
+            }
+        }
+        back()
     }
 }
 

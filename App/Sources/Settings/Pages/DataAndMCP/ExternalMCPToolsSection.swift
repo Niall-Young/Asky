@@ -52,10 +52,51 @@ struct MCPToolFilter: Hashable {
     }
 }
 
-private extension MCPServerState {
+extension MCPServerState {
     var showsLogin: Bool {
         supportsOAuth && (status.authorizationDetail != nil || authorizing ||
                           (status == .disconnected && !hasCredential))
+    }
+
+    var isConnected: Bool {
+        if case .connected = status { return true }
+        return false
+    }
+}
+
+struct ExternalMCPAuthorizationRow: View {
+    let app: AppModel
+    let state: MCPServerState
+    let id: String
+
+    private var detail: String? {
+        if state.authorizing { return L10n.text("正在浏览器中等待完成授权") }
+        if let text = state.status.authorizationDetail, !text.isEmpty { return text }
+        return nil
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
+                ExternalMCPStatusLabel(status: state.status, authorizing: state.authorizing)
+                if let detail {
+                    Text(detail)
+                        .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .lineLimit(2).truncationMode(.middle)
+                        .help(detail)
+                }
+            }
+            Spacer(minLength: 0)
+            if state.authorizing {
+                SettingsButton(L10n.text("取消")) {
+                    state.cancelAuthorization(app, id: id)
+                }
+            }
+            SettingsButton(state.loginTitle, isLoading: state.authorizing, isProminent: true) {
+                state.authorize(app, id: id)
+            }
+        }
     }
 }
 
@@ -150,15 +191,22 @@ struct ExternalMCPToolsSection: View, Equatable {
         } else {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                    ExternalMCPStatusLabel(status: state.status)
+                    ExternalMCPStatusLabel(status: state.status, authorizing: state.authorizing)
                     if case .failed(let message) = state.status {
                         reason(message, color: .kTextNegative)
+                    } else if state.authorizing {
+                        reason(L10n.text("正在浏览器中等待完成授权"), color: .kTextSubtle)
                     } else if let detail = state.status.authorizationDetail, !detail.isEmpty {
                         reason(detail, color: .kTextSubtle)
                     }
                 }
                 Spacer(minLength: 0)
                 if state.showsLogin {
+                    if state.authorizing {
+                        SettingsButton(L10n.text("取消")) {
+                            state.cancelAuthorization(app, id: id)
+                        }
+                    }
                     SettingsButton(state.loginTitle, isLoading: state.authorizing, isProminent: true) {
                         state.authorize(app, id: id)
                     }

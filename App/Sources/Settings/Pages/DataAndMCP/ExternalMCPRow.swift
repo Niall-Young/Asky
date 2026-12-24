@@ -26,8 +26,7 @@ struct MCPServerState: Equatable {
         return hasCredential ? L10n.text("重新授权") : L10n.text("授权登录")
     }
 
-    @MainActor func authorize(_ app: AppModel, id: String) {
-        guard !authorizing else { return }
+    @MainActor static func startAuthorization(_ app: AppModel, id: String) {
         Task {
             do {
                 try await app.tools.externalMCP.authorizeOAuth(id: id) { url in
@@ -40,6 +39,16 @@ struct MCPServerState: Equatable {
                 // The server was removed, disconnected or already has an authorization in progress.
             } catch { app.settingsToast.showError(error.localizedDescription) }
         }
+    }
+
+    @MainActor func authorize(_ app: AppModel, id: String) {
+        guard !authorizing else { return }
+        Self.startAuthorization(app, id: id)
+    }
+
+    @MainActor func cancelAuthorization(_ app: AppModel, id: String) {
+        guard authorizing else { return }
+        Task { await app.tools.externalMCP.cancelOAuth(id: id) }
     }
 
     @MainActor func oauthActions(_ app: AppModel, id: String, includeLogin: Bool = true) -> [SettingsMoreMenuItem] {
@@ -68,9 +77,11 @@ struct MCPServerState: Equatable {
 
 struct ExternalMCPStatusLabel: View {
     let status: ExternalMCPServerStatus
+    var authorizing = false
 
     var presentation: (title: String, color: ThemeColor) {
-        switch status {
+        if authorizing { return (L10n.text("授权中"), .kWarning) }
+        return switch status {
         case .needsAuthorization: (L10n.text("需授权"), .kWarning)
         case .disabled: (L10n.text("已停用"), .kTextDisabled)
         case .disconnected: (L10n.text("未连接"), .kTextSubtlest)
@@ -119,11 +130,12 @@ extension ExternalMCPServerConfig {
 
 struct ExternalMCPRow: View {
     let server: ExternalMCPServerConfig
+    var summary: String?
     let action: () -> Void
     @Environment(\.mcpApplicationPaths) private var paths
 
     var body: some View {
-        SettingsNavigationRow(server.name, value: mcpEnabledSummary(server.enabled), action: action) {
+        SettingsNavigationRow(server.name, value: summary ?? mcpEnabledSummary(server.enabled), action: action) {
             if let path = server.applicationPath(in: paths) {
                 let size = SettingsMetrics.listIconSize
                 ModelProviderIcon(image: ToolService.launcherIcon(filePath: path), size: size * 1.25)

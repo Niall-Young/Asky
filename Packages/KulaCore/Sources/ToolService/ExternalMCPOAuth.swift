@@ -195,6 +195,14 @@ final class ExternalMCPOAuthClient: Sendable {
                                      token_endpoint_auth_methods_supported: nil))
     }
 
+    static func registrationAuthMethod(_ supported: [String]?) -> String? {
+        guard let supported, !supported.isEmpty else { return "none" }
+        if supported.contains("none") { return "none" }
+        if supported.contains("client_secret_basic") { return "client_secret_basic" }
+        if supported.contains("client_secret_post") { return "client_secret_post" }
+        return nil
+    }
+
     private func client(_ server: ParsedExternalMCPServer, metadata: Metadata, redirect: URL) async throws -> Client {
         if let id = server.config.oauth?.clientID?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty {
             return Client(client_id: id, client_secret: server.secrets.oauthClientSecret, token_endpoint_auth_method: nil)
@@ -202,9 +210,12 @@ final class ExternalMCPOAuthClient: Sendable {
         guard let registration = metadata.registration_endpoint else {
             throw oauthError(CoreLocalization.text("此服务不支持动态注册，请在 MCP 配置中填写 Client ID"))
         }
-        let payload: [String: Any] = ["client_name": "Asky", "redirect_uris": [redirect.absoluteString],
+        var payload: [String: Any] = ["client_name": "Asky", "redirect_uris": [redirect.absoluteString],
                                       "grant_types": ["authorization_code", "refresh_token"],
-                                      "response_types": ["code"], "token_endpoint_auth_method": "none"]
+                                      "response_types": ["code"]]
+        if let method = Self.registrationAuthMethod(metadata.token_endpoint_auth_methods_supported) {
+            payload["token_endpoint_auth_method"] = method
+        }
         guard let registered = try await request(Self.endpoint(registration), as: Client.self,
                                                  body: JSONSerialization.data(withJSONObject: payload), json: true),
               !registered.client_id.isEmpty else { throw oauthError(CoreLocalization.text("OAuth 客户端注册失败")) }
@@ -267,13 +278,13 @@ final class ExternalMCPOAuthClient: Sendable {
             return text.addingPercentEncoding(withAllowedCharacters: allowed)!
         }
         var params = fields
-        params["client_id"] = credential.clientID
         params["resource"] = credential.resource.absoluteString
         var basic: String?
         if let secret = credential.clientSecret, credential.useBasicAuth == true {
             let pair = formEncode(credential.clientID) + ":" + formEncode(secret)
             basic = "Basic " + Data(pair.utf8).base64EncodedString()
         } else {
+            params["client_id"] = credential.clientID
             params["client_secret"] = credential.clientSecret
         }
         let body = params.map { $0.key + "=" + formEncode($0.value) }.joined(separator: "&")

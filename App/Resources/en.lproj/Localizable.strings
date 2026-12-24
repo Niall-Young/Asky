@@ -1504,7 +1504,7 @@
 "授权中" = "Authorizing";
 "授权登录" = "Sign in";
 "退出授权" = "Sign out";
-"OAuth（可选）" = "OAuth (optional)";
 "写入" = "Write";
 "危险" = "Danger";
 "按需加载" = "On-demand loading";
+"正在浏览器中等待完成授权" = "Finish signing in in your browser";

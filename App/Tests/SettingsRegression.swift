@@ -4633,6 +4633,14 @@ enum SettingsRegression {
         let required = ExternalMCPServerStatus.needsAuthorization("fixture")
         let label = ExternalMCPStatusLabel(status: required).presentation
         precondition(label.title == L10n.text("需授权") && label.color.native == ThemeColor.kWarning.native)
+        let authorizingLabel = ExternalMCPStatusLabel(status: required, authorizing: true).presentation
+        precondition(authorizingLabel.title == L10n.text("授权中") && authorizingLabel.color.native == ThemeColor.kWarning.native)
+        precondition(mcpServerSummary(enabled: true, status: required, authorizing: false) == L10n.text("需授权"))
+        precondition(mcpServerSummary(enabled: true, status: required, authorizing: true) == L10n.text("授权中"))
+        precondition(mcpServerSummary(enabled: true, status: .failed("err"), authorizing: false) == L10n.text("连接失败"))
+        precondition(mcpServerSummary(enabled: true, status: .connecting, authorizing: false) == L10n.text("连接中"))
+        precondition(mcpServerSummary(enabled: true, status: .connected(tools: [], connectedAt: Date()), authorizing: false) == L10n.text("已启用"))
+        precondition(mcpServerSummary(enabled: false, status: required, authorizing: false) == L10n.text("未启用"))
         precondition(required.authorizationDetail == "fixture")
         precondition(ExternalMCPServerStatus.disconnected.authorizationDetail == nil)
         let json = #"{"name":"mock","url":"https://example.com/mcp","oauth":{"clientId":"client","scopes":["read","write"],"clientSecret":"private-value"}}"#

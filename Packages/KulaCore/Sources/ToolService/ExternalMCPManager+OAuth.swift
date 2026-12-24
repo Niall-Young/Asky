@@ -52,6 +52,12 @@ extension ExternalMCPManager {
         await reconnect(id: id)
     }
 
+    public func cancelOAuth(id: String) {
+        guard oauth.authorizations[id] != nil else { return }
+        oauth.cancel(id)
+        publish()
+    }
+
     public func clearOAuth(id: String) async throws {
         try writeOAuth(nil, id: id)
         await refresh([id], connect: false)

@@ -10,6 +10,18 @@ func mcpEnabledSummary(_ enabled: Bool) -> String {
     enabled ? L10n.text("已启用") : L10n.text("未启用")
 }
 
+func mcpServerSummary(enabled: Bool, status: ExternalMCPServerStatus, authorizing: Bool) -> String {
+    guard enabled else { return L10n.text("未启用") }
+    if authorizing { return L10n.text("授权中") }
+    switch status {
+    case .needsAuthorization: return L10n.text("需授权")
+    case .connecting: return L10n.text("连接中")
+    case .failed: return L10n.text("连接失败")
+    case .disabled: return L10n.text("未启用")
+    case .connected, .disconnected: return L10n.text("已启用")
+    }
+}
+
 /// Data sources and MCP share the connection editors.
 struct DataAndMCPSettingsView: View {
     @Bindable var app: AppModel
@@ -58,7 +70,8 @@ struct DataAndMCPSettingsView: View {
         guard let server else { return .init() }
         let id = server.id
         let status = external.statuses[id] ?? .disconnected
-        let supportsOAuth = server.kind == .remote &&
+        let hasAuthHeader = server.headerKeys.contains { $0.lowercased() == "authorization" }
+        let supportsOAuth = server.kind == .remote && !hasAuthHeader &&
             (status.authorizationDetail != nil || server.oauth != nil || external.challengedIDs.contains(id))
         return MCPServerState(name: server.name, enabled: server.enabled, status: status,
                               disabledTools: server.disabledTools,
@@ -81,7 +94,10 @@ struct DataAndMCPSettingsView: View {
                                 .foregroundStyle(ThemeColor.kTextSubtle)
                         }
                         ForEach(external.servers) { server in
-                            ExternalMCPRow(server: server) {
+                            let state = serverState(server)
+                            ExternalMCPRow(server: server,
+                                           summary: mcpServerSummary(enabled: server.enabled, status: state.status,
+                                                                     authorizing: state.authorizing)) {
                                 app.settingsRouter.dataAndMCPPath.append(.editExternalMCP(id: server.id))
                             }
                         }
