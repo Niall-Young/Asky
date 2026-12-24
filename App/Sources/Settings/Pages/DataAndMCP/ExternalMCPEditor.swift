@@ -138,6 +138,7 @@ struct ExternalMCPEditor: View {
                     .settingsTrailingIcon()
                     .accessibilityLabel(L10n.text("添加") + " " + title)
             }
+            .frame(minHeight: SettingsMetrics.rowMinHeight)
             ForEach(rows) { $row in
                 HStack(spacing: 10) {
                     if let keyLabel {
