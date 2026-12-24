@@ -102,6 +102,13 @@ final class StreamingMarkdownBlocks {
     private var completed: [String] = []
     private var prefix = ""
 
+    private static func startsListItem(_ line: Substring) -> Bool {
+        let digits = line.prefix { $0.isASCII && $0.isNumber }
+        let rest = line[digits.endIndex...]
+        guard let marker = rest.first, (digits.isEmpty ? "-*+" : ".)").contains(marker) else { return false }
+        return rest.dropFirst().first?.isWhitespace ?? true
+    }
+
     func split(_ source: String) -> [String] {
         if !source.utf8.starts(with: prefix.utf8) {
             completed.removeAll()
@@ -115,13 +122,20 @@ final class StreamingMarkdownBlocks {
         var blockStart = start
         var lineStart = start
         var blank = false
+        var inList = false
         for line in tail.split(separator: "\n", omittingEmptySubsequences: false) {
             let value = String(line)
             let trimmed = value.trimmingCharacters(in: .whitespaces)
-            if blank && !trimmed.isEmpty && line.first?.isWhitespace != true {
+            let listItem = Self.startsListItem(line)
+            // A reveal tick can end mid-marker ("12" before "12. "). Don't
+            // permanently cache the preceding list as a separate block yet.
+            let continuesList = inList && (listItem || (line.endIndex == source.endIndex &&
+                line.allSatisfy { $0.isASCII && $0.isNumber }))
+            if blank && !trimmed.isEmpty && line.first?.isWhitespace != true && !continuesList {
                 let block = String(source[blockStart..<lineStart]).trimmingCharacters(in: .newlines)
                 if !block.isEmpty { completed.append(block) }
                 blockStart = lineStart
+                inList = false
             }
             blank = false
             if let end = mathEnd {
@@ -129,7 +143,10 @@ final class StreamingMarkdownBlocks {
             } else if !fence.consumes(value) {
                 if trimmed.hasPrefix("$$"), !trimmed.dropFirst(2).contains("$$") { mathEnd = "$$" }
                 else if trimmed.hasPrefix("\\["), !trimmed.contains("\\]") { mathEnd = "\\]" }
-                else { blank = trimmed.isEmpty }
+                else {
+                    if listItem { inList = true }
+                    blank = trimmed.isEmpty
+                }
             }
             if line.endIndex < source.endIndex { lineStart = source.index(after: line.endIndex) }
         }

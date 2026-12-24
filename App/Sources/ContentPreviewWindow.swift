@@ -1568,18 +1568,19 @@ private struct NativeHTMLPreview: NSViewRepresentable {
     }
 
     func updateNSView(_ view: WKWebView, context: Context) {
-        guard context.coordinator.loadedURL != url else { return }
+        let resolved = url.resolvingSymlinksInPath().standardizedFileURL
+        guard context.coordinator.loadedURL != resolved else { return }
         let coordinator = context.coordinator
-        coordinator.loadedURL = url
+        coordinator.loadedURL = resolved
         view.stopLoading()
         Task { [weak view, weak coordinator] in
             guard let rules = await HTMLPreviewPolicy.rules.value, let view, let coordinator,
-                  coordinator.loadedURL == url, url.isFileURL else { return }
+                  coordinator.loadedURL == resolved, resolved.isFileURL else { return }
             if !coordinator.installedRules {
                 view.configuration.userContentController.add(rules)
                 coordinator.installedRules = true
             }
-            view.loadFileURL(url, allowingReadAccessTo: url)
+            view.loadFileURL(resolved, allowingReadAccessTo: resolved)
         }
     }
 

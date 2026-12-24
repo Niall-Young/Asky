@@ -492,8 +492,10 @@ enum HTMLPreviewPolicy {
 
     static func allows(_ target: URL?, file: URL?) -> Bool {
         guard let target, let file else { return false }
-        return target.absoluteString == "about:blank" ||
-            (target.isFileURL && target.standardizedFileURL == file.standardizedFileURL)
+        if target.absoluteString == "about:blank" { return true }
+        guard target.isFileURL, file.isFileURL else { return false }
+        return target.resolvingSymlinksInPath().standardizedFileURL.path ==
+            file.resolvingSymlinksInPath().standardizedFileURL.path
     }
 }
 
@@ -534,13 +536,14 @@ private final class HTMLFileSnapshotter: NSObject, WKNavigationDelegate {
         webView.setValue(true, forKey: "drawsBackground")
         activeWebView = webView
 
-        activeURL = url
+        let resolved = url.resolvingSymlinksInPath().standardizedFileURL
+        activeURL = resolved
         Task { [weak self, weak webView] in
             let rules = await HTMLPreviewPolicy.rules.value
             guard let self, let webView, self.activeWebView === webView else { return }
-            guard let rules, url.isFileURL else { self.finish(with: nil); return }
+            guard let rules, resolved.isFileURL else { self.finish(with: nil); return }
             webView.configuration.userContentController.add(rules)
-            webView.loadFileURL(url, allowingReadAccessTo: url)
+            webView.loadFileURL(resolved, allowingReadAccessTo: resolved)
         }
 
         activeTimeoutTask = Task { @MainActor [weak self] in

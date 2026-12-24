@@ -4140,6 +4140,15 @@ enum AgentReplyRegression {
         }
         precondition(split.split("replacement") == ["replacement"])
         precondition(split.split("a\n\n~~~\nb\n\nc") == ["a", "~~~\nb\n\nc"])
+        for list in ["1. first\n\n1. second\n\n1. third", "1. first\n\n2. second",
+                     "9) first\n\n10) second", "- first\n\n- second", "* first\n\n* second", "+ first\n\n+ second"] {
+            let stream = StreamingMarkdownBlocks()
+            for length in 1...list.count {
+                let partial = String(list.prefix(length))
+                precondition(stream.split("intro\n\n" + partial) == ["intro", partial])
+            }
+            precondition(stream.split("intro\n\n\(list)\n\noutro") == ["intro", list, "outro"])
+        }
         let intro = "👩‍💻 详情："
         let link = #"[官网](https://example.com/path_(a)?q=1&x=2 "Title")"#
         let tokens = [
@@ -6937,10 +6946,23 @@ enum AgentReplyRegression {
     }
 
     private static func previewAndPasteRegression(app: AppModel) async throws {
-        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".html")
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appending(path: "doc.html")
+        let sibling = directory.appending(path: "other.html")
+        let link = directory.appending(path: "alias.html")
+        try Data().write(to: file)
+        try Data().write(to: sibling)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
         let rules = await HTMLPreviewPolicy.rules.value
         precondition(rules != nil)
         precondition(HTMLPreviewPolicy.allows(file, file: file))
+        precondition(HTMLPreviewPolicy.allows(link, file: file))
+        precondition(HTMLPreviewPolicy.allows(file.resolvingSymlinksInPath(), file: link))
+        precondition(HTMLPreviewPolicy.allows(URL(string: file.absoluteString + "#section"), file: link))
+        precondition(!HTMLPreviewPolicy.allows(sibling, file: link))
+        precondition(!HTMLPreviewPolicy.allows(URL(string: sibling.absoluteString + "#section"), file: file))
         precondition(HTMLPreviewPolicy.allows(URL(string: "about:blank"), file: file))
         for raw in ["file:///tmp/other.html", "https://example.org", "about:config", "data:text/html,test"] {
             precondition(!HTMLPreviewPolicy.allows(URL(string: raw), file: file))

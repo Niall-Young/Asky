@@ -299,6 +299,39 @@ enum NotepadRegression {
         await model.prepareForShow()
         try require(model.draftText == "second", "Queued writes must preserve selection across hide and reopen")
 
+        func composeAfterCommit() throws {
+            editor.replaceEntireDocument(model.draftText)
+            editor.insertText("中文", replacementRange: NSRange(location: editor.string.utf16.count, length: 0))
+            editor.setMarkedText("pinyin", selectedRange: NSRange(location: 6, length: 0),
+                                 replacementRange: NSRange(location: NSNotFound, length: 0))
+            editor.flushPendingEdit()
+            try require(editor.hasMarkedText() && !model.draftText.hasSuffix("中文"),
+                        "Debounced flush must leave active composition untouched")
+        }
+        let firstID = model.notes.last!.id
+        let secondID = model.selectedNoteID!
+        try composeAfterCommit()
+        model.selectNote(id: firstID)
+        try require(!editor.hasPendingEdit && model.notes.first { $0.id == secondID }?.content == "second中文",
+                    "Switching notes must preserve the commit and discard the preedit")
+        try composeAfterCommit()
+        model.prepareForNewNote()
+        try require(!editor.hasPendingEdit && model.notes.first { $0.id == firstID }?.content == "rapid edit中文",
+                    "Creating a note must preserve the previous commit")
+        try composeAfterCommit()
+        model.handleWindowWillHide()
+        try require(!editor.hasPendingEdit && editor.markdownString == "中文", "Hide must remove marked syllables")
+        await model.prepareForShow()
+        try require(model.draftText == "中文" && Set(model.notes.map(\.content)) == ["second中文", "rapid edit中文", "中文"],
+                    "All three committed edits must survive a reload without pinyin")
+        model.prepareForNewNote()
+        try composeAfterCommit()
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        model.perform(.copyMarkdown, pasteboard: pasteboard)
+        try require(pasteboard.string(forType: .string) == "中文", "Actions must flush before checking availability")
+        model.flushPendingSave(wait: true)
+
         editor.replaceEntireDocument("first\n\nother\n\n~~~swift\nlet value = 1\n~~~\n\nend")
         let start = editor.markdown.blocks.first!.start
         editor.insertText("abc", replacementRange: NSRange(location: 0, length: 0))
@@ -308,6 +341,17 @@ enum NotepadRegression {
         editor.applyTypographyToStorage()
         try require(editor.markdown.blocks == incremental, "Incremental code block metadata diverged")
         editor.discardPendingEdit()
+
+        for separator in ["\u{2028}", "\u{2029}"] {
+            editor.replaceEntireDocument("code\(separator)body")
+            let style = NotepadBlockStyle(.codeBlock(id: "unicode", language: nil))
+            editor.textStorage!.addAttribute(.notepadBlock, value: style, range: NSRange(location: 0, length: 5))
+            editor.applyTypographyToStorage()
+            let blocks = editor.markdown.blocks
+            editor.markdown.render(in: editor, editedRange: NSRange(location: 7, length: 1))
+            try require(blocks.count == 1 && editor.markdown.blocks == blocks,
+                        "A Unicode separator must not drop the preceding code block")
+        }
     }
 
     private static func checkImages(root: URL) async throws {

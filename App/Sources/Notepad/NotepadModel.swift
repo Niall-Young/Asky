@@ -253,7 +253,7 @@ final class NotepadModel {
     }
 
     func flushPendingSave(wait: Bool = false) {
-        editor?.flushPendingEdit()
+        editor?.flushPendingEdit(force: true)
         saveTask?.cancel()
         submitPendingSave(wait: wait)
     }

@@ -270,7 +270,7 @@ final class NotepadMarkdown: NSObject {
         let delta = totalLength - renderedLength
         renderedLength = totalLength
         let oldEnd = NSMaxRange(range) - delta
-        let before = blocks.filter { NSMaxRange($0.range) < range.location }
+        let before = blocks.filter { $0.start < range.location && NSMaxRange($0.range) <= range.location }
         let after = blocks.compactMap { block -> NotepadCodeBlock? in
             guard block.start >= oldEnd, block.start < totalLength - delta else { return nil }
             if delta == 0 { return block }

@@ -112,8 +112,15 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
         }
     }
 
-    func flushPendingEdit() {
-        guard let commit = pendingEdit, !hasMarkedText() else { return }
+    func flushPendingEdit(force: Bool = false) {
+        if hasMarkedText() {
+            guard force else { return }
+            // Unmarking alone can leave the preedit characters in NSTextStorage.
+            super.setMarkedText("", selectedRange: NSRange(location: 0, length: 0), replacementRange: markedRange())
+            inputContext?.discardMarkedText()
+            unmarkText()
+        }
+        guard let commit = pendingEdit else { return }
         discardPendingEdit()
         commit(markdownString)
     }
