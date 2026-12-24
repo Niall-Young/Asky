@@ -1261,7 +1261,6 @@
 "始终直接运行" = "Always run";
 "还没有授权命令行工具" = "No command-line tools authorized yet";
 "命令名称" = "Command name";
-"本机已安装" = "Installed on this Mac";
 "添加命令行工具" = "Add Command-Line Tool";
 "命令行工具" = "Command-Line Tools";
 "AI 直接传入参数，不经过 shell。仅对不会修改数据的工具选择「始终直接运行」" = "AI passes arguments directly without a shell. Choose “Always run” only for tools that never modify data";

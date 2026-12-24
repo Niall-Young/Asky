@@ -1261,7 +1261,6 @@
 "始终直接运行" = "Toujours exécuter";
 "还没有授权命令行工具" = "Aucun outil en ligne de commande autorisé";
 "命令名称" = "Nom de la commande";
-"本机已安装" = "Installé sur ce Mac";
 "添加命令行工具" = "Ajouter un outil en ligne de commande";
 "命令行工具" = "Outils en ligne de commande";
 "AI 直接传入参数，不经过 shell。仅对不会修改数据的工具选择「始终直接运行」" = "L’IA transmet les arguments sans passer par un shell. Réservez « Toujours exécuter » aux outils qui ne modifient jamais de données";
