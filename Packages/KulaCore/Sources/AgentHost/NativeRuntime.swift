@@ -331,6 +331,10 @@ private actor NativeAgentEngine {
             var count = 0
             var webCoolingDown = false
             var illustrationsFinished = false
+            var illustrationFallbackUsed = false
+            var illustrationFallbackPending = false
+            var illustrationFallbackSearchUsed = false
+            var illustrationFallbackSearchBlocked = false
             var emittedPreToolNarration = false
             var imageCorrection: String?
             var calendarListState: NativeCalendarFormGuard.CalendarListState = .notFetched
@@ -392,6 +396,8 @@ private actor NativeAgentEngine {
                     }
                     if illustrationsFinished {
                         completionMessages.append(["role": "system", "content": "本轮已完成最后一批 imagesOnly 配图查询，本轮不再允许新的网页搜索或读页。立即基于已经取得的文字证据与相关图片完成回答；依据联网结果写出的文字事实仍须在对应段落用 Markdown 链接（如 [来源](url)）附真实来源，不能只给配图附来源。有几张合适图片就用几张，不为凑齐图片再搜索或编造图片。普通区别比较用一句结论、一个紧凑对比表和配图即可，不再逐项重复表格，也不额外增加行程推荐；用户明确要求详细内容时遵从。"])
+                    } else if illustrationFallbackPending {
+                        completionMessages.append(["role": "system", "content": "上一批 imagesOnly 配图查询未取得任何可用图片候选；本轮仅允许最多补搜或换读 1 批更准确的公开页面（如维基百科、百度百科或“对象名 照片”），之后立即基于已有文字与图片作答；依据联网结果写出的文字事实仍须在对应段落用 Markdown 链接（如 [来源](url)）附真实来源，不能只给配图附来源。"])
                     }
                     if let imageCorrection {
                         completionMessages.append(["role": "system", "content": .string(imageCorrection)])
@@ -538,20 +544,26 @@ private actor NativeAgentEngine {
                     events.yield(try checkedFrame(["type": "textDelta", "taskID": .string(id), "text": .string(narration)]))
                 }
                 // imagesOnly explicitly means factual research is complete. One terminal image
-                // batch prevents optional illustrations from restarting the research loop.
+                // batch prevents optional illustrations from restarting the research loop,
+                // while an all-empty first batch gets at most one bounded fallback attempt.
                 let finalImageBatch = response.calls.allSatisfy { call in
                     guard call["function"]?["name"] == "web_read_page",
                           let raw = call["function"]?["arguments"]?.stringValue,
                           let args = try? JSONDecoder().decode(JSONValue.self, from: Data(raw.utf8)) else { return false }
                     return args["imagesOnly"] == true
                 }
+                let roundCalledWebSearch = response.calls.contains { $0["function"]?["name"]?.stringValue == "web_search" }
+                let roundCalledWebRead = response.calls.contains { $0["function"]?["name"]?.stringValue == "web_read_page" }
                 var index = 0
                 while index < response.calls.count {
                     // Only adjacent, independent public-web reads may overlap. Writes, plugins,
                     // confirmation and ask_user remain barriers, preserving their original order.
                     let batch = Array(response.calls[index...].prefix { call in
                         let name = call["function"]?["name"]?.stringValue ?? ""
-                        return !webCoolingDown && !illustrationsFinished && ["web_search", "web_read_page"].contains(name) && catalogue.contains {
+                        return !webCoolingDown && !illustrationsFinished
+                            && !(illustrationFallbackSearchUsed && name == "web_search")
+                            && ["web_search", "web_read_page"].contains(name)
+                            && catalogue.contains {
                             $0.name == name && $0.source == .web && $0.effect == .read && $0.confirmation == .never
                         }
                     })
@@ -603,6 +615,8 @@ private actor NativeAgentEngine {
                     var question: String?
                     if (webCoolingDown || illustrationsFinished) && ["web_search", "web_read_page"].contains(name) {
                         result = ["status": "failed", "error": ["message": "本轮网页查询已结束；请使用已取得资料完成回答，不再追加搜索。"]]
+                    } else if illustrationFallbackSearchUsed && name == "web_search" {
+                        result = ["status": "failed", "error": ["message": "本轮补搜次数已用完；请直接调用 web_read_page 读取已找到的页面或基于已有资料作答。"]]
                     } else if name == "ask_user" {
                         if let q = arguments["question"]?.stringValue, !q.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, q.count <= 500 {
                             question = q; result = ["status": "awaitingInput", "question": .string(q)]
@@ -644,7 +658,31 @@ private actor NativeAgentEngine {
                 // Side-effecting results are already checkpointed above. Persist the remaining
                 // read results once here instead of once per call.
                 file = try await storage.save(sessionID: request.sessionID, messages: messages, checkpoint: true)
-                illustrationsFinished = illustrationsFinished || finalImageBatch
+                if finalImageBatch {
+                    let hasToolImages = !NativeReplyImages.toolImageURLs(messages: messages).isEmpty
+                    if hasToolImages || illustrationFallbackUsed || webCoolingDown {
+                        illustrationsFinished = true
+                        illustrationFallbackPending = false
+                    } else {
+                        illustrationFallbackUsed = true
+                        illustrationFallbackPending = true
+                    }
+                } else if illustrationFallbackUsed {
+                    illustrationFallbackPending = false
+                    if roundCalledWebRead {
+                        illustrationsFinished = true
+                    } else if roundCalledWebSearch {
+                        if illustrationFallbackSearchUsed {
+                            if illustrationFallbackSearchBlocked {
+                                illustrationsFinished = true
+                            } else {
+                                illustrationFallbackSearchBlocked = true
+                            }
+                        } else {
+                            illustrationFallbackSearchUsed = true
+                        }
+                    }
+                }
             }
         } catch {
             // Never leave a failed or cancelled turn behind the in-memory transcript: restore still

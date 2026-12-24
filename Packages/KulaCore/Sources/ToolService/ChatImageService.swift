@@ -53,7 +53,7 @@ public actor ChatImageService {
     private static let minIllustrationShortSide = 120
     private static let minIllustrationLongSide = 180
     private static let minIllustrationArea = 28_000
-    private static let maxIllustrationAspectRatio = 4
+    private static let maxIllustrationAspectRatio = 3.2
 
     public init() {
         let configuration = URLSessionConfiguration.ephemeral
@@ -98,7 +98,7 @@ public actor ChatImageService {
         let longSide = max(width, height)
         guard shortSide >= minIllustrationShortSide, longSide >= minIllustrationLongSide else { return false }
         guard Int64(width) * Int64(height) >= Int64(minIllustrationArea) else { return false }
-        return longSide <= shortSide * maxIllustrationAspectRatio
+        return Double(longSide) <= Double(shortSide) * maxIllustrationAspectRatio
     }
 
     /// Synchronous lock-protected lookup of verified thumbnail display dimensions for zero-jitter first-frame layout.

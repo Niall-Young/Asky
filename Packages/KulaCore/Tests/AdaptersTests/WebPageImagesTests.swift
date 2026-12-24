@@ -22,19 +22,41 @@ import ToolService
         #expect(try await tool.execute(args).output["cached"] == true)
     }
 
-    @Test func imagesOnlyFailureAndCancellationDoNotFallBackToFullText() async throws {
+    @Test func imagesOnlyFailureFallsBackToBoundedRemoteMetadataWithoutReturningFullText() async throws {
         let unused: FreeWebMCP.Call = { _, _, _ in Issue.record("Unexpected provider request"); throw CancellationError() }
-        let failed = WebReadPageTool(call: unused, readImages: { _ in throw URLError(.timedOut) })
-        let result = try await failed.execute(["url": "https://example.com/page", "imagesOnly": true]).output
-        #expect(result["status"] == "images_unavailable")
-        #expect(result["text"] == nil)
         let cancelled = WebReadPageTool(call: unused, readImages: { _ in throw CancellationError() })
         do {
             _ = try await cancelled.execute(["url": "https://example.com/page", "imagesOnly": true])
             Issue.record("Cancellation swallowed")
         } catch is CancellationError { }
+
+        let fallbackTool = WebReadPageTool(call: { provider, _, _ in
+            #expect(provider == .jina)
+            return ["title": "王楚然", "url": "https://example.com/star",
+                    "content": "正文略\n\n![王楚然剧照](https://cdn.example.com/portrait.jpg)"]
+        }, readImages: { _ in throw URLError(.badServerResponse) })
+        let recovered = try await fallbackTool.execute(["url": "https://example.com/star", "imagesOnly": true]).output
+        #expect(recovered["status"] == "images_found")
+        #expect(recovered["contentType"] == "image_metadata")
+        #expect(recovered["text"] == nil)
+        #expect(recovered["images"]?.arrayValue?.first?["url"] == "https://cdn.example.com/portrait.jpg")
+
+        actor AttemptCounter {
+            var value = 0
+            func increment() { value += 1 }
+        }
+        let attempts = AttemptCounter()
+        let allFailed = WebReadPageTool(call: { _, _, _ in
+            await attempts.increment()
+            throw FreeWebFailure(status: "unavailable", message: "blocked", stage: "page")
+        }, readImages: { _ in throw URLError(.timedOut) })
+        let failedResult = try await allFailed.execute(["url": "https://example.com/blocked", "imagesOnly": true]).output
+        #expect(failedResult["status"] == "images_unavailable")
+        #expect(failedResult["text"] == nil)
+        #expect(await attempts.value == 2)
+
         do {
-            _ = try await failed.execute(["url": "https://example.com/page", "imagesOnly": "yes"])
+            _ = try await allFailed.execute(["url": "https://example.com/page", "imagesOnly": "yes"])
             Issue.record("Accepted a string flag")
         } catch let error as ToolError { #expect(error.code == .invalidArguments) }
     }

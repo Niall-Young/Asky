@@ -1157,6 +1157,12 @@ enum AgentReplyRegression {
         try await waitLayout()
         let singleLineFrame = scroll.convert(scroll.bounds, to: nil)
         let singleLineHeight = singleLineFrame.height
+        let addButton = NSPoint(x: singleLineFrame.minX - AgentLayout.composerButtonSize / 2, y: singleLineFrame.midY)
+        let textPoint = NSPoint(x: singleLineFrame.minX + 4, y: singleLineFrame.midY)
+        precondition(ActionArrowCursor.CursorView.cursor(at: addButton, in: window) == .arrow,
+                     "The composer add button must override the editor's I-beam")
+        precondition(ActionArrowCursor.CursorView.cursor(at: textPoint, in: window) == nil,
+                     "The add button must leave the adjacent editor's native cursor unchanged")
         let unspecified = NSRange(location: NSNotFound, length: 0)
         func compose(_ spelling: String) {
             editor.setMarkedText(spelling, selectedRange: NSRange(location: spelling.utf16.count, length: 0),

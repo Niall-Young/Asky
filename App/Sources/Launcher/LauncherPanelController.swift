@@ -124,6 +124,7 @@ final class LauncherController {
     private let outsideClickDismissal = OutsideClickDismissal()
     #if DEBUG
     var suppressAutoDismiss = false
+    private var onboardingReveal: SurfaceSpring?
     #endif
     private let model: LauncherModel
     let clipboard: ClipboardController
@@ -359,6 +360,38 @@ final class LauncherController {
         }
         present(mode: .search(query: query), on: targetScreen)
     }
+
+    #if DEBUG
+    /// Keep the tour visible during cold layout. Crossfade the two real windows
+    /// without moving the search field or competing with live result resizing.
+    func showSearchFromOnboarding(_ tour: NSWindow) {
+        let screen = tour.screen
+        guard !isVisible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            tour.close()
+            showSearch(on: screen)
+            return
+        }
+        tour.ignoresMouseEvents = true
+        tour.isMovable = false // Exclude the closing window from behindOwnWindow.
+        let reveal = SurfaceSpring()
+        onboardingReveal = reveal
+        reveal.onStep = { [weak self] progress in
+            self?.panel.alphaValue = progress
+            tour.alphaValue = (1 - progress) * (1 - progress)
+            if progress == 1 {
+                self?.onboardingReveal = nil
+                tour.close()
+            }
+        }
+        reveal.set(0)
+        showSearch(on: screen)
+        if panel.isVisible {
+            reveal.animate(to: 1, response: 0.26, damping: 1, in: panel)
+        } else {
+            reveal.set(1)
+        }
+    }
+    #endif
 
     /// Commands can share the search shell without opening a new search session.
     func showCommand(query: String? = nil) {
@@ -977,6 +1010,9 @@ final class LauncherController {
         resizeTask?.cancel()
         resizeTask = nil
         panel.orderOut(nil)
+        #if DEBUG
+        onboardingReveal?.set(1)
+        #endif
         // Commit orderOut to the window server before off-screen SwiftUI teardown
         // and frame reset so dismissing mid-expansion never freezes a partial frame.
         CATransaction.flush()

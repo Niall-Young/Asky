@@ -65,6 +65,15 @@ public enum WebPageImageService {
             }
         }
 
+        if let lemma = baiduBaikeLemma(from: url) {
+            let jsonStamp = PublicFetchStamp(policy: policy, transfer: transfer, maxBodyBytes: 512 * 1024, timeout: .seconds(3))
+            let baikeCandidates = await fetchBaiduBaikeCandidates(lemma, sourceURL: url, session: session, stamp: jsonStamp)
+            if !baikeCandidates.isEmpty {
+                let verified = await filterByProbe(baikeCandidates, limit: 8, probe: probe)
+                if !verified.isEmpty { return verified }
+            }
+        }
+
         var request = URLRequest(url: url, timeoutInterval: 3)
         request.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
         request.setValue("Asky/1.0", forHTTPHeaderField: "User-Agent")
@@ -84,6 +93,12 @@ public enum WebPageImageService {
         }
         let raw = candidates(in: String(decoding: data, as: UTF8.self), sourceURL: finalURL, limit: 12)
         return await filterByProbe(raw, limit: 8, probe: probe)
+    }
+
+    public static func filterByProbe(_ raw: [Candidate], limit: Int = 8) async -> [Candidate] {
+        await filterByProbe(raw, limit: limit) { urls in
+            await ChatImageService.shared.probeIllustrations(urls)
+        }
     }
 
     static func filterByProbe(_ raw: [Candidate], limit: Int = 8, probe: DimensionProbe) async -> [Candidate] {
@@ -129,7 +144,7 @@ public enum WebPageImageService {
     )
 
     private static let chromeClassRegex = try! NSRegularExpression(
-        pattern: #"(?<![a-z0-9])(icon|icons|arrow|arrows|chevron|caret|sprite|badge|badges|avatar|emoji|spinner|loading|placeholder|rating|star|qrcode|qr|btn-icon|nav-icon|logo-icon)(?![a-z])"#,
+        pattern: #"(?<![a-z0-9])(icon|icons|arrow|arrows|chevron|caret|sprite|badge|badges|avatar|emoji|spinner|loading|placeholder|rating|star|qrcode|qr|btn-icon|nav-icon|logo-icon|site-logo|custom-logo|header-logo|brand-logo|site-banner|header-banner)(?![a-z])"#,
         options: .caseInsensitive
     )
 
@@ -204,9 +219,187 @@ public enum WebPageImageService {
                                                  session: URLSession, stamp: PublicFetchStamp) async -> [Candidate] {
         let summaryURL = URL(string: "https://\(article.lang).wikipedia.org/api/rest_v1/page/summary/\(article.encodedTitle)")
         let mediaListURL = URL(string: "https://\(article.lang).wikipedia.org/api/rest_v1/page/media-list/\(article.encodedTitle)")
-        async let summaryData = fetchJSON(summaryURL, session: session, stamp: stamp)
-        async let mediaListData = fetchJSON(mediaListURL, session: session, stamp: stamp)
-        return wikipediaCandidates(mediaListData: await mediaListData, summaryData: await summaryData, sourceURL: sourceURL)
+        async let summaryDataTask = fetchJSON(summaryURL, session: session, stamp: stamp)
+        async let mediaListDataTask = fetchJSON(mediaListURL, session: session, stamp: stamp)
+        let summaryData = await summaryDataTask
+        let mediaListData = await mediaListDataTask
+        let direct = wikipediaCandidates(mediaListData: mediaListData, summaryData: summaryData, sourceURL: sourceURL)
+        if !direct.isEmpty { return direct }
+
+        guard let summaryInfo = wikipediaSummaryMetadata(from: summaryData),
+              let qid = summaryInfo.wikibaseItem else { return [] }
+        return await fetchWikidataFallbackCandidates(
+            qid: qid,
+            preferredAlt: summaryInfo.alt,
+            originalLang: article.lang,
+            sourceURL: sourceURL,
+            session: session,
+            stamp: stamp
+        )
+    }
+
+    struct WikipediaSummaryMetadata: Equatable {
+        let alt: String
+        let wikibaseItem: String?
+    }
+
+    static func wikipediaSummaryMetadata(from summaryData: Data?) -> WikipediaSummaryMetadata? {
+        guard let summaryData,
+              let json = try? JSONSerialization.jsonObject(with: summaryData) as? [String: Any] else { return nil }
+        let title = (json["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let description = (json["description"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let alt = description.isEmpty ? title : "\(title)（\(description)）"
+        let rawQID = (json["wikibase_item"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let qid: String?
+        if let rawQID, rawQID.range(of: #"^Q\d+$"#, options: .regularExpression) != nil {
+            qid = rawQID
+        } else {
+            qid = nil
+        }
+        return WikipediaSummaryMetadata(alt: String(alt.prefix(300)), wikibaseItem: qid)
+    }
+
+    struct WikidataFallbackTarget: Equatable {
+        let englishTitle: String?
+        let commonsFileName: String?
+    }
+
+    static func wikidataFallbackTarget(from data: Data?, qid: String) -> WikidataFallbackTarget? {
+        guard let data,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let entities = json["entities"] as? [String: Any],
+              let entity = entities[qid] as? [String: Any] else { return nil }
+        let englishTitle = ((entity["sitelinks"] as? [String: Any])?["enwiki"] as? [String: Any])?["title"] as? String
+        var commonsFileName: String?
+        if let claims = entity["claims"] as? [String: Any],
+           let p18 = claims["P18"] as? [[String: Any]] {
+            for claim in p18 {
+                if let name = ((claim["mainsnak"] as? [String: Any])?["datavalue"] as? [String: Any])?["value"] as? String,
+                   !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    let ext = URL(fileURLWithPath: name).pathExtension.lowercased()
+                    if !["svg", "ico"].contains(ext) {
+                        commonsFileName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                        break
+                    }
+                }
+            }
+        }
+        guard englishTitle != nil || commonsFileName != nil else { return nil }
+        return WikidataFallbackTarget(englishTitle: englishTitle, commonsFileName: commonsFileName)
+    }
+
+    private static func fetchWikidataFallbackCandidates(
+        qid: String,
+        preferredAlt: String,
+        originalLang: String,
+        sourceURL: URL,
+        session: URLSession,
+        stamp: PublicFetchStamp
+    ) async -> [Candidate] {
+        var components = URLComponents(string: "https://www.wikidata.org/w/api.php")
+        components?.queryItems = [
+            URLQueryItem(name: "action", value: "wbgetentities"),
+            URLQueryItem(name: "ids", value: qid),
+            URLQueryItem(name: "props", value: "sitelinks|claims"),
+            URLQueryItem(name: "sitefilter", value: "enwiki"),
+            URLQueryItem(name: "format", value: "json")
+        ]
+        guard let wikidataData = await fetchJSON(components?.url, session: session, stamp: stamp),
+              let target = wikidataFallbackTarget(from: wikidataData, qid: qid) else { return [] }
+
+        if originalLang != "en", let englishTitle = target.englishTitle, !englishTitle.isEmpty {
+            let normalized = englishTitle.replacingOccurrences(of: " ", with: "_")
+            var allowed = CharacterSet.urlPathAllowed
+            allowed.remove(charactersIn: "/?&")
+            if let encoded = normalized.addingPercentEncoding(withAllowedCharacters: allowed),
+               let enSummaryURL = URL(string: "https://en.wikipedia.org/api/rest_v1/page/summary/\(encoded)"),
+               let enSummaryData = await fetchJSON(enSummaryURL, session: session, stamp: stamp) {
+                let candidates = wikipediaCandidates(mediaListData: nil, summaryData: enSummaryData, sourceURL: sourceURL)
+                if !candidates.isEmpty {
+                    guard !preferredAlt.isEmpty else { return candidates }
+                    return candidates.map {
+                        Candidate(url: $0.url, alt: preferredAlt, sourceURL: $0.sourceURL, width: $0.width, height: $0.height)
+                    }
+                }
+            }
+        }
+
+        if let fileName = target.commonsFileName {
+            let normalized = fileName.replacingOccurrences(of: " ", with: "_")
+            var allowed = CharacterSet.urlPathAllowed
+            allowed.remove(charactersIn: "/?&")
+            if let encoded = normalized.addingPercentEncoding(withAllowedCharacters: allowed),
+               let fileURL = URL(string: "https://commons.wikimedia.org/wiki/Special:FilePath/\(encoded)?width=1280"),
+               PublicFetchPolicy.publicURL(fileURL.absoluteString) != nil {
+                let alt = preferredAlt.isEmpty ? fileName : preferredAlt
+                return [Candidate(url: fileURL.absoluteString, alt: String(alt.prefix(300)), sourceURL: sourceURL.absoluteString)]
+            }
+        }
+        return []
+    }
+
+    // MARK: - Baidu Baike Lemma Card Fast Path
+
+    struct BaiduBaikeLemma: Equatable {
+        let name: String
+    }
+
+    static func baiduBaikeLemma(from url: URL) -> BaiduBaikeLemma? {
+        guard let host = url.host?.lowercased(),
+              ["baike.baidu.com", "baike.baidu.hk", "wapbaike.baidu.com"].contains(host) else { return nil }
+        let components = url.path.split(separator: "/").map(String.init)
+        guard components.count >= 2, components[0] == "item" else { return nil }
+        let name = components[1].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name.count <= 120 else { return nil }
+        return BaiduBaikeLemma(name: name)
+    }
+
+    private static func fetchBaiduBaikeCandidates(_ lemma: BaiduBaikeLemma, sourceURL: URL,
+                                                  session: URLSession, stamp: PublicFetchStamp) async -> [Candidate] {
+        var components = URLComponents(string: "https://baike.baidu.com/api/openapi/BaikeLemmaCardApi")
+        components?.queryItems = [
+            URLQueryItem(name: "scope", value: "103"),
+            URLQueryItem(name: "format", value: "json"),
+            URLQueryItem(name: "appid", value: "379020"),
+            URLQueryItem(name: "bk_key", value: lemma.name),
+            URLQueryItem(name: "bk_length", value: "200")
+        ]
+        guard let data = await fetchJSON(components?.url, session: session, stamp: stamp) else { return [] }
+        return baiduBaikeCandidates(cardData: data, sourceURL: sourceURL)
+    }
+
+    static func baiduBaikeCandidates(cardData: Data?, sourceURL: URL) -> [Candidate] {
+        guard let cardData,
+              let json = try? JSONSerialization.jsonObject(with: cardData) as? [String: Any],
+              let rawImage = (json["image"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !rawImage.isEmpty,
+              let resolved = URL(string: rawImage, relativeTo: sourceURL)?.absoluteURL,
+              PublicFetchPolicy.publicURL(resolved.absoluteString) != nil,
+              !["svg", "ico"].contains(resolved.pathExtension.lowercased()),
+              !isLikelyTrackerOrNoise(resolved) else { return [] }
+
+        let width = json["imageWidth"] as? Int
+        let height = json["imageHeight"] as? Int
+        if let width, let height, !ChatImageService.isAcceptableIllustration(width: width, height: height) {
+            return []
+        }
+        let title = (json["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let desc = (json["desc"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let alt: String
+        if !title.isEmpty && !desc.isEmpty {
+            alt = "\(title)（\(desc)）"
+        } else if !title.isEmpty {
+            alt = title
+        } else {
+            alt = desc
+        }
+        return [Candidate(
+            url: resolved.absoluteString,
+            alt: String(alt.prefix(300)),
+            sourceURL: sourceURL.absoluteString,
+            width: width,
+            height: height
+        )]
     }
 
     private static func fetchJSON(_ url: URL?, session: URLSession, stamp: PublicFetchStamp) async -> Data? {

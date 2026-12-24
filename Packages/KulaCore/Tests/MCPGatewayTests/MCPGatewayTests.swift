@@ -110,14 +110,15 @@ private struct Fixture {
         #expect(err == .appUnavailable)
     }
 
-    @Test func instanceLifecycleScopesConfirmationAndRevocation() async throws {
+    @Test(arguments: ["Claude Desktop", "自定义 Agent · Cherry Studio"])
+    func instanceLifecycleScopesConfirmationAndRevocation(clientName: String) async throws {
         let f = try await Fixture.make()
         try f.server.start()
         defer { f.server.stop() }
         let path = f.path
         let instances = MCPInstanceStore(f.store)
 
-        let registered = try f.gateway.register(name: "Claude Desktop")
+        let registered = try f.gateway.register(name: clientName)
         var inst = registered.0
         let cred = registered.credential
         #expect(!inst.enabled && inst.readOnly)                       // default off, read-only
@@ -133,7 +134,7 @@ private struct Fixture {
         inst.sources = [.calendar]
         try instances.update(inst)
         let client = try await blocking { Result { try MCPLinkClient(socketPath: path, credential: cred) } }.get()
-        #expect(client.instance == "Claude Desktop")
+        #expect(client.instance == clientName)
 
         // Scope: only calendar reads (read-only); memory stays blocked until explicitly enabled.
         let names = try await blocking { Result { try client.listTools().map(\.name) } }.get()
@@ -167,6 +168,11 @@ private struct Fixture {
         }.get()
         #expect(forged.status == .rejected && forged.error?.code == .userRejected)
         #expect(f.write.runs.withLock { $0 } == 0)
+
+        inst.readOnly = true
+        try instances.update(inst)
+        let readOnlyAgain = try await blocking { Result { try client.listTools().map(\.name) } }.get()
+        #expect(readOnlyAgain == ["cal_list"])
 
         // Revocation applies to the open connection immediately.
         try instances.delete(inst.id)
@@ -343,6 +349,92 @@ private struct Fixture {
         let readResp = try #require(stdio.handle(Data(#"{"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"uri":"asky://memory/index"}}"#.utf8)))
         let readJSON = try JSONDecoder().decode(JSONValue.self, from: readResp)
         #expect(readJSON["result"]?["contents"]?.arrayValue?.first?["text"]?.stringValue?.contains("Prefers dark mode") == true)
+    }
+
+    @Test func customJSONConfigRoundTrips() throws {
+        let path = "/Applications/我的 \"Asky\" Build\\Beta/asky-mcp"
+        let credential = "test\"\\\n凭据"
+        let snippet = MCPClientConnector.jsonConfigSnippet(bridgePath: path, credential: credential)
+        let object = try JSONSerialization.jsonObject(with: Data(snippet.utf8))
+        let expected: NSDictionary = ["mcpServers": ["asky": [
+            "command": path, "env": ["ASKY_MCP_CREDENTIAL": credential]
+        ]]]
+        #expect((object as? NSDictionary) == expected)
+        #expect(!snippet.contains("\\/"))
+    }
+
+    @Test func customTOMLConfigMatchesCodexInstall() throws {
+        let path = "/我的 \"Asky\"\\Beta/\nasky-mcp"
+        let credential = "test\"\\\r\n\t\u{001B}\u{007F}"
+        let snippet = MCPClientConnector.tomlConfigSnippet(bridgePath: path, credential: credential)
+        #expect(snippet == #"""
+        [mcp_servers.asky]
+        command = "/我的 \"Asky\"\\Beta/\nasky-mcp"
+
+        [mcp_servers.asky.env]
+        ASKY_MCP_CREDENTIAL = "test\"\\\r\n\t\u001B\u007F"
+        """#)
+
+        let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let url = try MCPClientConnector.install(
+            preset: .codex, bridgePath: path, credential: credential, homeDirectory: home
+        )
+        let installed = try String(contentsOf: url, encoding: .utf8)
+        #expect(installed == snippet + "\n")
+    }
+
+    @Test(arguments: MCPClientPreset.allCases)
+    func presetSnippetMatchesSchemaAndFreshInstall(preset: MCPClientPreset) throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let path = "/我的 \"Asky\" Build/asky-mcp"
+        let credential = "kmcp_test\\token"
+        let snippet = MCPClientConnector.configSnippet(for: preset, bridgePath: path, credential: credential)
+        let url = try MCPClientConnector.install(
+            preset: preset, bridgePath: path, credential: credential, homeDirectory: home
+        )
+        let installed = try String(contentsOf: url, encoding: .utf8)
+        #expect(installed == snippet + "\n")
+
+        let env = ["ASKY_MCP_CREDENTIAL": credential]
+        let expected: NSDictionary
+        switch preset {
+        case .codex:
+            #expect(snippet == MCPClientConnector.tomlConfigSnippet(bridgePath: path, credential: credential))
+            return
+        case .opencode:
+            expected = ["mcp": ["asky": [
+                "type": "local", "command": [path], "enabled": true, "environment": env
+            ]]]
+        case .claudeCode:
+            expected = ["mcpServers": ["asky": [
+                "type": "stdio", "command": path, "args": [String](), "env": env
+            ]]]
+        case .cursor, .claudeDesktop:
+            expected = ["mcpServers": ["asky": ["command": path, "env": env]]]
+            #expect(snippet == MCPClientConnector.jsonConfigSnippet(bridgePath: path, credential: credential))
+        }
+        let object = try JSONSerialization.jsonObject(with: Data(snippet.utf8))
+        #expect((object as? NSDictionary) == expected)
+    }
+
+    @Test func allInstancesIncludeClientsBeyondOneHundred() async throws {
+        let f = try await Fixture.make()
+        let store = MCPInstanceStore(f.store)
+        let saved = try (0..<105).map { try f.gateway.register(name: "Agent \($0)") }
+        let last = try #require(saved.last)
+        var instance = last.0
+        instance.enabled = true
+        instance.sources = [.calendar]
+        try store.update(instance)
+
+        let all = store.all()
+        #expect(all.count == saved.count)
+        #expect(Set(all.map(\.id)) == Set(saved.map { $0.0.id }))
+        #expect(f.gateway.authenticate(last.credential)?.id == instance.id)
+        let tools = await f.gateway.listTools(credential: last.credential)
+        #expect(tools?.map(\.name) == ["cal_list"])
     }
 
     @Test func clientConnectorMergesAndRemovesJSONAndCodexTOMLSafely() throws {

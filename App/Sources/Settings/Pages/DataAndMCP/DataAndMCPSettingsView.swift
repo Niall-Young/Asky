@@ -15,7 +15,10 @@ struct DataAndMCPSettingsView: View {
     @State private var folderError: String?
 
     @State private var instances: [MCPInstance] = []
+    @State private var applicationPaths: [String: String] = [:]
     @State private var showingConnectDialog = false
+    @State private var inspection: (id: String, credential: String?)?
+    private var inspectingInstanceID: String? { inspection?.id }
 
     var body: some View {
         @Bindable var router = app.settingsRouter
@@ -37,6 +40,16 @@ struct DataAndMCPSettingsView: View {
                 } else {
                     mcpSections
                 }
+            }
+            .environment(\.mcpApplicationPaths, applicationPaths)
+            .task(id: app.settingsRouter.dataAndMCPSection == .mcp ? app.applicationIndexRevision : nil) {
+                guard app.settingsRouter.dataAndMCPSection == .mcp else { return }
+                let provider = app.launcherApps
+                let paths = await Task.detached(priority: .userInitiated) {
+                    Dictionary(provider.applicationCatalog().map { ($0.name.lowercased(), $0.path) },
+                               uniquingKeysWith: { first, _ in first })
+                }.value
+                if !Task.isCancelled { applicationPaths = paths }
             }
         }
     }
@@ -371,6 +384,14 @@ struct DataAndMCPSettingsView: View {
         app.settings.mcpCapabilities ?? initialMCPCapabilities()
     }
 
+    private func exampleCapabilities(for instance: MCPInstance) -> Set<DataSourceID> {
+        guard app.isMCPListening, instance.enabled else { return [] }
+        var enabled = app.settings.enabledSources
+        if app.settings.webSearchEnabled != false { enabled.insert(.web) }
+        return activeMCPCapabilities.intersection(instance.sources)
+            .intersection(app.preferences.activeSources(in: enabled))
+    }
+
     private func initialMCPCapabilities() -> Set<DataSourceID> {
         let existing = Set(instances.flatMap(\.sources))
         return existing.isEmpty ? AppSettings.defaultSafeMCPCapabilities : existing
@@ -402,24 +423,44 @@ struct DataAndMCPSettingsView: View {
             }
             .settingsDialog(isPresented: showingConnectDialog) {
                 MCPConnectClientDialog(
+                    app: app,
                     connectedNames: Set(instances.map(\.name)),
                     onConnectPreset: connectPreset,
+                    onConnectCustom: connectCustomClient,
                     close: { showingConnectDialog = false }
                 )
             }
+            .settingsDialog(isPresented: inspectingInstanceID != nil) {
+                if let inst = instances.first(where: { $0.id == inspectingInstanceID }) {
+                    MCPConnectedAppDetailDialog(
+                        app: app,
+                        instance: inst,
+                        capabilities: exampleCapabilities(for: inst),
+                        credential: inspection?.credential,
+                        allowWrite: Binding(
+                            get: { !inst.readOnly },
+                            set: { allowed in saveMCP(inst) { $0.readOnly = !allowed } }
+                        ),
+                        onRewrite: { rewriteConfig(for: inst) },
+                        onReissue: { regenerateConfig(for: inst) },
+                        onDisconnect: { disconnect(inst) },
+                        close: { inspection = nil }
+                    )
+                }
+            }
+            .onDisappear { inspection = nil }
 
             ForEach(instances) { inst in
                 MCPConnectedAppRow(
                     instance: inst,
+                    onInspect: { inspection = (inst.id, nil) },
                     onToggleReadOnly: {
                         saveMCP(inst) { $0.readOnly.toggle() }
                     },
-                    onReconnect: MCPClientPreset.match(instanceName: inst.name).map { preset in
-                        { connectPreset(preset) }
+                    onReconnect: MCPClientPreset.match(instanceName: inst.name).map { _ in
+                        { rewriteConfig(for: inst) }
                     },
-                    onCopyConfig: {
-                        reissueAndCopyConfig(for: inst)
-                    },
+                    onReissue: { regenerateConfig(for: inst) },
                     onDisconnect: {
                         disconnect(inst)
                     }
@@ -460,31 +501,11 @@ struct DataAndMCPSettingsView: View {
 
     private func connectPreset(_ preset: MCPClientPreset) {
         do {
-            let store = MCPInstanceStore(app.store)
-            let existing = store.all().filter {
-                $0.name.caseInsensitiveCompare(preset.displayName) == .orderedSame
-            }
-            let preserveReadOnly = existing.first?.readOnly ?? false
-            for old in existing {
-                try store.delete(old.id)
-            }
-            var (inst, cred) = try app.gateway.register(name: preset.displayName)
-            let caps = activeMCPCapabilities
-            if app.settings.mcpCapabilities == nil {
-                app.settings.mcpCapabilities = caps
-            }
-            app.settings.mcpEnabled = true
-            inst.enabled = true
-            inst.readOnly = preserveReadOnly
-            inst.sources = Array(caps)
-            try store.update(inst)
-            try MCPClientConnector.install(
-                preset: preset,
-                bridgePath: AppModel.bridgeExecutablePath,
-                credential: cred
+            let existing = instances.filter { MCPClientPreset.match(instanceName: $0.name) == preset }
+            _ = try connectClient(
+                name: preset.displayName, allowWrite: !(existing.first?.readOnly ?? false), replacing: existing
             )
             showingConnectDialog = false
-            reloadMCP()
             app.settingsToast.showSuccess(
                 String(format: NSLocalizedString("已自动连接 %@", comment: ""), preset.displayName)
             )
@@ -493,25 +514,64 @@ struct DataAndMCPSettingsView: View {
         }
     }
 
-    private func reissueAndCopyConfig(for inst: MCPInstance) {
-        do {
-            let store = MCPInstanceStore(app.store)
-            try store.delete(inst.id)
-            var (replacement, cred) = try app.gateway.register(name: inst.name)
-            replacement.enabled = app.settings.mcpEnabled ?? true
-            replacement.readOnly = inst.readOnly
-            replacement.sources = Array(activeMCPCapabilities)
-            try store.update(replacement)
-            if let preset = MCPClientPreset.match(instanceName: inst.name) {
-                try? MCPClientConnector.install(
-                    preset: preset,
-                    bridgePath: AppModel.bridgeExecutablePath,
-                    credential: cred
+    private func connectCustomClient(name: String, allowWrite: Bool) throws -> (MCPInstance, String) {
+        try connectClient(name: name, allowWrite: allowWrite, replacing: [])
+    }
+
+    private func connectClient(
+        name: String, allowWrite: Bool, replacing existing: [MCPInstance]
+    ) throws -> (MCPInstance, String) {
+        let caps = activeMCPCapabilities
+        let template = MCPInstance(name: name, enabled: true, readOnly: !allowWrite, sources: Array(caps))
+        let result = try registerClient(template, replacing: existing)
+        if app.settings.mcpCapabilities == nil { app.settings.mcpCapabilities = caps }
+        app.settings.mcpEnabled = true
+        app.syncMCPInstancesWithSettings()
+        instances = MCPInstanceStore(app.store).all()
+        return result
+    }
+
+    // Roll back the old credential if registration or the preset file write fails.
+    private func registerClient(
+        _ template: MCPInstance, replacing existing: [MCPInstance]
+    ) throws -> (MCPInstance, String) {
+        let store = MCPInstanceStore(app.store)
+        return try app.store.db.transaction {
+            for old in existing { try store.delete(old.id) }
+            var (instance, credential) = try app.gateway.register(name: template.name)
+            instance.enabled = template.enabled
+            instance.readOnly = template.readOnly
+            instance.sources = template.sources
+            try store.update(instance)
+            if let preset = MCPClientPreset.match(instanceName: instance.name) {
+                try MCPClientConnector.install(
+                    preset: preset, bridgePath: AppModel.bridgeExecutablePath, credential: credential
                 )
             }
-            ClipboardAccess.copyConcealed(Self.mcpConfigSnippet(credential: cred))
-            reloadMCP()
-            app.settingsToast.showSuccess(NSLocalizedString("已复制", comment: ""))
+            return (instance, credential)
+        }
+    }
+
+    private func reissueCredential(for inst: MCPInstance) throws -> (MCPInstance, String) {
+        let (replacement, credential) = try registerClient(inst, replacing: [inst])
+        if inspectingInstanceID == inst.id { inspection = (replacement.id, nil) }
+        reloadMCP()
+        return (replacement, credential)
+    }
+
+    private func rewriteConfig(for inst: MCPInstance) {
+        do {
+            _ = try reissueCredential(for: inst)
+            app.settingsToast.showSuccess(NSLocalizedString("已重新写入配置", comment: ""))
+        } catch {
+            app.settingsToast.showError(error.localizedDescription)
+        }
+    }
+
+    private func regenerateConfig(for inst: MCPInstance) {
+        do {
+            let (replacement, credential) = try reissueCredential(for: inst)
+            inspection = (replacement.id, credential)
         } catch {
             app.settingsToast.showError(error.localizedDescription)
         }
@@ -523,6 +583,7 @@ struct DataAndMCPSettingsView: View {
                 try? MCPClientConnector.uninstall(preset: preset)
             }
             try MCPInstanceStore(app.store).delete(inst.id)
+            if inspectingInstanceID == inst.id { inspection = nil }
             reloadMCP()
             app.settingsToast.showSuccess(NSLocalizedString("已断开连接", comment: ""))
         } catch {
@@ -550,41 +611,21 @@ struct DataAndMCPSettingsView: View {
     }
 
     static func mcpConfigSnippet(credential: String) -> String {
-        """
-        {
-          "mcpServers": {
-            "asky": {
-              "command": "\(AppModel.bridgeExecutablePath)",
-              "env": { "ASKY_MCP_CREDENTIAL": "\(credential)" }
-            }
-          }
-        }
-        """
+        MCPClientConnector.jsonConfigSnippet(bridgePath: AppModel.bridgeExecutablePath, credential: credential)
     }
 }
 
-private struct MCPClientIcon: View {
-    let preset: MCPClientPreset?
-
-    var body: some View {
-        if let preset, let icon = NSImage(named: "ModelProvider-\(preset.providerAssetID)") {
-            ModelProviderIcon(image: icon, size: SettingsMetrics.listIconSize)
-                .foregroundStyle(ThemeColor.kIconSubtle)
-        } else {
-            SettingsListGlyph(symbol: "link")
-        }
-    }
-}
-
-private struct MCPConnectedAppRow: View {
+struct MCPConnectedAppRow: View {
     let instance: MCPInstance
+    let onInspect: () -> Void
     let onToggleReadOnly: () -> Void
     let onReconnect: (() -> Void)?
-    let onCopyConfig: () -> Void
+    let onReissue: () -> Void
     let onDisconnect: () -> Void
 
     private var menuItems: [SettingsMoreMenuItem] {
         var items: [SettingsMoreMenuItem] = [
+            .action(NSLocalizedString("查看详情", comment: ""), icon: "info.circle", onInspect),
             .action(
                 instance.readOnly
                     ? NSLocalizedString("允许写入（需确认）", comment: "")
@@ -594,9 +635,9 @@ private struct MCPConnectedAppRow: View {
             )
         ]
         if let onReconnect {
-            items.append(.action(NSLocalizedString("重新写入配置", comment: ""), icon: "arrow.clockwise", onReconnect))
+            items.append(.action(NSLocalizedString("重新写入配置", comment: ""), icon: "gearshape", onReconnect))
         }
-        items.append(.action(NSLocalizedString("复制配置", comment: ""), icon: "copy", onCopyConfig))
+        items.append(.action(NSLocalizedString("重新生成配置", comment: ""), icon: "arrow.clockwise", onReissue))
         items.append(.divider)
         items.append(.action(NSLocalizedString("断开连接", comment: ""), icon: "trash", destructive: true, onDisconnect))
         return items
@@ -604,7 +645,7 @@ private struct MCPConnectedAppRow: View {
 
     var body: some View {
         HStack(spacing: SettingsMetrics.listIconSpacing) {
-            MCPClientIcon(preset: MCPClientPreset.match(instanceName: instance.name))
+            MCPClientIcon(name: instance.name)
             Text(instance.name)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -616,48 +657,5 @@ private struct MCPConnectedAppRow: View {
                 .settingsTrailingIcon()
         }
         .frame(minHeight: SettingsMetrics.controlHeight)
-    }
-}
-
-private struct MCPConnectClientDialog: View {
-    let connectedNames: Set<String>
-    let onConnectPreset: (MCPClientPreset) -> Void
-    let close: () -> Void
-
-    private func isConnected(_ preset: MCPClientPreset) -> Bool {
-        connectedNames.contains { $0.caseInsensitiveCompare(preset.displayName) == .orderedSame }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SettingsDialogHeader(title: NSLocalizedString("连接应用", comment: ""), close: close)
-            Text(NSLocalizedString("选择外部 Agent，Asky 将自动写入对应 MCP 配置并完成连接", comment: ""))
-                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                .foregroundStyle(ThemeColor.kTextSubtle)
-                .padding(.top, 8)
-
-            SettingsDialogCard {
-                ForEach(MCPClientPreset.allCases) { preset in
-                    let connected = isConnected(preset)
-                    let action = connected ? NSLocalizedString("重新连接", comment: "") : NSLocalizedString("连接", comment: "")
-                    if preset != MCPClientPreset.allCases.first { SettingsCardDivider() }
-                    HStack(spacing: SettingsMetrics.listIconSpacing) {
-                        MCPClientIcon(preset: preset)
-                        Text(preset.displayName)
-                        if connected {
-                            SettingsStatusBadge(title: NSLocalizedString("已连接", comment: ""), tone: .positive)
-                        }
-                        Spacer(minLength: 0)
-                        SettingsButton(action) { onConnectPreset(preset) }
-                            .accessibilityLabel(action + " " + preset.displayName)
-                    }
-                    .settingsCardRow(compact: true)
-                    .help(preset.displayConfigPath)
-                }
-            }
-            .padding(.top, SettingsMetrics.contentTopSpacing)
-        }
-        .settingsDialogSurface(width: SettingsMetrics.dialogWidthCompact)
-        .onExitCommand(perform: close)
     }
 }

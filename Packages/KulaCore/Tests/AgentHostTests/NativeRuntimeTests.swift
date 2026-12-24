@@ -219,6 +219,10 @@ private func host(root: URL, script: ModelScript, tools: [ToolDefinition] = [],
         }
         let agent = host(root: root, script: script, tools: definitions) { request in
             #expect(request.tool == "web_read_page")
+            if request.requestID.hasSuffix(":1") {
+                return ExecutionResult(requestID: request.requestID, status: .completed,
+                    output: ["status": "images_found", "images": [["url": "https://example.com/a.jpg"]], "contentType": "image_metadata"])
+            }
             return ExecutionResult(requestID: request.requestID, status: .completed,
                 output: ["status": "images_not_found", "images": [], "contentType": "image_metadata"])
         }
@@ -227,6 +231,45 @@ private func host(root: URL, script: ModelScript, tools: [ToolDefinition] = [],
         let requests = await script.requests
         #expect(requests[1]["tools"] == requests[0]["tools"], "Tools stay frozen to preserve prompt cache")
         #expect(events.contains { if case .message(_, "文字资料支持的区别") = $0 { true } else { false } })
+        await agent.shutdown()
+    }
+
+    @Test func emptyImageOnlyBatchAllowsOneBoundedFallbackThenStops() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let script = ModelScript([
+            NativeCompletion(calls: [call("web_read_page", ["imagesOnly": true], id: "photo-1")]),
+            NativeCompletion(calls: [call("web_search", ["query": "王楚然 照片"], id: "fallback-search")]),
+            NativeCompletion(calls: [call("web_search", ["query": "重复搜图"], id: "blocked-second-search")]),
+            NativeCompletion(calls: [call("web_read_page", ["imagesOnly": true], id: "fallback-photo")]),
+            NativeCompletion(calls: [call("web_search", ["query": "再次追搜"], id: "blocked-after-fallback")]),
+            NativeCompletion(text: "![王楚然](https://example.com/portrait.jpg)")])
+        let definitions = ["web_read_page", "web_search"].map {
+            ToolDefinition(name: $0, summary: $0, source: .web, effect: .read, confirmation: .never, externallyExposable: false)
+        }
+        let agent = host(root: root, script: script, tools: definitions) { request in
+            switch request.tool {
+            case "web_search":
+                return ExecutionResult(requestID: request.requestID, status: .completed,
+                    output: ["status": "matched", "results": [["url": "https://baike.baidu.com/item/王楚然"]]])
+            case "web_read_page":
+                if request.requestID.hasSuffix(":1") {
+                    return ExecutionResult(requestID: request.requestID, status: .completed,
+                        output: ["status": "images_unavailable", "images": [], "contentType": "image_metadata"])
+                }
+                return ExecutionResult(requestID: request.requestID, status: .completed,
+                    output: ["status": "images_found", "images": [["url": "https://example.com/portrait.jpg"]], "contentType": "image_metadata"])
+            default:
+                return ExecutionResult(requestID: request.requestID, status: .failed, error: ToolError(.invalidArguments, "unexpected"))
+            }
+        }
+        let events = await collect(agent, AgentRequest(sessionID: "s", text: "王楚然是谁"))
+        let toolCalls = events.compactMap { event -> String? in
+            if case .toolCall(_, let action) = event { return action.tool }
+            return nil
+        }
+        #expect(toolCalls == ["web_read_page", "web_search", "web_read_page"])
+        #expect(events.contains { if case .message(_, "![王楚然](https://example.com/portrait.jpg)") = $0 { true } else { false } })
         await agent.shutdown()
     }
 

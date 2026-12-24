@@ -61,6 +61,8 @@ struct ChatImageTests {
         #expect(!ChatImageService.isAcceptableIllustration(width: 150, height: 150))
         #expect(!ChatImageService.isAcceptableIllustration(width: 800, height: 40))
         #expect(!ChatImageService.isAcceptableIllustration(width: 1000, height: 150))
+        #expect(!ChatImageService.isAcceptableIllustration(width: 1600, height: 400))
+        #expect(ChatImageService.isAcceptableIllustration(width: 1200, height: 400))
         #expect(ChatImageService.isAcceptableIllustration(width: 180, height: 180))
         #expect(ChatImageService.isAcceptableIllustration(width: 250, height: 140))
         #expect(ChatImageService.isAcceptableIllustration(width: 330, height: 219))

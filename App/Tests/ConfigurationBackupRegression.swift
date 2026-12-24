@@ -201,18 +201,57 @@ enum ConfigurationBackupRegression {
 
     private static func checkOnboardingPreview(_ preview: ConfigurationImportPreview) throws {
         let flow = OnboardingFlow()
-        try require(flow.step == .welcome && flow.handle(.skip) == .dismiss, "Skip must close the welcome screen")
+        try require(flow.step == .welcome && flow.handle(.back) == .stay && flow.step == .welcome,
+                    "Back must stay on the first step")
         for step in [OnboardingFlow.Step.shortcut, .permissions, .ai, .ready] {
             let previous = flow.step
             try require(flow.handle(.launcherHotKey) == .stay, "Only the final step handles the launcher shortcut")
             try require(flow.handle(.next) == .stay && flow.step == step, "Wrong next step")
             try require(flow.handle(.back) == .stay && flow.step == previous, "Wrong previous step")
-            try require(flow.handle(previous == .welcome ? .next : .skip) == .stay && flow.step == step,
-                        "Skipping setup should advance one step")
+            try require(flow.handle(.next) == .stay && flow.step == step,
+                        "Continue should advance without requiring setup")
         }
         try require(flow.handle(.launcherHotKey) == .openLauncher && flow.handle(.next) == .openLauncher,
                     "Both actions should finish the tour")
         try require(OnboardingFlow().step == .welcome, "Reopening the preview should start a new tour")
+
+        let visible = CGRect(x: 0, y: 108, width: 1470, height: 815)
+        let bounds = CGRect(x: 0, y: 0, width: 720, height: 520)
+        let window = OnboardingWindowController.initialFrame(size: bounds.size, visible: visible)
+        try require(visible.contains(window) && window.midX == visible.midX && window.midY > visible.midY,
+                    "Keep the welcome window above the center of the usable desktop")
+        let compact = CGRect(x: -1024, y: -320, width: 1024, height: 540)
+        try require(compact.contains(OnboardingWindowController.initialFrame(size: bounds.size, visible: compact)),
+                    "The raised window must fit on a small secondary screen")
+
+        try require(OnboardingLaunchFrame.inwardDistance(at: 0.16) > 0.8
+                    && OnboardingLaunchFrame.inwardDistance(at: 0.32) > 0.5
+                    && OnboardingLaunchFrame.inwardDistance(at: 0.64) == 0,
+                    "The inward flight should be visible near the edges before gathering at the center")
+        let gathered = OnboardingLaunchFrame(elapsed: 0.82)
+        let expanding = OnboardingLaunchFrame(elapsed: 0.95)
+        let landed = OnboardingLaunchFrame(elapsed: OnboardingLaunchFrame.duration)
+        let center = CGPoint(x: 735 - window.minX, y: 478 - window.minY)
+        let opening = gathered.opening(in: bounds, from: center)
+        try require(opening.midX == center.x && opening.midY == center.y
+                    && landed.opening(in: bounds, from: center) == bounds,
+                    "The window should expand from the screen center into its raised frame")
+        try require(gathered.solid == 1 && gathered.expansion == 0 && expanding.expansion > 0
+                    && expanding.expansion < 1, "The mark must gather before the window expands")
+        try require(landed.content == 1 && landed.expansion == 1 && landed.markScale == 1 && landed.lift == 1,
+                    "The opening must end at the welcome page's final geometry")
+
+        let start = OnboardingReadyReveal(time: 0)
+        let glow = OnboardingReadyReveal(time: 0.4)
+        let entering = OnboardingReadyReveal(time: 0.6)
+        let settled = OnboardingReadyReveal(time: OnboardingReadyReveal.duration)
+        try require(start.light == 0 && start.opacity == 0 && glow.light > 0 && glow.spread > start.spread
+                    && glow.opacity == 0 && glow.rise == 0, "The light must spread before the preview appears")
+        try require(entering.spread > glow.spread && entering.light < glow.light && entering.light > 0
+                    && entering.opacity > 0 && entering.opacity < 1 && entering.rise > 0 && entering.rise < 1,
+                    "The preview should rise and fade in as the light dissipates")
+        try require(settled.light == 0 && settled.opacity == 1 && settled.rise == 1,
+                    "The final frame must show the stationary preview without residual light")
 
         let host = NSHostingView(rootView: ConfigurationImportConfirmDialog(
             preview: preview, mode: .constant(.replace), selection: .constant(preview.backup.availableSections),
@@ -220,6 +259,95 @@ enum ConfigurationBackupRegression {
         ))
         host.layoutSubtreeIfNeeded()
         try require(host.fittingSize.height <= 500, "Backup import must fit in the 520 pt preview window")
+    }
+
+    private static func assertLoginToggle() async {
+        let (writes, events) = AsyncStream<Bool>.makeStream()
+        let release = DispatchSemaphore(value: 0)
+        let login = LaunchAtLoginModel(query: { .notRegistered }, write: { enabled in
+            precondition(!Thread.isMainThread)
+            events.yield(enabled)
+            if !enabled { precondition(release.wait(timeout: .now() + 5) == .success) }
+            return enabled ? .requiresApproval : .notRegistered
+        })
+        login.setEnabled(false) { _, _ in preconditionFailure("Superseded request") }
+        precondition(!login.isEnabled)
+        var iterator = writes.makeAsyncIterator()
+        let first = await iterator.next()
+        precondition(first == false)
+        await withCheckedContinuation { done in
+            login.setEnabled(true) { status, error in
+                precondition(error == nil && status == .requiresApproval)
+                done.resume()
+            }
+            login.refresh()
+            precondition(login.isEnabled)
+            release.signal()
+        }
+        let last = await iterator.next()
+        precondition(last == true && login.pending == nil && login.status == .requiresApproval && !login.isEnabled)
+
+        let denied = LaunchAtLoginModel(query: { .enabled }, write: { _ in throw CocoaError(.fileWriteNoPermission) })
+        await withCheckedContinuation { done in
+            denied.setEnabled(false) { actual, error in
+                precondition(actual == .enabled && error != nil)
+                done.resume()
+            }
+            precondition(!denied.isEnabled)
+        }
+        precondition(denied.pending == nil && denied.isEnabled)
+    }
+
+    private static func checkOnboardingRecorder(root: URL) throws {
+        let app = try AppModel(root: root)
+        let flow = OnboardingFlow()
+        _ = flow.handle(.next)
+        let frame = NSRect(x: 0, y: 0, width: 720, height: 520)
+        let window = SettingsEditingWindow(contentRect: frame, styleMask: [.titled, .fullSizeContentView],
+                                           backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.routesRecorderClicks = true
+        defer { window.close() }
+        let host = NSHostingView(rootView: OnboardingView(app: app, flow: flow, navigate: { _ in }, close: {}))
+        host.sizingOptions = []
+        host.safeAreaRegions = []
+        host.frame = frame
+        let content = WindowSurface.solidContentView(host, cornerRadius: OnboardingView.radius)
+        window.contentView = content
+        content.layoutSubtreeIfNeeded()
+        host.layoutSubtreeIfNeeded()
+        var pauses: [Bool] = []
+        app.onHotKeyRecordingChange = { pauses.append($0) }
+        app.onHotKeyChange = { _, _ in true }
+        let original = app.preferences.launcherHotKey
+        let baseCount = content.subviews.count
+        // Exercise both keycaps without ever ordering a window or registering a global key.
+        for (x, code) in [(260.0, kVK_Escape), (415.0, kVK_F12)] {
+            let point = NSPoint(x: x, y: 302)
+            let target = content.hitTest(point) as? HotKeyRecorderField
+            try require(target?.acceptsFirstMouse(for: nil) == true, "Both keycaps accept the first click")
+            guard let recorder = target else { return }
+            let click = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0,
+                                          windowNumber: window.windowNumber, context: nil, eventNumber: 1,
+                                          clickCount: 1, pressure: 1)!
+            window.sendEvent(click)
+            try require(recorder.recording && window.firstResponder === recorder && recorder.popover != nil
+                        && content.subviews.count == baseCount,
+                        "The first mouse-down must start recording and prepare the native popover synchronously")
+            let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: code == kVK_Escape ? [] : [.control, .option],
+                                       timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "",
+                                       charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(code))!
+            window.sendEvent(key)
+            try require(!window.isVisible && !recorder.recording && recorder.popover == nil && content.subviews.count == baseCount,
+                        "Ending a recording must remove its feedback without opening a window")
+            if code == kVK_Escape {
+                try require(app.preferences.launcherHotKey == original, "Escape must keep the previous shortcut")
+            }
+        }
+        try require(pauses == [true, false, true, false], "Recording must pause and restore global shortcuts")
+        let saved = try AppModel(root: root).preferences.launcherHotKey
+        try require(saved.code == UInt32(kVK_F12) && saved.modifiers == UInt32(controlKey | optionKey),
+                    "The recorded launcher shortcut must survive reopening")
     }
 
     private static func run() async throws {
@@ -230,6 +358,8 @@ enum ConfigurationBackupRegression {
         let minimalRoot = baseTemp.appendingPathComponent("minimal", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: baseTemp) }
 
+        await assertLoginToggle()
+        try checkOnboardingRecorder(root: baseTemp.appendingPathComponent("onboarding"))
         try checkScreenshotSaveDirectory()
         try checkBuiltInMigration(baseTemp)
 

@@ -104,17 +104,17 @@ enum NativeReplyImages {
         return output
     }
 
-    static func allowedURLs(messages: [JSONValue], userText: String) -> Set<URL> {
-        var allowed = Set<URL>()
+    static func toolImageURLs(messages: [JSONValue]) -> Set<URL> {
+        var urls = Set<URL>()
         // Only successful tool outputs establish provenance. Assistant prose and history do not.
         func collect(_ value: JSONValue) {
             if let rows = value["images"]?.arrayValue {
                 for row in rows {
-                    if let raw = row["url"]?.stringValue, let url = URL(string: raw) { allowed.insert(url) }
+                    if let raw = row["url"]?.stringValue, let url = URL(string: raw) { urls.insert(url) }
                 }
             }
             if let body = value["text"]?.stringValue {
-                allowed.formUnion(images(in: body).map(\.url))
+                urls.formUnion(images(in: body).map(\.url))
             }
         }
         for message in messages where message["role"] == "tool" {
@@ -123,6 +123,11 @@ enum NativeReplyImages {
                   result["status"] == "completed", let output = result["output"] else { continue }
             collect(output)
         }
+        return urls
+    }
+
+    static func allowedURLs(messages: [JSONValue], userText: String) -> Set<URL> {
+        var allowed = toolImageURLs(messages: messages)
         if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) {
             for match in detector.matches(in: userText, range: NSRange(userText.startIndex..., in: userText)) {
                 if let url = match.url { allowed.insert(url) }

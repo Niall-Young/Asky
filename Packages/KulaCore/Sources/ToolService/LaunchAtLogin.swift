@@ -16,7 +16,6 @@ public enum LaunchAtLoginStatus: Equatable, Sendable {
 }
 
 /// Injectable system boundary so failure and approval paths can be checked without changing login items.
-@MainActor
 struct LaunchAtLoginRegistration {
     var status: () -> LaunchAtLoginStatus
     var register: () throws -> Void
@@ -55,11 +54,10 @@ extension ToolService {
     @MainActor
     public static var launchAtLoginEnabled: Bool { launchAtLoginStatus == .enabled }
 
-    @MainActor
     @discardableResult
-    public static func setLaunchAtLogin(_ enabled: Bool) throws -> LaunchAtLoginStatus {
+    public nonisolated static func setLaunchAtLogin(_ enabled: Bool) throws -> LaunchAtLoginStatus {
         try LaunchAtLoginRegistration(
-            status: { launchAtLoginStatus },
+            status: { queryLaunchAtLoginStatus() },
             register: { try SMAppService.mainApp.register() },
             unregister: { try SMAppService.mainApp.unregister() }
         ).setEnabled(enabled)

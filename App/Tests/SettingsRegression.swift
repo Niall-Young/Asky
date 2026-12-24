@@ -3311,6 +3311,50 @@ enum SettingsRegression {
         precondition(cancel.tag == NSApplication.ModalResponse.alertSecondButtonReturn.rawValue)
     }
 
+    private static func assertMCPDialogs(_ model: AppModel, in window: NSWindow) async throws {
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        func mount(_ content: some View) async throws -> NSView {
+            let host = NSHostingView(rootView: content)
+            window.setContentSize(host.fittingSize)
+            window.contentView = host
+            try await Task.sleep(for: .milliseconds(100))
+            host.layoutSubtreeIfNeeded()
+            precondition(!window.isVisible)
+            return host
+        }
+        func checkTabs(_ content: some View, sequence: [Int]) async throws {
+            let host = try await mount(content)
+            let size = host.fittingSize
+            for index in sequence {
+                guard let tabs = descendants(host).compactMap({ $0 as? SettingsSolidSegmentedControlView }).first else {
+                    fatalError("Missing MCP dialog tabs")
+                }
+                tabs.selectSegment(index)
+                try await Task.sleep(for: .milliseconds(100))
+                host.layoutSubtreeIfNeeded()
+                precondition(tabs.selectedIndex == index && host.fittingSize == size, "MCP dialog resized on tab change")
+            }
+        }
+
+        try await checkTabs(MCPConnectClientDialog(
+            app: model, connectedNames: [], onConnectPreset: { _ in fatalError() },
+            onConnectCustom: { _, _ in fatalError() }, close: {}
+        ), sequence: [1, 0])
+        for name in ["123", "OpenCode", "Codex"] {
+            let instance = MCPInstance(name: name, enabled: true)
+            let row = try await mount(MCPConnectedAppRow(
+                instance: instance, onInspect: {}, onToggleReadOnly: {}, onReconnect: nil,
+                onReissue: {}, onDisconnect: {}
+            ).frame(width: 440))
+            let menus = descendants(row).compactMap { $0 as? SettingsMoreMenuAnchorView }
+            precondition(menus.count == 1 && menus[0].itemTitles.first == NSLocalizedString("查看详情", comment: ""))
+            try await checkTabs(MCPConnectedAppDetailDialog(
+                app: model, instance: instance, capabilities: [], credential: "example-credential",
+                allowWrite: .constant(false), onRewrite: {}, onReissue: {}, onDisconnect: {}, close: {}
+            ), sequence: [1, 2, 0])
+        }
+    }
+
     /// Render the actual editor and confirmation without ordering a window on screen.
     private static func assertDialogSurfaces() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-dialogs-\(UUID())")
@@ -3327,6 +3371,7 @@ enum SettingsRegression {
 
         for scheme in [ColorScheme.light, .dark] {
             window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            try await assertMCPDialogs(model, in: window)
             try await assertSolidButtons(in: window, scheme: scheme)
             let fill = NSColor(SolidWindowPalette.settingsDialogBackground(scheme)).usingColorSpace(.sRGB)!
             precondition(fill.alphaComponent == 1)

@@ -102,7 +102,9 @@ Asky 的官方功能随应用提供，需要更多功能时可以[开发自己�
 
 #### Asky MCP
 
-在 **设置 › 智能 › 外部 MCP** 开启 **Asky MCP** 后，点击「连接应用」，选择 Claude Code、Claude Desktop、Cursor、Codex 或 OpenCode。Asky 会将 MCP 配置合并到所选应用的配置文件中，并为该应用分配独立凭据。
+在 **设置 › 智能 › 外部 MCP** 开启 **Asky MCP**，点击「连接应用」。在 **常用应用** 中一键连接 Claude Code、Claude Desktop、Cursor、Codex 或 OpenCode，Asky 会把配置合并到对应的配置文件中。也可以切换到 **自定义应用**，为其他支持 MCP 的应用创建独立凭据，默认只读。
+
+关闭弹窗前，按 **JSON / 字段 / TOML** 复制所需配置。预览会遮住部分凭据，复制时会包含完整值。要调整「允许写操作」、重新生成凭据、断开连接或复制示例提示词，请点已连接应用右侧的 **更多操作 › 查看详情**。
 
 外部 Agent 通过本地 `asky-mcp` 桥接服务使用 MCP `tools` 与 `resources` 查询和操控 Asky。可按以下 5 组管理权限：
 
@@ -227,7 +229,7 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 ./scripts/open-debug.sh
 ```
 
-仅在 Debug 版中，点击菜单栏的 Asky 图标，选择[「预览欢迎引导」](docs/development.md#欢迎引导预览)。预览中的设置更改会保存。
+仅在 Debug 版中，点击菜单栏的 Asky 图标，选择[「预览欢迎引导」](docs/development.md#欢迎引导预览)。点击右上角的关闭按钮可随时退出引导，已更改的设置会保留。
 
 Debug 和 Release 均使用 Developer ID Application 签名，Release 分发前会完成公证。打包 DMG 时，请按[发布打包指南](docs/development.md#发布打包)安装 Python 依赖。`./scripts/open-debug.sh --verify` 只核对签名；未签名或临时签名的测试构建请使用独立的 DerivedData 目录。
 
@@ -335,7 +337,9 @@ Both are available to Asky’s own AI by default and can also be explicitly enab
 
 #### Asky MCP
 
-Turn on **Asky MCP** in **Settings › Intelligence › External MCP**, click **Connect App**, and choose Claude Code, Claude Desktop, Cursor, Codex, or OpenCode. Asky merges the MCP settings into the selected app’s configuration file and assigns it a unique token.
+Turn on **Asky MCP** in **Settings › Intelligence › External MCP** and click **Connect App**. Under **Popular Apps**, connect Claude Code, Claude Desktop, Cursor, Codex, or OpenCode in one click. Asky merges the settings into the app’s configuration file. For other MCP clients, choose **Custom App** to create a separate credential with read-only access by default.
+
+Before closing the dialog, copy the configuration as **JSON** or **TOML**, or copy individual values under **Fields**. The preview masks part of the credential. Copying includes the full value. Choose **More Actions › View Details** beside a connected app to toggle **Allow Writes**, regenerate credentials, disconnect, or copy example prompts.
 
 External agents use MCP `tools` and `resources` through the local `asky-mcp` stdio bridge. You can manage access in five groups:
 
@@ -460,7 +464,7 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 ./scripts/open-debug.sh
 ```
 
-In Debug only, click the Asky menu bar icon and choose [Preview Welcome Tour](docs/development.md#welcome-tour-preview). Changes to settings in the preview are saved.
+In Debug only, click the Asky menu bar icon and choose [Preview Welcome Tour](docs/development.md#welcome-tour-preview). Use the close button in the top-right corner to exit the tour at any time. Asky keeps any settings you changed.
 
 Both Debug and Release use Developer ID Application signing; releases are notarized before distribution. To build a DMG, install the Python dependencies in the [release packaging guide](docs/development.md#release-packaging). `./scripts/open-debug.sh --verify` checks the signature without launching. Use a separate DerivedData directory for unsigned or ad-hoc test builds.
 

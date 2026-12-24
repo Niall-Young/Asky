@@ -296,12 +296,18 @@ final class HotKeyRecorderField: NSView {
     var onVisualStateChange: ((Bool, Bool) -> Void)?
     private(set) var recording = false
     private(set) var rejectedMessage: String?
-    private var presentingPopover = false
+    private(set) var presentingPopover = false
     private var armedForRecording = false
     private var doubleTapDetector = ModifierDoubleTapDetector(maxHoldDuration: 0.45, maxInterval: 0.50)
     private var pendingTapResetWorkItem: DispatchWorkItem?
     private let popoverState = HotKeyRecorderPopoverState()
-    private var popover: NSPopover?
+    private(set) var popover: NSPopover?
+
+    #if DEBUG
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        (window as? SettingsEditingWindow)?.routesRecorderClicks == true || super.acceptsFirstMouse(for: event)
+    }
+    #endif
 
     override var acceptsFirstResponder: Bool { true }
     override var isFlipped: Bool { true }
@@ -340,7 +346,9 @@ final class HotKeyRecorderField: NSView {
         } else {
             armedForRecording = true
             defer { armedForRecording = false }
-            window?.makeFirstResponder(self)
+            guard window?.makeFirstResponder(self) == true, recording else { return }
+            // Present only after AppKit has finished the first-responder transition.
+            showPopover()
         }
     }
 
@@ -359,7 +367,6 @@ final class HotKeyRecorderField: NSView {
         popoverState.errorMessage = nil
         onRecordingChange?(true)
         onVisualStateChange?(true, false)
-        showPopover()
         return true
     }
 
@@ -420,10 +427,11 @@ final class HotKeyRecorderField: NSView {
         })
         controller.preferredContentSize = HotKeyRecorderPopoverView.size
         pop.contentViewController = controller
+        popover = pop
+        guard window.isVisible else { return }
         presentingPopover = true
         defer { presentingPopover = false }
         pop.show(relativeTo: bounds, of: self, preferredEdge: .minY)
-        popover = pop
         if !window.isKeyWindow {
             window.makeKey()
         }

@@ -1025,7 +1025,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for (value, title) in [("system", "跟随系统"), ("light", "浅色"), ("dark", "深色")] {
             add(appearance, title, #selector(selectAppearance(_:)), on: model.preferences.appearance == value).representedObject = value
         }
-        add(menu, "登录时启动", #selector(toggleLaunchAtLogin), on: ToolService.launchAtLoginEnabled)
+        add(menu, "登录时启动", #selector(toggleLaunchAtLogin(_:)),
+            on: LaunchAtLoginModel.shared.pending ?? ToolService.launchAtLoginEnabled)
         #if DEBUG
         add(menu, "预览提醒卡片", #selector(previewReminderBanner))
         add(menu, "预览欢迎引导", #selector(previewOnboarding), table: .onboarding)
@@ -1090,14 +1091,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let value = sender.representedObject as? String else { return }
         model.preferences.appearance = value
     }
-    @objc private func toggleLaunchAtLogin() {
-        do {
-            let status = try ToolService.setLaunchAtLogin(!ToolService.launchAtLoginEnabled)
-            if status == .requiresApproval { ToolService.openLoginItemSettings() }
-        } catch {
+    @objc private func toggleLaunchAtLogin(_ sender: NSMenuItem) {
+        LaunchAtLoginModel.shared.setEnabled(sender.state != .on) { status, error in
+            guard let error else {
+                if status == .requiresApproval { ToolService.openLoginItemSettings() }
+                return
+            }
             let alert = AppDialog.make()
             alert.messageText = NSLocalizedString("无法更改登录时启动", comment: "")
-            alert.informativeText = error.localizedDescription
+            alert.informativeText = error
             NSApp.activate()
             Task { @MainActor in await AppDialog.present(alert) }
         }
