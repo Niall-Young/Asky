@@ -140,6 +140,23 @@ private func denial(_ decision: PublicFetchDecision) -> PublicFetchDenial? {
         #expect(throws: URLError.self) { try policy.validate(unresolved) }
     }
 
+    @Test func proxyOnlyExemptsSyntheticDNSRanges() throws {
+        let proxy = try address("127.0.0.1")
+        let route = PublicFetchProxyRoute.proxy(.init(kind: .http, addresses: [proxy], port: 8080))
+        let url = try #require(URL(string: "https://x.com"))
+        for literal in ["127.0.0.1", "::1", "169.254.169.254", "192.168.1.1", "0.0.0.0", "::", "10.0.0.2",
+                        "172.16.0.1", "fe80::1", "fc00::1", "::ffff:127.0.0.1", "ff00::1", "224.0.0.1", "2001:2::1"] {
+            let values = [PublicFetchFixture.publicAddress, try address(literal)]
+            let policy = PublicFetchPolicy(resolver: TableResolver(table: ["x.com": values]))
+            #expect(!policy.decision(for: url, route: route).isAllowed)
+        }
+        for literal in ["198.19.1.1", "100.64.0.1", "::ffff:198.18.0.2", "::ffff:100.127.0.1"] {
+            let policy = PublicFetchPolicy(resolver: TableResolver(table: ["x.com": [try address(literal)]]))
+            #expect(policy.decision(for: url, route: route).isAllowed)
+            #expect(!policy.allows(url))
+        }
+    }
+
     @Test func proxiedURLAcceptsFakeIPAfterShapeChecks() throws {
         // A fake-IP proxy answers every name with its own reserved range; the proxy does the real lookup.
         let fakeIP = try address("198.18.1.54")
@@ -153,7 +170,7 @@ private func denial(_ decision: PublicFetchDecision) -> PublicFetchDenial? {
         #expect(decision.addresses == [fakeIP])
         #expect(try proxied.validate(url) == url)
 
-        // The shape gate still carries the whole protection while a proxy is on.
+        // The shape gate remains active while a proxy is on.
         for value in ["file:///etc/passwd", "http://127.0.0.1/p", "http://[::1]/p", "https://a.local/p",
                       "https://user:pass@example.com/p", "https://intranet.test/p", "https://service.internal/p"] {
             let denied = try #require(URL(string: value), Comment(rawValue: value))

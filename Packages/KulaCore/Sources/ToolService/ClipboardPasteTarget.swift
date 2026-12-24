@@ -155,7 +155,7 @@ public struct ClipboardPasteTarget {
         // Chromium creates the accessibility tree lazily. Ask only on an
         // explicit Quick Action, never during ordinary launcher activation.
         let app = AXUIElementCreateApplication(application.processIdentifier)
-        AXUIElementSetMessagingTimeout(app, 0.15)
+        AXUIElementSetMessagingTimeout(app, 0.12)
         let manualBefore = (Self.attribute(app, "AXManualAccessibility") as? Bool) == true
         _ = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
         // orderOut returns before the window server hands keyboard focus back.
@@ -315,6 +315,7 @@ public struct ClipboardPasteTarget {
 
     static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
         var value: CFTypeRef?
+        AXUIElementSetMessagingTimeout(element, 0.12)
         guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }
         return value
     }
@@ -322,11 +323,11 @@ public struct ClipboardPasteTarget {
     private func focusedElement() -> AXUIElement? {
         guard let application, AXIsProcessTrusted(), !IsSecureEventInputEnabled() else { return nil }
         let app = AXUIElementCreateApplication(application.processIdentifier)
-        AXUIElementSetMessagingTimeout(app, 0.15)
+        AXUIElementSetMessagingTimeout(app, 0.12)
         guard let value = Self.attribute(app, kAXFocusedUIElementAttribute),
               CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
         let element = value as! AXUIElement
-        AXUIElementSetMessagingTimeout(element, 0.15)
+        AXUIElementSetMessagingTimeout(element, 0.12)
         guard Self.attribute(element, kAXSubroleAttribute) as? String != kAXSecureTextFieldSubrole else { return nil }
         return element
     }
@@ -347,7 +348,9 @@ public struct ClipboardPasteTarget {
     static func focusedOrMainWindow(of app: AXUIElement) -> AXUIElement? {
         for key in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
             if let value = attribute(app, key), CFGetTypeID(value) == AXUIElementGetTypeID() {
-                return (value as! AXUIElement)
+                let window = value as! AXUIElement
+                AXUIElementSetMessagingTimeout(window, 0.12)
+                return window
             }
         }
         return nil
@@ -478,7 +481,7 @@ public struct ClipboardPasteTarget {
             let next = parent as! AXUIElement
             if CFEqual(next, node) { break }
             node = next
-            AXUIElementSetMessagingTimeout(node, 0.05)
+            AXUIElementSetMessagingTimeout(node, 0.12)
         }
         return WebSelection(text: resolvedText, inWebArea: resolvedText != nil, webArea: nil,
                             markerOwner: resolvedMarkers, markerCandidates: markerCandidates)
@@ -495,7 +498,7 @@ public struct ClipboardPasteTarget {
             let next = parent as! AXUIElement
             if CFEqual(next, node) { break }
             node = next
-            AXUIElementSetMessagingTimeout(node, 0.05)
+            AXUIElementSetMessagingTimeout(node, 0.12)
         }
         return nil
     }
@@ -565,7 +568,7 @@ public struct ClipboardPasteTarget {
             let next = parent as! AXUIElement
             if CFEqual(next, node) { break }
             node = next
-            AXUIElementSetMessagingTimeout(node, 0.05)
+            AXUIElementSetMessagingTimeout(node, 0.12)
             let role = attribute(node, kAXRoleAttribute) as? String
             if role == kAXWindowRole { break }
             if role == kAXTextAreaRole || role == kAXTextFieldRole || role == "AXWebArea" {
@@ -601,7 +604,7 @@ public struct ClipboardPasteTarget {
             while !queue.isEmpty, visited < 80, ContinuousClock.now < deadline {
                 let (node, depth) = queue.removeFirst()
                 visited += 1
-                AXUIElementSetMessagingTimeout(node, 0.03)
+                AXUIElementSetMessagingTimeout(node, 0.12)
                 let role = attribute(node, kAXRoleAttribute) as? String
                 if role == "AXWebArea" {
                     let markers = attribute(node, kAXSelectedTextMarkerRangeAttribute)
@@ -978,12 +981,12 @@ public struct ClipboardPasteTarget {
     private static func focusedInput(in application: NSRunningApplication) -> FocusState {
         guard AXIsProcessTrusted() else { return .unknown }
         let app = AXUIElementCreateApplication(application.processIdentifier)
-        AXUIElementSetMessagingTimeout(app, 0.15)
+        AXUIElementSetMessagingTimeout(app, 0.12)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &value) == .success,
               let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return .unknown }
         let element = value as! AXUIElement
-        AXUIElementSetMessagingTimeout(element, 0.15)
+        AXUIElementSetMessagingTimeout(element, 0.12)
         var enabled: CFTypeRef?
         _ = AXUIElementCopyAttributeValue(element, kAXEnabledAttribute as CFString, &enabled)
         var role: CFTypeRef?

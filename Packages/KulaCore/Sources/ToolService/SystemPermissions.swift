@@ -190,7 +190,7 @@ public enum SystemPermissions {
     /// Clearing only this bundle's entry lets the drop record the running build.
     public static func resetAuthorization(_ permission: SystemPermission) async {
         guard let service = permission.tccService, let bundleID = Bundle.main.bundleIdentifier else { return }
-        await Task.detached(priority: .userInitiated) {
+        _ = try? await blockingWork {
             let process = Process()
             process.executableURL = URL(filePath: "/usr/bin/tccutil")
             process.arguments = ["reset", service, bundleID]
@@ -198,7 +198,7 @@ public enum SystemPermissions {
             process.standardError = FileHandle.nullDevice
             guard (try? process.run()) != nil else { return }
             process.waitUntilExit()
-        }.value
+        }
     }
 
     public static func relaunchApp() throws {
@@ -275,8 +275,8 @@ public final class PermissionSettingsSession {
                       let title = title as? String, paneTitles.contains(title) else { continue }
                 var closeButton: CFTypeRef?
                 if AXUIElementCopyAttributeValue(window, kAXCloseButtonAttribute as CFString, &closeButton) == .success,
-                   let closeButton,
-                   AXUIElementPerformAction(closeButton as! AXUIElement, kAXPressAction as CFString) == .success { return }
+                   let closeButton, CFGetTypeID(closeButton) == AXUIElementGetTypeID(),
+                   AXUIElementPerformAction(unsafeDowncast(closeButton, to: AXUIElement.self), kAXPressAction as CFString) == .success { return }
                 _ = application.hide()
                 return
             }

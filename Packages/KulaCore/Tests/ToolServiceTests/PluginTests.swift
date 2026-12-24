@@ -71,6 +71,17 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
     return false
 }
 @Suite struct PluginTests {
+    @Test func localAIProcessCleanupStopsTermIgnoringDescendant() async throws {
+        let pid = try await blockingWork {
+            let cli = try LocalAIProcess(URL(filePath: "/bin/sh"), timeout: 5, cancelled: .init(initialState: false))
+            defer { cli.cleanup() }
+            try cli.start(["-c", "trap '' TERM; sleep 12 & echo $!; wait"])
+            let result = try cli.next()?.numberValue
+            return try #require(result.flatMap { pid_t(exactly: $0) })
+        }
+        #expect(await waitUntilGone(pid))
+    }
+
     @Test func repositoryAndManifestValidation() throws {
         #expect(try PluginManager.repositoryURL("https://github.com/niall-young/asky-plugin-color-picker.git/") == "https://github.com/niall-young/asky-plugin-color-picker")
         #expect(try PluginManager.repositoryURL("https://github.com/example/asky-plugin-demo.git") == "https://github.com/example/asky-plugin-demo")

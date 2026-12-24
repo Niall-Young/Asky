@@ -565,6 +565,23 @@ public final class SpotlightProvider: SearchProvider {
 
     /// Refreshes index scopes/exclusions and upgrades coverage if Full Disk Access was newly granted.
     public func refreshIndex() {
+        scheduleRefresh(rebuild: false)
+    }
+
+    public func rebuildIndex() {
+        scheduleRefresh(rebuild: true)
+    }
+
+    private let refreshQueue = DispatchQueue(label: "app.asky.spotlight.refresh", qos: .utility)
+
+    private func scheduleRefresh(rebuild: Bool) {
+        refreshQueue.async { [self] in
+            configureIndex()
+            if rebuild { localIndex.rebuild() }
+        }
+    }
+
+    private func configureIndex() {
         let (scopes, excluded) = settings()
         localIndex.configure(
             scopes: scopes,
@@ -572,11 +589,6 @@ public final class SpotlightProvider: SearchProvider {
             allowProtectedFolders: hasFullDiskAccess(),
             respectGitignore: respectGitignore()
         )
-    }
-
-    public func rebuildIndex() {
-        refreshIndex()
-        localIndex.rebuild()
     }
 
     /// Sub-millisecond synchronous lookup from the memory-mapped local snapshot + live `FSEvents` overlay.
@@ -601,9 +613,7 @@ public final class SpotlightProvider: SearchProvider {
 
     /// Loads or builds the local `mmap` index and warms Spotlight in the background.
     public func prewarm() {
-        Task.detached(priority: .userInitiated) { [self] in
-            refreshIndex()
-        }
+        refreshIndex()
         Task.detached(priority: .utility) { [self] in
             let current = settings()
             _ = await ToolService.searchLauncherFiles(

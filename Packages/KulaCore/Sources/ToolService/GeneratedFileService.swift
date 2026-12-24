@@ -68,7 +68,9 @@ public enum GeneratedFileService {
     }
 
     public static func extractCopyableText(of url: URL) -> String? {
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        guard let info = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .ubiquitousItemDownloadingStatusKey]),
+              info.isRegularFile == true, info.ubiquitousItemDownloadingStatus != .notDownloaded,
+              let size = info.fileSize, size <= ComposerAttachmentService.maxFileBytes else { return nil }
         let ext = url.pathExtension.lowercased()
         if ext == "pdf" {
             guard let doc = PDFDocument(url: url) else { return nil }
@@ -82,7 +84,7 @@ public enum GeneratedFileService {
             let text = attr.string.trimmingCharacters(in: .whitespacesAndNewlines)
             return text.isEmpty ? nil : text
         }
-        guard let data = try? Data(contentsOf: url), data.count <= 2 * 1024 * 1024 else { return nil }
+        guard size <= 2 * 1024 * 1024, let data = try? Data(contentsOf: url), data.count <= 2 * 1024 * 1024 else { return nil }
         let encoding: String.Encoding = data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF])
             ? .utf16 : .utf8
         guard var text = String(data: data, encoding: encoding), !text.utf8.contains(0) else { return nil }

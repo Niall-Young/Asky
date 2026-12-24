@@ -6,6 +6,7 @@ import CoreBluetooth
 import Darwin
 import DiskArbitration
 import Foundation
+import DirectActions
 @preconcurrency import IOBluetooth
 import IOKit.pwr_mgt
 import os
@@ -306,55 +307,6 @@ public enum SystemCommandBuilder {
     }
 }
 
-/// The child can write to either stream before it exits. Drain them on independent
-/// utility queues, without waiting for EOF from a grandchild that inherited a pipe.
-private final class CommandPipe: @unchecked Sendable {
-    let pipe = Pipe()
-    private let queue = DispatchQueue(label: "app.asky.command.pipe", qos: .utility)
-    private let reader: DispatchSourceRead
-    private var data = Data() // confined to queue
-    private var eof = false // confined to queue
-
-    init() throws {
-        let readHandle = pipe.fileHandleForReading
-        let fd = readHandle.fileDescriptor
-        guard fcntl(fd, F_SETFL, O_NONBLOCK) != -1 else { throw POSIXError(.EIO) }
-        reader = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
-        reader.setEventHandler { [weak self] in self?.drain() }
-        // Keep the descriptor alive until Dispatch has unregistered the read source.
-        reader.setCancelHandler { try? readHandle.close() }
-        reader.resume()
-    }
-
-    private func drain() {
-        guard !eof else { return }
-        let fd = pipe.fileHandleForReading.fileDescriptor
-        var buffer = [UInt8](repeating: 0, count: 16384)
-        while true {
-            let count = read(fd, &buffer, buffer.count)
-            if count > 0 { data.append(contentsOf: buffer.prefix(count)) }
-            else if count < 0 && errno == EINTR { continue }
-            else if count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) { return }
-            else {
-                eof = true
-                reader.cancel()
-                return
-            }
-        }
-    }
-
-    func finish() -> String {
-        queue.sync {
-            if !eof { drain() }
-            eof = true
-            reader.cancel()
-            return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-    }
-
-    deinit { reader.cancel() }
-}
-
 /// Cancellation may race both launch and normal termination.
 private final class CommandProcess: Sendable {
     enum Stop { case cancelled, timedOut }
@@ -371,11 +323,7 @@ private final class CommandProcess: Sendable {
     }
 
     private func terminate() {
-        guard process.isRunning else { return }
-        process.terminate()
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2) { [process] in
-            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
-        }
+        PluginProcessTree.terminate(process)
     }
 
     func run(_ spec: SystemCommandSpec) throws -> SystemCommandOutput {
@@ -390,15 +338,16 @@ private final class CommandProcess: Sendable {
         try process.run()
         if state.withLock({ $0.launched = true; return $0.stop != nil }) { terminate() }
         let timeout = DispatchWorkItem { [weak self] in self?.stop(.timedOut) }
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + spec.timeout, execute: timeout)
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + min(spec.timeout, 60), execute: timeout)
         process.waitUntilExit()
         timeout.cancel()
+        let stdout = output.finish(), stderr = error.finish()
         switch state.withLock({ $0.stop }) {
         case .cancelled: throw CancellationError()
         case .timedOut: throw SystemActionError(.timedOut, CoreLocalization.text("操作超时，请重试"))
         case nil: break
         }
-        return SystemCommandOutput(exitCode: process.terminationStatus, stdout: output.finish(), stderr: error.finish())
+        return SystemCommandOutput(exitCode: process.terminationStatus, stdout: stdout, stderr: stderr)
     }
 }
 

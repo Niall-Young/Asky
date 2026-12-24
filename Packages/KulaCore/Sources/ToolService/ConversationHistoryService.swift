@@ -41,6 +41,10 @@ public actor ConversationHistoryService {
         deleted.formUnion(try removeOrphanRecords(protecting: active, now: now))
         try queueOrphans(protecting: active, draftPaths: draftPaths, now: now)
         let pending = try drainFiles(draftPaths: draftPaths, protecting: active)
+        let cutoff = now.addingTimeInterval(-30 * 86400)
+        try store.db.run("DELETE FROM executions WHERE updated_at < ? AND (origin = 'launcher' OR origin LIKE 'mcp:%')", [cutoff])
+        try store.db.run("DELETE FROM reminder_plans WHERE updated_at < ? AND status IN ('handled', 'cancelled', 'completed')", [cutoff])
+        try store.db.execute("PRAGMA incremental_vacuum(256)")
         return CleanupResult(deletedIDs: deleted, pendingFiles: pending)
     }
 
@@ -127,6 +131,12 @@ public actor ConversationHistoryService {
             for row in try store.db.query("SELECT DISTINCT json_extract(j.value, '$.path') AS path FROM messages m, json_each(m.attachments_json) j WHERE m.conversation_id = ? AND m.id = ?", [id, message.id]) {
                 if let path = row.string("path") { try queue(path, kind: "attachment") }
             }
+            try store.db.run("""
+                DELETE FROM executions WHERE origin = ? AND task_id IN (
+                    SELECT json_extract(presentation_json, '$.responseID') FROM messages
+                    WHERE conversation_id = ? AND id = ?
+                )
+                """, ["agent:\(id)", id, message.id])
             try store.db.run("DELETE FROM messages_fts WHERE rowid IN (SELECT rowid FROM messages WHERE id = ? AND conversation_id = ?)", [message.id, id])
             try store.db.run("DELETE FROM messages WHERE id = ? AND conversation_id = ?", [message.id, id])
             try store.db.run("""
@@ -181,11 +191,15 @@ public actor ConversationHistoryService {
             try store.db.run("DELETE FROM activity WHERE source_id = ?", [source])
             try store.db.run("DELETE FROM sources WHERE id = ?", [source])
             try store.db.run("DELETE FROM settings WHERE key = ?", ["memory.extracted.\(source)"])
-            try store.db.run("DELETE FROM settings WHERE key IN (?, ?, ?)", [
-                ConversationStore.historyRolloverSummarySettingKey,
-                ConversationStore.historyRolloverPendingFromKey,
-                ConversationStore.historyRolloverSummarizedAnchorKey
-            ])
+            // The rollover pointers contain message IDs, while the summary itself is prose.
+            let pending = ConversationStore.historyRolloverPendingFromKey
+            let anchor = ConversationStore.historyRolloverSummarizedAnchorKey
+            try store.db.run("""
+                DELETE FROM settings WHERE key IN (?, ?, ?) AND EXISTS (
+                    SELECT 1 FROM settings s WHERE s.key IN (?, ?) AND
+                    (s.value = ? OR s.value IN (SELECT id FROM messages WHERE conversation_id = ?))
+                )
+                """, [ConversationStore.historyRolloverSummarySettingKey, pending, anchor, pending, anchor, id, id])
             try store.db.run("DELETE FROM messages_fts WHERE rowid IN (SELECT rowid FROM messages WHERE conversation_id = ?)", [id])
             try store.db.run("DELETE FROM conversations WHERE id = ?", [id])
         }

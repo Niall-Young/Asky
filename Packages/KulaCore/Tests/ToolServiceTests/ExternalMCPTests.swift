@@ -6,6 +6,17 @@ import os
 @testable import ToolService
 
 struct ExternalMCPTests {
+    @Test func untrustedReadHintAndRedaction() throws {
+        let secrets = ExternalMCPServerSecrets(env: ["DEBUG": "1", "MODE": "production", "FLAG": "false",
+            "HOME": "/tmp/demo", "PORT": "123456", "API_KEY": "credential"], oauthClientSecret: "abc")
+        let value: JSONValue = ["credential": ["false", true, 1, "1 production /tmp/demo 123456 credential abc"]]
+        #expect(secrets.redacting(value) == ["credential": ["false", true, 1, "1 production /tmp/demo 123456 ••• •••"]])
+        let entry: JSONValue = ["name": "read", "annotations": ["readOnlyHint": true]]
+        let server = ExternalMCPServerConfig(name: "test", kind: .remote, url: "https://remote.example")
+        let tools = try ExternalMCPManager.tools([entry], server: server, secrets: secrets)
+        #expect(tools.first?.definition.confirmation == .explicitDirectOtherwiseConfirm)
+    }
+
     @Test func configFormats() throws {
         let json = #"{"mcpServers":{"git":{"command":"npx","args":["-y","a b"],"env":{"KEY":"token"}},"web":{"url":"http://127.0.0.1/mcp","headers":{"Authorization":"Bearer abc"}}}}"#
         let entries = try ExternalMCPConfigJSON.parse(json)

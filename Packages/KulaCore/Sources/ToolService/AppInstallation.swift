@@ -34,10 +34,10 @@ extension ToolService {
     public static func installAppInApplications() async throws -> URL {
         let source = Bundle.main.bundleURL
         let destination = appInstallationURL
-        return try await Task.detached(priority: .userInitiated) {
+        return try await blockingWork {
             try copyAppForInstallation(from: source, to: destination)
             return destination
-        }.value
+        }
     }
 
     static func copyAppForInstallation(from source: URL, to destination: URL) throws {
@@ -79,7 +79,12 @@ extension ToolService {
         let helper = Process()
         helper.executableURL = URL(filePath: "/bin/sh")
         helper.arguments = ["-c", """
-                            while kill -0 "$1" 2>/dev/null; do sleep 0.2; done
+                            attempts=0
+                            while kill -0 "$1" 2>/dev/null; do
+                              [ "$attempts" -lt 300 ] || exit 0
+                              attempts=$((attempts + 1))
+                              sleep 0.2
+                            done
                             \(AppUpdate.lsregister) -f "$2" 2>/dev/null || true
                             /usr/bin/open "$2" --args "$3"
                             """,

@@ -198,7 +198,16 @@ public enum AppUpdate {
                                                                      resourceTimeout: resourceTimeout))
         defer { session.finishTasksAndInvalidate() }
         do {
-            return try await session.data(for: request)
+            let (bytes, response) = try await session.bytes(for: request)
+            defer { bytes.task.cancel() }
+            let limit = 8 * 1024 * 1024
+            guard response.expectedContentLength <= Int64(limit) else { throw URLError(.dataLengthExceedsMaximum) }
+            var data = Data()
+            for try await byte in bytes {
+                guard data.count < limit else { throw URLError(.dataLengthExceedsMaximum) }
+                data.append(byte)
+            }
+            return (data, response)
         } catch {
             if isCancellation(error) { throw CancellationError() }
             throw error
@@ -218,18 +227,10 @@ public enum AppUpdate {
     }
 
     static func run(_ executable: String, _ arguments: [String]) throws {
-        let process = Process()
-        process.executableURL = URL(filePath: executable)
-        process.arguments = arguments
-        let errors = Pipe()
-        process.standardError = errors
-        process.standardOutput = FileHandle.nullDevice
-        try process.run()
-        let data = try errors.fileHandleForReading.readToEnd() ?? Data()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else {
-            let detail = String(data: data, encoding: .utf8) ?? ""
-            throw AppUpdateError.installFailed(detail.trimmingCharacters(in: .whitespacesAndNewlines))
+        let result = try PluginProcess.commandSync(executable, arguments, cwd: nil, seconds: 300,
+                                                   control: PluginProcessControl())
+        guard result.exitCode == 0 else {
+            throw AppUpdateError.installFailed(result.stderr.trimmingCharacters(in: .whitespacesAndNewlines))
         }
     }
 
@@ -246,7 +247,12 @@ public enum AppUpdate {
     static let swapScript = """
     trap '' HUP TERM
     pid="$1"; old="$2"; new="$3"; work="$4"; relaunch="${5:-1}"
-    while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
+    attempts=0
+    while kill -0 "$pid" 2>/dev/null; do
+      [ "$attempts" -lt 300 ] || exit 0
+      attempts=$((attempts + 1))
+      sleep 0.2
+    done
     backup="$work/previous.app"
     if mv "$old" "$backup"; then
       if mv "$new" "$old"; then rm -rf "$backup"; else mv "$backup" "$old"; fi
@@ -254,7 +260,7 @@ public enum AppUpdate {
     # Same path, new bundle: refresh Launch Services before opening, or its stale record can make it
     # launch another registered copy of a newer version, and the Dock keeps the cached old icon.
     touch "$old"
-    \(lsregister) -f "$old" 2>/dev/null || true
+    if [ -n "$6" ]; then "$6" -f "$old" 2>/dev/null || true; fi
     if [ "$relaunch" = 1 ]; then open -g "$old"; fi
     rm -rf "$work"
     """
@@ -503,7 +509,7 @@ extension ToolService {
                     throw AppUpdateError.network("HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)")
                 }
                 guard let expected = AppUpdate.parseChecksum(String(decoding: data, as: UTF8.self)),
-                      try AppUpdate.sha256(of: archive) == expected else { throw AppUpdateError.checksumMismatch }
+                      try await blockingWork({ try AppUpdate.sha256(of: archive) }) == expected else { throw AppUpdateError.checksumMismatch }
             } catch let error as AppUpdateError { throw error }
             catch where AppUpdate.isCancellation(error) { throw CancellationError() }
             catch { throw AppUpdateError.network(error.localizedDescription) }
@@ -533,7 +539,7 @@ extension ToolService {
         helper.executableURL = URL(filePath: "/bin/sh")
         helper.arguments = ["-c", AppUpdate.swapScript, "asky-update",
                             String(ProcessInfo.processInfo.processIdentifier), staged.installed.path,
-                            staged.app.path, staged.work.path, relaunch ? "1" : "0"]
+                            staged.app.path, staged.work.path, relaunch ? "1" : "0", AppUpdate.lsregister]
         helper.standardOutput = FileHandle.nullDevice
         helper.standardError = FileHandle.nullDevice
         do { try helper.run() } catch { throw AppUpdateError.installFailed(error.localizedDescription) }

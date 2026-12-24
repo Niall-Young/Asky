@@ -94,6 +94,20 @@ public struct ResolvedAddress: Sendable, Equatable, Hashable {
         }
     }
 
+    var isProxySyntheticAddress: Bool {
+        let ipv4: [UInt8]
+        if family == .ipv4 {
+            ipv4 = bytes
+        } else {
+            guard bytes.prefix(10).allSatisfy({ $0 == 0 }), bytes[10] == 255, bytes[11] == 255 else { return false }
+            ipv4 = Array(bytes.suffix(4))
+        }
+        switch Self.classifyIPv4(ipv4).rejection {
+        case .benchmarking, .sharedAddressSpace: return true
+        default: return false
+        }
+    }
+
     static func classifyIPv4(_ bytes: [UInt8]) -> PublicAddressClassification {
         guard bytes.count == 4 else { return .rejected(.reserved) }
         let a = bytes[0], b = bytes[1], c = bytes[2]
@@ -263,8 +277,9 @@ public struct PublicFetchPolicy: Sendable {
         guard !addresses.isEmpty else { return .denied(.unresolvedHost) }
         // Only the proxy selected for this URL can interpret fake-IP answers. Exceptions,
         // scheme mismatches and PAC DIRECT must still pass the full address gate.
-        if case .proxy = route() { return .allowed(addresses) }
+        let proxied = if case .proxy = route() { true } else { false }
         for address in addresses {
+            if proxied && address.isProxySyntheticAddress { continue }
             if let rejection = address.classification.rejection {
                 // One non-public answer poisons the whole host: never connect to a mixed record set.
                 return .denied(.nonPublicAddress(address, rejection))

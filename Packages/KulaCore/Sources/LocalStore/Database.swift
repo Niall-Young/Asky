@@ -77,6 +77,9 @@ public final class Database: @unchecked Sendable {
             sqlite3_close(handle)
             throw SQLiteError(code: -1, message: msg)
         }
+        if creating, try scalarInt("PRAGMA page_count") == 0 {
+            try execute("PRAGMA auto_vacuum = INCREMENTAL")
+        }
         try execute("PRAGMA foreign_keys = ON")
         if path != ":memory:" {
             if creating {

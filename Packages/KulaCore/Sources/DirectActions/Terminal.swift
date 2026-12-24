@@ -56,20 +56,10 @@ public final class TerminalRunner: Sendable {
             p.standardOutput = out
             p.standardError = err
 
-            let spill = Spill(limit: memoryLimit, directory: spillDirectory)
-            do {
-                try process.withLock { current in
-                    if let current { Self.stop(current) }
-                    try p.run()
-                    current = p
-                }
-            } catch {
-                continuation.yield(.stderr(CoreLocalization.format("无法启动命令：%@\n", String(describing: error.localizedDescription))))
-                continuation.yield(.exited(code: -1, spilledOutput: nil))
-                continuation.finish()
-                return
+            DispatchQueue.global(qos: .utility).async { [spillDirectory] in
+                Spill.prune(in: spillDirectory)
             }
-
+            let spill = Spill(limit: memoryLimit, directory: spillDirectory)
             let group = DispatchGroup()
             for (pipe, isErr) in [(out, false), (err, true)] {
                 group.enter()
@@ -92,11 +82,32 @@ public final class TerminalRunner: Sendable {
                 }
             }
             p.terminationHandler = { proc in
-                group.notify(queue: .global()) {
+                DispatchQueue.global(qos: .utility).async {
+                    _ = group.wait(timeout: .now() + .milliseconds(150))
+                    out.fileHandleForReading.readabilityHandler = nil
+                    err.fileHandleForReading.readabilityHandler = nil
+                    try? out.fileHandleForReading.close()
+                    try? err.fileHandleForReading.close()
                     continuation.yield(.exited(code: proc.terminationStatus, spilledOutput: spill.finish()))
                     continuation.finish()
                 }
             }
+            do {
+                try process.withLock { current in
+                    if let current { Self.stop(current) }
+                    try p.run()
+                    current = p
+                }
+            } catch {
+                out.fileHandleForReading.readabilityHandler = nil
+                err.fileHandleForReading.readabilityHandler = nil
+                p.terminationHandler = nil
+                continuation.yield(.stderr(CoreLocalization.format("无法启动命令：%@\n", String(describing: error.localizedDescription))))
+                continuation.yield(.exited(code: -1, spilledOutput: nil))
+                continuation.finish()
+                return
+            }
+
             continuation.onTermination = { reason in
                 if case .cancelled = reason { Self.stop(p) }
             }
@@ -105,36 +116,13 @@ public final class TerminalRunner: Sendable {
 
     public var isRunning: Bool { process.withLock { $0?.isRunning == true } }
 
-    /// Terminates the running command (SIGTERM, then SIGKILL after 2 s).
+    /// Terminates the running command (SIGTERM, then SIGKILL after 300 ms).
     public func stop() {
         if let p = process.withLock({ $0 }) { Self.stop(p) }
     }
 
     private static func stop(_ p: Process) {
-        let pid = p.processIdentifier
-        guard pid > 1 else { return }
-        // Foundation launches each Process as its own process-group leader (`pgid == pid`).
-        // Signal the entire group when confirmed so grandchildren holding stdout/stderr pipes exit cleanly.
-        var info = proc_bsdinfo()
-        let infoSize = Int32(MemoryLayout<proc_bsdinfo>.size)
-        let hasInfo = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, infoSize) == infoSize
-        let isGroupLeader = hasInfo && pid_t(Int32(bitPattern: info.pbi_pgid)) == pid
-        let startSec = info.pbi_start_tvsec
-        let startUsec = info.pbi_start_tvusec
-        if p.isRunning { p.terminate() }
-        if isGroupLeader { _ = killpg(pid, SIGTERM) }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
-            var check = proc_bsdinfo()
-            let sameLeader = hasInfo
-                && proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &check, infoSize) == infoSize
-                && check.pbi_start_tvsec == startSec
-                && check.pbi_start_tvusec == startUsec
-            if isGroupLeader && sameLeader {
-                _ = killpg(pid, SIGKILL)
-            } else if p.isRunning {
-                _ = kill(pid, SIGKILL)
-            }
-        }
+        PluginProcessTree.terminate(p)
     }
 
     /// Keeps up to `limit` bytes for live display; once exceeded, everything goes to a file.
@@ -147,6 +135,19 @@ public final class TerminalRunner: Sendable {
         private var url: URL?
         private var remaining = 16 * 1024 * 1024
         private var spilling = false
+        private var finished = false
+
+        static func prune(in directory: URL) {
+            let manager = FileManager.default
+            let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isRegularFileKey]
+            guard let files = try? manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys)) else { return }
+            let cutoff = Date().addingTimeInterval(-86400)
+            for file in files where file.lastPathComponent.hasPrefix("terminal-") && file.pathExtension == "log" {
+                guard let info = try? file.resourceValues(forKeys: keys), info.isRegularFile == true,
+                      let modified = info.contentModificationDate, modified < cutoff else { continue }
+                try? manager.removeItem(at: file)
+            }
+        }
 
         init(limit: Int, directory: URL) {
             self.limit = limit
@@ -156,6 +157,7 @@ public final class TerminalRunner: Sendable {
         /// Returns true if the chunk should still be shown live.
         func append(_ data: Data) -> Bool {
             lock.lock(); defer { lock.unlock() }
+            guard !finished else { return false }
             if !spilling, buffered.count + data.count <= min(limit, remaining) {
                 buffered.append(data)
                 return true
@@ -185,6 +187,7 @@ public final class TerminalRunner: Sendable {
 
         func finish() -> URL? {
             lock.lock(); defer { lock.unlock() }
+            finished = true
             try? file?.close()
             return url
         }

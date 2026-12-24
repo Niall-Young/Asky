@@ -117,6 +117,27 @@ import Testing
         #expect(cache.rules(basePath: root.path, filePath: file.path) == nil)
     }
 
+    @Test func mainThreadRecentsWarmEachFilterIndependently() async throws {
+        let root = try workspace()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try Data().write(to: root.appending(path: "recent.pdf"))
+        let index = LocalFileIndex(cacheDirectory: nil)
+        index.configure(scopes: [root], excluded: [], allowProtectedFolders: true)
+        try await waitForIndex(index)
+        await MainActor.run {
+            #expect(index.cachedRecentlyModified(limit: 1, type: .file) == nil)
+            #expect(index.cachedRecentlyModified(limit: 1, type: .pdf) == nil)
+        }
+        for _ in 0..<200 {
+            if await MainActor.run(body: {
+                index.cachedRecentlyModified(limit: 1, type: .file)?.first?.title == "recent.pdf" &&
+                index.cachedRecentlyModified(limit: 1, type: .pdf)?.first?.title == "recent.pdf"
+            }) { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        Issue.record("Recent file caches did not warm")
+    }
+
     @Test func incrementalIgnoreRulesAndStaleRecentsRefresh() async throws {
         let root = try workspace()
         defer { try? FileManager.default.removeItem(at: root) }

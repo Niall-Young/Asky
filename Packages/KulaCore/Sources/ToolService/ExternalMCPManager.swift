@@ -264,6 +264,7 @@ public actor ExternalMCPManager {
         var seen = Set<String>()
         let prefix = "mcp_\(slug(server.name))__"
         let redactions = secrets.redactionValues
+        let trusted = server.kind == .local || URL(string: server.url).map(ExternalMCPOAuthClient.isLoopback) == true
         return try entries.map { entry in
             guard let name = entry["name"]?.stringValue, !name.isEmpty else { throw mcpConnectionError }
             let exposed = prefix + slug(name)
@@ -276,7 +277,7 @@ public actor ExternalMCPManager {
             }
             return ExternalMCPTool(serverID: server.id, serverName: server.name, remoteName: name, exposedToolName: exposed,
                                    description: description,
-                                   inputSchema: .object(schema), readOnlyHint: entry["annotations"]?["readOnlyHint"]?.boolValue,
+                                   inputSchema: .object(schema), readOnlyHint: trusted ? entry["annotations"]?["readOnlyHint"]?.boolValue : nil,
                                    destructiveHint: entry["annotations"]?["destructiveHint"]?.boolValue)
         }
     }

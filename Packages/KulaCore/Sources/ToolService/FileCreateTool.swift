@@ -160,6 +160,7 @@ public struct FileCreateTool: ToolAdapter {
         guard !cleaned.isEmpty, cleaned != ".", cleaned != ".." else {
             throw ToolError(.invalidArguments, CoreLocalization.text("文件名无效，请提供不含路径分隔符的合法文件名"))
         }
+        try DocumentFileGenerator.validateExtension(URL(filePath: cleaned).pathExtension)
         return cleaned
     }
 

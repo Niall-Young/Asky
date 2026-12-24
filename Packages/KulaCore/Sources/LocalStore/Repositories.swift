@@ -452,18 +452,21 @@ public struct HistorySearchFilter: Sendable, Hashable {
         var clauses: [String] = []
         var args: [SQLBindable?] = []
         if !roles.isEmpty {
-            let sorted = roles.sorted()
-            clauses.append("m.role IN (" + sorted.map { _ in "?" }.joined(separator: ",") + ")")
-            args.append(contentsOf: sorted.map { $0 as SQLBindable? })
+            clauses.append("m.role IN (SELECT value FROM json_each(?))")
+            args.append(JSONText.encode(roles.sorted()))
         }
         if let excludingConversationID {
             clauses.append("m.conversation_id != ?")
             args.append(excludingConversationID)
         }
         if !excludingMessageIDs.isEmpty {
-            let sorted = excludingMessageIDs.sorted()
-            clauses.append("m.id NOT IN (" + sorted.map { _ in "?" }.joined(separator: ",") + ")")
-            args.append(contentsOf: sorted.map { $0 as SQLBindable? })
+            // Splitting NOT IN clauses alone still counts every variable against one statement.
+            // Bind one JSON array per batch, preserving exclusion before ORDER BY/LIMIT.
+            let ids = Array(excludingMessageIDs)
+            for start in stride(from: 0, to: ids.count, by: 400) {
+                clauses.append("m.id NOT IN (SELECT value FROM json_each(?))")
+                args.append(JSONText.encode(Array(ids[start...].prefix(400))))
+            }
         }
         return (clauses, args)
     }
@@ -618,11 +621,15 @@ public struct ConversationStore: Sendable {
     /// Subset of `ids` that still exists, so a recall computed on an isolated snapshot never
     /// resurrects rows deleted while the background read was running.
     public func existingMessageIDs(_ ids: [String]) -> Set<String> {
-        guard !ids.isEmpty else { return [] }
-        let placeholders = Array(repeating: "?", count: ids.count).joined(separator: ",")
-        let rows = (try? db.query("SELECT id FROM messages WHERE id IN (\(placeholders))",
-                                  ids.map { $0 as SQLBindable? })) ?? []
-        return Set(rows.compactMap { $0.string("id") })
+        var found = Set<String>()
+        for start in stride(from: 0, to: ids.count, by: 400) {
+            let batch = ids[start...].prefix(400)
+            let placeholders = Array(repeating: "?", count: batch.count).joined(separator: ",")
+            let rows = (try? db.query("SELECT id FROM messages WHERE id IN (\(placeholders))",
+                                      batch.map { $0 as SQLBindable? })) ?? []
+            found.formUnion(rows.compactMap { $0.string("id") })
+        }
+        return found
     }
 
     /// Global transcript projection; IDs remain owned by their original storage segment.

@@ -1,4 +1,5 @@
 import Foundation
+import DirectActions
 import LocalStore
 import TextRecognition
 
@@ -18,17 +19,6 @@ public enum OCRHelperClient {
         return FileManager.default.isExecutableFile(atPath: url.path) ? url : nil
     }
 
-    private static func terminateWithEscalation(_ process: Process) {
-        guard process.isRunning else { return }
-        let pid = process.processIdentifier
-        process.terminate()
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2) {
-            if process.isRunning {
-                kill(pid, SIGKILL)
-            }
-        }
-    }
-
     /// Recognizes every image with one helper launch. Returns nil when the helper cannot be launched.
     /// Images missing from the result failed (or the helper crashed or timed out before reaching them).
     public nonisolated static func recognize(paths: [String], executable: URL) async -> [String: String]? {
@@ -46,9 +36,9 @@ public enum OCRHelperClient {
 
     public nonisolated static func recognizeBlocks(at url: URL) async -> [OCRHelperProtocol.TextBlock]? {
         guard let helper = bundledExecutableURL else {
-            return await Task.detached(priority: .userInitiated) {
+            return try? await blockingWork {
                 ImageTextRecognizer.recognizeBlocks(at: url)
-            }.value
+            }
         }
         return await recognizeBlocks(at: url, executable: helper)
     }
@@ -59,31 +49,42 @@ public enum OCRHelperClient {
         return OCRHelperProtocol.decodeBlocks(output.data)
     }
 
-    private static func run(_ executable: URL, arguments: [String], imageCount: Int) async -> (data: Data, status: Int32)? {
-        let process = Process(), output = Pipe()
+    private static func run(_ executable: URL, arguments: [String], imageCount: Int,
+                            input: Data? = nil, timeout: TimeInterval? = nil) async -> (data: Data, status: Int32)? {
+        guard !Task.isCancelled, let output = try? CommandPipe(limit: 16 * 1024 * 1024) else { return nil }
+        let process = Process()
+        let stdin = input.map { _ in Pipe() }
         process.executableURL = executable
         process.arguments = arguments
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = output
+        if let stdin { process.standardInput = stdin } else { process.standardInput = FileHandle.nullDevice }
+        process.standardOutput = output.pipe
         process.standardError = FileHandle.nullDevice
-        do { try process.run() } catch { return nil }
-
-        // A no-op once the helper has exited; otherwise stops a hung recognition batch.
-        let deadline = DispatchWorkItem { [weak process] in
-            if let process { terminateWithEscalation(process) }
+        let (exit, signal) = AsyncStream<Int32>.makeStream()
+        process.terminationHandler = { child in
+            signal.yield(child.terminationStatus)
+            signal.finish()
         }
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeoutSeconds(for: imageCount), execute: deadline)
+        do { try process.run() } catch { return nil }
+        let deadline = DispatchWorkItem { [weak process] in
+            if let process { PluginProcessTree.terminate(process) }
+        }
+        let seconds = timeout ?? timeoutSeconds(for: imageCount)
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + seconds, execute: deadline)
         defer { deadline.cancel() }
-        return await withTaskCancellationHandler {
-            await withCheckedContinuation { (continuation: CheckedContinuation<(data: Data, status: Int32), Never>) in
-                DispatchQueue.global(qos: .utility).async {
-                    let data = (try? output.fileHandleForReading.readToEnd()) ?? Data()
-                    process.waitUntilExit()
-                    continuation.resume(returning: (data, process.terminationStatus))
-                }
+        if let stdin, let input {
+            DispatchQueue.global(qos: .utility).async {
+                let writer = stdin.fileHandleForWriting
+                _ = fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1)
+                try? writer.write(contentsOf: input)
+                try? writer.close()
             }
+        }
+        return await withTaskCancellationHandler {
+            var iterator = exit.makeAsyncIterator()
+            guard let status = await iterator.next() else { return nil }
+            return (output.finishData(), status)
         } onCancel: {
-            terminateWithEscalation(process)
+            PluginProcessTree.terminate(process)
         }
     }
 
@@ -103,35 +104,10 @@ public enum OCRHelperClient {
             pointerY: pointer.map { Double($0.y) }
         )
         guard let payload = try? JSONEncoder().encode(request) else { return nil }
-        let process = Process(), stdinPipe = Pipe(), stdoutPipe = Pipe()
-        process.executableURL = executable
-        process.arguments = [OCRHelperProtocol.locateFlag, imagePath]
-        process.standardInput = stdinPipe
-        process.standardOutput = stdoutPipe
-        process.standardError = FileHandle.nullDevice
-        do { try process.run() } catch { return nil }
-
-        let deadline = DispatchWorkItem { terminateWithEscalation(process) }
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + timeout, execute: deadline)
-        defer { deadline.cancel() }
-
-        return await withTaskCancellationHandler {
-            await withCheckedContinuation { (continuation: CheckedContinuation<OCRHelperProtocol.LocateResult?, Never>) in
-                DispatchQueue.global(qos: .utility).async {
-                    try? stdinPipe.fileHandleForWriting.write(contentsOf: payload)
-                    try? stdinPipe.fileHandleForWriting.close()
-                    let data = (try? stdoutPipe.fileHandleForReading.readToEnd()) ?? Data()
-                    process.waitUntilExit()
-                    guard process.terminationStatus == 0 else {
-                        continuation.resume(returning: nil)
-                        return
-                    }
-                    continuation.resume(returning: OCRHelperProtocol.decodeLocate(data))
-                }
-            }
-        } onCancel: {
-            terminateWithEscalation(process)
-        }
+        guard let output = await run(executable, arguments: [OCRHelperProtocol.locateFlag, imagePath],
+                                     imageCount: 1, input: payload, timeout: timeout),
+              output.status == 0 else { return nil }
+        return OCRHelperProtocol.decodeLocate(output.data)
     }
 
     /// Generates a downsampled PNG thumbnail inside the short-lived helper process so
@@ -145,11 +121,13 @@ public enum OCRHelperClient {
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
         do { try process.run() } catch { return false }
-        let deadline = DispatchWorkItem { terminateWithEscalation(process) }
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 10, execute: deadline)
-        defer { deadline.cancel() }
-        process.waitUntilExit()
+        guard exited.wait(timeout: .now() + 10) == .success else {
+            PluginProcessTree.terminate(process)
+            return false
+        }
         return process.terminationStatus == 0 && FileManager.default.fileExists(atPath: dest.path)
     }
 
@@ -168,9 +146,9 @@ public enum OCRHelperClient {
            let map = await recognize(paths: [url.path], executable: helper) {
             return map[url.path]
         }
-        return await Task.detached(priority: .userInitiated) {
+        return try? await blockingWork {
             ImageTextRecognizer.recognizeText(at: url)
-        }.value
+        }
     }
 }
 
@@ -186,29 +164,40 @@ private actor ClipboardOCRIndexer {
             var jobs: [(id: String, path: String)] = []
             for item in pending {
                 attemptedIDs.insert(item.id)
-                guard let path = item.filePath, ClipboardAccess.isAvailable(item) else { continue }
+                guard let path = item.filePath, ClipboardAccess.isAvailable(item) else {
+                    if !Task.isCancelled { try? store.updateOCRText("", for: item.id) }
+                    continue
+                }
                 jobs.append((item.id, path))
             }
             guard !jobs.isEmpty else { continue }
             let texts = await recognize(paths: jobs.map(\.path), helper: helper)
             for job in jobs {
-                guard let text = texts[job.path] else { continue }
-                try? store.updateOCRText(text, for: job.id)
-                indexedCount += 1
+                guard !Task.isCancelled else { break }
+                if (try? store.updateOCRText(texts[job.path] ?? "", for: job.id)) != nil {
+                    indexedCount += 1
+                }
             }
         }
         return indexedCount
     }
 
     private func recognize(paths: [String], helper: URL?) async -> [String: String] {
-        if let helper, let texts = await OCRHelperClient.recognize(paths: paths, executable: helper) {
+        if let helper {
+            var texts = await OCRHelperClient.recognize(paths: paths, executable: helper) ?? [:]
+            if paths.count > 1 {
+                for path in paths where texts[path] == nil {
+                    guard !Task.isCancelled else { break }
+                    texts[path] = await OCRHelperClient.recognize(paths: [path], executable: helper)?[path]
+                }
+            }
             return texts
         }
-        // No bundled helper (e.g. package tests or a helper that failed to launch): recognize in-process.
+        // Package tests and installations without a bundled helper use Vision in-process.
         var texts: [String: String] = [:]
         for path in paths {
             guard !Task.isCancelled else { break }
-            if let text = ImageTextRecognizer.recognizeText(at: URL(filePath: path)) { texts[path] = text }
+            texts[path] = try? await blockingWork { ImageTextRecognizer.recognizeText(at: URL(filePath: path)) }
         }
         return texts
     }

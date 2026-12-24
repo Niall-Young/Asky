@@ -135,6 +135,32 @@ import LocalStore
         #expect(result.output == nil)
     }
 
+    @Test func externalCLIsRequireWriteAccessAndApproval() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let service = try makeService(root)
+        let def = AICapabilityManager.cliDefinition("cli_echo", .init(command: "echo", policy: .direct))
+        let instance = MCPInstance(name: "test", enabled: true, readOnly: true, sources: [def.source])
+        var policy = PolicySnapshot(enabledSources: [def.source], mcpInstances: [instance.id: instance])
+        let origin = CallerOrigin.mcp(instanceID: instance.id)
+        #expect(service.exposureError(def, origin: origin, policy: policy)?.code == .permissionDenied)
+        policy.mcpInstances[instance.id]?.readOnly = false
+        #expect(service.exposureError(def, origin: origin, policy: policy) == nil)
+        #expect(service.needsConfirmation(def, ActionRequest(tool: def.name, arguments: [:], origin: origin, intent: .explicitRequest)))
+    }
+
+    @Test func directCLIFromWritableMCPStillReachesPresenter() async throws {
+        let store = try LocalStore(inMemoryWithRoot: FileManager.default.temporaryDirectory)
+        let instance = MCPInstance(name: "test", enabled: true, readOnly: false, sources: [.terminal])
+        let service = ToolService(store: store, policy: {
+            PolicySnapshot(enabledSources: [.terminal], mcpInstances: [instance.id: instance])
+        }, presenter: { _ in .rejected })
+        await service.capabilities.update(.init(skillDirectories: [], clis: [.init(command: "echo", policy: .direct)]))
+        let result = await service.submit(ActionRequest(tool: "cli_echo", arguments: ["args": ["test"]],
+            origin: .mcp(instanceID: instance.id), intent: .explicitRequest))
+        #expect(result.error?.code == .userRejected)
+    }
+
     @Test func cliDefinitionsFollowTheApprovalPolicy() {
         let confirm = AICapabilityManager.cliDefinition("cli_lark_cli", .init(command: "lark-cli", policy: .confirm))
         #expect(confirm.effect == .write && confirm.confirmation == .always && confirm.externallyExposable)

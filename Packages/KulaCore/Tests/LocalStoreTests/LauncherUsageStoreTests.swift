@@ -32,6 +32,20 @@ import Testing
         #expect(reopened.suggestedItems(limit: 5, excludingPinned: true, at: checkTime).map(\.targetID) == ["/Applications/Figma.app"])
     }
 
+    @Test func usagePruningKeepsPinsAndRecentEntries() throws {
+        let local = try LocalStore(inMemoryWithRoot: FileManager.default.temporaryDirectory)
+        try local.db.execute("""
+            WITH RECURSIVE items(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM items WHERE n<4001)
+            INSERT INTO launcher_item_usage(item_key,item_kind,target_id,last_used_at,pinned)
+            SELECT 'app:' || n,'app',n,n,n=1 FROM items
+            """)
+        let usage = LauncherUsageStore(database: local.db)
+        usage.recordUse(kind: .app, targetID: "/Applications/New.app", title: "New", query: nil, persistSynchronously: true)
+        #expect(try local.db.scalarInt("SELECT COUNT(*) FROM launcher_item_usage") == 4000)
+        #expect(try local.db.scalarInt("SELECT pinned FROM launcher_item_usage WHERE item_key = 'app:1'") == 1)
+        #expect(try local.db.scalarInt("SELECT COUNT(*) FROM launcher_item_usage WHERE item_key IN ('app:2', 'app:3')") == 0)
+    }
+
     @Test func filesDecayMuchFasterThanApplications() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("asky-decay-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }

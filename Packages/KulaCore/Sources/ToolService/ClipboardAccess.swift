@@ -171,6 +171,18 @@ public enum ClipboardAccess {
         return PasteboardSnapshot(items: captured)
     }
 
+    /// Password managers own the expiry of their copy. Rewriting it would invalidate their change count.
+    static func snapshotForTemporaryCopy(from board: NSPasteboard = .general) -> PasteboardSnapshot? {
+        let version = board.changeCount
+        let protected = ["org.nspasteboard.ConcealedType", "com.agilebits.onepassword"]
+        guard board.pasteboardItems?.contains(where: { item in
+            item.types.contains { protected.contains($0.rawValue) }
+        }) != true else { return nil }
+        let snapshot = capturePasteboardSnapshot(from: board)
+        guard isComplete(snapshot, on: board), version == board.changeCount else { return nil }
+        return snapshot
+    }
+
     /// Do not initiate a temporary copy if a promised or oversized type would be lost.
     static func isComplete(_ snapshot: PasteboardSnapshot, on board: NSPasteboard) -> Bool {
         guard let items = board.pasteboardItems else {

@@ -1,8 +1,27 @@
 import Foundation
+import DirectActions
 import Testing
 @testable import ToolService
 
 @Suite struct LauncherTerminalTests {
+    @Test func shellExitDoesNotWaitForInheritedPipes() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let old = root.appending(path: "terminal-expired.log")
+        try Data().write(to: old)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-90000)], ofItemAtPath: old.path)
+        let runner = TerminalRunner(spillDirectory: root)
+        let start = ContinuousClock.now
+        var exited = false
+        for await event in runner.run("sleep 4 & echo done", workingDirectory: root) {
+            if case .exited(let code, _) = event { exited = code == 0 }
+        }
+        #expect(exited)
+        #expect(start.duration(to: .now) < .seconds(3))
+        #expect(!FileManager.default.fileExists(atPath: old.path))
+    }
+
     @Test func removedTerminalBundleIsRejected() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let url = root.appendingPathComponent("Ghostty.app")
