@@ -212,7 +212,7 @@ public actor ToolService {
         if let err = exposureError(def, origin: request.origin, policy: policy()) {
             return .failure(request.requestID, err.code, err.message, status: .rejected)
         }
-        if def.effect == .read {
+        if def.effect == .read && !needsConfirmation(def, request) {
             return await runRead(adapter, request)
         }
 
@@ -417,12 +417,19 @@ public actor ToolService {
             guard inst.sources.contains(def.source) else {
                 return ToolError(.permissionDenied, CoreLocalization.format("该实例未获准访问 %@", String(describing: def.source.rawValue)))
             }
-            if def.effect == .write && inst.readOnly { return ToolError(.permissionDenied, CoreLocalization.text("该实例为只读")) }
+            if inst.readOnly && (def.effect == .write || Self.isCLI(def)) {
+                return ToolError(.permissionDenied, CoreLocalization.text("该实例为只读"))
+            }
             return nil
         }
     }
 
+    private nonisolated static func isCLI(_ def: ToolDefinition) -> Bool {
+        AICapabilityManager.owns(def.name) && def.name != AICapabilityManager.skillReadToolName
+    }
+
     nonisolated func needsConfirmation(_ def: ToolDefinition, _ request: ActionRequest) -> Bool {
+        if case .mcp = request.origin, Self.isCLI(def) { return true }
         switch def.confirmation {
         case .never: return false
         case .explicitDirectOtherwiseConfirm:

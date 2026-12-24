@@ -214,6 +214,7 @@ public struct PublicFetchProxyHop: Sendable, Equatable {
 public struct PublicFetchAttempt: Sendable, Equatable {
     public let url: URL
     public let method: String
+    fileprivate var oauthBasic: String?
     public let headers: [String: String]
     public let body: Data?
     public let address: ResolvedAddress
@@ -354,6 +355,9 @@ private final class CurlRun: @unchecked Sendable {
         let target = try PublicFetchTarget(url: attempt.url)
         var url = attempt.url.absoluteString
         var extraHeaders: [String] = []
+        if let basic = attempt.oauthBasic, target.isTLS {
+            extraHeaders.append("Authorization: \(basic)")
+        }
         // Plain HTTP through an HTTP proxy uses absolute form; sending the approved address there
         // keeps the proxy from resolving the domain a second time.
         let plainThroughHttpProxy = attempt.proxy?.kind == .http && !target.isTLS
@@ -677,6 +681,13 @@ public extension URLRequest {
 // MARK: - Exchange
 
 enum PublicFetchExchange {
+    // Only a single pinned HTTPS hop may carry OAuth credentials. Never forward them on redirects.
+    static func oauth(_ request: URLRequest, basic: String?) async throws -> PublicHTTPResult {
+        let stamp = PublicFetchStamp(maxBodyBytes: 1_048_576, maxRedirects: 0, acceptsCompression: true)
+        return try await hop(request, stamp: stamp, deadline: .now.advanced(by: stamp.timeout),
+                             redirectsRemaining: 0, oauthBasic: basic, onResponse: { _ in }, onBody: { _ in })
+    }
+
     private static let redirectStatuses: Set<Int> = [301, 302, 303, 307, 308]
 
     /// Runs one stamped request. Every hop — the first request and each redirect — is approved by the
@@ -708,15 +719,19 @@ enum PublicFetchExchange {
     }
 
     private static func hop(_ request: URLRequest, stamp: PublicFetchStamp, deadline: ContinuousClock.Instant,
-                            redirectsRemaining: Int,
+                            redirectsRemaining: Int, oauthBasic: String? = nil,
                             onResponse: @escaping @Sendable (HTTPURLResponse) -> Void,
                             onBody: @escaping @Sendable (Data) -> Void) async throws -> PublicHTTPResult {
         guard let url = request.url else { throw URLError(.badURL) }
         // Resolve once per hop. A second PAC lookup could change the approved route to DIRECT.
-        lazy var route = stamp.proxyResolver.route(for: url)
-        let decision = stamp.policy.decision(for: url, route: route)
-        guard decision.isAllowed, !decision.addresses.isEmpty else {
-            throw URLError(decision.denial == .unresolvedHost ? .cannotFindHost : .unsupportedURL)
+        try Task.checkCancellation()
+        let (route, decision) = try await blockingWork {
+            lazy var route = stamp.proxyResolver.route(for: url)
+            let decision = stamp.policy.decision(for: url, route: route)
+            guard decision.isAllowed, !decision.addresses.isEmpty else {
+                throw URLError(decision.denial == .unresolvedHost ? .cannotFindHost : .unsupportedURL)
+            }
+            return (route, decision)
         }
         let proxyHops: [PublicFetchProxyHop?]
         switch route {
@@ -738,12 +753,13 @@ enum PublicFetchExchange {
                 if Task.isCancelled { throw CancellationError() }
                 let remaining = deadline - ContinuousClock.now
                 guard remaining > .zero else { throw URLError(.timedOut) }
-                let attempt = PublicFetchAttempt(url: url, method: request.httpMethod ?? "GET",
+                var attempt = PublicFetchAttempt(url: url, method: request.httpMethod ?? "GET",
                                                  headers: request.allHTTPHeaderFields ?? [:],
                                                  body: request.httpBody, address: address, proxy: proxy,
                                                  maxBodyBytes: stamp.maxBodyBytes, timeout: remaining,
                                                  acceptsCompression: stamp.acceptsCompression,
                                                  caBundlePath: stamp.caBundlePath)
+                attempt.oauthBasic = oauthBasic
                 // A hop this exchange is about to follow must not leak its body to the caller.
                 let follows: @Sendable (HTTPURLResponse) -> Bool = { response in
                     redirectsRemaining > 0 && redirectStatuses.contains(response.statusCode)

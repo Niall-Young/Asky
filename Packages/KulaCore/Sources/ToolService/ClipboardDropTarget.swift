@@ -37,9 +37,10 @@ public struct ClipboardDropTarget {
         let point = CGPoint(x: screenPoint.x, y: screen.frame.maxY - screenPoint.y)
         var hit: AXUIElement?
         let system = AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(system, 0.15)
+        AXUIElementSetMessagingTimeout(system, 0.12)
         guard AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &hit) == .success,
               let hit else { return nil }
+        AXUIElementSetMessagingTimeout(hit, 0.12)
         #if DEBUG
         if CommandLine.arguments.contains("--test-clipboard") {
             var hitPID: pid_t = 0
@@ -86,7 +87,7 @@ public struct ClipboardDropTarget {
     private func focusedInputContainsPoint() -> Bool {
         guard !application.isTerminated else { return false }
         let app = AXUIElementCreateApplication(application.processIdentifier)
-        AXUIElementSetMessagingTimeout(app, 0.15)
+        AXUIElementSetMessagingTimeout(app, 0.12)
         guard let focused = Self.value(app, kAXFocusedUIElementAttribute),
               CFGetTypeID(focused) == AXUIElementGetTypeID(),
               let input = Self.inputAncestor(of: focused as! AXUIElement) else { return false }
@@ -124,7 +125,7 @@ public struct ClipboardDropTarget {
         let deadline = ContinuousClock.now.advanced(by: .milliseconds(150))
         for _ in 0..<10 {
             guard ContinuousClock.now < deadline else { return editableFallback }
-            AXUIElementSetMessagingTimeout(current, 0.05)
+            AXUIElementSetMessagingTimeout(current, 0.12)
             if (value(current, kAXEnabledAttribute) as? Bool) == false { return editableFallback }
             let role = value(current, kAXRoleAttribute) as? String
             // Chromium's content group may advertise selectedText before its enclosing
@@ -204,10 +205,10 @@ public struct ClipboardDropTarget {
         }
         if AXUIElementGetPid(hit, &pid) == .success {
             let app = AXUIElementCreateApplication(pid)
-            AXUIElementSetMessagingTimeout(app, 0.05)
+            AXUIElementSetMessagingTimeout(app, 0.12)
             if let focused = value(app, kAXFocusedUIElementAttribute), CFGetTypeID(focused) == AXUIElementGetTypeID() {
                 let input = focused as! AXUIElement
-                AXUIElementSetMessagingTimeout(input, 0.05)
+                AXUIElementSetMessagingTimeout(input, 0.12)
                 if matches(input) { return input }
             }
         }
@@ -219,7 +220,7 @@ public struct ClipboardDropTarget {
             while !queue.isEmpty, visited < 160, ContinuousClock.now < deadline {
                 let (node, depth) = queue.removeFirst()
                 visited += 1
-                AXUIElementSetMessagingTimeout(node, 0.03)
+                AXUIElementSetMessagingTimeout(node, 0.12)
                 if matches(node) { return node }
                 if depth < 5, let children = value(node, kAXChildrenAttribute) as? [AXUIElement] {
                     queue += children.map { ($0, depth + 1) }
@@ -244,6 +245,7 @@ public struct ClipboardDropTarget {
 
     private static func value(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
         var value: CFTypeRef?
+        AXUIElementSetMessagingTimeout(element, 0.12)
         return AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success ? value : nil
     }
 }

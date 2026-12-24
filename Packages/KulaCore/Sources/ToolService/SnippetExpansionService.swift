@@ -46,8 +46,7 @@ public enum SnippetPasteAction {
     }
 
     public static func paste(_ rendered: SnippetRenderResult, into target: ClipboardPasteTarget) async -> ClipboardPasteTarget.Result {
-        let snapshot = ClipboardAccess.capturePasteboardSnapshot()
-        guard copyTransient(rendered) else {
+        guard let snapshot = ClipboardAccess.snapshotForTemporaryCopy(), copyTransient(rendered) else {
             return .unavailable
         }
         let transientChangeCount = NSPasteboard.general.changeCount
@@ -394,8 +393,8 @@ public final class SnippetExpansionService {
         guard await canExpand(pid, revision: revision, element: element, localResponder: localResponder), rendered.missingArguments.isEmpty else { return }
         isExpanding = true
         defer { isExpanding = false; buffer.clear() }
-        let snapshot = ClipboardAccess.capturePasteboardSnapshot()
-        guard SnippetPasteAction.copyTransient(rendered) else { return }
+        guard let snapshot = ClipboardAccess.snapshotForTemporaryCopy(),
+              SnippetPasteAction.copyTransient(rendered) else { return }
         let change = NSPasteboard.general.changeCount
         defer {
             if NSPasteboard.general.changeCount == change {

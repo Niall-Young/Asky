@@ -16,6 +16,34 @@ import LocalStore
         try Data(text.utf8).write(to: url)
     }
 
+    @Test func cleanupPreservesUnrelatedSummaryAndPrunesOldOperations() async throws {
+        let root = try root()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let local = try LocalStore(root: root)
+        #expect(try local.db.scalarInt("PRAGMA auto_vacuum") == 2)
+        let store = ConversationStore(local)
+        let service = ConversationHistoryService(store: local)
+        let old = Date().addingTimeInterval(-31 * 86400)
+        _ = try store.create(title: "expired", now: old)
+        let active = try store.create(title: "recent")
+        let anchor = try store.append(conversationID: active, role: "user", text: "text")
+        local.setSetting(ConversationStore.historyRolloverSummarySettingKey, "summary")
+        local.setSetting(ConversationStore.historyRolloverSummarizedAnchorKey, anchor.id)
+        for origin in ["launcher", "mcp:test"] {
+            try ExecutionStore(local).upsert(ExecutionRecord(requestID: origin, tool: "read", argumentsDigest: "d",
+                origin: origin, taskID: "t", status: .completed, result: nil, createdAt: old, updatedAt: old))
+        }
+        for status in ["scheduled", "handled", "cancelled"] {
+            try local.db.run("INSERT INTO reminder_plans VALUES(?, '', '', '', '', '', 0, ?, '', 0, '', ?)", [status, status, old])
+        }
+        _ = try await service.cleanup(retention: .thirtyDays)
+        #expect(local.setting(ConversationStore.historyRolloverSummarySettingKey) == "summary")
+        #expect(try local.db.scalarInt("SELECT COUNT(*) FROM executions") == 0)
+        #expect(try local.db.scalarInt("SELECT COUNT(*) FROM reminder_plans") == 1)
+        _ = try await service.delete(active)
+        #expect(local.setting(ConversationStore.historyRolloverSummarySettingKey) == nil)
+    }
+
     @Test func expiryRemovesAllConversationDataButPreservesMemory() async throws {
         let root = try root()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -174,8 +202,12 @@ import LocalStore
         let user = try store.append(conversationID: cid, role: "user", text: "uniquedeletablequery", attachments: [userOnlyRef, sharedRef])
         let assistant = try store.append(conversationID: cid, role: "assistant", text: "保留这条回复", attachments: [sharedRef])
 
+        try local.db.run("UPDATE messages SET presentation_json = ? WHERE id = ?", [JSONText.encode(MessagePresentation(responseID: "turn")), user.id])
+        try ExecutionStore(local).upsert(ExecutionRecord(requestID: "call", tool: "read", argumentsDigest: "digest",
+            origin: "agent:\(cid)", taskID: "turn", status: .completed, result: nil, createdAt: Date(), updatedAt: Date()))
         let service = ConversationHistoryService(store: local)
         let partial = try await service.deleteMessage(user)
+        #expect(ExecutionStore(local).record(requestID: "call") == nil)
         #expect(partial.deletedIDs.isEmpty)
         #expect(partial.pendingFiles == 0)
         #expect(store.message(user.id, conversationID: cid) == nil)

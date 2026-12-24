@@ -10,11 +10,19 @@ public enum ComposerAttachmentService {
         public let thumbnail: Data?
     }
 
+    static let maxFileBytes = 50 * 1024 * 1024
+
+    static func validateImport(size: Int?, status: URLUbiquitousItemDownloadingStatus?) throws {
+        guard status != .notDownloaded else { throw CocoaError(.fileReadNoSuchFile) }
+        guard let size, (0...maxFileBytes).contains(size) else { throw CocoaError(.fileReadTooLarge) }
+    }
+
     public static func importFile(_ source: URL, into directory: URL) throws -> Preview {
         let access = source.startAccessingSecurityScopedResource()
         defer { if access { source.stopAccessingSecurityScopedResource() } }
-        let values = try source.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        let values = try source.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .ubiquitousItemDownloadingStatusKey])
         guard values.isRegularFile == true else { throw CocoaError(.fileReadUnsupportedScheme) }
+        try validateImport(size: values.fileSize, status: values.ubiquitousItemDownloadingStatus)
         let folder = directory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let destination = folder.appendingPathComponent(source.lastPathComponent)

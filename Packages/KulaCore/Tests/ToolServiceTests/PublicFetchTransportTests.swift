@@ -933,11 +933,16 @@ private func headerValue(_ head: String, _ name: String) -> String? {
         let transfer = RecordingTransfer { attempt, _ in stubResult(200, url: attempt.url) }
         let request = try Self.request("http://page.example.com/a")
         let excepted = try #require(URL(string: "http://except.example.com/a"))
-        for ip in ["127.0.0.1", "10.0.1.2", "169.254.169.254", "198.18.0.1"] {
+        for ip in ["127.0.0.1", "::1", "10.0.1.2", "192.168.1.1", "169.254.169.254", "198.18.0.1"] {
             let address = try #require(ResolvedAddress(literal: ip))
             let policy = PublicFetchPolicy(resolver: FixedResolver(values: [address]), proxyResolver: resolver)
             #expect(!policy.allows(excepted))
             #expect(!PublicPageRedirects(policy: policy).allowsRedirect(to: URLRequest(url: excepted)))
+            if ip != "198.18.0.1" {
+                let proxy = resolver.route(for: try #require(request.url))
+                let proxied = Self.stamp(policy, transfer, proxy: proxy)
+                await #expect(throws: URLError.self) { try await PublicFetchExchange.perform(request, stamp: proxied) }
+            }
             // The exchange must use its actual route, even when the policy alone would see a proxy.
             let direct = Self.stamp(policy, transfer, proxy: .direct)
             await #expect(throws: URLError.self) { try await PublicFetchExchange.perform(request, stamp: direct) }

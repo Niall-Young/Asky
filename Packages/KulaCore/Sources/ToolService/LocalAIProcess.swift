@@ -1,6 +1,7 @@
 import Contracts
 import Foundation
 import os
+import DirectActions
 
 /// Confined to a worker queue. Short poll intervals bound cancellation even if the CLI
 /// never reads its stdin or ignores SIGTERM. Callers opting into stderr must drain it and scrub diagnostics.
@@ -26,9 +27,12 @@ package final class LocalAIProcess {
     package let workspace: URL
     let executable: URL
     private let timeout: TimeInterval
+    private let uptime: () -> TimeInterval
     private let cancelled: OSAllocatedUnfairLock<Bool>
     private var deadline: TimeInterval
+    private var absoluteDeadline: TimeInterval
     private var process: Process?
+    private var launched: PluginProcessTree.Entry?
     private var input: FileHandle?
     private var output: FileHandle?
     private var buffer = Data()
@@ -40,11 +44,15 @@ package final class LocalAIProcess {
         cleanup()
     }
 
-    package init(_ executable: URL, timeout: TimeInterval, cancelled: OSAllocatedUnfairLock<Bool>) throws {
+    package init(_ executable: URL, timeout: TimeInterval, cancelled: OSAllocatedUnfairLock<Bool>,
+                 uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) throws {
         self.executable = executable
         self.timeout = timeout
         self.cancelled = cancelled
-        deadline = ProcessInfo.processInfo.systemUptime + timeout
+        self.uptime = uptime
+        let now = uptime()
+        absoluteDeadline = now + max(timeout * 4, 300)
+        deadline = now + timeout
         workspace = FileManager.default.temporaryDirectory.appendingPathComponent("asky-ai-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: false,
                                                attributes: [.posixPermissions: 0o700])
@@ -56,21 +64,13 @@ package final class LocalAIProcess {
     }
 
     private func stop() {
+        if let process { PluginProcessTree.terminate(process, launched: launched, wait: true) }
         finishInput()
         try? output?.close()
         output = nil
-        if let process {
-            if process.isRunning {
-                let pid = process.processIdentifier
-                process.terminate()
-                for _ in 0..<15 where process.isRunning { usleep(10_000) }
-                if process.isRunning {
-                    kill(pid, SIGKILL)
-                }
-                process.waitUntilExit()
-            }
-        }
+        process?.waitUntilExit()
         process = nil
+        launched = nil
         buffer.removeAll()
         readOffset = 0
     }
@@ -94,6 +94,7 @@ package final class LocalAIProcess {
         if let onExit { child.terminationHandler = { _ in onExit() } }
         do { try child.run() } catch { throw LocalAIError.unavailable }
         process = child
+        launched = PluginProcessTree.identity(of: child.processIdentifier)
         input = stdin.fileHandleForWriting
         output = stdout.fileHandleForReading
         let fd = stdin.fileHandleForWriting.fileDescriptor
@@ -103,7 +104,7 @@ package final class LocalAIProcess {
 
     private func check() throws {
         if cancelled.withLock({ $0 }) { throw CancellationError() }
-        if ProcessInfo.processInfo.systemUptime >= deadline { throw LocalAIError.timeout }
+        if uptime() >= min(deadline, absoluteDeadline) { throw LocalAIError.timeout }
     }
 
     package func finishInput() {
@@ -150,7 +151,7 @@ package final class LocalAIProcess {
         let data = Data(chunk[0..<bytesRead])
         received += data.count
         guard received <= responseLimit else { throw LocalAIError.tooLarge }
-        if self.timeout > 30 { deadline = ProcessInfo.processInfo.systemUptime + self.timeout }
+        if self.timeout > 30 { deadline = uptime() + self.timeout }
         buffer.append(data)
     }
 
@@ -163,13 +164,17 @@ package final class LocalAIProcess {
     }
 
     package func resetDeadline() {
-        deadline = ProcessInfo.processInfo.systemUptime + timeout
+        // Explicit requests begin a new budget. Receiving bytes can extend only the idle timer.
+        let now = uptime()
+        absoluteDeadline = now + max(timeout * 4, 300)
+        deadline = now + timeout
     }
 
     package var outputDescriptor: Int32? { output?.fileDescriptor }
     package var running: Bool { process?.isRunning == true }
 
     package func availableFrames(readOutput: Bool) throws -> [JSONValue] {
+        // Each event-driven drain is independent. Blocking reads retain their request budget.
         resetDeadline()
         if readOutput { try read(timeout: 0) }
         var frames: [JSONValue] = []

@@ -50,7 +50,13 @@ public enum ShortcutsService {
                 do {
                     let r = try await runTool(args)
                     if r.status == 0 {
-                        let out = (try? String(contentsOf: outFile, encoding: .utf8)) ?? r.stdout
+                        let values = try? outFile.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+                        let out: String
+                        if values?.isRegularFile == true, let size = values?.fileSize, size <= 1_048_576 {
+                            out = (try? String(contentsOf: outFile, encoding: .utf8)) ?? r.stdout
+                        } else {
+                            out = r.stdout
+                        }
                         c.yield(.completed(output: String(out.prefix(16 * 1024))))
                     } else {
                         c.yield(.failed(message: r.stderr.isEmpty ? CoreLocalization.format("退出码 %@", String(describing: r.status)) : r.stderr))
@@ -67,63 +73,33 @@ public enum ShortcutsService {
     struct ToolResult { var status: Int32; var stdout: String; var stderr: String }
 
     static func runTool(_ args: [String]) async throws -> ToolResult {
-        let p = Process(), out = Pipe(), err = Pipe()
+        let p = Process(), out = try CommandPipe(), err = try CommandPipe()
         p.executableURL = tool
         p.arguments = args
-        p.standardOutput = out
-        p.standardError = err
+        p.standardInput = FileHandle.nullDevice
+        p.standardOutput = out.pipe
+        p.standardError = err.pipe
         let cancelled = OSAllocatedUnfairLock(initialState: false)
         return try await withTaskCancellationHandler {
             try cancelled.withLock { stopped in
                 guard !stopped else { throw CancellationError() }
                 try p.run()
             }
-            let result = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<ToolResult, Error>) in
+            let result = await withCheckedContinuation { (continuation: CheckedContinuation<ToolResult, Never>) in
                 DispatchQueue.global(qos: .utility).async {
-                    let group = DispatchGroup()
-                    let stdoutBox = OSAllocatedUnfairLock<Result<String, Error>?>(initialState: nil)
-                    let stderrBox = OSAllocatedUnfairLock<Result<String, Error>?>(initialState: nil)
-                    group.enter()
-                    DispatchQueue.global(qos: .utility).async {
-                        let r = Result { try drain(out.fileHandleForReading) }
-                        stdoutBox.withLock { $0 = r }
-                        group.leave()
-                    }
-                    group.enter()
-                    DispatchQueue.global(qos: .utility).async {
-                        let r = Result { try drain(err.fileHandleForReading) }
-                        stderrBox.withLock { $0 = r }
-                        group.leave()
-                    }
+                    let timeout = DispatchWorkItem { PluginProcessTree.terminate(p) }
+                    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 60, execute: timeout)
                     p.waitUntilExit()
-                    group.wait()
-                    continuation.resume(with: Result {
-                        let outText = try stdoutBox.withLock { $0 }!.get()
-                        let errText = try stderrBox.withLock { $0 }!.get()
-                        return ToolResult(status: p.terminationStatus, stdout: outText, stderr: errText)
-                    })
+                    timeout.cancel()
+                    continuation.resume(returning: ToolResult(status: p.terminationStatus,
+                                                               stdout: out.finish(), stderr: err.finish()))
                 }
             }
             try Task.checkCancellation()
             return result
         } onCancel: {
-            cancelled.withLock { stopped in
-                stopped = true
-                if p.isRunning {
-                    p.terminate()
-                    DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) {
-                        if p.isRunning { kill(p.processIdentifier, SIGKILL) }
-                    }
-                }
-            }
+            cancelled.withLock { $0 = true }
+            PluginProcessTree.terminate(p)
         }
-    }
-
-    private static func drain(_ handle: FileHandle) throws -> String {
-        var data = Data()
-        while let chunk = try handle.read(upToCount: 16384), !chunk.isEmpty {
-            data.append(chunk.prefix(min(chunk.count, 1024 * 1024 - data.count)))
-        }
-        return String(decoding: data, as: UTF8.self)
     }
 }

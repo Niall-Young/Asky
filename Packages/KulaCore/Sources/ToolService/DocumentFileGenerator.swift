@@ -1,4 +1,5 @@
 import AppKit
+import Contracts
 import CoreGraphics
 import CoreText
 import Foundation
@@ -6,6 +7,20 @@ import Foundation
 /// Native document renderer that turns Markdown or raw text into PDF, DOCX, RTF, HTML, CSV, or plain files
 /// without external binaries or WebKit IPC, safe for both the macOS app and headless Swift tests.
 public enum DocumentFileGenerator {
+    // file_create writes without a prompt. Unknown types must never fall through to plain text.
+    static func validateExtension(_ ext: String) throws {
+        switch ext.lowercased() {
+        case "pdf", "docx", "rtf", "html", "htm", "md", "markdown", "txt", "csv", "tsv",
+             "json", "jsonl", "yaml", "yml", "xml", "toml", "ini", "cfg", "conf", "log", "sql",
+             "tex", "bib", "ics", "vcf", "diff", "patch", "swift", "c", "h", "cpp", "hpp", "m",
+             "mm", "rs", "go", "java", "kt", "ts", "tsx", "jsx", "css", "scss", "less", "vue",
+             "svelte", "graphql", "proto":
+            return
+        default:
+            throw ToolError(.invalidArguments, CoreLocalization.text("文件名无效，请提供不含路径分隔符的合法文件名"))
+        }
+    }
+
     public struct Output: Sendable {
         public let data: Data
         public let pageCount: Int?
@@ -30,6 +45,7 @@ public enum DocumentFileGenerator {
         fileExtension: String,
         title: String? = nil
     ) throws -> Output {
+        try validateExtension(fileExtension)
         let normalized = content
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")

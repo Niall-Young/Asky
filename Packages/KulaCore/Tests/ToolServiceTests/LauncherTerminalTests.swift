@@ -1,8 +1,76 @@
 import Foundation
+import DirectActions
 import Testing
 @testable import ToolService
 
 @Suite struct LauncherTerminalTests {
+    @Test func shellExitDoesNotWaitForInheritedPipes() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let old = root.appending(path: "terminal-expired.log")
+        try Data().write(to: old)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-90000)], ofItemAtPath: old.path)
+        let runner = TerminalRunner(spillDirectory: root)
+        let start = ContinuousClock.now
+        var events: [TerminalEvent] = []
+        for await event in runner.run("sleep 4 & echo done", workingDirectory: root) {
+            events.append(event)
+        }
+        #expect(events == [.stdout("done\n"), .exited(code: 0, spilledOutput: nil)])
+        #expect(start.duration(to: .now) < .seconds(3))
+        let deadline = ContinuousClock.now + .seconds(1)
+        while FileManager.default.fileExists(atPath: old.path), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(!FileManager.default.fileExists(atPath: old.path))
+    }
+
+    @Test func launchFailureClosesBothReadersAndFinishesOnce() async throws {
+        let missing = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let runner = TerminalRunner(spillDirectory: missing)
+        var events: [TerminalEvent] = []
+        for await event in runner.run("echo unexpected", workingDirectory: missing) { events.append(event) }
+        try #require(events.count == 2)
+        guard case .stderr = events[0] else { Issue.record("Missing launch error"); return }
+        #expect(events[1] == .exited(code: -1, spilledOutput: nil))
+        #expect(!runner.isRunning)
+    }
+
+    @Test func cancellingConsumerStopsRunningCommand() async throws {
+        let root = FileManager.default.temporaryDirectory
+        let runner = TerminalRunner(spillDirectory: root.appending(path: UUID().uuidString))
+        let stream = runner.run("exec sleep 10", workingDirectory: root)
+        defer { runner.stop() }
+        try #require(runner.isRunning)
+        let consumer = Task { for await _ in stream {} }
+        consumer.cancel()
+        await consumer.value
+        let deadline = ContinuousClock.now + .seconds(3)
+        while runner.isRunning, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(!runner.isRunning)
+    }
+
+    @Test func bothPipesDrainBeforeExit() async {
+        let root = FileManager.default.temporaryDirectory
+        let runner = TerminalRunner(memoryLimit: 256 * 1024, spillDirectory: root.appending(path: UUID().uuidString))
+        let command = "repeat 4096 { echo 0123456789abcdef; echo fedcba9876543210 >&2 }; exit 7"
+        var output = "", errors = "", exits: [TerminalEvent] = []
+        for await event in runner.run(command, workingDirectory: root) {
+            #expect(exits.isEmpty)
+            switch event {
+            case .stdout(let text): output += text
+            case .stderr(let text): errors += text
+            default: exits.append(event)
+            }
+        }
+        #expect(output == String(repeating: "0123456789abcdef\n", count: 4096))
+        #expect(errors == String(repeating: "fedcba9876543210\n", count: 4096))
+        #expect(exits == [.exited(code: 7, spilledOutput: nil)])
+    }
+
     @Test func removedTerminalBundleIsRejected() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let url = root.appendingPathComponent("Ghostty.app")

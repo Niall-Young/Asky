@@ -173,8 +173,8 @@ public final class LocalFileIndex: @unchecked Sendable {
     private let usageStore: LauncherUsageStore?
     private let state = OSAllocatedUnfairLock(initialState: State())
     private struct RecentState: Sendable {
-        var value: RecentCache?
-        var refreshing = false
+        var values: [LauncherFileType: RecentCache] = [:]
+        var refreshing = Set<LauncherFileType>()
     }
     private let recentCache = OSAllocatedUnfairLock(initialState: RecentState())
     // Only writers wait for other scans. Launcher readers never acquire this lock.
@@ -692,34 +692,38 @@ public final class LocalFileIndex: @unchecked Sendable {
 
         guard snapshot.configFingerprint == policy.configFingerprint else { return nil }
         let (cached, refresh) = recentCache.withLock { cache -> (RecentCache?, Bool) in
-            guard let value = cache.value, value.fingerprint == policy.configFingerprint,
-                  value.type == type else { return (nil, false) }
-            let fresh = value.snapshot == ObjectIdentifier(snapshot) && value.generation == captured.generation
-                && value.revision == captured.revision && value.limit >= limit
-                && value.createdAt.duration(to: .now) < Self.recentCacheTTL
-            guard !fresh, !cache.refreshing else { return (value, false) }
-            cache.refreshing = true
-            return (value, true)
+            if cache.values[type]?.fingerprint != policy.configFingerprint { cache.values[type] = nil }
+            let value = cache.values[type]
+            if let value, value.snapshot == ObjectIdentifier(snapshot), value.generation == captured.generation,
+               value.revision == captured.revision, value.limit >= limit,
+               value.createdAt.duration(to: .now) < Self.recentCacheTTL {
+                return (value, false)
+            }
+            return (value, cache.refreshing.insert(type).inserted)
         }
-        if let cached {
+        if cached != nil || Thread.isMainThread {
             if refresh {
                 DispatchQueue.global(qos: .utility).async { [weak self] in
                     guard let self else { return }
                     let next = Self.scanRecent(captured, snapshot: snapshot, policy: policy,
-                                               limit: max(cached.limit, limit), type: type)
-                    self.recentCache.withLock { cache in
-                        cache.refreshing = false
-                        // A cold request for another type or scope may have replaced us.
-                        if cache.value?.createdAt == cached.createdAt { cache.value = next }
+                                               limit: max(cached?.limit ?? 0, limit), type: type)
+                    let changed = self.recentCache.withLock { cache in
+                        cache.refreshing.remove(type)
+                        guard cache.values[type]?.createdAt == cached?.createdAt else { return false }
+                        cache.values[type] = next
+                        return cached?.results != next.results
                     }
+                    if changed { self.onChanged?() }
                 }
             }
-            return Array(cached.results.prefix(limit))
+            return cached.map { Array($0.results.prefix(limit)) }
         }
-        // Keep the first request deterministic. Later requests never wait for
-        // metadata, even after the TTL expires or the overlay changes.
+        // Off-main callers can populate a cold entry synchronously.
         let initial = Self.scanRecent(captured, snapshot: snapshot, policy: policy, limit: limit, type: type)
-        recentCache.withLock { $0.value = initial }
+        recentCache.withLock {
+            $0.values[type] = initial
+            if refresh { $0.refreshing.remove(type) }
+        }
         return initial.results
     }
 

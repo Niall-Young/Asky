@@ -49,6 +49,17 @@ import LocalStore
         #expect(history.search("照片", limit: 5, filter: used).map(\.id) == [oldAssistant.id, oldUser.id])
     }
 
+    @Test func largeFiltersApplyBeforeLimit() throws {
+        let (_, history) = try makeHistory()
+        let cid = try history.create(title: "history")
+        let kept = try history.append(conversationID: cid, role: "user", text: "needle")
+        let hidden = try history.append(conversationID: cid, role: "user", text: "needle")
+        let ids = [hidden.id] + (0..<2000).map(String.init)
+        #expect(history.existingMessageIDs(ids + [kept.id]) == [kept.id, hidden.id])
+        let filter = HistorySearchFilter(excludingMessageIDs: Set(ids))
+        #expect(history.search("needle", limit: 1, filter: filter).map(\.id) == [kept.id])
+    }
+
     @Test func unfilteredSearchKeepsOriginalSemantics() throws {
         let (_, history) = try makeHistory()
         let base = Date(timeIntervalSince1970: 1_700_000_000)

@@ -7,6 +7,21 @@ import Testing
 @testable import ToolService
 
 struct FileCreateToolTests {
+    @Test func rejectsUnsafeAndUnknownExtensions() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let tool = FileCreateTool { directory }
+        for ext in ["terminal", "COMMAND", "workflow", "webloc", "applescript", "sh", "js", "app",
+                    "shortcut", "mobileconfig", "plist", "unknown", ""] {
+            do {
+                _ = try await tool.execute(["fileName": .string("Report." + ext), "content": "data"])
+                Issue.record("Unsafe extension accepted")
+            } catch let error as ToolError {
+                #expect(error.code == .invalidArguments)
+            }
+        }
+        #expect(!FileManager.default.fileExists(atPath: directory.path))
+    }
+
     @Test func documentLinksOnlyUseWebAndMailSchemes() {
         for raw in ["javascript:alert(1)", "JaVaScRiPt:run", "data:text/html,test", "file:///tmp/test", "//host/path",
                     "http://example.org", "HTTPS://example.org", "mailto:user@example.org"] {

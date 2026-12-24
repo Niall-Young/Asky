@@ -103,6 +103,7 @@ public final class LauncherUsageStore: Sendable {
         var loading = false
     }
 
+    private static let maxItemUsageRows = 4_000
     private static let maxQueryAffinityRows = 2_000
     private static let minimumSuggestedScore = 0.05
 
@@ -179,7 +180,9 @@ public final class LauncherUsageStore: Sendable {
         let itemRows = (try? reader.query("""
             SELECT item_key, item_kind, target_id, title, decayed_score, last_used_at, pinned, pinned_at
             FROM launcher_item_usage
-            """)) ?? []
+            ORDER BY pinned DESC, decayed_score DESC, last_used_at DESC, item_key
+            LIMIT MAX(?, (SELECT COUNT(*) FROM launcher_item_usage WHERE pinned = 1))
+            """, [Self.maxItemUsageRows])) ?? []
         let affinityRows = (try? reader.query("""
             SELECT query_norm, item_key, decayed_score, last_used_at
             FROM launcher_query_affinity
@@ -473,6 +476,7 @@ public final class LauncherUsageStore: Sendable {
                     updatedItem.pinned,
                     updatedItem.pinnedAt
                 ])
+            Self.trimUsage(db)
             if let (queryNorm, affinity) = updatedAffinity {
                 Self.write(db, """
                     INSERT INTO launcher_query_affinity(query_norm, item_key, decayed_score, last_used_at)
@@ -549,6 +553,7 @@ public final class LauncherUsageStore: Sendable {
                         updated.pinned,
                         updated.pinnedAt
                     ])
+                Self.trimUsage(db)
             } else {
                 Self.write(db, "DELETE FROM launcher_item_usage WHERE item_key = ?", [key])
             }
@@ -599,6 +604,17 @@ public final class LauncherUsageStore: Sendable {
     }
 
     private static let logger = Logger(subsystem: "app.kulahere.KulaHere", category: "LauncherUsageStore")
+
+    private static func trimUsage(_ db: Database) {
+        guard let count = try? db.scalarInt("SELECT COUNT(*) FROM launcher_item_usage"),
+              count > maxItemUsageRows else { return }
+        write(db, """
+            DELETE FROM launcher_item_usage WHERE rowid IN (
+                SELECT rowid FROM launcher_item_usage WHERE pinned = 0
+                ORDER BY decayed_score, last_used_at, item_key DESC LIMIT ?
+            )
+            """, [count - maxItemUsageRows])
+    }
 
     private static func write(_ db: Database, _ sql: String, _ args: [SQLBindable?]) {
         do {

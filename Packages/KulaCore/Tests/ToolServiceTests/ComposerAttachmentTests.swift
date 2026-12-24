@@ -2,10 +2,30 @@ import AppKit
 import Foundation
 import ImageIO
 import Testing
-import ToolService
+@testable import ToolService
 import UniformTypeIdentifiers
 
 struct ComposerAttachmentTests {
+    @Test func rejectsDatalessOrOversizedFilesBeforeCopy() throws {
+        try ComposerAttachmentService.validateImport(size: 50 * 1024 * 1024, status: .current)
+        #expect(throws: CocoaError(.fileReadNoSuchFile)) {
+            try ComposerAttachmentService.validateImport(size: nil, status: .notDownloaded)
+        }
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appending(path: "large.txt"), destination = root.appending(path: "attachments")
+        #expect(throws: CocoaError(.fileReadUnsupportedScheme)) {
+            try ComposerAttachmentService.importFile(root, into: destination)
+        }
+        try Data().write(to: file)
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.truncate(atOffset: 50 * 1024 * 1024 + 1)
+        try handle.close()
+        #expect(throws: CocoaError(.fileReadTooLarge)) { try ComposerAttachmentService.importFile(file, into: destination) }
+        #expect(!FileManager.default.fileExists(atPath: destination.path))
+    }
+
     @Test func importPreservesNameAndRemovalKeepsOriginal() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

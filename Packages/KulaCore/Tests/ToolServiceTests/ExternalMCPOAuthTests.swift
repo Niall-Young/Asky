@@ -47,8 +47,10 @@ struct ExternalMCPOAuthTests {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
         process.arguments = ["-c", Self.mock, mode, port.path, log.path]
+        let (exited, signal) = AsyncStream<Void>.makeStream()
+        process.terminationHandler = { _ in signal.finish() }
         try process.run()
-        defer { if process.isRunning { process.terminate() }; process.waitUntilExit() }
+        defer { if process.isRunning { process.terminate() } }
         for _ in 0..<250 where !FileManager.default.fileExists(atPath: port.path) {
             try await Task.sleep(for: .milliseconds(20))
         }
@@ -68,6 +70,10 @@ struct ExternalMCPOAuthTests {
         do { try await run(fixture) }
         catch { await manager.disconnectAll(); throw error }
         await manager.disconnectAll()
+        if process.isRunning { process.terminate() }
+        try await withTimeout(.seconds(5)) {
+            for await _ in exited {}
+        }
     }
 
     @Test func challengeAndCompatibility() throws {
@@ -248,12 +254,42 @@ struct ExternalMCPOAuthTests {
         }
     }
 
-    @Test(arguments: ["bad-state", "denied", "no-client", "wrong-resource", "no-pkce", "insecure", "redirect"])
+    @Test func remoteEndpointsRejectLocalTargets() throws {
+        let remote = try ExternalMCPOAuthClient.resource("https://remote.example/mcp")
+        for target in ["http://127.0.0.1:8080/meta", "https://localhost/token", "https://[::1]/authorize",
+                       "https://169.254.169.254", "https://192.168.1.1/register", "https://host.local",
+                       "https://[fd00::1]", "https://[fe80::1]"] {
+            #expect(throws: ToolError.self) { try ExternalMCPOAuthClient.endpoint(target, server: remote) }
+        }
+        _ = try ExternalMCPOAuthClient.endpoint("https://login.example/authorize", server: remote)
+        _ = try ExternalMCPOAuthClient.endpoint("http://localhost/token", server: URL(string: "https://10.0.0.1"))
+    }
+
+    @Test func probesDoNotConsumeCallback() async throws {
+        try await withServer("normal") { f in
+            try await f.manager.authorizeOAuth(id: f.id) { url in
+                let session = URLSession(configuration: .ephemeral)
+                defer { session.invalidateAndCancel() }
+                let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+                let redirect = try #require(query?.first { $0.name == "redirect_uri" }?.value)
+                for path in ["/favicon.ico", "/callback", "/callback?state=invalid&code=probe"] {
+                    let probe = try #require(URL(string: path, relativeTo: URL(string: redirect)))
+                    let (_, response) = try await session.data(from: probe.absoluteURL)
+                    #expect((response as? HTTPURLResponse)?.statusCode == 400)
+                }
+                let (_, response) = try await session.data(from: url)
+                #expect((response as? HTTPURLResponse)?.statusCode == 200)
+            }
+            #expect(await f.manager.hasOAuthCredential(id: f.id))
+        }
+    }
+
+    @Test(arguments: ["denied", "no-client", "wrong-resource", "no-pkce", "insecure", "redirect"])
     func invalidGrants(_ mode: String) async throws {
         try await withServer(mode) { f in
             do {
                 try await f.manager.authorizeOAuth(id: f.id) { url in
-                    #expect(mode == "bad-state" || mode == "denied")
+                    #expect(mode == "denied")
                     let session = URLSession(configuration: .ephemeral)
                     defer { session.invalidateAndCancel() }
                     let (_, response) = try await session.data(from: url)
@@ -363,7 +399,7 @@ class Handler(BaseHTTPRequestHandler):
             assert static or p["redirect_uri"] == [redirect]
             challenge = p["code_challenge"][0]
             assert len(challenge) == 43 and len(p["state"][0]) == 43 and p["state"][0] != challenge
-            params = {"state":"invalid" if mode == "bad-state" else p["state"][0]}
+            params = {"state":p["state"][0]}
             if mode == "denied": params["error"] = "access_denied"
             else: params["code"] = "a+b&c=1"
             return self.reply(302, headers={"Location":p["redirect_uri"][0]+"?"+urlencode(params)})

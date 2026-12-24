@@ -262,6 +262,29 @@ import TextRecognition
         #expect(ClipboardAccess.search(in: store, query: "4321").map(\.id) == [poster.id])
     }
 
+    @Test func corruptImagesAndFailedHelperDoNotRepeat() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ClipboardStore(try LocalStore(inMemoryWithRoot: root))
+        let file = root.appending(path: "bad.png")
+        try Data("not an image".utf8).write(to: file)
+        try store.insert(ClipboardItem(kind: .image, filePath: file.path, byteSize: 12, contentHash: "bad"))
+        for name in ["one", "two"] {
+            ClipboardAccess.storeImage(try renderTextPNG(name), in: root, store: store, sourceApp: nil, sourceBundleID: nil, contentHash: name)
+        }
+        let log = root.appending(path: "attempts")
+        let helper = root.appending(path: "failed-helper")
+        try "#!/bin/sh\necho $# >> \"\(log.path)\"\nexit 1\n"
+            .write(to: helper, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
+        _ = await ClipboardAccess.indexPendingImagesOCR(in: store, helper: helper)
+        #expect(store.imagesNeedingOCR().isEmpty)
+        #expect(store.recent(limit: 3).map(\.ocrText) == ["", "", ""])
+        #expect(await ClipboardAccess.indexPendingImagesOCR(in: store, helper: helper) == 0)
+        #expect(try String(contentsOf: log, encoding: .utf8) == "2\n1\n1\n")
+    }
+
     @Test func ocrHelperOmitsUnreadableImagesAndReportsLaunchFailure() async throws {
         let helper = try #require(Self.builtOCRHelper())
         let missing = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).png").path

@@ -112,7 +112,19 @@ public struct ExternalMCPServerSecrets: Codable, Sendable, Hashable {
     // A server can echo credentials in a tool response, description or diagnostic.
     var redactionValues: [String] {
         let tokens = [oauth?.accessToken, oauth?.refreshToken, oauth?.clientSecret, oauthClientSecret].compactMap { $0 }
-        return (Array(env.values) + headers.values + tokens).filter { !$0.isEmpty }.sorted { $0.count > $1.count }
+        let credentials = env.compactMap { key, value -> String? in
+            let name = key.lowercased()
+            let secretKeys = ["token", "secret", "password", "passwd", "key", "credential", "auth", "apikey"]
+            if secretKeys.contains(where: { name == $0 || name.hasSuffix("_" + $0) }) {
+                return value
+            }
+            guard value.count >= 6, !value.hasPrefix("/"), Double(value) == nil,
+                  !["true", "false", "development", "production", "utf-8", "staging"].contains(value.lowercased())
+            else { return nil }
+            return value
+        }
+        return (credentials + headers.values.filter { $0.count >= 6 } + tokens)
+            .filter { !$0.isEmpty }.sorted { $0.count > $1.count }
     }
 
     func redacting(_ text: String) -> String {
@@ -124,8 +136,7 @@ public struct ExternalMCPServerSecrets: Codable, Sendable, Hashable {
         case .string(let text): .string(redacting(text))
         case .array(let values): .array(values.map(redacting))
         case .object(let fields):
-            .object(Dictionary(fields.map { (redacting($0.key), redacting($0.value)) },
-                               uniquingKeysWith: { first, _ in first }))
+            .object(fields.mapValues(redacting))
         default: value
         }
     }

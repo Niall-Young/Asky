@@ -1,6 +1,9 @@
 import Foundation
+import DirectActions
 import Contracts
 import Darwin
+
+typealias PluginProcessTree = DirectActions.PluginProcessTree
 
 /// Owns only plugin workers and short-lived CLI clients, never the external Orca Agent.
 final class PluginProcessControl: @unchecked Sendable {
@@ -63,80 +66,6 @@ final class PluginProcessControl: @unchecked Sendable {
                 if let identity = registration.identity { PluginProcessTree.signal([identity], SIGKILL) }
                 PluginProcessTree.signal(tree, SIGKILL)
             }
-        }
-    }
-}
-
-/// Best-effort reclamation of what a plugin or CLI left behind. Foundation launches every child
-/// as its own process group leader, and that group outlives the leader: members keep the pipe
-/// ends we read, which is what makes an abandoned call wait forever.
-enum PluginProcessTree {
-    struct Entry: Sendable {
-        let pid: pid_t
-        let parent: pid_t
-        let group: pid_t
-        let startSeconds: UInt64
-        let startMicroseconds: UInt64
-    }
-
-    private static func entry(for pid: pid_t) -> Entry? {
-        var info = proc_bsdinfo()
-        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
-        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
-        return Entry(pid: pid, parent: pid_t(Int32(bitPattern: info.pbi_ppid)),
-                     group: pid_t(Int32(bitPattern: info.pbi_pgid)),
-                     startSeconds: info.pbi_start_tvsec, startMicroseconds: info.pbi_start_tvusec)
-    }
-
-    private static func allEntries() -> [Entry] {
-        let bytes = proc_listpids(UInt32(PROC_ALL_PIDS), 0, nil, 0)
-        guard bytes > 0 else { return [] }
-        var pids = [pid_t](repeating: 0, count: Int(bytes) / MemoryLayout<pid_t>.size)
-        let filled = proc_listpids(UInt32(PROC_ALL_PIDS), 0, &pids, Int32(pids.count * MemoryLayout<pid_t>.size))
-        guard filled > 0 else { return [] }
-        return pids.compactMap { $0 > 1 && $0 != getpid() ? entry(for: $0) : nil }
-    }
-
-    /// Identity of a process as it is right now, used to bind a launch to what it started.
-    static func identity(of pid: pid_t) -> Entry? { entry(for: pid) }
-
-    /// Live members of `group`, excluding the group leader itself, plus their descendants.
-    /// `startedAfter` keeps a recycled group id from reaching processes older than this launch.
-    static func members(ofGroup group: pid_t, startedAfter bound: Entry? = nil) -> [Entry] {
-        // Never touch the group this process itself belongs to.
-        guard group > 1, group != getpgrp() else { return [] }
-        if let bound, let leader = entry(for: group),
-           leader.startSeconds != bound.startSeconds || leader.startMicroseconds != bound.startMicroseconds {
-            // The id now leads a different process: this is not the group we launched, and the
-            // start-time bound cannot tell a newer unrelated group apart from ours.
-            return []
-        }
-        let all = allEntries().filter { entry in
-            guard let bound else { return true }
-            return entry.startSeconds > bound.startSeconds
-                || (entry.startSeconds == bound.startSeconds && entry.startMicroseconds >= bound.startMicroseconds)
-        }
-        var byParent: [pid_t: [Entry]] = [:]
-        for snapshot in all { byParent[snapshot.parent, default: []].append(snapshot) }
-        var found: [Entry] = [], seen: Set<pid_t> = [], queue: [pid_t] = []
-        for member in all where member.group == group && member.pid != group {
-            if seen.insert(member.pid).inserted { found.append(member); queue.append(member.pid) }
-        }
-        while let current = queue.first {
-            queue.removeFirst()
-            for child in byParent[current] ?? [] where seen.insert(child.pid).inserted {
-                found.append(child); queue.append(child.pid)
-            }
-        }
-        return found
-    }
-
-    /// Signals only pids that are still the very process we snapshotted, never a recycled pid.
-    static func signal(_ entries: [Entry], _ signalNumber: Int32) {
-        for snapshot in entries {
-            guard let now = entry(for: snapshot.pid), now.startSeconds == snapshot.startSeconds,
-                  now.startMicroseconds == snapshot.startMicroseconds else { continue }
-            kill(snapshot.pid, signalNumber)
         }
     }
 }
