@@ -8,18 +8,21 @@ public struct MCPStdioServer: Sendable {
 
     public let name: String
     public let version: String
+    public let instructions: String?
     private let listTools: @Sendable () throws -> [ToolDefinition]
     private let callTool: @Sendable (String, JSONValue) throws -> ExecutionResult
     private let listResources: @Sendable () throws -> [MCPResourceDescriptor]
     private let readResource: @Sendable (String) throws -> MCPResourceContent
 
     public init(name: String = "asky", version: String,
+                instructions: String? = nil,
                 listTools: @escaping @Sendable () throws -> [ToolDefinition],
                 callTool: @escaping @Sendable (String, JSONValue) throws -> ExecutionResult,
                 listResources: @escaping @Sendable () throws -> [MCPResourceDescriptor] = { [] },
                 readResource: (@Sendable (String) throws -> MCPResourceContent)? = nil) {
         self.name = name
         self.version = version
+        self.instructions = instructions
         self.listTools = listTools
         self.callTool = callTool
         self.listResources = listResources
@@ -55,12 +58,18 @@ public struct MCPStdioServer: Sendable {
         case "initialize":
             let asked = params["protocolVersion"]?.stringValue ?? ""
             let v = Self.supportedProtocolVersions.contains(asked) ? asked : Self.supportedProtocolVersions[0]
-            return ["protocolVersion": .string(v),
-                    "capabilities": [
-                        "tools": ["listChanged": false],
-                        "resources": ["subscribe": false, "listChanged": false],
-                    ],
-                    "serverInfo": ["name": .string(name), "version": .string(version)]]
+            var result: [String: JSONValue] = [
+                "protocolVersion": .string(v),
+                "capabilities": [
+                    "tools": ["listChanged": false],
+                    "resources": ["subscribe": false, "listChanged": false],
+                ],
+                "serverInfo": ["name": .string(name), "version": .string(version)],
+            ]
+            if let instructions, !instructions.isEmpty {
+                result["instructions"] = .string(instructions)
+            }
+            return .object(result)
         case "ping":
             return [:]
         case "tools/list":

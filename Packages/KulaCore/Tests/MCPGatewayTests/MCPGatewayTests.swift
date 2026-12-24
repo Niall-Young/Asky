@@ -136,49 +136,78 @@ private struct Fixture {
         let client = try await blocking { Result { try MCPLinkClient(socketPath: path, credential: cred) } }.get()
         #expect(client.instance == clientName)
 
-        // Scope: only calendar reads (read-only); memory stays blocked until explicitly enabled.
-        let names = try await blocking { Result { try client.listTools().map(\.name) } }.get()
-        #expect(names == ["cal_list"])
-        let read = try await blocking { Result { try client.call(tool: "cal_list", arguments: [:]) } }.get()
-        #expect(read.status == .completed)
-        let mem = try await blocking { Result { try client.call(tool: "memory_search", arguments: [:]) } }.get()
-        #expect(mem.status == .rejected && f.read.runs.withLock { $0 } == 1)
-        let ro = try await blocking { Result { try client.call(tool: "cal_create", arguments: ["title": "x"]) } }.get()
+        // Scope: tools/list always exposes only the two progressive meta-tools, while discovery
+        // and execution reflect per-instance scopes in real time (memory stays hidden/blocked).
+        let listedTools = try await blocking { Result { try client.listTools() } }.get()
+        #expect(listedTools.map(\.name) == [MCPGateway.discoverToolsName, MCPGateway.callToolName])
+        #expect(listedTools.first?.summary.contains("calendar(1)") == true)
+        #expect(listedTools.first?.summary.contains("memory") == false)
+
+        let discovered = try await blocking { Result { try client.call(tool: MCPGateway.discoverToolsName, arguments: [:]) } }.get()
+        #expect(discovered.status == .completed)
+        #expect(discovered.output?["tools"]?.arrayValue?.compactMap { $0["name"]?.stringValue } == ["cal_list"])
+        #expect(discovered.output?["schemasIncluded"] == false)
+
+        let readViaMeta = try await blocking {
+            Result { try client.call(tool: MCPGateway.callToolName, arguments: ["tool": "cal_list", "arguments": [:]]) }
+        }.get()
+        #expect(readViaMeta.status == .completed)
+        let readDirect = try await blocking { Result { try client.call(tool: "cal_list", arguments: [:]) } }.get()
+        #expect(readDirect.status == .completed)
+        let mem = try await blocking {
+            Result { try client.call(tool: MCPGateway.callToolName, arguments: ["tool": "memory_search", "arguments": [:]]) }
+        }.get()
+        #expect(mem.status == .rejected && f.read.runs.withLock { $0 } == 2)
+        let ro = try await blocking {
+            Result { try client.call(tool: MCPGateway.callToolName, arguments: ["tool": "cal_create", "arguments": ["title": "x"]]) }
+        }.get()
         #expect(ro.error?.code == .permissionDenied)
 
-        // Enabling a sensitive source explicitly exposes it immediately.
+        // Enabling a sensitive source explicitly exposes it immediately via discovery.
         inst.sources = [.calendar, .memory]
         try instances.update(inst)
-        let expandedNames = try await blocking { Result { try client.listTools().map(\.name) } }.get()
-        #expect(expandedNames == ["cal_list", "memory_search"])
-        let memAllowed = try await blocking { Result { try client.call(tool: "memory_search", arguments: [:]) } }.get()
+        let expandedListed = try await blocking { Result { try client.listTools() } }.get()
+        #expect(expandedListed.map(\.name) == [MCPGateway.discoverToolsName, MCPGateway.callToolName])
+        #expect(expandedListed.first?.summary.contains("memory(1)") == true)
+        let expandedDiscovered = try await blocking { Result { try client.call(tool: MCPGateway.discoverToolsName, arguments: [:]) } }.get()
+        #expect(expandedDiscovered.output?["tools"]?.arrayValue?.compactMap { $0["name"]?.stringValue } == ["cal_list", "memory_search"])
+        let memAllowed = try await blocking {
+            Result { try client.call(tool: MCPGateway.callToolName, arguments: ["tool": "memory_search", "arguments": [:]]) }
+        }.get()
         #expect(memAllowed.status == .completed)
 
         // Disabling it revokes access immediately.
         inst.sources = [.calendar]
         try instances.update(inst)
-        let memRevoked = try await blocking { Result { try client.call(tool: "memory_search", arguments: [:]) } }.get()
+        let memRevoked = try await blocking {
+            Result { try client.call(tool: MCPGateway.callToolName, arguments: ["tool": "memory_search", "arguments": [:]]) }
+        }.get()
         #expect(memRevoked.status == .rejected)
 
         // Writable: a forged "confirmed" flag is stripped; native confirmation (rejected here) decides.
         inst.readOnly = false
         try instances.update(inst)
         let forged = try await blocking {
-            Result { try client.call(tool: "cal_create", arguments: ["title": "x", "confirmed": true, "approved": true]) }
+            Result {
+                try client.call(
+                    tool: MCPGateway.callToolName,
+                    arguments: ["tool": "cal_create", "arguments": ["title": "x", "confirmed": true, "approved": true]]
+                )
+            }
         }.get()
         #expect(forged.status == .rejected && forged.error?.code == .userRejected)
         #expect(f.write.runs.withLock { $0 } == 0)
 
         inst.readOnly = true
         try instances.update(inst)
-        let readOnlyAgain = try await blocking { Result { try client.listTools().map(\.name) } }.get()
-        #expect(readOnlyAgain == ["cal_list"])
+        let readOnlyAgain = try await blocking { Result { try client.call(tool: MCPGateway.discoverToolsName, arguments: [:]) } }.get()
+        #expect(readOnlyAgain.output?["tools"]?.arrayValue?.compactMap { $0["name"]?.stringValue } == ["cal_list"])
 
         // Revocation applies to the open connection immediately.
         try instances.delete(inst.id)
         let revoked = try await blocking { Result { try client.call(tool: "cal_list", arguments: [:]) } }.get()
         #expect(revoked.status == .rejected && revoked.error?.code == .permissionDenied)
-        #expect(f.read.runs.withLock { $0 } == 1)
+        #expect(f.read.runs.withLock { $0 } == 2)
     }
 
     @Test func requestsMarkServerBusyButIdleConnectionsDoNot() async throws {
@@ -271,17 +300,24 @@ private struct Fixture {
             #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#,
             #"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
             #"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
-            #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"cal_create","arguments":{"title":"x","confirmed":true}}}"#,
+            #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"asky_discover_tools","arguments":{"source":"calendar"}}}"#,
+            #"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"asky_call_tool","arguments":{"tool":"cal_list","arguments":{}}}}"#,
+            #"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"asky_call_tool","arguments":{"tool":"cal_create","arguments":{"title":"x","confirmed":true}}}}"#,
         ].joined(separator: "\n") + "\n"
         inPipe.fileHandleForWriting.write(Data(input.utf8))
         try inPipe.fileHandleForWriting.close()
         let out = await blocking { outPipe.fileHandleForReading.readDataToEndOfFile() }
         p.waitUntilExit()
         let lines = out.split(separator: 0x0A).compactMap { try? JSONDecoder().decode(JSONValue.self, from: Data($0)) }
-        #expect(lines.count == 3)
-        #expect(lines.first?["result"]?["serverInfo"]?["name"] == "asky")
-        #expect(lines.dropFirst().first?["result"]?["tools"]?.arrayValue?.compactMap { $0["name"]?.stringValue } == ["cal_list"])
-        #expect(lines.last?["result"]?["isError"] == true)     // read-only instance: write refused
+        #expect(lines.count == 5)
+        #expect(lines[0]["result"]?["serverInfo"]?["name"] == "asky")
+        #expect(lines[0]["result"]?["instructions"]?.stringValue?.contains("asky_discover_tools") == true)
+        #expect(lines[1]["result"]?["tools"]?.arrayValue?.compactMap { $0["name"]?.stringValue } == [MCPGateway.discoverToolsName, MCPGateway.callToolName])
+        #expect(lines[2]["result"]?["isError"] == false)
+        #expect(lines[2]["result"]?["content"]?.arrayValue?.first?["text"]?.stringValue?.contains("cal_list") == true)
+        #expect(lines[3]["result"]?["isError"] == false)
+        #expect(f.read.runs.withLock { $0 } == 1)
+        #expect(lines[4]["result"]?["isError"] == true)     // read-only instance: write refused
         #expect(f.write.runs.withLock { $0 } == 0)
     }
 
@@ -434,7 +470,94 @@ private struct Fixture {
         #expect(Set(all.map(\.id)) == Set(saved.map { $0.0.id }))
         #expect(f.gateway.authenticate(last.credential)?.id == instance.id)
         let tools = await f.gateway.listTools(credential: last.credential)
-        #expect(tools?.map(\.name) == ["cal_list"])
+        #expect(tools?.map(\.name) == [MCPGateway.discoverToolsName, MCPGateway.callToolName])
+        let authorized = await f.gateway.authorizedTools(credential: last.credential)
+        #expect(authorized?.map(\.name) == ["cal_list"])
+    }
+
+    @Test func progressiveDiscoveryFiltersAndGuardsMetaToolCalls() async throws {
+        let f = try await Fixture.make()
+        let (registered, cred) = try f.gateway.register(name: "ProgressiveClient")
+        var inst = registered
+        inst.enabled = true
+        inst.readOnly = false
+        inst.sources = [.calendar, .notes]
+        try MCPInstanceStore(f.store).update(inst)
+
+        // Unfiltered catalog omits inputSchema by default to save context.
+        let catalog = await f.gateway.call(credential: cred, tool: MCPGateway.discoverToolsName, arguments: [:])
+        #expect(catalog.status == .completed)
+        #expect(catalog.output?["totalAuthorized"] == 3)
+        #expect(catalog.output?["matched"] == 3)
+        #expect(catalog.output?["schemasIncluded"] == false)
+        let catalogTools = try #require(catalog.output?["tools"]?.arrayValue)
+        #expect(catalogTools.compactMap { $0["name"]?.stringValue } == ["cal_create", "cal_list", "notes_search"])
+        #expect(catalogTools.allSatisfy { $0["inputSchema"] == nil })
+        #expect(catalog.output?["hint"]?.stringValue?.isEmpty == false)
+
+        // Filtering by source (including Chinese alias) returns schemas automatically.
+        let calendarOnly = await f.gateway.call(
+            credential: cred,
+            tool: MCPGateway.discoverToolsName,
+            arguments: ["source": "日历"]
+        )
+        #expect(calendarOnly.status == .completed)
+        #expect(calendarOnly.output?["schemasIncluded"] == true)
+        let calTools = try #require(calendarOnly.output?["tools"]?.arrayValue)
+        #expect(calTools.compactMap { $0["name"]?.stringValue } == ["cal_create", "cal_list"])
+        #expect(calTools.allSatisfy { $0["inputSchema"]?["type"] == "object" })
+
+        // Filtering by effect narrows to write tools only.
+        let writesOnly = await f.gateway.call(
+            credential: cred,
+            tool: MCPGateway.discoverToolsName,
+            arguments: ["source": "calendar", "effect": "write"]
+        )
+        #expect(writesOnly.output?["tools"]?.arrayValue?.compactMap { $0["name"]?.stringValue } == ["cal_create"])
+
+        // Requesting specific names never leaks unauthorized tools (memory_search is unauthorized).
+        let byNames = await f.gateway.call(
+            credential: cred,
+            tool: MCPGateway.discoverToolsName,
+            arguments: ["names": ["notes_search", "memory_search"]]
+        )
+        #expect(byNames.output?["schemasIncluded"] == true)
+        #expect(byNames.output?["tools"]?.arrayValue?.compactMap { $0["name"]?.stringValue } == ["notes_search"])
+
+        // Keyword search supports aliases and explicit includeSchema override.
+        let byQuery = await f.gateway.call(
+            credential: cred,
+            tool: MCPGateway.discoverToolsName,
+            arguments: ["query": "备忘录", "includeSchema": false]
+        )
+        #expect(byQuery.output?["schemasIncluded"] == false)
+        #expect(byQuery.output?["tools"]?.arrayValue?.compactMap { $0["name"]?.stringValue } == ["notes_search"])
+
+        // Guard rails on asky_call_tool: missing tool, non-object args, nested meta-tool, unknown tool.
+        let missingTool = await f.gateway.call(credential: cred, tool: MCPGateway.callToolName, arguments: [:])
+        #expect(missingTool.status == .rejected && missingTool.error?.code == .invalidArguments)
+
+        let badArgs = await f.gateway.call(
+            credential: cred,
+            tool: MCPGateway.callToolName,
+            arguments: ["tool": "cal_list", "arguments": "not-an-object"]
+        )
+        #expect(badArgs.status == .rejected && badArgs.error?.code == .invalidArguments)
+
+        let nested = await f.gateway.call(
+            credential: cred,
+            tool: MCPGateway.callToolName,
+            arguments: ["tool": .string(MCPGateway.callToolName), "arguments": ["tool": "cal_list"]]
+        )
+        #expect(nested.status == .rejected && nested.error?.code == .invalidArguments)
+
+        let unknown = await f.gateway.call(
+            credential: cred,
+            tool: MCPGateway.callToolName,
+            arguments: ["tool": "nonexistent_tool"]
+        )
+        #expect(unknown.error?.code == .unknownTool)
+        #expect(unknown.error?.message.contains(MCPGateway.discoverToolsName) == true)
     }
 
     @Test func clientConnectorMergesAndRemovesJSONAndCodexTOMLSafely() throws {

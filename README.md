@@ -93,7 +93,7 @@ Asky 的官方功能随应用提供，需要更多功能时可以[开发自己�
 
 关闭弹窗前，按 **JSON / 字段 / TOML** 复制所需配置。预览会遮住部分凭据，复制时会包含完整值。要调整「允许写操作」、重新生成凭据、断开连接或复制示例提示词，请点已连接应用右侧的 **更多操作 › 查看详情**。
 
-外部 Agent 通过本地 `asky-mcp` 桥接服务使用 MCP `tools` 与 `resources` 查询和操控 Asky。可按以下 5 组管理权限：
+外部 Agent 通过本地 `asky-mcp` 桥接服务使用 MCP `tools` 与 `resources` 查询和操控 Asky。`tools/list` 采用渐进式暴露，默认仅下发 `asky_discover_tools` 与 `asky_call_tool` 两个元工具以节省客户端上下文（同时兼容直接 `tools/call` 调用已授权工具）。可按以下 5 组管理权限：
 
 - **Asky 内容与效率**：记事本（列出/读取/创建/更新/追加/删除）、文本片段、快速链接、窗口管理与多窗口场景、系统动作
 - **Asky 操控与状态**：启动器统一搜索、界面与 `asky://` 路由打开、运行状态、设置快照与计算换算
@@ -314,7 +314,7 @@ Turn on **Asky MCP** in **Settings › Intelligence › External MCP** and click
 
 Before closing the dialog, copy the configuration as **JSON** or **TOML**, or copy individual values under **Fields**. The preview masks part of the credential. Copying includes the full value. Choose **More Actions › View Details** beside a connected app to toggle **Allow Writes**, regenerate credentials, disconnect, or copy example prompts.
 
-External agents use MCP `tools` and `resources` through the local `asky-mcp` stdio bridge. You can manage access in five groups:
+External agents use MCP `tools` and `resources` through the local `asky-mcp` stdio bridge. `tools/list` uses progressive disclosure, exposing only `asky_discover_tools` and `asky_call_tool` to keep client context compact (while remaining compatible with direct `tools/call` invocations of authorized tools). You can manage access in five groups:
 
 - **Asky Content & Productivity**: Notepad (list/read/create/update/append/delete), Snippets, Quicklinks, Window Management & Rooms, System Actions
 - **Asky Control & Status**: Unified launcher search, surface & `asky://` route navigation, runtime status, settings snapshot, calculator/conversions

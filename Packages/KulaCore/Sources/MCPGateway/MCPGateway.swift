@@ -29,9 +29,15 @@ public struct MCPResourceContext: Sendable {
 }
 
 /// External MCP instances: registration, credential check, per-instance capability gating,
-/// and read-only MCP resources. Every capability starts OFF for newly registered instances;
-/// writes always go through native confirmation.
+/// progressive tool disclosure via meta-tools, and read-only MCP resources. Every capability
+/// starts OFF for newly registered instances; writes always go through native confirmation.
 public struct MCPGateway: Sendable {
+    /// Meta-tool names exposed by `tools/list` for progressive disclosure.
+    public static let discoverToolsName = "asky_discover_tools"
+    public static let callToolName = "asky_call_tool"
+    /// Automatic schema inclusion threshold for filtered `asky_discover_tools` queries.
+    private static let autoIncludeSchemaLimit = 12
+
     /// High-sensitivity personal data sources that require explicit per-instance opt-in
     /// and are visually highlighted in MCP settings.
     public static let sensitiveSources: Set<DataSourceID> = [.memory, .clipboard, .conversations, .terminal]
@@ -72,21 +78,429 @@ public struct MCPGateway: Sendable {
         instances.instance(credentialHash: Self.hash(credential))
     }
 
-    public func listTools(credential: String) async -> [ToolDefinition]? {
+    /// Underlying tools authorized for the instance under the current policy.
+    public func authorizedTools(credential: String) async -> [ToolDefinition]? {
         guard let inst = authenticate(credential), inst.enabled else { return nil }
         return await tools.definitions(for: .mcp(instanceID: inst.id))
     }
 
+    /// Exposes a constant-size progressive disclosure interface (`asky_discover_tools` +
+    /// `asky_call_tool`) instead of dumping every authorized tool schema into client context.
+    public func listTools(credential: String) async -> [ToolDefinition]? {
+        guard let inst = authenticate(credential), inst.enabled else { return nil }
+        let authorized = await tools.definitions(for: .mcp(instanceID: inst.id))
+        return Self.metaToolDefinitions(for: authorized, readOnly: inst.readOnly)
+    }
+
     /// Writes from MCP always go through native confirmation (ToolService policy); client-declared
     /// confirmation fields are stripped by `ActionRequest`.
+    /// Supports both progressive meta-tools (`asky_discover_tools` / `asky_call_tool`) and direct
+    /// calls to authorized underlying tool names for backward compatibility.
     public func call(credential: String, tool: String, arguments: JSONValue) async -> ExecutionResult {
         let requestID = UUID().uuidString
         guard let inst = authenticate(credential), inst.enabled else {
             return .failure(requestID, .permissionDenied, CoreLocalization.text("MCP 实例未启用或已撤销"), status: .rejected)
         }
+        if tool == Self.discoverToolsName {
+            let authorized = await tools.definitions(for: .mcp(instanceID: inst.id))
+            return Self.discoverTools(authorized: authorized, instance: inst, requestID: requestID, arguments: arguments)
+        }
+        if tool == Self.callToolName {
+            return await callViaMetaTool(instance: inst, requestID: requestID, arguments: arguments)
+        }
         let req = ActionRequest(requestID: requestID, tool: tool, arguments: arguments,
                                 origin: .mcp(instanceID: inst.id), intent: .explicitRequest)
         return await tools.submit(req)
+    }
+
+    private func callViaMetaTool(instance: MCPInstance, requestID: String, arguments: JSONValue) async -> ExecutionResult {
+        guard let obj = arguments.objectValue else {
+            return .failure(requestID, .invalidArguments, CoreLocalization.text("参数必须为 JSON 对象"), status: .rejected)
+        }
+        guard let rawTool = obj["tool"]?.stringValue else {
+            return .failure(requestID, .invalidArguments, CoreLocalization.text("缺少参数 tool（目标工具名称）"), status: .rejected)
+        }
+        let targetTool = rawTool.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !targetTool.isEmpty else {
+            return .failure(requestID, .invalidArguments, CoreLocalization.text("参数 tool 不能为空"), status: .rejected)
+        }
+        if targetTool == Self.callToolName || targetTool == Self.discoverToolsName {
+            return .failure(requestID, .invalidArguments, CoreLocalization.text("请直接调用元工具，不要通过 asky_call_tool 嵌套调用"), status: .rejected)
+        }
+        let targetArgs: JSONValue
+        if let provided = obj["arguments"], provided != .null {
+            guard provided.objectValue != nil else {
+                return .failure(requestID, .invalidArguments, CoreLocalization.format("参数 %@ 类型无效", "arguments"), status: .rejected)
+            }
+            targetArgs = provided
+        } else {
+            targetArgs = .object([:])
+        }
+        let req = ActionRequest(requestID: requestID, tool: targetTool, arguments: targetArgs,
+                                origin: .mcp(instanceID: instance.id), intent: .explicitRequest)
+        let result = await tools.submit(req)
+        if result.error?.code == .unknownTool {
+            return .failure(
+                requestID,
+                .unknownTool,
+                CoreLocalization.format("未知工具：%@，请先调用 asky_discover_tools 查询可用工具名称", targetTool),
+                status: result.status
+            )
+        }
+        return result
+    }
+
+    private static func metaToolDefinitions(for authorized: [ToolDefinition], readOnly: Bool) -> [ToolDefinition] {
+        let grouped = sourceSummary(for: authorized)
+        let discoverSummary: String
+        if grouped.isEmpty {
+            discoverSummary = CoreLocalization.text(
+                "按需发现当前 Asky 实例已授权的工具与参数定义，随后通过 asky_call_tool 执行；当前暂无已授权数据源，请在 Asky 设置中开启"
+            )
+        } else {
+            let overview = grouped.map { "\($0.source.rawValue)(\($0.count))" }.joined(separator: ", ")
+            let modeSuffix = readOnly ? CoreLocalization.text("（只读模式）") : ""
+            discoverSummary = CoreLocalization.format(
+                "按需发现当前 Asky 实例已授权的工具与参数定义，随后通过 asky_call_tool 执行；当前已授权数据源%@：%@",
+                modeSuffix,
+                overview
+            )
+        }
+
+        let discoverSchema: JSONValue = [
+            "type": "object",
+            "properties": [
+                "query": [
+                    "type": "string",
+                    "description": .string(CoreLocalization.text("按关键词搜索工具名称、简介或数据源（支持中英文与空格分词）")),
+                ],
+                "source": [
+                    "type": "string",
+                    "description": .string(CoreLocalization.text("按数据源 ID 精确过滤，例如 notepad、calendar、memory、chrome、web")),
+                ],
+                "names": [
+                    "type": "array",
+                    "items": ["type": "string"],
+                    "description": .string(CoreLocalization.text("按工具名列表批量获取完整 inputSchema")),
+                ],
+                "effect": [
+                    "type": "string",
+                    "enum": ["read", "write"],
+                    "description": .string(CoreLocalization.text("按只读（read）或写入（write）过滤")),
+                ],
+                "includeSchema": [
+                    "type": "boolean",
+                    "description": .string(CoreLocalization.text("是否返回完整 inputSchema；指定 names/source 或少量关键词命中时默认返回，无条件浏览目录时默认省略以节省上下文")),
+                ],
+            ],
+            "additionalProperties": false,
+        ]
+
+        let callSchema: JSONValue = [
+            "type": "object",
+            "properties": [
+                "tool": [
+                    "type": "string",
+                    "description": .string(CoreLocalization.text("通过 asky_discover_tools 发现的目标工具名称")),
+                ],
+                "arguments": [
+                    "type": "object",
+                    "description": .string(CoreLocalization.text("传给目标工具的参数对象，无参数时可省略或传空对象")),
+                ],
+            ],
+            "required": ["tool"],
+            "additionalProperties": false,
+        ]
+
+        return [
+            ToolDefinition(
+                name: discoverToolsName,
+                summary: discoverSummary,
+                inputSchema: discoverSchema,
+                source: .askySettings,
+                effect: .read,
+                confirmation: .never,
+                externallyExposable: true,
+                agentExposable: false
+            ),
+            ToolDefinition(
+                name: callToolName,
+                summary: CoreLocalization.text("执行通过 asky_discover_tools 发现的 Asky 工具，写操作会自动触发 Asky 原生确认"),
+                inputSchema: callSchema,
+                source: .askySettings,
+                effect: .write,
+                writeKind: .handoff,
+                confirmation: .always,
+                externallyExposable: true,
+                agentExposable: false
+            ),
+        ]
+    }
+
+    private struct SourceSummary {
+        let source: DataSourceID
+        let count: Int
+        let readCount: Int
+        let writeCount: Int
+    }
+
+    private static func sourceSummary(for definitions: [ToolDefinition]) -> [SourceSummary] {
+        var counts: [DataSourceID: (read: Int, write: Int)] = [:]
+        for def in definitions {
+            var entry = counts[def.source] ?? (0, 0)
+            if def.effect == .write { entry.write += 1 } else { entry.read += 1 }
+            counts[def.source] = entry
+        }
+        return counts
+            .map { SourceSummary(source: $0.key, count: $0.value.read + $0.value.write, readCount: $0.value.read, writeCount: $0.value.write) }
+            .sorted { $0.source.rawValue < $1.source.rawValue }
+    }
+
+    private static func discoverTools(
+        authorized: [ToolDefinition],
+        instance: MCPInstance,
+        requestID: String,
+        arguments: JSONValue
+    ) -> ExecutionResult {
+        let obj: [String: JSONValue]
+        if arguments == .null {
+            obj = [:]
+        } else if let dict = arguments.objectValue {
+            obj = dict
+        } else {
+            return .failure(requestID, .invalidArguments, CoreLocalization.text("参数必须为 JSON 对象"), status: .rejected)
+        }
+
+        let query: String?
+        if let rawQuery = obj["query"], rawQuery != .null {
+            guard let s = rawQuery.stringValue else {
+                return .failure(requestID, .invalidArguments, CoreLocalization.format("参数 %@ 类型无效", "query"), status: .rejected)
+            }
+            let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            query = trimmed.isEmpty ? nil : trimmed
+        } else {
+            query = nil
+        }
+
+        let sourceFilter: DataSourceID?
+        let unmatchedSourceName: String?
+        if let rawSource = obj["source"], rawSource != .null {
+            guard let s = rawSource.stringValue else {
+                return .failure(requestID, .invalidArguments, CoreLocalization.format("参数 %@ 类型无效", "source"), status: .rejected)
+            }
+            let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                sourceFilter = nil
+                unmatchedSourceName = nil
+            } else if let resolved = resolveSourceID(trimmed) {
+                sourceFilter = resolved
+                unmatchedSourceName = nil
+            } else {
+                sourceFilter = nil
+                unmatchedSourceName = trimmed
+            }
+        } else {
+            sourceFilter = nil
+            unmatchedSourceName = nil
+        }
+
+        let requestedNames: Set<String>?
+        if let rawNames = obj["names"], rawNames != .null {
+            guard let arr = rawNames.arrayValue else {
+                return .failure(requestID, .invalidArguments, CoreLocalization.format("参数 %@ 类型无效", "names"), status: .rejected)
+            }
+            var parsed: Set<String> = []
+            for item in arr {
+                guard let name = item.stringValue else {
+                    return .failure(requestID, .invalidArguments, CoreLocalization.format("参数 %@ 类型无效", "names"), status: .rejected)
+                }
+                let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty { parsed.insert(trimmed) }
+            }
+            requestedNames = parsed.isEmpty ? nil : parsed
+        } else {
+            requestedNames = nil
+        }
+
+        let effectFilter: ToolEffect?
+        if let rawEffect = obj["effect"], rawEffect != .null {
+            guard let s = rawEffect.stringValue else {
+                return .failure(requestID, .invalidArguments, CoreLocalization.format("参数 %@ 类型无效", "effect"), status: .rejected)
+            }
+            let lower = s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if lower.isEmpty {
+                effectFilter = nil
+            } else if let eff = ToolEffect(rawValue: lower) {
+                effectFilter = eff
+            } else {
+                return .failure(requestID, .invalidArguments, CoreLocalization.text("参数 effect 仅支持 read 或 write"), status: .rejected)
+            }
+        } else {
+            effectFilter = nil
+        }
+
+        let explicitIncludeSchema: Bool?
+        if let rawInclude = obj["includeSchema"], rawInclude != .null {
+            guard let flag = rawInclude.boolValue else {
+                return .failure(requestID, .invalidArguments, CoreLocalization.format("参数 %@ 类型无效", "includeSchema"), status: .rejected)
+            }
+            explicitIncludeSchema = flag
+        } else {
+            explicitIncludeSchema = nil
+        }
+
+        var matched: [ToolDefinition]
+        if unmatchedSourceName != nil {
+            matched = []
+        } else {
+            matched = authorized
+            if let sourceFilter {
+                matched = matched.filter { $0.source == sourceFilter }
+            }
+            if let requestedNames {
+                matched = matched.filter { requestedNames.contains($0.name) }
+            }
+            if let effectFilter {
+                matched = matched.filter { $0.effect == effectFilter }
+            }
+            if let query {
+                let tokens = query.lowercased().split(whereSeparator: { $0.isWhitespace }).map(String.init)
+                matched = matched
+                    .compactMap { def -> (ToolDefinition, Int)? in
+                        let score = matchScore(def, tokens: tokens)
+                        return score > 0 ? (def, score) : nil
+                    }
+                    .sorted { lhs, rhs in
+                        if lhs.1 != rhs.1 { return lhs.1 > rhs.1 }
+                        return lhs.0.name < rhs.0.name
+                    }
+                    .map(\.0)
+            }
+        }
+
+        let isTargeted = requestedNames != nil || sourceFilter != nil || query != nil
+        let includeSchema = explicitIncludeSchema ?? (
+            requestedNames != nil
+                || sourceFilter != nil
+                || (isTargeted && matched.count <= Self.autoIncludeSchemaLimit)
+        )
+
+        let toolItems: [JSONValue] = matched.map { def in
+            var item: [String: JSONValue] = [
+                "name": .string(def.name),
+                "source": .string(def.source.rawValue),
+                "effect": .string(def.effect.rawValue),
+                "summary": .string(def.summary),
+            ]
+            if includeSchema {
+                var schema = def.inputSchema
+                if schema.objectValue == nil || schema["type"] == nil {
+                    schema = ["type": "object", "properties": [:]]
+                }
+                item["inputSchema"] = schema
+            }
+            return .object(item)
+        }
+
+        let allSourcesJSON: [JSONValue] = sourceSummary(for: authorized).map { s in
+            [
+                "source": .string(s.source.rawValue),
+                "count": .number(Double(s.count)),
+                "readCount": .number(Double(s.readCount)),
+                "writeCount": .number(Double(s.writeCount)),
+            ]
+        }
+
+        var output: [String: JSONValue] = [
+            "totalAuthorized": .number(Double(authorized.count)),
+            "matched": .number(Double(matched.count)),
+            "readOnly": .bool(instance.readOnly),
+            "schemasIncluded": .bool(includeSchema),
+            "sources": .array(allSourcesJSON),
+            "tools": .array(toolItems),
+        ]
+        if !includeSchema && !matched.isEmpty {
+            output["hint"] = .string(CoreLocalization.text(
+                "当前仅返回轻量目录以节省上下文；传 source、names、query 或 includeSchema: true 可获取完整 inputSchema，然后调用 asky_call_tool 执行"
+            ))
+        } else if matched.isEmpty {
+            if let unmatchedSourceName {
+                output["hint"] = .string(CoreLocalization.format(
+                    "未识别的数据源：%@，请参考 sources 字段中的已授权数据源",
+                    unmatchedSourceName
+                ))
+            } else if authorized.isEmpty {
+                output["hint"] = .string(CoreLocalization.text("当前实例尚未授权任何数据源，请在 Asky 设置中开启"))
+            } else {
+                output["hint"] = .string(CoreLocalization.text("未匹配到工具，请放宽 query 或参考 sources 字段中的已授权数据源"))
+            }
+        }
+        return ExecutionResult(requestID: requestID, status: .completed, output: .object(output))
+    }
+
+    private static func resolveSourceID(_ raw: String) -> DataSourceID? {
+        if let direct = DataSourceID(rawValue: raw) { return direct }
+        let normalized = normalizeIdentifier(raw)
+        return DataSourceID.allCases.first { candidate in
+            normalizeIdentifier(candidate.rawValue) == normalized
+                || sourceAliases(candidate).contains { normalizeIdentifier($0) == normalized }
+        }
+    }
+
+    private static func normalizeIdentifier(_ value: String) -> String {
+        value.lowercased().filter { $0 != "_" && $0 != "-" && !$0.isWhitespace }
+    }
+
+    private static func matchScore(_ def: ToolDefinition, tokens: [String]) -> Int {
+        let name = def.name.lowercased()
+        let summary = def.summary.lowercased()
+        let sourceRaw = def.source.rawValue.lowercased()
+        let aliases = sourceAliases(def.source).map { $0.lowercased() }
+        var total = 0
+        for token in tokens {
+            var tokenScore = 0
+            if name == token {
+                tokenScore = 100
+            } else if name.contains(token) {
+                tokenScore = 40
+            } else if sourceRaw == token || aliases.contains(token) {
+                tokenScore = 30
+            } else if sourceRaw.contains(token) || aliases.contains(where: { $0.contains(token) }) {
+                tokenScore = 20
+            } else if summary.contains(token) {
+                tokenScore = 15
+            } else {
+                return 0
+            }
+            total += tokenScore
+        }
+        return total
+    }
+
+    private static func sourceAliases(_ source: DataSourceID) -> [String] {
+        switch source {
+        case .calendar: ["日历", "日程", "会议", "event", "schedule"]
+        case .reminders: ["提醒", "提醒事项", "待办", "todo", "task"]
+        case .notes: ["备忘录", "苹果备忘录", "apple notes"]
+        case .contacts: ["通讯录", "联系人", "contact", "people"]
+        case .chrome: ["浏览器", "标签页", "书签", "tab", "bookmark", "browser"]
+        case .shortcuts: ["快捷指令", "shortcut"]
+        case .messages: ["短信", "信息", "imessage", "sms"]
+        case .terminal: ["终端", "命令行", "shell", "cli"]
+        case .memory: ["记忆", "个人记忆", "偏好", "preference"]
+        case .clipboard: ["剪贴板", "粘贴板", "pasteboard"]
+        case .maps: ["地图", "路线", "导航", "地点", "route", "place"]
+        case .plugins: ["插件", "扩展", "技能", "skill", "extension", "cli"]
+        case .web: ["网页", "联网", "搜索", "search", "fetch"]
+        case .snippets: ["文本片段", "片段", "模板", "snippet"]
+        case .quicklinks: ["快速链接", "快链", "链接", "quicklink"]
+        case .windowManagement: ["窗口", "分屏", "布局", "window", "tile", "room"]
+        case .systemActions: ["系统操作", "系统动作", "系统控制", "system"]
+        case .askySettings: ["设置", "状态", "配置", "计算器", "settings", "status", "calculator"]
+        case .notepad: ["记事本", "笔记", "markdown", "note"]
+        case .conversations: ["对话", "聊天记录", "历史对话", "chat", "history"]
+        case .launcher: ["启动器", "搜索", "打开", "open", "search"]
+        }
     }
 
     public func listResources(credential: String) async -> [MCPResourceDescriptor]? {
