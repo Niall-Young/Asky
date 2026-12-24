@@ -4686,11 +4686,14 @@ enum SettingsRegression {
         precondition(MCPToolFilter(scope: .write, query: "tool_499").matches(in: many) == [many[499]])
 
         func listHeight(_ count: Int) -> CGFloat {
-            let list = MCPToolList(tools: Array(many.prefix(count)), disabled: []) { _, _ in }
+            let list = MCPToolList(tools: Array(many.prefix(count)), disabled: [], filter: MCPToolFilter()) { _, _ in }
             let host = NSHostingView(rootView: list.frame(width: 480))
             return host.fittingSize.height
         }
-        precondition(listHeight(20) - listHeight(10) >= 10 * SettingsMetrics.rowMinHeight,
+        let eight = listHeight(8), nine = listHeight(9), ten = listHeight(10)
+        precondition(abs((nine - eight) - (ten - nine)) <= 1,
+                     "Crossing the search threshold must add only a tool row to the card")
+        precondition(listHeight(20) - ten >= 10 * SettingsMetrics.rowMinHeight,
                      "Additional tools must extend the settings page without a separate scrolling area")
     }
 

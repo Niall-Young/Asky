@@ -80,6 +80,7 @@ struct ExternalMCPEditor: View, Equatable {
     @State private var saving = false
     @State private var loaded = false
     @State private var deleting = false
+    @State private var toolFilter = MCPToolFilter()
     @State private var errorText: String?
 
     // Other servers publish through the same snapshot. Compare only this editor’s inputs.
@@ -120,10 +121,10 @@ struct ExternalMCPEditor: View, Equatable {
                 }
                 if let id {
                     Section {
-                        ExternalMCPToolsSection(app: app, state: state, id: id)
+                        ExternalMCPToolsSection(app: app, state: state, id: id, filter: toolFilter)
                             .equatable()
                     } header: {
-                        ExternalMCPToolsHeader(app: app, state: state, id: id)
+                        ExternalMCPToolsHeader(app: app, state: state, id: id, filter: $toolFilter)
                     }
                 }
             }

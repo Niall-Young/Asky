@@ -95,7 +95,9 @@ Asky 的官方功能随应用提供，需要更多功能时可以[开发自己�
 
 远程服务详情中显示「需授权」时，点击 **授权登录**，在浏览器中完成 OAuth 授权。支持动态注册的服务无需填写客户端信息。其他服务可在 **OAuth（可选）** 中填写 Client ID 和以空格分隔的 Scopes。OAuth 令牌保存在钥匙串中，不会显示在 JSON 编辑器里。
 
-启用的服务会在启动时自动连接。点击服务可查看各工具的权限，勾选或取消勾选即可启用或停用工具。启用的工具超过 24 个时，Asky 会按需检索和加载。只有 Asky 内置 AI 能调用这些工具。
+启用的服务会在启动时自动连接。点击服务可查看各工具的权限，勾选或取消勾选即可启用或停用工具。服务提供的工具超过 8 个时，可在列表上方搜索，或点击漏斗图标按权限筛选。
+
+启用的工具超过 24 个时，Asky 会按需检索和加载。只有 Asky 内置 AI 能调用这些工具。
 
 仅添加可信服务。本地命令会以当前用户身份运行。请将密钥放在环境变量或请求头中，避免写入参数和 URL。环境变量值和请求头值保存在钥匙串中，JSON 编辑器会显示明文。配置备份不包含外部 MCP 服务。
 
@@ -328,7 +330,9 @@ The list shows each server’s name and whether it’s enabled. Select a server 
 
 If a remote server’s details show **Authorization required**, select **Sign in** and complete OAuth authorization in your browser. Servers that support dynamic registration need no client details. For other servers, enter the Client ID and space-separated Scopes under **OAuth (optional)**. OAuth tokens stay in Keychain and never appear in the JSON editor.
 
-Enabled servers connect at startup. Select a server to review each tool’s permissions and use the checkboxes to enable or disable individual tools. When more than 24 tools are enabled, Asky searches for and loads them on demand. Only Asky’s built-in AI can use these tools.
+Enabled servers connect at startup. Select a server to review each tool’s permissions and use the checkboxes to enable or disable individual tools. If a server offers more than 8 tools, use the search field above the list or click the funnel icon to filter by permission.
+
+When more than 24 tools are enabled, Asky searches for and loads them on demand. Only Asky’s built-in AI can use these tools.
 
 Only add servers you trust. Local commands run as your user. Put secrets in environment variables or request headers and keep them out of arguments and URLs. Asky stores environment and header values in Keychain and shows them in plain text in the JSON editor. Configuration backups exclude external MCP servers.
 

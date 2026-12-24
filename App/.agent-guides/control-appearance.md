@@ -16,6 +16,8 @@ Use the AI form's shared calendar and time pickers across the app. Use `FormTemp
 
 Use medium weight (500) for Settings module titles. Align section headings with the leading edge of row content using the shared row inset.
 
+Keep Settings list search and filter controls outside the list card. In a section header, place the title on the left and the controls on the right.
+
 In Settings lists, use `SettingsListGlyph` for leading monochrome icons, including add actions. Apply `.settingsListIcon()` to command artwork. Use `SettingsMetrics.listIconSpacing` between the icon and title so add rows and items share the same alignment.
 
 Use `LauncherSingleColumn` and `LauncherField` for single-column Launcher forms. Use `LauncherEditorColumns` for two-column editors such as Snippets, Quicklinks and Quick Actions. Center the two equal-width columns as a group. Use leading checkboxes in both Launcher form layouts. Use the small native macOS switch through `.settingsSwitch` in Settings. Reserve the selected brand color for these switches when on, Settings radio buttons, the soft glow at the bottom of the Settings sidebar, the user's chat bubbles, and the brief flash on the alignment guides that snap the launcher or Settings window (the horizontal guide for top alignment, both vertical guides together for horizontal alignment). Keep the glow behind the list so text and icons stay fully visible. Use neutral colors for other actions and selections, keeping destructive actions visually distinct.

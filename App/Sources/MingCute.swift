@@ -6,6 +6,8 @@ import SwiftUI
 enum MingCute {
     static let assets: [String: String] = [
         "magnifyingglass": "MingCute-search",
+        "filter": "MingCute-filter",
+        "filter.fill": "MingCute-filled-filter",
         "xmark": "MingCute-close",
         "xmark.circle.fill": "MingCute-filled-close_circle",
         "checkmark": "MingCute-check",

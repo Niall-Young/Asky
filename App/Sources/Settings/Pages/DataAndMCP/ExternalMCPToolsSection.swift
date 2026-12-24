@@ -89,6 +89,13 @@ struct ExternalMCPToolsHeader: View {
     let app: AppModel
     let state: MCPServerState
     let id: String
+    @Binding var filter: MCPToolFilter
+    private static let searchThreshold = 8
+
+    private var connectedAt: Date? {
+        guard case .connected(_, let date) = state.status else { return nil }
+        return date
+    }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -106,6 +113,9 @@ struct ExternalMCPToolsHeader: View {
                 }
             }
             Spacer(minLength: 4)
+            if case .connected(let tools, _) = state.status, tools.count > Self.searchThreshold {
+                MCPToolFilterControls(filter: $filter)
+            }
             SettingsIconButton(systemImage: "arrow.clockwise", isLoading: state.status == .connecting) {
                 Task { await app.tools.externalMCP.reconnect(id: id) }
             }
@@ -120,6 +130,34 @@ struct ExternalMCPToolsHeader: View {
             }
         }
         .padding(.trailing, SettingsMetrics.rowHorizontalPadding - 6)
+        .onChange(of: connectedAt) { filter = MCPToolFilter() }
+    }
+}
+
+private struct MCPToolFilterControls: View {
+    @Binding var filter: MCPToolFilter
+    @FocusState private var focused: Bool
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        SettingsSearchField(query: $filter.query, focus: $focused, placeholder: L10n.text("搜索…"),
+                            identifier: "external-mcp-tools-search", surface: .page)
+            .overlay(alignment: .leading) { SettingsSearchField.magnifier.padding(.leading, 10) }
+            .settingsInputChrome(scheme: scheme, focused: focused, cornerRadius: 8)
+            .frame(minWidth: 100, maxWidth: SettingsMetrics.searchFieldWidth)
+            .layoutPriority(-1)
+        SettingsChoice(selection: $filter.scope,
+                       options: [(.all, L10n.text("全部")), (.readOnly, MCPToolPermission.readOnly.title),
+                                 (.write, MCPToolPermission.write.title)],
+                       triggerLabel: AnyView(
+                           Image(mingCute: filter.scope == .all ? "filter" : "filter.fill",
+                                 size: SettingsMetrics.rowActionGlyphSize)
+                               .foregroundStyle(ThemeColor.kIconSubtle)
+                               .frame(width: SettingsMetrics.rowActionSize, height: SettingsMetrics.rowActionSize)
+                               .contentShape(Rectangle())
+                       ))
+            .accessibilityLabel(L10n.text("访问权限"))
+            .help(L10n.text("访问权限"))
     }
 }
 
@@ -127,14 +165,15 @@ struct ExternalMCPToolsSection: View, Equatable {
     let app: AppModel
     let state: MCPServerState
     let id: String
+    let filter: MCPToolFilter
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.app === rhs.app && lhs.id == rhs.id && lhs.state == rhs.state
+        lhs.app === rhs.app && lhs.id == rhs.id && lhs.filter == rhs.filter && lhs.state == rhs.state
     }
 
     var body: some View {
         if case .connected(let tools, let connectedAt) = state.status, !tools.isEmpty {
-            MCPToolList(tools: tools, disabled: Set(state.disabledTools)) { name, enabled in
+            MCPToolList(tools: tools, disabled: Set(state.disabledTools), filter: filter) { name, enabled in
                 Task {
                     do { try await app.tools.externalMCP.setToolEnabled(enabled, remoteName: name, serverID: id) }
                     catch { app.settingsToast.showError(error.localizedDescription) }
@@ -173,32 +212,13 @@ struct ExternalMCPToolsSection: View, Equatable {
 struct MCPToolList: View {
     let tools: [ExternalMCPTool]
     let disabled: Set<String>
+    let filter: MCPToolFilter
     let setEnabled: (String, Bool) -> Void
-    @State private var filter = MCPToolFilter()
     @State private var results: [ExternalMCPTool]?
-    @FocusState private var focused: Bool
-    @Environment(\.colorScheme) private var scheme
-    private static let searchThreshold = 8
 
     var body: some View {
         let matches = results ?? tools
-        VStack(spacing: 0) {
-            if tools.count > Self.searchThreshold || filter != MCPToolFilter() {
-                HStack(spacing: 10) {
-                    SettingsSearchField(query: $filter.query, focus: $focused, placeholder: L10n.text("搜索…"),
-                                        identifier: "external-mcp-tools-search", surface: .page)
-                        .overlay(alignment: .leading) { SettingsSearchField.magnifier.padding(.leading, 10) }
-                        .settingsInputChrome(scheme: scheme, focused: focused, cornerRadius: 8)
-                    SettingsChoice(selection: $filter.scope,
-                                   options: [(.all, L10n.text("全部")), (.readOnly, MCPToolPermission.readOnly.title),
-                                             (.write, MCPToolPermission.write.title)],
-                                   triggerSize: .compact)
-                        .fixedSize()
-                        .accessibilityLabel(L10n.text("访问权限"))
-                }
-                .padding(.vertical, SettingsMetrics.rowVerticalPadding)
-                SettingsCardDivider().padding(.horizontal, -SettingsMetrics.rowHorizontalPadding)
-            }
+        Group {
             if matches.isEmpty {
                 Text(L10n.text("没有匹配的内容"))
                     .foregroundStyle(ThemeColor.kTextSubtle)
