@@ -49,10 +49,7 @@ struct DataAndMCPSettingsView: View {
     }
 
     private var askyMCPSummary: String {
-        if app.isMCPListening {
-            return String(format: L10n.text("监听中 · %d 个应用"), instances.filter(\.enabled).count)
-        }
-        return mcpEnabledBinding().wrappedValue ? L10n.text("已启用") : L10n.text("未启用")
+        mcpEnabledBinding().wrappedValue ? L10n.text("已启用") : L10n.text("未启用")
     }
 
     private var rootView: some View {

@@ -1494,7 +1494,6 @@
 "远程" = "Remote";
 "值" = "Value";
 "未启用" = "Off";
-"监听中 · %d 个应用" = "Listening · %d apps";
 "添加服务后，Asky 的 AI 即可使用它提供的工具" = "Add a server to make its tools available to Asky’s AI";
 "未连接" = "Disconnected";
 "连接失败" = "Connection failed";
