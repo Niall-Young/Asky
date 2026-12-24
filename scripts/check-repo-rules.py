@@ -1445,14 +1445,19 @@ def _runtime_error(rel: Path, code: str, pos: int, message: str) -> str:
 def _execution_scopes(code: str):
     """Yield (opening brace, end, executor) for boundaries, ignoring ordinary nested blocks."""
     actors = _find_type_body(code, re.compile(r'\bactor\s+\w+[^{]*\{'))
-    for decl, body, start in _find_type_body(code, re.compile(r'\bfunc\s+\w+[^{;]*\{')):
-        params = code.find('(', decl.start(), start)
-        if params < 0:
+    for decl in re.finditer(r'\bfunc\s+\w+\s*(?:<[^{};]+?>\s*)?\(', code):
+        # Default closures can contain braces before the function's async/throws clause.
+        params_end = _skip_balanced(code, decl.end() - 1, '(', ')')
+        tail = re.match(r'([^{};]*)\{', code[params_end:])
+        if not tail:
             continue
-        signature = code[_skip_balanced(code, params, '(', ')'):start]
+        start = params_end + tail.end() - 1
+        span = _extract_brace_block(code, start)
+        if not span:
+            continue
         isolated = any(a < start < a + len(b) for _, b, a in actors)
-        kind = 'pool' if isolated or re.match(r'\s*async\b', signature) else 'sync'
-        yield start, start + len(body), kind
+        kind = 'pool' if isolated or re.match(r'\s*async\b', tail[1]) else 'sync'
+        yield start, span[1], kind
 
     calls = re.compile(
         r'(?P<task>\bTask(?:\s*<[^{};]+?>)?(?:\s*\.\s*(?:detached|init))?)'
@@ -1570,11 +1575,12 @@ def check_subprocess_tree_termination(root: Path) -> list[str]:
         'Packages/KulaCore/Sources/DirectActions/Terminal.swift',
         'Packages/KulaCore/Sources/ToolService/PluginProcess.swift',
     }
+    raw_kill = re.compile(r'\b(?:(?:Darwin|Glibc|Foundation|C|libc)\s*\.\s*)?kill\s*\(')
     for rel, code in _runtime_sources(root, ('kill',)):
         if rel.as_posix() in modules:
             continue
-        for call in re.finditer(r'\bkill\s*\(', code):
-            if not re.search(r'\bfunc\s+$', code[:call.start()]):
+        for call in raw_kill.finditer(code):
+            if not re.search(r'(?:\bfunc\s+|\.\s*)$', code[:call.start()]):
                 errors.append(_runtime_error(rel, code, call.start(),
                     '[E29] Raw kill can orphan descendants. Use PluginProcessTree.terminate for the process tree.'))
     return errors

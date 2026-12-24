@@ -915,6 +915,14 @@ class RuntimeSafetyTests(unittest.TestCase):
         ''')
         self.assertLines(rules.check_cooperative_pool_blocking, 'E27', [4, 6, 8, 9, 10, 12])
 
+    def test_e27_skips_default_closures_before_async_signature(self):
+        self.swift('''func run(cb: () -> Void = {}) async { p.waitUntilExit() }
+            func load<T: Sendable>(_ value: T, cb: () -> Void = { done() })
+                async throws -> Data? { try input.readToEnd() }
+            func worker(cb: () async -> Void = {}) { p.waitUntilExit() }
+        ''')
+        self.assertLines(rules.check_cooperative_pool_blocking, 'E27', [1, 3])
+
     def test_e27_allows_blocking_workers_and_ignores_noncode(self):
         self.swift('''func worker(callback: () async -> Void) { p.waitUntilExit() }
             func run() async {
@@ -994,8 +1002,16 @@ class RuntimeSafetyTests(unittest.TestCase):
             let sample = "Darwin.kill(pid, SIGKILL)"
             func kill() {}
             kill(pid, SIGTERM)
-            Darwin.kill (pid, SIGKILL)''')
-        self.assertLines(rules.check_subprocess_tree_termination, 'E29', [6, 7])
+            Darwin.kill(pid, SIGKILL)
+            skill(pid)
+            worker.kill()
+            self.kill(pid)
+            worker . kill(pid)
+            Glibc.kill(pid, SIGTERM)
+            Foundation.kill(pid, SIGTERM)
+            C.kill(pid, SIGTERM)
+            libc . kill (pid, SIGTERM)''')
+        self.assertLines(rules.check_subprocess_tree_termination, 'E29', [6, 7, 12, 13, 14, 15])
 
     def test_e30_display_link_and_file_panels_allow_alerts(self):
         self.swift('''window.displayLink(target: proxy, selector: tick)

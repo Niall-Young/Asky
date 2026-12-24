@@ -10,7 +10,11 @@ extension NSSavePanel {
             onSelect(url)
         }
         if let window = NSApp.keyWindow {
-            beginSheetModal(for: window, completionHandler: completion)
+            if window.attachedSheet == nil {
+                beginSheetModal(for: window, completionHandler: completion)
+            } else if !(window.attachedSheet is NSSavePanel) {
+                begin(completionHandler: completion)
+            }
         } else {
             begin(completionHandler: completion)
         }
