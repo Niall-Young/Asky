@@ -85,6 +85,9 @@ final class ScreenshotScrollSession {
     private var warningResetTask: Task<Void, Never>?
     private var localKeyMonitor: Any?
     private var globalKeyMonitor: Any?
+    private var workspaceObservers: [NSObjectProtocol] = []
+    private var scrollingPID: pid_t?
+    private var permissionTask: Task<Void, Never>?
     private var isDismissed = false
     private var isFinishing = false
 
@@ -109,6 +112,7 @@ final class ScreenshotScrollSession {
     }
 
     isolated deinit {
+        stopAutoScroll()
         tearDownUI()
     }
 
@@ -154,6 +158,8 @@ final class ScreenshotScrollSession {
         localKeyMonitor = nil
         if let globalKeyMonitor { NSEvent.removeMonitor(globalKeyMonitor) }
         globalKeyMonitor = nil
+        for token in workspaceObservers { NSWorkspace.shared.notificationCenter.removeObserver(token) }
+        workspaceObservers.removeAll()
         ScreenshotTooltipPresenter.shared.hide()
         borderPanel?.orderOut(nil)
         borderPanel?.close()
@@ -391,16 +397,17 @@ final class ScreenshotScrollSession {
     // MARK: - Auto-Scroll
 
     private func toggleAutoScroll() {
-        if autoScrollTask != nil {
+        if autoScrollTask != nil || permissionTask != nil {
             stopAutoScroll()
             return
         }
         guard state.phase != .reachedLimit else { return }
 
-        Task { @MainActor [weak self] in
-            guard let self, !self.isDismissed else { return }
+        permissionTask = Task { @MainActor [weak self] in
             let access = await SystemPermissions.state(.accessibility)
-            guard !self.isDismissed else { return }
+            guard let self, !Task.isCancelled else { return }
+            self.permissionTask = nil
+            guard !self.isDismissed, !self.isFinishing, self.state.phase != .reachedLimit else { return }
             guard access == .authorized else {
                 let colorScheme: ColorScheme = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .dark : .light
                 PermissionAuthorizationWindow.shared.show(.accessibility, colorScheme: colorScheme)
@@ -417,7 +424,11 @@ final class ScreenshotScrollSession {
         let primaryMaxY = ScreenshotCaptureEngine.primaryScreenMaxY(from: NSScreen.screens)
         let centerAppKit = CGPoint(x: selectionInScreen.midX, y: selectionInScreen.midY)
         let centerCG = CGPoint(x: centerAppKit.x, y: primaryMaxY - centerAppKit.y)
-        let resolvedPID = resolveScrollTargetPID(at: centerAppKit, primaryMaxY: primaryMaxY)
+        guard let resolvedPID = targetPID ?? resolveScrollTargetPID(at: centerAppKit, primaryMaxY: primaryMaxY) else {
+            stopAutoScroll()
+            return
+        }
+        scrollingPID = resolvedPID
 
         autoScrollTask = Task { @MainActor [weak self] in
             var stagnantTicks = 0
@@ -425,6 +436,10 @@ final class ScreenshotScrollSession {
 
             while !Task.isCancelled {
                 guard let self, !self.isDismissed, self.state.phase != .reachedLimit else { break }
+                guard self.resolveScrollTargetPID(at: centerAppKit, primaryMaxY: primaryMaxY) == resolvedPID else {
+                    self.stopAutoScroll()
+                    break
+                }
                 self.postScrollTick(atCGPoint: centerCG, targetPID: resolvedPID)
                 try? await Task.sleep(for: .milliseconds(90))
                 guard !Task.isCancelled, !self.isDismissed else { break }
@@ -446,6 +461,9 @@ final class ScreenshotScrollSession {
     }
 
     private func stopAutoScroll() {
+        permissionTask?.cancel()
+        permissionTask = nil
+        scrollingPID = nil
         autoScrollTask?.cancel()
         autoScrollTask = nil
         if state.phase == .autoScrolling {
@@ -454,18 +472,16 @@ final class ScreenshotScrollSession {
     }
 
     private func resolveScrollTargetPID(at appKitPoint: CGPoint, primaryMaxY: CGFloat) -> pid_t? {
-        if let targetPID { return targetPID }
         var excluded = extraExcludedWindowIDs
         excluded.formUnion(windowIDs)
         let candidates = ScreenshotCaptureEngine.currentWindowCandidates(
             primaryMaxY: primaryMaxY,
-            excludingPIDs: [ProcessInfo.processInfo.processIdentifier],
-            excludingWindowIDs: excluded
+            excludingPIDs: [], excludingWindowIDs: excluded, includeFloatingOverlays: true
         )
         return candidates.first(where: { $0.frame.contains(appKitPoint) })?.ownerPID
     }
 
-    private func postScrollTick(atCGPoint cgPoint: CGPoint, targetPID: pid_t?) {
+    private func postScrollTick(atCGPoint cgPoint: CGPoint, targetPID: pid_t) {
         guard let event = CGEvent(
             scrollWheelEvent2Source: nil,
             units: .pixel,
@@ -476,13 +492,7 @@ final class ScreenshotScrollSession {
         ) else { return }
         event.location = cgPoint
 
-        if selectionInScreen.contains(NSEvent.mouseLocation) {
-            event.post(tap: .cghidEventTap)
-        } else if let targetPID {
-            event.postToPid(targetPID)
-        } else {
-            event.post(tap: .cghidEventTap)
-        }
+        event.postToPid(targetPID)
     }
 
     // MARK: - Reset, Cancel & Finish
@@ -560,7 +570,7 @@ final class ScreenshotScrollSession {
             guard let self else { return }
             let stitched: CGImage? = await withCheckedContinuation { continuation in
                 self.processingQueue.async { [stitcher = self.stitcher] in
-                    continuation.resume(returning: stitcher.makeStitchedImage())
+                    continuation.resume(returning: stitcher.takeStitchedImage())
                 }
             }
             let savedLabel = self.label
@@ -590,12 +600,22 @@ final class ScreenshotScrollSession {
             return self.handleKeyDown(event) ? nil : event
         }
         globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            // Observe Escape globally so users can cancel scrolling even while focus is on the target app.
-            if Int(event.keyCode) == 53 {
-                Task { @MainActor [weak self] in
-                    self?.cancel()
+            _ = self?.handleKeyDown(event)
+        }
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
+            let token = workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if name == NSWorkspace.didActivateApplicationNotification, let pid,
+                       pid == ProcessInfo.processInfo.processIdentifier || pid == (self.scrollingPID ?? self.targetPID) {
+                        return
+                    }
+                    self.stopAutoScroll()
                 }
             }
+            workspaceObservers.append(token)
         }
     }
 

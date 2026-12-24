@@ -132,7 +132,7 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
     private var isClosed = false
 
     init(image: CGImage, artwork: ScreenshotArtwork?, initialPanel: ScreenshotEditorPanelMode,
-         entryPanel: ScreenshotEditorPanelMode? = nil,
+         scaleFactor: CGFloat = 1, entryPanel: ScreenshotEditorPanelMode? = nil,
          returnSource: ScreenshotEditorReturnSource = .standalone,
          defaultBeautifySettings: ScreenshotBeautifySettings = .init(),
          onBeautifySettingsChange: ((ScreenshotBeautifySettings) -> Void)? = nil,
@@ -143,7 +143,7 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
             NSScreen.screens.first { $0.frame.contains(CGPoint(x: rect.midX, y: rect.midY)) }
         }
         let screen = originScreen ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
-        let scale = screen?.backingScaleFactor ?? 2
+        let scale = scaleFactor.isFinite && scaleFactor > 0 ? scaleFactor : 1
         let viewport = CGRect(x: 0, y: 0, width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
         let source = artwork ?? ScreenshotArtwork(image: image, viewport: viewport, document: .init())
         let resolvedReturnSource: ScreenshotEditorReturnSource = onReturnToSelection != nil ? .selection : returnSource
@@ -748,8 +748,8 @@ struct BeautifyPreview<Content: View>: View {
             let path = shape.path(in: rect)
             for (y, radius, opacity) in [(ambient, blur, 0.50), (contact, blur * 0.24, 0.29)] {
                 var pass = context
-                pass.addFilter(.shadow(color: .black.opacity(strength * opacity), radius: radius * scale * 0.5,
-                                       y: y * scale, options: .shadowOnly))
+                pass.addFilter(.shadow(color: .black.opacity(strength * opacity), radius: radius * scale * layout.renderScale * 0.5,
+                                       y: y * scale * layout.renderScale, options: .shadowOnly))
                 pass.drawLayer { layer in
                     layer.clip(to: path)
                     layer.draw(image, in: rect)
@@ -769,10 +769,12 @@ struct BeautifyPreview<Content: View>: View {
                 let dot = ScreenshotRGBColor(hex: dark ? 0x484b55 : 0xc5c9d3)
                 context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(cgColor: base.cgColor)))
                 var dots = Path()
-                for y in stride(from: CGFloat(10), to: layout.canvas.height, by: 20) {
-                    for x in stride(from: CGFloat(10), to: layout.canvas.width, by: 20) {
-                        dots.addEllipse(in: CGRect(x: (x - 1) * scale, y: size.height - (y + 1) * scale,
-                                                   width: 2 * scale, height: 2 * scale))
+                let step = max(20 * scale, max(size.width, size.height) / 100, 1)
+                let radius = step / 20
+                for y in stride(from: step / 2, to: size.height, by: step) {
+                    for x in stride(from: step / 2, to: size.width, by: step) {
+                        dots.addEllipse(in: CGRect(x: x - radius, y: size.height - y - radius,
+                                                   width: 2 * radius, height: 2 * radius))
                     }
                 }
                 context.fill(dots, with: .color(Color(cgColor: dot.cgColor)))

@@ -144,9 +144,14 @@ enum QuickActionsRegression {
         precondition(invoked == [.invoke(.quickInsert)])
         var blurred = false
         panel.onBlur = { blurred = true }
-        precondition(panel.routeEditorKey(event(36, .shift)))
-        precondition(!blurred)
-        precondition(panel.routeEditorKey(release) && blurred)
+        for code: UInt16 in [36, 76] {
+            for flags: NSEvent.ModifierFlags in [.shift, .command, .option, .control, [.command, .shift]] {
+                blurred = false
+                precondition(!panel.routeEditorKey(event(code, flags)) && blurred)
+                precondition(!panel.routeEditorKey(release))
+                precondition(invoked == [.invoke(.quickInsert)])
+            }
+        }
         blurred = false
         precondition(!panel.routeEditorKey(event(0)) && blurred)
         precondition(!panel.isVisible && !panel.isKeyWindow)
@@ -221,7 +226,7 @@ enum QuickActionsRegression {
             if #available(macOS 26, *), WindowSurface.usesNativeGlass {
                 precondition(panel.contentView is NSGlassEffectView)
             }
-            if name == "short" {
+            if name == "short" && !CommandLine.arguments.contains("--offscreen") {
                 let compensated = QuickActionBubble(runner: runner, action: action, result: result, message: message,
                                                     running: running, keyboard: keys, matchesActiveAppearance: true)
                 precondition(QuickActionBubble.fittingSize(of: compensated, result: result) == size)

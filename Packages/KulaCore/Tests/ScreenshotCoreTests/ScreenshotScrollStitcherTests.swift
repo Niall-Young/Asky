@@ -5,6 +5,16 @@ import Testing
 
 @Suite("ScreenshotScrollStitcher")
 struct ScreenshotScrollStitcherTests {
+    @Test func hardHeightLimitAndConsumingExport() {
+        #expect(ScreenshotScrollStitchConfig().maxTotalPixelHeight == 16_000)
+        let stitcher = ScreenshotScrollStitcher(config: .init(maxTotalPixelHeight: 30_000))
+        let oversized = Self.makeSyntheticDocument(width: 100, height: 16_001)
+        #expect(stitcher.append(image: oversized) == .reachedHeightLimit(totalPixelSize: CGSize(width: 100, height: 16_000)))
+        let result = stitcher.takeStitchedImage()
+        #expect(result?.height == 16_000)
+        #expect(stitcher.isEmpty && stitcher.totalHeight == 0 && stitcher.makePreviewImage() == nil)
+    }
+
     // MARK: - Synthetic Document Helpers
 
     private static let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!

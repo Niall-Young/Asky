@@ -75,11 +75,11 @@ public enum ScreenshotBeautifyRenderer {
         // radii shape the silhouette. Decoration-only previews retain their white placeholder.
         var caster = source
         if let source, strength > 0, layout.cornerRadii != .zero {
-            guard let clipped = bitmap(source.width, source.height, space: space) else { return nil }
+            guard let clipped = bitmap(Int(layout.frame.width), Int(layout.frame.height), space: space) else { return nil }
             clipped.translateBy(x: -layout.frame.minX, y: -layout.frame.minY)
             clipped.addPath(path)
             clipped.clip()
-            clipped.interpolationQuality = .none
+            clipped.interpolationQuality = layout.renderScale < 1 ? .high : .none
             clipped.draw(source, in: layout.content)
             guard let image = clipped.makeImage() else { return nil }
             caster = image
@@ -94,7 +94,8 @@ public enum ScreenshotBeautifyRenderer {
             for (offset, softness, opacity) in [(ambient, blur, 0.50), (contact, blur * 0.24, 0.29)] {
                 ctx.saveGState()
                 ctx.translateBy(x: -shift, y: 0)
-                ctx.setShadow(offset: CGSize(width: shift * factor, height: -offset * factor), blur: softness * factor,
+                ctx.setShadow(offset: CGSize(width: shift * factor, height: -offset * factor * layout.renderScale),
+                              blur: softness * factor * layout.renderScale,
                               color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: strength * opacity))
                 if let caster {
                     ctx.draw(caster, in: layout.content)
@@ -110,7 +111,7 @@ public enum ScreenshotBeautifyRenderer {
                 ctx.addPath(path)
                 ctx.clip()
             }
-            ctx.interpolationQuality = .none
+            ctx.interpolationQuality = layout.renderScale < 1 ? .high : .none
             ctx.draw(caster, in: layout.content)
         } else {
             ctx.setFillColor(CGColor(gray: 1, alpha: 1))

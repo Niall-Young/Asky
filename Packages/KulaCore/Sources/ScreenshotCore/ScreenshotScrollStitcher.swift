@@ -19,7 +19,7 @@ public struct ScreenshotScrollStitchConfig: Equatable, Sendable {
     public var minNormalizedCorrelation: Double
 
     public init(
-        maxTotalPixelHeight: Int = 30_000,
+        maxTotalPixelHeight: Int = 16_000,
         minShiftPixels: Int = 4,
         maxShiftFraction: Double = 0.85,
         rightScrollbarIgnoreFraction: Double = 0.06,
@@ -27,7 +27,7 @@ public struct ScreenshotScrollStitchConfig: Equatable, Sendable {
         maxMeanAbsoluteDiff: Double = 10.0,
         minNormalizedCorrelation: Double = 0.82
     ) {
-        self.maxTotalPixelHeight = maxTotalPixelHeight
+        self.maxTotalPixelHeight = min(16_000, max(1, maxTotalPixelHeight))
         self.minShiftPixels = minShiftPixels
         self.maxShiftFraction = maxShiftFraction
         self.rightScrollbarIgnoreFraction = rightScrollbarIgnoreFraction
@@ -100,7 +100,9 @@ public final class ScreenshotScrollStitcher: @unchecked Sendable {
     private var acceptedFrameCount: Int = 0
 
     public init(config: ScreenshotScrollStitchConfig = .init()) {
-        self.config = config
+        var bounded = config
+        bounded.maxTotalPixelHeight = min(16_000, max(1, config.maxTotalPixelHeight))
+        self.config = bounded
     }
 
     public var pixelSize: CGSize {
@@ -188,6 +190,12 @@ public final class ScreenshotScrollStitcher: @unchecked Sendable {
         return Self.makeCGImage(fromBGRA: combined, width: width, height: finalHeight, colorSpace: colorSpace)
     }
 
+    /// Final export consumes the strips and the previous analysis frame.
+    public func takeStitchedImage() -> CGImage? {
+        defer { reset() }
+        return makeStitchedImage()
+    }
+
     /// Renders a lightweight downscaled preview image for real-time scrolling feedback.
     public func makePreviewImage(maxWidth: Int = 280, maxHeight: Int = 2400) -> CGImage? {
         let finalHeight = totalHeight
@@ -251,6 +259,13 @@ public final class ScreenshotScrollStitcher: @unchecked Sendable {
         height: Int,
         colorSpace: CGColorSpace
     ) -> ScreenshotScrollFrameOutcome {
+        if lastCommitted == nil, height > config.maxTotalPixelHeight {
+            let rows = config.maxTotalPixelHeight
+            return appendTightBGRA(bgra.prefix(rows * width * 4), width: width, height: rows, colorSpace: colorSpace)
+        }
+        if totalHeight >= config.maxTotalPixelHeight {
+            return .reachedHeightLimit(totalPixelSize: pixelSize)
+        }
         let frame = analyzeFrame(bgra: bgra, width: width, height: height)
 
         guard let prev = lastCommitted else {
@@ -264,15 +279,12 @@ public final class ScreenshotScrollStitcher: @unchecked Sendable {
             self.lockedStickyTop = 0
             self.lastCommitted = frame
             self.acceptedFrameCount = 1
+            if height == config.maxTotalPixelHeight { return .reachedHeightLimit(totalPixelSize: pixelSize) }
             return .initial(pixelSize: pixelSize)
         }
 
         guard width == self.width, height == self.frameHeight else {
             return .dimensionMismatch
-        }
-
-        if totalHeight >= config.maxTotalPixelHeight {
-            return .reachedHeightLimit(totalPixelSize: pixelSize)
         }
 
         // Fast check: did the frame actually move?

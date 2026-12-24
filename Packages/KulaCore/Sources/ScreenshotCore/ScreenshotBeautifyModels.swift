@@ -197,6 +197,7 @@ public struct ScreenshotBeautifySettings: Equatable, Codable, Sendable {
 
 /// Integer pixels keep the source sharp. A fixed ratio expands the shorter axis without cropping.
 public struct ScreenshotBeautifyLayout: Sendable {
+    public let renderScale: CGFloat
     public let canvas: CGRect
     public let frame: CGRect
     public var content: CGRect { frame }
@@ -209,16 +210,35 @@ public struct ScreenshotBeautifyLayout: Sendable {
         let basePadding = active ? Int(min(160, max(0, settings.padding)).rounded()) : 0
         var w = image.width + (pos.touchesLeft ? 0 : basePadding) + (pos.touchesRight ? 0 : basePadding)
         var h = image.height + (pos.touchesTop ? 0 : basePadding) + (pos.touchesBottom ? 0 : basePadding)
-        if active, let (x, y) = settings.aspectRatio.units {
+        let ratio = active ? settings.aspectRatio.units : nil
+        if let (x, y) = ratio {
             let multiple = max((w + x - 1) / x, (h + y - 1) / y)
             w = x * multiple
             h = y * multiple
         }
+        // Round down, keeping fixed ratios exact and the entire source inside the canvas.
+        let limit = min(1, 16_000 / CGFloat(max(w, h)), sqrt(64_000_000 / CGFloat(w) / CGFloat(h)))
+        if active && limit < 1 {
+            let original = CGSize(width: w, height: h)
+            if let (x, y) = ratio {
+                let multiple = max(1, Int(CGFloat(w / x) * limit))
+                w = x * multiple
+                h = y * multiple
+            } else {
+                w = max(1, Int(CGFloat(w) * limit))
+                h = max(1, Int(CGFloat(h) * limit))
+            }
+            renderScale = min(CGFloat(w) / original.width, CGFloat(h) / original.height)
+        } else {
+            renderScale = 1
+        }
         canvas = CGRect(x: 0, y: 0, width: w, height: h)
-        let frameX = pos.touchesLeft ? 0 : pos.touchesRight ? w - image.width : (w - image.width) / 2
-        let frameY = pos.touchesBottom ? 0 : pos.touchesTop ? h - image.height : (h - image.height) / 2
-        frame = CGRect(x: frameX, y: frameY, width: image.width, height: image.height)
-        radius = active ? min(48, max(0, settings.cornerRadius), min(frame.width, frame.height) / 2) : 0
+        let fw = min(w, max(1, Int((CGFloat(image.width) * renderScale).rounded())))
+        let fh = min(h, max(1, Int((CGFloat(image.height) * renderScale).rounded())))
+        let frameX = pos.touchesLeft ? 0 : pos.touchesRight ? w - fw : (w - fw) / 2
+        let frameY = pos.touchesBottom ? 0 : pos.touchesTop ? h - fh : (h - fh) / 2
+        frame = CGRect(x: frameX, y: frameY, width: fw, height: fh)
+        radius = active ? min(min(48, max(0, settings.cornerRadius)) * renderScale, min(frame.width, frame.height) / 2) : 0
         cornerRadii = ScreenshotCornerRadii(
             topLeft: pos.touchesTop || pos.touchesLeft ? 0 : radius,
             topRight: pos.touchesTop || pos.touchesRight ? 0 : radius,

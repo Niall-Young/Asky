@@ -9,7 +9,13 @@ public final class ScreenshotAnnotationRenderer {
     public let image: CGImage
     public let viewport: CGRect
     private lazy var filters = CIContext(options: [.cacheIntermediates: false])
+    private lazy var ciSource = CIImage(cgImage: image).clampedToExtent()
+    private static let patchCapacity = 48
+    private var accessOrder: UInt64 = 0
+    private(set) var patchRenderCount = 0
+
     private struct Patch {
+        var lastAccess: UInt64
         let area: CGRect
         let kind: ScreenshotAnnotationStyle.Privacy
         let strength: CGFloat
@@ -26,10 +32,11 @@ public final class ScreenshotAnnotationRenderer {
     private var sy: CGFloat { CGFloat(image.height) / viewport.height }
 
     public func render(_ document: ScreenshotAnnotationDocument) -> CGImage? {
+        guard viewport.width > 0, viewport.height > 0, viewport.width.isFinite, viewport.height.isFinite else { return nil }
         guard !document.annotations.isEmpty else { return image }
         let space = image.colorSpace.flatMap { $0.model == .rgb ? $0 : nil }
             ?? CGColorSpace(name: CGColorSpace.sRGB)
-        guard viewport.width > 0, viewport.height > 0, let space,
+        guard let space,
               let ctx = CGContext(data: nil, width: image.width, height: image.height,
                                   bitsPerComponent: 8, bytesPerRow: 0, space: space,
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
@@ -47,7 +54,10 @@ public final class ScreenshotAnnotationRenderer {
         ctx.interpolationQuality = .none
         ctx.draw(image, in: viewport)
         let masks = annotations.filter { $0.tool == .mosaic }
-        patches = patches.filter { key, _ in masks.contains { $0.id == key } }
+        if patches.count >= Self.patchCapacity {
+            let liveIDs = Set(masks.map(\.id))
+            patches = patches.filter { liveIDs.contains($0.key) }
+        }
         let lights = annotations.filter { $0.tool == .spotlight }
         if !lights.isEmpty {
             ctx.saveGState()
@@ -175,10 +185,12 @@ public final class ScreenshotAnnotationRenderer {
     private func filteredPatch(_ item: ScreenshotAnnotation, area: CGRect) -> CGImage? {
         let kind = item.style.privacy
         let strength = max(2, item.style.strength * sx)
+        accessOrder &+= 1
         if let patch = patches[item.id], patch.kind == kind, patch.strength == strength, patch.area == area {
+            patches[item.id]?.lastAccess = accessOrder
             return patch.image
         }
-        let source = CIImage(cgImage: image).clampedToExtent()
+        let source = ciSource
         let output: CIImage
         switch kind {
         case .pixelate:
@@ -190,8 +202,12 @@ public final class ScreenshotAnnotationRenderer {
         }
         guard let result = filters.createCGImage(output.cropped(to: area), from: area) else { return nil }
         // Limit retained textures when the document contains many large redactions.
-        if patches.count >= 8 { patches.removeAll() }
-        patches[item.id] = Patch(area: area, kind: kind, strength: strength, image: result)
+        if patches[item.id] == nil, patches.count >= Self.patchCapacity,
+           let oldest = patches.min(by: { $0.value.lastAccess < $1.value.lastAccess }) {
+            patches.removeValue(forKey: oldest.key)
+        }
+        patchRenderCount += 1
+        patches[item.id] = Patch(lastAccess: accessOrder, area: area, kind: kind, strength: strength, image: result)
         return result
     }
 }

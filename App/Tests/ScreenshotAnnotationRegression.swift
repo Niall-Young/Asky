@@ -29,8 +29,10 @@ private enum ScreenshotAnnotationRegression {
         for name in [LauncherFunctionIcon.Kind.screenshotOCR.symbol, "corner-up-left", "corner-up-right"] {
             precondition(MingCute.image(name).isValid)
         }
-        try await checkPinMenu()
-        checkPinBorderAndExternalHUD()
+        let offscreen = CommandLine.arguments.contains("--offscreen")
+        if !offscreen { try await checkPinMenu() }
+        checkPinBorderAndExternalHUD(offscreen: offscreen)
+        try await checkOutputStore()
         checkFloatingSurfaceLegacyFallback()
         checkToolbarCursor()
         checkInspectorHeight()
@@ -324,7 +326,7 @@ private enum ScreenshotAnnotationRegression {
         print("PASS pin More menu, side submenus, keyboard navigation, opacity, zoom, reset and Close All Pins")
     }
 
-    private static func checkPinBorderAndExternalHUD() {
+    private static func checkPinBorderAndExternalHUD(offscreen: Bool) {
         let originalBrand = BrandTheme.shared.color
         defer { BrandTheme.shared.color = originalBrand }
 
@@ -379,7 +381,17 @@ private enum ScreenshotAnnotationRegression {
         guard let rep = borderCanvas.bitmapImageRepForCachingDisplay(in: borderCanvas.bounds) else {
             preconditionFailure("Failed to allocate pin border bitmap")
         }
-        borderCanvas.cacheDisplay(in: borderCanvas.bounds, to: rep)
+        guard let layer = borderCanvas.layer, let bitmap = NSGraphicsContext(bitmapImageRep: rep) else {
+            preconditionFailure("Missing pin layers")
+        }
+        let imageLayer = layer.sublayers?.first { $0.contents != nil && $0.minificationFilter == .trilinear }
+        let stroke = layer.sublayers?.first { $0.borderWidth == 2 }
+        precondition(imageLayer?.contents as AnyObject? === whiteImage && stroke?.borderColor?.alpha == 0.9)
+        borderPanel.onKeyChange?(true)
+        precondition(imageLayer?.contents as AnyObject? === whiteImage && stroke?.borderColor?.alpha == 1)
+        borderPanel.onKeyChange?(false)
+        // The bitmap graphics context already carries its Retina transform.
+        layer.render(in: bitmap.cgContext)
         // Sample the middle of the top edge (away from rounded corners) where the 2pt brand border sits.
         guard let edgeColor = rep.colorAt(x: Int(rep.pixelsWide / 2), y: 0)?.usingColorSpace(.sRGB) else {
             preconditionFailure("Failed to sample pin border pixel")
@@ -432,6 +444,7 @@ private enum ScreenshotAnnotationRegression {
         precondition(centerLayout.isPointInHoverZone(CGPoint(x: centerLayout.closeFrame.midX, y: centerLayout.closeFrame.midY), pinFrame: centerPin))
         precondition(!centerLayout.isPointInHoverZone(CGPoint(x: 100, y: 100), pinFrame: centerPin))
 
+        if offscreen { return }
         // 3. End-to-end controller verification for tiny pins: internal HUD stays hidden, external toolbar + close mount outside.
         let smallRects = [
             CGRect(x: 400, y: 300, width: 60, height: 40),
@@ -1442,6 +1455,18 @@ private enum ScreenshotAnnotationRegression {
         precondition(reopened.beautify == result.beautify)
         overlay.session.undo()
         precondition(overlay.session.document.selected == arrow)
+        let invalid = ScreenshotPinPlacement(naturalSize: .zero, initialScreenRect: nil, visibleFrame: secondary)
+        precondition(invalid.zoom.isFinite && !invalid.frame.isEmpty && invalid.frame.midX.isFinite)
+        let tall = ScreenshotPinPlacement(naturalSize: CGSize(width: 1500, height: 15_000),
+                                          initialScreenRect: nil, visibleFrame: secondary, backingScale: 2)
+        precondition(tall.zoom < 0.1 && tall.frame.height == 920)
+        for size in [tall.baseSize, CGSize(width: 2560, height: 1440), CGSize(width: 8000, height: 8000)] {
+            for scale: CGFloat in [1, 2] {
+                let maxZoom = ScreenshotPinPlacement.maximumZoom(for: size, backingScale: scale)
+                let w = ceil(size.width * scale * maxZoom), h = ceil(size.height * scale * maxZoom)
+                precondition(maxZoom <= 4 && w <= 8192 && h <= 8192 && w * h <= 33_554_432)
+            }
+        }
         let originalPin = ScreenshotPinPlacement(naturalSize: viewport.size, initialScreenRect: topLeft, visibleFrame: secondary)
         precondition(originalPin.frame == topLeft && originalPin.zoom == 1)
         let smallPin = ScreenshotPinPlacement(naturalSize: viewport.size, initialScreenRect: nil, visibleFrame: secondary)
@@ -1450,6 +1475,32 @@ private enum ScreenshotAnnotationRegression {
                                               initialScreenRect: nil, visibleFrame: secondary)
         precondition(panorama.frame.size == CGSize(width: 1472, height: 23) && secondary.contains(panorama.frame))
         print("PASS screenshot beautify transition geometry, clean capture viewport, annotations, history, settings and pin sizing")
+    }
+
+    private static func checkOutputStore() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let staging = root.appendingPathComponent("staging", isDirectory: true)
+        let store = ScreenshotOutputStore(directory: staging)
+        let image = CGContext(data: nil, width: 1200, height: 240, bitsPerComponent: 8, bytesPerRow: 0,
+                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.makeImage()!
+        let copy = await store.prepare(image, label: nil, dpi: 72, copy: true, format: .png, directory: nil, preview: true)
+        precondition(copy.savedURL == nil && copy.thumbnail?.width == 600 && copy.thumbnail?.height == 120)
+        precondition(!FileManager.default.fileExists(atPath: root.path))
+        precondition(abs(NSImage(data: copy.pngData!)!.size.width - 1200) < 1)
+        let both = await store.prepare(image, label: nil, dpi: 144, copy: true, format: .png, directory: root, preview: true)
+        let saved = try Data(contentsOf: both.savedURL!)
+        precondition(saved == both.pngData && abs(NSImage(data: saved)!.size.width - 600) < 1)
+        let live = try await store.stage(image, label: "OCR")
+        let attrs = try FileManager.default.attributesOfItem(atPath: live.path)
+        precondition(attrs[.posixPermissions] as? Int == 0o600)
+        let stale = staging.appendingPathComponent("Asky_old.png")
+        try saved.write(to: stale)
+        await store.purgeStaleFiles()
+        precondition(!FileManager.default.fileExists(atPath: stale.path) && FileManager.default.fileExists(atPath: live.path))
+        await store.remove(live)
+        precondition(!FileManager.default.fileExists(atPath: live.path) && FileManager.default.fileExists(atPath: both.savedURL!.path))
+        print("PASS screenshot copy-only privacy, thumbnail size, PNG reuse, DPI and staging cleanup")
     }
 
     private static func checkOverlayConcurrencyAndCleanup() async throws {
@@ -1476,6 +1527,26 @@ private enum ScreenshotAnnotationRegression {
             CapturedDisplayFrame(displayID: 2, screenFrame: CGRect(x: -2560, y: 0, width: 2560, height: 1440),
                                  scaleFactor: 2, image: image, windows: []),
         ]
+
+        let workspace = NSWorkspace.shared.notificationCenter
+        for (center, name) in [(NotificationCenter.default, NSApplication.didResignActiveNotification),
+                               (.default, NSApplication.didChangeScreenParametersNotification),
+                               (workspace, NSWorkspace.activeSpaceDidChangeNotification),
+                               (workspace, NSWorkspace.didActivateApplicationNotification)] {
+            var cancelled = 0
+            let session = ScreenshotSelectionOverlaySession(
+                frames: dualFrames, mode: .standard, colorFormat: .hex, includeWindowShadow: false, includeCursor: false,
+                makePanel: { OffscreenOverlayPanel(contentRect: $0) }, onEnterEditor: { _, _, _, _ in },
+                onComplete: { if case .cancel = $0 { cancelled += 1 } }
+            )
+            session.present()
+            workspace.post(name: NSWorkspace.didActivateApplicationNotification, object: nil,
+                           userInfo: [NSWorkspace.applicationUserInfoKey: NSRunningApplication.current])
+            precondition(cancelled == 0)
+            center.post(name: name, object: nil)
+            center.post(name: name, object: nil)
+            precondition(cancelled == 1 && !ScreenshotSelectionOverlaySession.isOverlayVisible)
+        }
 
         // 1. Deallocating an undismissed overlay session must still close its panels and reset visibility.
         var orphanPanels: [OffscreenOverlayPanel] = []
