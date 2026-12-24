@@ -229,6 +229,8 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 ./scripts/open-debug.sh
 ```
 
+**Asky Debug** 使用独立的应用标识 `app.kulahere.KulaHere.Debug`，点击它发出的 AI 回复通知会回到 Debug 版。首次使用时，可能需要为 Debug 版单独授权通知和钥匙串访问。
+
 仅在 Debug 版中，点击菜单栏的 Asky 图标，选择[「预览欢迎引导」](docs/development.md#欢迎引导预览)。点击右上角的关闭按钮可随时退出引导，已更改的设置会保留。
 
 Debug 和 Release 均使用 Developer ID Application 签名，Release 分发前会完成公证。打包 DMG 时，请按[发布打包指南](docs/development.md#发布打包)安装 Python 依赖。`./scripts/open-debug.sh --verify` 只核对签名；未签名或临时签名的测试构建请使用独立的 DerivedData 目录。
@@ -463,6 +465,8 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
   -derivedDataPath build/DerivedData build
 ./scripts/open-debug.sh
 ```
+
+**Asky Debug** uses its own bundle ID (`app.kulahere.KulaHere.Debug`) so clicking an AI reply notification from Debug opens the Debug app. You may need to authorize notifications and Keychain access separately for Debug on first use.
 
 In Debug only, click the Asky menu bar icon and choose [Preview Welcome Tour](docs/development.md#welcome-tour-preview). Use the close button in the top-right corner to exit the tour at any time. Asky keeps any settings you changed.
 

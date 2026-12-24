@@ -1289,7 +1289,12 @@ final class AppModel {
     // File-based login Keychain ACLs can still prompt despite a noninteractive LAContext.
     // Check the running process, since a rebuild can replace the bundle on disk.
     private nonisolated static let canReadBackgroundCredential: Bool = {
-        let rule = #"identifier "app.kulahere.KulaHere" and anchor apple generic and certificate leaf[subject.OU] = "V8GVW783CK" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"#
+        #if DEBUG
+        let expectedID = ToolService.debugBundleID
+        #else
+        let expectedID = ToolService.releaseBundleID
+        #endif
+        let rule = #"identifier "\#(expectedID)" and anchor apple generic and certificate leaf[subject.OU] = "V8GVW783CK" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"#
         var code: SecCode?
         var requirement: SecRequirement?
         guard SecCodeCopySelf([], &code) == errSecSuccess, let code,
