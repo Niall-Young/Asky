@@ -112,8 +112,9 @@ struct ExternalMCPEditor: View, Equatable {
                     HStack(spacing: SettingsMetrics.rowSpacing) {
                         if id != nil {
                             SettingsRowActions(items: [
-                                .action(L10n.text("删除"), icon: "delete-3", destructive: true) { deleting = true }
+                                .action(L10n.text("删除"), icon: "trash") { deleting = true }
                             ])
+                            .opacity(0.7)
                         }
                         if let errorText { errorLabel(errorText) }
                         Spacer()
