@@ -218,7 +218,7 @@ public actor ExternalMCPManager {
 
     public func guidance() -> [String] {
         state.servers.compactMap { config in
-            guard case .connected(let tools, _) = state.statuses[config.id] else { return nil }
+            guard case .connected(let tools, _) = state.statuses[config.id], !tools.isEmpty else { return nil }
             return "MCP · \(config.name.prefix(64)): " + tools.prefix(12).map(\.exposedToolName).joined(separator: ", ")
         }
     }

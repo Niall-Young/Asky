@@ -69,8 +69,11 @@ struct ExternalMCPRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.pressless)
-            Toggle(server.name, isOn: enabled).labelsHidden().toggleStyle(.settingsSwitch).controlSize(.small)
-            SettingsRowActions(items: actions, rowTitle: server.name)
+            Toggle(server.name, isOn: enabled)
+                .toggleStyle(.settingsSwitch(showsLabel: false))
+                .controlSize(.small)
+            SettingsRowActions(items: actions, rowTitle: server.name, alwaysUseMenu: true)
+                .settingsTrailingIcon()
         }
         .appDialog(L10n.text("删除此 MCP 服务？"), isPresented: $deleting, message: server.name,
                    buttons: [L10n.text("删除"), L10n.text("取消")], destructive: true) { response in

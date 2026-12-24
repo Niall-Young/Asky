@@ -7,6 +7,11 @@ private struct MCPField: Identifiable {
     let id = UUID()
     var key = ""
     var value = ""
+
+    var isBlank: Bool {
+        key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 }
 
 private struct MCPDraft {
@@ -36,9 +41,14 @@ private struct MCPDraft {
         (kind == .local ? command : url).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    var isBlank: Bool {
+        [name, command, url].allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } &&
+        arguments.allSatisfy(\.isBlank) && environment.allSatisfy(\.isBlank) && headers.allSatisfy(\.isBlank)
+    }
+
     func server() throws -> ParsedExternalMCPServer {
         var values: [String: String] = [:]
-        for field in kind == .local ? environment : headers {
+        for field in kind == .local ? environment : headers where !field.isBlank {
             let key = field.key.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !key.isEmpty, values[key] == nil else { throw ExternalMCPConfigJSON.invalid }
             values[key] = field.value
@@ -88,7 +98,7 @@ struct ExternalMCPEditor: View {
                         Spacer()
                         SettingsButton(id == nil ? L10n.text("添加") : L10n.text("保存"),
                                        isLoading: saving, isProminent: true, action: save)
-                            .disabled(saving || !loaded || (jsonMode ? json.isEmpty : draft.incomplete))
+                            .disabled(saving || !loaded || (jsonMode ? jsonIsBlank : draft.incomplete))
                     }
                 } header: {
                     SettingsListHeader(title: L10n.text("配置")) {
@@ -121,7 +131,7 @@ struct ExternalMCPEditor: View {
             SettingsSegmentedControl(selection: $draft.kind,
                                      options: [(.local, L10n.text("本地")), (.remote, L10n.text("远程"))],
                                      accessibilityLabel: L10n.text("类型"))
-                .frame(width: 260)
+                .fixedSize()
         }
         if draft.kind == .local {
             SettingsTextField(L10n.text("命令"), text: $draft.command, prompt: Text(verbatim: "npx"))
@@ -139,6 +149,7 @@ struct ExternalMCPEditor: View {
                 Text(title)
                 Spacer()
                 SettingsIconButton(systemImage: "plus") { rows.wrappedValue.append(MCPField()) }
+                    .settingsTrailingIcon()
                     .accessibilityLabel(L10n.text("添加") + " " + title)
             }
             ForEach(rows) { $row in
@@ -152,6 +163,7 @@ struct ExternalMCPEditor: View {
                     SettingsIconButton(systemImage: "trash") {
                         rows.wrappedValue.removeAll { $0.id == row.id }
                     }
+                    .settingsTrailingIcon()
                     .accessibilityLabel(L10n.text("删除") + " " + title)
                 }
             }
@@ -192,16 +204,18 @@ struct ExternalMCPEditor: View {
         Text(message).font(.system(size: SettingsMetrics.errorTextSize)).foregroundStyle(ThemeColor.kTextNegative)
     }
 
+    private var jsonIsBlank: Bool { json.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
     private func switchMode() {
         do {
             if jsonMode {
-                if json != originalJSON {
+                if json != originalJSON && !(originalJSON.isEmpty && jsonIsBlank) {
                     let entries = try ExternalMCPConfigJSON.parse(json)
                     guard entries.count == 1, let entry = entries.first else { throw singleServerError }
                     draft = MCPDraft(entry)
                 }
             } else {
-                json = try ExternalMCPConfigJSON.serialize([draft.server()])
+                json = try draft.isBlank ? "" : ExternalMCPConfigJSON.serialize([draft.server()])
                 originalJSON = json
             }
             errorText = nil

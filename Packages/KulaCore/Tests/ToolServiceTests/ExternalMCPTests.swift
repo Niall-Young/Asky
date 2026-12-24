@@ -160,7 +160,23 @@ struct ExternalMCPTests {
         #expect(await manager.snapshot().servers.isEmpty)
     }
 
-    @Test(arguments: ["json", "stream", "legacy"])
+    @Test func legacyEndpointOrigin() throws {
+        for (scheme, port) in [("https", 443), ("http", 80)] {
+            let base = try #require(URL(string: "\(scheme)://example.com/sse"))
+            let explicit = try #require(URL(string: "\(scheme)://example.com:\(port)/messages"))
+            #expect(try MCPHTTP.legacyEndpoint(" \n\(explicit.absoluteString)\t ", relativeTo: base) == explicit)
+            #expect(try MCPHTTP.legacyEndpoint(base.absoluteString, relativeTo: explicit) == base)
+            #expect(try MCPHTTP.legacyEndpoint(" \t/messages?sid=42\r\n", relativeTo: base).absoluteString ==
+                    "\(scheme)://example.com/messages?sid=42")
+        }
+        let base = try #require(URL(string: "https://example.com/sse"))
+        for address in [" \n", "http://example.com:443/messages", "//other.example/messages",
+                        "https://example.com:8443/messages", "https://user@example.com/messages"] {
+            #expect(throws: ToolError.self) { try MCPHTTP.legacyEndpoint(address, relativeTo: base) }
+        }
+    }
+
+    @Test(arguments: ["json", "stream", "legacy", "empty"])
     func http(_ mode: String) async throws {
         let dir = try workspace()
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -184,6 +200,17 @@ struct ExternalMCPTests {
         try await manager.save([.init(config: config, secrets: .init(headers: headers))])
         #expect(store.setting("external.mcp.servers")?.contains("secret-abc") == false)
         let status = await manager.snapshot().statuses[config.id]
+        if mode == "empty" {
+            guard case .connected(let tools, _) = status else {
+                Issue.record("Expected a connected server with no tools, got \(String(describing: status))")
+                await manager.disconnectAll()
+                return
+            }
+            #expect(tools.isEmpty)
+            #expect(await manager.guidance().isEmpty)
+            await manager.disconnectAll()
+            return
+        }
         let adapter = await manager.adapter(named: "mcp_\(mode)__read", origin: .agent(sessionID: "a"))
         #expect(adapter != nil, "\(String(describing: status))")
         let result = try await adapter?.execute(["query": "hello"])
@@ -207,7 +234,9 @@ def rpc(msg):
         result = {"protocolVersion":"2024-11-05" if sys.argv[1]=="legacy" else "2025-11-25"}
     elif method == "tools/list":
         assert initialized
-        if msg["params"].get("cursor") == "next":
+        if sys.argv[1] == "empty":
+            result = {"tools":[]}
+        elif msg["params"].get("cursor") == "next":
             result = {"tools":[{"name":"edit"},{"name":"delete","annotations":{"destructiveHint":True}}]}
         else:
             result = {"tools":[{"name":"read","annotations":{"readOnlyHint":True}}],"nextCursor":"next"}
@@ -242,7 +271,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type","text/event-stream")
         self.end_headers()
-        self.wfile.write(b"event: endpoint\ndata: /messages?sid=42\n\n")
+        self.wfile.write(b"event: endpoint\ndata:   /messages?sid=42 \t\n\n")
         while True: self.wfile.write(events.get())
     def do_POST(self):
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))

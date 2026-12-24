@@ -159,6 +159,20 @@ actor MCPHTTP: ExternalMCPTransport {
         onExit()
     }
 
+    // Only the configured origin may receive credentials and tool arguments.
+    static func legacyEndpoint(_ data: String, relativeTo url: URL) throws -> URL {
+        func effectivePort(_ url: URL) -> Int {
+            url.port ?? (url.scheme?.lowercased() == "https" ? 443 : 80)
+        }
+        let address = data.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !address.isEmpty, let target = URL(string: address, relativeTo: url)?.absoluteURL,
+              target.scheme?.lowercased() == url.scheme?.lowercased(),
+              target.host?.lowercased() == url.host?.lowercased(),
+              effectivePort(target) == effectivePort(url),
+              target.user == nil, target.password == nil else { throw mcpConnectionError }
+        return target
+    }
+
     private func startLegacy() async throws {
         let (bytes, response) = try await session.bytes(for: request(url, version: "2024-11-05"))
         guard (response as? HTTPURLResponse)?.statusCode == 200, response.mimeType == "text/event-stream" else {
@@ -179,12 +193,7 @@ actor MCPHTTP: ExternalMCPTransport {
             await self?.legacyEnded()
         }
         for try await event in events.stream where event.name == "endpoint" {
-            // Only the configured origin may receive credentials and tool arguments.
-            guard let target = URL(string: event.data, relativeTo: url)?.absoluteURL,
-                  target.scheme?.lowercased() == url.scheme?.lowercased(),
-                  target.host?.lowercased() == url.host?.lowercased(), target.port == url.port,
-                  target.user == nil, target.password == nil else { throw mcpConnectionError }
-            endpoint = target
+            endpoint = try Self.legacyEndpoint(event.data, relativeTo: url)
             return
         }
         throw mcpConnectionError
