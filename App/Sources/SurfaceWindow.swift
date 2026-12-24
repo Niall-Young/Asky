@@ -1492,6 +1492,17 @@ final class SurfaceSpring: NSObject {
 /// with a gentle upward spring while keeping the Spotlight glass window size fixed.
 @MainActor
 final class WindowEntranceAnimator: NSObject {
+    @MainActor private final class Target: NSObject {
+        weak var animator: WindowEntranceAnimator?
+
+        @objc func tick(_ link: CADisplayLink) {
+            guard let animator else { link.invalidate(); return }
+            animator.step(link)
+        }
+    }
+
+    isolated deinit { link?.invalidate() }
+
     private static let riseDistance: CGFloat = 16
     private static let fadeDuration: Double = 0.16
     private static let reduceMotionFadeDuration: Double = 0.15
@@ -1523,7 +1534,9 @@ final class WindowEntranceAnimator: NSObject {
             on: window
         )
 
-        let link = window.displayLink(target: self, selector: #selector(step(_:)))
+        let proxy = Target()
+        proxy.animator = self
+        let link = window.displayLink(target: proxy, selector: #selector(Target.tick(_:)))
         link.add(to: .main, forMode: .common)
         self.link = link
     }

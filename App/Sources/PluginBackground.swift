@@ -9,6 +9,14 @@ final class PluginBackground {
         let open: (PluginLauncherCommand) -> Void
         var item: NSStatusItem?
         var task: Task<Void, Never>?
+        var session: PluginUISession?
+
+        @MainActor func stop() {
+            task?.cancel()
+            session?.close()
+            session = nil
+            if let item { NSStatusBar.system.removeStatusItem(item) }
+        }
 
         init(_ command: PluginLauncherCommand, open: @escaping (PluginLauncherCommand) -> Void) {
             self.command = command
@@ -19,6 +27,14 @@ final class PluginBackground {
 
     private var entries: [String: Entry] = [:]
 
+    private var stopped = false
+
+    func stop() {
+        stopped = true
+        for entry in entries.values { entry.stop() }
+        entries.removeAll()
+    }
+
     static func scheduled(_ plugins: [InstalledPlugin]) -> [PluginLauncherCommand] {
         plugins.flatMap { plugin in
             plugin.availableCommands.filter {
@@ -28,10 +44,10 @@ final class PluginBackground {
     }
 
     func sync(model: LauncherModel, plugins: [InstalledPlugin], open: @escaping (PluginLauncherCommand) -> Void) {
+        guard !stopped else { return }
         let active = Self.scheduled(plugins)
         for (id, entry) in entries where !active.contains(entry.command) {
-            entry.task?.cancel()
-            if let item = entry.item { NSStatusBar.system.removeStatusItem(item) }
+            entry.stop()
             entries.removeValue(forKey: id)
         }
         for command in active where entries[command.id] == nil {
@@ -50,6 +66,8 @@ final class PluginBackground {
                     guard let model, let entry else { break }
                     if model.pluginScope?.pluginID != command.pluginID && model.headlessPlugin == nil {
                         let session = PluginUISession(command, model: model)
+                        entry.session = session
+                        defer { entry.session = nil }
                         do {
                             let title = try await session.runHeadless(background: true)
                             guard !Task.isCancelled else { break }

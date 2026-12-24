@@ -58,7 +58,7 @@ final class AppUpdater {
 
     /// Source builds run from DerivedData and must never replace themselves.
     static var isSupported: Bool {
-        Bundle.main.object(forInfoDictionaryKey: "KHSourceRoot") == nil && !ToolService.appInstallationRequired
+        (Bundle.main.object(forInfoDictionaryKey: "KHSourceRoot") as? String ?? "").isEmpty && !ToolService.appInstallationRequired
     }
 
     var isBusy: Bool {

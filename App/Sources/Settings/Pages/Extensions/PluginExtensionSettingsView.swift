@@ -46,6 +46,7 @@ struct PluginExtensionSettingsView: View {
         }
     }
     @State private var query = ""
+    @State private var localFolders: Set<String> = []
     @State private var plugins: [InstalledPlugin] = []
     @State private var hasLoaded = false
     @State private var adding = false
@@ -482,7 +483,7 @@ struct PluginExtensionSettingsView: View {
             let folder = URL(filePath: plugin.repository)
             items.append(.action(label("在访达中显示"),
                                  actionIcon: .application(bundleID: "com.apple.finder"),
-                                 disabled: !FileManager.default.fileExists(atPath: folder.path)) {
+                                 disabled: !localFolders.contains(plugin.repository)) {
                 ToolService.revealInFinder(folder)
             })
         } else if let url = URL(string: plugin.repository) {
@@ -515,7 +516,12 @@ struct PluginExtensionSettingsView: View {
             }.value
             current[plugin.repository] = Icon(id: plugin.id, commit: plugin.commit, path: path, artwork: artwork)
         }
-        guard reloadID == id else { return }
+        let paths = installed.filter(\.isLocal).map(\.repository)
+        let existing = await Task.detached(priority: .utility) {
+            Set(paths.filter { FileManager.default.fileExists(atPath: $0) })
+        }.value
+        guard reloadID == id, !Task.isCancelled else { return }
+        localFolders = existing
         icons = current
         plugins = installed
         hasLoaded = true

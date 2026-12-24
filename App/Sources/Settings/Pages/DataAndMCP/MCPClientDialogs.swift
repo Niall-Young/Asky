@@ -9,6 +9,24 @@ extension EnvironmentValues {
     @Entry var mcpApplicationPaths: [String: String] = [:]
 }
 
+private struct MCPApplicationIcon: View {
+    let path: String
+    let size: CGFloat
+    @State private var image: NSImage?
+
+    var body: some View {
+        Group {
+            if let image { ModelProviderIcon(image: image, size: size) }
+            else { Color.clear.frame(width: size, height: size) }
+        }
+        .task(id: path) {
+            let artwork = await ToolService.loadLauncherPresentation(for: .file(path: path))
+            guard !Task.isCancelled else { return }
+            image = artwork?.icon
+        }
+    }
+}
+
 struct MCPClientIcon: View {
     let name: String
     var size: CGFloat = SettingsMetrics.listIconSize
@@ -23,7 +41,7 @@ struct MCPClientIcon: View {
         Group {
             if let path = paths[appName.lowercased()] {
                 // macOS app artwork includes a transparent margin around the visible tile.
-                ModelProviderIcon(image: NSWorkspace.shared.icon(forFile: path), size: size * 1.25)
+                MCPApplicationIcon(path: path, size: size * 1.25)
             } else if let preset, let icon = NSImage(named: "ModelProvider-\(preset.providerAssetID)") {
                 if size == SettingsMetrics.listIconSize {
                     ModelProviderIcon(image: icon, size: size)
@@ -55,7 +73,7 @@ private struct MCPConnectionHero: View {
     var body: some View {
         VStack(spacing: SettingsMetrics.sectionSpacing) {
             HStack(spacing: 16) {
-                ModelProviderIcon(image: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath), size: 80)
+                MCPApplicationIcon(path: Bundle.main.bundlePath, size: 80)
                     .frame(width: 64, height: 64)
                 HStack(spacing: 6) {
                     ForEach(0..<3, id: \.self) { _ in

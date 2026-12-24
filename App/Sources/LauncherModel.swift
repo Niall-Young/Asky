@@ -213,6 +213,7 @@ final class LauncherModel {
     var query: String {
         get { isClipboardScope ? clipboardScopeText : quicklinkScope != nil ? quicklinkText : pluginScope != nil ? pluginText : folderScope != nil ? folderText : filter == .all ? inputState.rawQuery : filterText }
         set {
+            let newValue = CompletionTextField.searchText(newValue)
             if inputState.hasScope { inputState.leaveCommand() }
             if enterRootCommand(newValue) { return }
             if isClipboardScope { clipboardScopeText = newValue }
@@ -904,6 +905,7 @@ final class LauncherModel {
     var inputText: String {
         get { isClipboardScope ? clipboardScopeText : quicklinkScope != nil ? quicklinkText : pluginScope != nil ? pluginText : folderScope != nil ? folderText : filter == .all ? inputState.text : filterText }
         set {
+            let newValue = CompletionTextField.searchText(newValue)
             if enterRootCommand(newValue) { return }
             if isClipboardScope { clipboardScopeText = newValue }
             else if quicklinkScope != nil { quicklinkText = newValue }

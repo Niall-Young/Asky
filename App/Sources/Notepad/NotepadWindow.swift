@@ -71,6 +71,7 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
 
     private let app: AppModel
     private var panel: NotepadPanel?
+    private var presentationTask: Task<Void, Never>?
     private var isApplyingFrame = false
 
     var model: NotepadModel { app.notepadModel }
@@ -103,12 +104,12 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
 
     func show() {
         guard app.preferences.notepadEnabled else { return }
-        model.prepareForShow()
-        presentPanel()
+        preparePanel(search: false)
     }
 
     func showNote(id: String) {
         guard app.preferences.notepadEnabled else { return }
+        presentationTask?.cancel()
         model.clearToast()
         guard model.notes.contains(where: { $0.id == id }) else { return }
         model.selectNote(id: id)
@@ -117,17 +118,39 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
 
     func showNewNote() {
         guard app.preferences.notepadEnabled else { return }
+        presentationTask?.cancel()
         model.prepareForNewNote()
         presentPanel()
     }
 
     func showSearch() {
         guard app.preferences.notepadEnabled else { return }
-        model.prepareForSearch()
-        presentPanel()
+        preparePanel(search: true)
+    }
+
+    private func preparePanel(search: Bool) {
+        presentationTask?.cancel()
+        presentationTask = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            if search { await model.prepareForSearch() }
+            else { await model.prepareForShow() }
+            guard !Task.isCancelled, app.preferences.notepadEnabled else { return }
+            presentPanel()
+        }
+    }
+
+    func releaseIfHidden() {
+        guard panel?.isVisible != true, panel?.isMiniaturized != true else { return }
+        model.flushPendingSave()
+        panel?.delegate = nil
+        panel?.contentView = nil
+        panel = nil
+        model.editor = nil
+        model.images.purgePreviews()
     }
 
     func hide(force: Bool = false) {
+        presentationTask?.cancel()
         guard let panel, panel.isVisible || panel.isMiniaturized else { return }
         let hasActiveDialog = panel.attachedSheet != nil
             || AppDialogPresenter.shared.activeOverlay(in: panel) != nil

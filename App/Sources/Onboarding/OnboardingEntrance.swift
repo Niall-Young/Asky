@@ -16,6 +16,7 @@ final class OnboardingEntrance: NSObject {
     private var host: NSHostingView<OnboardingLaunchArt>?
 
     func start(window: NSWindow, flow: OnboardingFlow) {
+        finish()
         guard let screen = window.screen, let layer = window.contentView?.layer,
               let art = OnboardingLaunchArt(screen: screen.frame, window: window.frame) else { return }
         self.window = window

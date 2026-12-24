@@ -641,7 +641,7 @@ struct ChatBubble: View {
             let bubbleShape = grouping.shape(for: .leading)
             HStack(alignment: .center, spacing: AgentLayout.sideActionSpacing) {
                 MaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {
-                    ChatMarkdownView(text: item.text).equatable()
+                    ChatMarkdownView(text: item.text, isStreaming: item.isStreaming).equatable()
                         .environment(\.chatQuoteAction, item.isStreaming ? nil : { model.addQuote($0, sourceMessageID: item.id) })
                         .environment(\.chatCopyFeedbackAction, selectionCopyFeedbackAction)
                         .environment(\.chatBubbleContextActions, contextActions)

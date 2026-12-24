@@ -1,4 +1,7 @@
 import AppKit
+import Router
+import ScreenshotCore
+import WebKit
 import UserNotifications
 import AVFoundation
 import AgentHost
@@ -4128,6 +4131,24 @@ enum AgentReplyRegression {
     }
 
     private static func streamingMarkdownRegression() async throws {
+        let split = StreamingMarkdownBlocks()
+        let fence = "~~~swift\nlet a = 1\n\nlet b = 2\n~~~"
+        let math = "$$\nx\n\ny\n$$"
+        let stable = "intro\n\n" + fence + "\n\n" + math + "\n\n"
+        for tail in ["a", "ab", "abc"] {
+            precondition(split.split(stable + tail) == ["intro", fence, math, tail])
+        }
+        precondition(split.split("replacement") == ["replacement"])
+        precondition(split.split("a\n\n~~~\nb\n\nc") == ["a", "~~~\nb\n\nc"])
+        for list in ["1. first\n\n1. second\n\n1. third", "1. first\n\n2. second",
+                     "9) first\n\n10) second", "- first\n\n- second", "* first\n\n* second", "+ first\n\n+ second"] {
+            let stream = StreamingMarkdownBlocks()
+            for length in 1...list.count {
+                let partial = String(list.prefix(length))
+                precondition(stream.split("intro\n\n" + partial) == ["intro", partial])
+            }
+            precondition(stream.split("intro\n\n\(list)\n\noutro") == ["intro", list, "outro"])
+        }
         let intro = "👩‍💻 详情："
         let link = #"[官网](https://example.com/path_(a)?q=1&x=2 "Title")"#
         let tokens = [
@@ -4252,11 +4273,12 @@ enum AgentReplyRegression {
         }
         precondition(model.replyStream.visible.isEmpty)
         precondition(ChatShareTurnText.merged(from: saved) == parts.joined(separator: "\n\n"))
-        // Bounded pacing prevents sudden multi-line jumps even on long replies.
+        // Small live deltas stay gentle. Large bursts and final text catch up in six frames.
         precondition(ReplyBubbleStream.stepSize(remainingSteps: 10) == 1)
         precondition(ReplyBubbleStream.stepSize(remainingSteps: 120) == 2)
-        precondition(ReplyBubbleStream.stepSize(remainingSteps: 300) == 3)
-        precondition(ReplyBubbleStream.stepSize(remainingSteps: 1000) == 4)
+        precondition(ReplyBubbleStream.stepSize(remainingSteps: 300) == 50)
+        precondition(ReplyBubbleStream.stepSize(remainingSteps: 1000) == 167)
+        precondition(ReplyBubbleStream.stepSize(remainingSteps: 90, finished: true) == 15)
 
         // Clarification replies (`awaitingInput`) must also stream smoothly instead of popping in.
         model.beginResponse(taskID: "clarify")
@@ -6923,6 +6945,55 @@ enum AgentReplyRegression {
         print("Share recovery passed: missing callback, late completion and release")
     }
 
+    private static func previewAndPasteRegression(app: AppModel) async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appending(path: "doc.html")
+        let sibling = directory.appending(path: "other.html")
+        let link = directory.appending(path: "alias.html")
+        try Data().write(to: file)
+        try Data().write(to: sibling)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+        let rules = await HTMLPreviewPolicy.rules.value
+        precondition(rules != nil)
+        precondition(HTMLPreviewPolicy.allows(file, file: file))
+        precondition(HTMLPreviewPolicy.allows(link, file: file))
+        precondition(HTMLPreviewPolicy.allows(file.resolvingSymlinksInPath(), file: link))
+        precondition(HTMLPreviewPolicy.allows(URL(string: file.absoluteString + "#section"), file: link))
+        precondition(!HTMLPreviewPolicy.allows(sibling, file: link))
+        precondition(!HTMLPreviewPolicy.allows(URL(string: sibling.absoluteString + "#section"), file: file))
+        precondition(HTMLPreviewPolicy.allows(URL(string: "about:blank"), file: file))
+        for raw in ["file:///tmp/other.html", "https://example.org", "about:config", "data:text/html,test"] {
+            precondition(!HTMLPreviewPolicy.allows(URL(string: raw), file: file))
+        }
+        for raw in ["file:///tmp/test", "asky://color-picker", "ssh://host"] {
+            precondition(!ChatSourceTextView.isDirectOpenableLink(URL(string: raw)!))
+        }
+        for ext in ["app", "TERMINAL", "command", "workflow", "scptd", "webloc", "mobileconfig", "txt"] {
+            let fixture = file.appendingPathExtension(ext)
+            try Data().write(to: fixture)
+            defer { try? FileManager.default.removeItem(at: fixture) }
+            precondition(AgentModel.requiresFinderReveal(fixture) == (ext != "txt"))
+        }
+        for id in ScreenshotCommand.allCases.map(\.rawValue) + ["notepad-create", "colorPicker"] {
+            let link = AskyCommandLink(.command, id)
+            precondition(link.url != nil && CommandLinkDispatcher.requiresConsent(link))
+        }
+        precondition(!CommandLinkDispatcher.requiresConsent(.init(.command, "files")))
+        let log = String(repeating: "图", count: 800_000)
+        let query = CompletionTextField.searchText("a\r\nb" + log)
+        precondition(query.count == 2048 && query.hasPrefix("a b"))
+        precondition(log.limitedPaste(maxBytes: 512 * 1024).utf8.count == 524_286)
+        let model = AgentModel(app: app)
+        precondition(model.collapsePastedTextIfNeeded(log))
+        let chip = model.pastedTexts[0]
+        precondition(chip.text.utf8.count == 2_097_150 && !chip.text.contains("�"))
+        model.expandPastedTextToDraft(chip)
+        precondition(model.pastedTexts.count == 1 && model.pendingTextInsertions.isEmpty)
+        print("Offline preview, command consent and paste limits passed")
+    }
+
     static func main() async throws {
         let application = NSApplication.shared
         let offscreen = CommandLine.arguments.contains("--offscreen")
@@ -6936,6 +7007,7 @@ enum AgentReplyRegression {
             let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
             defer { try? FileManager.default.removeItem(at: root) }
             let app = try AppModel(root: root)
+            try await previewAndPasteRegression(app: app)
             turnSelectionRegression(app: app, scheme: .light)
             turnSelectionRegression(app: app, scheme: .dark)
             try await reactionRegression(app: app, capture: false)

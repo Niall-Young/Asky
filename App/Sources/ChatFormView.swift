@@ -88,7 +88,7 @@ struct ChatReplyView: View {
         VStack(alignment: .leading, spacing: ChatFormMetrics.replyPartSpacing) {
             ForEach(parts) { part in
                 switch part.content {
-                case .markdown(let text): ChatMarkdownView(text: text).equatable()
+                case .markdown(let text): ChatMarkdownView(text: text, isStreaming: isStreaming).equatable()
                 case .form(let form):
                     if !isStreaming {
                         ChatFormView(

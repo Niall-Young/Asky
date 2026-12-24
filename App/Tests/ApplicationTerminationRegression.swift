@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 
 @main
 @MainActor
@@ -8,6 +9,7 @@ enum ApplicationTerminationRegression {
         var cleanups = 0
         var cleanedUp = false
         var requests = 0
+        let stuck = CommandLine.arguments.contains("--stuck")
         let legacy = CommandLine.arguments.contains("--legacy")
 
         func applicationDidFinishLaunching(_ notification: Notification) {
@@ -24,12 +26,16 @@ enum ApplicationTerminationRegression {
                 }
                 return .terminateLater
             }
-            return termination.request { [self] in
+            return termination.request(timeout: stuck ? .milliseconds(160) : .seconds(3)) { [self] in
                 cleanups += 1
                 // A second Quit while cleanup is suspended must not exit prematurely.
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(20))
                     NSApp.terminate(nil)
+                }
+                if stuck {
+                    try? await Task.sleep(for: .seconds(30))
+                    return
                 }
                 try? await Task.sleep(for: .milliseconds(100))
                 cleanedUp = true
@@ -37,7 +43,7 @@ enum ApplicationTerminationRegression {
         }
 
         func applicationWillTerminate(_ notification: Notification) {
-            precondition(cleanedUp && cleanups == 1 && requests == 3,
+            precondition(cleanedUp != stuck && cleanups == 1 && requests == 3,
                          "Quit bypassed cleanup, duplicated cleanup, or failed to retry")
             print("Application termination native regression passed")
             fflush(stdout)
@@ -45,6 +51,13 @@ enum ApplicationTerminationRegression {
     }
 
     static func main() {
+        for reason in [kAEReallyLogOut, kAERestart, kAEShutDown, kAEShowRestartDialog, kAEShowShutdownDialog] {
+            var prepared = false
+            let reply = ApplicationTermination().request(reason: reason, prepare: { prepared = true }) {
+                fatalError("System quit cannot wait for async shutdown")
+            }
+            precondition(prepared && reply == .terminateNow)
+        }
         let app = NSApplication.shared
         let delegate = Delegate()
         app.delegate = delegate

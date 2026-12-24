@@ -71,7 +71,7 @@ struct CommandLinkDispatcher {
         guard model.activeForm == nil, !model.isConfirmingPluginCommand,
               let url = link.url, let command = await resolve(link) else { throw Failure.unavailable }
         let key = command.key(for: url)
-        guard link.requiresConsent, grants.labels[key] == nil else { return command }
+        guard Self.requiresConsent(link), grants.labels[key] == nil else { return command }
         let response = await request(command.title, url, link.query)
         guard response == .alertSecondButtonReturn || response == .alertThirdButtonReturn else { return nil }
         guard model.activeForm == nil, !model.isConfirmingPluginCommand,
@@ -81,6 +81,12 @@ struct CommandLinkDispatcher {
             grants.allow(key, title: label)
         }
         return current
+    }
+
+    static func requiresConsent(_ link: AskyCommandLink) -> Bool {
+        link.requiresConsent || (link.kind == .command && (
+            link.id == "colorPicker" || link.id == "notepad-create" || ScreenshotCommand(rawValue: link.id) != nil
+        ))
     }
 
     private static func askConsent(title: String, url: URL, query: String?) async -> NSApplication.ModalResponse {

@@ -473,6 +473,32 @@ final class GeneratedFilePreviewCache {
     }
 }
 
+/// Both viewers wait for the same compiled rules before loading any untrusted content.
+/// If WebKit cannot compile the rules the preview stays closed.
+@MainActor
+enum HTMLPreviewPolicy {
+    static let rules = Task { @MainActor in
+        // WebKit's content blocker regex subset rejects alternation (the | operator).
+        let source = #"""
+        [
+          {"trigger":{"url-filter":"^https?:"},"action":{"type":"block"}},
+          {"trigger":{"url-filter":"^wss?:"},"action":{"type":"block"}}
+        ]
+        """#
+        return try? await WKContentRuleListStore.default().compileContentRuleList(
+            forIdentifier: "AskyOfflinePreview-v1", encodedContentRuleList: source
+        )
+    }
+
+    static func allows(_ target: URL?, file: URL?) -> Bool {
+        guard let target, let file else { return false }
+        if target.absoluteString == "about:blank" { return true }
+        guard target.isFileURL, file.isFileURL else { return false }
+        return target.resolvingSymlinksInPath().standardizedFileURL.path ==
+            file.resolvingSymlinksInPath().standardizedFileURL.path
+    }
+}
+
 /// Serialized offscreen `WKWebView` snapshotter for local `.html` files so prototypes render
 /// into crisp cached images without embedding live WebViews in the chat scroll transcript.
 @MainActor
@@ -481,6 +507,7 @@ private final class HTMLFileSnapshotter: NSObject, WKNavigationDelegate {
     private static let snapshotPixelWidth: NSNumber = 672
 
     private var queue: [(URL, CheckedContinuation<NSImage?, Never>)] = []
+    private var activeURL: URL?
     private var activeWebView: WKWebView?
     private var activeContinuation: CheckedContinuation<NSImage?, Never>?
     private var activeTimeoutTask: Task<Void, Never>?
@@ -501,6 +528,7 @@ private final class HTMLFileSnapshotter: NSObject, WKNavigationDelegate {
 
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
         config.suppressesIncrementalRendering = true
 
         let webView = WKWebView(frame: CGRect(origin: .zero, size: Self.viewportSize), configuration: config)
@@ -508,8 +536,15 @@ private final class HTMLFileSnapshotter: NSObject, WKNavigationDelegate {
         webView.setValue(true, forKey: "drawsBackground")
         activeWebView = webView
 
-        let readAccess = url.deletingLastPathComponent()
-        webView.loadFileURL(url, allowingReadAccessTo: readAccess)
+        let resolved = url.resolvingSymlinksInPath().standardizedFileURL
+        activeURL = resolved
+        Task { [weak self, weak webView] in
+            let rules = await HTMLPreviewPolicy.rules.value
+            guard let self, let webView, self.activeWebView === webView else { return }
+            guard let rules, resolved.isFileURL else { self.finish(with: nil); return }
+            webView.configuration.userContentController.add(rules)
+            webView.loadFileURL(resolved, allowingReadAccessTo: resolved)
+        }
 
         activeTimeoutTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(2.4))
@@ -523,15 +558,8 @@ private final class HTMLFileSnapshotter: NSObject, WKNavigationDelegate {
         decidePolicyFor navigationAction: WKNavigationAction,
         decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
     ) {
-        guard let scheme = navigationAction.request.url?.scheme?.lowercased() else {
-            decisionHandler(.allow)
-            return
-        }
-        if scheme == "file" || scheme == "about" || scheme == "data" || scheme == "blob" {
-            decisionHandler(.allow)
-        } else {
-            decisionHandler(.cancel)
-        }
+        let allowed = activeWebView === webView && HTMLPreviewPolicy.allows(navigationAction.request.url, file: activeURL)
+        decisionHandler(allowed ? .allow : .cancel)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -591,6 +619,7 @@ private final class HTMLFileSnapshotter: NSObject, WKNavigationDelegate {
 
         let webView = activeWebView
         activeWebView = nil
+        activeURL = nil
         webView?.navigationDelegate = nil
         webView?.stopLoading()
 
