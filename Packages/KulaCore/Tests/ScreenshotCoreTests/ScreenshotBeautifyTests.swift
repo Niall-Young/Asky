@@ -29,6 +29,26 @@ struct ScreenshotBeautifyTests {
         return CFDataGetBytePtr(data)[y * image.bytesPerRow + x * 4 + 3]
     }
 
+    @Test func tallScrollCanvasFitsExportLimits() throws {
+        let ctx = try #require(CGContext(data: nil, width: 128, height: 16_000, bitsPerComponent: 8, bytesPerRow: 0,
+                                         space: CGColorSpaceCreateDeviceRGB(),
+                                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let image = try #require(ctx.makeImage())
+        var settings = ScreenshotBeautifySettings(isEnabled: true, padding: 160)
+        let tall = ScreenshotBeautifyLayout(image: image, settings: settings)
+        #expect(tall.canvas.height <= 16_000)
+        #expect(tall.canvas.contains(tall.frame))
+        settings.aspectRatio = .ratio16x9
+        let layout = ScreenshotBeautifyLayout(image: image, settings: settings)
+        #expect(layout.canvas.width * 9 == layout.canvas.height * 16)
+        #expect(layout.canvas.width <= 16_000 && layout.canvas.height <= 16_000)
+        #expect(layout.canvas.width * layout.canvas.height <= 64_000_000)
+        #expect(layout.renderScale < 1 && layout.canvas.contains(layout.frame))
+        #expect(abs(layout.frame.width / layout.frame.height - 128.0 / 16_000) < 0.001)
+        let thumb = try #require(ScreenshotImageEncoder.thumbnail(image))
+        #expect(thumb.height == 600 && thumb.width == 5)
+    }
+
     @Test func settingsDecodeLegacyAndRoundTrip() throws {
         let legacy = Data("""
         {"isEnabled":true,"backdrop":{"adaptive":{}},"padding":19,"cornerRadius":22,"shadowIntensity":0.7,

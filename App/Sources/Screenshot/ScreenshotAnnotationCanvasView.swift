@@ -128,7 +128,10 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextViewDelegate {
     private var resizeRedraw: Task<Void, Never>?
     private var showsBaseImage: Bool { draft == nil && editing == nil && session.document.annotations.isEmpty }
     private var viewport: CGRect { renderer.viewport }
-    private var scale: CGFloat { max(0.001, bounds.width / viewport.width) }
+    private var hasViewport: Bool {
+        viewport.width > 0 && viewport.height > 0 && viewport.width.isFinite && viewport.height.isFinite
+    }
+    private var scale: CGFloat { hasViewport ? max(0.001, bounds.width / viewport.width) : 1 }
     var isEditingText: Bool { field != nil }
     var artwork: ScreenshotArtwork {
         ScreenshotArtwork(image: renderer.image, viewport: viewport, document: session.document)
@@ -194,7 +197,8 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextViewDelegate {
     }
 
     private func logical(_ point: CGPoint) -> CGPoint {
-        CGPoint(x: viewport.minX + point.x / scale, y: viewport.minY + point.y * viewport.height / max(1, bounds.height))
+        guard hasViewport else { return .zero }
+        return CGPoint(x: viewport.minX + point.x / scale, y: viewport.minY + point.y * viewport.height / max(1, bounds.height))
     }
 
     private func handle(at point: CGPoint) -> Int? {
@@ -228,7 +232,7 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextViewDelegate {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard let graphics = NSGraphicsContext.current, !bounds.isEmpty else { return }
+        guard hasViewport, let graphics = NSGraphicsContext.current, !bounds.isEmpty else { return }
         if !inOverlay {
             updateBaseImageLayer()
             if showsBaseImage && graphics.isDrawingToScreen { return }
@@ -493,7 +497,7 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextViewDelegate {
     }
 
     private func layoutTextEditor() {
-        guard let field, var item = editing, !bounds.isEmpty else { return }
+        guard hasViewport, let field, var item = editing, !bounds.isEmpty else { return }
         let size = max(10, item.style.fontSize * scale)
         if field.font?.pointSize != size {
             field.font = CTFontCreateUIFontForLanguage(.emphasizedSystem, size, nil) as NSFont?

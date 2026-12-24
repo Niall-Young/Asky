@@ -60,12 +60,20 @@ final class ScreenshotSelectionOverlaySession {
     private var inspectorLayout: InspectorLayout?
     private var annotationCanvas: ScreenshotAnnotationCanvasView?
     private var keyMonitor: Any?
+    private var globalKeyMonitor: Any?
+    private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+
+    var selectionScaleFactor: CGFloat {
+        frames.first { $0.displayID == activeDisplayID }?.scaleFactor ?? 1
+    }
     private var activeDisplayID: CGDirectDisplayID?
     private var activeSelection: CGRect?
     private var selectedWindowCandidate: ScreenshotWindowCandidate?
     private var isPresented = false
     private var isCompleted = false
     private var isSuspendedForEditor = false
+    private var editorReturnDeadline: ContinuousClock.Instant?
+    private var preEditorPID: pid_t?
     private var savedBeautifySettings: ScreenshotBeautifySettings
     private let onBeautifySettingsChange: ((ScreenshotBeautifySettings) -> Void)?
     // Freeze the shadowless window at snap time, before drawing or opening either inspector.
@@ -77,6 +85,7 @@ final class ScreenshotSelectionOverlaySession {
     private let colorFormat: ScreenColorFormat
     private let includeWindowShadow: Bool
     private let includeCursor: Bool
+    private let makeToolbarPanel: @MainActor () -> SurfacePanel
     private let makePanel: @MainActor (CGRect) -> ScreenshotOverlayPanel
     private let onEnterEditor: @MainActor (ScreenshotEditorPanelMode, CGRect, String?, ScreenshotArtwork) -> Void
     private let onComplete: @MainActor (ScreenshotOverlayOutcome) -> Void
@@ -89,6 +98,7 @@ final class ScreenshotSelectionOverlaySession {
         includeCursor: Bool,
         defaultBeautifySettings: ScreenshotBeautifySettings = .init(),
         makePanel: @escaping @MainActor (CGRect) -> ScreenshotOverlayPanel = ScreenshotOverlayPanel.init(contentRect:),
+        makeToolbarPanel: @escaping @MainActor () -> SurfacePanel = SurfacePanel.init,
         onBeautifySettingsChange: ((ScreenshotBeautifySettings) -> Void)? = nil,
         onEnterEditor: @escaping @MainActor (ScreenshotEditorPanelMode, CGRect, String?, ScreenshotArtwork) -> Void,
         onComplete: @escaping @MainActor (ScreenshotOverlayOutcome) -> Void
@@ -100,6 +110,7 @@ final class ScreenshotSelectionOverlaySession {
         self.includeCursor = includeCursor
         savedBeautifySettings = defaultBeautifySettings.preferredStyle
         self.makePanel = makePanel
+        self.makeToolbarPanel = makeToolbarPanel
         self.onBeautifySettingsChange = onBeautifySettingsChange
         self.onEnterEditor = onEnterEditor
         self.onComplete = onComplete
@@ -172,7 +183,19 @@ final class ScreenshotSelectionOverlaySession {
             canvas.onCopyColor = { [weak self] sampled in
                 self?.finish(.copyColor(sampled))
             }
-            panel.contentView = canvas
+            // Layer contents of the canvas itself are redrawn for the scrim. Keep
+            // the frozen desktop in a sibling layer below that transparent view.
+            let backing = NSView(frame: canvas.frame)
+            backing.wantsLayer = true
+            let desktop = CALayer()
+            desktop.frame = backing.bounds
+            desktop.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+            desktop.contentsGravity = .resize
+            desktop.contents = frame.image
+            backing.layer?.addSublayer(desktop)
+            canvas.autoresizingMask = [.width, .height]
+            backing.addSubview(canvas)
+            panel.contentView = backing
             panel.orderFrontRegardless()
             panels.append(panel)
             canvasViews[frame.displayID] = canvas
@@ -196,15 +219,60 @@ final class ScreenshotSelectionOverlaySession {
             guard let self else { return event }
             return self.handleKeyDown(event) ? nil : event
         }
+        globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard event.keyCode == 53 else { return }
+            self?.cancelAfterFocusLoss()
+        }
+        let workspace = NSWorkspace.shared.notificationCenter
+        let notifications: [(NotificationCenter, Notification.Name)] = [
+            (.default, NSApplication.didResignActiveNotification),
+            (.default, NSApplication.didChangeScreenParametersNotification),
+            (workspace, NSWorkspace.activeSpaceDidChangeNotification),
+            (workspace, NSWorkspace.didActivateApplicationNotification)
+        ]
+        for (center, name) in notifications {
+            let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if name == NSWorkspace.didActivateApplicationNotification {
+                        if pid == ProcessInfo.processInfo.processIdentifier { return }
+                        if self.isReturningFromEditor, pid == nil || self.preEditorPID == nil || pid == self.preEditorPID { return }
+                    } else if name == NSApplication.didResignActiveNotification, self.isReturningFromEditor {
+                        return
+                    }
+                    self.cancelAfterFocusLoss()
+                }
+            }
+            observers.append((center, token))
+        }
+    }
+
+    private var isReturningFromEditor: Bool {
+        guard let editorReturnDeadline else { return false }
+        return .now < editorReturnDeadline
+    }
+
+    private func cancelAfterFocusLoss() {
+        guard isPresented, !isSuspendedForEditor else { return }
+        previousKeyWindow = nil
+        finish(.cancel)
     }
 
     private func removeKeyMonitor() {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
+        if let globalKeyMonitor { NSEvent.removeMonitor(globalKeyMonitor) }
+        globalKeyMonitor = nil
+        for (center, token) in observers { center.removeObserver(token) }
+        observers.removeAll()
     }
 
-    private func suspendForEditor() {
-        guard !isSuspendedForEditor else { return }
+    func suspendForEditor() {
+        guard isPresented, !isSuspendedForEditor else { return }
+        editorReturnDeadline = nil
+        let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        preEditorPID = pid == ProcessInfo.processInfo.processIdentifier ? nil : pid
         isSuspendedForEditor = true
         Self.visibleOverlaySessionCount = max(0, Self.visibleOverlaySessionCount - 1)
         removeKeyMonitor()
@@ -221,6 +289,10 @@ final class ScreenshotSelectionOverlaySession {
     func resumeFromEditor(with artwork: ScreenshotArtwork) {
         guard isSuspendedForEditor, !isCompleted, let displayID = activeDisplayID,
               let selection = activeSelection, let canvas = annotationCanvas else { return }
+        // The regular editor can yield activation after close() returns. Only
+        // suppress that focus handoff, never Escape, Space or display changes.
+        let deadline = ContinuousClock.now.advanced(by: .milliseconds(450))
+        editorReturnDeadline = deadline
         isSuspendedForEditor = false
         Self.visibleOverlaySessionCount += 1
         if savedBeautifySettings != artwork.selectionSettings {
@@ -235,9 +307,14 @@ final class ScreenshotSelectionOverlaySession {
             panel.displayIfNeeded()
             panel.orderFrontRegardless()
         }
-        canvasViews[displayID]?.window?.makeKey()
         installKeyMonitor()
+        canvasViews[displayID]?.window?.makeKey()
         presentToolbar(for: selection, onDisplayID: displayID)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isPresented, !self.isSuspendedForEditor,
+                  self.editorReturnDeadline == deadline, self.activeDisplayID == displayID else { return }
+            self.canvasViews[displayID]?.window?.makeKey()
+        }
     }
 
     func dismiss(restoreFocus: Bool = true) {
@@ -411,7 +488,7 @@ final class ScreenshotSelectionOverlaySession {
         if let existing = toolbarPanel {
             panel = existing
         } else {
-            let created = SurfacePanel()
+            let created = makeToolbarPanel()
             created.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
             created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
             created.locksKeyAppearance = true
@@ -540,29 +617,19 @@ final class ScreenshotSelectionOverlaySession {
         pendingCapture = Task { [weak self, includeCursor] in
             let clean = await snappedWindow.value
             guard !Task.isCancelled else { return }
-            let image: CGImage
-            if let clean {
-                if shadow, let framed = try? await ScreenshotCaptureEngine.captureWindow(
-                    windowID: candidate.windowID, includeShadow: true, includeCursor: includeCursor
-                ) {
-                    image = unobstructed
-                        ? ScreenshotImageEncoder.compositingDisplayWindowBackdrop(
-                            displayCrop: crop, windowMask: clean, shadowedWindow: framed
-                        )
-                        : framed
-                } else {
-                    image = unobstructed
-                        ? ScreenshotImageEncoder.compositingDisplayWindowBackdrop(
-                            displayCrop: crop, windowMask: clean, shadowedWindow: nil
-                        )
-                        : clean
-                }
-            } else if shadow, let framed = try? await ScreenshotCaptureEngine.captureWindow(
+            let framed = shadow ? (try? await ScreenshotCaptureEngine.captureWindow(
                 windowID: candidate.windowID, includeShadow: true, includeCursor: includeCursor
-            ) {
-                image = framed
+            )) : nil
+            guard !Task.isCancelled else { return }
+            let image: CGImage
+            if let clean, unobstructed {
+                image = await Task.detached(priority: .userInitiated) {
+                    ScreenshotImageEncoder.compositingDisplayWindowBackdrop(
+                        displayCrop: crop, windowMask: clean, shadowedWindow: framed
+                    )
+                }.value
             } else {
-                image = crop
+                image = framed ?? clean ?? crop
             }
             guard let self, !Task.isCancelled else { return }
             self.pendingCapture = nil
@@ -588,17 +655,27 @@ final class ScreenshotSelectionOverlaySession {
             }
             return
         }
-        var output = image
-        var artwork: ScreenshotArtwork?
-        if let canvas = annotationCanvas, !canvas.session.document.annotations.isEmpty {
-            let source = canvas.artwork.forEditor(.none, settings: savedBeautifySettings, cleanImage: image)
-            guard let marked = ScreenshotAnnotationRenderer(image: source.image, viewport: source.viewport).render(source.document) else {
+        guard let canvas = annotationCanvas, !canvas.session.document.annotations.isEmpty else {
+            completeAction(action, output: image, screenRect: screenRect, label: label, artwork: nil)
+            return
+        }
+        let source = canvas.artwork.forEditor(.none, settings: savedBeautifySettings, cleanImage: image)
+        pendingCapture = Task { [weak self] in
+            let marked = await Task.detached(priority: .userInitiated) {
+                ScreenshotAnnotationRenderer(image: source.image, viewport: source.viewport).render(source.document)
+            }.value
+            guard let self, !Task.isCancelled else { return }
+            self.pendingCapture = nil
+            guard let marked else {
                 WindowRoomHUD.shared.show(L10n.text("截图合成失败"), kind: .error)
                 return
             }
-            output = marked
-            artwork = source
+            self.completeAction(action, output: marked, screenRect: screenRect, label: label, artwork: source)
         }
+    }
+
+    private func completeAction(_ action: ToolbarAction, output: CGImage, screenRect: CGRect,
+                                label: String?, artwork: ScreenshotArtwork?) {
         switch action {
         case .copy: finish(.copyDefault(output, label: label, artwork: artwork))
         case .save: finish(.save(output, label: label, artwork: artwork))
@@ -704,7 +781,7 @@ class ScreenshotOverlayPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 
     override func cancelOperation(_ sender: Any?) {
-        (contentView as? ScreenshotOverlayCanvasView)?.cancelOperation(sender)
+        (contentView?.subviews.first as? ScreenshotOverlayCanvasView)?.cancelOperation(sender)
     }
 
     // Prevent AppKit from constraining the frozen full-screen panel below the menu bar,
@@ -991,9 +1068,8 @@ private final class ScreenshotOverlayCanvasView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
 
-        // 1. Frozen crisp display image
+        ctx.clear(dirtyRect)
         ctx.interpolationQuality = .none
-        ctx.draw(displayFrame.image, in: bounds)
 
         // 2. Active cutout rect (either finalized/dragging selection or hovered smart window)
         let activeCutout: CGRect? = selectionLocal ?? hoveredWindow.map {

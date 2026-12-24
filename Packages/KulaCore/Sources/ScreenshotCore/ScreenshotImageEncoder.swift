@@ -82,24 +82,46 @@ public enum ScreenshotImageEncoder {
         return samplePixel(in: image, x: pixel.x, y: pixel.y)
     }
 
+    // One clipped sRGB context shared by the loupe and other sampling callers.
+    // Serialize drawing and reading so no pointers outlive their backing storage.
+    private final class PixelSampler: @unchecked Sendable {
+        private let lock = NSLock()
+        private let context = CGColorSpace(name: CGColorSpace.sRGB).flatMap {
+            CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                      space: $0, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        }
+
+        func sample(_ image: CGImage, x: Int, y: Int) -> SampledRGB? {
+            lock.lock()
+            defer { lock.unlock() }
+            guard let context, let rgba = context.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+            context.setBlendMode(.copy)
+            context.interpolationQuality = .none
+            // CGImage pixel indices start at top left, bitmap contexts at bottom left.
+            context.draw(image, in: CGRect(x: -x, y: y + 1 - image.height, width: image.width, height: image.height))
+            return SampledRGB(red: rgba[0], green: rgba[1], blue: rgba[2])
+        }
+    }
+
+    private static let sampler = PixelSampler()
+
     public static func samplePixel(in image: CGImage, x: Int, y: Int) -> SampledRGB? {
         guard x >= 0, y >= 0, x < image.width, y < image.height else { return nil }
-        guard let oneByOne = image.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)) else { return nil }
-        var rgba: [UInt8] = [0, 0, 0, 0]
-        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(
-                data: &rgba,
-                width: 1,
-                height: 1,
-                bitsPerComponent: 8,
-                bytesPerRow: 4,
-                space: colorSpace,
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-              ) else {
-            return nil
-        }
-        context.draw(oneByOne, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        return SampledRGB(red: rgba[0], green: rgba[1], blue: rgba[2])
+        return sampler.sample(image, x: x, y: y)
+    }
+
+    public static func thumbnail(_ image: CGImage, maxEdge: Int = 600) -> CGImage? {
+        guard image.width > 0, image.height > 0, maxEdge > 0 else { return nil }
+        let scale = CGFloat(maxEdge) / CGFloat(max(image.width, image.height))
+        guard scale < 1 else { return image }
+        let width = max(1, Int((CGFloat(image.width) * scale).rounded()))
+        let height = max(1, Int((CGFloat(image.height) * scale).rounded()))
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage()
     }
 
     /// Trims outer transparent or low-alpha shadow padding (e.g. from ScreenCaptureKit single-window captures)

@@ -25,7 +25,8 @@ final class ScreenshotCoordinator {
     private let captureDisplays: (@MainActor (Bool, Set<CGWindowID>) async throws -> [CapturedDisplayFrame])?
     private let makeOverlayPanel: @MainActor (CGRect) -> ScreenshotOverlayPanel
 
-    private let tempStagingDirectory: URL
+    private var previewGeneration: UInt64 = 0
+    private var outputTask: Task<Void, Never>?
 
     init(
         app: AppModel,
@@ -41,31 +42,42 @@ final class ScreenshotCoordinator {
         self.captureDisplays = captureDisplays
         self.makeOverlayPanel = makeOverlayPanel
         self.hideLauncher = hideLauncher
-        self.tempStagingDirectory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("AskyScreenshots", isDirectory: true)
-        try? FileManager.default.createDirectory(at: tempStagingDirectory, withIntermediateDirectories: true)
+        Task { await ScreenshotOutputStore.shared.purgeStaleFiles() }
 
-        self.pinManager = ScreenshotPinManager(callbacks: ScreenshotPinCallbacks(
-            onEdit: { [weak self] image, label, artwork, mode, originScreenRect, finish in
-                self?.edit(image, label: label, artwork: artwork, initialPanel: mode,
-                           originScreenRect: originScreenRect,
-                           returnSource: .pin(wasBeautified: artwork?.beautify.isEnabled == true),
-                           onPinEditorClose: finish)
-            },
-            onCopy: { [weak self] image in self?.copyImageToPasteboard(image, showHUD: true) },
-            onSave: { [weak self] image, label in _ = self?.saveImageToDisk(image, label: label, showHUD: true) },
-            onAskAI: { [weak self] image, label in self?.sendToAIChat(image: image, label: label) }
-        ))
+        self.pinManager = ScreenshotPinManager { [weak self] scale in
+            ScreenshotPinCallbacks(
+                onEdit: { [weak self] image, label, artwork, mode, originScreenRect, finish in
+                    self?.edit(image, label: label, artwork: artwork, initialPanel: mode, scaleFactor: scale,
+                               originScreenRect: originScreenRect,
+                               returnSource: .pin(wasBeautified: artwork?.beautify.isEnabled == true),
+                               onPinEditorClose: finish)
+                },
+                onCopy: { [weak self] image in
+                    self?.output(image, label: nil, scaleFactor: scale, action: .copyOnly, preview: false)
+                },
+                onSave: { [weak self] image, label in
+                    self?.output(image, label: label, scaleFactor: scale, action: .saveOnly, preview: false)
+                },
+                onAskAI: { [weak self] image, label in self?.sendToAIChat(image: image, label: label) }
+            )
+        }
 
         self.previewTray = ScreenshotPreviewTrayController(callbacks: ScreenshotPreviewCallbacks(
             onEdit: { [weak self] item, beautify in
-                self?.edit(item.cgImage, label: item.label, artwork: item.artwork, initialPanel: beautify ? .beautify : .none)
+                self?.edit(item.cgImage, label: item.label, artwork: item.artwork, initialPanel: beautify ? .beautify : .none,
+                           scaleFactor: item.scaleFactor)
             },
-            onCopy: { [weak self] item in self?.copyImageToPasteboard(item.cgImage, showHUD: true) },
-            onSave: { [weak self] item in _ = self?.saveImageToDisk(item.cgImage, label: item.label, showHUD: true) },
-            onPin: { [weak self] item in self?.pinManager.pin(image: item.cgImage, label: item.label, artwork: item.artwork) },
+            onCopy: { [weak self] item in
+                self?.output(item.cgImage, label: item.label, scaleFactor: item.scaleFactor, action: .copyOnly, preview: false)
+            },
+            onSave: { [weak self] item in
+                self?.output(item.cgImage, label: item.label, scaleFactor: item.scaleFactor, action: .saveOnly, preview: false)
+            },
+            onPin: { [weak self] item in
+                self?.pinManager.pin(image: item.cgImage, label: item.label, artwork: item.artwork, scaleFactor: item.scaleFactor)
+            },
             onOCR: { [weak self] item in
-                self?.edit(item.cgImage, label: item.label, artwork: item.artwork, initialPanel: .ocr)
+                self?.edit(item.cgImage, label: item.label, artwork: item.artwork, initialPanel: .ocr, scaleFactor: item.scaleFactor)
             },
             onAskAI: { [weak self] item in self?.sendToAIChat(image: item.cgImage, label: item.label) },
             onDismiss: { _ in }
@@ -76,7 +88,7 @@ final class ScreenshotCoordinator {
     }
 
     isolated deinit {
-        dismissSelection()
+        dismissTransientUI()
     }
 
     private func saveBeautifySettings(_ settings: ScreenshotBeautifySettings) {
@@ -87,15 +99,16 @@ final class ScreenshotCoordinator {
     }
 
     private func edit(_ image: CGImage, label: String?, artwork: ScreenshotArtwork?, initialPanel: ScreenshotEditorPanelMode,
-                      originScreenRect: CGRect? = nil,
+                      scaleFactor: CGFloat, originScreenRect: CGRect? = nil,
                       returnSource: ScreenshotEditorReturnSource = .standalone,
                       onPinEditorClose: (@MainActor (ScreenshotEditorWindow.CloseReason) -> Void)? = nil,
                       onReturnToSelection: (@MainActor (ScreenshotArtwork) -> Void)? = nil) {
+        guard image.width > 0, image.height > 0 else { return }
         // Editing an existing decorated preview restores its inspector. Explicit OCR always wins.
         let panel = initialPanel == .none && artwork?.beautify.isEnabled == true ? .beautify : initialPanel
         let source = onReturnToSelection != nil ? .selection : returnSource
         let editor = ScreenshotEditorWindow(
-            image: image, artwork: artwork, initialPanel: panel, entryPanel: initialPanel,
+            image: image, artwork: artwork, initialPanel: panel, scaleFactor: scaleFactor, entryPanel: initialPanel,
             returnSource: source,
             defaultBeautifySettings: app.preferences.screenshotBeautifySettings,
             onBeautifySettingsChange: { [weak self] in self?.saveBeautifySettings($0) },
@@ -103,16 +116,12 @@ final class ScreenshotCoordinator {
         ) { [weak self] action, output, source in
             guard let self else { return }
             switch action {
-            case .copy:
-                self.copyImageToPasteboard(output, showHUD: true)
-                self.presentPreviewTrayIfEnabled(image: output, existingURL: nil, label: label, isSaved: false, artwork: source)
-            case .save:
-                if let url = self.saveImageToDisk(output, label: label, showHUD: true) {
-                    self.presentPreviewTrayIfEnabled(image: output, existingURL: url, label: label, isSaved: true, artwork: source)
-                }
+            case .copy, .save:
+                self.output(output, label: label, scaleFactor: scaleFactor,
+                            action: action == .copy ? .copyOnly : .saveOnly, artwork: source)
             case .pin:
                 self.pinManager.pin(image: output, initialScreenRect: source.beautify.isActive ? nil : originScreenRect,
-                                    label: label, artwork: source)
+                                    label: label, artwork: source.editableSource, scaleFactor: scaleFactor)
             case .askAI: self.sendToAIChat(image: output, label: label)
             }
         } onClose: { [weak self] id, reason in
@@ -139,7 +148,7 @@ final class ScreenshotCoordinator {
 
         if command == .pin, let pastedImage = readImageFromPasteboard() {
             cancelPendingLaunch()
-            pinManager.pin(image: pastedImage, label: nil)
+            pinManager.pin(image: pastedImage.image, label: nil, scaleFactor: pastedImage.scale)
             WindowRoomHUD.shared.show(L10n.text("已贴图置顶"), kind: .success)
             return
         }
@@ -197,12 +206,9 @@ final class ScreenshotCoordinator {
                     fallbackAppName: appName,
                     includeShadow: false
                 )
-                let stagedURL = try self.writeStagingFile(
-                    image: snapshot.image,
-                    format: .png,
-                    label: snapshot.appName
-                )
+                let stagedURL = try await ScreenshotOutputStore.shared.stage(snapshot.image, label: snapshot.appName)
                 self.agentWindow.model.attach(fileURL: stagedURL)
+                await ScreenshotOutputStore.shared.remove(stagedURL)
                 WindowRoomHUD.shared.show(L10n.format("已链接 %@", snapshot.appName), kind: .success)
             } catch {
                 WindowRoomHUD.shared.show(error.localizedDescription, kind: .warning)
@@ -212,7 +218,9 @@ final class ScreenshotCoordinator {
 
     func dismissTransientUI() {
         dismissSelection()
+        previewGeneration &+= 1
         previewTray.dismissAll()
+        Task { await ScreenshotOutputStore.shared.purgeStaleFiles() }
     }
 
     private func cancelPendingLaunch() {
@@ -290,16 +298,18 @@ final class ScreenshotCoordinator {
                 onBeautifySettingsChange: { [weak self] in self?.saveBeautifySettings($0) },
                 onEnterEditor: { [weak self] panel, rect, label, artwork in
                     self?.edit(artwork.image, label: label, artwork: artwork, initialPanel: panel,
-                               originScreenRect: rect, onReturnToSelection: { [weak self] updated in
+                               scaleFactor: createdSession?.selectionScaleFactor ?? 1, originScreenRect: rect,
+                               onReturnToSelection: { [weak self] updated in
                         self?.activeOverlay?.resumeFromEditor(with: updated)
                     })
                 }
             ) { [weak self] outcome in
                 guard let self else { return }
+                let scale = createdSession?.selectionScaleFactor ?? 1
                 if self.activeOverlay === createdSession {
                     self.activeOverlay = nil
                 }
-                self.handleOverlayOutcome(outcome)
+                self.handleOverlayOutcome(outcome, scaleFactor: scale)
             }
             createdSession = session
             activeOverlay = session
@@ -324,27 +334,25 @@ final class ScreenshotCoordinator {
                 excludingWindowIDs: excludedWindowIDs
             )
             guard !Task.isCancelled, overlayLaunchGeneration == generation else { return }
-            handleConfirmedScreenshot(frame.image, label: L10n.text("全屏"))
+            output(frame.image, label: L10n.text("全屏"), scaleFactor: frame.scaleFactor)
         } catch {
             guard !Task.isCancelled, overlayLaunchGeneration == generation else { return }
             WindowRoomHUD.shared.show(error.localizedDescription, kind: .error)
         }
     }
 
-    private func handleOverlayOutcome(_ outcome: ScreenshotOverlayOutcome) {
+    private func handleOverlayOutcome(_ outcome: ScreenshotOverlayOutcome, scaleFactor: CGFloat) {
         switch outcome {
         case .cancel:
             break
         case .copyDefault(let image, let label, let artwork):
-            handleConfirmedScreenshot(image, label: label, artwork: artwork)
+            output(image, label: label, scaleFactor: scaleFactor, artwork: artwork)
         case .save(let image, let label, let artwork):
-            if let savedURL = saveImageToDisk(image, label: label, showHUD: true) {
-                presentPreviewTrayIfEnabled(image: image, existingURL: savedURL, label: label, isSaved: true, artwork: artwork)
-            }
+            output(image, label: label, scaleFactor: scaleFactor, action: .saveOnly, artwork: artwork)
         case .pin(let image, let screenRect, let label, let artwork):
-            pinManager.pin(image: image, initialScreenRect: screenRect, label: label, artwork: artwork)
+            pinManager.pin(image: image, initialScreenRect: screenRect, label: label, artwork: artwork, scaleFactor: scaleFactor)
         case .ocr(let image, let rect, let label):
-            edit(image, label: label, artwork: nil, initialPanel: .ocr, originScreenRect: rect)
+            edit(image, label: label, artwork: nil, initialPanel: .ocr, scaleFactor: scaleFactor, originScreenRect: rect)
         case .askAI(let image, let label):
             sendToAIChat(image: image, label: label)
         case .scroll(let displayID, let screenRect, let screenFrame, let scaleFactor, let targetPID, let label):
@@ -393,116 +401,86 @@ final class ScreenshotCoordinator {
             if self.activeScrollSession === created {
                 self.activeScrollSession = nil
             }
-            self.handleScrollOutcome(outcome)
+            self.handleScrollOutcome(outcome, scaleFactor: scaleFactor)
         }
         created = session
         activeScrollSession = session
         session.start()
     }
 
-    private func handleScrollOutcome(_ outcome: ScreenshotScrollOutcome) {
+    private func handleScrollOutcome(_ outcome: ScreenshotScrollOutcome, scaleFactor: CGFloat) {
         switch outcome {
         case .cancel:
             break
         case .copyDefault(let image, let label):
-            handleConfirmedScreenshot(image, label: label, artwork: nil)
+            output(image, label: label, scaleFactor: scaleFactor)
         case .save(let image, let label):
-            if let savedURL = saveImageToDisk(image, label: label, showHUD: true) {
-                presentPreviewTrayIfEnabled(image: image, existingURL: savedURL, label: label, isSaved: true, artwork: nil)
-            }
+            output(image, label: label, scaleFactor: scaleFactor, action: .saveOnly)
         case .pin(let image, let label):
-            pinManager.pin(image: image, label: label, artwork: nil)
+            pinManager.pin(image: image, label: label, scaleFactor: scaleFactor)
         case .edit(let image, let label):
-            edit(image, label: label, artwork: nil, initialPanel: .none)
+            edit(image, label: label, artwork: nil, initialPanel: .none, scaleFactor: scaleFactor)
         }
     }
 
-    private func handleConfirmedScreenshot(_ image: CGImage, label: String?, artwork: ScreenshotArtwork? = nil) {
-        var savedURL: URL?
-        switch app.preferences.screenshotDefaultAction {
-        case .copyOnly:
-            copyImageToPasteboard(image, showHUD: true)
-        case .saveOnly:
-            savedURL = saveImageToDisk(image, label: label, showHUD: true)
-        case .copyAndSave:
-            copyImageToPasteboard(image, showHUD: false)
-            savedURL = saveImageToDisk(image, label: label, showHUD: false)
-            WindowRoomHUD.shared.show(L10n.text("已复制并保存截图"), kind: .success)
+    // Serialize confirmations so a slow capture cannot overwrite a newer clipboard result.
+    private func output(_ image: CGImage, label: String?, scaleFactor: CGFloat,
+                        action: ScreenshotDefaultAction? = nil, artwork: ScreenshotArtwork? = nil, preview: Bool = true) {
+        guard image.width > 0, image.height > 0 else { return }
+        let scale = scaleFactor.isFinite && scaleFactor > 0 ? scaleFactor : 1
+        let action = action ?? app.preferences.screenshotDefaultAction
+        let format = app.preferences.screenshotExportFormat
+        let directory = action == .copyOnly ? nil : app.preferences.resolvedScreenshotSaveDirectory
+        let needsPreview = preview && app.preferences.screenshotPreviewPosition.isEnabled
+        let generation = previewGeneration
+        outputTask = Task { [weak self, previous = outputTask] in
+            await previous?.value
+            let result = await ScreenshotOutputStore.shared.prepare(
+                image, label: label, dpi: Double(scale) * 72, copy: action != .saveOnly,
+                format: format, directory: directory, preview: needsPreview
+            )
+            guard let self else { return }
+            let copied = result.pngData.map { self.copyImageToPasteboard($0) } ?? false
+            if action != .saveOnly && !copied {
+                WindowRoomHUD.shared.show(L10n.text("复制截图失败"), kind: .error)
+            } else if action != .copyOnly && result.savedURL == nil {
+                WindowRoomHUD.shared.show(L10n.text("保存截图失败"), kind: .error)
+            } else if action == .copyAndSave {
+                WindowRoomHUD.shared.show(L10n.text("已复制并保存截图"), kind: .success)
+            } else if let url = result.savedURL {
+                WindowRoomHUD.shared.show(L10n.format("已保存 %@", url.lastPathComponent), kind: .success)
+            } else {
+                WindowRoomHUD.shared.show(L10n.text("已复制截图"), kind: .success)
+            }
+            if let thumbnail = result.thumbnail, generation == self.previewGeneration {
+                self.presentPreviewTrayIfEnabled(image: image, thumbnail: thumbnail, scaleFactor: scale,
+                                                format: format, existingURL: result.savedURL, label: label,
+                                                artwork: artwork?.editableSource)
+            }
         }
-        presentPreviewTrayIfEnabled(image: image, existingURL: savedURL, label: label, isSaved: savedURL != nil, artwork: artwork)
     }
 
-    private func presentPreviewTrayIfEnabled(image: CGImage, existingURL: URL?, label: String?, isSaved: Bool, artwork: ScreenshotArtwork?) {
+    private func presentPreviewTrayIfEnabled(image: CGImage, thumbnail: CGImage, scaleFactor: CGFloat,
+                                             format: ScreenshotExportFormat, existingURL: URL?,
+                                             label: String?, artwork: ScreenshotArtwork?) {
         let position = app.preferences.screenshotPreviewPosition
         guard position.isEnabled else { return }
-        let dragURL: URL
-        if let existingURL {
-            dragURL = existingURL
-        } else if let staged = try? writeStagingFile(image: image, format: app.preferences.screenshotExportFormat, label: label) {
-            dragURL = staged
-        } else {
-            return
-        }
-
-        let scale = NSScreen.main?.backingScaleFactor ?? 2.0
-        let nsImage = NSImage(
-            cgImage: image,
-            size: NSSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
-        )
+        let logicalSize = NSSize(width: CGFloat(image.width) / scaleFactor, height: CGFloat(image.height) / scaleFactor)
         let item = ScreenshotPreviewItem(
-            cgImage: image,
-            artwork: artwork,
-            nsImage: nsImage,
-            fileURL: dragURL,
-            label: label,
-            pixelWidth: image.width,
-            pixelHeight: image.height,
-            isSavedToDestination: isSaved
+            cgImage: image, artwork: artwork, thumbnail: NSImage(cgImage: thumbnail, size: logicalSize),
+            scaleFactor: scaleFactor, format: format, fileURL: existingURL, label: label,
+            pixelWidth: image.width, pixelHeight: image.height, isSavedToDestination: existingURL != nil
         )
         previewTray.show(item: item, position: position, autoDismissSeconds: app.preferences.screenshotPreviewAutoDismissSeconds)
     }
 
-    // MARK: - Copy, Save, Ask AI
-
-    private func copyImageToPasteboard(_ image: CGImage, showHUD: Bool) {
-        guard let pngData = try? ScreenshotImageEncoder.encode(image, format: .png) else {
-            if showHUD { WindowRoomHUD.shared.show(L10n.text("复制截图失败"), kind: .error) }
-            return
-        }
+    private func copyImageToPasteboard(_ pngData: Data) -> Bool {
+        // ImageIO already embedded the capture DPI. Avoid a second, uncompressed TIFF.
+        let item = NSPasteboardItem()
+        guard item.setData(pngData, forType: .png) else { return false }
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        let item = NSPasteboardItem()
-        item.setData(pngData, forType: .png)
-        let nsImage = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
-        if let tiff = nsImage.tiffRepresentation {
-            item.setData(tiff, forType: .tiff)
-        }
-        pasteboard.writeObjects([item])
-        if showHUD {
-            WindowRoomHUD.shared.show(L10n.text("已复制截图"), kind: .success)
-        }
-    }
-
-    @discardableResult
-    private func saveImageToDisk(_ image: CGImage, label: String?, showHUD: Bool) -> URL? {
-        let format = app.preferences.screenshotExportFormat
-        let directory = app.preferences.resolvedScreenshotSaveDirectory
-        do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let data = try ScreenshotImageEncoder.encode(image, format: format)
-            let filename = ScreenshotFilenameBuilder.makeFilename(prefix: "Asky", label: label, format: format)
-            let destination = ScreenshotFilenameBuilder.uniqueURL(in: directory, filename: filename)
-            try data.write(to: destination, options: .atomic)
-            if showHUD {
-                WindowRoomHUD.shared.show(L10n.format("已保存 %@", destination.lastPathComponent), kind: .success)
-            }
-            return destination
-        } catch {
-            if showHUD {
-                WindowRoomHUD.shared.show(L10n.text("保存截图失败"), kind: .error)
-            }
-            return nil
-        }
+        return pasteboard.writeObjects([item])
     }
 
     private func sendToAIChat(image: CGImage, label: String?) {
@@ -511,21 +489,24 @@ final class ScreenshotCoordinator {
 
         Task { @MainActor [weak self] in
             guard let self else { return }
-            guard let stagedURL = try? self.writeStagingFile(image: image, format: .png, label: label ?? "screenshot") else {
+            guard let stagedURL = try? await ScreenshotOutputStore.shared.stage(image, label: label ?? "screenshot") else {
                 WindowRoomHUD.shared.show(L10n.text("无法将截图传入对话"), kind: .error)
                 return
             }
 
             if !supportsImages {
                 // Current model does not support vision: fall back gracefully to OCR text extraction.
-                let recognized = await self.recognizeText(at: stagedURL)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let text = await ScreenshotOutputStore.shared.recognizeText(at: stagedURL)
+                let recognized = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 self.agentWindow.showPrefilling(prompt: recognized, startNewConversation: false)
                 WindowRoomHUD.shared.show(L10n.text("当前模型暂不支持识图，已自动提取文字填入对话"), kind: .warning)
                 return
             }
 
             self.agentWindow.show()
+            // attach(fileURL:) synchronously imports a private copy into the conversation.
             self.agentWindow.model.attach(fileURL: stagedURL)
+            await ScreenshotOutputStore.shared.remove(stagedURL)
         }
     }
 
@@ -542,25 +523,118 @@ final class ScreenshotCoordinator {
         return false
     }
 
-    private func writeStagingFile(image: CGImage, format: ScreenshotExportFormat, label: String?) throws -> URL {
-        try FileManager.default.createDirectory(at: tempStagingDirectory, withIntermediateDirectories: true)
-        let data = try ScreenshotImageEncoder.encode(image, format: format)
-        let filename = ScreenshotFilenameBuilder.makeFilename(prefix: "Asky", label: label, format: format)
-        let url = ScreenshotFilenameBuilder.uniqueURL(in: tempStagingDirectory, filename: filename)
-        try data.write(to: url, options: .atomic)
+    private func readImageFromPasteboard() -> (image: CGImage, scale: CGFloat)? {
+        guard let image = NSImage(pasteboard: .general),
+              image.size.width > 0, image.size.height > 0,
+              image.size.width.isFinite, image.size.height.isFinite,
+              let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              cgImage.width > 0, cgImage.height > 0 else { return nil }
+        return (cgImage, CGFloat(cgImage.width) / image.size.width)
+    }
+}
+
+private extension ScreenshotArtwork {
+    var editableSource: ScreenshotArtwork? {
+        document.annotations.isEmpty && !beautify.isActive ? nil : self
+    }
+}
+
+actor ScreenshotOutputStore {
+    static let shared = ScreenshotOutputStore()
+    private let tempStagingDirectory: URL
+    // Directory enumeration can canonicalize /var to /private/var. Match by
+    // filename inside this single staging directory, retaining the original URL.
+    private var activeFiles: [String: URL] = [:]
+    private var droppedFiles: [String: Task<Void, Never>] = [:]
+    private let dropRetention: Duration
+
+    init(directory: URL = FileManager.default.temporaryDirectory.appendingPathComponent("AskyScreenshots", isDirectory: true),
+         dropRetention: Duration = .seconds(30)) {
+        tempStagingDirectory = directory
+        self.dropRetention = dropRetention
+    }
+
+    struct Result: Sendable {
+        let pngData: Data?
+        let savedURL: URL?
+        let thumbnail: CGImage?
+    }
+
+    func prepare(_ image: CGImage, label: String?, dpi: Double, copy: Bool, format: ScreenshotExportFormat,
+                 directory: URL?, preview: Bool) -> Result {
+        let pngData = copy ? try? ScreenshotImageEncoder.encode(image, format: .png, dpi: dpi) : nil
+        var savedURL: URL?
+        if let directory {
+            do {
+                let data: Data
+                if copy && format == .png {
+                    guard let pngData else { throw ScreenshotImageEncoderError.finalizationFailed(.png) }
+                    data = pngData
+                } else {
+                    data = try ScreenshotImageEncoder.encode(image, format: format, dpi: dpi)
+                }
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                let filename = ScreenshotFilenameBuilder.makeFilename(label: label, format: format)
+                let destination = ScreenshotFilenameBuilder.uniqueURL(in: directory, filename: filename)
+                try data.write(to: destination, options: .atomic)
+                savedURL = destination
+            } catch {
+                savedURL = nil
+            }
+        }
+        return Result(pngData: pngData, savedURL: savedURL,
+                      thumbnail: preview ? ScreenshotImageEncoder.thumbnail(image) : nil)
+    }
+
+    func stage(_ image: CGImage, label: String?, format: ScreenshotExportFormat = .png, dpi: Double = 144) throws -> URL {
+        try Task.checkCancellation()
+        let data = try ScreenshotImageEncoder.encode(image, format: format, dpi: dpi)
+        try Task.checkCancellation()
+        let fm = FileManager.default
+        try fm.createDirectory(at: tempStagingDirectory, withIntermediateDirectories: true,
+                               attributes: [.posixPermissions: 0o700])
+        let filename = ScreenshotFilenameBuilder.makeFilename(label: label, format: format)
+        let url = ScreenshotFilenameBuilder.uniqueURL(in: tempStagingDirectory, filename: filename) { candidate in
+            activeFiles[candidate.lastPathComponent] != nil || FileManager.default.fileExists(atPath: candidate.path)
+        }
+        guard fm.createFile(atPath: url.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
+            try? fm.removeItem(at: url)
+            throw CocoaError(.fileWriteUnknown)
+        }
+        activeFiles[url.lastPathComponent] = url
         return url
     }
 
-    private func readImageFromPasteboard() -> CGImage? {
-        let pasteboard = NSPasteboard.general
-        if let image = NSImage(pasteboard: pasteboard),
-           let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
-            return cgImage
-        }
-        return nil
+    func recognizeText(at url: URL) async -> String? {
+        defer { remove(url) }
+        return await OCRHelperClient.recognizeSingle(at: url)
     }
 
-    private func recognizeText(at url: URL) async -> String? {
-        await OCRHelperClient.recognizeSingle(at: url)
+    func finishDrag(_ url: URL, succeeded: Bool) {
+        guard succeeded else { remove(url); return }
+        // URL drop receivers may only start reading after the source card closes.
+        droppedFiles[url.lastPathComponent] = Task { [dropRetention] in
+            do { try await Task.sleep(for: dropRetention) } catch { return }
+            guard !Task.isCancelled else { return }
+            remove(url)
+        }
+    }
+
+    func remove(_ url: URL) {
+        droppedFiles.removeValue(forKey: url.lastPathComponent)?.cancel()
+        guard let url = activeFiles.removeValue(forKey: url.lastPathComponent) else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    func purgeStaleFiles() {
+        for name in droppedFiles.keys {
+            if let url = activeFiles[name] { remove(url) }
+        }
+        let fm = FileManager.default
+        guard let files = try? fm.contentsOfDirectory(at: tempStagingDirectory, includingPropertiesForKeys: [.isRegularFileKey]) else { return }
+        for url in files where activeFiles[url.lastPathComponent] == nil && url.lastPathComponent.hasPrefix("Asky_") {
+            guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
+            try? fm.removeItem(at: url)
+        }
     }
 }

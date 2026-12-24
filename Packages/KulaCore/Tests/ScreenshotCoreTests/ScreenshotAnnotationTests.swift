@@ -1,5 +1,5 @@
 import CoreGraphics
-import ScreenshotCore
+@testable import ScreenshotCore
 import Testing
 
 @Suite("Screenshot annotations")
@@ -206,6 +206,39 @@ struct ScreenshotAnnotationTests {
         #expect(item.cornerRadiusHandle() == nil)
         let box = ScreenshotAnnotation(tool: .rectangle, start: a, end: b)
         #expect(box.effectiveCornerRadius == 0 && box.cornerRadiusHandle() == nil)
+    }
+
+    @Test func privacyPatchesSurviveRepeatedFramesAndEvictOnlyTheOldest() throws {
+        let image = try source(scale: 1)
+        let renderer = ScreenshotAnnotationRenderer(image: image, viewport: viewport)
+        var document = ScreenshotAnnotationDocument()
+        for index in 0..<48 {
+            var mask = ScreenshotAnnotation(tool: .mosaic, start: a, end: b)
+            mask.style.privacy = index.isMultiple(of: 2) ? .pixelate : .blur
+            document.put(mask)
+        }
+        _ = try #require(renderer.render(document))
+        #expect(renderer.patchRenderCount == 48)
+        _ = try #require(renderer.render(document))
+        #expect(renderer.patchRenderCount == 48)
+        let first = document.annotations[0]
+        let second = document.annotations[1]
+        let extra = ScreenshotAnnotation(tool: .mosaic, start: a, end: b)
+        let ctx = try #require(CGContext(data: nil, width: 120, height: 100, bitsPerComponent: 8,
+                                         bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        renderer.draw([first, extra] + Array(document.annotations.dropFirst(2)) + [second], in: ctx)
+        #expect(renderer.patchRenderCount == 50)
+        renderer.draw([second, extra], in: ctx)
+        #expect(renderer.patchRenderCount == 50)
+    }
+
+    @Test func zeroViewportRejectsRenderingWithoutDividing() throws {
+        let image = try source(scale: 1)
+        for size in [CGSize.zero, CGSize(width: 1, height: 0), CGSize(width: 0, height: 1)] {
+            let renderer = ScreenshotAnnotationRenderer(image: image, viewport: CGRect(origin: .zero, size: size))
+            #expect(renderer.render(.init()) == nil)
+        }
     }
 
     private func source(scale: Int) throws -> CGImage {

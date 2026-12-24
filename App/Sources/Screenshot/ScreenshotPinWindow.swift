@@ -18,14 +18,26 @@ struct ScreenshotPinCallbacks {
 @MainActor
 final class ScreenshotPinManager {
     private var controllers: [UUID: ScreenshotPinWindowController] = [:]
-    private let callbacks: ScreenshotPinCallbacks
+    private let makeCallbacks: (CGFloat) -> ScreenshotPinCallbacks
 
-    init(callbacks: ScreenshotPinCallbacks) {
-        self.callbacks = callbacks
+    init(makeCallbacks: @escaping (CGFloat) -> ScreenshotPinCallbacks) {
+        self.makeCallbacks = makeCallbacks
     }
 
-    func pin(image: CGImage, initialScreenRect: CGRect? = nil, label: String? = nil, artwork: ScreenshotArtwork? = nil) {
-        let trimmed = artwork == nil ? ScreenshotImageEncoder.trimmingTransparentPadding(image) : image
+    func pin(image: CGImage, initialScreenRect: CGRect? = nil, label: String? = nil,
+             artwork: ScreenshotArtwork? = nil, scaleFactor: CGFloat = 1) {
+        guard image.width > 0, image.height > 0 else { return }
+        Task { [weak self] in
+            let trimmed = artwork == nil ? await Task.detached(priority: .userInitiated) {
+                ScreenshotImageEncoder.trimmingTransparentPadding(image)
+            }.value : image
+            self?.show(trimmed, initialScreenRect: initialScreenRect, label: label,
+                       artwork: artwork, scaleFactor: scaleFactor)
+        }
+    }
+
+    private func show(_ trimmed: CGImage, initialScreenRect: CGRect?, label: String?,
+                      artwork: ScreenshotArtwork?, scaleFactor: CGFloat) {
         let id = UUID()
         let controller = ScreenshotPinWindowController(
             id: id,
@@ -33,7 +45,8 @@ final class ScreenshotPinManager {
             artwork: artwork,
             label: label,
             initialScreenRect: initialScreenRect,
-            callbacks: callbacks,
+            scaleFactor: scaleFactor,
+            callbacks: makeCallbacks(scaleFactor),
             onClose: { [weak self] closedID in
                 self?.controllers.removeValue(forKey: closedID)
             },
@@ -286,19 +299,43 @@ struct ScreenshotPinPlacement {
     let zoom: CGFloat
     let frame: CGRect
 
-    init(naturalSize: CGSize, initialScreenRect: CGRect?, visibleFrame: CGRect) {
-        if let initial = initialScreenRect, !initial.isEmpty {
-            baseSize = initial.size
+    static func maximumZoom(for size: CGSize, backingScale: CGFloat) -> CGFloat {
+        guard size.width > 0, size.height > 0, backingScale > 0 else { return 1 }
+        let w = size.width * backingScale
+        let h = size.height * backingScale
+        // Leave room for outward rounding to whole backing pixels on each edge.
+        let edgeLimit = 8190 / max(w, h)
+        let areaLimit = sqrt(33_554_432 / w / h)
+        var limit = min(4, edgeLimit, areaLimit)
+        if (ceil(w * limit) + 2) * (ceil(h * limit) + 2) > 33_554_432 {
+            limit *= 0.998
+        }
+        return limit
+    }
+
+    init(naturalSize: CGSize, initialScreenRect: CGRect?, visibleFrame: CGRect, backingScale: CGFloat = 1) {
+        guard naturalSize.width > 0, naturalSize.height > 0,
+              naturalSize.width.isFinite, naturalSize.height.isFinite else {
+            baseSize = CGSize(width: 1, height: 1)
+            zoom = 1
+            frame = CGRect(origin: .zero, size: baseSize)
+            return
+        }
+        let initial = initialScreenRect.flatMap { $0.isEmpty || $0.isInfinite ? nil : $0 }
+        baseSize = initial?.size ?? naturalSize
+        let limit = Self.maximumZoom(for: baseSize, backingScale: backingScale)
+        if let initial, limit >= 1 {
             zoom = 1
             frame = initial
             return
         }
-        // Scale both dimensions together. Independent minimums stretch panoramic captures.
-        baseSize = naturalSize
-        zoom = min(1, visibleFrame.width * 0.92 / naturalSize.width, visibleFrame.height * 0.92 / naturalSize.height)
-        let size = CGSize(width: naturalSize.width * zoom, height: naturalSize.height * zoom)
-        frame = CGRect(x: (visibleFrame.midX - size.width / 2).rounded(),
-                       y: (visibleFrame.midY - size.height / 2).rounded(), width: size.width, height: size.height)
+        let target = initial ?? visibleFrame
+        let margin: CGFloat = initial == nil ? 0.92 : 1
+        zoom = min(1, limit, max(1, target.width) * margin / baseSize.width,
+                   max(1, target.height) * margin / baseSize.height)
+        let size = CGSize(width: max(1, baseSize.width * zoom), height: max(1, baseSize.height * zoom))
+        frame = CGRect(x: (target.midX - size.width / 2).rounded(),
+                       y: (target.midY - size.height / 2).rounded(), width: size.width, height: size.height)
     }
 }
 
@@ -309,6 +346,10 @@ final class ScreenshotPinWindowController {
     private let cgImage: CGImage
     private let label: String?
     private let baseLogicalSize: CGSize
+    private let initialZoomScale: CGFloat
+
+    // A dragged window may acquire its new backing before AppKit reports the display change.
+    private static var backingScale: CGFloat { NSScreen.screens.map(\.backingScaleFactor).max() ?? 2 }
     private var statusBadgeTimer: Timer?
     private var hoverHideTimer: Timer?
     private var isEditing = false
@@ -336,6 +377,7 @@ final class ScreenshotPinWindowController {
         artwork: ScreenshotArtwork?,
         label: String?,
         initialScreenRect: CGRect?,
+        scaleFactor: CGFloat = 1,
         callbacks: ScreenshotPinCallbacks,
         makePanel: (CGRect) -> ScreenshotPinPanel = { ScreenshotPinPanel(contentRect: $0) },
         onClose: @escaping (UUID) -> Void,
@@ -353,14 +395,15 @@ final class ScreenshotPinWindowController {
         let targetScreen = NSScreen.screens.first { $0.frame.contains(pointer) }
             ?? NSScreen.main
             ?? NSScreen.screens.first
-        let scale = targetScreen?.backingScaleFactor ?? 2.0
+        let scale = scaleFactor > 0 && scaleFactor.isFinite ? scaleFactor : 1
         let visible = targetScreen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
 
         let placement = ScreenshotPinPlacement(
             naturalSize: CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale),
-            initialScreenRect: initialScreenRect, visibleFrame: visible
+            initialScreenRect: initialScreenRect, visibleFrame: visible, backingScale: Self.backingScale
         )
         baseLogicalSize = placement.baseSize
+        initialZoomScale = placement.zoom
         state.zoomScale = placement.zoom
         let targetRect = placement.frame
         let panel = makePanel(targetRect)
@@ -368,9 +411,13 @@ final class ScreenshotPinWindowController {
         self.panel = panel
         self.canvasView = canvas
 
+        canvas.onBackingChange = { [weak self] in
+            guard let self else { return }
+            self.setZoom(self.state.zoomScale)
+        }
         panel.onKeyChange = { [weak self] isKey in
             self?.state.isFocused = isKey
-            self?.canvasView.needsDisplay = true
+            self?.canvasView.updateBorder()
         }
         panel.onFrameDidMove = { [weak self] in
             self?.repositionExternalHUD()
@@ -472,7 +519,7 @@ final class ScreenshotPinWindowController {
             if !state.isHovered {
                 state.isHovered = true
                 canvasView.needsLayout = true
-                canvasView.needsDisplay = true
+                canvasView.updateBorder()
             }
             syncExternalHUD()
             return
@@ -518,7 +565,7 @@ final class ScreenshotPinWindowController {
         if state.isHovered {
             state.isHovered = false
             canvasView.needsLayout = true
-            canvasView.needsDisplay = true
+            canvasView.updateBorder()
         }
         syncExternalHUD()
     }
@@ -704,12 +751,16 @@ final class ScreenshotPinWindowController {
     private func applyZoom(deltaY: CGFloat) {
         if state.isMenuOpen { moreMenu.dismiss(animated: false) }
         let factor: CGFloat = deltaY > 0 ? 1.06 : 0.94
-        let nextScale = min(max(0.25, state.zoomScale * factor), 4.0)
-        guard abs(nextScale - state.zoomScale) > 0.001 else { return }
-        setZoom(nextScale)
+        setZoom(state.zoomScale * factor)
     }
 
-    private func setZoom(_ scale: CGFloat) {
+    private func setZoom(_ requested: CGFloat) {
+        let backing = max(panel.backingScaleFactor, Self.backingScale)
+        let computedMaxScale = ScreenshotPinPlacement.maximumZoom(for: baseLogicalSize, backingScale: backing)
+        let minZoomScale = min(0.25, initialZoomScale, computedMaxScale)
+        let maxZoomScale = max(minZoomScale, computedMaxScale)
+        let scale = min(max(minZoomScale, requested), maxZoomScale)
+        guard scale != state.zoomScale else { return }
         state.zoomScale = scale
         let current = panel.frame
         // Always scale from the original dimensions, including after a switch to the external toolbar.
@@ -923,7 +974,9 @@ private final class PinExternalHUDPanel: NSPanel {
 // MARK: - Canvas View (1:1 Image + Brand Border + Drag/Zoom/Opacity)
 
 private final class ScreenshotPinCanvasView: NSView {
-    private let cgImage: CGImage
+    private let imageLayer = CALayer()
+    private let borderLayer = CALayer()
+    var onBackingChange: (() -> Void)?
     private let state: ScreenshotPinState
     private var trackingAreaRef: NSTrackingArea?
     private var closeHost: PinInteractiveHostView<PinCloseButtonHUD>?
@@ -937,10 +990,17 @@ private final class ScreenshotPinCanvasView: NSView {
     var onRequestClose: (() -> Void)?
 
     init(frame: CGRect, image: CGImage, state: ScreenshotPinState) {
-        self.cgImage = image
         self.state = state
         super.init(frame: frame)
         wantsLayer = true
+        imageLayer.contents = image
+        imageLayer.contentsGravity = .resize
+        imageLayer.minificationFilter = .trilinear
+        imageLayer.magnificationFilter = .linear
+        imageLayer.masksToBounds = true
+        layer?.addSublayer(imageLayer)
+        layer?.addSublayer(borderLayer)
+        layoutImage()
         observeBrandColor()
     }
 
@@ -953,7 +1013,7 @@ private final class ScreenshotPinCanvasView: NSView {
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                self.needsDisplay = true
+                self.updateBorder()
                 self.observeBrandColor()
             }
         }
@@ -986,6 +1046,7 @@ private final class ScreenshotPinCanvasView: NSView {
 
     override func layout() {
         super.layout()
+        layoutImage()
         let externalHUD = ScreenshotPinHUDLayout.shouldUseExternalHUD(pinSize: bounds.size)
         let showControls = !externalHUD && (state.isHovered || state.isMenuOpen)
 
@@ -1054,7 +1115,7 @@ private final class ScreenshotPinCanvasView: NSView {
         } else {
             state.isHovered = true
             needsLayout = true
-            needsDisplay = true
+            updateBorder()
         }
     }
 
@@ -1064,7 +1125,7 @@ private final class ScreenshotPinCanvasView: NSView {
         } else {
             state.isHovered = false
             needsLayout = true
-            needsDisplay = true
+            updateBorder()
         }
     }
 
@@ -1090,46 +1151,38 @@ private final class ScreenshotPinCanvasView: NSView {
         onContextMenu?()
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let cornerRadius = ScreenshotPinBorderStyle.cornerRadius(for: bounds.size)
-        let outerPath = CGPath(roundedRect: bounds, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil)
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        onBackingChange?()
+    }
 
-        ctx.saveGState()
-        ctx.addPath(outerPath)
-        ctx.clip()
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateBorder()
+    }
 
-        ctx.interpolationQuality = .high
-        ctx.draw(cgImage, in: bounds)
-        ctx.restoreGState()
+    private func layoutImage() {
+        guard imageLayer.frame != bounds else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        imageLayer.frame = bounds
+        borderLayer.frame = bounds
+        let radius = ScreenshotPinBorderStyle.cornerRadius(for: bounds.size)
+        imageLayer.cornerRadius = radius
+        borderLayer.cornerRadius = radius
+        updateBorder()
+        CATransaction.commit()
+    }
 
-        // Always render a crisp brand-colored border around pinned screenshots so they stand out immediately.
-        let isActive = state.isHovered || state.isFocused
-        let border = ScreenshotPinBorderStyle.resolved(
-            isActive: isActive,
-            size: bounds.size
-        )
-        let inset = border.lineWidth / 2
-        let borderRect = bounds.insetBy(dx: inset, dy: inset)
-        if borderRect.width > 0, borderRect.height > 0 {
-            let borderCorner = min(max(0, cornerRadius - inset), borderRect.width / 2, borderRect.height / 2)
-            let borderPath = CGPath(
-                roundedRect: borderRect,
-                cornerWidth: borderCorner,
-                cornerHeight: borderCorner,
-                transform: nil
-            )
-            var strokeColor: CGColor = border.color.cgColor
-            effectiveAppearance.performAsCurrentDrawingAppearance {
-                strokeColor = border.color.cgColor
-            }
-            ctx.saveGState()
-            ctx.addPath(borderPath)
-            ctx.setStrokeColor(strokeColor)
-            ctx.setLineWidth(border.lineWidth)
-            ctx.strokePath()
-            ctx.restoreGState()
+    func updateBorder() {
+        let border = ScreenshotPinBorderStyle.resolved(isActive: state.isHovered || state.isFocused, size: bounds.size)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        borderLayer.borderWidth = border.lineWidth
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            borderLayer.borderColor = border.color.cgColor
         }
+        CATransaction.commit()
     }
 }
 

@@ -186,7 +186,10 @@ enum ScreenshotCaptureEngine {
         let config = windowConfiguration(frame: scWindow.frame, scale: scale,
                                          includeShadow: includeShadow, includeCursor: includeCursor)
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
-        return includeShadow ? ScreenshotImageEncoder.croppingPaddedShadowCapture(image) : image
+        guard includeShadow else { return image }
+        return await Task.detached(priority: .userInitiated) {
+            ScreenshotImageEncoder.croppingPaddedShadowCapture(image)
+        }.value
     }
 
     static func windowConfiguration(frame: CGRect, scale: CGFloat, includeShadow: Bool,
