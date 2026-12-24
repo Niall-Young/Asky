@@ -21,8 +21,8 @@ public enum ComposerAttachmentService {
         let access = source.startAccessingSecurityScopedResource()
         defer { if access { source.stopAccessingSecurityScopedResource() } }
         let values = try source.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .ubiquitousItemDownloadingStatusKey])
-        try validateImport(size: values.fileSize, status: values.ubiquitousItemDownloadingStatus)
         guard values.isRegularFile == true else { throw CocoaError(.fileReadUnsupportedScheme) }
+        try validateImport(size: values.fileSize, status: values.ubiquitousItemDownloadingStatus)
         let folder = directory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let destination = folder.appendingPathComponent(source.lastPathComponent)

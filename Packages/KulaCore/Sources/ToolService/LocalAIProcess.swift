@@ -27,6 +27,7 @@ package final class LocalAIProcess {
     package let workspace: URL
     let executable: URL
     private let timeout: TimeInterval
+    private let uptime: () -> TimeInterval
     private let cancelled: OSAllocatedUnfairLock<Bool>
     private var deadline: TimeInterval
     private var absoluteDeadline: TimeInterval
@@ -43,12 +44,15 @@ package final class LocalAIProcess {
         cleanup()
     }
 
-    package init(_ executable: URL, timeout: TimeInterval, cancelled: OSAllocatedUnfairLock<Bool>) throws {
+    package init(_ executable: URL, timeout: TimeInterval, cancelled: OSAllocatedUnfairLock<Bool>,
+                 uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) throws {
         self.executable = executable
         self.timeout = timeout
         self.cancelled = cancelled
-        absoluteDeadline = ProcessInfo.processInfo.systemUptime + max(timeout * 4, 300)
-        deadline = ProcessInfo.processInfo.systemUptime + timeout
+        self.uptime = uptime
+        let now = uptime()
+        absoluteDeadline = now + max(timeout * 4, 300)
+        deadline = now + timeout
         workspace = FileManager.default.temporaryDirectory.appendingPathComponent("asky-ai-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: false,
                                                attributes: [.posixPermissions: 0o700])
@@ -100,7 +104,7 @@ package final class LocalAIProcess {
 
     private func check() throws {
         if cancelled.withLock({ $0 }) { throw CancellationError() }
-        if ProcessInfo.processInfo.systemUptime >= min(deadline, absoluteDeadline) { throw LocalAIError.timeout }
+        if uptime() >= min(deadline, absoluteDeadline) { throw LocalAIError.timeout }
     }
 
     package func finishInput() {
@@ -147,7 +151,7 @@ package final class LocalAIProcess {
         let data = Data(chunk[0..<bytesRead])
         received += data.count
         guard received <= responseLimit else { throw LocalAIError.tooLarge }
-        if self.timeout > 30 { deadline = ProcessInfo.processInfo.systemUptime + self.timeout }
+        if self.timeout > 30 { deadline = uptime() + self.timeout }
         buffer.append(data)
     }
 
@@ -161,7 +165,7 @@ package final class LocalAIProcess {
 
     package func resetDeadline() {
         // Explicit requests begin a new budget. Receiving bytes can extend only the idle timer.
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = uptime()
         absoluteDeadline = now + max(timeout * 4, 300)
         deadline = now + timeout
     }
@@ -170,7 +174,8 @@ package final class LocalAIProcess {
     package var running: Bool { process?.isRunning == true }
 
     package func availableFrames(readOutput: Bool) throws -> [JSONValue] {
-        deadline = ProcessInfo.processInfo.systemUptime + timeout
+        // Each event-driven drain is independent. Blocking reads retain their request budget.
+        resetDeadline()
         if readOutput { try read(timeout: 0) }
         var frames: [JSONValue] = []
         while let value = try next(bufferedOnly: true) { frames.append(value) }

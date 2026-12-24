@@ -60,56 +60,44 @@ public final class TerminalRunner: Sendable {
                 Spill.prune(in: spillDirectory)
             }
             let spill = Spill(limit: memoryLimit, directory: spillDirectory)
-            let group = DispatchGroup()
-            for (pipe, isErr) in [(out, false), (err, true)] {
-                group.enter()
-                pipe.fileHandleForReading.readabilityHandler = { h in
-                    var buf = [UInt8](repeating: 0, count: 16_384)
-                    let n = buf.withUnsafeMutableBytes { ptr in
-                        Darwin.read(h.fileDescriptor, ptr.baseAddress!, ptr.count)
-                    }
-                    if n <= 0 {
-                        if n < 0 && (errno == EINTR || errno == EAGAIN) { return }
-                        h.readabilityHandler = nil
-                        group.leave()
-                        return
-                    }
-                    let data = Data(buf[0..<n])
-                    if spill.append(data) {
+            let readers = OutputReaders()
+            do {
+                for (pipe, isErr) in [(out, false), (err, true)] {
+                    try readers.watch(pipe.fileHandleForReading) { data in
+                        guard spill.append(data) else { return }
                         let s = String(decoding: data, as: UTF8.self)
                         continuation.yield(isErr ? .stderr(s) : .stdout(s))
                     }
                 }
-            }
-            p.terminationHandler = { proc in
-                DispatchQueue.global(qos: .utility).async {
-                    _ = group.wait(timeout: .now() + .milliseconds(150))
-                    out.fileHandleForReading.readabilityHandler = nil
-                    err.fileHandleForReading.readabilityHandler = nil
-                    try? out.fileHandleForReading.close()
-                    try? err.fileHandleForReading.close()
-                    continuation.yield(.exited(code: proc.terminationStatus, spilledOutput: spill.finish()))
-                    continuation.finish()
+                p.terminationHandler = { proc in
+                    let code = proc.terminationStatus
+                    readers.finish {
+                        continuation.yield(.exited(code: code, spilledOutput: spill.finish()))
+                        continuation.finish()
+                    }
                 }
-            }
-            do {
                 try process.withLock { current in
                     if let current { Self.stop(current) }
                     try p.run()
                     current = p
                 }
             } catch {
-                out.fileHandleForReading.readabilityHandler = nil
-                err.fileHandleForReading.readabilityHandler = nil
                 p.terminationHandler = nil
-                continuation.yield(.stderr(CoreLocalization.format("无法启动命令：%@\n", String(describing: error.localizedDescription))))
-                continuation.yield(.exited(code: -1, spilledOutput: nil))
-                continuation.finish()
+                let message = CoreLocalization.format("无法启动命令：%@\n", String(describing: error.localizedDescription))
+                readers.cancel()
+                readers.finish {
+                    continuation.yield(.stderr(message))
+                    continuation.yield(.exited(code: -1, spilledOutput: nil))
+                    continuation.finish()
+                }
                 return
             }
 
             continuation.onTermination = { reason in
-                if case .cancelled = reason { Self.stop(p) }
+                if case .cancelled = reason {
+                    Self.stop(p)
+                    readers.cancel()
+                }
             }
         }
     }
@@ -123,6 +111,44 @@ public final class TerminalRunner: Sendable {
 
     private static func stop(_ p: Process) {
         PluginProcessTree.terminate(p)
+    }
+
+    /// Sources are installed before launch. Their cancellation handlers run after the
+    /// last read, even if the shell exited while a descendant was still writing.
+    private final class OutputReaders: @unchecked Sendable {
+        private let queue = DispatchQueue(label: "app.asky.terminal.output", qos: .utility)
+        private let group = DispatchGroup()
+        private var sources: [DispatchSourceRead] = []
+
+        func watch(_ handle: FileHandle, receive: @escaping @Sendable (Data) -> Void) throws {
+            let fd = handle.fileDescriptor
+            guard fcntl(fd, F_SETFL, O_NONBLOCK) != -1 else { throw POSIXError(.EIO) }
+            let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
+            sources.append(source)
+            group.enter()
+            source.setEventHandler {
+                var buffer = [UInt8](repeating: 0, count: 16_384)
+                let count = Darwin.read(fd, &buffer, buffer.count)
+                if count > 0 { receive(Data(buffer.prefix(count))) }
+                else if count == 0 || (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK) {
+                    source.cancel()
+                }
+            }
+            source.setCancelHandler { [group] in
+                try? handle.close()
+                group.leave()
+            }
+            source.resume()
+        }
+
+        func cancel() {
+            for source in sources { source.cancel() }
+        }
+
+        func finish(_ completion: @escaping @Sendable () -> Void) {
+            group.notify(queue: queue, execute: completion)
+            queue.asyncAfter(deadline: .now() + .milliseconds(150)) { self.cancel() }
+        }
     }
 
     /// Keeps up to `limit` bytes for live display; once exceeded, everything goes to a file.

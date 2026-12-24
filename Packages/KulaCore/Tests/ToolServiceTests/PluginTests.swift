@@ -71,6 +71,43 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
     return false
 }
 @Suite struct PluginTests {
+    @Test func persistentFramesStartANewBudgetAfterLongIdle() async throws {
+        try await blockingWork {
+            var now: TimeInterval = 0
+            let cli = try LocalAIProcess(URL(filePath: "/bin/cat"), timeout: 15,
+                                         cancelled: .init(initialState: false), uptime: { now })
+            defer { cli.cleanup() }
+            try cli.start([])
+            for turn in 1...2 {
+                let frame: JSONValue = ["turn": .number(Double(turn))]
+                try cli.send(frame)
+                var descriptor = pollfd(fd: try #require(cli.outputDescriptor), events: Int16(POLLIN), revents: 0)
+                try #require(poll(&descriptor, 1, 5000) == 1)
+                now += 301
+                #expect(throws: LocalAIError.timeout) { try cli.next(bufferedOnly: true) }
+                #expect(try cli.availableFrames(readOutput: true) == [frame])
+            }
+        }
+    }
+
+    @Test func blockingReadsRetainAbsoluteDeadlineDespiteProgress() async throws {
+        try await blockingWork {
+            var now: TimeInterval = 0
+            let cli = try LocalAIProcess(URL(filePath: "/bin/cat"), timeout: 60,
+                                         cancelled: .init(initialState: false), uptime: { now })
+            defer { cli.cleanup() }
+            try cli.start([])
+            for _ in 0..<5 {
+                try cli.send(true)
+                now += 50
+                #expect(try cli.next() == .bool(true))
+            }
+            try cli.send(false)
+            now += 50
+            #expect(throws: LocalAIError.timeout) { try cli.next() }
+        }
+    }
+
     @Test func localAIProcessCleanupStopsTermIgnoringDescendant() async throws {
         let pid = try await blockingWork {
             let cli = try LocalAIProcess(URL(filePath: "/bin/sh"), timeout: 5, cancelled: .init(initialState: false))
