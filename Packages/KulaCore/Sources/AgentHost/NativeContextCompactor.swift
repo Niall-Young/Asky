@@ -82,7 +82,7 @@ enum NativeContextCompactor {
         guard let active = messages.lastIndex(where: { $0["role"] == "user" }) else { return nil }
         // A saved handoff (including older sessions without the acknowledgment) is
         // already compact. Only another actual turn warrants a new history summary.
-        let priorHandoff = isCompactionSummaryHandoff(messages[0])
+        let priorHandoff = isHistorySummaryHandoff(messages[0]) || isProgressSummaryHandoff(messages[0])
         if active > 1 && !(priorHandoff && active == 2 && messages[1]["role"] == "assistant"
                            && messages[1]["tool_calls"] == nil) {
             return .multiTurn(boundary: active)
@@ -118,14 +118,16 @@ enum NativeContextCompactor {
             let request = messages[active]
             let tail = messages[splitIndex...]
             let progress = progressPrefix + cleaned
-            if active > 0, isCompactionSummaryHandoff(messages[0]) {
+            if active > 0, isHistorySummaryHandoff(messages[0]) {
                 // Keep the previous conversation and the actual current request byte-for-byte.
                 // Replace the acknowledgment with the latest progress, never nest old progress.
                 let update: JSONValue = ["role": "assistant", "content": .string(progress)]
                 return [messages[0], update, request] + tail
             }
-            guard let text = request["content"]?.stringValue else {
-                // Content parts may include images and materializable attachment references.
+            // A standalone progress handoff belongs to this turn. Replace it on
+            // every pass, keeping the original multimodal request intact.
+            let replacesProgress = active > 0 && isProgressSummaryHandoff(messages[0])
+            guard !replacesProgress, let text = request["content"]?.stringValue else {
                 let update: JSONValue = ["role": "user", "content": .string(progress)]
                 return [update, acknowledgment, request] + tail
             }
@@ -139,9 +141,12 @@ enum NativeContextCompactor {
         }
     }
 
-    private static func isCompactionSummaryHandoff(_ message: JSONValue) -> Bool {
-        guard message["role"] == "user", let text = message["content"]?.stringValue else { return false }
-        return text.hasPrefix(historyPrefix) || text.hasPrefix(progressPrefix)
+    private static func isHistorySummaryHandoff(_ message: JSONValue) -> Bool {
+        message["role"] == "user" && message["content"]?.stringValue?.hasPrefix(historyPrefix) == true
+    }
+
+    private static func isProgressSummaryHandoff(_ message: JSONValue) -> Bool {
+        message["role"] == "user" && message["content"]?.stringValue?.hasPrefix(progressPrefix) == true
     }
 
     /// Tier 1 Micro-Compact: replaces bulky tool payloads from older tool groups with compact stubs

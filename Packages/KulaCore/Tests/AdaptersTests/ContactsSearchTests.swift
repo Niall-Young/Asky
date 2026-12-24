@@ -5,7 +5,7 @@ import Foundation
 @testable import Adapters
 
 @Suite struct ContactsSearchTests {
-    @Test func cachedSnapshotExpiresAndStoreChangesDiscardInProgressScans() throws {
+    @Test func cachedSnapshotExpiresAndStoreChangesPreventCachingInProgressScans() throws {
         let cache = ContactsBridge.IndexCache()
         let start = ContinuousClock.now
         var loads = 0
@@ -23,13 +23,18 @@ import Foundation
         _ = try read(start + .seconds(60))
         #expect(loads == 2)
         NotificationCenter.default.post(name: .CNContactStoreDidChange, object: nil)
-        #expect(throws: CancellationError.self) {
-            try cache.load(now: start + .seconds(61)) {
-                cache.invalidate()
-                return ContactsBridge.Index()
-            }
+        let scanned = try cache.load(now: start + .seconds(61)) {
+            var index = ContactsBridge.Index()
+            index.append(record(id: "2", name: "Sam", emails: ["sam@example.com"]))
+            NotificationCenter.default.post(name: .CNContactStoreDidChange, object: nil)
+            return index
         }
-        _ = try read(start + .seconds(62))
+        #expect(scanned.records.first?.person.name == "Sam")
+        #expect(scanned.names["sam@example.com"] == "Sam")
+        let rebuilt = try read(start + .seconds(62))
+        #expect(rebuilt.names["alex@example.com"] == "Alex")
+        #expect(rebuilt.names["sam@example.com"] == nil)
+        _ = try read(start + .seconds(63))
         #expect(loads == 3)
     }
 

@@ -20,7 +20,8 @@ final class Link: @unchecked Sendable {
             for attempt in 0..<2 {
                 do {
                     // Scope the socket to the request, even for long-lived IDE processes.
-                    let c = try MCPLinkClient(socketPath: socketPath, credential: credential, parentInput: STDIN_FILENO)
+                    let c = try MCPLinkClient(socketPath: socketPath, credential: credential,
+                                              parentInput: STDIN_FILENO, parentOutput: STDOUT_FILENO)
                     return try body(c)
                 } catch is CancellationError {
                     exit(0)

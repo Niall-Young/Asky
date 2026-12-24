@@ -110,13 +110,14 @@ public final class ContactsBridge: @unchecked Sendable {
                 if let index = snapshot.index, now < snapshot.expires { return index }
                 let index = try build()
                 try PeopleLookup.checkCancellation()
-                return try state.withLock { current in
-                    // A store notification during enumeration invalidates this scan too.
-                    guard current.generation == snapshot.generation else { throw CancellationError() }
+                state.withLock { current in
+                    // A mid-scan change requires a fresh scan on the next lookup.
+                    // The current caller can still use the records just enumerated.
+                    guard current.generation == snapshot.generation else { return }
                     current.index = index
                     current.expires = now + .seconds(60)
-                    return index
                 }
+                return index
             }
         }
     }

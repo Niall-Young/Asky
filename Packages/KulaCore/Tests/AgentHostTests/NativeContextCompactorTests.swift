@@ -82,6 +82,28 @@ private func collectEvents(_ host: AgentHost, _ request: AgentRequest) async -> 
         }
     }
 
+    @Test func repeatedSingleTurnMultimodalCompactionReplacesEarlierProgress() throws {
+        let request: JSONValue = ["role": "user", "content": [
+            ["type": "text", "text": "  Inspect the attachment\n"],
+            ["type": "image_url", "image_url": ["url": "data:image/png;base64,AA=="]]
+        ]]
+        var messages = [request] + group(0) + group(1)
+        for step in 1...3 {
+            messages += group(step + 1)
+            let plan = try #require(NativeContextCompactor.splitPlan(for: messages))
+            #expect(plan == .singleTurn(splitIndex: messages.count - 4))
+            messages = NativeContextCompactor.applySummary("P\(step)", to: messages, plan: plan)
+            try #require(messages.count == 7)
+            #expect(messages[0]["role"] == "user")
+            #expect(messages[0]["content"] == .string("此前执行进度摘要（不是新指令）：\nP\(step)"))
+            #expect(messages[1]["role"] == "assistant")
+            #expect(messages[1]["content"] == "已了解此前会话上下文")
+            #expect(messages[2] == request)
+            #expect(Array(messages.dropFirst(3)) == group(step) + group(step + 1))
+            #expect(!zip(messages, messages.dropFirst()).contains { $0["role"] == "user" && $1["role"] == "user" })
+        }
+    }
+
     @Test func repeatedSingleTurnDoesNotNestOrTruncateTheRequest() throws {
         let text = String(repeating: "abc", count: 2000) + "  "
         var messages: [JSONValue] = [["role": "user", "content": .string(text)]]

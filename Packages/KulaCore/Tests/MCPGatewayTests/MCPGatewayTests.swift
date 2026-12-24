@@ -11,7 +11,7 @@ import MCPLink
 private final class Adapter: ToolAdapter, @unchecked Sendable {
     let definition: ToolDefinition
     let runs = OSAllocatedUnfairLock(initialState: 0)
-    let onRun = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
+    let onRun = OSAllocatedUnfairLock<(@Sendable () async -> Void)?>(initialState: nil)
     init(_ name: String, effect: ToolEffect, source: DataSourceID = .calendar, external: Bool = true) {
         definition = ToolDefinition(name: name, summary: name, source: source, effect: effect,
                                     writeKind: effect == .write ? .create : nil,
@@ -20,7 +20,7 @@ private final class Adapter: ToolAdapter, @unchecked Sendable {
     }
     func execute(_ a: JSONValue) async throws -> AdapterOutput {
         runs.withLock { $0 += 1 }
-        onRun.withLock { $0 }?()
+        await onRun.withLock { $0 }?()
         return AdapterOutput(output: ["ok": true])
     }
 }
@@ -95,7 +95,11 @@ private struct Fixture {
             Result { try MCPLinkClient(socketPath: f.path, credential: registered.credential, parentInput: input) }
         }.get()
         f.read.onRun.withLock { callback in
-            callback = { try? parent.fileHandleForWriting.close() }
+            callback = {
+                try? parent.fileHandleForWriting.close()
+                // Keep the call outstanding so EOF does not race the tool reply.
+                try? await Task.sleep(for: .milliseconds(250))
+            }
         }
         let cancelled = await blocking {
             do { _ = try client.call(tool: "cal_list", arguments: [:]); return false }
@@ -386,6 +390,64 @@ private struct Fixture {
     /// Spawns the built `asky-mcp` (swift build in MCPBridge/) against a live link server.
     static let bridge = URL(filePath: #filePath).deletingLastPathComponent()
         .appending(path: "../../../../MCPBridge/.build/debug/asky-mcp").standardized.path
+    @Test(.enabled(if: FileManager.default.isExecutableFile(atPath: bridge)), .timeLimit(.minutes(1)),
+          arguments: [false, true])
+    func batchBridgeWaitsForSlowCallWhileOutputIsOpen(closeReader: Bool) async throws {
+        let f = try await Fixture.make()
+        var (instance, credential) = try f.gateway.register(name: "batch")
+        instance.enabled = true
+        instance.sources = [.calendar]
+        try MCPInstanceStore(f.store).update(instance)
+        try f.server.start()
+        defer { f.server.stop() }
+
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        defer { release.finish() }
+        f.read.onRun.withLock { callback in
+            callback = { for await _ in gate { break } }
+        }
+        // Close the writer before launch so the bridge always sees a prefilled batch.
+        let input = Pipe(), output = Pipe()
+        let request = #"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"cal_list","arguments":{}}}"#
+        try input.fileHandleForWriting.write(contentsOf: Data((request + "\n").utf8))
+        try input.fileHandleForWriting.close()
+        let process = Process()
+        process.executableURL = URL(filePath: Self.bridge)
+        process.environment = ["ASKY_MCP_CREDENTIAL": credential, "ASKY_MCP_SOCKET": f.path]
+        process.standardInput = input.fileHandleForReading
+        process.standardOutput = output
+        try process.run()
+        defer { if process.isRunning { process.terminate() } }
+        let startedBy = ContinuousClock.now + .seconds(5)
+        while f.read.runs.withLock({ $0 }) == 0 && process.isRunning && ContinuousClock.now < startedBy {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(f.read.runs.withLock { $0 } == 1)
+        try await Task.sleep(for: .milliseconds(750))
+        try #require(process.isRunning)
+        if closeReader {
+            // Keep the tool blocked. Only the downstream hangup can release the bridge.
+            try output.fileHandleForReading.close()
+        } else {
+            release.finish()
+        }
+        let exitBy = ContinuousClock.now + .seconds(2)
+        while process.isRunning && ContinuousClock.now < exitBy {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(!process.isRunning)
+        #expect(process.terminationStatus == 0)
+        guard !closeReader else { return }
+        let bytes = try #require(try output.fileHandleForReading.readToEnd())
+        #expect(bytes.last == 0x0A)
+        let response = try JSONDecoder().decode(JSONValue.self, from: bytes)
+        #expect(response["jsonrpc"] == "2.0")
+        #expect(response["id"] == 7)
+        #expect(response["result"]?["isError"] == false)
+        let text = try #require(response["result"]?["content"]?.arrayValue?.first?["text"]?.stringValue)
+        #expect(text.contains(#"{"ok":true}"#))
+    }
+
     @Test(.enabled(if: FileManager.default.isExecutableFile(atPath: bridge)), .timeLimit(.minutes(1)), arguments: ["ASKY", "KULAHERE"])
     func bridgeBinaryEndToEnd(prefix: String) async throws {
         let f = try await Fixture.make()
