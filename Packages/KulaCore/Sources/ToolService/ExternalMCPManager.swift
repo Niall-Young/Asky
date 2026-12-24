@@ -15,6 +15,7 @@ public actor ExternalMCPManager {
     private var revisions: [String: UUID] = [:]
     private var catalog: ExternalMCPToolCatalog
     private var shuttingDown = false
+    var oauth = ManagerOAuthState()
 
     public init(store: LocalStore, secrets: (any ExternalMCPSecretStore)? = nil, directExposureLimit: Int = 24) {
         catalog = ExternalMCPToolCatalog(directExposureLimit: directExposureLimit)
@@ -38,7 +39,7 @@ public actor ExternalMCPManager {
     private func removeObserver(_ id: UUID) { observers[id] = nil }
     private func publish() { for observer in observers.values { observer.yield(state) } }
 
-    private func secrets() throws -> [String: ExternalMCPServerSecrets] {
+    func secrets() throws -> [String: ExternalMCPServerSecrets] {
         if let cachedSecrets { return cachedSecrets }
         let values = try secretStore.load()
         cachedSecrets = values
@@ -48,15 +49,21 @@ public actor ExternalMCPManager {
     public func server(id: String) throws -> ParsedExternalMCPServer {
         guard let config = state.servers.first(where: { $0.id == id }) else { throw ExternalMCPConfigJSON.invalid }
         var secret = ExternalMCPServerSecrets()
-        if !config.envKeys.isEmpty || !config.headerKeys.isEmpty {
-            guard let saved = try secrets()[id], config.envKeys == saved.env.keys.sorted(),
+        if config.mayHaveSecrets {
+            let saved = try secrets()[id] ?? .init()
+            guard config.envKeys == saved.env.keys.sorted(),
                   config.headerKeys == saved.headers.keys.sorted() else { throw mcpConnectionError }
             secret = saved
         }
         return try ParsedExternalMCPServer(config: config, secrets: secret).validated()
     }
 
-    private func persist(_ configs: [ExternalMCPServerConfig], values: [String: ExternalMCPServerSecrets]? = nil) throws {
+    func persist(_ configs: [ExternalMCPServerConfig], values: [String: ExternalMCPServerSecrets]? = nil) throws {
+        if let values, configs == state.servers {
+            try secretStore.save(values)
+            cachedSecrets = values
+            return
+        }
         let json = String(decoding: try JSONEncoder().encode(configs), as: UTF8.self)
         let previous = cachedSecrets
         if let values { try secretStore.save(values) }
@@ -79,7 +86,7 @@ public actor ExternalMCPManager {
         var values: [String: ExternalMCPServerSecrets]?
         var changed = [String]()
         for entry in entries {
-            let server = try entry.validated()
+            var server = try entry.validated()
             var config = server.config
             let index = configs.firstIndex { $0.id == id }
             if let id {
@@ -87,17 +94,19 @@ public actor ExternalMCPManager {
                 config.id = id
                 config.enabled = configs[index].enabled
                 config.disabledTools = configs[index].disabledTools
+                try reconcileOAuth(previous: configs[index], config: &config, incoming: &server.secrets)
             } else if configs.contains(where: { $0.id == config.id }) { throw ExternalMCPConfigJSON.duplicate }
             guard !configs.contains(where: { $0.id != id && $0.name.caseInsensitiveCompare(config.name) == .orderedSame })
             else { throw ExternalMCPConfigJSON.duplicate }
-            if server.secrets != .init() || index.map({ !configs[$0].envKeys.isEmpty || !configs[$0].headerKeys.isEmpty }) == true {
+            if !server.secrets.isEmpty || index.map({ configs[$0].mayHaveSecrets }) == true {
                 if values == nil { values = try secrets() }
-                values?[config.id] = server.secrets == .init() ? nil : server.secrets
+                values?[config.id] = server.secrets.isEmpty ? nil : server.secrets
             }
             if let index { configs[index] = config } else { configs.append(config) }
             changed.append(config.id)
         }
         try persist(configs, values: values)
+        for id in changed { oauth.challenges[id] = nil }
         await refresh(changed)
     }
 
@@ -132,11 +141,12 @@ public actor ExternalMCPManager {
     public func delete(id: String) async throws {
         guard let config = state.servers.first(where: { $0.id == id }) else { return }
         var values: [String: ExternalMCPServerSecrets]?
-        if !config.envKeys.isEmpty || !config.headerKeys.isEmpty {
+        if config.mayHaveSecrets {
             values = try secrets()
             values?[id] = nil
         }
         try persist(state.servers.filter { $0.id != id }, values: values)
+        oauth.challenges[id] = nil
         await refresh([id])
     }
 
@@ -152,10 +162,12 @@ public actor ExternalMCPManager {
     }
 
     // Invalidate adapters before the first suspension, including requests waiting for approval.
-    private func refresh(_ ids: [String], connect: Bool = true, revision: UUID = UUID()) async {
+    func refresh(_ ids: [String], connect: Bool = true, revision: UUID = UUID()) async {
         catalog.removeServers(ids)
+        catalog = catalog.filter { !affected.contains($0.value.serverID) }
         let pending = ids.map { id in
             let config = state.servers.first { $0.id == id }
+            oauth.cancel(id)
             revisions[id] = config == nil ? nil : revision
             let start = connect && !shuttingDown && config?.enabled == true
             state.statuses[id] = config.map { !$0.enabled ? .disabled : (start ? .connecting : .disconnected) }
@@ -172,12 +184,23 @@ public actor ExternalMCPManager {
         }
     }
 
+    private func tokenForConnection(_ id: String, revision: UUID, rejected: String?) async throws -> ExternalMCPOAuthCredential? {
+        guard revisions[id] == revision else { throw CancellationError() }
+        return try await oauthCredential(id: id, rejected: rejected)
+    }
+
     private func connect(_ id: String, revision: UUID) async {
         guard revisions[id] == revision, !shuttingDown else { return }
         do {
             let server = try server(id: id)
-            let connection = try ExternalMCPConnection(server) { [weak self] in
-                Task { await self?.connectionEnded(id, revision: revision) }
+            let provider: MCPHTTP.TokenProvider = { [weak self] rejected in
+                guard let self else { throw CancellationError() }
+                return try await self.tokenForConnection(id, revision: revision, rejected: rejected)
+            }
+            let connection = try MCPHTTP.$constructingWith.withValue(provider) {
+                try ExternalMCPConnection(server) { [weak self] in
+                    Task { await self?.connectionEnded(id, revision: revision) }
+                }
             }
             connections[id] = connection
             let entries = try await withTimeout(.seconds(30)) { try await connection.discover() }
@@ -191,7 +214,7 @@ public actor ExternalMCPManager {
             publish()
         } catch {
             guard revisions[id] == revision else { return }
-            state.statuses[id] = .failed((error as? ToolError)?.message ?? mcpConnectionError.message)
+            state.statuses[id] = authorizationStatus(error, id: id) ?? .failed((error as? ToolError)?.message ?? mcpConnectionError.message)
             publish()
             await connections.removeValue(forKey: id)?.close()
         }
@@ -281,6 +304,12 @@ public actor ExternalMCPManager {
         guard let connection = connections[id], catalog[tool.exposedToolName] == tool else { throw mcpConnectionError }
         do { return try await connection.call(tool.remoteName, arguments: arguments) }
         catch {
+            if connections[id] === connection, let status = authorizationStatus(error, id: id) {
+                connectionEnded(id, revision: revision, status: status)
+                connections[id] = nil
+                await connection.close()
+                throw ToolError(.adapterFailure, error.localizedDescription)
+            }
             let active = await connection.isAlive()
             if !active && connections[id] === connection {
                 connectionEnded(id, revision: revisions[id] ?? revision, status: .failed(mcpConnectionError.message))
