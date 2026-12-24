@@ -1225,6 +1225,7 @@ final class AppModel {
             settingsReader.load().resolvedGeneratedFilesDirectory
         }))
         agent = makeAgentHost()
+        Task(priority: .utility) { [tools] in await tools.externalMCP.connectAllEnabled() }
         refreshMCPServer()
         ClipboardMonitor.cleanup(clipboardStore)
         maintainCalculatorHistory()
@@ -1263,6 +1264,7 @@ final class AppModel {
         updater.setAutomatic(false)
         updater.installOnQuit()
         mcpServer?.stop()
+        await tools.externalMCP.disconnectAll(shutdown: true)
         await ToolService.shutdownSystemActions()
         await agent?.shutdown()
     }
@@ -1323,7 +1325,10 @@ final class AppModel {
             return try await self.launchConfiguration(for: cfg)
         }, toolsProvider: {
             await tools.definitions(for: .agent(sessionID: ""))
-        }, guidanceProvider: { await tools.capabilities.guidance() }, promptConfigProvider: { [memory] in
+        }, guidanceProvider: {
+            let guidance = await tools.capabilities.guidance()
+            return guidance + (await tools.externalMCP.guidance())
+        }, promptConfigProvider: { [memory] in
             var cfg = SettingsReader(store: store).load().agentPromptConfiguration
             cfg.soulContent = memory.soulContext()
             return cfg

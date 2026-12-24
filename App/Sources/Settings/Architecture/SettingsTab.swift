@@ -114,7 +114,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .agent: L10n.text("自定义智能体的个性、记忆和执行权限")
         case .aiCapabilities: L10n.text("选择 AI 可以使用的技能和命令行工具")
         case .dataAndMCP: L10n.text("选择 AI 和工具可以访问的数据来源")
-        case .mcp: L10n.text("让外部客户端连接 Asky，并管理各自的访问权限")
+        case .mcp: L10n.text("连接外部 MCP 服务，并管理其他应用对 Asky 的访问权限")
         case .extensions: L10n.text("安装和更新插件，为 Asky 添加新功能")
         case .usage: L10n.text("查看你使用 Asky 的频率")
         case .backup: L10n.text("导出选定的设置，或从备份中恢复")
@@ -235,6 +235,9 @@ enum DataAndMCPSection: String, CaseIterable, Identifiable, Hashable {
 /// Data source subpages.
 enum DataAndMCPRoute: Hashable {
     case notesFolders
+    case askyMCP
+    case addExternalMCP
+    case editExternalMCP(id: String)
 }
 
 /// Shared editor modes for the launcher pages.

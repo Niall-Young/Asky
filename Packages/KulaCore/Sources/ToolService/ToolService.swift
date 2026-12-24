@@ -90,6 +90,7 @@ public actor ToolService {
     public static let dedupeWindow: TimeInterval = 10 * 60
     public static let defaultTimeout: Duration = .seconds(20)
 
+    public nonisolated let externalMCP: ExternalMCPManager
     public nonisolated let plugins: PluginManager
     public nonisolated let capabilities: AICapabilityManager
     private var adapters: [String: any ToolAdapter] = [:]
@@ -107,8 +108,10 @@ public actor ToolService {
     public init(store: LocalStore, policy: @escaping @Sendable () -> PolicySnapshot,
                 presenter: @escaping ConfirmationPresenter, timeout: Duration = ToolService.defaultTimeout,
                 pluginRuntime: PluginRuntimeConfiguration = .init(),
+                externalMCPSecrets: (any ExternalMCPSecretStore)? = nil,
                 authorize: @escaping @Sendable (DataSourceID, CallerOrigin) async throws -> Void = { _, _ in }) {
         executions = ExecutionStore(store)
+        externalMCP = ExternalMCPManager(store: store, secrets: externalMCPSecrets)
         plugins = PluginManager(store: store, runtime: pluginRuntime)
         capabilities = AICapabilityManager(store: store)
         self.policy = policy
@@ -124,7 +127,8 @@ public actor ToolService {
     /// Tools visible to a caller under the current policy.
     public func definitions(for origin: CallerOrigin) async -> [ToolDefinition] {
         let p = policy()
-        return (adapters.values.map(\.definition) + (await capabilities.definitions()) + (await plugins.definitions()))
+        return (adapters.values.map(\.definition) + (await capabilities.definitions()) + (await plugins.definitions())
+                + (await externalMCP.definitions()))
             .filter { exposureError($0, origin: origin, policy: p) == nil }
             .sorted { $0.name < $1.name }
     }
@@ -181,7 +185,9 @@ public actor ToolService {
 
     private func process(_ request: ActionRequest) async -> ExecutionResult {
         var candidate = adapters[request.tool]
-        if candidate == nil { candidate = await plugins.adapter(named: request.tool, origin: request.origin) }
+        if ExternalMCPManager.owns(request.tool) {
+            candidate = await externalMCP.adapter(named: request.tool, origin: request.origin)
+        } else if candidate == nil { candidate = await plugins.adapter(named: request.tool, origin: request.origin) }
         if candidate == nil, AICapabilityManager.owns(request.tool) {
             candidate = await capabilities.adapter(named: request.tool, origin: request.origin)
         }
@@ -189,7 +195,9 @@ public actor ToolService {
             return .failure(request.requestID, .unknownTool, CoreLocalization.format("未知工具：%@", String(describing: request.tool)))
         }
         let def = adapter.definition
-        if inFlight[request.requestID] != nil { inFlightSources[request.requestID] = def.source }
+        if inFlight[request.requestID] != nil, !ExternalMCPManager.owns(def.name) {
+            inFlightSources[request.requestID] = def.source
+        }
         do { try await adapter.prepare(requestID: request.requestID) } catch { return failure(request, error) }
         defer { Task { await adapter.finish(requestID: request.requestID) } }
         let p = policy()
@@ -197,7 +205,7 @@ public actor ToolService {
             return .failure(request.requestID, err.code, err.message, status: .rejected)
         }
         do {
-            if !Self.builtInAgentTools.contains(def.name) && !AICapabilityManager.owns(def.name) {
+            if !Self.builtInAgentTools.contains(def.name) && !AICapabilityManager.owns(def.name) && !ExternalMCPManager.owns(def.name) {
                 try await authorize(def.source, request.origin)
             }
         } catch { return failure(request, error) }
@@ -290,6 +298,9 @@ public actor ToolService {
     }
 
     static func writeLockKey(for definition: ToolDefinition) -> String {
+        if ExternalMCPManager.owns(definition.name), let separator = definition.name.range(of: "__") {
+            return "mcp:" + definition.name[..<separator.lowerBound].dropFirst(4)
+        }
         if definition.source == .plugins,
            definition.name.hasPrefix("plugin_"),
            let separator = definition.name.range(of: "__") {
@@ -354,7 +365,7 @@ public actor ToolService {
             return record(request, ExecutionResult(requestID: request.requestID, status: rb == nil ? .pendingVerification : .completed,
                                                    readback: rb, error: ToolError(.cancelled, CoreLocalization.text("已取消，结果需核实"))))
         } catch {
-            if adapter.definition.source == .plugins, (error as? ToolError)?.code != .invalidArguments {
+            if adapter.definition.source == .plugins, !ExternalMCPManager.owns(request.tool), (error as? ToolError)?.code != .invalidArguments {
                 let rb = await adapter.readback(request.arguments, output: nil, requestID: request.requestID)
                 return record(request, ExecutionResult(requestID: request.requestID, status: rb == nil ? .pendingVerification : .completed,
                                                        readback: rb, error: ToolError(.adapterFailure, error.localizedDescription)))
@@ -368,6 +379,10 @@ public actor ToolService {
     private static let builtInAgentTools: Set<String> = ["history_search", "history_read", FileCreateTool.toolName]
 
     nonisolated func exposureError(_ def: ToolDefinition, origin: CallerOrigin, policy p: PolicySnapshot) -> ToolError? {
+        if ExternalMCPManager.owns(def.name) {
+            if case .agent = origin { return nil }
+            return ToolError(.notExposed, CoreLocalization.text("该工具不向 AI 以外的调用方开放"))
+        }
         if def.name == FileCreateTool.toolName {
             if case .agent = origin { return nil }
             return ToolError(.notExposed, CoreLocalization.text("生成文件仅向应用内 Agent 开放"))

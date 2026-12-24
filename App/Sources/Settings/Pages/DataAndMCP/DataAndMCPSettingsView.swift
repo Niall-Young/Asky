@@ -14,6 +14,7 @@ struct DataAndMCPSettingsView: View {
     @State private var foldersLoaded = false
     @State private var folderError: String?
 
+    @State private var external = ExternalMCPSnapshot()
     @State private var instances: [MCPInstance] = []
     @State private var applicationPaths: [String: String] = [:]
     @State private var showingConnectDialog = false
@@ -28,8 +29,30 @@ struct DataAndMCPSettingsView: View {
             switch route {
             case .notesFolders:
                 notesFoldersSubpage
+            case .askyMCP:
+                SettingsPageScaffold {
+                    SettingsSubpageHeader(title: L10n.text("Asky MCP"), onBack: back)
+                } content: {
+                    SettingsForm { mcpSections }
+                        .environment(\.mcpApplicationPaths, applicationPaths)
+                }
+            case .addExternalMCP:
+                ExternalMCPEditor(app: app, id: nil, status: .disconnected)
+            case .editExternalMCP(let id):
+                ExternalMCPEditor(app: app, id: id, status: external.statuses[id] ?? .disconnected)
             }
         }
+    }
+
+    private func back() {
+        if !app.settingsRouter.dataAndMCPPath.isEmpty { app.settingsRouter.dataAndMCPPath.removeLast() }
+    }
+
+    private var askyMCPSummary: String {
+        if app.isMCPListening {
+            return String(format: L10n.text("监听中 · %d 个应用"), instances.filter(\.enabled).count)
+        }
+        return mcpEnabledBinding().wrappedValue ? L10n.text("已启用") : L10n.text("未启用")
     }
 
     private var rootView: some View {
@@ -38,10 +61,30 @@ struct DataAndMCPSettingsView: View {
                 if app.settingsRouter.dataAndMCPSection == .sources {
                     sourcesSections
                 } else {
-                    mcpSections
+                    Section(L10n.text("外部 MCP 服务")) {
+                        SettingsListAddRow(L10n.text("添加 MCP 服务"), identifier: "add-external-mcp") {
+                            app.settingsRouter.dataAndMCPPath.append(.addExternalMCP)
+                        }
+                        if external.servers.isEmpty {
+                            Text(L10n.text("添加服务后，Asky 的 AI 即可使用它提供的工具"))
+                                .foregroundStyle(ThemeColor.kTextSubtle)
+                        }
+                        ForEach(external.servers) { server in
+                            ExternalMCPRow(app: app, server: server, status: external.statuses[server.id] ?? .disconnected)
+                        }
+                    }
+                    Section {
+                        SettingsNavigationRow(L10n.text("Asky MCP"), value: askyMCPSummary) {
+                            app.settingsRouter.dataAndMCPPath.append(.askyMCP)
+                        }
+                    }
                 }
             }
-            .environment(\.mcpApplicationPaths, applicationPaths)
+            .task(id: app.settingsRouter.dataAndMCPSection) {
+                guard app.settingsRouter.dataAndMCPSection == .mcp else { return }
+                reloadMCP()
+                for await update in await app.tools.externalMCP.updates() { external = update }
+            }
             .task(id: app.settingsRouter.dataAndMCPSection == .mcp ? app.applicationIndexRevision : nil) {
                 guard app.settingsRouter.dataAndMCPSection == .mcp else { return }
                 let provider = app.launcherApps
@@ -291,7 +334,7 @@ struct DataAndMCPSettingsView: View {
         }
     }
 
-    // MARK: - External MCP
+    // MARK: - Asky MCP
 
     struct MCPCapabilityGroup: Identifiable {
         let id: String
@@ -484,6 +527,9 @@ struct DataAndMCPSettingsView: View {
                                 Self.sourceIcon(source).settingsListIcon()
                                 Text(Self.label(for: source))
                             }
+                            #if DEBUG
+                            .background(ChatFormControlMarker(id: "asky-mcp-source-" + source.rawValue))
+                            #endif
                         }
                     }
                 } header: {

@@ -680,3 +680,11 @@
 "近期保存的 Asky AI 对话列表" = "Lista de conversaciones recientes de Asky AI";
 "采集当前可见窗口并保存为多窗口场景" = "Capturar ventanas visibles actuales y guardar como sala de ventanas";
 "配置文件不是有效的 JSON：%@" = "El archivo de configuración no es un JSON válido: %@";
+
+/* External MCP */
+"请输入有效的 HTTP 或 HTTPS 地址" = "Introduce una URL HTTP o HTTPS válida";
+"MCP 配置无效，请检查名称、命令或地址以及键值对" = "Configuración MCP no válida. Revisa el nombre, el comando o la URL y los pares clave-valor";
+"MCP 服务名称不能重复" = "Los nombres de los servidores MCP deben ser únicos";
+"请检查 MCP 配置的 JSON 语法" = "Revisa la sintaxis JSON de la configuración MCP";
+"MCP 连接失败，请检查服务配置或协议版本" = "Error de conexión MCP. Revisa la configuración del servidor o la versión del protocolo";
+"找不到 MCP 命令，请检查可执行文件路径" = "No se encontró el comando MCP. Revisa la ruta del ejecutable";

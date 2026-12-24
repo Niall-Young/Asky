@@ -183,6 +183,7 @@ struct SettingsStatusBadge: View {
         case neutral
         case positive
         case warning
+        case negative
     }
 
     let title: String
@@ -212,6 +213,7 @@ struct SettingsStatusBadge: View {
         case .neutral: ThemeColor.kTextSubtle.color(for: scheme)
         case .positive: ThemeColor.kTextPositive.color(for: scheme)
         case .warning: ThemeColor.kWarning.color(for: scheme)
+        case .negative: ThemeColor.kTextNegative.color(for: scheme)
         }
     }
 
@@ -220,6 +222,7 @@ struct SettingsStatusBadge: View {
         case .neutral: SolidWindowPalette.settingsButtonBackground(scheme)
         case .positive: ThemeColor.kBackgroundPositiveSubtle.color(for: scheme)
         case .warning: ThemeColor.kBackgroundWarningSubtle.color(for: scheme)
+        case .negative: ThemeColor.kTextNegative.color(for: scheme).opacity(0.1)
         }
     }
 }

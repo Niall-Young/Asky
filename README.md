@@ -85,11 +85,17 @@ Asky 的官方功能随应用提供，需要更多功能时可以[开发自己�
 - **技能（Skill）**：默认扫描 `~/.agents/skills`、`~/.codex/skills` 和 `~/.claude/skills`，也可添加其他目录。对话只加载技能名称与用途，需要时再通过 `skill_read` 读取完整 `SKILL.md`
 - **命令行工具（CLI）**：从本机已安装的工具中选择或输入命令名（如 `lark-cli`、`orca`、`gh`），AI 按参数数组直接运行，不经过 shell。每个命令可设置为每次确认、明确要求时运行或始终直接运行
 
-这两类能力默认仅对 Asky 自己的 AI 开放，也可在 **设置 › 智能 › 外部 MCP** 中按实例单独开启。
+这两类能力默认仅对 Asky 自己的 AI 开放，也可在 **设置 › MCP › Asky MCP** 中按实例单独开启。
+
+#### 外部 MCP 服务
+
+在 **设置 › MCP › 添加 MCP 服务** 中填写本地命令与参数（stdio），或输入远程地址（Streamable HTTP 或 SSE）。也可点击 **编辑 JSON**，粘贴包含一个或多个服务的 `mcpServers` 配置。启用的服务会在启动时自动连接，点击服务可查看工具列表。只有 Asky 内置 AI 能调用这些工具。
+
+仅添加可信服务。本地命令会以当前用户身份运行。请将密钥放在环境变量或请求头中，避免写入参数和 URL。环境变量值和请求头值保存在钥匙串中，JSON 编辑器会显示明文。配置备份不包含外部 MCP 服务。
 
 #### Asky MCP
 
-在 **设置 › 智能 › 外部 MCP** 开启 **Asky MCP**，点击「连接应用」。在 **常用应用** 中一键连接 Claude Code、Claude Desktop、Cursor、Codex 或 OpenCode，Asky 会把配置合并到对应的配置文件中。也可以切换到 **自定义应用**，为其他支持 MCP 的应用创建独立凭据，默认只读。
+在 **设置 › MCP › Asky MCP** 中开启服务，点击「连接应用」。在 **常用应用** 中一键连接 Claude Code、Claude Desktop、Cursor、Codex 或 OpenCode，Asky 会把配置合并到对应的配置文件中。也可以切换到 **自定义应用**，为其他支持 MCP 的应用创建独立凭据，默认只读。
 
 关闭弹窗前，按 **JSON / 字段 / TOML** 复制所需配置。预览会遮住部分凭据，复制时会包含完整值。要调整「允许写操作」、重新生成凭据、断开连接或复制示例提示词，请点已连接应用右侧的 **更多操作 › 查看详情**。
 
@@ -306,11 +312,17 @@ Configure **Settings › AI Capabilities** to let the AI use what’s already on
 - **Skills**: scans `~/.agents/skills`, `~/.codex/skills`, and `~/.claude/skills` by default; add other folders as needed. Chats only include each skill’s name and purpose, and the AI reads the full `SKILL.md` with `skill_read` when needed.
 - **Command-line tools**: choose an installed tool or enter a command name such as `lark-cli`, `orca`, or `gh`. The AI runs them directly with an argument list, without a shell; each command can ask every time, run when explicitly asked, or always run.
 
-Both are available to Asky’s own AI by default and can also be explicitly enabled per instance in **Settings › Intelligence › External MCP**.
+Both are available to Asky’s own AI by default and can also be explicitly enabled per instance in **Settings › MCP › Asky MCP**.
+
+#### External MCP Servers
+
+In **Settings › MCP › Add MCP Server**, enter a local command and arguments (stdio) or a remote URL (Streamable HTTP or SSE). You can also choose **Edit JSON** and paste a `mcpServers` configuration for one or more servers. Enabled servers connect at startup. Select a server to inspect its tools, which are available only to Asky’s built-in AI.
+
+Only add servers you trust. Local commands run as your user. Put secrets in environment variables or request headers and keep them out of arguments and URLs. Asky stores environment and header values in Keychain and shows them in plain text in the JSON editor. Configuration backups exclude external MCP servers.
 
 #### Asky MCP
 
-Turn on **Asky MCP** in **Settings › Intelligence › External MCP** and click **Connect App**. Under **Popular Apps**, connect Claude Code, Claude Desktop, Cursor, Codex, or OpenCode in one click. Asky merges the settings into the app’s configuration file. For other MCP clients, choose **Custom App** to create a separate credential with read-only access by default.
+Enable the server in **Settings › MCP › Asky MCP** and click **Connect App**. Under **Popular Apps**, connect Claude Code, Claude Desktop, Cursor, Codex, or OpenCode in one click. Asky merges the settings into the app’s configuration file. For other MCP clients, choose **Custom App** to create a separate credential with read-only access by default.
 
 Before closing the dialog, copy the configuration as **JSON** or **TOML**, or copy individual values under **Fields**. The preview masks part of the credential. Copying includes the full value. Choose **More Actions › View Details** beside a connected app to toggle **Allow Writes**, regenerate credentials, disconnect, or copy example prompts.
 

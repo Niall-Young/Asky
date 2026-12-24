@@ -1475,3 +1475,30 @@
 "5 分钟后" = "Después de 5 minutos";
 "10 分钟后" = "Después de 10 minutos";
 "永不" = "Nunca";
+
+/* External MCP */
+"外部 MCP 服务" = "Servidores MCP externos";
+"添加 MCP 服务" = "Añadir servidor MCP";
+"编辑 MCP 服务" = "Editar servidor MCP";
+"连接外部 MCP 服务，并管理其他应用对 Asky 的访问权限" = "Conecta servidores MCP externos y gestiona el acceso de otras apps a Asky";
+"表单或编辑模式仅支持一个 MCP 服务" = "El formulario y la edición solo admiten un servidor MCP a la vez";
+"请求头" = "Cabeceras de solicitud";
+"命令" = "Comando";
+"变量名" = "Nombre de variable";
+"表单编辑" = "Editar formulario";
+"本地" = "Local";
+"请求头名称" = "Nombre de cabecera";
+"工具" = "Herramientas";
+"编辑 JSON" = "Editar JSON";
+"参数" = "Argumentos";
+"远程" = "Remoto";
+"值" = "Valor";
+"未启用" = "Desactivado";
+"监听中 · %d 个应用" = "En escucha · %d apps";
+"添加服务后，Asky 的 AI 即可使用它提供的工具" = "Añade un servidor para que la IA de Asky pueda usar sus herramientas";
+"未连接" = "Sin conexión";
+"连接失败" = "Error de conexión";
+"删除此 MCP 服务？" = "¿Eliminar este servidor MCP?";
+"连接中" = "Conectando";
+"已连接 · %d 个工具" = "Conectado · %d herramientas";
+"刷新连接" = "Actualizar conexión";

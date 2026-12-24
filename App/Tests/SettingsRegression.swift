@@ -1328,7 +1328,14 @@ enum SettingsRegression {
                             precondition(model.preferences.folderBackspaceBehavior == .parent)
                         }
                         if page == .mcp {
-                            try await assertMCPCheckboxLayout(in: split.splitViewItems[1].viewController.view)
+                            let router = model.settingsRouter
+                            precondition(router.dataAndMCPPath.isEmpty)
+                            router.dataAndMCPPath.append(.askyMCP)
+                            try await Task.sleep(for: .milliseconds(300))
+                            precondition(router.activePageTitle == L10n.text("Asky MCP"))
+                            try await assertMCPCapabilityLayout(in: split.splitViewItems[1].viewController.view, chrome: model.chromeEnabled)
+                            router.dataAndMCPPath.removeAll()
+                            try await Task.sleep(for: .milliseconds(300))
                         }
                         guard let view = window.contentView,
                               let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { fatalError("missing settings view") }
@@ -3024,25 +3031,29 @@ enum SettingsRegression {
         print("Settings inputs: inside click, input switching, outside blur and value preservation passed")
     }
 
-    private static func assertMCPCheckboxLayout(in view: NSView) async throws {
-        // Both the modern LazyVGrid and legacy grouped form realize offscreen rows lazily.
-        if let scroll = findScrollView(in: view), let document = scroll.documentView {
-            scroll.contentView.scroll(to: NSPoint(x: 0,
-                y: max(0, document.bounds.height - scroll.contentView.bounds.height)))
+    private static func assertMCPCapabilityLayout(in view: NSView, chrome: Bool) async throws {
+        // The root page and the Asky MCP subpage remain mounted during navigation.
+        func labels(in view: NSView) -> [NSView] {
+            if view.identifier?.rawValue.hasPrefix("asky-mcp-source-") == true { return [view] }
+            return view.subviews.flatMap(labels)
+        }
+        view.layoutSubtreeIfNeeded()
+        func scrollers(in view: NSView) -> [NSScrollView] {
+            if let scroll = view as? NSScrollView { return [scroll] }
+            return view.subviews.flatMap(scrollers)
+        }
+        if let scroll = scrollers(in: view).last, let document = scroll.documentView {
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, document.bounds.height - scroll.contentView.bounds.height)))
             scroll.reflectScrolledClipView(scroll.contentView)
             try await Task.sleep(for: .milliseconds(200))
             view.layoutSubtreeIfNeeded()
         }
-        func checkboxes(in view: NSView) -> [NSView] {
-            if view.identifier?.rawValue.hasPrefix("settings-checkbox-") == true { return [view] }
-            return view.subviews.flatMap(checkboxes)
-        }
-        let labels = ["calendar", "reminders", "notes", "contacts", "chrome", "shortcuts", "messages"]
-        let controls = checkboxes(in: view)
+        let expected = ["calendar", "reminders", "notes", "contacts", "shortcuts", "messages"] + (chrome ? ["chrome"] : [])
+        let controls = labels(in: view)
         let identifiers = Set(controls.compactMap { $0.identifier?.rawValue })
-        guard Set(labels.map { "settings-checkbox-" + $0 }).isSubset(of: identifiers),
+        guard Set(expected.map { "asky-mcp-source-" + $0 }).isSubset(of: identifiers),
               controls.allSatisfy({ $0.bounds.height <= 32 && $0.bounds.width > 40 }) else {
-            fatalError("MCP tool checkbox labels disappeared or controls expanded vertically")
+            fatalError("MCP capability labels disappeared or expanded vertically")
         }
     }
 
@@ -4814,6 +4825,13 @@ enum SettingsRegression {
         let englishResults = SettingsSearchIndex.search("mcp", app: model)
         precondition(englishResults.contains(where: { $0.id == "mcp-instances" }),
                      "English search 'mcp' must surface External MCP")
+        precondition(englishResults.contains { $0.destination == .dataAndMCP(.mcp, route: .askyMCP) })
+        router.navigate(to: .dataAndMCP(.mcp, route: .addExternalMCP))
+        precondition(router.activePageTitle == L10n.text("添加 MCP 服务"))
+        router.navigate(to: .dataAndMCP(.mcp, route: .editExternalMCP(id: "fixture")))
+        precondition(router.activePageTitle == L10n.text("编辑 MCP 服务"))
+        router.navigate(to: .dataAndMCP(.mcp))
+        precondition(router.dataAndMCPPath.isEmpty)
         let authorResults = SettingsSearchIndex.search("Niall", app: model)
         precondition(authorResults.contains(where: { $0.id == "about-author" }),
                      "Search 'Niall' must find merged About Author section")

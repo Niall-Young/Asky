@@ -1,0 +1,275 @@
+import Contracts
+import CryptoKit
+import Foundation
+import LocalStore
+
+public actor ExternalMCPManager {
+    static let settingsKey = "external.mcp.servers"
+    private let store: LocalStore
+    private let secretStore: any ExternalMCPSecretStore
+    private var cachedSecrets: [String: ExternalMCPServerSecrets]?
+    private var state = ExternalMCPSnapshot()
+    private var observers: [UUID: AsyncStream<ExternalMCPSnapshot>.Continuation] = [:]
+    private var connections: [String: ExternalMCPConnection] = [:]
+    private var revisions: [String: UUID] = [:]
+    private var catalog: [String: ExternalMCPTool] = [:]
+    private var shuttingDown = false
+
+    public init(store: LocalStore, secrets: (any ExternalMCPSecretStore)? = nil) {
+        self.store = store
+        secretStore = secrets ?? KeychainExternalMCPSecretStore()
+        state.servers = store.codableSetting(Self.settingsKey, as: [ExternalMCPServerConfig].self) ?? []
+        for config in state.servers { state.statuses[config.id] = config.enabled ? .disconnected : .disabled }
+    }
+
+    public func snapshot() -> ExternalMCPSnapshot { state }
+
+    public func updates() -> AsyncStream<ExternalMCPSnapshot> {
+        let id = UUID()
+        let (stream, observer) = AsyncStream<ExternalMCPSnapshot>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        observer.onTermination = { [weak self] _ in Task { await self?.removeObserver(id) } }
+        observers[id] = observer
+        observer.yield(state)
+        return stream
+    }
+
+    private func removeObserver(_ id: UUID) { observers[id] = nil }
+    private func publish() { for observer in observers.values { observer.yield(state) } }
+
+    private func secrets() throws -> [String: ExternalMCPServerSecrets] {
+        if let cachedSecrets { return cachedSecrets }
+        let values = try secretStore.load()
+        cachedSecrets = values
+        return values
+    }
+
+    public func server(id: String) throws -> ParsedExternalMCPServer {
+        guard let config = state.servers.first(where: { $0.id == id }) else { throw ExternalMCPConfigJSON.invalid }
+        var secret = ExternalMCPServerSecrets()
+        if !config.envKeys.isEmpty || !config.headerKeys.isEmpty {
+            guard let saved = try secrets()[id], config.envKeys == saved.env.keys.sorted(),
+                  config.headerKeys == saved.headers.keys.sorted() else { throw mcpConnectionError }
+            secret = saved
+        }
+        return try ParsedExternalMCPServer(config: config, secrets: secret).validated()
+    }
+
+    private func persist(_ configs: [ExternalMCPServerConfig], values: [String: ExternalMCPServerSecrets]? = nil) throws {
+        let json = String(decoding: try JSONEncoder().encode(configs), as: UTF8.self)
+        let previous = cachedSecrets
+        if let values { try secretStore.save(values) }
+        do { try store.replaceSettings([(Self.settingsKey, json)]) }
+        catch {
+            if values != nil, let previous {
+                cachedSecrets = nil
+                try secretStore.save(previous)
+            }
+            throw error
+        }
+        if let values { cachedSecrets = values }
+        state.servers = configs
+    }
+
+    /// Validate the entire import before writing either store. Edits retain identity and enablement.
+    public func save(_ entries: [ParsedExternalMCPServer], replacing id: String? = nil) async throws {
+        guard !entries.isEmpty, id == nil || entries.count == 1 else { throw ExternalMCPConfigJSON.invalid }
+        var configs = state.servers
+        var values: [String: ExternalMCPServerSecrets]?
+        var changed = [String]()
+        for entry in entries {
+            let server = try entry.validated()
+            var config = server.config
+            let index = configs.firstIndex { $0.id == id }
+            if let id {
+                guard let index else { throw ExternalMCPConfigJSON.invalid }
+                config.id = id
+                config.enabled = configs[index].enabled
+            } else if configs.contains(where: { $0.id == config.id }) { throw ExternalMCPConfigJSON.duplicate }
+            guard !configs.contains(where: { $0.id != id && $0.name.caseInsensitiveCompare(config.name) == .orderedSame })
+            else { throw ExternalMCPConfigJSON.duplicate }
+            if server.secrets != .init() || index.map({ !configs[$0].envKeys.isEmpty || !configs[$0].headerKeys.isEmpty }) == true {
+                if values == nil { values = try secrets() }
+                values?[config.id] = server.secrets == .init() ? nil : server.secrets
+            }
+            if let index { configs[index] = config } else { configs.append(config) }
+            changed.append(config.id)
+        }
+        try persist(configs, values: values)
+        await refresh(changed)
+    }
+
+    public func setEnabled(_ enabled: Bool, id: String) async throws {
+        var configs = state.servers
+        guard let index = configs.firstIndex(where: { $0.id == id }) else { throw ExternalMCPConfigJSON.invalid }
+        configs[index].enabled = enabled
+        try persist(configs)
+        await refresh([id])
+    }
+
+    public func delete(id: String) async throws {
+        guard let config = state.servers.first(where: { $0.id == id }) else { return }
+        var values: [String: ExternalMCPServerSecrets]?
+        if !config.envKeys.isEmpty || !config.headerKeys.isEmpty {
+            values = try secrets()
+            values?[id] = nil
+        }
+        try persist(state.servers.filter { $0.id != id }, values: values)
+        await refresh([id])
+    }
+
+    public func connectAllEnabled() async {
+        await refresh(state.servers.filter(\.enabled).map(\.id))
+    }
+
+    public func reconnect(id: String) async { await refresh([id]) }
+
+    public func disconnectAll(shutdown: Bool = false) async {
+        shuttingDown = shutdown
+        await refresh(state.servers.map(\.id), connect: false)
+    }
+
+    // Invalidate adapters before the first suspension, including requests waiting for approval.
+    private func refresh(_ ids: [String], connect: Bool = true, revision: UUID = UUID()) async {
+        let affected = Set(ids)
+        catalog = catalog.filter { !affected.contains($0.value.serverID) }
+        let pending = ids.map { id in
+            let config = state.servers.first { $0.id == id }
+            revisions[id] = config == nil ? nil : revision
+            let start = connect && !shuttingDown && config?.enabled == true
+            state.statuses[id] = config.map { !$0.enabled ? .disabled : (start ? .connecting : .disconnected) }
+            return (id, start, connections.removeValue(forKey: id))
+        }
+        publish()
+        await withTaskGroup(of: Void.self) { group in
+            for (id, start, old) in pending {
+                group.addTask {
+                    await old?.close()
+                    if start { await self.connect(id, revision: revision) }
+                }
+            }
+        }
+    }
+
+    private func connect(_ id: String, revision: UUID) async {
+        guard revisions[id] == revision, !shuttingDown else { return }
+        do {
+            let server = try server(id: id)
+            let connection = try ExternalMCPConnection(server) { [weak self] in
+                Task { await self?.connectionEnded(id, revision: revision) }
+            }
+            connections[id] = connection
+            let entries = try await withTimeout(.seconds(30)) { try await connection.discover() }
+            guard await connection.isAlive() else { throw mcpConnectionError }
+            guard revisions[id] == revision else { return }
+            let tools = try Self.tools(entries, server: server.config, secrets: server.secrets)
+            for tool in tools { catalog[tool.exposedToolName] = tool }
+            state.statuses[id] = .connected(tools: tools, connectedAt: Date())
+            publish()
+        } catch {
+            guard revisions[id] == revision else { return }
+            state.statuses[id] = .failed((error as? ToolError)?.message ?? mcpConnectionError.message)
+            publish()
+            await connections.removeValue(forKey: id)?.close()
+        }
+    }
+
+    private func connectionEnded(_ id: String, revision: UUID, status: ExternalMCPServerStatus = .disconnected) {
+        guard revisions[id] == revision, case .connected = state.statuses[id] else { return }
+        // Keep local definitions for one pre-call reconnect. HTTP requires an explicit refresh.
+        if state.servers.contains(where: { $0.id == id && $0.kind == .remote }) {
+            catalog = catalog.filter { $0.value.serverID != id }
+        }
+        state.statuses[id] = status
+        publish()
+    }
+
+    public static func owns(_ toolName: String) -> Bool { toolName.hasPrefix("mcp_") }
+
+    // Hash lossy transformations up front so discovery order cannot rename existing tools.
+    private static func slug(_ raw: String) -> String {
+        let safe = raw.replacingOccurrences(of: "[^a-zA-Z0-9-]+", with: "_", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "_"))
+        if safe == raw, !safe.isEmpty, safe.count <= 29,
+           safe.range(of: "_[a-f0-9]{12}$", options: .regularExpression) == nil { return safe }
+        let digest = SHA256.hash(data: Data(raw.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined()
+        let stem = safe.prefix(16).trimmingCharacters(in: CharacterSet(charactersIn: "_"))
+        return (stem.isEmpty ? "tool" : stem) + "_" + digest
+    }
+
+    static func toolName(server: String, tool: String) -> String { "mcp_\(slug(server))__\(slug(tool))" }
+
+    static func tools(_ entries: [JSONValue], server: ExternalMCPServerConfig, secrets: ExternalMCPServerSecrets) throws -> [ExternalMCPTool] {
+        var seen = Set<String>()
+        return try entries.map { entry in
+            guard let name = entry["name"]?.stringValue, !name.isEmpty else { throw mcpConnectionError }
+            let exposed = toolName(server: server.name, tool: name)
+            guard seen.insert(exposed).inserted else { throw mcpConnectionError }
+            var schema = entry["inputSchema"]?.objectValue ?? [:]
+            schema["type"] = "object"
+            if schema["properties"]?.objectValue == nil { schema["properties"] = .object([:]) }
+            return ExternalMCPTool(serverID: server.id, serverName: server.name, remoteName: name, exposedToolName: exposed,
+                                   description: String(secrets.redacting(entry["description"]?.stringValue ?? "").prefix(2048)),
+                                   inputSchema: .object(schema), readOnlyHint: entry["annotations"]?["readOnlyHint"]?.boolValue,
+                                   destructiveHint: entry["annotations"]?["destructiveHint"]?.boolValue)
+        }
+    }
+
+    public func definitions() -> [ToolDefinition] { catalog.values.map(\.definition).sorted { $0.name < $1.name } }
+
+    public func guidance() -> [String] {
+        state.servers.compactMap { config in
+            guard case .connected(let tools, _) = state.statuses[config.id] else { return nil }
+            return "MCP · \(config.name.prefix(64)): " + tools.prefix(12).map(\.exposedToolName).joined(separator: ", ")
+        }
+    }
+
+    public func adapter(named name: String, origin: CallerOrigin) -> (any ToolAdapter)? {
+        guard let tool = catalog[name], let revision = revisions[tool.serverID] else { return nil }
+        return ExternalMCPAdapter(manager: self, tool: tool, revision: revision)
+    }
+
+    fileprivate func execute(_ tool: ExternalMCPTool, revision: UUID, arguments: JSONValue) async throws -> AdapterOutput {
+        let id = tool.serverID
+        guard arguments.objectValue != nil else { throw ExternalMCPConfigJSON.invalid }
+        guard revisions[id] == revision, let current = connections[id] else { throw mcpConnectionError }
+        let alive = await current.isAlive()
+        guard revisions[id] == revision else { throw mcpConnectionError }
+        // Only reconnect before sending. A failed call can already have mutated remote state.
+        if !alive && state.servers.contains(where: { $0.id == id && $0.kind == .local }) {
+            let replacement = UUID()
+            await refresh([id], revision: replacement)
+            guard revisions[id] == replacement else { throw mcpConnectionError }
+        }
+        guard let connection = connections[id], catalog[tool.exposedToolName] == tool else { throw mcpConnectionError }
+        do { return try await connection.call(tool.remoteName, arguments: arguments) }
+        catch {
+            let active = await connection.isAlive()
+            if !active && connections[id] === connection {
+                connectionEnded(id, revision: revisions[id] ?? revision, status: .failed(mcpConnectionError.message))
+                await connection.close()
+            }
+            if let error = error as? ToolError { throw error }
+            if Task.isCancelled { throw CancellationError() }
+            throw mcpConnectionError
+        }
+    }
+}
+
+private struct ExternalMCPAdapter: ToolAdapter {
+    let manager: ExternalMCPManager
+    let tool: ExternalMCPTool
+    let revision: UUID
+    var definition: ToolDefinition { tool.definition }
+    var executionTimeout: Duration? { .seconds(60) }
+
+    func preview(_ arguments: JSONValue) async throws -> ConfirmationPreview {
+        let data = arguments.canonicalData()
+        let summary = String(decoding: data.prefix(1024), as: UTF8.self) + (data.count > 1024 ? "…" : "")
+        return ConfirmationPreview(target: tool.serverName, changes: [tool.remoteName, summary],
+                                   title: "\(tool.serverName) · \(tool.remoteName)", details: summary)
+    }
+
+    func execute(_ arguments: JSONValue) async throws -> AdapterOutput {
+        try await manager.execute(tool, revision: revision, arguments: arguments)
+    }
+}
