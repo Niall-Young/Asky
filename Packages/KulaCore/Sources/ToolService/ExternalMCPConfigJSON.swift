@@ -25,6 +25,9 @@ public struct ParsedExternalMCPServer: Sendable, Hashable {
                   secrets.env.allSatisfy({ !$0.key.isEmpty && !$0.key.contains("=") &&
                       !$0.key.contains("\0") && !$0.value.contains("\0") }) else { throw ExternalMCPConfigJSON.invalid }
             c.url = ""
+            c.oauth = nil
+            result.secrets.oauth = nil
+            result.secrets.oauthClientSecret = nil
             result.secrets.headers = [:]
         case .remote:
             guard let url = URL(string: c.url, encodingInvalidCharacters: false),
@@ -39,6 +42,10 @@ public struct ParsedExternalMCPServer: Sendable, Hashable {
                       key.rangeOfCharacter(from: .controlCharacters) == nil,
                       value.rangeOfCharacter(from: .controlCharacters) == nil else { throw ExternalMCPConfigJSON.invalid }
             }
+            if secrets.oauth != nil || secrets.oauthClientSecret != nil {
+                c.oauth = c.oauth ?? .init()
+            }
+            if secrets.oauthClientSecret != nil && c.oauth?.clientID?.isEmpty != false { throw ExternalMCPConfigJSON.invalid }
             c.command = ""
             c.args = []
             result.secrets.env = [:]
@@ -65,6 +72,9 @@ public enum ExternalMCPConfigJSON {
         var env: [String: String]?
         var url: String?
         var headers: [String: String]?
+        var oauth: ExternalMCPOAuthConfig?
+        var clientId: String?
+        var scopes: [String]?
     }
 
     public static func parse(_ json: String) throws -> [ParsedExternalMCPServer] {
@@ -86,9 +96,13 @@ public enum ExternalMCPConfigJSON {
             guard let entry = try? JSONDecoder().decode(Entry.self, from: raw.canonicalData()),
                   (entry.command != nil) != (entry.url != nil) else { throw invalid }
             let config = ExternalMCPServerConfig(name: name, kind: entry.url == nil ? .local : .remote,
-                                                 command: entry.command ?? "", args: entry.args ?? [], url: entry.url ?? "")
+                                                 command: entry.command ?? "", args: entry.args ?? [], url: entry.url ?? "",
+                                                 oauth: entry.oauth ?? (entry.clientId != nil || entry.scopes != nil
+                                                    ? .init(clientID: entry.clientId, scopes: entry.scopes ?? []) : nil))
             guard names.insert(config.name.lowercased()).inserted else { throw duplicate }
-            return try ParsedExternalMCPServer(config: config, secrets: .init(env: entry.env ?? [:], headers: entry.headers ?? [:])).validated()
+            let secrets = ExternalMCPServerSecrets(env: entry.env ?? [:], headers: entry.headers ?? [:],
+                                                  oauthClientSecret: raw["oauth"]?["clientSecret"]?.stringValue ?? raw["clientSecret"]?.stringValue)
+            return try ParsedExternalMCPServer(config: config, secrets: secrets).validated()
         }
     }
 
@@ -101,7 +115,7 @@ public enum ExternalMCPConfigJSON {
             if c.kind == .local {
                 map[c.name] = Entry(command: c.command, args: c.args, env: s.env.isEmpty ? nil : s.env)
             } else {
-                map[c.name] = Entry(url: c.url, headers: s.headers.isEmpty ? nil : s.headers)
+                map[c.name] = Entry(url: c.url, headers: s.headers.isEmpty ? nil : s.headers, oauth: c.oauth)
             }
         }
         let encoder = JSONEncoder()

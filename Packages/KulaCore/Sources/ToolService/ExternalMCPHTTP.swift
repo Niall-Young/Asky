@@ -2,7 +2,16 @@ import Contracts
 import Foundation
 
 /// Prevent redirects from forwarding configured headers or RPC arguments to another host.
-private final class MCPRedirectPolicy: NSObject, URLSessionTaskDelegate {
+final class MCPRedirectPolicy: NSObject, URLSessionTaskDelegate {
+    static func session() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.httpCookieStorage = nil
+        configuration.urlCredentialStorage = nil
+        configuration.timeoutIntervalForRequest = 60
+        return URLSession(configuration: configuration, delegate: MCPRedirectPolicy(), delegateQueue: nil)
+    }
+
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
                     completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
@@ -41,6 +50,11 @@ private struct MCPEventDecoder {
 }
 
 actor MCPHTTP: ExternalMCPTransport {
+    typealias TokenProvider = @Sendable (_ rejectedToken: String?) async throws -> ExternalMCPOAuthCredential?
+    // Scoped only to synchronous connection construction. Each transport captures its own provider.
+    @TaskLocal static var constructingWith: TokenProvider?
+    private let tokenProvider: TokenProvider?
+    private var credential: ExternalMCPOAuthCredential?
     private let url: URL
     private let headers: [String: String]
     private let session: URLSession
@@ -56,12 +70,8 @@ actor MCPHTTP: ExternalMCPTransport {
         guard let url = URL(string: server.config.url) else { throw ExternalMCPConfigJSON.invalid }
         self.url = url
         headers = server.secrets.headers
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.urlCache = nil
-        configuration.httpCookieStorage = nil
-        configuration.urlCredentialStorage = nil
-        configuration.timeoutIntervalForRequest = 60
-        session = URLSession(configuration: configuration, delegate: MCPRedirectPolicy(), delegateQueue: nil)
+        tokenProvider = headers.keys.contains { $0.lowercased() == "authorization" } ? nil : Self.constructingWith
+        session = MCPRedirectPolicy.session()
     }
 
     deinit { session.invalidateAndCancel() }
@@ -100,7 +110,12 @@ actor MCPHTTP: ExternalMCPTransport {
         guard !closed else { throw mcpConnectionError }
         do {
             return try await withTaskCancellationHandler {
-                try await post(message, version: version)
+                let response = try await post(message, version: version)
+                // The connection's original secrets snapshot predates any token rotation.
+                guard let credential, var fields = response?.objectValue else { return response }
+                let secrets = ExternalMCPServerSecrets(oauth: credential)
+                for key in ["result", "error"] { fields[key] = fields[key].map(secrets.redacting) }
+                return .object(fields)
             } onCancel: {
                 // AsyncBytes may still be waiting on an open SSE body.
                 self.session.invalidateAndCancel()
@@ -111,8 +126,32 @@ actor MCPHTTP: ExternalMCPTransport {
         }
     }
 
+    private func send(_ original: URLRequest) async throws -> (URLSession.AsyncBytes, URLResponse) {
+        var request = original
+        var current = try await tokenProvider?(nil)
+        for attempt in 0...1 {
+            try Task.checkCancellation()
+            guard !closed else { throw mcpConnectionError }
+            credential = current
+            if let current { request.setValue("Bearer " + current.accessToken, forHTTPHeaderField: "Authorization") }
+            let (bytes, response) = try await session.bytes(for: request)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 401 else { return (bytes, response) }
+            bytes.task.cancel()
+            let required = ExternalMCPAuthRequiredError(http.value(forHTTPHeaderField: "WWW-Authenticate"))
+            guard attempt == 0, let rejected = current?.accessToken, let tokenProvider else { throw required }
+            do {
+                current = try await tokenProvider(rejected)
+                guard current != nil else { throw required }
+            } catch {
+                try Task.checkCancellation()
+                throw required
+            }
+        }
+        throw mcpConnectionError
+    }
+
     private func post(_ message: JSONValue, version: String) async throws -> JSONValue? {
-        let (bytes, response) = try await session.bytes(for: request(endpoint ?? url, version: version, message: message))
+        let (bytes, response) = try await send(request(endpoint ?? url, version: version, message: message))
         defer { bytes.task.cancel() }
         guard let http = response as? HTTPURLResponse else { throw mcpConnectionError }
         if message["method"] == "initialize", endpoint == nil, [400, 404, 405].contains(http.statusCode) {
@@ -174,7 +213,7 @@ actor MCPHTTP: ExternalMCPTransport {
     }
 
     private func startLegacy() async throws {
-        let (bytes, response) = try await session.bytes(for: request(url, version: "2024-11-05"))
+        let (bytes, response) = try await send(request(url, version: "2024-11-05"))
         guard (response as? HTTPURLResponse)?.statusCode == 200, response.mimeType == "text/event-stream" else {
             bytes.task.cancel()
             throw mcpConnectionError

@@ -5,6 +5,7 @@ import ToolService
 extension ExternalMCPServerStatus {
     var badge: SettingsStatusBadge {
         switch self {
+        case .needsAuthorization: SettingsStatusBadge(title: L10n.text("未授权"))
         case .disabled: SettingsStatusBadge(title: L10n.text("已停用"))
         case .disconnected: SettingsStatusBadge(title: L10n.text("未连接"))
         case .connecting: SettingsStatusBadge(title: L10n.text("连接中"))

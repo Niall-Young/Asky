@@ -7,6 +7,38 @@ public enum ExternalMCPTransportKind: String, Codable, Sendable, CaseIterable {
     case local, remote
 }
 
+public struct ExternalMCPOAuthConfig: Codable, Sendable, Hashable {
+    public var clientID: String?
+    public var scopes: [String]
+
+    public init(clientID: String? = nil, scopes: [String] = []) {
+        self.clientID = clientID
+        self.scopes = scopes
+    }
+
+    enum CodingKeys: String, CodingKey { case clientID = "clientId", scopes }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        clientID = try fields.decodeIfPresent(String.self, forKey: .clientID)
+        scopes = try fields.decodeIfPresent([String].self, forKey: .scopes) ?? []
+    }
+}
+
+public struct ExternalMCPOAuthCredential: Codable, Sendable, Hashable {
+    public var accessToken: String
+    public var refreshToken: String?
+    public var tokenType: String
+    public var expiresAt: Date?
+    public var scope: String?
+    public var clientID: String
+    public var clientSecret: String?
+    var useBasicAuth: Bool?
+    public var tokenEndpoint: URL
+    public var authorizationServer: URL
+    public var resource: URL
+}
+
 public struct ExternalMCPServerConfig: Codable, Sendable, Hashable, Identifiable {
     public var id: String
     public var name: String
@@ -17,10 +49,12 @@ public struct ExternalMCPServerConfig: Codable, Sendable, Hashable, Identifiable
     public var envKeys: [String]
     public var url: String
     public var headerKeys: [String]
+    public var oauth: ExternalMCPOAuthConfig?
 
     public init(id: String = UUID().uuidString, name: String, enabled: Bool = true,
                 kind: ExternalMCPTransportKind, command: String = "", args: [String] = [],
-                envKeys: [String] = [], url: String = "", headerKeys: [String] = []) {
+                envKeys: [String] = [], url: String = "", headerKeys: [String] = [],
+                oauth: ExternalMCPOAuthConfig? = nil) {
         self.id = id
         self.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         self.enabled = enabled
@@ -30,21 +64,52 @@ public struct ExternalMCPServerConfig: Codable, Sendable, Hashable, Identifiable
         self.envKeys = envKeys
         self.url = url.trimmingCharacters(in: .whitespacesAndNewlines)
         self.headerKeys = headerKeys
+        self.oauth = oauth
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        id = try fields.decode(String.self, forKey: .id)
+        name = try fields.decode(String.self, forKey: .name)
+        enabled = try fields.decode(Bool.self, forKey: .enabled)
+        kind = try fields.decode(ExternalMCPTransportKind.self, forKey: .kind)
+        command = try fields.decode(String.self, forKey: .command)
+        args = try fields.decode([String].self, forKey: .args)
+        envKeys = try fields.decode([String].self, forKey: .envKeys)
+        url = try fields.decode(String.self, forKey: .url)
+        headerKeys = try fields.decode([String].self, forKey: .headerKeys)
+        oauth = try fields.decodeIfPresent(ExternalMCPOAuthConfig.self, forKey: .oauth)
     }
 }
 
 public struct ExternalMCPServerSecrets: Codable, Sendable, Hashable {
     public var env: [String: String]
     public var headers: [String: String]
+    public var oauth: ExternalMCPOAuthCredential?
+    public var oauthClientSecret: String?
 
-    public init(env: [String: String] = [:], headers: [String: String] = [:]) {
+    var isEmpty: Bool { env.isEmpty && headers.isEmpty && oauth == nil && oauthClientSecret == nil }
+
+    public init(env: [String: String] = [:], headers: [String: String] = [:],
+                oauth: ExternalMCPOAuthCredential? = nil, oauthClientSecret: String? = nil) {
         self.env = env
         self.headers = headers
+        self.oauth = oauth
+        self.oauthClientSecret = oauthClientSecret
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        env = try fields.decode([String: String].self, forKey: .env)
+        headers = try fields.decode([String: String].self, forKey: .headers)
+        oauth = try fields.decodeIfPresent(ExternalMCPOAuthCredential.self, forKey: .oauth)
+        oauthClientSecret = try fields.decodeIfPresent(String.self, forKey: .oauthClientSecret)
     }
 
     // A server can echo credentials in a tool response, description or diagnostic.
     func redacting(_ text: String) -> String {
-        (Array(env.values) + headers.values).filter { !$0.isEmpty }.sorted { $0.count > $1.count }
+        let tokens = [oauth?.accessToken, oauth?.refreshToken, oauth?.clientSecret, oauthClientSecret].compactMap { $0 }
+        return (Array(env.values) + headers.values + tokens).filter { !$0.isEmpty }.sorted { $0.count > $1.count }
             .reduce(text) { $0.replacingOccurrences(of: $1, with: "•••") }
     }
 
@@ -105,6 +170,7 @@ public struct ExternalMCPTool: Sendable, Hashable, Codable {
 }
 
 public enum ExternalMCPServerStatus: Sendable, Hashable {
+    case needsAuthorization(String)
     case disabled, disconnected, connecting, connected(tools: [ExternalMCPTool], connectedAt: Date), failed(String)
 }
 
