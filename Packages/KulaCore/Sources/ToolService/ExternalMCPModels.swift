@@ -17,10 +17,11 @@ public struct ExternalMCPServerConfig: Codable, Sendable, Hashable, Identifiable
     public var envKeys: [String]
     public var url: String
     public var headerKeys: [String]
+    public var disabledTools: [String]
 
     public init(id: String = UUID().uuidString, name: String, enabled: Bool = true,
                 kind: ExternalMCPTransportKind, command: String = "", args: [String] = [],
-                envKeys: [String] = [], url: String = "", headerKeys: [String] = []) {
+                envKeys: [String] = [], url: String = "", headerKeys: [String] = [], disabledTools: [String] = []) {
         self.id = id
         self.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         self.enabled = enabled
@@ -30,6 +31,21 @@ public struct ExternalMCPServerConfig: Codable, Sendable, Hashable, Identifiable
         self.envKeys = envKeys
         self.url = url.trimmingCharacters(in: .whitespacesAndNewlines)
         self.headerKeys = headerKeys
+        self.disabledTools = disabledTools
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        enabled = try c.decode(Bool.self, forKey: .enabled)
+        kind = try c.decode(ExternalMCPTransportKind.self, forKey: .kind)
+        command = try c.decode(String.self, forKey: .command)
+        args = try c.decode([String].self, forKey: .args)
+        envKeys = try c.decode([String].self, forKey: .envKeys)
+        url = try c.decode(String.self, forKey: .url)
+        headerKeys = try c.decode([String].self, forKey: .headerKeys)
+        disabledTools = try c.decodeIfPresent([String].self, forKey: .disabledTools) ?? []
     }
 }
 
@@ -96,7 +112,7 @@ public struct ExternalMCPTool: Sendable, Hashable, Codable {
     var definition: ToolDefinition {
         let destructive = destructiveHint == true
         let read = readOnlyHint == true && !destructive
-        return ToolDefinition(name: exposedToolName, summary: "\(serverName) · \(remoteName) — \(description)",
+        return ToolDefinition(name: exposedToolName, summary: compactSummary,
                               inputSchema: inputSchema, source: .plugins, effect: read ? .read : .write,
                               writeKind: read ? nil : (destructive ? .delete : .handoff),
                               confirmation: read ? .never : (destructive ? .always : .explicitDirectOtherwiseConfirm),

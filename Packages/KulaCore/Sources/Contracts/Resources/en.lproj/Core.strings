@@ -688,3 +688,9 @@
 "请检查 MCP 配置的 JSON 语法" = "Check the JSON syntax of the MCP configuration";
 "MCP 连接失败，请检查服务配置或协议版本" = "MCP connection failed. Check the server configuration or protocol version";
 "找不到 MCP 命令，请检查可执行文件路径" = "MCP command not found. Check the executable path";
+"单个 MCP 服务的工具数量超过 1024 个" = "This MCP server provides more than 1024 tools";
+"MCP 工具目录大小超过 8 MB" = "The MCP tool catalog exceeds 8 MB";
+"MCP 工具目录返回了重复的分页游标（nextCursor）" = "The MCP tool catalog returned a repeated page cursor (nextCursor)";
+"MCP 工具目录超过 64 页" = "The MCP tool catalog exceeds 64 pages";
+"请提供有效的 MCP 工具搜索条件" = "Enter valid MCP tool search criteria";
+"MCP 工具的描述和参数定义超过 256 KB，无法加载" = "The MCP tool cannot be loaded because its description and parameter definitions exceed 256 KB";
