@@ -24,6 +24,18 @@ private struct TabCommandProvider: SearchProvider {
 @main @MainActor
 enum SettingsRegression {
     static func main() {
+        if CommandLine.arguments.contains("--external-mcp-tools") {
+            NSApplication.shared.setActivationPolicy(.prohibited)
+            do {
+                let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                defer { try? FileManager.default.removeItem(at: root) }
+                try assertExternalMCPTools(AppModel(root: root))
+                print("External MCP tool regressions passed")
+                return
+            } catch {
+                fatalError("External MCP fixture failed: \(error)")
+            }
+        }
         let application = NSApplication.shared
         let preview = CommandLine.arguments.contains("--preview")
         let keywordFocus = CommandLine.arguments.contains("--keyword-focus")
@@ -1328,7 +1340,14 @@ enum SettingsRegression {
                             precondition(model.preferences.folderBackspaceBehavior == .parent)
                         }
                         if page == .mcp {
-                            try await assertMCPCheckboxLayout(in: split.splitViewItems[1].viewController.view)
+                            let router = model.settingsRouter
+                            precondition(router.dataAndMCPPath.isEmpty)
+                            router.dataAndMCPPath.append(.askyMCP)
+                            try await Task.sleep(for: .milliseconds(300))
+                            precondition(router.activePageTitle == L10n.text("Asky MCP"))
+                            try await assertMCPCapabilityLayout(in: split.splitViewItems[1].viewController.view, chrome: model.chromeEnabled)
+                            router.dataAndMCPPath.removeAll()
+                            try await Task.sleep(for: .milliseconds(300))
                         }
                         guard let view = window.contentView,
                               let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { fatalError("missing settings view") }
@@ -3024,25 +3043,29 @@ enum SettingsRegression {
         print("Settings inputs: inside click, input switching, outside blur and value preservation passed")
     }
 
-    private static func assertMCPCheckboxLayout(in view: NSView) async throws {
-        // Both the modern LazyVGrid and legacy grouped form realize offscreen rows lazily.
-        if let scroll = findScrollView(in: view), let document = scroll.documentView {
-            scroll.contentView.scroll(to: NSPoint(x: 0,
-                y: max(0, document.bounds.height - scroll.contentView.bounds.height)))
+    private static func assertMCPCapabilityLayout(in view: NSView, chrome: Bool) async throws {
+        // The root page and the Asky MCP subpage remain mounted during navigation.
+        func labels(in view: NSView) -> [NSView] {
+            if view.identifier?.rawValue.hasPrefix("asky-mcp-source-") == true { return [view] }
+            return view.subviews.flatMap(labels)
+        }
+        view.layoutSubtreeIfNeeded()
+        func scrollers(in view: NSView) -> [NSScrollView] {
+            if let scroll = view as? NSScrollView { return [scroll] }
+            return view.subviews.flatMap(scrollers)
+        }
+        if let scroll = scrollers(in: view).last, let document = scroll.documentView {
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, document.bounds.height - scroll.contentView.bounds.height)))
             scroll.reflectScrolledClipView(scroll.contentView)
             try await Task.sleep(for: .milliseconds(200))
             view.layoutSubtreeIfNeeded()
         }
-        func checkboxes(in view: NSView) -> [NSView] {
-            if view.identifier?.rawValue.hasPrefix("settings-checkbox-") == true { return [view] }
-            return view.subviews.flatMap(checkboxes)
-        }
-        let labels = ["calendar", "reminders", "notes", "contacts", "chrome", "shortcuts", "messages"]
-        let controls = checkboxes(in: view)
+        let expected = ["calendar", "reminders", "notes", "contacts", "shortcuts", "messages"] + (chrome ? ["chrome"] : [])
+        let controls = labels(in: view)
         let identifiers = Set(controls.compactMap { $0.identifier?.rawValue })
-        guard Set(labels.map { "settings-checkbox-" + $0 }).isSubset(of: identifiers),
+        guard Set(expected.map { "asky-mcp-source-" + $0 }).isSubset(of: identifiers),
               controls.allSatisfy({ $0.bounds.height <= 32 && $0.bounds.width > 40 }) else {
-            fatalError("MCP tool checkbox labels disappeared or controls expanded vertically")
+            fatalError("MCP capability labels disappeared or expanded vertically")
         }
     }
 
@@ -3333,6 +3356,41 @@ enum SettingsRegression {
                 try await Task.sleep(for: .milliseconds(100))
                 host.layoutSubtreeIfNeeded()
                 precondition(tabs.selectedIndex == index && host.fittingSize == size, "MCP dialog resized on tab change")
+            }
+        }
+
+        let mixed = #"{"mcpServers":{"local":{"command":"npx"},"remote":{"url":"https://example.com/mcp"}}}"#
+        for editing in [false, true] {
+            var saved: [ParsedExternalMCPServer] = []
+            var closed = false
+            let host = try await mount(Color.clear.frame(width: 800, height: 580).settingsDialog(isPresented: true) {
+                ExternalMCPJSONDialog(text: editing ? mixed : "", kind: .local, editing: editing,
+                                      save: { saved = $0 }, close: { closed = true })
+            })
+            guard let overlay = host.subviews.compactMap({ $0 as? SettingsDialogOverlay }).first,
+                  let editor = overlay.initialFocusControl as? NSTextView,
+                  window.firstResponder === editor else { fatalError("MCP JSON editor must receive focus") }
+            let buttons = descendants(overlay).compactMap { $0 as? LegacyCompatibleButton }
+            let submit = buttons.first { $0.keyEquivalent == "\r" }!
+            let cancel = buttons.first { $0.keyEquivalent == "\u{1b}" }!
+            precondition(submit.isEnabled == editing)
+            func tryJSON(_ json: String) async throws {
+                editor.string = json
+                editor.didChangeText()
+                try await Task.sleep(for: .milliseconds(80))
+                precondition(submit.isEnabled)
+                _ = submit.sendAction(submit.action, to: submit.target)
+                try await Task.sleep(for: .milliseconds(80))
+                precondition(editor.string == json && !closed && !window.isVisible)
+            }
+            try await tryJSON(editing ? mixed : "{")
+            precondition(saved.isEmpty)
+            if editing {
+                _ = cancel.sendAction(cancel.action, to: cancel.target)
+                precondition(closed && saved.isEmpty)
+            } else {
+                try await tryJSON(mixed)
+                precondition(saved.map(\.config.kind) == [.local, .remote])
             }
         }
 
@@ -4546,7 +4604,104 @@ enum SettingsRegression {
         precondition(stateModel.syncRevision(for: .darkMode) == darkRev)
     }
 
+    private static func assertMCPServiceIcons() {
+        let figma = "/Applications/Figma.app"
+        let paths = ["figma": figma, "visual studio code": "/Applications/Visual Studio Code.app"]
+        let desktop = ExternalMCPServerConfig(name: "Figma Desktop", kind: .remote)
+        precondition(desktop.applicationPath(in: paths) == figma)
+        precondition(desktop.applicationPath(in: ["figma": figma, "figma desktop": "exact"]) == "exact")
+        let local = ExternalMCPServerConfig(name: "mcp-server-Visual_Studio_Code", kind: .local)
+        precondition(local.applicationPath(in: paths) == paths["visual studio code"])
+        let bundled = ExternalMCPServerConfig(name: "Design", kind: .local, command: figma + "/Contents/MacOS/server")
+        precondition(bundled.applicationPath(in: paths) == figma)
+        precondition(bundled.applicationPath(in: [:]) == nil)
+        precondition(ExternalMCPServerConfig(name: "Figma Files", kind: .remote).applicationPath(in: paths) == nil)
+        precondition(NSImage(named: SettingsTab.mcp.iconAsset) != nil && NSImage(named: "AskyLogo") != nil)
+    }
+
+    private static func assertExternalMCPTools(_ model: AppModel) throws {
+        func tool(_ name: String, read: Bool? = nil, destructive: Bool? = nil,
+                  description: String = "") throws -> ExternalMCPTool {
+            var fields: [String: JSONValue] = [
+                "serverID": "fixture", "serverName": "Design", "remoteName": .string(name),
+                "exposedToolName": .string("mcp_design__" + name), "description": .string(description),
+                "inputSchema": [:]
+            ]
+            fields["readOnlyHint"] = read.map(JSONValue.bool)
+            fields["destructiveHint"] = destructive.map(JSONValue.bool)
+            return try JSONDecoder().decode(ExternalMCPTool.self, from: JSONValue.object(fields).canonicalData())
+        }
+
+        let required = ExternalMCPServerStatus.needsAuthorization("fixture")
+        let label = ExternalMCPStatusLabel(status: required).presentation
+        precondition(label.title == L10n.text("需授权") && label.color.native == ThemeColor.kWarning.native)
+        let authorizingLabel = ExternalMCPStatusLabel(status: required, authorizing: true).presentation
+        precondition(authorizingLabel.title == L10n.text("授权中") && authorizingLabel.color.native == ThemeColor.kWarning.native)
+        precondition(mcpServerSummary(enabled: true, status: required, authorizing: false) == L10n.text("需授权"))
+        precondition(mcpServerSummary(enabled: true, status: required, authorizing: true) == L10n.text("授权中"))
+        precondition(mcpServerSummary(enabled: true, status: .failed("err"), authorizing: false) == L10n.text("连接失败"))
+        precondition(mcpServerSummary(enabled: true, status: .connecting, authorizing: false) == L10n.text("连接中"))
+        precondition(mcpServerSummary(enabled: true, status: .connected(tools: [], connectedAt: Date()), authorizing: false) == L10n.text("已启用"))
+        precondition(mcpServerSummary(enabled: false, status: required, authorizing: false) == L10n.text("未启用"))
+        let failedRemote = MCPServerState(name: "Remote", enabled: true, status: .failed("err"), supportsOAuth: true)
+        precondition(!failedRemote.showsAuthorizationBanner && failedRemote.showsInlineLogin)
+        let challengedRemote = MCPServerState(name: "Remote", enabled: true, status: required, supportsOAuth: true)
+        precondition(challengedRemote.showsAuthorizationBanner && !challengedRemote.showsInlineLogin)
+        let connectedRemote = MCPServerState(name: "Remote", enabled: true,
+                                             status: .connected(tools: [], connectedAt: Date()), supportsOAuth: true)
+        precondition(!connectedRemote.showsAuthorizationBanner && !connectedRemote.showsInlineLogin)
+        let localServer = MCPServerState(name: "Local", enabled: true, status: .failed("err"), supportsOAuth: false)
+        precondition(!localServer.showsAuthorizationBanner && !localServer.showsInlineLogin)
+        precondition(required.authorizationDetail == "fixture")
+        precondition(ExternalMCPServerStatus.disconnected.authorizationDetail == nil)
+        let json = #"{"name":"mock","url":"https://example.com/mcp","oauth":{"clientId":"client","scopes":["read","write"],"clientSecret":"private-value"}}"#
+        let entry = try ExternalMCPConfigJSON.parse(json)[0]
+        var draft = MCPDraft(entry)
+        let serialized = try ExternalMCPConfigJSON.serialize([draft.server()])
+        let restored = try ExternalMCPConfigJSON.parse(serialized)[0]
+        precondition(restored.config.oauth == entry.config.oauth && !serialized.contains("private-value"))
+        draft.clientID = ""
+        draft.scopes = ""
+        let reset = try draft.server()
+        precondition(reset.config.oauth == .init())
+        draft.kind = .local
+        let local = try draft.server()
+        precondition(local.config.oauth == nil)
+
+        let hints: [Bool?] = [nil, false, true]
+        for readHint in hints {
+            for destructive in hints {
+                let sample = try tool("sample", read: readHint, destructive: destructive)
+                let expected: MCPToolPermission = destructive == true ? .destructive : (readHint == true ? .readOnly : .write)
+                precondition(sample.permission == expected)
+            }
+        }
+
+        let prompt = String(repeating: "Read the design document.\n", count: 70)
+        let many = try (0..<500).map { try tool("tool_\($0)", read: $0.isMultiple(of: 2), description: prompt) }
+
+        func headerSize(_ count: Int) -> CGSize {
+            let state = MCPServerState(status: .connected(tools: Array(many.prefix(count)), connectedAt: Date()))
+            let header = ExternalMCPToolsHeader(app: model, state: state, id: "fixture")
+            return NSHostingView(rootView: header.fixedSize()).fittingSize
+        }
+        precondition(headerSize(1) == headerSize(500), "The tools header must stay the same for long lists")
+
+        func listHeight(_ count: Int) -> CGFloat {
+            let list = MCPToolList(tools: Array(many.prefix(count)), disabled: []) { _, _ in }
+            let host = NSHostingView(rootView: list.frame(width: 480))
+            return host.fittingSize.height
+        }
+        let eight = listHeight(8), nine = listHeight(9), ten = listHeight(10)
+        precondition(abs((nine - eight) - (ten - nine)) <= 1,
+                     "Each additional tool must add exactly one row to the card")
+        precondition(listHeight(20) - ten >= 10 * SettingsMetrics.rowMinHeight,
+                     "Additional tools must extend the settings page without a separate scrolling area")
+    }
+
     private static func assertSettingsArchitecture(_ model: AppModel) async throws {
+        assertMCPServiceIcons()
+        try assertExternalMCPTools(model)
         // 1. Sidebar ownership and declarative extension registry parity
         let allGroupedTabs = SettingsSidebarGroup.allCases.flatMap(\.tabs)
         precondition(allGroupedTabs.count == Set(allGroupedTabs).count,
@@ -4814,6 +4969,13 @@ enum SettingsRegression {
         let englishResults = SettingsSearchIndex.search("mcp", app: model)
         precondition(englishResults.contains(where: { $0.id == "mcp-instances" }),
                      "English search 'mcp' must surface External MCP")
+        precondition(englishResults.contains { $0.destination == .dataAndMCP(.mcp, route: .askyMCP) })
+        router.navigate(to: .dataAndMCP(.mcp, route: .addExternalMCP))
+        precondition(router.activePageTitle == L10n.text("添加 MCP 服务"))
+        router.navigate(to: .dataAndMCP(.mcp, route: .editExternalMCP(id: "fixture")))
+        precondition(router.activePageTitle == L10n.text("编辑 MCP 服务"))
+        router.navigate(to: .dataAndMCP(.mcp))
+        precondition(router.dataAndMCPPath.isEmpty)
         let authorResults = SettingsSearchIndex.search("Niall", app: model)
         precondition(authorResults.contains(where: { $0.id == "about-author" }),
                      "Search 'Niall' must find merged About Author section")

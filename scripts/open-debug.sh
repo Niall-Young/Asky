@@ -6,7 +6,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP="$ROOT/build/DerivedData/Build/Products/Debug/Asky.app"
 
 # A valid ad-hoc signature still fails the login Keychain's app and team checks.
-requirement='identifier "app.kulahere.KulaHere" and anchor apple generic and certificate leaf[subject.OU] = "V8GVW783CK" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
+requirement='identifier "app.kulahere.KulaHere.Debug" and info[CFBundleIdentifier] = "app.kulahere.KulaHere.Debug" and anchor apple generic and certificate leaf[subject.OU] = "V8GVW783CK" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
 verify_debug() {
     if ! /usr/bin/codesign --verify --deep --strict -R="$requirement" "$1"; then
         echo "Asky Debug requires the project's Developer ID signature. Rebuild with scripts/open-debug.sh --build." >&2

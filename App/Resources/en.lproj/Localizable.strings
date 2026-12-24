@@ -1670,3 +1670,36 @@
 "自动滚动" = "Auto-Scroll";
 "重新开始" = "Restart";
 "标注与编辑" = "Annotate & Edit";
+
+/* External MCP */
+"外部 MCP 服务" = "External MCP Servers";
+"添加 MCP 服务" = "Add MCP Server";
+"编辑 MCP 服务" = "Edit MCP Server";
+"连接外部 MCP 服务，并管理其他应用对 Asky 的访问权限" = "Connect external MCP servers and manage how other apps access Asky";
+"表单或编辑模式仅支持一个 MCP 服务" = "You can only edit one MCP server at a time in the form or when updating a server";
+"请求头" = "Request Headers";
+"命令" = "Command";
+"变量名" = "Variable name";
+"表单编辑" = "Edit Form";
+"本地" = "Local";
+"请求头名称" = "Header name";
+"工具" = "Tools";
+"编辑 JSON" = "Edit JSON";
+"参数" = "Arguments";
+"远程" = "Remote";
+"值" = "Value";
+"未启用" = "Off";
+"添加服务后，Asky 的 AI 即可使用它提供的工具" = "Add a server to make its tools available to Asky’s AI";
+"未连接" = "Disconnected";
+"连接失败" = "Connection failed";
+"删除此 MCP 服务？" = "Delete this MCP server?";
+"连接中" = "Connecting";
+"刷新连接" = "Refresh Connection";
+"需授权" = "Authorization required";
+"授权中" = "Authorizing";
+"授权登录" = "Sign in";
+"退出授权" = "Sign out";
+"写入" = "Write";
+"危险" = "Danger";
+"正在浏览器中等待完成授权" = "Finish signing in in your browser";
+"支持 OAuth 的远程服务在添加后会自动打开浏览器登录" = "Remote servers with OAuth open your browser to sign in after adding";

@@ -159,6 +159,13 @@ final class SettingsRouter {
                 return title
             }
             return selectedTab.title
+        case .mcp:
+            switch dataAndMCPPath.last {
+            case .askyMCP: return L10n.text("Asky MCP")
+            case .addExternalMCP: return L10n.text("添加 MCP 服务")
+            case .editExternalMCP: return L10n.text("编辑 MCP 服务")
+            default: return selectedTab.title
+            }
         case .dataAndMCP:
             if dataAndMCPPath.last == .notesFolders {
                 return NSLocalizedString("授权的备忘录文件夹", comment: "")

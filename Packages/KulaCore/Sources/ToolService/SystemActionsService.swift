@@ -297,7 +297,7 @@ public final class SystemActionsController: Sendable {
             if !includeFrontmost, let frontPID, app.pid == frontPID { return false }
             if app.bundleIdentifier == "com.apple.finder" { return false }
             if let selfBundleID, !selfBundleID.isEmpty, app.bundleIdentifier == selfBundleID { return false }
-            if app.bundleIdentifier == "app.kulahere.KulaHere" || app.bundleIdentifier == "app.asky.Asky" { return false }
+            if ToolService.isAskyBundle(app.bundleIdentifier) { return false }
             if let bid = app.bundleIdentifier?.lowercased(), loweredExcluded.contains(bid) { return false }
             return true
         }
@@ -509,7 +509,7 @@ public final class SystemActionsController: Sendable {
                 if app.pid == selfPID { return false }
                 if let frontApplicationPID, app.pid == frontApplicationPID { return false }
                 if let selfBundle, !selfBundle.isEmpty, app.bundleIdentifier == selfBundle { return false }
-                if app.bundleIdentifier == "app.kulahere.KulaHere" || app.bundleIdentifier == "app.asky.Asky" { return false }
+                if ToolService.isAskyBundle(app.bundleIdentifier) { return false }
                 return true
             }
             var hiddenCount = 0
@@ -547,8 +547,7 @@ public final class SystemActionsController: Sendable {
                   target.pid != selfPID,
                   target.bundleIdentifier != "com.apple.finder",
                   target.bundleIdentifier != selfBundle,
-                  target.bundleIdentifier != "app.kulahere.KulaHere",
-                  target.bundleIdentifier != "app.asky.Asky",
+                  !ToolService.isAskyBundle(target.bundleIdentifier),
                   let bundleURL = target.bundleURL else {
                 throw SystemActionError(.unavailable, CoreLocalization.text("当前没有可重启的前台应用"))
             }

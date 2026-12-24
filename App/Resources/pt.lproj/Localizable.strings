@@ -1670,3 +1670,36 @@
 "自动滚动" = "Rolagem automática";
 "重新开始" = "Recomeçar";
 "标注与编辑" = "Anotar e editar";
+
+/* External MCP */
+"外部 MCP 服务" = "Servidores MCP externos";
+"添加 MCP 服务" = "Adicionar servidor MCP";
+"编辑 MCP 服务" = "Editar servidor MCP";
+"连接外部 MCP 服务，并管理其他应用对 Asky 的访问权限" = "Conecte servidores MCP externos e gerencie o acesso de outros apps ao Asky";
+"表单或编辑模式仅支持一个 MCP 服务" = "O formulário e o modo de edição aceitam apenas um servidor MCP por vez";
+"请求头" = "Cabeçalhos da solicitação";
+"命令" = "Comando";
+"变量名" = "Nome da variável";
+"表单编辑" = "Editar formulário";
+"本地" = "Local";
+"请求头名称" = "Nome do cabeçalho";
+"工具" = "Ferramentas";
+"编辑 JSON" = "Editar JSON";
+"参数" = "Argumentos";
+"远程" = "Remoto";
+"值" = "Valor";
+"未启用" = "Desativado";
+"添加服务后，Asky 的 AI 即可使用它提供的工具" = "Adicione um servidor para que a IA do Asky possa usar suas ferramentas";
+"未连接" = "Desconectado";
+"连接失败" = "Falha na conexão";
+"删除此 MCP 服务？" = "Excluir este servidor MCP?";
+"连接中" = "Conectando";
+"刷新连接" = "Atualizar conexão";
+"需授权" = "Autorização necessária";
+"授权中" = "Autorizando";
+"授权登录" = "Entrar";
+"退出授权" = "Sair";
+"写入" = "Escrita";
+"危险" = "Perigo";
+"正在浏览器中等待完成授权" = "Conclua o login no seu navegador";
+"支持 OAuth 的远程服务在添加后会自动打开浏览器登录" = "Servidores remotos com OAuth abrem o navegador para fazer login após adicionar";

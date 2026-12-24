@@ -703,3 +703,32 @@
 "当前实例尚未授权任何数据源，请在 Asky 设置中开启" = "No data sources are authorized for this instance yet; enable them in Asky Settings";
 "未匹配到工具，请放宽 query 或参考 sources 字段中的已授权数据源" = "No matching tools found; broaden your query or check the sources field for authorized data sources";
 "Asky MCP 采用渐进式工具暴露：请先调用 asky_discover_tools 按数据源或关键词发现已授权工具与参数定义，再通过 asky_call_tool 执行" = "Asky MCP uses progressive tool disclosure: call asky_discover_tools first to discover authorized tools and parameter schemas by source or keyword, then run them with asky_call_tool";
+
+/* External MCP */
+"请输入有效的 HTTP 或 HTTPS 地址" = "Enter a valid HTTP or HTTPS URL";
+"MCP 配置无效，请检查名称、命令或地址以及键值对" = "Invalid MCP configuration. Check the name, command or URL, and key-value pairs";
+"MCP 服务名称不能重复" = "MCP server names must be unique";
+"请检查 MCP 配置的 JSON 语法" = "Check the JSON syntax of the MCP configuration";
+"MCP 连接失败，请检查服务配置或协议版本" = "MCP connection failed. Check the server configuration or protocol version";
+"找不到 MCP 命令，请检查可执行文件路径" = "MCP command not found. Check the executable path";
+"单个 MCP 服务的工具数量超过 1024 个" = "This MCP server provides more than 1024 tools";
+"MCP 工具目录大小超过 8 MB" = "The MCP tool catalog exceeds 8 MB";
+"MCP 工具目录返回了重复的分页游标（nextCursor）" = "The MCP tool catalog returned a repeated page cursor (nextCursor)";
+"MCP 工具目录超过 64 页" = "The MCP tool catalog exceeds 64 pages";
+"请提供有效的 MCP 工具搜索条件" = "Enter valid MCP tool search criteria";
+"MCP 工具的描述和参数定义超过 256 KB，无法加载" = "The MCP tool cannot be loaded because its description and parameter definitions exceed 256 KB";
+"MCP 服务需要授权，请登录后重试" = "This MCP server requires authorization. Sign in and try again.";
+"OAuth 地址必须使用 HTTPS 或本机回环地址" = "OAuth URLs must use HTTPS or a loopback address.";
+"OAuth 响应过大" = "OAuth response too large";
+"OAuth 响应无效" = "Invalid OAuth response";
+"OAuth 资源与 MCP 服务地址不匹配" = "The OAuth resource does not match the MCP server URL.";
+"OAuth 授权服务器地址无效" = "Invalid OAuth authorization server URL";
+"OAuth 授权服务器标识不匹配" = "OAuth authorization server identifier mismatch";
+"OAuth 授权服务器未声明支持 PKCE S256" = "The OAuth server does not advertise PKCE S256 support.";
+"找不到 OAuth 授权服务器配置" = "OAuth authorization server configuration not found";
+"此服务不支持动态注册，请在 MCP 配置中填写 Client ID" = "This server doesn’t support dynamic registration. Enter a Client ID in MCP settings.";
+"OAuth 客户端注册失败" = "OAuth client registration failed";
+"无法生成 OAuth 随机参数" = "Couldn’t generate random OAuth parameters.";
+"OAuth 令牌无效" = "Invalid OAuth token";
+"授权已完成，可以关闭此页面返回 Asky" = "Authorization complete. You can close this page and return to Asky.";
+"授权未完成，请返回 Asky 重试" = "Authorization incomplete. Return to Asky and try again.";

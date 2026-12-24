@@ -328,11 +328,19 @@ enum SettingsSearchIndex {
             ),
             SettingsSearchItem(
                 id: "mcp-instances",
-                title: loc("外部 MCP"),
+                title: loc("外部 MCP 服务"),
                 breadcrumb: SettingsTab.mcp.title,
                 iconAsset: "Settings-mcp",
-                keywords: ["MCP", "实例", "本地连接", "bridge", "client"],
+                keywords: ["MCP", "添加 MCP 服务", "工具", "本地", "远程", "stdio", "SSE", "HTTP", "client"],
                 destination: .dataAndMCP(.mcp)
+            ),
+            SettingsSearchItem(
+                id: "asky-mcp",
+                title: loc("Asky MCP"),
+                breadcrumb: SettingsTab.mcp.title,
+                iconAsset: "Settings-mcp",
+                keywords: ["MCP", "实例", "本地连接", "连接应用", "Claude", "Cursor", "Codex", "bridge"],
+                destination: .dataAndMCP(.mcp, route: .askyMCP)
             ),
         ]
 

@@ -6,6 +6,22 @@ import SwiftUI
 import Theme
 import ToolService
 
+func mcpEnabledSummary(_ enabled: Bool) -> String {
+    enabled ? L10n.text("已启用") : L10n.text("未启用")
+}
+
+func mcpServerSummary(enabled: Bool, status: ExternalMCPServerStatus, authorizing: Bool) -> String {
+    guard enabled else { return L10n.text("未启用") }
+    if authorizing { return L10n.text("授权中") }
+    switch status {
+    case .needsAuthorization: return L10n.text("需授权")
+    case .connecting: return L10n.text("连接中")
+    case .failed: return L10n.text("连接失败")
+    case .disabled: return L10n.text("未启用")
+    case .connected, .disconnected: return L10n.text("已启用")
+    }
+}
+
 /// Data sources and MCP share the connection editors.
 struct DataAndMCPSettingsView: View {
     @Bindable var app: AppModel
@@ -14,6 +30,8 @@ struct DataAndMCPSettingsView: View {
     @State private var foldersLoaded = false
     @State private var folderError: String?
 
+    @State private var external = ExternalMCPSnapshot()
+    @State private var credentialIDs: Set<String> = []
     @State private var instances: [MCPInstance] = []
     @State private var applicationPaths: [String: String] = [:]
     @State private var showingConnectDialog = false
@@ -28,8 +46,36 @@ struct DataAndMCPSettingsView: View {
             switch route {
             case .notesFolders:
                 notesFoldersSubpage
+            case .askyMCP:
+                SettingsPageScaffold {
+                    SettingsSubpageHeader(title: L10n.text("Asky MCP"), onBack: back)
+                } content: {
+                    SettingsForm { mcpSections }
+                }
+            case .addExternalMCP:
+                ExternalMCPEditor(app: app, id: nil, state: .init())
+            case .editExternalMCP(let id):
+                ExternalMCPEditor(app: app, id: id, state: serverState(external.servers.first { $0.id == id }))
+                    .equatable()
             }
         }
+        .environment(\.mcpApplicationPaths, applicationPaths)
+    }
+
+    private func back() {
+        if !app.settingsRouter.dataAndMCPPath.isEmpty { app.settingsRouter.dataAndMCPPath.removeLast() }
+    }
+
+    private func serverState(_ server: ExternalMCPServerConfig?) -> MCPServerState {
+        guard let server else { return .init() }
+        let id = server.id
+        let status = external.statuses[id] ?? .disconnected
+        let hasAuthHeader = server.headerKeys.contains { $0.lowercased() == "authorization" }
+        let supportsOAuth = server.kind == .remote && !hasAuthHeader
+        return MCPServerState(name: server.name, enabled: server.enabled, status: status,
+                              disabledTools: server.disabledTools,
+                              supportsOAuth: supportsOAuth,
+                              hasCredential: credentialIDs.contains(id), authorizing: external.authorizingIDs.contains(id))
     }
 
     private var rootView: some View {
@@ -38,10 +84,48 @@ struct DataAndMCPSettingsView: View {
                 if app.settingsRouter.dataAndMCPSection == .sources {
                     sourcesSections
                 } else {
-                    mcpSections
+                    Section(L10n.text("外部 MCP 服务")) {
+                        SettingsListAddRow(L10n.text("添加 MCP 服务"), identifier: "add-external-mcp") {
+                            app.settingsRouter.dataAndMCPPath.append(.addExternalMCP)
+                        }
+                        if external.servers.isEmpty {
+                            Text(L10n.text("添加服务后，Asky 的 AI 即可使用它提供的工具"))
+                                .foregroundStyle(ThemeColor.kTextSubtle)
+                        }
+                        ForEach(external.servers) { server in
+                            let state = serverState(server)
+                            ExternalMCPRow(server: server,
+                                           summary: mcpServerSummary(enabled: server.enabled, status: state.status,
+                                                                     authorizing: state.authorizing)) {
+                                app.settingsRouter.dataAndMCPPath.append(.editExternalMCP(id: server.id))
+                            }
+                        }
+                    }
+                    Section {
+                        SettingsNavigationRow(L10n.text("Asky MCP"), value: mcpEnabledSummary(mcpEnabledBinding().wrappedValue)) {
+                            app.settingsRouter.dataAndMCPPath.append(.askyMCP)
+                        } leading: {
+                            Image("AskyLogo").renderingMode(.original).resizable().scaledToFit()
+                                .frame(width: SettingsMetrics.listIconSize, height: SettingsMetrics.listIconSize)
+                                .accessibilityHidden(true)
+                        }
+                    }
                 }
             }
-            .environment(\.mcpApplicationPaths, applicationPaths)
+            .task(id: app.settingsRouter.dataAndMCPSection) {
+                guard app.settingsRouter.dataAndMCPSection == .mcp else { return }
+                reloadMCP()
+                let manager = app.tools.externalMCP
+                for await update in await manager.updates() {
+                    var ids = Set<String>()
+                    for server in update.servers where server.oauth != nil {
+                        if await manager.hasOAuthCredential(id: server.id) { ids.insert(server.id) }
+                    }
+                    guard !Task.isCancelled else { return }
+                    credentialIDs = ids
+                    external = update
+                }
+            }
             .task(id: app.settingsRouter.dataAndMCPSection == .mcp ? app.applicationIndexRevision : nil) {
                 guard app.settingsRouter.dataAndMCPSection == .mcp else { return }
                 let provider = app.launcherApps
@@ -291,7 +375,7 @@ struct DataAndMCPSettingsView: View {
         }
     }
 
-    // MARK: - External MCP
+    // MARK: - Asky MCP
 
     struct MCPCapabilityGroup: Identifiable {
         let id: String
@@ -484,6 +568,9 @@ struct DataAndMCPSettingsView: View {
                                 Self.sourceIcon(source).settingsListIcon()
                                 Text(Self.label(for: source))
                             }
+                            #if DEBUG
+                            .background(ChatFormControlMarker(id: "asky-mcp-source-" + source.rawValue))
+                            #endif
                         }
                     }
                 } header: {

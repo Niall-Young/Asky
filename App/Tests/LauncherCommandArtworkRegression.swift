@@ -549,12 +549,17 @@ enum LauncherCommandArtworkRegression {
                      "Expected consistent Launcher metadata and smaller section headings")
 
         // Filled command tags must paint their interior surface without a bordered keycap outline.
-        for text in ["ss", "newcontact"] {
+        for text in ["ss", "newcontact", "note", "cb"] {
             let tag = NSBitmapImageRep(data: pixels(LauncherCommandTag(text: text), scheme, 2))!
             let label = Text(verbatim: text).font(LauncherTypography.rowTag).fixedSize()
             let labelWidth = NSBitmapImageRep(data: pixels(label, scheme, 2))!.pixelsWide
             precondition(tag.pixelsHigh == 36 && tag.pixelsWide == labelWidth + 24,
                          "Expected an 18 pt tag with 6 pt padding on each side")
+        }
+        for permission in [MCPToolPermission.readOnly, .write, .destructive] {
+            let reference = LauncherCommandTag(text: permission.title)
+            precondition(pixels(permission.tag, scheme, 2) == pixels(reference, scheme, 2),
+                         "All MCP permissions must use the neutral Launcher tag style")
         }
         let normalTagPixels = pixels(LauncherCommandTag(text: "go", emphasized: false), scheme, 2)
         let tagBitmap = NSBitmapImageRep(data: normalTagPixels)!

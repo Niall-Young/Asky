@@ -3,6 +3,13 @@ import Foundation
 import Contracts
 
 extension ToolService {
+    public static let releaseBundleID = "app.kulahere.KulaHere"
+    public static let debugBundleID = "app.kulahere.KulaHere.Debug"
+
+    static func isAskyBundle(_ id: String?) -> Bool {
+        id == releaseBundleID || id == debugBundleID || id == "app.asky.Asky"
+    }
+
     public static var appInstallationRequired: Bool {
         // Source builds stay runnable in their build directory.
         Bundle.main.object(forInfoDictionaryKey: "KHSourceRoot") == nil &&
@@ -40,7 +47,7 @@ extension ToolService {
             throw AppUpdateError.installFailed(CoreLocalization.text("应用程序中已有 Asky，请打开已安装的版本。"))
         }
         guard fm.isWritableFile(atPath: parent.path) else { throw AppUpdateError.notWritable(parent.path) }
-        guard let bundle = Bundle(url: source), bundle.bundleIdentifier == "app.kulahere.KulaHere" else {
+        guard let bundle = Bundle(url: source), bundle.bundleIdentifier == releaseBundleID else {
             throw AppUpdateError.invalidBundle
         }
         let work = parent.appending(path: ".asky-install-\(UUID().uuidString)")

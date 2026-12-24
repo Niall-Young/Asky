@@ -98,11 +98,25 @@ Asky 的官方功能随应用提供，需要更多功能时可以[开发自己�
 - **技能（Skill）**：默认扫描 `~/.agents/skills`、`~/.codex/skills` 和 `~/.claude/skills`，也可添加其他目录。对话只加载技能名称与用途，需要时再通过 `skill_read` 读取完整 `SKILL.md`
 - **命令行工具（CLI）**：从本机已安装的工具中选择或输入命令名（如 `lark-cli`、`orca`、`gh`），AI 按参数数组直接运行，不经过 shell。每个命令可设置为每次确认、明确要求时运行或始终直接运行
 
-这两类能力默认仅对 Asky 自己的 AI 开放，也可在 **设置 › 智能 › 外部 MCP** 中按实例单独开启。
+这两类能力默认仅对 Asky 自己的 AI 开放，也可在 **设置 › MCP › Asky MCP** 中按实例单独开启。
+
+#### 外部 MCP 服务
+
+在 **设置 › MCP › 添加 MCP 服务** 中填写本地命令与参数（stdio），或输入远程地址（Streamable HTTP 或 SSE）。也可点击 **添加** 左侧的 **编辑 JSON**，在弹窗中粘贴 `mcpServers` 配置，一次添加多个本地或远程服务。
+
+服务列表显示名称和当前状态（如已启用、未启用、需授权或连接失败）。点击服务可查看连接与授权状态、启用、停用或删除服务。
+
+添加需要 OAuth 的远程服务后，Asky 会自动进入该服务详情并打开浏览器完成登录授权；也可随时在详情页顶部点击 **授权登录** 或 **取消**。支持动态注册的服务（如 Figma、Cloudflare）无需填写客户端信息；其他服务可在 **编辑 JSON** 中配置 `oauth.clientId` 与 `scopes`。OAuth 令牌保存在钥匙串中，不会显示在 JSON 编辑器里。
+
+启用的服务会在启动时自动连接。点击服务可查看各工具的权限，勾选或取消勾选即可启用或停用工具。点击「工具」右侧的刷新按钮可重新连接服务并更新列表。
+
+启用的工具超过 24 个时，Asky 会按需检索和加载。只有 Asky 内置 AI 能调用这些工具。
+
+仅添加可信服务。本地命令会以当前用户身份运行。请将密钥放在环境变量或请求头中，避免写入参数和 URL。环境变量值和请求头值保存在钥匙串中，JSON 编辑器会显示明文。配置备份不包含外部 MCP 服务。
 
 #### Asky MCP
 
-在 **设置 › 智能 › 外部 MCP** 开启 **Asky MCP**，点击「连接应用」。在 **常用应用** 中一键连接 Claude Code、Claude Desktop、Cursor、Codex 或 OpenCode，Asky 会把配置合并到对应的配置文件中。也可以切换到 **自定义应用**，为其他支持 MCP 的应用创建独立凭据，默认只读。
+在 **设置 › MCP › Asky MCP** 中开启服务，点击「连接应用」。在 **常用应用** 中一键连接 Claude Code、Claude Desktop、Cursor、Codex 或 OpenCode，Asky 会把配置合并到对应的配置文件中。也可以切换到 **自定义应用**，为其他支持 MCP 的应用创建独立凭据，默认只读。
 
 关闭弹窗前，按 **JSON / 字段 / TOML** 复制所需配置。预览会遮住部分凭据，复制时会包含完整值。要调整「允许写操作」、重新生成凭据、断开连接或复制示例提示词，请点已连接应用右侧的 **更多操作 › 查看详情**。
 
@@ -229,6 +243,8 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 ./scripts/open-debug.sh
 ```
 
+**Asky Debug** 使用独立的应用标识 `app.kulahere.KulaHere.Debug`，点击它发出的 AI 回复通知会回到 Debug 版。首次使用时，可能需要为 Debug 版单独授权通知和钥匙串访问。
+
 仅在 Debug 版中，点击菜单栏的 Asky 图标，选择[「预览欢迎引导」](docs/development.md#欢迎引导预览)。点击右上角的关闭按钮可随时退出引导，已更改的设置会保留。
 
 Debug 和 Release 均使用 Developer ID Application 签名，Release 分发前会完成公证。打包 DMG 时，请按[发布打包指南](docs/development.md#发布打包)安装 Python 依赖。`./scripts/open-debug.sh --verify` 只核对签名；未签名或临时签名的测试构建请使用独立的 DerivedData 目录。
@@ -333,11 +349,25 @@ Configure **Settings › AI Capabilities** to let the AI use what’s already on
 - **Skills**: scans `~/.agents/skills`, `~/.codex/skills`, and `~/.claude/skills` by default; add other folders as needed. Chats only include each skill’s name and purpose, and the AI reads the full `SKILL.md` with `skill_read` when needed.
 - **Command-line tools**: choose an installed tool or enter a command name such as `lark-cli`, `orca`, or `gh`. The AI runs them directly with an argument list, without a shell; each command can ask every time, run when explicitly asked, or always run.
 
-Both are available to Asky’s own AI by default and can also be explicitly enabled per instance in **Settings › Intelligence › External MCP**.
+Both are available to Asky’s own AI by default and can also be explicitly enabled per instance in **Settings › MCP › Asky MCP**.
+
+#### External MCP Servers
+
+In **Settings › MCP › Add MCP Server**, enter a local command and arguments (stdio) or a remote URL (Streamable HTTP or SSE). To add multiple local or remote servers at once, select **Edit JSON** to the left of **Add** and paste a `mcpServers` configuration into the dialog.
+
+The list shows each server’s name and current status (such as On, Off, Authorization required, or Connection failed). Select a server to check its connection and authorization status, enable or disable it, or remove it.
+
+After adding a remote server that requires OAuth, Asky opens its details and launches your browser to sign in automatically; you can also select **Sign in** or **Cancel** at the top of the details page at any time. Servers that support dynamic registration (such as Figma and Cloudflare) need no client details; for other servers, configure `oauth.clientId` and `scopes` in **Edit JSON**. OAuth tokens stay in Keychain and never appear in the JSON editor.
+
+Enabled servers connect at startup. Select a server to review each tool’s permissions and use the checkboxes to enable or disable individual tools. Use the refresh button next to **Tools** to reconnect to the server and update the list.
+
+When more than 24 tools are enabled, Asky searches for and loads them on demand. Only Asky’s built-in AI can use these tools.
+
+Only add servers you trust. Local commands run as your user. Put secrets in environment variables or request headers and keep them out of arguments and URLs. Asky stores environment and header values in Keychain and shows them in plain text in the JSON editor. Configuration backups exclude external MCP servers.
 
 #### Asky MCP
 
-Turn on **Asky MCP** in **Settings › Intelligence › External MCP** and click **Connect App**. Under **Popular Apps**, connect Claude Code, Claude Desktop, Cursor, Codex, or OpenCode in one click. Asky merges the settings into the app’s configuration file. For other MCP clients, choose **Custom App** to create a separate credential with read-only access by default.
+Enable the server in **Settings › MCP › Asky MCP** and click **Connect App**. Under **Popular Apps**, connect Claude Code, Claude Desktop, Cursor, Codex, or OpenCode in one click. Asky merges the settings into the app’s configuration file. For other MCP clients, choose **Custom App** to create a separate credential with read-only access by default.
 
 Before closing the dialog, copy the configuration as **JSON** or **TOML**, or copy individual values under **Fields**. The preview masks part of the credential. Copying includes the full value. Choose **More Actions › View Details** beside a connected app to toggle **Allow Writes**, regenerate credentials, disconnect, or copy example prompts.
 
@@ -463,6 +493,8 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
   -derivedDataPath build/DerivedData build
 ./scripts/open-debug.sh
 ```
+
+**Asky Debug** uses its own bundle ID (`app.kulahere.KulaHere.Debug`) so clicking an AI reply notification from Debug opens the Debug app. You may need to authorize notifications and Keychain access separately for Debug on first use.
 
 In Debug only, click the Asky menu bar icon and choose [Preview Welcome Tour](docs/development.md#welcome-tour-preview). Use the close button in the top-right corner to exit the tour at any time. Asky keeps any settings you changed.
 

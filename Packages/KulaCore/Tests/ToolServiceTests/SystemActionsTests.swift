@@ -309,6 +309,7 @@ struct SystemActionsTests {
             RunningAppCandidate(pid: 1003, bundleIdentifier: "com.apple.Notes", isRegular: true),
             RunningAppCandidate(pid: 1004, bundleIdentifier: "com.apple.Preview", isRegular: true),
             RunningAppCandidate(pid: 1005, bundleIdentifier: "com.example.Agent", isRegular: false),
+            RunningAppCandidate(pid: 1006, bundleIdentifier: "app.kulahere.KulaHere.Debug", isRegular: true),
         ]
         let env = Self.makeMockEnvironment(
             runningApplications: { candidates },
@@ -593,6 +594,8 @@ struct SystemActionsTests {
         let relaunched = OSAllocatedUnfairLock<[URL]>(initialState: [])
         let apps = [
             RunningAppCandidate(pid: 1000, bundleIdentifier: "app.kulahere.KulaHere", isRegular: true),
+            RunningAppCandidate(pid: 1006, bundleIdentifier: "app.kulahere.KulaHere.Debug", isRegular: true,
+                                bundleURL: URL(fileURLWithPath: "/tmp/Debug/Asky.app")),
             RunningAppCandidate(pid: 1001, bundleIdentifier: "com.apple.finder", isRegular: true),
             RunningAppCandidate(
                 pid: 2001,
@@ -678,6 +681,9 @@ struct SystemActionsTests {
         )
         #expect(Set(terminated.withLock { $0 }) == [2001, 2003])
 
+        await #expect(throws: SystemActionError.self) {
+            _ = try await controller.execute(.restartFrontmostApp, frontApplicationPID: 1006)
+        }
         let restartResult = try await controller.execute(.restartFrontmostApp, frontApplicationPID: 2001)
         #expect(restartResult.feedbackMessage.contains("Safari"))
         #expect(relaunched.withLock { $0 } == [URL(fileURLWithPath: "/Applications/Safari.app")])

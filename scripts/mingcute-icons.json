@@ -3,6 +3,8 @@
   "revision": "ca98bb55513a22ff0dab713aaf7870b512944653",
   "symbols": {
     "magnifyingglass": "search",
+    "filter": "filter",
+    "filter.fill": "filled/filter",
     "xmark": "close",
     "xmark.circle": "close_circle",
     "xmark.circle.fill": "filled/close_circle",

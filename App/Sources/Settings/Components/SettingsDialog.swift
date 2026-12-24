@@ -465,11 +465,13 @@ final class SettingsDialogOverlay: NSView {
 
     var initialFocusControl: NSView? {
         // A choice-only dialog should not start with keyboard focus on Cancel.
-        keyControls.first { ($0 as? NSTextField)?.isEditable == true }
+        keyControls.first { ($0 as? NSTextField)?.isEditable == true || $0 is NSTextView }
     }
 
     var keyControls: [NSView] {
         func collect(_ view: NSView) -> [NSView] {
+            if let editor = view as? NSTextView, editor.isEditable, !editor.isFieldEditor,
+               editor.acceptsFirstResponder, !editor.isHidden { return [editor] }
             if view.acceptsFirstResponder, !view.isHidden,
                let control = view as? NSControl, control.isEnabled { return [view] }
             return view.subviews.flatMap(collect)

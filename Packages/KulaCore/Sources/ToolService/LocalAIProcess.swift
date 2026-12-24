@@ -3,16 +3,24 @@ import Foundation
 import os
 
 /// Confined to a worker queue. Short poll intervals bound cancellation even if the CLI
-/// never reads its stdin or ignores SIGTERM. stderr is never logged or shown as UI text.
+/// never reads its stdin or ignores SIGTERM. Callers opting into stderr must drain it and scrub diagnostics.
 package final class LocalAIProcess {
     package static var searchPath: [String] {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let inherited = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
+        let nodeBins = ["/.nvm/versions/node", "/.local/share/fnm/node-versions", "/Library/Application Support/fnm/node-versions"]
+            .flatMap { root -> [String] in
+                let versions = (try? FileManager.default.contentsOfDirectory(atPath: home + root)) ?? []
+                return versions.sorted { $0.compare($1, options: .numeric) == .orderedDescending }
+                    .map { home + root + "/" + $0 + (root.contains("fnm") ? "/installation/bin" : "/bin") }
+            }
         return inherited.filter { $0.hasPrefix("/") } + [
             home + "/.local/bin", home + "/.opencode/bin", home + "/.bun/bin",
             home + "/.npm-global/bin", "/opt/homebrew/bin", "/usr/local/bin",
-            "/Applications/Codex.app/Contents/Resources", "/Applications/ChatGPT.app/Contents/Resources"
-        ]
+            "/Applications/Codex.app/Contents/Resources", "/Applications/ChatGPT.app/Contents/Resources",
+            home + "/.volta/bin", home + "/.cargo/bin", home + "/.local/share/uv/bin",
+            "/usr/bin", "/bin"
+        ] + nodeBins
     }
 
     package let workspace: URL
@@ -26,6 +34,7 @@ package final class LocalAIProcess {
     private var buffer = Data()
     private var readOffset = 0
     private var received = 0
+    private var responseLimit = 32 * 1024 * 1024
 
     deinit {
         cleanup()
@@ -66,7 +75,8 @@ package final class LocalAIProcess {
         readOffset = 0
     }
 
-    package func start(_ arguments: [String], environment: [String: String] = [:]) throws {
+    package func start(_ arguments: [String], environment: [String: String] = [:],
+                       stderr: Pipe? = nil, onExit: (@Sendable () -> Void)? = nil) throws {
         stop()
         try check()
         let child = Process(), stdin = Pipe(), stdout = Pipe()
@@ -80,7 +90,8 @@ package final class LocalAIProcess {
         child.environment = env.merging(environment) { _, new in new }
         child.standardInput = stdin
         child.standardOutput = stdout
-        child.standardError = FileHandle.nullDevice
+        if let stderr { child.standardError = stderr } else { child.standardError = FileHandle.nullDevice }
+        if let onExit { child.terminationHandler = { _ in onExit() } }
         do { try child.run() } catch { throw LocalAIError.unavailable }
         process = child
         input = stdin.fileHandleForWriting
@@ -138,13 +149,19 @@ package final class LocalAIProcess {
         }
         let data = Data(chunk[0..<bytesRead])
         received += data.count
-        guard received <= 32 * 1024 * 1024 else { throw LocalAIError.tooLarge }
+        guard received <= responseLimit else { throw LocalAIError.tooLarge }
         if self.timeout > 30 { deadline = ProcessInfo.processInfo.systemUptime + self.timeout }
         buffer.append(data)
     }
 
     /// Persistent app-server sessions bound each control write independently.
     /// Their per-turn progress timers are managed by the caller.
+    func beginResponse(limit: Int) {
+        responseLimit = limit
+        received = buffer.count - readOffset
+        resetDeadline()
+    }
+
     package func resetDeadline() {
         deadline = ProcessInfo.processInfo.systemUptime + timeout
     }

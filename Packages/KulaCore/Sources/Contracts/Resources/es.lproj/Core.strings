@@ -703,3 +703,32 @@
 "当前实例尚未授权任何数据源，请在 Asky 设置中开启" = "Aún no hay fuentes de datos autorizadas para esta instancia; actívalas en Ajustes de Asky";
 "未匹配到工具，请放宽 query 或参考 sources 字段中的已授权数据源" = "No se encontraron herramientas coincidentes; amplía query o consulta el campo sources para ver las fuentes autorizadas";
 "Asky MCP 采用渐进式工具暴露：请先调用 asky_discover_tools 按数据源或关键词发现已授权工具与参数定义，再通过 asky_call_tool 执行" = "Asky MCP usa exposición progresiva de herramientas: llama primero a asky_discover_tools para descubrir las herramientas autorizadas y sus esquemas por fuente o palabra clave, y ejecútalas con asky_call_tool";
+
+/* External MCP */
+"请输入有效的 HTTP 或 HTTPS 地址" = "Introduce una URL HTTP o HTTPS válida";
+"MCP 配置无效，请检查名称、命令或地址以及键值对" = "Configuración MCP no válida. Revisa el nombre, el comando o la URL y los pares clave-valor";
+"MCP 服务名称不能重复" = "Los nombres de los servidores MCP deben ser únicos";
+"请检查 MCP 配置的 JSON 语法" = "Revisa la sintaxis JSON de la configuración MCP";
+"MCP 连接失败，请检查服务配置或协议版本" = "Error de conexión MCP. Revisa la configuración del servidor o la versión del protocolo";
+"找不到 MCP 命令，请检查可执行文件路径" = "No se encontró el comando MCP. Revisa la ruta del ejecutable";
+"单个 MCP 服务的工具数量超过 1024 个" = "Este servidor MCP ofrece más de 1024 herramientas";
+"MCP 工具目录大小超过 8 MB" = "El catálogo de herramientas MCP supera los 8 MB";
+"MCP 工具目录返回了重复的分页游标（nextCursor）" = "El catálogo de herramientas MCP devolvió un cursor de paginación repetido (nextCursor)";
+"MCP 工具目录超过 64 页" = "El catálogo de herramientas MCP supera las 64 páginas";
+"请提供有效的 MCP 工具搜索条件" = "Introduce criterios de búsqueda válidos para las herramientas MCP";
+"MCP 工具的描述和参数定义超过 256 KB，无法加载" = "No se puede cargar la herramienta MCP porque su descripción y las definiciones de parámetros superan los 256 KB";
+"MCP 服务需要授权，请登录后重试" = "Este servidor MCP requiere autorización. Inicia sesión y vuelve a intentarlo.";
+"OAuth 地址必须使用 HTTPS 或本机回环地址" = "Las URL de OAuth deben usar HTTPS o una dirección de bucle local.";
+"OAuth 响应过大" = "Respuesta de OAuth demasiado grande";
+"OAuth 响应无效" = "Respuesta de OAuth no válida";
+"OAuth 资源与 MCP 服务地址不匹配" = "El recurso OAuth no coincide con la URL del servidor MCP.";
+"OAuth 授权服务器地址无效" = "URL del servidor de autorización OAuth no válida";
+"OAuth 授权服务器标识不匹配" = "El identificador del servidor de autorización OAuth no coincide.";
+"OAuth 授权服务器未声明支持 PKCE S256" = "El servidor OAuth no indica compatibilidad con PKCE S256.";
+"找不到 OAuth 授权服务器配置" = "No se encontró la configuración del servidor de autorización OAuth.";
+"此服务不支持动态注册，请在 MCP 配置中填写 Client ID" = "Este servidor no admite el registro dinámico. Introduce el Client ID en los ajustes de MCP.";
+"OAuth 客户端注册失败" = "Error al registrar el cliente OAuth";
+"无法生成 OAuth 随机参数" = "No se pudieron generar los parámetros aleatorios de OAuth.";
+"OAuth 令牌无效" = "Token de OAuth no válido";
+"授权已完成，可以关闭此页面返回 Asky" = "Autorización completada. Puedes cerrar esta página y volver a Asky.";
+"授权未完成，请返回 Asky 重试" = "Autorización incompleta. Vuelve a Asky e inténtalo de nuevo.";

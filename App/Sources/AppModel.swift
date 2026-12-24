@@ -1236,6 +1236,7 @@ final class AppModel {
             settingsReader.load().resolvedGeneratedFilesDirectory
         }))
         agent = makeAgentHost()
+        Task(priority: .utility) { [tools] in await tools.externalMCP.connectAllEnabled() }
         refreshMCPServer()
         ClipboardMonitor.cleanup(clipboardStore)
         maintainCalculatorHistory()
@@ -1274,6 +1275,7 @@ final class AppModel {
         updater.setAutomatic(false)
         updater.installOnQuit()
         mcpServer?.stop()
+        await tools.externalMCP.disconnectAll(shutdown: true)
         await ToolService.shutdownSystemActions()
         await agent?.shutdown()
     }
@@ -1298,7 +1300,12 @@ final class AppModel {
     // File-based login Keychain ACLs can still prompt despite a noninteractive LAContext.
     // Check the running process, since a rebuild can replace the bundle on disk.
     private nonisolated static let canReadBackgroundCredential: Bool = {
-        let rule = #"identifier "app.kulahere.KulaHere" and anchor apple generic and certificate leaf[subject.OU] = "V8GVW783CK" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"#
+        #if DEBUG
+        let expectedID = ToolService.debugBundleID
+        #else
+        let expectedID = ToolService.releaseBundleID
+        #endif
+        let rule = #"identifier "\#(expectedID)" and anchor apple generic and certificate leaf[subject.OU] = "V8GVW783CK" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"#
         var code: SecCode?
         var requirement: SecRequirement?
         guard SecCodeCopySelf([], &code) == errSecSuccess, let code,
@@ -1334,7 +1341,10 @@ final class AppModel {
             return try await self.launchConfiguration(for: cfg)
         }, toolsProvider: {
             await tools.definitions(for: .agent(sessionID: ""))
-        }, guidanceProvider: { await tools.capabilities.guidance() }, promptConfigProvider: { [memory] in
+        }, guidanceProvider: {
+            let guidance = await tools.capabilities.guidance()
+            return guidance + (await tools.externalMCP.guidance())
+        }, promptConfigProvider: { [memory] in
             var cfg = SettingsReader(store: store).load().agentPromptConfiguration
             cfg.soulContent = memory.soulContext()
             return cfg
