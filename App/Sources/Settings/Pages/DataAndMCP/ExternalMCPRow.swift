@@ -2,16 +2,28 @@ import SwiftUI
 import Theme
 import ToolService
 
-extension ExternalMCPServerStatus {
-    var badge: SettingsStatusBadge {
-        switch self {
-        case .disabled: SettingsStatusBadge(title: L10n.text("已停用"))
-        case .disconnected: SettingsStatusBadge(title: L10n.text("未连接"))
-        case .connecting: SettingsStatusBadge(title: L10n.text("连接中"))
-        case .failed: SettingsStatusBadge(title: L10n.text("连接失败"), tone: .negative)
-        case .connected(let tools, _):
-            SettingsStatusBadge(title: String(format: L10n.text("已连接 · %d 个工具"), tools.count), tone: .positive)
+struct ExternalMCPStatusLabel: View {
+    let status: ExternalMCPServerStatus
+
+    private var presentation: (title: String, color: ThemeColor) {
+        switch status {
+        case .disabled: (L10n.text("已停用"), .kTextDisabled)
+        case .disconnected: (L10n.text("未连接"), .kTextSubtlest)
+        case .connecting: (L10n.text("连接中"), .kWarning)
+        case .failed: (L10n.text("连接失败"), .kTextNegative)
+        case .connected(let tools, _): (L10n.format("已连接 · %d 个工具", tools.count), .kTextPositive)
         }
+    }
+
+    var body: some View {
+        let label = presentation
+        HStack(spacing: 5) {
+            Circle().fill(label.color).frame(width: 6, height: 6).accessibilityHidden(true)
+            Text(label.title)
+                .font(.system(size: SettingsMetrics.rowSubtitleSize, weight: .medium))
+                .foregroundStyle(ThemeColor.kTextSubtle)
+        }
+        .fixedSize()
     }
 }
 
@@ -60,6 +72,10 @@ struct ExternalMCPRow: View {
         ]
     }
 
+    private var endpoint: String {
+        server.kind == .local ? ([server.command] + server.args).joined(separator: " ") : server.url
+    }
+
     private var enabled: Binding<Bool> {
         Binding(get: { server.enabled }, set: { value in
             Task {
@@ -80,17 +96,18 @@ struct ExternalMCPRow: View {
                     } else {
                         SettingsListGlyph(asset: SettingsTab.mcp.iconAsset)
                     }
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack {
-                            Text(server.name).lineLimit(1).truncationMode(.middle)
-                            status.badge
-                        }
-                        Group {
+                    VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
+                        Text(server.name)
+                            .font(.system(size: SettingsMetrics.rowTitleSize, weight: .medium))
+                            .foregroundStyle(ThemeColor.kText)
+                            .lineLimit(1).truncationMode(.middle)
+                        HStack(spacing: 8) {
+                            ExternalMCPStatusLabel(status: status)
+                            Rectangle().fill(ThemeColor.kBorder).frame(width: 1, height: 11)
                             if case .failed(let error) = status {
                                 Text(error).foregroundStyle(ThemeColor.kTextNegative).help(error)
                             } else {
-                                Text(server.kind == .local ? ([server.command] + server.args).joined(separator: " ") : server.url)
-                                    .foregroundStyle(ThemeColor.kTextSubtle)
+                                Text(endpoint).foregroundStyle(ThemeColor.kTextSubtlest).help(endpoint)
                             }
                         }
                         .lineLimit(1).truncationMode(.middle)
