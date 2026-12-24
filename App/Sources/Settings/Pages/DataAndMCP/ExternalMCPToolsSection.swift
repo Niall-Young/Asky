@@ -14,11 +14,11 @@ enum MCPToolPermission {
         }
     }
 
-    var color: ThemeColor {
+    var tone: SettingsStatusBadge.Tone {
         switch self {
-        case .readOnly: .kTextSubtle
-        case .write: .kWarning
-        case .destructive: .kTextNegative
+        case .readOnly: .neutral
+        case .write: .warning
+        case .destructive: .negative
         }
     }
 }
@@ -281,7 +281,7 @@ private struct MCPToolRow: View {
                         .foregroundStyle(ThemeColor.kText)
                         .lineLimit(1).truncationMode(.middle)
                         .help(tool.remoteName)
-                    MCPToolBadge(title: tool.permission.title, color: tool.permission.color)
+                    SettingsStatusBadge(title: tool.permission.title, tone: tool.permission.tone)
                 }
                 .opacity(enabled ? 1 : 0.55)
                 Spacer(minLength: 0)
@@ -292,19 +292,5 @@ private struct MCPToolRow: View {
             .frame(minHeight: SettingsMetrics.rowMinHeight)
             .padding(.vertical, 6)
         }
-    }
-}
-
-private struct MCPToolBadge: View {
-    let title: String
-    let color: ThemeColor
-
-    var body: some View {
-        Text(title)
-            .font(.system(size: 10.5, weight: .medium))
-            .foregroundStyle(color)
-            .padding(.horizontal, 7).padding(.vertical, 2)
-            .background(color.opacity(0.09), in: Capsule())
-            .fixedSize()
     }
 }
