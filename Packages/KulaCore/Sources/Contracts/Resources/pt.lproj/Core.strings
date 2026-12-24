@@ -688,3 +688,9 @@
 "请检查 MCP 配置的 JSON 语法" = "Verifique a sintaxe JSON da configuração MCP";
 "MCP 连接失败，请检查服务配置或协议版本" = "Falha na conexão MCP. Confira a configuração do servidor ou a versão do protocolo";
 "找不到 MCP 命令，请检查可执行文件路径" = "Comando MCP não encontrado. Verifique o caminho do executável";
+"单个 MCP 服务的工具数量超过 1024 个" = "Este servidor MCP oferece mais de 1024 ferramentas";
+"MCP 工具目录大小超过 8 MB" = "O catálogo de ferramentas MCP excede 8 MB";
+"MCP 工具目录返回了重复的分页游标（nextCursor）" = "O catálogo de ferramentas MCP retornou um cursor de paginação repetido (nextCursor)";
+"MCP 工具目录超过 64 页" = "O catálogo de ferramentas MCP excede 64 páginas";
+"请提供有效的 MCP 工具搜索条件" = "Insira critérios de pesquisa válidos para as ferramentas MCP";
+"MCP 工具的描述和参数定义超过 256 KB，无法加载" = "Não foi possível carregar a ferramenta MCP porque a descrição e as definições dos parâmetros excedem 256 KB";

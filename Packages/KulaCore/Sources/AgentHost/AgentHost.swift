@@ -220,6 +220,7 @@ public actor AgentHost {
         do {
             try p.write(HostMessage.hello(protocolVersion: WireProtocol.version).encoded())
             try await waitForReady()
+            if let native = p as? NativeRuntime { await native.setToolsProvider(toolsProvider) }
             let tools = await toolsProvider()
             try p.write(HostMessage.configure(baseURL: cfg.baseURL, model: cfg.model, apiKey: cfg.apiKey,
                                               reasoningEffort: cfg.reasoningEffort, localProvider: cfg.localProvider,

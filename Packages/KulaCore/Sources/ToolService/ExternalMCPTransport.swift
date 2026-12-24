@@ -4,6 +4,22 @@ import os
 
 let mcpMessageLimit = 8 * 1024 * 1024
 
+extension JSONValue {
+    // Budget decoded pages without sorting keys or allocating an encoded copy.
+    var estimatedMCPBytes: Int {
+        switch self {
+        case .null: 4
+        case .bool(let value): value ? 4 : 5
+        case .number: 24
+        case .string(let value): value.utf8.count + 2
+        case .array(let values):
+            values.reduce(2 + max(0, values.count - 1)) { $0 + $1.estimatedMCPBytes }
+        case .object(let fields):
+            fields.reduce(2 + max(0, fields.count - 1)) { $0 + $1.key.utf8.count + 3 + $1.value.estimatedMCPBytes }
+        }
+    }
+}
+
 var mcpConnectionError: ToolError {
     ToolError(.adapterFailure, CoreLocalization.text("MCP 连接失败，请检查服务配置或协议版本"))
 }
@@ -62,14 +78,22 @@ actor ExternalMCPConnection {
         var remaining = mcpMessageLimit
         for _ in 0..<64 {
             let page = try await request("tools/list", params)
-            remaining -= page.canonicalData().count
-            guard remaining >= 0, let entries = page["tools"]?.arrayValue else { throw mcpConnectionError }
+            guard let entries = page["tools"]?.arrayValue else { throw mcpConnectionError }
+            guard tools.count + entries.count <= 1024 else {
+                throw ToolError(.adapterFailure, CoreLocalization.text("单个 MCP 服务的工具数量超过 1024 个"))
+            }
+            remaining -= page.estimatedMCPBytes
+            guard remaining >= 0 else {
+                throw ToolError(.adapterFailure, CoreLocalization.text("MCP 工具目录大小超过 8 MB"))
+            }
             tools += entries
             guard let cursor = page["nextCursor"]?.stringValue, !cursor.isEmpty else { return tools }
-            guard cursors.insert(cursor).inserted else { break }
+            guard cursors.insert(cursor).inserted else {
+                throw ToolError(.adapterFailure, CoreLocalization.text("MCP 工具目录返回了重复的分页游标（nextCursor）"))
+            }
             params = ["cursor": .string(cursor)]
         }
-        throw mcpConnectionError
+        throw ToolError(.adapterFailure, CoreLocalization.text("MCP 工具目录超过 64 页"))
     }
 
     func call(_ name: String, arguments: JSONValue) async throws -> AdapterOutput {

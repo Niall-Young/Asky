@@ -54,6 +54,9 @@ public final class NativeRuntime: RuntimeProcess, Sendable {
             await engine.stop()
         }
     }
+    func setToolsProvider(_ provider: @escaping @Sendable () async -> [ToolDefinition]) async {
+        await engine.setToolsProvider(provider)
+    }
     public func write(_ data: Data) throws { commands.yield(data) }
     public func closeInput() { commands.finish() }
     public func terminate(force: Bool) { commands.finish(); Task { await engine.stop() } }
@@ -121,6 +124,10 @@ private actor NativeAgentEngine {
     let imageValidator: @Sendable ([URL]) async throws -> Set<URL>
     var config: RuntimeLaunchConfig?
     var tools: [ToolDefinition] = []
+    private var toolsProvider: (@Sendable () async -> [ToolDefinition])?
+    func setToolsProvider(_ provider: @escaping @Sendable () async -> [ToolDefinition]) {
+        toolsProvider = provider
+    }
     var guidance: [String] = []
     var promptConfig: AgentPromptConfiguration = .default
     var maxToolCalls = 50
@@ -325,7 +332,8 @@ private actor NativeAgentEngine {
             let capabilities = NativePromptCapabilities.from(catalogue: catalogue)
             let system: JSONValue = ["role": "system", "content": .string(NativeAgentPrompt.system(promptConfig: promptConfig, guidance: guidance, capabilities: capabilities))]
             let compactionSystem: JSONValue = ["role": "system", "content": .string(NativeAgentPrompt.compactionSystemPrompt)]
-            let available = definitions(catalogue)
+            var catalogue = catalogue
+            var available = definitions(catalogue)
             let isMidRunFollowUp = request.context.contains { $0.sourceID == "mid-run-followup" }
             var phase = ModelRequestPhase.initial
             var count = 0
@@ -368,7 +376,7 @@ private actor NativeAgentEngine {
                     aggressiveToolFold = false
                 }
                 let isInitialRound = (phase == .initial)
-                // Keep the tool catalogue frozen within a turn so prompt prefix caching stays intact.
+                // Keep the prompt prefix stable except after explicit MCP discovery.
                 // Runtime guards below still block any further web calls once cooled down or finalized.
                 // Tool-capable rounds can end in suppressed narration or a rejected draft.
                 // Only tool-free completions can publish prose before those decisions.
@@ -419,8 +427,8 @@ private actor NativeAgentEngine {
                             }
                         }
                         let completed = try await client.complete(config: config, messages: completionMessages,
-                            tools: available, phase: phase, delta: { [self] part in
-                                guard catalogue.isEmpty, !part.isEmpty, !Task.isCancelled else { return }
+                            tools: available, phase: phase, delta: { [self, toolFree = catalogue.isEmpty] part in
+                                guard toolFree, !part.isEmpty, !Task.isCancelled else { return }
                                 preview.withLock { state in
                                     guard !state.held else { return }
                                     // Keep Markdown images and links behind validation/restoration,
@@ -629,6 +637,19 @@ private actor NativeAgentEngine {
                         result = try await callTool(["type": "toolCall", "taskID": .string(id), "callID": .string(callID),
                             "tool": .string(name), "arguments": .object(params),
                             "intent": .string(explicit ? "explicitRequest" : "aiSuggested")], id: callID)
+                        if name == ExternalMCPManager.searchToolName, result["status"] == "completed", let toolsProvider {
+                            // Refresh only this turn's MCP slice from the host, never from model-supplied schemas.
+                            let refreshed = await toolsProvider()
+                            catalogue.removeAll { ExternalMCPManager.owns($0.name) }
+                            catalogue += refreshed.filter { $0.agentExposable && ExternalMCPManager.owns($0.name) }
+                            let updated = definitions(catalogue)
+                            if continuingCodex && updated != available {
+                                // Codex fixes dynamic tools at thread/start. Resume from the saved transcript.
+                                codex.cancel(id)
+                                continuingCodex = false
+                            }
+                            available = updated
+                        }
                     } else { result = ["status": "failed", "error": ["message": "工具未启用或不存在"]] }
                     if ["web_search", "web_read_page"].contains(name) {
                         webCoolingDown = webCoolingDown || NativeWebContext.allSourcesCoolingDown(result)

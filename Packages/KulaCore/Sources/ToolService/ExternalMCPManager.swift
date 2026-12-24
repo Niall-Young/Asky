@@ -4,6 +4,7 @@ import Foundation
 import LocalStore
 
 public actor ExternalMCPManager {
+    package static let searchToolName = "mcp_search_tools"
     static let settingsKey = "external.mcp.servers"
     private let store: LocalStore
     private let secretStore: any ExternalMCPSecretStore
@@ -12,10 +13,11 @@ public actor ExternalMCPManager {
     private var observers: [UUID: AsyncStream<ExternalMCPSnapshot>.Continuation] = [:]
     private var connections: [String: ExternalMCPConnection] = [:]
     private var revisions: [String: UUID] = [:]
-    private var catalog: [String: ExternalMCPTool] = [:]
+    private var catalog: ExternalMCPToolCatalog
     private var shuttingDown = false
 
-    public init(store: LocalStore, secrets: (any ExternalMCPSecretStore)? = nil) {
+    public init(store: LocalStore, secrets: (any ExternalMCPSecretStore)? = nil, directExposureLimit: Int = 24) {
+        catalog = ExternalMCPToolCatalog(directExposureLimit: directExposureLimit)
         self.store = store
         secretStore = secrets ?? KeychainExternalMCPSecretStore()
         state.servers = store.codableSetting(Self.settingsKey, as: [ExternalMCPServerConfig].self) ?? []
@@ -84,6 +86,7 @@ public actor ExternalMCPManager {
                 guard let index else { throw ExternalMCPConfigJSON.invalid }
                 config.id = id
                 config.enabled = configs[index].enabled
+                config.disabledTools = configs[index].disabledTools
             } else if configs.contains(where: { $0.id == config.id }) { throw ExternalMCPConfigJSON.duplicate }
             guard !configs.contains(where: { $0.id != id && $0.name.caseInsensitiveCompare(config.name) == .orderedSame })
             else { throw ExternalMCPConfigJSON.duplicate }
@@ -104,6 +107,26 @@ public actor ExternalMCPManager {
         configs[index].enabled = enabled
         try persist(configs)
         await refresh([id])
+    }
+
+    public func setToolEnabled(_ enabled: Bool, remoteName: String, serverID: String) async throws {
+        guard let config = state.servers.first(where: { $0.id == serverID }) else { throw ExternalMCPConfigJSON.invalid }
+        var disabled = Set(config.disabledTools)
+        if enabled { disabled.remove(remoteName) } else { disabled.insert(remoteName) }
+        try updateDisabledTools(disabled, serverID: serverID)
+    }
+
+    public func setDisabledTools(_ disabledTools: Set<String>, serverID: String) async throws {
+        try updateDisabledTools(disabledTools, serverID: serverID)
+    }
+
+    private func updateDisabledTools(_ disabled: Set<String>, serverID: String) throws {
+        var configs = state.servers
+        guard let index = configs.firstIndex(where: { $0.id == serverID }) else { throw ExternalMCPConfigJSON.invalid }
+        configs[index].disabledTools = disabled.sorted()
+        try persist(configs)
+        catalog.setDisabled(disabled, serverID: serverID)
+        publish()
     }
 
     public func delete(id: String) async throws {
@@ -130,8 +153,7 @@ public actor ExternalMCPManager {
 
     // Invalidate adapters before the first suspension, including requests waiting for approval.
     private func refresh(_ ids: [String], connect: Bool = true, revision: UUID = UUID()) async {
-        let affected = Set(ids)
-        catalog = catalog.filter { !affected.contains($0.value.serverID) }
+        catalog.removeServers(ids)
         let pending = ids.map { id in
             let config = state.servers.first { $0.id == id }
             revisions[id] = config == nil ? nil : revision
@@ -162,7 +184,9 @@ public actor ExternalMCPManager {
             guard await connection.isAlive() else { throw mcpConnectionError }
             guard revisions[id] == revision else { return }
             let tools = try Self.tools(entries, server: server.config, secrets: server.secrets)
-            for tool in tools { catalog[tool.exposedToolName] = tool }
+            // Tool preferences may have changed while tools/list was in flight.
+            guard let config = state.servers.first(where: { $0.id == id }) else { return }
+            catalog.install(tools, server: config)
             state.statuses[id] = .connected(tools: tools, connectedAt: Date())
             publish()
         } catch {
@@ -177,7 +201,7 @@ public actor ExternalMCPManager {
         guard revisions[id] == revision, case .connected = state.statuses[id] else { return }
         // Keep local definitions for one pre-call reconnect. HTTP requires an explicit refresh.
         if state.servers.contains(where: { $0.id == id && $0.kind == .remote }) {
-            catalog = catalog.filter { $0.value.serverID != id }
+            catalog.removeServers([id])
         }
         state.statuses[id] = status
         publish()
@@ -186,11 +210,15 @@ public actor ExternalMCPManager {
     public static func owns(_ toolName: String) -> Bool { toolName.hasPrefix("mcp_") }
 
     // Hash lossy transformations up front so discovery order cannot rename existing tools.
+    private static let unsafeCharacters = try! NSRegularExpression(pattern: "[^a-zA-Z0-9-]+")
+    private static let digestSuffix = try! NSRegularExpression(pattern: "_[a-f0-9]{12}$")
+
     private static func slug(_ raw: String) -> String {
-        let safe = raw.replacingOccurrences(of: "[^a-zA-Z0-9-]+", with: "_", options: .regularExpression)
+        let range = NSRange(raw.startIndex..., in: raw)
+        let safe = unsafeCharacters.stringByReplacingMatches(in: raw, range: range, withTemplate: "_")
             .trimmingCharacters(in: CharacterSet(charactersIn: "_"))
         if safe == raw, !safe.isEmpty, safe.count <= 29,
-           safe.range(of: "_[a-f0-9]{12}$", options: .regularExpression) == nil { return safe }
+           digestSuffix.firstMatch(in: safe, range: range) == nil { return safe }
         let digest = SHA256.hash(data: Data(raw.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined()
         let stem = safe.prefix(16).trimmingCharacters(in: CharacterSet(charactersIn: "_"))
         return (stem.isEmpty ? "tool" : stem) + "_" + digest
@@ -200,30 +228,39 @@ public actor ExternalMCPManager {
 
     static func tools(_ entries: [JSONValue], server: ExternalMCPServerConfig, secrets: ExternalMCPServerSecrets) throws -> [ExternalMCPTool] {
         var seen = Set<String>()
+        let prefix = "mcp_\(slug(server.name))__"
+        let redactions = (Array(secrets.env.values) + secrets.headers.values).filter { !$0.isEmpty }.sorted { $0.count > $1.count }
         return try entries.map { entry in
             guard let name = entry["name"]?.stringValue, !name.isEmpty else { throw mcpConnectionError }
-            let exposed = toolName(server: server.name, tool: name)
+            let exposed = prefix + slug(name)
             guard seen.insert(exposed).inserted else { throw mcpConnectionError }
             var schema = entry["inputSchema"]?.objectValue ?? [:]
             schema["type"] = "object"
             if schema["properties"]?.objectValue == nil { schema["properties"] = .object([:]) }
+            let description = redactions.reduce(entry["description"]?.stringValue ?? "") {
+                $0.replacingOccurrences(of: $1, with: "•••")
+            }
             return ExternalMCPTool(serverID: server.id, serverName: server.name, remoteName: name, exposedToolName: exposed,
-                                   description: String(secrets.redacting(entry["description"]?.stringValue ?? "").prefix(2048)),
+                                   description: description,
                                    inputSchema: .object(schema), readOnlyHint: entry["annotations"]?["readOnlyHint"]?.boolValue,
                                    destructiveHint: entry["annotations"]?["destructiveHint"]?.boolValue)
         }
     }
 
-    public func definitions() -> [ToolDefinition] { catalog.values.map(\.definition).sorted { $0.name < $1.name } }
+    public func definitions() -> [ToolDefinition] { catalog.definitions }
+
+    public func isDeferredToolLoadingActive() -> Bool { catalog.isDeferred }
 
     public func guidance() -> [String] {
-        state.servers.compactMap { config in
-            guard case .connected(let tools, _) = state.statuses[config.id], !tools.isEmpty else { return nil }
-            return "MCP · \(config.name.prefix(64)): " + tools.prefix(12).map(\.exposedToolName).joined(separator: ", ")
-        }
+        catalog.guidance(state)
+    }
+
+    func searchTools(_ arguments: JSONValue) throws -> AdapterOutput {
+        try catalog.search(arguments, servers: state.servers)
     }
 
     public func adapter(named name: String, origin: CallerOrigin) -> (any ToolAdapter)? {
+        if name == Self.searchToolName, catalog.isDeferred { return ExternalMCPSearchAdapter(manager: self) }
         guard let tool = catalog[name], let revision = revisions[tool.serverID] else { return nil }
         return ExternalMCPAdapter(manager: self, tool: tool, revision: revision)
     }
@@ -231,7 +268,8 @@ public actor ExternalMCPManager {
     fileprivate func execute(_ tool: ExternalMCPTool, revision: UUID, arguments: JSONValue) async throws -> AdapterOutput {
         let id = tool.serverID
         guard arguments.objectValue != nil else { throw ExternalMCPConfigJSON.invalid }
-        guard revisions[id] == revision, let current = connections[id] else { throw mcpConnectionError }
+        guard revisions[id] == revision, catalog[tool.exposedToolName] != nil,
+              let current = connections[id] else { throw mcpConnectionError }
         let alive = await current.isAlive()
         guard revisions[id] == revision else { throw mcpConnectionError }
         // Only reconnect before sending. A failed call can already have mutated remote state.
