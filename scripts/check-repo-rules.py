@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+import json
 from pathlib import Path
 import re
 import sys
@@ -1267,9 +1268,12 @@ def _hover_scroll_errors(rel: Path, source: str) -> list[str]:
     return errors
 
 
+_RUNTIME_SOURCES = ('App/Sources', 'Packages/KulaCore/Sources', 'MCPBridge/Sources')
+
+
 def check_swift_safety(root: Path) -> list[str]:
     errors = []
-    for folder in ('App/Sources', 'Packages/KulaCore/Sources', 'MCPBridge/Sources'):
+    for folder in _RUNTIME_SOURCES:
         for path in sorted((root / folder).rglob('*.swift')):
             source = path.read_text(encoding='utf-8')
             scroll_ui = folder == 'App/Sources' and any(token in source for token in ('ScrollView', 'List', 'scrollIndicators', '.scrollTo'))
@@ -1425,6 +1429,226 @@ def check_glass_surface_fallback_invariants(root: Path) -> list[str]:
     return errors
 
 
+def _runtime_sources(root: Path, tokens: tuple[str, ...], *, app_only=False):
+    for folder in _RUNTIME_SOURCES[:1] if app_only else _RUNTIME_SOURCES:
+        for path in sorted((root / folder).rglob('*.swift')):
+            source = path.read_text(encoding='utf-8')
+            if any(token in source for token in tokens):
+                yield path.relative_to(root), _swift_code(source)
+
+
+def _runtime_error(rel: Path, code: str, pos: int, message: str) -> str:
+    line = code.count('\n', 0, pos) + 1
+    return f'{rel}:{line}: {message}'
+
+
+def _execution_scopes(code: str):
+    """Yield (opening brace, end, executor) for boundaries, ignoring ordinary nested blocks."""
+    actors = _find_type_body(code, re.compile(r'\bactor\s+\w+[^{]*\{'))
+    for decl in re.finditer(r'\bfunc\s+\w+\s*(?:<[^{};]+?>\s*)?\(', code):
+        # Default closures can contain braces before the function's async/throws clause.
+        params_end = _skip_balanced(code, decl.end() - 1, '(', ')')
+        tail = re.match(r'([^{};]*)\{', code[params_end:])
+        if not tail:
+            continue
+        start = params_end + tail.end() - 1
+        span = _extract_brace_block(code, start)
+        if not span:
+            continue
+        isolated = any(a < start < a + len(b) for _, b, a in actors)
+        kind = 'pool' if isolated or re.match(r'\s*async\b', tail[1]) else 'sync'
+        yield start, span[1], kind
+
+    calls = re.compile(
+        r'(?P<task>\bTask(?:\s*<[^{};]+?>)?(?:\s*\.\s*(?:detached|init))?)'
+        r'|\.\s*(?:asyncAfter|async|(?P<sync>sync))\b|\bblockingWork\b'
+    )
+    for call in calls.finditer(code):
+        tail = re.match(r'\s*([({])', code[call.end():])
+        if not tail:
+            continue
+        start = call.end() + tail.end() - 1
+        if code[start] == '(':
+            # Both Task(priority: ...) { ... } and Task(operation: { ... }).
+            end = _skip_balanced(code, start, '(', ')')
+            inner = re.search(r'(?:\(|,)\s*(?:(?:operation|execute)\s*:\s*)?\{', code[start:end])
+            if inner:
+                start += inner.end() - 1
+            else:
+                trailing = re.match(r'\s*\{', code[end:])
+                if not trailing:
+                    continue
+                start = end + trailing.end() - 1
+        span = _extract_brace_block(code, start)
+        if span:
+            if call['task']:
+                kind = 'detached' if 'detached' in call['task'] else 'pool'
+            else:
+                kind = 'sync' if call['sync'] else 'dispatch'
+            yield span[0], span[1], kind
+
+
+def _executor_at(scopes, pos: int) -> str | None:
+    return next((kind for start, end, kind in scopes if start < pos < end), None)
+
+
+def check_cooperative_pool_blocking(root: Path) -> list[str]:
+    """E27: A nested Task switches back to the pool even inside dispatched work."""
+    errors = []
+    methods = ('waitUntilExit', 'readToEnd', 'readDataToEndOfFile')
+    blocking = re.compile(r'\.\s*(' + '|'.join(methods) + r')\s*\(')
+    for rel, code in _runtime_sources(root, methods):
+        scopes = sorted(_execution_scopes(code), reverse=True)
+        for call in blocking.finditer(code):
+            if _executor_at(scopes, call.start()) in ('pool', 'detached'):
+                errors.append(_runtime_error(rel, code, call.start(),
+                    f'[E27] {call[1]} blocks the cooperative pool. Offload to GCD or blockingWork.'))
+    return errors
+
+
+def _preview_blocker_errors(rel: Path, source: str, code: str) -> list[str]:
+    """Check the actual JSON when WebKit compiles an inline multiline rule list."""
+    errors = []
+    for call in re.finditer(r'\bencodedContentRuleList\s*:\s*(\w+)', code):
+        declaration = re.search(r'\blet\s+' + call[1] + r'\s*=\s*#?(?=")', code[:call.start()])
+        if not declaration:
+            continue
+        literal = re.match(r'"""(.*?)"""', source[declaration.end():], re.S)
+        if not literal:
+            continue
+        try:
+            filters = [rule['trigger']['url-filter'] for rule in json.loads(literal[1])
+                       if rule['action']['type'] == 'block']
+            if all(any(re.match(pattern, scheme + '://example.org/') for pattern in filters)
+                   for scheme in ('http', 'https', 'ws', 'wss')):
+                continue
+        except (ValueError, TypeError, KeyError, re.error):
+            pass
+        errors.append(_runtime_error(rel, code, declaration.start(),
+            '[E28] Preview WKContentRuleList must block HTTP(S) and WebSocket loads.'))
+    return errors
+
+
+def check_wkwebview_preview_security(root: Path) -> list[str]:
+    """E28: Check actual policy definitions, not a comment or an unused import."""
+    errors = []
+    sites = []
+    helpers = {}
+    for rel, code in _runtime_sources(root, ('WKWebView', 'loadFileURL', 'allowsContentJavaScript',
+                                             'userContentController', 'WKContentRuleList'), app_only=True):
+        if 'compileContentRuleList' in code:
+            errors.extend(_preview_blocker_errors(rel, (root / rel).read_text(encoding='utf-8'), code))
+        for decl, body, _ in _find_type_body(code, re.compile(r'\b(?:enum|class|struct)\s+(\w+)[^{]*\{')):
+            if 'allowsContentJavaScript' in body or 'userContentController' in body:
+                helpers[decl[1]] = body
+        site = re.search(r'\bWKWebView\s*(?:\.\s*init\s*)?\(|\.\s*loadFileURL\s*\(', code)
+        if site:
+            sites.append((rel, code, site.start()))
+
+    for rel, code, pos in sites:
+        policy = code + '\n' + '\n'.join(helpers[name] for name in set(re.findall(r'\b(\w+)\s*\.', code))
+                                         if name in helpers)
+        if (not re.search(r'\ballowsContentJavaScript\s*=\s*false\b', policy)
+                or re.search(r'\ballowsContentJavaScript\s*=\s*true\b', policy)):
+            errors.append(_runtime_error(rel, code, pos,
+                '[E28] Disable JavaScript with allowsContentJavaScript = false for local previews.'))
+        # The add(_:name:) overload registers a script message handler, not a content blocker.
+        if not re.search(r'\buserContentController\s*\.\s*add\s*\(\s*[^,)\s][^,)]*\)', policy):
+            errors.append(_runtime_error(rel, code, pos,
+                '[E28] Attach a remote-blocking WKContentRuleList with userContentController.add before loading.'))
+        for call in re.finditer(r'\.\s*loadFileURL\s*\(', code):
+            end = _skip_balanced(code, call.end() - 1, '(', ')')
+            args = code[call.end():end - 1]
+            urls = re.split(r',\s*allowingReadAccessTo\s*:', args)
+            if ('deletingLastPathComponent' in args or len(urls) != 2
+                    or urls[0].strip() != urls[1].strip()):
+                errors.append(_runtime_error(rel, code, call.start(),
+                    '[E28] Scope allowingReadAccessTo to the same resolved file, never its parent directory.'))
+    return errors
+
+
+def check_subprocess_tree_termination(root: Path) -> list[str]:
+    """E29: Only the process-tree implementations may signal individual PIDs."""
+    errors = []
+    modules = {
+        'Packages/KulaCore/Sources/DirectActions/ProcessSupport.swift',
+        'Packages/KulaCore/Sources/DirectActions/Terminal.swift',
+        'Packages/KulaCore/Sources/ToolService/PluginProcess.swift',
+    }
+    raw_kill = re.compile(r'\b(?:(?:Darwin|Glibc|Foundation|C|libc)\s*\.\s*)?kill\s*\(')
+    for rel, code in _runtime_sources(root, ('kill',)):
+        if rel.as_posix() in modules:
+            continue
+        for call in raw_kill.finditer(code):
+            if not re.search(r'(?:\bfunc\s+|\.\s*)$', code[:call.start()]):
+                errors.append(_runtime_error(rel, code, call.start(),
+                    '[E29] Raw kill can orphan descendants. Use PluginProcessTree.terminate for the process tree.'))
+    return errors
+
+
+def _interactive_overlay(code: str, level: re.Match[str]) -> bool:
+    """Only exempt an unconditional click-through assignment on the same panel in this block."""
+    receiver = level['receiver'] or 'self'
+    prefix = r'(?:self\s*\.\s*)?' if receiver == 'self' else re.escape(receiver) + r'\s*\.\s*'
+    assignments = re.compile(r'(?<![\w.])' + prefix + r'ignoresMouseEvents\s*=(?!=)\s*(\w+)')
+    stack = []
+    scopes = {}
+    for token in re.finditer(r'[{}]', code):
+        if token[0] == '{':
+            stack.append(token.start())
+        elif stack:
+            scopes[stack.pop()] = token.start()
+    def enclosing(pos):
+        return max((a for a, b in scopes.items() if a < pos < b), default=-1)
+
+    block = enclosing(level.start())
+    passive = False
+    for assignment in assignments.finditer(code, block + 1, scopes.get(block, len(code))):
+        if assignment[1] != 'true':
+            return True
+        if enclosing(assignment.start()) == block:
+            passive = True
+    return not passive
+
+
+def check_ui_lifecycle_and_io_hazards(root: Path) -> list[str]:
+    """E30: Avoid retained display links, blocking UI work and stranded overlays."""
+    errors = []
+    io = re.compile(r'\b(?:NSWorkspace\s*\.\s*shared\s*\.\s*(?:icon\s*\(\s*forFile\s*:|urlForApplication\s*\()'
+                    r'|FileManager\s*\.\s*default\s*\.\s*fileExists\s*\()')
+    level = re.compile(r'(?:(?P<receiver>\b\w+)\s*\.\s*)?\blevel\s*=\s*(?:NSWindow\s*\.\s*Level\s*)?\.\s*screenSaver\b')
+    for rel, code in _runtime_sources(root, ('displayLink', 'runModal', 'screenSaver', 'NSWorkspace',
+                                             'fileExists'), app_only=True):
+        for call in re.finditer(r'\.\s*displayLink\s*\(\s*target\s*:\s*self\b', code):
+            errors.append(_runtime_error(rel, code, call.start(),
+                '[E30] CADisplayLink retains its target. Pass a weak target proxy instead of self.'))
+        panel = r'NS(?:Open|Save)Panel'
+        names = set(re.findall(r'\b(\w+)\s*(?::\s*|=\s*)(?:AppKit\.)?' + panel + r'\b', code))
+        receivers = [panel + r'\s*(?:\.\s*init\s*)?\(\s*\)', *names]
+        for call in re.finditer(r'\b(?:' + '|'.join(receivers) + r')\s*[?!]?\s*\.\s*runModal\s*\(', code):
+            errors.append(_runtime_error(rel, code, call.start(),
+                '[E30] Use beginSheetModal or begin instead of blocking file panels with runModal().'))
+        if io.search(code):
+            views = re.compile(r'\bstruct\s+\w+[^{]*:\s*[^{]*\bView\b[^{]*\{')
+            bodies = re.compile(r'\bvar\s+body\s*:\s*some\s+(?:SwiftUI\.)?View\s*\{')
+            for _, view, base in _find_type_body(code, views):
+                for _, body, offset in _find_type_body(view, bodies):
+                    if not io.search(body):
+                        continue
+                    scopes = sorted(_execution_scopes(body), reverse=True)
+                    for call in io.finditer(body):
+                        if _executor_at(scopes, call.start()) in ('dispatch', 'detached'):
+                            continue
+                        errors.append(_runtime_error(rel, code, base + offset + call.start(),
+                            '[E30] Move synchronous NSWorkspace/FileManager I/O out of SwiftUI View.body.'))
+        if 'didResignActiveNotification' not in code:
+            for match in level.finditer(code):
+                if _interactive_overlay(code, match):
+                    errors.append(_runtime_error(rel, code, match.start(),
+                        '[E30] Interactive .screenSaver overlays must handle didResignActiveNotification.'))
+    return errors
+
+
 def run_all_checks(root: Path) -> list[str]:
     checks = [
         check_toolservice_boundary,
@@ -1449,6 +1673,10 @@ def run_all_checks(root: Path) -> list[str]:
         check_unlocalized_errors_and_core_keys,
         check_swift_safety,
         check_glass_surface_fallback_invariants,
+        check_cooperative_pool_blocking,
+        check_wkwebview_preview_security,
+        check_subprocess_tree_termination,
+        check_ui_lifecycle_and_io_hazards,
     ]
     errors: list[str] = []
     for check in checks:
@@ -1464,7 +1692,7 @@ def main() -> int:
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
-    print('PASS: all repository rule checks passed (E1-E26)')
+    print('PASS: all repository rule checks passed (E1-E30)')
     return 0
 
 

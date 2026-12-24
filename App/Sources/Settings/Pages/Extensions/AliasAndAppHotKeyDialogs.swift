@@ -114,10 +114,11 @@ struct AppHotKeyEditor: View {
         panel.allowedContentTypes = [.applicationBundle]
         panel.directoryURL = URL(filePath: "/Applications")
         panel.canChooseDirectories = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        draft.target = url.path
-        if draft.shortcut == nil, let existing = app.preferences.applicationHotKey(forPath: url.path) {
-            draft.shortcut = existing
+        panel.beginSettingsSelection { url in
+            draft.target = url.path
+            if draft.shortcut == nil, let existing = app.preferences.applicationHotKey(forPath: url.path) {
+                draft.shortcut = existing
+            }
         }
     }
 
@@ -220,11 +221,12 @@ struct AliasEditor: View {
         panel.allowedContentTypes = [.applicationBundle]
         panel.directoryURL = URL(filePath: "/Applications")
         panel.canChooseDirectories = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        draft.target = url.path
-        if trimmedAlias.isEmpty {
-            draft.alias = AliasDraft.displayName(kind: "app", target: url.path)
-                .split(whereSeparator: \.isWhitespace).first.map { $0.lowercased() } ?? ""
+        panel.beginSettingsSelection { url in
+            draft.target = url.path
+            if trimmedAlias.isEmpty {
+                draft.alias = AliasDraft.displayName(kind: "app", target: url.path)
+                    .split(whereSeparator: \.isWhitespace).first.map { $0.lowercased() } ?? ""
+            }
         }
     }
 

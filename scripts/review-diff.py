@@ -252,7 +252,7 @@ HOTSPOT_RULES: tuple[HotspotRule, ...] = (
         history='cdfc3a4f, 6315d4bb, 2d7483a9, 1eb53f56, 583e989e, de4f1f93, 7e5e9f6e',
         checklist=(
             'Preserve cached cover/avatar aspect dimensions across bitmap eviction so cards never jitter height while scrolling.',
-            'Keep `PublicFetchPolicy.shared` proxy-aware (skip reserved-range check while system proxy is active; never weaken direct-connection checks).',
+            'Only allow synthetic DNS answers (198.18.0.0/15 and 100.64.0.0/10) on the selected proxy route. Keep all other address checks on both routes.',
         ),
         tests=(
             '(cd Packages/KulaCore && swift test --filter PublicFetchPolicy)',
@@ -294,6 +294,40 @@ HOTSPOT_RULES: tuple[HotspotRule, ...] = (
         tests=(
             'python3 scripts/check-repo-rules.py',
             'python3 App/Tests/check-localization.py',
+        ),
+    ),
+    HotspotRule(
+        id='H12-screenshot',
+        title='Screenshot, Pin, Scroll Capture & Annotations',
+        patterns=(r'^App/Sources/Screenshot/', r'^Packages/KulaCore/Sources/ScreenshotCore/'),
+        history='83373ab2, 3b48e112',
+        checklist=(
+            'Tear down interactive `.screenSaver` overlays on deactivation, Space or screen changes. Test the editor-return handoff.',
+            'Keep `.copyOnly` captures off disk. Create drag files on demand with mode `0o600` and clean them up after completion or cancellation.',
+            'Cap Metal and Beautify dimensions at 16_000 px and 64 MP. Keep `.buffered` pin backing <= 8192 px and 32 MP.',
+            'Use a bounded LRU filter cache. Evict individual entries, never `removeAll()` on overflow.',
+        ),
+        tests=('(cd Packages/KulaCore && swift test --filter Screenshot)',),
+    ),
+    HotspotRule(
+        id='H13-external-mcp',
+        title='External MCP, OAuth & MCPGateway IPC',
+        patterns=(
+            r'^Packages/KulaCore/Sources/ToolService/ExternalMCP',
+            r'^Packages/KulaCore/Sources/MCPGateway/',
+            r'^Packages/KulaCore/Sources/MCPLink/',
+            r'^MCPBridge/',
+        ),
+        history='cc0100b5, a51aacf9, 272d7f8c, a321e353',
+        checklist=(
+            'Keep socket writes non-blocking and off the Swift cooperative pool. Evict idle connections.',
+            'Reject loopback and private-IP SSRF in proxy mode and on remote OAuth endpoints and redirects.',
+            'Block `cli_*` for read-only MCP. Require a local trust decision before accepting a remote `readOnlyHint`.',
+            'Terminate the entire stdio server process tree, including descendants of npx, uvx and shell wrappers.',
+        ),
+        tests=(
+            '(cd Packages/KulaCore && swift test --filter ExternalMCP)',
+            '(cd Packages/KulaCore && swift test --filter MCPGateway)',
         ),
     ),
 )

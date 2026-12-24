@@ -11,9 +11,16 @@ UI:
 - Truncated filenames and file paths must always middle-truncate (keeping both leading context and trailing extension/suffix, e.g. `这是一...文件.md`). Use `.fileNameLineLimit(_:)` or `.truncationMode(.middle)`; `scripts/check-repo-rules.py` (E11) rejects tail/head truncation on filename text.
 - Floating glass windows/panels created via `WindowSurface.glassContentView` or `SurfacePanel.setSurface(..., glass: true)` must always pair their hosted SwiftUI view with `.windowSurfaceBackground(in:)` so turning off Liquid Glass never renders a transparent surface; `scripts/check-repo-rules.py` (E26) enforces this.
 
-Network: never change the user's system proxy or DNS to make a fetch work — the user depends on their proxy. Fix Asky instead: `PublicFetchPolicy.shared` skips address-range classification while a system proxy is enabled, because fake-IP proxies answer every name with their own reserved range. Keep that gate proxy-aware; never relax it for direct connections.
+Network: never change the user's system proxy or DNS. `PublicFetchPolicy.shared` permits fake-IP DNS answers (`198.18.0.0/15`, `100.64.0.0/10`) only on the URL's `.proxy` route. Reject those ranges on `.direct` and as IP literals. Both routes reject loopback, link-local, unspecified, multicast, ULA and RFC1918 addresses.
 
-Run `./scripts/check.sh` after Swift changes. It runs `scripts/check-repo-rules.py` (E1–E26), `scripts/review-diff.py` for targeted regression guidance, the `MCPBridge` build and `KulaCore` tests.
+Runtime & Security:
+- E27: Offload blocking OS calls (`waitUntilExit`, `readToEnd`, `readDataToEndOfFile`, `getaddrinfo`, blocking socket writes) to GCD. Keep them off Swift's cooperative pool, including `Task`, `Task.detached`, async and actor methods.
+- E28: Disable JavaScript in untrusted local `WKWebView` previews, restrict `allowingReadAccessTo` to the single resolved file and attach a `WKContentRuleList` blocking remote schemes before loading.
+  Never auto-open executable, profile or script types through LaunchServices from `file_create` or preview clicks, including `.terminal`, `.command`, `.app`, `.workflow` and `.webloc`.
+- E29: Terminate entire process trees/groups via `PluginProcessTree` or `killpg`. Killing a wrapper PID leaves descendants running. Bound app quit with a watchdog and never return `.terminateCancel` for macOS logout/shutdown AppleEvents.
+- E30: Tear down interactive `.screenSaver` overlays on deactivation and Space changes. Use weak target proxies for `CADisplayLink`. Keep synchronous `NSWorkspace`/`FileManager` I/O out of SwiftUI `View.body` and use asynchronous file panels instead of `.runModal()`.
+
+Run `./scripts/check.sh` after Swift changes. It runs `scripts/check-repo-rules.py` (E1–E30), `scripts/review-diff.py` for targeted regression guidance, the `MCPBridge` build and `KulaCore` tests.
 E24 checks that scrollable lists and panels use `AskyScrollView` or an equivalent wrapper with Asky’s shared scroll indicator.
 Enable the local pre-commit gate with `git config core.hooksPath .githooks`.
 

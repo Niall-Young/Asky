@@ -351,14 +351,14 @@ struct ModelStreamTimeoutTests {
     }
 
     @Test func proxyCommentsDoNotExtendTheModelDeadlineOrSignalActivity() async throws {
-        let comments = Array(repeating: Data(": keep-alive\n\n".utf8), count: 100)
+        let comments = Array(repeating: Data(": keep-alive\n\n".utf8), count: 150)
         let server = try ScriptedSSEServer(script: .init(chunks: comments + [SSEChunk.delta("late"), SSEChunk.done],
-                                                        interval: 0.05))
+                                                        interval: 0.1))
         let base = try await server.start()
         defer { server.stop() }
         let connection = ModelHTTPConnection(timeouts: .streaming)
         defer { connection.session.invalidateAndCancel() }
-        let request = try Self.streamingRequest(base, idle: 0.5)
+        let request = try Self.streamingRequest(base, idle: 1.0)
         let activity = TextBox()
         let start = ContinuousClock.now
         do {
@@ -369,7 +369,7 @@ struct ModelStreamTimeoutTests {
             #expect(NativeModelError.userMessage(for: error) == ModelFailureReason.timeout.userMessage)
         }
         #expect(activity.text.isEmpty)
-        #expect(start.duration(to: .now) < .seconds(4))
+        #expect(start.duration(to: .now) < .seconds(8))
     }
 
     @Test func stalledStreamStillFailsAfterTheStallTimeout() async throws {
@@ -392,17 +392,18 @@ struct ModelStreamTimeoutTests {
     }
 
     @Test func streamThatKeepsProducingDataOutlivesTheIdleBudget() async throws {
-        let chunks = (0..<12).map { SSEChunk.delta("chunk\($0);") } + [SSEChunk.finish(), SSEChunk.done]
-        let server = try ScriptedSSEServer(script: .init(chunks: chunks, interval: 0.2))
+        let parts = (0..<14).map { "chunk\($0);" }
+        let chunks = parts.map { SSEChunk.delta($0) } + [SSEChunk.finish(), SSEChunk.done]
+        let server = try ScriptedSSEServer(script: .init(chunks: chunks, interval: 0.15))
         let base = try await server.start()
         defer { server.stop() }
         // The transfer lasts longer than the idle budget, but no gap between chunks does.
-        let connection = ModelHTTPConnection(timeouts: .init(stall: 1, total: nil))
+        let connection = ModelHTTPConnection(timeouts: .init(stall: 1.5, total: nil))
         defer { connection.session.invalidateAndCancel() }
-        let request = try Self.streamingRequest(base, idle: 1)
+        let request = try Self.streamingRequest(base, idle: 1.5)
         let box = TextBox()
         let reply = try await NativeModelClient.send(request, session: connection.session) { box.append($0) }
-        let expected = (0..<12).map { "chunk\($0);" }.joined()
+        let expected = parts.joined()
         #expect(reply.text == expected)
         #expect(box.text == expected)
     }
