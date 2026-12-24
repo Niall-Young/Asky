@@ -29,30 +29,6 @@ extension ExternalMCPTool {
         if destructiveHint == true { return .destructive }
         return readOnlyHint == true ? .readOnly : .write
     }
-
-    var descriptionSummary: String {
-        description.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-    }
-
-    struct Parameter {
-        let name: String
-        let type: String
-        let required: Bool
-        let description: String
-    }
-
-    var parameters: [Parameter] {
-        guard let properties = inputSchema["properties"]?.objectValue else { return [] }
-        let required = Set(inputSchema["required"]?.arrayValue?.compactMap(\.stringValue) ?? [])
-        return properties.keys.sorted().map { name in
-            let field = properties[name]
-            let type = field?["type"]
-            let types = type?.arrayValue ?? field?["anyOf"]?.arrayValue ?? field?["oneOf"]?.arrayValue ?? []
-            let alternatives = types.compactMap { $0.stringValue ?? $0["type"]?.stringValue }
-            return Parameter(name: name, type: type?.stringValue ?? alternatives.joined(separator: " | "),
-                             required: required.contains(name), description: field?["description"]?.stringValue ?? "")
-        }
-    }
 }
 
 struct MCPToolSummary {
@@ -194,7 +170,7 @@ struct ExternalMCPToolsSection: View, Equatable {
     }
 }
 
-private struct MCPToolList: View {
+struct MCPToolList: View {
     let tools: [ExternalMCPTool]
     let disabled: Set<String>
     let setEnabled: (String, Bool) -> Void
@@ -202,8 +178,6 @@ private struct MCPToolList: View {
     @State private var results: [ExternalMCPTool]?
     @FocusState private var focused: Bool
     @Environment(\.colorScheme) private var scheme
-    @State private var contentHeight: CGFloat = 0
-    private static let maxHeight: CGFloat = 400
     private static let searchThreshold = 8
 
     var body: some View {
@@ -230,16 +204,15 @@ private struct MCPToolList: View {
                     .foregroundStyle(ThemeColor.kTextSubtle)
                     .padding(.vertical, 18)
             } else {
-                // Measure the rows, never the viewport. Search and expansion can both change the height.
-                AskyScrollView {
-                    LazyVStack(spacing: 0) { rows(matches) }
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                            contentHeight = height
-                        }
+                LazyVStack(spacing: 0) {
+                    ForEach(matches, id: \.exposedToolName) { tool in
+                        MCPToolRow(tool: tool, divider: tool.exposedToolName != matches.first?.exposedToolName,
+                                   enabled: Binding(
+                                       get: { !disabled.contains(tool.remoteName) },
+                                       set: { setEnabled(tool.remoteName, $0) }
+                                   ))
+                    }
                 }
-                .frame(height: contentHeight > 0 ? min(Self.maxHeight, contentHeight) : Self.maxHeight)
-                .scrollDisabled(contentHeight <= Self.maxHeight)
-                .id(filter)
             }
         }
         .padding(.vertical, -SettingsMetrics.rowVerticalPadding)
@@ -256,131 +229,34 @@ private struct MCPToolList: View {
     @concurrent private static func search(_ filter: MCPToolFilter, in tools: [ExternalMCPTool]) async -> [ExternalMCPTool] {
         filter.matches(in: tools)
     }
-
-    private func rows(_ matches: [ExternalMCPTool]) -> some View {
-        ForEach(matches, id: \.exposedToolName) { tool in
-            MCPToolRow(tool: tool, divider: tool.exposedToolName != matches.first?.exposedToolName, enabled: Binding(
-                get: { !disabled.contains(tool.remoteName) },
-                set: { setEnabled(tool.remoteName, $0) }
-            ))
-        }
-    }
 }
 
 private struct MCPToolRow: View {
     let tool: ExternalMCPTool
     let divider: Bool
     @Binding var enabled: Bool
-    @State private var expanded = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private func toggleDetails() {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { expanded.toggle() }
-    }
 
     var body: some View {
-        let summary = tool.descriptionSummary
-        let expandable = !summary.isEmpty || tool.inputSchema["properties"]?.objectValue?.isEmpty == false
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(spacing: 0) {
             if divider { SettingsCardDivider().padding(.horizontal, -SettingsMetrics.rowHorizontalPadding) }
-            HStack(spacing: 8) {
-                Button(action: toggleDetails) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 7) {
-                            Text(tool.remoteName)
-                                .font(.system(size: 13.5, weight: .medium))
-                                .foregroundStyle(ThemeColor.kText)
-                                .lineLimit(1).truncationMode(.middle)
-                                .help(tool.remoteName)
-                            MCPToolBadge(title: tool.permission.title, color: tool.permission.color)
-                        }
-                        if !expanded && !summary.isEmpty {
-                            Text(summary)
-                                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
-                                .lineLimit(1)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-                    .padding(.vertical, 10)
-                    .contentShape(Rectangle())
+            HStack(spacing: 7) {
+                HStack(spacing: 7) {
+                    Text(tool.remoteName)
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(ThemeColor.kText)
+                        .lineLimit(1).truncationMode(.middle)
+                        .help(tool.remoteName)
+                    MCPToolBadge(title: tool.permission.title, color: tool.permission.color)
                 }
-                .buttonStyle(.pressless)
-                .disabled(!expandable)
                 .opacity(enabled ? 1 : 0.55)
+                Spacer(minLength: 0)
                 Toggle(tool.remoteName, isOn: $enabled)
                     .toggleStyle(SettingsCheckboxStyle())
                     .accessibilityIdentifier("external-mcp-tool-" + tool.exposedToolName)
-                Button(action: toggleDetails) {
-                    Image(mingCute: "chevron.right", size: 11)
-                        .foregroundStyle(ThemeColor.kIconSubtle)
-                        .rotationEffect(.degrees(expanded ? 90 : 0))
-                        .frame(width: 22, height: 32)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.pressless)
-                .opacity(expandable ? 1 : 0)
-                .disabled(!expandable)
-                .accessibilityHidden(true)
-                .padding(.trailing, -5)
             }
-            if expanded {
-                details
-                    .padding(.bottom, 12)
-            }
+            .frame(minHeight: SettingsMetrics.rowMinHeight)
+            .padding(.vertical, 6)
         }
-    }
-
-    @Environment(\.displayScale) private var scale
-
-    private var details: some View {
-        let parameters = tool.parameters
-        let surface = RoundedRectangle(cornerRadius: 8, style: .continuous)
-        return VStack(alignment: .leading, spacing: 10) {
-            if !tool.description.isEmpty {
-                Text(tool.description.trimmingCharacters(in: .whitespacesAndNewlines))
-                    .font(.system(size: 12))
-                    .lineSpacing(3)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if !parameters.isEmpty {
-                if !tool.description.isEmpty {
-                    Rectangle().fill(ThemeColor.kBorder).frame(height: 1 / scale)
-                }
-                Text(L10n.text("参数"))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(ThemeColor.kText)
-                ForEach(parameters, id: \.name) { parameter in
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 7) {
-                            Text(parameter.name)
-                                .font(.system(size: 12, weight: .medium, design: .monospaced))
-                                .foregroundStyle(ThemeColor.kText)
-                                .lineLimit(1).truncationMode(.middle).help(parameter.name)
-                            if parameter.required { MCPToolBadge(title: L10n.text("必填"), color: .kTextSubtle) }
-                            Spacer(minLength: 4)
-                            if !parameter.type.isEmpty {
-                                Text(parameter.type)
-                                    .font(.system(size: 11.5, design: .monospaced))
-                                    .foregroundStyle(ThemeColor.kTextSubtlest)
-                                    .lineLimit(1).truncationMode(.middle)
-                            }
-                        }
-                        if !parameter.description.isEmpty {
-                            Text(parameter.description)
-                                .font(.system(size: 11.5))
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
-            }
-        }
-        .foregroundStyle(ThemeColor.kTextSubtle)
-        .textSelection(.enabled)
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(surface.fill(ThemeColor.kBackgroundNeutral.opacity(0.6)))
-        .overlay(surface.strokeBorder(ThemeColor.kBorder, lineWidth: 1 / scale))
     }
 }
 

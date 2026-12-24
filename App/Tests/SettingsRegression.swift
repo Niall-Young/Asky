@@ -25,6 +25,7 @@ private struct TabCommandProvider: SearchProvider {
 enum SettingsRegression {
     static func main() {
         if CommandLine.arguments.contains("--external-mcp-tools") {
+            NSApplication.shared.setActivationPolicy(.prohibited)
             do {
                 try assertExternalMCPTools()
                 print("External MCP tool regressions passed")
@@ -4618,11 +4619,11 @@ enum SettingsRegression {
 
     private static func assertExternalMCPTools() throws {
         func tool(_ name: String, read: Bool? = nil, destructive: Bool? = nil,
-                  description: String = "", schema: JSONValue = [:]) throws -> ExternalMCPTool {
+                  description: String = "") throws -> ExternalMCPTool {
             var fields: [String: JSONValue] = [
                 "serverID": "fixture", "serverName": "Design", "remoteName": .string(name),
                 "exposedToolName": .string("mcp_design__" + name), "description": .string(description),
-                "inputSchema": schema
+                "inputSchema": [:]
             ]
             fields["readOnlyHint"] = read.map(JSONValue.bool)
             fields["destructiveHint"] = destructive.map(JSONValue.bool)
@@ -4648,12 +4649,7 @@ enum SettingsRegression {
         let local = try draft.server()
         precondition(local.config.oauth == nil)
 
-        let read = try tool("get_node", read: true, description: "  Fetch\n\n  a\tlayer   by ID\r\n",
-                            schema: ["required": ["id"], "properties": [
-                                "id": ["type": "string", "description": "Node ID"],
-                                "depth": ["type": ["integer", "null"]],
-                                "scale": ["anyOf": [["type": "number"], ["type": "string"]]]
-                            ]])
+        let read = try tool("get_node", read: true, description: "  Fetch\n\n  a\tlayer   by ID\r\n")
         let write = try tool("set_style", description: "Change a layer")
         let delete = try tool("remove_node", read: true, destructive: true, description: "Remove a layer")
         let tools = [read, write, delete]
@@ -4675,13 +4671,6 @@ enum SettingsRegression {
         precondition(partial.enabled == 2 && partial.text == L10n.format("已启用 %d / %d 个工具", 2, 3))
         precondition(MCPToolSummary(tools, disabled: Set(tools.map(\.remoteName))).enabled == 0)
         precondition(MCPToolSummary(tools, disabled: ["stale"]).text == MCPToolSummary(tools).text)
-        precondition(read.descriptionSummary == "Fetch a layer by ID" && read.description.contains("\n\n"))
-        let parameters = read.parameters
-        precondition(parameters.map(\.name) == ["depth", "id", "scale"])
-        precondition(parameters.map(\.type) == ["integer | null", "string", "number | string"])
-        precondition(parameters.map(\.required) == [false, true, false] && parameters[1].description == "Node ID")
-        let invalid = try tool("invalid", description: " \n ", schema: ["properties": []])
-        precondition(invalid.parameters.isEmpty && invalid.descriptionSummary.isEmpty && write.parameters.isEmpty)
 
         precondition(MCPToolFilter(query: "  ").matches(in: tools) == tools)
         precondition(MCPToolFilter(scope: .write).matches(in: tools) == [write, delete])
@@ -4695,6 +4684,14 @@ enum SettingsRegression {
         let many = try (0..<500).map { try tool("tool_\($0)", read: $0.isMultiple(of: 2), description: prompt) }
         precondition(MCPToolSummary(many).counts == [.readOnly: 250, .write: 250])
         precondition(MCPToolFilter(scope: .write, query: "tool_499").matches(in: many) == [many[499]])
+
+        func listHeight(_ count: Int) -> CGFloat {
+            let list = MCPToolList(tools: Array(many.prefix(count)), disabled: []) { _, _ in }
+            let host = NSHostingView(rootView: list.frame(width: 480))
+            return host.fittingSize.height
+        }
+        precondition(listHeight(20) - listHeight(10) >= 10 * SettingsMetrics.rowMinHeight,
+                     "Additional tools must extend the settings page without a separate scrolling area")
     }
 
     private static func assertSettingsArchitecture(_ model: AppModel) async throws {
