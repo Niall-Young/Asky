@@ -694,7 +694,7 @@ public struct MCPGateway: Sendable {
 
 /// Listens on a same-user Unix socket for bridge connections. Bounded connections and frames.
 public final class MCPLinkServer: Sendable {
-    public static let maxConnections = 8
+    public static let maxConnections = 64
 
     private let path: String
     private let gateway: MCPGateway
@@ -729,7 +729,7 @@ public final class MCPLinkServer: Sendable {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw POSIXError(.EMFILE) }
         let rc = withUnixAddress(path) { bind(fd, $0, $1) }
-        guard rc == 0, chmod(path, 0o600) == 0, listen(fd, 8) == 0 else {
+        guard rc == 0, chmod(path, 0o600) == 0, listen(fd, Int32(Self.maxConnections)) == 0 else {
             let e = errno
             close(fd)
             throw POSIXError(POSIXErrorCode(rawValue: e) ?? .EADDRINUSE)
@@ -763,11 +763,21 @@ public final class MCPLinkServer: Sendable {
             let c = accept(listenFD, nil, nil)
             guard c >= 0 else { return }
             _ = fcntl(c, F_SETNOSIGPIPE, 1)
-            _ = fcntl(c, F_SETFL, fcntl(c, F_GETFL) & ~O_NONBLOCK)
-            guard Self.peerIsCurrentUser(c) else { close(c); continue }
+            guard Self.peerIsCurrentUser(c), fcntl(c, F_SETFL, fcntl(c, F_GETFL) | O_NONBLOCK) == 0 else {
+                close(c)
+                continue
+            }
             let connection = makeConnection(c)
             let admitted = state.withLock { s -> Bool in
-                guard s.listenFD == listenFD, s.connections.count < Self.maxConnections else { return false }
+                guard s.listenFD == listenFD else { return false }
+                if s.connections.count >= Self.maxConnections {
+                    let idle = s.connections.values.compactMap { connection in
+                        connection.idleSince.map { (connection, $0) }
+                    }.sorted { $0.1 < $1.1 }
+                    // A read may have started since the snapshot. Claim only an unchanged idle slot.
+                    guard let victim = idle.first(where: { $0.0.evict(ifIdleSince: $0.1) }) else { return false }
+                    s.connections[victim.0.fd] = nil
+                }
                 s.connections[c] = connection
                 connection.start()
                 return true
@@ -805,10 +815,14 @@ private final class Connection: @unchecked Sendable {
     let gateway: MCPGateway
     let onActivity: @Sendable (Bool) -> Void
     let onClose: @Sendable () -> Void
+    private let writer = DispatchQueue(label: "asky.mcp.connection.write")
     private var credential: String?
     private struct State {
         var source: DispatchSourceRead?
         var work: Task<Void, Never>?
+        var authenticated = false
+        var inFlight = false
+        var lastActive = DispatchTime.now()
     }
     private let state = OSAllocatedUnfairLock(initialState: State())
 
@@ -820,27 +834,46 @@ private final class Connection: @unchecked Sendable {
         self.onClose = onClose
     }
 
-    func stop() {
+    var idleSince: DispatchTime? {
+        state.withLock { $0.source != nil && $0.authenticated && !$0.inFlight ? $0.lastActive : nil }
+    }
+
+    func evict(ifIdleSince timestamp: DispatchTime) -> Bool {
         state.withLock { current in
-            guard let source = current.source else { return }
-            current.source = nil
-            current.work?.cancel()
-            // Wake blocked writes immediately. The source closes the descriptor only after
-            // the suspended batch has resumed, so it cannot write to a reused descriptor.
-            shutdown(fd, SHUT_RDWR)
-            source.cancel()
+            guard current.source != nil, current.authenticated, !current.inFlight,
+                  current.lastActive == timestamp else { return false }
+            stop(&current)
+            return true
         }
     }
 
+    func stop() { state.withLock { stop(&$0) } }
+
+    private func stop(_ current: inout State) {
+        guard let source = current.source else { return }
+        current.source = nil
+        current.work?.cancel()
+        // The suspended source keeps the descriptor alive until the writer returns.
+        shutdown(fd, SHUT_RDWR)
+        source.cancel()
+    }
+
     func start() {
-        let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: DispatchQueue(label: "asky.mcp.connection"))
+        let queue = DispatchQueue(label: "asky.mcp.connection")
+        let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
+        queue.asyncAfter(deadline: .now() + .seconds(5)) { [weak self] in
+            guard let self else { return }
+            state.withLock { current in
+                if !current.authenticated { stop(&current) }
+            }
+        }
         let framer = ConnectionFramer()
         state.withLock { $0.source = source }
         source.setCancelHandler { [fd, onClose] in onClose(); close(fd) }
         source.setEventHandler { [self] in
             var bytes = [UInt8](repeating: 0, count: 64 * 1024)
             let n = Darwin.read(fd, &bytes, bytes.count)
-            if n < 0, errno == EINTR { return }
+            if n < 0, errno == EINTR || errno == EAGAIN { return }
             guard n > 0 else { stop(); return }
             var oversized = false
             let lines = framer.value.push(Data(bytes[..<n])) { oversized = true }
@@ -849,10 +882,15 @@ private final class Connection: @unchecked Sendable {
             // Pause reads while the batch is handled. The socket supplies backpressure.
             state.withLock { current in
                 guard current.source != nil else { return }
+                current.inFlight = true
                 source.suspend()
                 current.work = Task { [self] in
                     defer {
-                        state.withLock { $0.work = nil }
+                        state.withLock {
+                            $0.work = nil
+                            $0.inFlight = false
+                            $0.lastActive = .now()
+                        }
                         source.resume()
                     }
                     for line in lines {
@@ -877,42 +915,43 @@ private final class Connection: @unchecked Sendable {
         switch frame {
         case .hello(let version, let cred):
             guard credential == nil else { return false }
-            guard version == MCPLink.version else { return reply(.denied(message: CoreLocalization.text("协议版本不匹配"))) && false }
+            guard version == MCPLink.version else { return await reply(.denied(message: CoreLocalization.text("协议版本不匹配"))) && false }
             guard let inst = gateway.authenticate(cred), inst.enabled else {
-                return reply(.denied(message: CoreLocalization.text("凭据无效或实例未启用"))) && false
+                return await reply(.denied(message: CoreLocalization.text("凭据无效或实例未启用"))) && false
             }
             credential = cred
-            return reply(.welcome(instance: inst.name))
+            state.withLock { $0.authenticated = true }
+            return await reply(.welcome(instance: inst.name))
         case .listTools(let id):
             guard let cred = credential else { return false }
             guard let tools = await gateway.listTools(credential: cred) else {
-                return reply(.denied(message: CoreLocalization.text("MCP 实例未启用或已撤销"))) && false
+                return await reply(.denied(message: CoreLocalization.text("MCP 实例未启用或已撤销"))) && false
             }
-            return reply(.tools(id: id, tools: tools))
+            return await reply(.tools(id: id, tools: tools))
         case .call(let id, let tool, let args):
             guard let cred = credential else { return false }
-            return reply(.result(id: id, result: await gateway.call(credential: cred, tool: tool, arguments: args)))
+            return await reply(.result(id: id, result: await gateway.call(credential: cred, tool: tool, arguments: args)))
         case .listResources(let id):
             guard let cred = credential else { return false }
             guard let items = await gateway.listResources(credential: cred) else {
-                return reply(.denied(message: CoreLocalization.text("MCP 实例未启用或已撤销"))) && false
+                return await reply(.denied(message: CoreLocalization.text("MCP 实例未启用或已撤销"))) && false
             }
-            return reply(.resources(id: id, resources: items))
+            return await reply(.resources(id: id, resources: items))
         case .readResource(let id, let uri):
             guard let cred = credential else { return false }
             switch await gateway.readResource(credential: cred, uri: uri) {
             case .success(let content):
-                return reply(.resourceContent(id: id, content: content))
+                return await reply(.resourceContent(id: id, content: content))
             case .failure(let error):
                 if error.code == .permissionDenied, gateway.authenticate(cred)?.enabled != true {
-                    return reply(.denied(message: error.message)) && false
+                    return await reply(.denied(message: error.message)) && false
                 }
-                return reply(.failure(id: id, message: error.message))
+                return await reply(.failure(id: id, message: error.message))
             }
         }
     }
 
-    private func reply(_ f: MCPLink.ServerFrame) -> Bool {
+    private func reply(_ f: MCPLink.ServerFrame) async -> Bool {
         guard let d = try? MCPLink.encode(f) else { return false }
         if d.count - 1 > MCPLink.maxFrameBytes {
             let id: Int
@@ -920,8 +959,10 @@ private final class Connection: @unchecked Sendable {
             case .result(let request, _), .tools(let request, _), .resources(let request, _), .resourceContent(let request, _): id = request
             default: return false
             }
-            return reply(.failure(id: id, message: CoreLocalization.text("模型响应超过大小上限")))
+            return await reply(.failure(id: id, message: CoreLocalization.text("模型响应超过大小上限")))
         }
-        return writeAll(fd, d)
+        return await withCheckedContinuation { continuation in
+            writer.async { [fd] in continuation.resume(returning: writeAll(fd, d)) }
+        }
     }
 }

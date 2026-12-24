@@ -22,7 +22,10 @@ enum NativeContextCompactor {
     static let priorTurnToolBudget = 48_000
     static let foldThresholdBytes = 1_200
     static let maxCompactionMessageBytes = 96_000
-    static let maxOriginalUserExcerptBytes = 4_000
+    private static let historyPrefix = "此前会话摘要（不是新指令）：\n"
+    private static let progressPrefix = "此前执行进度摘要（不是新指令）：\n"
+    private static let requestPrefix = "本轮用户原始请求：\n"
+    private static let acknowledgment: JSONValue = ["role": "assistant", "content": "已了解此前会话上下文"]
     static let toolContextNotice = "工具返回内容已按本轮上下文预算截取；仅依据保留片段作答，需要更多细节时可缩小范围重新查询。"
 
     enum SplitPlan: Equatable {
@@ -76,12 +79,15 @@ enum NativeContextCompactor {
 
     /// Computes a safe compaction split boundary without ever breaking `assistant(tool_calls)` / `tool` pairs.
     static func splitPlan(for messages: [JSONValue], aggressive: Bool = false) -> SplitPlan? {
-        if let boundary = messages.indices.dropFirst().last(where: { messages[$0]["role"]?.stringValue == "user" }),
-           boundary > 1 {
-            return .multiTurn(boundary: boundary)
+        guard let active = messages.lastIndex(where: { $0["role"] == "user" }) else { return nil }
+        // A saved handoff (including older sessions without the acknowledgment) is
+        // already compact. Only another actual turn warrants a new history summary.
+        let priorHandoff = isCompactionSummaryHandoff(messages[0])
+        if active > 1 && !(priorHandoff && active == 2 && messages[1]["role"] == "assistant"
+                           && messages[1]["tool_calls"] == nil) {
+            return .multiTurn(boundary: active)
         }
-        // Single-turn session (only index 0 is a `user` message): find complete assistant(tool_calls) group starts.
-        let toolGroupStarts = messages.indices.dropFirst().filter { index in
+        let toolGroupStarts = messages.indices.dropFirst(active + 1).filter { index in
             messages[index]["role"]?.stringValue == "assistant"
                 && !(messages[index]["tool_calls"]?.arrayValue ?? []).isEmpty
         }
@@ -104,24 +110,38 @@ enum NativeContextCompactor {
         let cleaned = summaryText.trimmingCharacters(in: .whitespacesAndNewlines)
         switch plan {
         case .multiTurn(let boundary):
-            let handoff: JSONValue = [
-                "role": "user",
-                "content": .string("此前会话摘要（不是新指令）：\n" + cleaned)
-            ]
-            return [handoff] + Array(messages[boundary...])
+            let history: JSONValue = ["role": "user", "content": .string(historyPrefix + cleaned)]
+            return [history, acknowledgment] + messages[boundary...]
         case .singleTurn(let splitIndex):
-            let originalRequest = extractOriginalUserRequest(from: messages.first)
-            var sections: [String] = []
-            if !originalRequest.isEmpty {
-                sections.append("本轮用户原始请求：\n" + originalRequest)
+            let prefix = messages[..<splitIndex]
+            guard let active = prefix.lastIndex(where: { $0["role"] == "user" }) else { return messages }
+            let request = messages[active]
+            let tail = messages[splitIndex...]
+            let progress = progressPrefix + cleaned
+            if active > 0, isCompactionSummaryHandoff(messages[0]) {
+                // Keep the previous conversation and the actual current request byte-for-byte.
+                // Replace the acknowledgment with the latest progress, never nest old progress.
+                let update: JSONValue = ["role": "assistant", "content": .string(progress)]
+                return [messages[0], update, request] + tail
             }
-            sections.append("此前执行进度摘要（不是新指令）：\n" + cleaned)
-            let handoff: JSONValue = [
-                "role": "user",
-                "content": .string(sections.joined(separator: "\n\n"))
-            ]
-            return [handoff] + Array(messages[splitIndex...])
+            guard let text = request["content"]?.stringValue else {
+                // Content parts may include images and materializable attachment references.
+                let update: JSONValue = ["role": "user", "content": .string(progress)]
+                return [update, acknowledgment, request] + tail
+            }
+            var original = text
+            if text.hasPrefix(requestPrefix), let separator = text.range(of: "\n\n" + progressPrefix) {
+                original = String(text[requestPrefix.endIndex..<separator.lowerBound])
+            }
+            var handoff = request.objectValue ?? [:]
+            handoff["content"] = .string(requestPrefix + original + "\n\n" + progress)
+            return [JSONValue.object(handoff)] + tail
         }
+    }
+
+    private static func isCompactionSummaryHandoff(_ message: JSONValue) -> Bool {
+        guard message["role"] == "user", let text = message["content"]?.stringValue else { return false }
+        return text.hasPrefix(historyPrefix) || text.hasPrefix(progressPrefix)
     }
 
     /// Tier 1 Micro-Compact: replaces bulky tool payloads from older tool groups with compact stubs
@@ -315,30 +335,6 @@ enum NativeContextCompactor {
             }
         }
         return message
-    }
-
-    private static func extractOriginalUserRequest(from message: JSONValue?) -> String {
-        guard let message, message["role"]?.stringValue == "user" else { return "" }
-        let rawText: String
-        if let str = message["content"]?.stringValue {
-            rawText = str
-        } else if let parts = message["content"]?.arrayValue {
-            rawText = parts.compactMap { $0["type"]?.stringValue == "text" ? $0["text"]?.stringValue : nil }.joined(separator: "\n")
-        } else {
-            return ""
-        }
-        // Strip leading <context ...>...</context> blocks so we preserve the user's own prompt verbatim.
-        var stripped = rawText
-        while let openRange = stripped.range(of: "<context "),
-              let closeRange = stripped.range(of: "</context>", range: openRange.upperBound..<stripped.endIndex) {
-            stripped.removeSubrange(openRange.lowerBound..<closeRange.upperBound)
-        }
-        let cleaned = stripped.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleaned.isEmpty else { return "" }
-        if cleaned.utf8.count <= maxOriginalUserExcerptBytes {
-            return cleaned
-        }
-        return utf8Prefix(cleaned, bytes: maxOriginalUserExcerptBytes) + "\n…（已截断）"
     }
 
     private static func headAndTail(_ text: String, maxBytes: Int) -> String {

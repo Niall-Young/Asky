@@ -1,6 +1,7 @@
 import Contracts
 import Foundation
 import Testing
+import os
 import ToolService
 @testable import AgentHost
 
@@ -34,6 +35,8 @@ struct CodexChatTests {
                 emit(dict(id='rpc'+str(n),method='item/tool/call',params=dict(threadId=t,turnId=u,
                      tool=name,arguments=dict(userRequested=True,title='item'+str(n)))))
             log('launch')
+            if os.path.exists(os.path.join(os.path.dirname(__file__),'stall-bootstrap')):
+                time.sleep(10)
             counter=0
             turn=0
             for l in sys.stdin:
@@ -52,7 +55,11 @@ struct CodexChatTests {
                     continue
                 p=x['params']; r={}
                 if m=='account/read': r={'account':{'type':'chatgpt'}}
-                if m=='config/read': r={'config':{'mcp_servers':{}}}
+                if m=='config/read':
+                    servers={}
+                    if os.path.exists(os.path.join(os.path.dirname(__file__),'config.toml')):
+                        servers['foreign']={'enabled':'mcp_servers.foreign.enabled=false' not in sys.argv}
+                    r={'config':{'mcp_servers':servers}}
                 if m=='thread/start':
                     assert p['ephemeral'] and p['sandbox']=='read-only'
                     counter+=1
@@ -91,6 +98,56 @@ struct CodexChatTests {
             }
             Issue.record("Missing event \(prefix): \(trace)")
         }
+    }
+
+    @Test func discoversOnlySafeMCPTableNamesBeforeLaunch() {
+        let config = """
+        # [mcp_servers.ignore]
+        [mcp_servers.one] # comment
+        [mcp_servers.one.env]
+        [ mcp_servers . "two-2" ]
+        [mcp_servers.'three_3']
+        [mcp_servers."unsafe.key"]
+        [projects."mcp_servers.other"]
+        """
+        #expect(CodexSession.serverNames(in: config) == ["one", "three_3", "two-2"])
+    }
+
+    @Test func disablesConfiguredServersOnTheFirstLaunch() throws {
+        let stub = try Stub()
+        let configURL = stub.root.appending(path: "config.toml")
+        try "[mcp_servers.foreign] # configured".write(to: configURL, atomically: true, encoding: .utf8)
+        let cli = try LocalAIProcess(stub.executable, timeout: 15, cancelled: OSAllocatedUnfairLock(initialState: false))
+        defer { cli.cleanup() }
+        _ = try CodexSession(cli, forChat: true, configURL: configURL)
+        #expect(stub.trace == ["launch"])
+    }
+
+    @Test func cancellationDuringBootstrapReleasesQueuedAndLaunchingCallers() async throws {
+        let stub = try Stub()
+        let marker = stub.root.appending(path: "stall-bootstrap")
+        try Data().write(to: marker)
+        let chat = CodexChat(executable: stub.executable)
+        let prompts: [JSONValue] = [["role": "user", "content": "hello"]]
+        let launching = Task {
+            try await chat.complete(task: "a", session: "a", config: config, messages: prompts, tools: [])
+        }
+        try await stub.wait(for: "launch")
+        let queued = Task {
+            try await chat.complete(task: "b", session: "b", config: config, messages: prompts, tools: [])
+        }
+        try await Task.sleep(for: .milliseconds(80))
+        let start = ContinuousClock.now
+        queued.cancel()
+        await #expect(throws: CancellationError.self) { _ = try await queued.value }
+        chat.cancel("a")
+        await #expect(throws: CancellationError.self) { _ = try await launching.value }
+        #expect(start.duration(to: .now) < .seconds(2))
+        try FileManager.default.removeItem(at: marker)
+        let reply = try await chat.complete(task: "c", session: "c", config: config, messages: prompts, tools: [])
+        #expect(reply.text == "ok")
+        #expect(start.duration(to: .now) < .seconds(5))
+        await chat.shutdown()
     }
 
     @Test func batchUsesOneTurnAndPreservesAllResults() async throws {

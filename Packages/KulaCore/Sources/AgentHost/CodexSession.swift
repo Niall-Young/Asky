@@ -9,15 +9,22 @@ final class CodexSession {
     private var sequence = 0
     private(set) var identity: JSONValue?
 
-    init(_ cli: LocalAIProcess, forChat: Bool, persistent: Bool = false) throws {
+    init(_ cli: LocalAIProcess, forChat: Bool, persistent: Bool = false, configURL: URL = CodexSession.configURL) throws {
         self.persistent = persistent
         self.cli = cli
         let disabled = ["apps", "plugins", "hooks", "memories", "multi_agent", "shell_tool", "unified_exec",
                         "goals", "view_image", "browser_use", "computer_use", "in_app_browser", "image_generation", "js_repl"]
         var flags = disabled.flatMap { ["-c", "features.\($0)=false"] }
         flags += ["-c", "web_search=\"disabled\"", "-c", "project_doc_max_bytes=0", "-c", "notify=[]"]
+        if forChat, let contents = try? String(contentsOf: configURL, encoding: .utf8) {
+            for name in Self.serverNames(in: contents) {
+                flags += ["-c", "mcp_servers.\(name).enabled=false"]
+            }
+        }
         try launch(flags)
         if forChat {
+            // Verify the effective config before any turn. Merged settings or unfamiliar
+            // TOML forms can still require a second launch with additional overrides.
             let servers = try enabledServers()
             if !servers.isEmpty {
                 for name in servers {
@@ -31,6 +38,20 @@ final class CodexSession {
             }
             identity = try account()
         }
+    }
+
+    private static var configURL: URL {
+        if let path = ProcessInfo.processInfo.environment["CODEX_HOME"], !path.isEmpty {
+            return URL(filePath: path).appending(path: "config.toml")
+        }
+        return FileManager.default.homeDirectoryForCurrentUser.appending(path: ".codex/config.toml")
+    }
+
+    static func serverNames(in config: String) -> [String] {
+        let header = #/^\s*\[\s*mcp_servers\s*\.\s*(["']?)([A-Za-z0-9_-]+)\1\s*(?:\.[^\]]+)?\]\s*(?:#.*)?$/#
+        return Set(config.split(whereSeparator: \.isNewline).compactMap { line in
+            line.firstMatch(of: header).map { String($0.2) }
+        }).sorted()
     }
 
     private func launch(_ flags: [String]) throws {

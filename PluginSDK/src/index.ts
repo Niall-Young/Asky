@@ -113,27 +113,39 @@ export function runtime(root: Page) {
     const event = JSON.parse(input);
     if (!stack.length) { Navigation.push(root); storage = event.state ?? {}; }
     toast = error = focus = undefined;
-    if (event.type === "change" || event.type === "action") current().values = event.values ?? {};
+    const action = event.type === "action" || event.type === "submit";
+    const render = () => {
+      const frame = current();
+      cursor = 0;
+      callbacks = [];
+      changes.clear();
+      inAction = event.type === "run" || event.type === "refresh";
+      try {
+        return frame.page({ command: event.command, background: event.type === "refresh",
+          recordID: event.recordID ?? undefined, query: frame.query, selection: frame.selection,
+          settings: event.settings, locale: event.locale, values: frame.values });
+      } finally { inAction = false; }
+    };
+    if (event.type === "change" || action) current().values = event.values ?? {};
+    current().query = event.query;
+    current().selection = event.selection;
+    // The service may have been reclaimed since the page was displayed.
+    if ((action && !callbacks.length) || (event.type === "change" && !changes.size)) render();
     if (event.type === "change") {
       const values = current().values;
       for (const id of JSON.parse(event.value)) changes.get(id)?.(values[id], values);
     }
-    current().query = event.query;
-    current().selection = event.selection;
     if (event.type === "back") Navigation.pop();
-    if (event.type === "action") {
-      inAction = true;
-      try { callbacks[Number(event.value)]({ ...current().values, ...event.capability }); }
-      finally { inAction = false; }
+    if (action) {
+      const fn = /^(0|[1-9]\d*)$/.test(String(event.value)) ? callbacks[Number(event.value)] : undefined;
+      if (typeof fn === "function") {
+        inAction = true;
+        try { fn({ ...current().values, ...event.capability }); }
+        finally { inAction = false; }
+      }
     }
     const frame = current();
-    cursor = 0;
-    callbacks = [];
-    changes.clear();
-    inAction = event.type === "run" || event.type === "refresh";
-    const page = frame.page({ command: event.command, background: event.type === "refresh", recordID: event.recordID ?? undefined, query: frame.query, selection: frame.selection,
-                              settings: event.settings, locale: event.locale, values: frame.values });
-    inAction = false;
+    const page = render();
     const result = JSON.stringify({ ...page, depth: stack.length - 1, query: frame.query,
       selection: frame.selection, toast, error, focus, state: changed ? storage : undefined });
     changed = false;

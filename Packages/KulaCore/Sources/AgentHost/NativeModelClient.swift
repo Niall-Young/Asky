@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+import os
 import Contracts
 import ToolService
 
@@ -599,7 +600,22 @@ public struct NativeModelClient: Sendable {
                 // Explicit cancellation stops the transfer itself, not just the byte loop, so a
                 // cancelled request is released even while no bytes are arriving.
                 return try await withTaskCancellationHandler {
-                    try await Self.consume(stream: stream, http: http, progress: progress, delta: delta, onActivity: onActivity)
+                    let isSSE = (200..<300).contains(http.statusCode)
+                        && http.value(forHTTPHeaderField: "Content-Type")?.contains("application/json") != true
+                    let stall = request.timeoutInterval > 0 ? request.timeoutInterval : ModelHTTPConnection.Timeouts.streaming.stall
+                    let deadline = isSSE ? StreamDeadline(stall: stall) : nil
+                    let watchdog = deadline.map { deadline in Task { await deadline.watch(handle) } }
+                    defer { watchdog?.cancel() }
+                    do {
+                        let reply = try await Self.consume(stream: stream, http: http, progress: progress,
+                                                           deadline: deadline, delta: delta, onActivity: onActivity)
+                        if deadline?.expired == true { throw NativeModelError.failure(.timeout) }
+                        return reply
+                    } catch {
+                        try Task.checkCancellation()
+                        if deadline?.expired == true { throw NativeModelError.failure(.timeout) }
+                        throw error
+                    }
                 } onCancel: { handle.cancel() }
             } catch let error as URLError where attempt == 0 && !progress.hasEmitted
                 && [.networkConnectionLost, .timedOut, .cannotConnectToHost].contains(error.code) {
@@ -610,7 +626,7 @@ public struct NativeModelClient: Sendable {
     }
 
     private static func consume(stream: URLSession.AsyncBytes, http: HTTPURLResponse, progress: StreamProgress,
-                                delta: @escaping @Sendable (String) -> Void,
+                                deadline: StreamDeadline?, delta: @escaping @Sendable (String) -> Void,
                                 onActivity: (@Sendable () -> Void)? = nil) async throws -> NativeCompletion {
         guard (200..<300).contains(http.statusCode) else {
             var errorBody = Data()
@@ -649,11 +665,10 @@ public struct NativeModelClient: Sendable {
                     // Some compatible endpoints leave the response open after [DONE].
                     stream.task.cancel()
                     break
-                } else if value.hasPrefix(":") {
-                    // Server SSE comment keep-alive frame confirms the stream is still alive.
-                    onActivity?()
                 } else if value.hasPrefix("data:") {
-                    event.append(String(value.dropFirst(5)).trimmingCharacters(in: .whitespaces))
+                    let payload = String(value.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+                    if !payload.isEmpty { deadline?.advance() }
+                    event.append(payload)
                     guard event.reduce(0, { $0 + $1.utf8.count }) <= 1024 * 1024 else { throw NativeModelError.limit }
                 }
             } else { line.append(byte); guard line.count <= 1024 * 1024 else { throw NativeModelError.limit } }
@@ -664,6 +679,36 @@ public struct NativeModelClient: Sendable {
             if let content = try decoder.consume(value) { progress.markEmitted(); delta(content) }
         } else { _ = try consumeEvent() }
         return try decoder.result()
+    }
+}
+
+/// The HTTP idle timer observes every byte, including proxy comments. Keep a
+/// separate deadline for model data so even an incomplete SSE line cannot stall forever.
+private final class StreamDeadline: Sendable {
+    private let stall: Duration
+    private let deadline: OSAllocatedUnfairLock<ContinuousClock.Instant?>
+
+    init(stall seconds: TimeInterval) {
+        stall = .seconds(seconds)
+        deadline = OSAllocatedUnfairLock(initialState: .now + stall)
+    }
+
+    var expired: Bool { deadline.withLock { $0 == nil } }
+
+    func advance() {
+        deadline.withLock { if $0 != nil { $0 = .now + stall } }
+    }
+
+    func watch(_ handle: StreamHandle) async {
+        while let next = deadline.withLock({ $0 }) {
+            do { try await Task.sleep(until: next, clock: .continuous) } catch { return }
+            let elapsed = deadline.withLock { current in
+                guard current == next else { return false }
+                current = nil
+                return true
+            }
+            if elapsed { handle.cancel(); return }
+        }
     }
 }
 

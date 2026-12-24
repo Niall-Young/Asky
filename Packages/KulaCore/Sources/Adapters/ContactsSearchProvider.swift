@@ -2,7 +2,7 @@ import Contracts
 import Foundation
 import Search
 
-/// One cancellable local scan per settled query. The provider never owns a contact index.
+/// The bridge owns the shared contact index. Obsolete queries stop on cancellation.
 public struct ContactsSearchProvider: SearchProvider {
     public let source = SearchSource.contact
     public static let rootLimit = 4
@@ -28,7 +28,10 @@ public struct ContactsSearchProvider: SearchProvider {
         do {
             // Root typing must leave the fast providers free to publish first.
             if !category { try await Task.sleep(for: .milliseconds(80)) }
-            let people = try load(text, count, category)
+            let people = try await PeopleLookup.run {
+                guard authorized() else { return [ContactsBridge.Person]() }
+                return try load(text, count, category)
+            }
             guard !Task.isCancelled, authorized() else { return [] }
             let browsing = category && text.isEmpty
             let results = people.prefix(count).compactMap { Self.result($0, browsing: browsing) }

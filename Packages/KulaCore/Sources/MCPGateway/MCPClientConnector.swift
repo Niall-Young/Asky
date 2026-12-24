@@ -248,12 +248,30 @@ public enum MCPClientConnector {
         try writeProtected(Data(output.utf8), to: url)
     }
 
+    private static func withoutTOMLComment(_ line: String) -> Substring {
+        var quote: Character?
+        var escaped = false
+        for index in line.indices {
+            let char = line[index]
+            if escaped { escaped = false; continue }
+            if let open = quote {
+                if open == "\"", char == "\\" { escaped = true }
+                else if char == open { quote = nil }
+            } else if char == "'" || char == "\"" {
+                quote = char
+            } else if char == "#" {
+                return line[..<index]
+            }
+        }
+        return line[...]
+    }
+
     private static func stripCodexAskySections(_ content: String) -> String {
-        let lines = content.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let lines = content.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
         var kept: [String] = []
         var skipping = false
         for line in lines {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            let trimmed = withoutTOMLComment(line).trimmingCharacters(in: .whitespaces)
             if trimmed.hasPrefix("[") && trimmed.hasSuffix("]") {
                 let header = String(trimmed.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
                 if header == "mcp_servers.\(serverKey)" || header.hasPrefix("mcp_servers.\(serverKey).") {

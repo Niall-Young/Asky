@@ -1,9 +1,59 @@
 import Testing
+import os
 import Foundation
 @preconcurrency import Contacts
 @testable import Adapters
 
 @Suite struct ContactsSearchTests {
+    @Test func cachedSnapshotExpiresAndStoreChangesDiscardInProgressScans() throws {
+        let cache = ContactsBridge.IndexCache()
+        let start = ContinuousClock.now
+        var loads = 0
+        func read(_ now: ContinuousClock.Instant) throws -> ContactsBridge.Index {
+            try cache.load(now: now) {
+                loads += 1
+                var index = ContactsBridge.Index()
+                index.append(record(id: "1", name: "Alex", emails: ["alex@example.com"]))
+                return index
+            }
+        }
+        #expect(try read(start).records.count == 1)
+        #expect(try read(start + .seconds(59)).names["alex@example.com"] == "Alex")
+        #expect(loads == 1)
+        _ = try read(start + .seconds(60))
+        #expect(loads == 2)
+        NotificationCenter.default.post(name: .CNContactStoreDidChange, object: nil)
+        #expect(throws: CancellationError.self) {
+            try cache.load(now: start + .seconds(61)) {
+                cache.invalidate()
+                return ContactsBridge.Index()
+            }
+        }
+        _ = try read(start + .seconds(62))
+        #expect(loads == 3)
+    }
+
+    @Test func cancelledLookupResumesBeforeBlockedFrameworkCallReturns() async throws {
+        let queue = DispatchQueue(label: "test.people.lookup")
+        let started = OSAllocatedUnfairLock(initialState: false)
+        let release = DispatchSemaphore(value: 0)
+        let task = Task {
+            try await PeopleLookup.run(on: queue) {
+                started.withLock { $0 = true }
+                _ = release.wait(timeout: .now() + 4)
+                #expect(PeopleLookup.isCancelled)
+            }
+        }
+        for _ in 0..<100 where !started.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(started.withLock { $0 })
+        let start = ContinuousClock.now
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        release.signal()
+        #expect(start.duration(to: .now) < .seconds(2))
+        try await PeopleLookup.run(on: queue) { #expect(!PeopleLookup.isCancelled) }
+    }
+
     @Test func contactRequiresIdentity() {
         var draft = ContactsBridge.NewContact()
         draft.jobTitle = "Developer"

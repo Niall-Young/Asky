@@ -88,6 +88,7 @@ public enum MCPLinkError: Error, Equatable, CustomStringConvertible {
 /// Blocking client used by the bridge. One request at a time.
 public final class MCPLinkClient: @unchecked Sendable {
     private let fd: Int32
+    private let parentInput: ParentInput?
     private var framer = LineFramer()
     private var pending: [Data] = []
     private var nextID = 0
@@ -95,7 +96,7 @@ public final class MCPLinkClient: @unchecked Sendable {
     /// Display name of the authorised instance, as known by the app.
     public private(set) var instance = ""
 
-    public init(socketPath: String = MCPLink.defaultSocketPath(), credential: String) throws {
+    public init(socketPath: String = MCPLink.defaultSocketPath(), credential: String, parentInput: Int32? = nil) throws {
         let s = socket(AF_UNIX, SOCK_STREAM, 0)
         guard s >= 0 else { throw MCPLinkError.appUnavailable }
         _ = fcntl(s, F_SETNOSIGPIPE, 1)
@@ -103,9 +104,10 @@ public final class MCPLinkClient: @unchecked Sendable {
             close(s)
             throw MCPLinkError.appUnavailable
         }
+        self.parentInput = parentInput.map(ParentInput.init)
         fd = s
         try send(.hello(version: MCPLink.version, credential: credential))
-        switch try receive() {
+        switch try receive(timeout: 15) {
         case .welcome(let name): instance = name
         case .denied(let m): throw MCPLinkError.denied(m)  // deinit closes fd
         default: throw MCPLinkError.protocolError(CoreLocalization.text("握手响应无效"))
@@ -180,14 +182,16 @@ public final class MCPLinkClient: @unchecked Sendable {
         let data = try MCPLink.encode(f)
         guard data.count - 1 <= MCPLink.maxFrameBytes else { throw MCPLinkError.protocolError(CoreLocalization.text("模型响应超过大小上限")) }
         // A failed write cannot have delivered the final newline, so no call can be dispatched.
-        guard writeAll(fd, data) else { throw MCPLinkError.closed }
+        try writeFrame(fd, data, timeout: 15, parentInput: parentInput)
     }
 
-    private func receive() throws -> MCPLink.ServerFrame {
+    private func receive(timeout: TimeInterval = 600) throws -> MCPLink.ServerFrame {
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
         while pending.isEmpty {
             var buf = [UInt8](repeating: 0, count: 64 * 1024)
-            let n = read(fd, &buf, buf.count)
-            if n < 0, errno == EINTR { continue }
+            try waitForIO(fd, event: Int16(POLLIN), deadline: deadline, parentInput: parentInput)
+            let n = recv(fd, &buf, buf.count, MSG_DONTWAIT)
+            if n < 0, errno == EINTR || errno == EAGAIN { continue }
             guard n > 0 else { throw MCPLinkError.closed }
             var oversized = false
             pending += framer.push(Data(buf[0..<n])) { oversized = true }
@@ -202,17 +206,71 @@ public final class MCPLinkClient: @unchecked Sendable {
 
 // MARK: socket helpers
 
+private struct ParentInput {
+    let descriptor: pollfd
+    let drainUntil: TimeInterval?
+
+    init(_ fd: Int32) {
+        // Darwin needs explicit POLLHUP interest on pipes. POLLIN would spin on
+        // pipelined requests that the stdio loop has not yet consumed.
+        var input = pollfd(fd: fd, events: Int16(POLLHUP), revents: 0)
+        // A batch writer may already have closed stdin before we start a request.
+        // Give that request a short, shared budget to deliver its reply. Hangup
+        // during an interactive request still cancels it immediately.
+        let closed = poll(&input, 1, 0) > 0 && input.revents & Int16(POLLHUP) != 0
+        drainUntil = closed ? ProcessInfo.processInfo.systemUptime + 0.5 : nil
+        descriptor = input
+    }
+}
+
+private func waitForIO(_ fd: Int32, event: Int16, deadline: TimeInterval, parentInput: ParentInput?) throws {
+    var descriptors = [pollfd(fd: fd, events: event, revents: 0)]
+    if let parentInput, parentInput.drainUntil == nil { descriptors.append(parentInput.descriptor) }
+    let deadline = min(deadline, parentInput?.drainUntil ?? deadline)
+    let count = nfds_t(descriptors.count)
+    while true {
+        let remaining = deadline - ProcessInfo.processInfo.systemUptime
+        guard remaining > 0 else {
+            if parentInput?.drainUntil != nil { throw CancellationError() }
+            throw MCPLinkError.closed
+        }
+        let ready = poll(&descriptors, count, Int32(clamping: Int(ceil(remaining * 1000))))
+        if ready < 0, errno == EINTR { continue }
+        if ready == 0 { continue }
+        guard ready > 0 else { throw MCPLinkError.closed }
+        if descriptors.count > 1, descriptors[1].revents != 0 { throw CancellationError() }
+        // Drain readable data even when the server closed immediately after a reply.
+        guard descriptors[0].revents & event != 0 else { throw MCPLinkError.closed }
+        return
+    }
+}
+
 @discardableResult
-public func writeAll(_ fd: Int32, _ data: Data) -> Bool {
-    data.withUnsafeBytes { buf in
+public func writeAll(_ fd: Int32, _ data: Data, timeout: TimeInterval = 15) -> Bool {
+    do {
+        try writeFrame(fd, data, timeout: timeout, parentInput: nil)
+        return true
+    } catch { return false }
+}
+
+// Each writer owns its descriptor for this frame. POLLOUT alone cannot guarantee
+// that a large blocking write will fit, especially for the bridge's stdout pipe.
+private func writeFrame(_ fd: Int32, _ data: Data, timeout: TimeInterval, parentInput: ParentInput?) throws {
+    let flags = fcntl(fd, F_GETFL)
+    guard flags >= 0 else { throw MCPLinkError.closed }
+    let restore = flags & O_NONBLOCK == 0
+    if restore, fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0 { throw MCPLinkError.closed }
+    defer { if restore { _ = fcntl(fd, F_SETFL, flags) } }
+    let deadline = ProcessInfo.processInfo.systemUptime + timeout
+    try data.withUnsafeBytes { buf in
         var off = 0
         while off < buf.count {
+            try waitForIO(fd, event: Int16(POLLOUT), deadline: deadline, parentInput: parentInput)
             let n = Darwin.write(fd, buf.baseAddress! + off, buf.count - off)
-            if n < 0 { if errno == EINTR { continue }; return false }
-            guard n > 0 else { return false }
+            if n < 0, errno == EINTR || errno == EAGAIN { continue }
+            guard n > 0 else { throw MCPLinkError.closed }
             off += n
         }
-        return true
     }
 }
 

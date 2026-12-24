@@ -1,4 +1,5 @@
 import Testing
+import Darwin
 import Foundation
 import os
 import Contracts
@@ -65,6 +66,112 @@ private struct Fixture {
 }
 
 @Suite struct MCPGatewayTests {
+    @Test func blockedSocketWriteHasATotalDeadline() async throws {
+        var pair = [Int32](repeating: -1, count: 2)
+        try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0)
+        defer { close(pair[0]); close(pair[1]) }
+        let fd = pair[0]
+        var size: Int32 = 4096
+        try #require(setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &size, socklen_t(MemoryLayout.size(ofValue: size))) == 0)
+        let start = ContinuousClock.now
+        let sent = await blocking { writeAll(fd, Data(count: MCPLink.maxFrameBytes), timeout: 0.1) }
+        #expect(!sent)
+        #expect(start.duration(to: .now) < .seconds(3))
+        #expect(fcntl(fd, F_GETFL) & O_NONBLOCK == 0)
+    }
+
+    @Test func parentPipeEOFInterruptsAnOutstandingCall() async throws {
+        let f = try await Fixture.make()
+        let registered = try f.gateway.register(name: "Client")
+        var instance = registered.0
+        instance.enabled = true
+        instance.sources = [.calendar]
+        try MCPInstanceStore(f.store).update(instance)
+        try f.server.start()
+        defer { f.server.stop() }
+        let parent = Pipe()
+        let input = parent.fileHandleForReading.fileDescriptor
+        let client = try await blocking {
+            Result { try MCPLinkClient(socketPath: f.path, credential: registered.credential, parentInput: input) }
+        }.get()
+        f.read.onRun.withLock { callback in
+            callback = { try? parent.fileHandleForWriting.close() }
+        }
+        let cancelled = await blocking {
+            do { _ = try client.call(tool: "cal_list", arguments: [:]); return false }
+            catch { return error is CancellationError }
+        }
+        #expect(cancelled)
+        #expect(f.read.runs.withLock { $0 } == 1)
+    }
+
+    @Test func silentClientLosesHandshakeSlot() async throws {
+        let f = try await Fixture.make()
+        try f.server.start()
+        defer { f.server.stop() }
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        defer { close(fd) }
+        try #require(withUnixAddress(f.path) { connect(fd, $0, $1) } == 0)
+        let closed = await blocking {
+            var p = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            var byte: UInt8 = 0
+            return poll(&p, 1, 8000) > 0 && recv(fd, &byte, 1, MSG_DONTWAIT) == 0
+        }
+        #expect(closed)
+    }
+
+    @Test func idleEvictionKeepsRecentlyUsedConnections() async throws {
+        let f = try await Fixture.make()
+        let registered = try f.gateway.register(name: "Client")
+        var instance = registered.0
+        instance.enabled = true
+        try MCPInstanceStore(f.store).update(instance)
+        try f.server.start()
+        defer { f.server.stop() }
+        #expect(MCPLinkServer.maxConnections == 64)
+        try await blocking {
+            Result {
+                let clients = try (0..<MCPLinkServer.maxConnections).map { _ in
+                    try MCPLinkClient(socketPath: f.path, credential: registered.credential)
+                }
+                _ = try clients[0].listTools()
+                let newest = try MCPLinkClient(socketPath: f.path, credential: registered.credential)
+                _ = try newest.listTools()
+                _ = try clients[0].listTools()
+                #expect(throws: MCPLinkError.closed) { _ = try clients[1].listTools() }
+                withExtendedLifetime(clients) {}
+            }
+        }.get()
+    }
+
+    @Test func commentedCodexHeadersPreserveNeighboringTables() throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let url = MCPClientPreset.codex.configURL(homeDirectory: home)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let other = #"""
+        [projects."/path/with#hash"] # keep
+        trust_level = "trusted"
+        [projects.'literal#hash'] # keep
+        value = "#"
+        """#
+        let text = """
+        [mcp_servers.asky] # replace
+        command = "old"
+        [mcp_servers.asky.env] # obsolete
+        ASKY_MCP_CREDENTIAL = "secret"
+        \(other)
+        """
+        try text.write(to: url, atomically: true, encoding: .utf8)
+        try MCPClientConnector.install(preset: .codex, bridgePath: "/bin/asky-mcp", credential: "new", homeDirectory: home)
+        let updated = try String(contentsOf: url, encoding: .utf8)
+        #expect(updated.hasPrefix(other))
+        #expect(!updated.contains("secret"))
+        #expect(updated.components(separatedBy: "[mcp_servers.asky]").count == 2)
+        try MCPClientConnector.uninstall(preset: .codex, homeDirectory: home)
+        #expect(try String(contentsOf: url, encoding: .utf8) == other + "\n")
+    }
+
     @Test func restartingAndStoppingDisconnectExistingClientsWithoutReplayingCalls() async throws {
         let f = try await Fixture.make()
         let registered = try f.gateway.register(name: "Client")
@@ -309,7 +416,7 @@ private struct Fixture {
         let out = await blocking { outPipe.fileHandleForReading.readDataToEndOfFile() }
         p.waitUntilExit()
         let lines = out.split(separator: 0x0A).compactMap { try? JSONDecoder().decode(JSONValue.self, from: Data($0)) }
-        #expect(lines.count == 5)
+        try #require(lines.count == 5)
         #expect(lines[0]["result"]?["serverInfo"]?["name"] == "asky")
         #expect(lines[0]["result"]?["instructions"]?.stringValue?.contains("asky_discover_tools") == true)
         #expect(lines[1]["result"]?["tools"]?.arrayValue?.compactMap { $0["name"]?.stringValue } == [MCPGateway.discoverToolsName, MCPGateway.callToolName])
