@@ -56,9 +56,55 @@ class SigningTests(unittest.TestCase):
                     self.assertRaisesRegex(SystemExit, error):
                 signing.verify_release_entitlements(self.app)
 
+    @staticmethod
+    def _project_entitlements_bytes(repo_root: Path, rel_path: str) -> bytes:
+        path = repo_root / rel_path
+        if path.is_file():
+            return path.read_bytes()
+        project_yml = (repo_root / 'project.yml').read_text(encoding='utf-8')
+        props: dict[str, object] = {}
+        in_entitlements = False
+        matched_path = False
+        in_properties = False
+        props_indent = -1
+        for line in project_yml.splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith('#'):
+                continue
+            indent = len(line) - len(line.lstrip(' '))
+            if stripped == 'entitlements:':
+                in_entitlements = True
+                matched_path = False
+                in_properties = False
+                continue
+            if in_entitlements and not in_properties:
+                if stripped == f'path: {rel_path}':
+                    matched_path = True
+                    continue
+                if matched_path and stripped == 'properties:':
+                    in_properties = True
+                    props_indent = indent
+                    continue
+            elif in_properties:
+                if indent <= props_indent:
+                    break
+                if ':' in stripped:
+                    key, raw_value = stripped.split(':', 1)
+                    key = key.strip().strip('"\'')
+                    raw_value = raw_value.strip().strip('"\'')
+                    if raw_value.lower() == 'true':
+                        props[key] = True
+                    elif raw_value.lower() == 'false':
+                        props[key] = False
+                    else:
+                        props[key] = raw_value
+        if not matched_path:
+            raise FileNotFoundError(f'Missing {rel_path} and no matching entitlements block in project.yml')
+        return plistlib.dumps(props)
+
     def test_release_accepts_project_entitlements(self):
         with patch.object(signing.subprocess, 'check_output', side_effect=[
-            (SCRIPTS_DIR.parent / path).read_bytes()
+            self._project_entitlements_bytes(SCRIPTS_DIR.parent, path)
             for path in ('PluginService/Runtime.entitlements', 'App/Asky.entitlements')
         ]) as read:
             signing.verify_release_entitlements(self.app)
@@ -946,7 +992,7 @@ class RuntimeSafetyTests(unittest.TestCase):
                 // p.waitUntilExit()
                 let sample = "input.readToEnd()"
                 Task { queue.async { p.waitUntilExit() } }
-                Task.detached { queue.sync(execute: { input.readDataToEndOfFile() }) }
+                Task.detached { queue.sync(execute: { try? input.readToEnd() }) }
                 await blockingWork { if ready { try? input.readToEnd() } }
                 /* } p.waitUntilExit() */
             }
@@ -956,10 +1002,13 @@ class RuntimeSafetyTests(unittest.TestCase):
     def test_e27_e29_source_roots_and_test_exclusion(self):
         for folder in ['App/Sources', 'Packages/KulaCore/Sources', 'MCPBridge/Sources', 'App/Tests']:
             self.swift('Task { p.waitUntilExit() }; Darwin.kill(pid, SIGKILL)', f'{folder}/ProcessSupport.swift')
-        for check in (rules.check_cooperative_pool_blocking, rules.check_subprocess_tree_termination):
-            errors = check(self.root)
-            self.assertEqual(len(errors), 3, errors)
-            self.assertFalse(any('Tests/' in e for e in errors))
+        e27_errors = rules.check_cooperative_pool_blocking(self.root)
+        self.assertEqual(len(e27_errors), 3, e27_errors)
+        self.assertFalse(any('Tests/' in e for e in e27_errors))
+        e29_errors = rules.check_subprocess_tree_termination(self.root)
+        # 3 files x (raw kill + non-allowlisted waitUntilExit) = 6 errors; Tests/ excluded.
+        self.assertEqual(len(e29_errors), 6, e29_errors)
+        self.assertFalse(any('Tests/' in e for e in e29_errors))
 
     def test_e28_checks_both_entry_points_and_each_nested_file_url(self):
         self.swift('''let view = WKWebView()
@@ -1081,7 +1130,152 @@ class RuntimeSafetyTests(unittest.TestCase):
         self.swift('''panel.level = .screenSaver
             center.addObserver(forName: NSApplication.didResignActiveNotification,
                                object: nil, queue: .main) { _ in cancel() }''')
+        self.assertLines(rules.check_ui_lifecycle_and_io_hazards, 'E30', [1])
+        self.swift('''panel.level = .screenSaver
+            center.addObserver(forName: NSApplication.didResignActiveNotification,
+                               object: nil, queue: .main) { _ in cancel() }
+            workspace.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification,
+                                  object: nil, queue: .main) { _ in cancel() }''')
         self.assertEqual(rules.check_ui_lifecycle_and_io_hazards(self.root), [])
+
+    def test_e1_direct_actions_process_and_view_data_io(self):
+        self.swift('let p = Process()', 'Packages/KulaCore/Sources/DirectActions/Terminal.swift')
+        self.swift('let p = Process()', 'Packages/KulaCore/Sources/DirectActions/AdHocAction.swift')
+        self.swift('let data = try Data(contentsOf: url)', 'App/Sources/Settings/BackupSettingsView.swift')
+        self.swift('let data = try Data(contentsOf: url)', 'App/Sources/ConfigurationBackup.swift')
+        errors = rules.check_toolservice_boundary(self.root)
+        self.assertEqual(len(errors), 2, errors)
+        self.assertTrue(any('AdHocAction.swift:1:' in e for e in errors))
+        self.assertTrue(any('BackupSettingsView.swift:1:' in e for e in errors))
+
+    def test_e10_narrowed_block_allowlist_for_surface_and_share_card(self):
+        self.swift('''enum SolidWindowPalette {
+            static let ok = Color(.sRGB, red: 1, green: 1, blue: 1, opacity: 1)
+        }
+        struct StraySurfaceHelper {
+            let bad = Color(.sRGB, red: 0.5, green: 0.5, blue: 0.5, opacity: 1)
+        }''', 'App/Sources/SurfaceWindow.swift')
+        self.swift('''final class ShareCardBackdropCache {
+            let ok = NSColor(calibratedRed: 0.1, green: 0.2, blue: 0.3, alpha: 1)
+        }
+        struct StrayShareWidget {
+            let bad = Color(red: 0.2, green: 0.3, blue: 0.4)
+        }''', 'App/Sources/ChatShareCard.swift')
+        errors = rules.check_color_token_discipline(self.root)
+        self.assertEqual(len(errors), 2, errors)
+        self.assertTrue(any('SurfaceWindow.swift:5:' in e for e in errors))
+        self.assertTrue(any('ChatShareCard.swift:5:' in e for e in errors))
+
+    def test_e27_blocks_objc_filehandle_and_async_getaddrinfo(self):
+        self.swift('''func syncResolve() {
+            var res: UnsafeMutablePointer<addrinfo>?
+            _ = getaddrinfo("example.com", nil, nil, &res)
+        }
+        func asyncResolve() async {
+            var res: UnsafeMutablePointer<addrinfo>?
+            _ = getaddrinfo("example.com", nil, nil, &res)
+        }
+        func readPipe(_ handle: FileHandle) {
+            _ = handle.availableData
+            _ = handle.readDataToEndOfFile()
+        }''')
+        self.assertLines(rules.check_cooperative_pool_blocking, 'E27', [7, 10, 11])
+
+    def test_e28_blocks_unguarded_generated_file_open(self):
+        self.swift('''enum GeneratedFileService {
+            static func openWithDefaultApp(_ url: URL) -> Bool {
+                return NSWorkspace.shared.open(url)
+            }
+        }''', 'Packages/KulaCore/Sources/ToolService/GeneratedFileService.swift')
+        self.swift('''func open() { _ = NSWorkspace.shared.open(url) }''', 'App/Sources/ContentPreviewWindow.swift')
+        errors = rules.check_wkwebview_preview_security(self.root)
+        self.assertEqual(len(errors), 3, errors)
+
+        self.swift('''enum GeneratedFileService {
+            static let blocked = ["terminal", "command", "workflow", "app", "webloc"]
+            static func isDangerousToAutoOpen(_ url: URL) -> Bool { blocked.contains(url.pathExtension) }
+            static func openWithDefaultApp(_ url: URL) -> Bool {
+                guard !isDangerousToAutoOpen(url) else { return false }
+                return NSWorkspace.shared.open(url)
+            }
+        }''', 'Packages/KulaCore/Sources/ToolService/GeneratedFileService.swift')
+        self.swift('''func open() { _ = GeneratedFileService.openWithDefaultApp(url) }''', 'App/Sources/ContentPreviewWindow.swift')
+        self.assertEqual(rules.check_wkwebview_preview_security(self.root), [])
+
+    def test_e29_blocks_terminate_cancel_and_unlisted_wait_until_exit(self):
+        self.swift('''final class AppDelegate {
+            func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+                return .terminateCancel
+            }
+        }''', 'App/Sources/AskyApp.swift')
+        self.swift('func run(_ p: Process) { p.waitUntilExit() }', 'Packages/KulaCore/Sources/ToolService/AdHocRunner.swift')
+        self.swift('func run(_ p: Process) { p.waitUntilExit() }', 'Packages/KulaCore/Sources/ToolService/SystemActionSupport.swift')
+        errors = rules.check_subprocess_tree_termination(self.root)
+        self.assertEqual(len(errors), 2, errors)
+        self.assertTrue(any('AskyApp.swift:' in e for e in errors))
+        self.assertTrue(any('AdHocRunner.swift:1:' in e for e in errors))
+
+    def test_e31_requires_minimum_interval_and_paused_on_timeline_animation(self):
+        self.swift('''struct Demo: View {
+            var body: some View {
+                TimelineView(.animation) { _ in EmptyView() }
+                TimelineView(.animation(minimumInterval: 1.0 / 60)) { _ in EmptyView() }
+                TimelineView(.animation(paused: !active)) { _ in EmptyView() }
+                TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !active)) { _ in EmptyView() }
+            }
+        }''')
+        self.assertLines(rules.check_animation_timeline_discipline, 'E31', [3, 4, 5])
+
+    def test_e32_blocks_menu_modulo_wrap_and_settings_textfield_direct_binding(self):
+        self.swift('''func move(_ delta: Int) {
+            selected = items[(index + delta + items.count) % items.count]
+        }''', 'App/Sources/SampleMenu.swift')
+        self.swift('''func move(_ delta: Int) {
+            selected = MenuSelectionNavigation.clampedElement(in: items, current: selected, delta: delta)
+        }''', 'App/Sources/CleanPicker.swift')
+        self.swift('''struct Page: View {
+            var body: some View {
+                SettingsTextField("Name", text: $app.settings.userName)
+                TextField("Alias", text: $app.settings.alias)
+                SettingsTextField("Safe", text: $draftName)
+            }
+        }''', 'App/Sources/Settings/SamplePageView.swift')
+        errors = rules.check_menu_navigation_and_settings_bindings(self.root)
+        self.assertEqual(len(errors), 3, errors)
+        self.assertTrue(any('SampleMenu.swift:2:' in e for e in errors))
+        self.assertTrue(any('SamplePageView.swift:3:' in e for e in errors))
+        self.assertTrue(any('SamplePageView.swift:4:' in e for e in errors))
+
+    def test_e33_blocks_strong_timer_leaking_dlopen_and_missing_memory_purges(self):
+        self.swift('''final class Widget {
+            func start() {
+                _ = Timer(timeInterval: 1, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
+                _ = Timer.scheduledTimer(timeInterval: 1, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
+                _ = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
+            }
+        }''', 'App/Sources/Widget.swift')
+        self.swift('''enum BadBridge {
+            static var handle: UnsafeMutableRawPointer? { dlopen("/usr/lib/libfoo.dylib", RTLD_LAZY) }
+        }
+        enum GoodBridge {
+            static let handle = dlopen("/usr/lib/libfoo.dylib", RTLD_LAZY)
+            static func scoped() {
+                guard let h = dlopen("/usr/lib/libfoo.dylib", RTLD_LAZY) else { return }
+                defer { dlclose(h) }
+            }
+        }''', 'Packages/KulaCore/Sources/ToolService/Bridge.swift')
+        self.swift('''final class AppDelegate {
+            private func handleMemoryPressure(critical: Bool) {
+                ScreenshotBackdropStore.shared.purge()
+            }
+        }''', 'App/Sources/AskyApp.swift')
+        errors = rules.check_resource_and_timer_leak_guards(self.root)
+        self.assertEqual(len(errors), 5, errors)
+        self.assertTrue(any('Widget.swift:3:' in e for e in errors))
+        self.assertTrue(any('Widget.swift:4:' in e for e in errors))
+        self.assertTrue(any('Bridge.swift:2:' in e for e in errors))
+        self.assertTrue(any('PreviewGradients.purge()' in e for e in errors))
+        self.assertTrue(any('ShareCardBackdropCache.shared.purge()' in e for e in errors))
 
 
 if __name__ == '__main__':

@@ -78,7 +78,7 @@ extension StressRun {
                                 _ = try usage.days()
                             } else {
                                 guard try handle.scalarInt("SELECT length(content) FROM notepad_notes") > 0,
-                                      try handle.scalarInt("SELECT length(value) FROM settings WHERE key = ?", [SnippetStore.storageKey]) > 0
+                                      try handle.scalarInt("SELECT length(content) FROM snippets LIMIT 1") > 0
                                 else { throw StressFailure("Missing stored data") }
                             }
                             return elapsed(start)

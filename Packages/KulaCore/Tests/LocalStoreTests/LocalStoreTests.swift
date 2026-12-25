@@ -243,8 +243,8 @@ func tempRoot() -> URL {
         }
         #expect(store.message(source.id, conversationID: cid)?.presentation?.submittedFormValues == nil)
         let replyCID = try store.create(title: "回复")
-        try store.appendFormReply(sourceID: source.id, sourceConversationID: cid,
-                                  conversationID: replyCID, text: "回复", values: values)
+        _ = try store.appendFormReply(sourceID: source.id, sourceConversationID: cid,
+                                      conversationID: replyCID, text: "回复", values: values)
         let reopened = ConversationStore(try LocalStore(root: root))
         let restored = try #require(reopened.message(source.id, conversationID: cid))
         #expect(restored.text == source.text && restored.presentation?.responseID == "form-turn")
@@ -257,8 +257,8 @@ func tempRoot() -> URL {
         try reopened.delete(replyCID)
         #expect(reopened.message(source.id, conversationID: cid)?.presentation?.submittedFormValues == values)
         let empty = try store.append(conversationID: cid, role: "assistant", text: "可选表单")
-        try reopened.appendFormReply(sourceID: empty.id, sourceConversationID: cid,
-                                     conversationID: cid, text: "空答案", values: [:])
+        _ = try reopened.appendFormReply(sourceID: empty.id, sourceConversationID: cid,
+                                         conversationID: cid, text: "空答案", values: [:])
         #expect(reopened.message(empty.id, conversationID: cid)?.presentation?.submittedFormValues == [:])
         try reopened.delete(cid)
         #expect(reopened.message(source.id, conversationID: cid) == nil)
@@ -402,5 +402,141 @@ func tempRoot() -> URL {
         #expect(try a.purgeExpired() == 1)
         #expect(a.count() == 1)
         #expect(!SourceStore(s).isDeleted("s1"))
+    }
+
+    @Test func embeddedNULBytesSurviveRoundTripAcrossSQLiteStores() throws {
+        let root = tempRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LocalStore(root: root)
+        let payload = "prefix\0middle\0suffix😀"
+        let expectedBytes = Array(payload.utf8)
+
+        // 1. settings
+        store.setSetting("nul.test.key", payload)
+        let readSetting = try #require(store.setting("nul.test.key"))
+        #expect(Array(readSetting.utf8) == expectedBytes)
+
+        // 2. messages (ConversationStore)
+        let conversations = ConversationStore(store)
+        let cid = try conversations.create(title: payload)
+        let msg = try conversations.append(conversationID: cid, role: "user", text: payload)
+        let readMsg = try #require(conversations.message(msg.id, conversationID: cid))
+        #expect(Array(readMsg.text.utf8) == expectedBytes)
+        let listedMsg = try #require(conversations.messages(conversationID: cid, limit: 10).first)
+        #expect(Array(listedMsg.text.utf8) == expectedBytes)
+
+        // 3. clipboard (ClipboardStore via both Database.query and mapRows)
+        let clipboard = ClipboardStore(store)
+        let clip = ClipboardItem(
+            kind: .text,
+            text: payload,
+            byteSize: expectedBytes.count,
+            sourceApp: payload,
+            contentHash: "nul-hash-\(UUID().uuidString)"
+        )
+        _ = try clipboard.insert(clip)
+        let pagedClip = try #require(clipboard.page(limit: 10).first)
+        #expect(Array((pagedClip.text ?? "").utf8) == expectedBytes)
+        #expect(Array((pagedClip.sourceApp ?? "").utf8) == expectedBytes)
+        let textClip = try #require(clipboard.textClip(at: 0))
+        #expect(Array(textClip.utf8) == expectedBytes)
+
+        // 4. snippets (SnippetStore)
+        let snippets = SnippetStore(store)
+        let snippet = Snippet(name: payload, content: payload, keyword: "kw\0nul")
+        snippets.upsert(snippet)
+        let readSnippet = try #require(snippets.snippet(id: snippet.id))
+        #expect(Array(readSnippet.name.utf8) == expectedBytes)
+        #expect(Array(readSnippet.content.utf8) == expectedBytes)
+        #expect(Array(readSnippet.keyword.utf8) == Array("kw\0nul".utf8))
+    }
+
+    @Test func adaptiveIncrementalVacuumReclaimsFreelistPagesAfterCleanupAndMigratesLegacyDB() throws {
+        let root = tempRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LocalStore(root: root)
+        let clipboard = ClipboardStore(store)
+        let payload = String(repeating: "A", count: 8192)
+        let expiredAt = Date(timeIntervalSince1970: 1_000_000)
+        for index in 0..<320 {
+            _ = try clipboard.insert(ClipboardItem(
+                kind: .text,
+                text: "\(index)-\(payload)",
+                byteSize: payload.utf8.count,
+                contentHash: "vac-\(index)",
+                createdAt: expiredAt
+            ))
+        }
+        let pageCountBefore = try store.db.scalarInt("PRAGMA page_count")
+        #expect(pageCountBefore > 500)
+
+        _ = try clipboard.cleanup(now: Date(timeIntervalSince1970: 2_000_000))
+        let freelistAfter = try store.db.scalarInt("PRAGMA freelist_count")
+        let pageCountAfter = try store.db.scalarInt("PRAGMA page_count")
+        #expect(freelistAfter <= 256)
+        #expect(pageCountAfter < pageCountBefore)
+
+        // Legacy auto_vacuum = 0 database migrates to INCREMENTAL and reclaims freed pages.
+        let legacyURL = root.appendingPathComponent("legacy.sqlite")
+        let legacyDB = try Database(path: legacyURL.path)
+        try legacyDB.execute("PRAGMA auto_vacuum = NONE")
+        try legacyDB.execute("VACUUM")
+        #expect(try legacyDB.scalarInt("PRAGMA auto_vacuum") == 0)
+        try legacyDB.execute("CREATE TABLE blob_test(id INTEGER PRIMARY KEY, body TEXT)")
+        let big = String(repeating: "Z", count: 16_384)
+        try legacyDB.transaction {
+            for i in 0..<350 {
+                try legacyDB.run("INSERT INTO blob_test(id, body) VALUES(?, ?)", [i, big])
+            }
+        }
+        try legacyDB.run("DELETE FROM blob_test")
+        #expect(try legacyDB.scalarInt("PRAGMA freelist_count") > 1024)
+
+        let reclaimed = try legacyDB.reclaimFreePages(allowLegacyVacuumMigration: true)
+        #expect(reclaimed > 1024)
+        #expect(try legacyDB.scalarInt("PRAGMA auto_vacuum") == 2)
+        #expect(try legacyDB.scalarInt("PRAGMA freelist_count") == 0)
+    }
+
+    @Test func corruptedDatabaseQuarantinesBackupsAndRebuildsCleanStore() throws {
+        let root = tempRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        do {
+            let initial = try LocalStore(root: root)
+            initial.setSetting("before.corrupt", "ok")
+        }
+
+        let dbFile = root.appendingPathComponent("kulahere.sqlite")
+        let walFile = root.appendingPathComponent("kulahere.sqlite-wal")
+        let shmFile = root.appendingPathComponent("kulahere.sqlite-shm")
+        let corruptPayload = Data("corrupted-not-a-sqlite-database-header-payload".utf8)
+        let walPayload = Data("wal-bytes".utf8)
+        let shmPayload = Data("shm-bytes".utf8)
+        try corruptPayload.write(to: dbFile, options: .atomic)
+
+        var caughtError: Error?
+        do {
+            _ = try LocalStore(root: root)
+        } catch {
+            caughtError = error
+        }
+        let error = try #require(caughtError)
+        #expect(LocalStore.isCorruptionError(error))
+
+        // Write companion WAL/SHM files right before quarantine to verify all 3 files move intact.
+        try walPayload.write(to: walFile, options: .atomic)
+        try shmPayload.write(to: shmFile, options: .atomic)
+
+        let recovered = try LocalStore.quarantineAndRecreate(root: root)
+        #expect(recovered.backupDirectory.deletingLastPathComponent().lastPathComponent == "CorruptedBackups")
+        #expect(try Data(contentsOf: recovered.backupDirectory.appendingPathComponent("kulahere.sqlite")) == corruptPayload)
+        #expect(try Data(contentsOf: recovered.backupDirectory.appendingPathComponent("kulahere.sqlite-wal")) == walPayload)
+        #expect(try Data(contentsOf: recovered.backupDirectory.appendingPathComponent("kulahere.sqlite-shm")) == shmPayload)
+
+        // Fresh rebuilt database is immediately usable across stores.
+        recovered.store.setSetting("after.recover", "healthy")
+        #expect(recovered.store.setting("after.recover") == "healthy")
+        let note = try NotepadStore(store: recovered.store).createNote(content: "Recovered note")
+        #expect(NotepadStore(store: recovered.store).notes().map(\.id) == [note.id])
     }
 }

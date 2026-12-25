@@ -127,16 +127,202 @@ public enum WebHTMLMarkdownExtractor {
     // MARK: - DOM Helpers (shared internally with WebMathMLToLaTeX)
 
     private static func parseHTMLDoc(utf8: [UInt8], baseURL: String) -> htmlDocPtr? {
+        let safeUTF8 = flattenExcessiveContainerNesting(utf8)
         let parseOptions = Int32(
             HTML_PARSE_RECOVER.rawValue
             | HTML_PARSE_NOERROR.rawValue
             | HTML_PARSE_NOWARNING.rawValue
             | HTML_PARSE_NONET.rawValue
         )
-        return utf8.withUnsafeBytes { buffer in
+        return safeUTF8.withUnsafeBytes { buffer in
             guard let baseAddress = buffer.baseAddress?.assumingMemoryBound(to: CChar.self) else { return nil }
             return htmlReadMemory(baseAddress, Int32(buffer.count), baseURL, "UTF-8", parseOptions)
         }
+    }
+
+    private static let htmlVoidTags: Set<String> = [
+        "area", "base", "br", "col", "embed", "hr", "img", "input",
+        "link", "meta", "param", "source", "track", "wbr"
+    ]
+
+    private static let flattenWrapperTags: Set<String> = [
+        "div", "span", "section", "font"
+    ]
+
+    /// Flattens pathological container nesting (e.g. 1,500+ nested `<div>`s) in a single O(N) pass
+    /// before libxml2 parses the document so libxml2's 256-level nesting cap never truncates inner body text.
+    /// Returns the original buffer untouched (zero copy) for normal HTML documents.
+    private static func flattenExcessiveContainerNesting(_ utf8: [UInt8], maxDepth: Int = 96) -> [UInt8] {
+        let count = utf8.count
+        guard count > 256 else { return utf8 }
+
+        struct OpenTag {
+            let name: String
+            let elided: Bool
+        }
+
+        var stack: [OpenTag] = []
+        stack.reserveCapacity(128)
+        var keptDepth = 0
+        var out: [UInt8] = []
+        var copiedUpTo = 0
+        var i = 0
+
+        @inline(__always)
+        func isASCIIAlpha(_ b: UInt8) -> Bool {
+            (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A)
+        }
+
+        @inline(__always)
+        func isASCIITagChar(_ b: UInt8) -> Bool {
+            isASCIIAlpha(b) || (b >= 0x30 && b <= 0x39) || b == 0x2D || b == 0x3A
+        }
+
+        @inline(__always)
+        func lowerASCII(_ b: UInt8) -> UInt8 {
+            (b >= 0x41 && b <= 0x5A) ? (b | 0x20) : b
+        }
+
+        @inline(__always)
+        func elideRange(_ start: Int, _ end: Int) {
+            if out.isEmpty {
+                out.reserveCapacity(count)
+            }
+            if copiedUpTo < start {
+                out.append(contentsOf: utf8[copiedUpTo..<start])
+            }
+            copiedUpTo = end
+        }
+
+        while i < count {
+            guard utf8[i] == 0x3C else {
+                i += 1
+                continue
+            }
+            // HTML comment: <!-- ... -->
+            if i + 3 < count, utf8[i + 1] == 0x21, utf8[i + 2] == 0x2D, utf8[i + 3] == 0x2D {
+                var j = i + 4
+                while j + 2 < count {
+                    if utf8[j] == 0x2D && utf8[j + 1] == 0x2D && utf8[j + 2] == 0x3E {
+                        j += 3
+                        break
+                    }
+                    j += 1
+                }
+                i = min(j, count)
+                continue
+            }
+            // Doctype / declaration / processing instruction
+            if i + 1 < count, (utf8[i + 1] == 0x21 || utf8[i + 1] == 0x3F) {
+                var j = i + 2
+                while j < count && utf8[j] != 0x3E { j += 1 }
+                i = min(j + 1, count)
+                continue
+            }
+
+            let isClosing = (i + 1 < count && utf8[i + 1] == 0x2F)
+            let nameStart = isClosing ? i + 2 : i + 1
+            guard nameStart < count, isASCIIAlpha(utf8[nameStart]) else {
+                i += 1
+                continue
+            }
+            var nameEnd = nameStart
+            var lowerNameBytes: [UInt8] = []
+            lowerNameBytes.reserveCapacity(12)
+            while nameEnd < count, isASCIITagChar(utf8[nameEnd]) {
+                lowerNameBytes.append(lowerASCII(utf8[nameEnd]))
+                nameEnd += 1
+            }
+            let tagName = String(decoding: lowerNameBytes, as: UTF8.self)
+
+            // Scan to tag end `>`, respecting quoted attributes.
+            var j = nameEnd
+            var quote: UInt8 = 0
+            while j < count {
+                let b = utf8[j]
+                if quote != 0 {
+                    if b == quote { quote = 0 }
+                } else if b == 0x22 || b == 0x27 {
+                    quote = b
+                } else if b == 0x3E {
+                    break
+                }
+                j += 1
+            }
+            guard j < count else { break }
+            let tagEnd = j + 1
+
+            // Skip raw-text contents of <script> and <style>.
+            if !isClosing && (tagName == "script" || tagName == "style") {
+                let closeLen = lowerNameBytes.count
+                var k = tagEnd
+                var closed = count
+                while k + 2 + closeLen < count {
+                    if utf8[k] == 0x3C && utf8[k + 1] == 0x2F {
+                        var matches = true
+                        for idx in 0..<closeLen where lowerASCII(utf8[k + 2 + idx]) != lowerNameBytes[idx] {
+                            matches = false
+                            break
+                        }
+                        if matches {
+                            var endScan = k + 2 + closeLen
+                            while endScan < count && (utf8[endScan] == 0x20 || utf8[endScan] == 0x09 || utf8[endScan] == 0x0A || utf8[endScan] == 0x0D) {
+                                endScan += 1
+                            }
+                            if endScan < count && utf8[endScan] == 0x3E {
+                                closed = endScan + 1
+                                break
+                            }
+                        }
+                    }
+                    k += 1
+                }
+                i = closed
+                continue
+            }
+
+            if isClosing {
+                // Match against the nearest open tag with the same name (within a small window for recovery).
+                if let matchIndex = stack.lastIndex(where: { $0.name == tagName }) {
+                    let matched = stack[matchIndex]
+                    var popIdx = stack.count - 1
+                    while popIdx >= matchIndex {
+                        if !stack[popIdx].elided { keptDepth = max(0, keptDepth - 1) }
+                        stack.removeLast()
+                        popIdx -= 1
+                    }
+                    if matched.elided {
+                        elideRange(i, tagEnd)
+                    }
+                }
+            } else {
+                var prev = j - 1
+                while prev >= nameEnd && (utf8[prev] == 0x20 || utf8[prev] == 0x09 || utf8[prev] == 0x0A || utf8[prev] == 0x0D) {
+                    prev -= 1
+                }
+                let selfClosing = (prev >= nameEnd && utf8[prev] == 0x2F)
+                if !selfClosing && !htmlVoidTags.contains(tagName) {
+                    let shouldElide = (keptDepth >= maxDepth && flattenWrapperTags.contains(tagName))
+                        || keptDepth >= maxDepth + 48
+                    if shouldElide {
+                        stack.append(OpenTag(name: tagName, elided: true))
+                        elideRange(i, tagEnd)
+                    } else {
+                        stack.append(OpenTag(name: tagName, elided: false))
+                        keptDepth += 1
+                    }
+                }
+            }
+            i = tagEnd
+        }
+
+        if out.isEmpty {
+            return utf8
+        }
+        if copiedUpTo < count {
+            out.append(contentsOf: utf8[copiedUpTo..<count])
+        }
+        return out
     }
 
     static func tagName(_ node: xmlNodePtr) -> String {
@@ -205,28 +391,33 @@ public enum WebHTMLMarkdownExtractor {
     }
 
     static func findTag(root: xmlNodePtr, tag: String) -> xmlNodePtr? {
-        if isElement(root), tagName(root) == tag {
-            return root
-        }
-        var child = root.pointee.children
-        while let current = child {
-            if let found = findTag(root: current, tag: tag) {
-                return found
+        var stack: [xmlNodePtr] = [root]
+        while let node = stack.popLast() {
+            if isElement(node), tagName(node) == tag {
+                return node
             }
-            child = current.pointee.next
+            var child = node.pointee.last
+            while let current = child {
+                stack.append(current)
+                child = current.pointee.prev
+            }
         }
         return nil
     }
 
     static func collectRawText(_ node: xmlNodePtr) -> String {
         var out = ""
-        func walk(_ cur: xmlNodePtr) {
+        var stack: [xmlNodePtr] = [node]
+        while let cur = stack.popLast() {
             if isText(cur) {
                 out.append(textContent(cur))
             }
-            forEachChild(of: cur, walk)
+            var child = cur.pointee.last
+            while let c = child {
+                stack.append(c)
+                child = c.pointee.prev
+            }
         }
-        walk(node)
         return out
     }
 
@@ -273,14 +464,18 @@ public enum WebHTMLMarkdownExtractor {
 
     private static func extractSchemaOrg(from root: xmlNodePtr) -> WebJSONLDMetadata {
         var metadata = WebJSONLDMetadata()
-        func walk(_ node: xmlNodePtr) {
+        var stack: [xmlNodePtr] = [root]
+        while let node = stack.popLast() {
             if isElement(node), tagName(node) == "script",
                attribute(node, "type").lowercased().contains("ld+json") {
                 metadata.readScript(collectRawText(node))
             }
-            forEachChild(of: node, walk)
+            var child = node.pointee.last
+            while let c = child {
+                stack.append(c)
+                child = c.pointee.prev
+            }
         }
-        walk(root)
         return metadata
     }
 
@@ -301,57 +496,64 @@ public enum WebHTMLMarkdownExtractor {
 
     // MARK: - Metadata & Main Content Selection
 
-    private static func extractMeta(from node: xmlNodePtr, into doc: inout ExtractedWebDocument, citationAuthors: inout [String]) {
-        if isElement(node) {
-            let tag = tagName(node)
-            let id = attribute(node, "id").lowercased()
-            switch tag {
-            case "title":
-                if doc.title.isEmpty {
-                    doc.title = collectText(node).trimmingCharacters(in: .whitespacesAndNewlines)
-                }
-            case "meta":
-                let name = attribute(node, "name").lowercased()
-                let prop = attribute(node, "property").lowercased()
-                let content = attribute(node, "content").trimmingCharacters(in: .whitespacesAndNewlines)
-                if !content.isEmpty {
-                    if prop == "og:title" || name == "twitter:title" {
-                        if doc.title.isEmpty { doc.title = content }
-                    } else if name == "citation_author" || prop == "dc.creator" || name == "dc.creator" {
-                        let normalized = normalizeCitationAuthor(content)
-                        if !normalized.isEmpty && !citationAuthors.contains(normalized) {
-                            citationAuthors.append(normalized)
+    private static func extractMeta(from root: xmlNodePtr, into doc: inout ExtractedWebDocument, citationAuthors: inout [String]) {
+        var stack: [xmlNodePtr] = [root]
+        while let node = stack.popLast() {
+            if isElement(node) {
+                let tag = tagName(node)
+                let id = attribute(node, "id").lowercased()
+                switch tag {
+                case "title":
+                    if doc.title.isEmpty {
+                        doc.title = collectText(node).trimmingCharacters(in: .whitespacesAndNewlines)
+                    }
+                case "meta":
+                    let name = attribute(node, "name").lowercased()
+                    let prop = attribute(node, "property").lowercased()
+                    let content = attribute(node, "content").trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !content.isEmpty {
+                        if prop == "og:title" || name == "twitter:title" {
+                            if doc.title.isEmpty { doc.title = content }
+                        } else if name == "citation_author" || prop == "dc.creator" || name == "dc.creator" {
+                            let normalized = normalizeCitationAuthor(content)
+                            if !normalized.isEmpty && !citationAuthors.contains(normalized) {
+                                citationAuthors.append(normalized)
+                            }
+                        } else if (name == "author" || name == "sailthru.author" || prop == "article:author" || prop == "og:article:author"),
+                                  doc.author.isEmpty {
+                            doc.author = content
+                        } else if (prop == "article:published_time" || name == "pubdate" || name == "date"
+                                   || name == "publishdate" || name == "citation_publication_date" || name == "citation_date"),
+                                  doc.publishedAt.isEmpty {
+                            doc.publishedAt = content
+                        } else if (prop == "og:image" || name == "twitter:image"), doc.coverImage.isEmpty {
+                            doc.coverImage = content
                         }
-                    } else if (name == "author" || name == "sailthru.author" || prop == "article:author" || prop == "og:article:author"),
-                              doc.author.isEmpty {
-                        doc.author = content
-                    } else if (prop == "article:published_time" || name == "pubdate" || name == "date"
-                               || name == "publishdate" || name == "citation_publication_date" || name == "citation_date"),
-                              doc.publishedAt.isEmpty {
-                        doc.publishedAt = content
-                    } else if (prop == "og:image" || name == "twitter:image"), doc.coverImage.isEmpty {
-                        doc.coverImage = content
+                    }
+                case "time":
+                    if doc.publishedAt.isEmpty {
+                        let dt = attribute(node, "datetime").trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !dt.isEmpty { doc.publishedAt = dt }
+                    }
+                default:
+                    if id == "activity-name", doc.title.isEmpty {
+                        let t = collectText(node).trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !t.isEmpty { doc.title = t }
+                    } else if (id == "js_author_name" || id == "js_name"), doc.author.isEmpty {
+                        let a = collectText(node).trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !a.isEmpty { doc.author = a }
+                    } else if attribute(node, "itemprop").lowercased() == "author", doc.author.isEmpty {
+                        let a = collectText(node).trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !a.isEmpty && a.count < 100 { doc.author = a }
                     }
                 }
-            case "time":
-                if doc.publishedAt.isEmpty {
-                    let dt = attribute(node, "datetime").trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !dt.isEmpty { doc.publishedAt = dt }
-                }
-            default:
-                if id == "activity-name", doc.title.isEmpty {
-                    let t = collectText(node).trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !t.isEmpty { doc.title = t }
-                } else if (id == "js_author_name" || id == "js_name"), doc.author.isEmpty {
-                    let a = collectText(node).trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !a.isEmpty { doc.author = a }
-                } else if attribute(node, "itemprop").lowercased() == "author", doc.author.isEmpty {
-                    let a = collectText(node).trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !a.isEmpty && a.count < 100 { doc.author = a }
-                }
+            }
+            var child = node.pointee.last
+            while let c = child {
+                stack.append(c)
+                child = c.pointee.prev
             }
         }
-        forEachChild(of: node) { extractMeta(from: $0, into: &doc, citationAuthors: &citationAuthors) }
     }
 
     private static func normalizeCitationAuthor(_ raw: String) -> String {
@@ -406,28 +608,63 @@ public enum WebHTMLMarkdownExtractor {
         var best: (node: xmlNodePtr, score: Double, order: Int)?
         var ordinal = 0
 
-        func visit(_ node: xmlNodePtr, inBody: Bool) -> ContentStats {
+        struct Frame {
+            let node: xmlNodePtr
+            let tag: String
+            let order: Int
+            let eligible: Bool
+            var stats: ContentStats
+            var nextChild: xmlNodePtr?
+        }
+
+        // Explicit iterative post-order DFS: handles arbitrarily deep DOM nesting (1,500+ divs)
+        // in strict O(N) time with zero call-stack recursion risk.
+        var stack: [Frame] = []
+        func push(_ node: xmlNodePtr, inBody: Bool) {
             if isText(node) {
                 let text = textContent(node)
                 let words = text.split(whereSeparator: \.isWhitespace)
-                return ContentStats(length: words.reduce(0) { $0 + $1.count } + max(0, words.count - 1),
-                                    leadingSpace: text.first?.isWhitespace == true,
-                                    trailingSpace: text.last?.isWhitespace == true,
-                                    totalChars: text.trimmingCharacters(in: .whitespacesAndNewlines).utf8.count)
+                let leaf = ContentStats(
+                    length: words.reduce(0) { $0 + $1.count } + max(0, words.count - 1),
+                    leadingSpace: text.first?.isWhitespace == true,
+                    trailingSpace: text.last?.isWhitespace == true,
+                    totalChars: text.trimmingCharacters(in: .whitespacesAndNewlines).utf8.count
+                )
+                if !stack.isEmpty { stack[stack.count - 1].stats.merge(leaf) }
+                return
             }
-            guard isElement(node) else { return ContentStats() }
+            guard isElement(node) else { return }
             ordinal += 1
-            let order = ordinal // Ties favor the first node in document order, including parents.
             let tag = tagName(node)
             if tag == "body", body == nil { body = node }
             let excluded = skipTags.contains(tag) || isHidden(node)
+            if excluded { return }
             let eligible = (inBody || node == body) && !skipTags.contains(tag)
                 && (tag != "aside" || isCalloutElement(node))
-            var stats = ContentStats()
-            forEachChild(of: node) { child in
-                stats.merge(visit(child, inBody: eligible))
+            stack.append(Frame(
+                node: node,
+                tag: tag,
+                order: ordinal,
+                eligible: eligible,
+                stats: ContentStats(),
+                nextChild: node.pointee.children
+            ))
+        }
+
+        push(root, inBody: false)
+        while !stack.isEmpty {
+            if let child = stack[stack.count - 1].nextChild {
+                stack[stack.count - 1].nextChild = child.pointee.next
+                let parentEligible = stack[stack.count - 1].eligible
+                push(child, inBody: parentEligible)
+                continue
             }
-            guard !excluded else { return ContentStats() }
+
+            let frame = stack.removeLast()
+            var stats = frame.stats
+            let node = frame.node
+            let tag = frame.tag
+            let order = frame.order
 
             let classes = classTokens(node)
             let id = attribute(node, "id")
@@ -449,23 +686,33 @@ public enum WebHTMLMarkdownExtractor {
                     clutter.insert(node)
                 }
             }
-            // Non-callout asides contribute to selector length but never to fallback scoring.
-            guard eligible else { return ContentStats(length: stats.length, leadingSpace: stats.leadingSpace,
-                                                       trailingSpace: stats.trailingSpace) }
-            if tag == "p" || tag == "pre" || tag == "li" {
-                stats.pCount += 1
-                stats.pChars = stats.totalChars
-            }
-            if tag == "a" { stats.linkChars = stats.totalChars }
-            if tag == "div" || tag == "section" || tag == "main" || tag == "article" {
-                let score = stats.score(idClass: id + " " + attribute(node, "class"))
-                if score >= 80, (score, -order) > (best?.score ?? 0, -(best?.order ?? 0)) {
-                    best = (node, score, order)
+
+            let resultForParent: ContentStats
+            if !frame.eligible {
+                resultForParent = ContentStats(
+                    length: stats.length,
+                    leadingSpace: stats.leadingSpace,
+                    trailingSpace: stats.trailingSpace
+                )
+            } else {
+                if tag == "p" || tag == "pre" || tag == "li" {
+                    stats.pCount += 1
+                    stats.pChars = stats.totalChars
                 }
+                if tag == "a" { stats.linkChars = stats.totalChars }
+                if tag == "div" || tag == "section" || tag == "main" || tag == "article" {
+                    let score = stats.score(idClass: id + " " + attribute(node, "class"))
+                    if score >= 80, (score, -order) > (best?.score ?? 0, -(best?.order ?? 0)) {
+                        best = (node, score, order)
+                    }
+                }
+                resultForParent = stats
             }
-            return stats
+
+            if !stack.isEmpty {
+                stack[stack.count - 1].stats.merge(resultForParent)
+            }
         }
-        _ = visit(root, inBody: false)
         return (selected?.node ?? best?.node ?? body ?? root, clutter)
     }
 
@@ -655,7 +902,11 @@ public enum WebHTMLMarkdownExtractor {
                     out.append("**\(txt)**")
                 }
             } else {
-                forEachChild(of: node) { renderNode($0, into: &out, base: base, state: state, emittedImages: &emittedImages) }
+                var child = node.pointee.last
+                while let current = child {
+                    pending.append(current)
+                    child = current.pointee.prev
+                }
             }
         case "mp-common-mpaudio":
             let audioName = attribute(node, "name").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -969,8 +1220,13 @@ public enum WebHTMLMarkdownExtractor {
             var width = 0
             if parts.count >= 2 {
                 let desc = String(parts[1]).lowercased()
-                if desc.hasSuffix("w"), let w = Int(desc.dropLast()) { width = w }
-                else if desc.hasSuffix("x"), let x = Double(desc.dropLast()) { width = Int(x * 1000) }
+                if desc.hasSuffix("w"), let w = Int(desc.dropLast()), w > 0 {
+                    width = w
+                } else if desc.hasSuffix("x"),
+                          let x = Double(desc.dropLast()),
+                          x.isFinite, x > 0, x <= 10_000 {
+                    width = Int((x * 1000).rounded())
+                }
             }
             if bestURL == nil || width > bestWidth {
                 bestURL = urlStr
@@ -1227,12 +1483,16 @@ public enum WebHTMLMarkdownExtractor {
 
     private static func collectText(_ node: xmlNodePtr) -> String {
         var out = ""
-        func walk(_ cur: xmlNodePtr) {
-            if isElement(cur), skipTags.contains(tagName(cur)) || isHidden(cur) { return }
+        var stack: [xmlNodePtr] = [node]
+        while let cur = stack.popLast() {
+            if isElement(cur), skipTags.contains(tagName(cur)) || isHidden(cur) { continue }
             if isText(cur) { out.append(textContent(cur)) }
-            forEachChild(of: cur, walk)
+            var child = cur.pointee.last
+            while let c = child {
+                stack.append(c)
+                child = c.pointee.prev
+            }
         }
-        walk(node)
         return out.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 

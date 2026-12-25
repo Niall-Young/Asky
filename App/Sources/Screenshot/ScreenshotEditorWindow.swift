@@ -665,9 +665,14 @@ struct BeautifyStage: View {
 }
 
 @MainActor
-private enum PreviewGradients {
+enum PreviewGradients {
     private static var images: [ScreenshotGradientPreset: CGImage] = [:]
     private static var artisticImages: [ScreenshotArtisticWallpaper: CGImage] = [:]
+
+    static func purge() {
+        images.removeAll()
+        artisticImages.removeAll()
+    }
 
     static func image(_ preset: ScreenshotGradientPreset) -> CGImage? {
         if let cached = images[preset] { return cached }

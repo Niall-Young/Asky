@@ -1,3 +1,4 @@
+import Darwin
 import Testing
 import Foundation
 @testable import DirectActions
@@ -224,6 +225,77 @@ import Foundation
         #expect(output.contains("hello"))
         #expect(output.contains("err"))
         #expect(exit == 3)
+    }
+
+    @Test func terminalRunnerReapsBackgroundGrandchildAfterShellExits() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("asky-term-orphan-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let marker = dir.appendingPathComponent("grandchild.pid")
+        var spawnedPID: pid_t?
+        defer {
+            if let pid = spawnedPID, pid > 1 { _ = kill(pid, SIGKILL) }
+            try? FileManager.default.removeItem(at: dir)
+        }
+
+        let runner = TerminalRunner(spillDirectory: dir)
+        let command = "/bin/sleep 15 >/dev/null 2>&1 & echo $! > '\(marker.path)'; exit 0"
+        var exitCode: Int32?
+        for await event in runner.run(command, workingDirectory: dir) {
+            if case .exited(let code, _) = event { exitCode = code }
+        }
+        #expect(exitCode == 0)
+
+        let raw = try String(contentsOf: marker, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        let pid = try #require(pid_t(raw))
+        spawnedPID = pid
+
+        var gone = false
+        for _ in 0..<40 {
+            if kill(pid, 0) != 0 { gone = true; break }
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(gone)
+    }
+
+    @Test func terminalRunnerStopAndWaitReapsTermTrapGrandchild() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("asky-term-trap-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let ready = dir.appendingPathComponent("ready")
+        let trapMarker = dir.appendingPathComponent("trap.pid")
+        defer {
+            if let raw = try? String(contentsOf: trapMarker, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+               let pid = pid_t(raw), pid > 1 {
+                _ = kill(pid, SIGKILL)
+            }
+            try? FileManager.default.removeItem(at: dir)
+        }
+
+        let runner = TerminalRunner(spillDirectory: dir)
+        let command = """
+            trap '/bin/sleep 15 >/dev/null 2>&1 & echo $! > "\(trapMarker.path)"; exit 0' TERM
+            echo ok > "\(ready.path)"
+            /bin/sleep 15
+            """
+        let streamTask = Task {
+            for await _ in runner.run(command, workingDirectory: dir) {}
+        }
+        for _ in 0..<80 {
+            if FileManager.default.fileExists(atPath: ready.path) { break }
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(FileManager.default.fileExists(atPath: ready.path))
+
+        await runner.stopAndWait()
+        await streamTask.value
+
+        let raw = try String(contentsOf: trapMarker, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        let trappedPID = try #require(pid_t(raw))
+        var gone = false
+        for _ in 0..<40 {
+            if kill(trappedPID, 0) != 0 { gone = true; break }
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(gone)
     }
 }
 

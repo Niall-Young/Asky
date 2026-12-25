@@ -137,7 +137,9 @@ public actor AgentHost {
     // MARK: submit / cancel
 
     public func submit(_ request: AgentRequest, onLateResult: LateResultHandler? = nil) -> AsyncStream<AgentEvent> {
-        let (stream, cont) = AsyncStream<AgentEvent>.makeStream(bufferingPolicy: .bufferingNewest(512))
+        // Use unbounded buffering so slow consumers never drop `.textDelta` or control events
+        // (`.toolCall`, `.toolResult`, `.confirmationRequired`, `.taskState`).
+        let (stream, cont) = AsyncStream<AgentEvent>.makeStream(bufferingPolicy: .unbounded)
         if tasks.values.contains(where: { $0.sessionID == request.sessionID }) {
             cont.yield(.error(taskID: request.taskID, CoreLocalization.text("当前会话已有任务正在处理，请等待完成后再试")))
             cont.finish()
@@ -162,9 +164,9 @@ public actor AgentHost {
     }
 
     /// App quit: cancel everything and make sure no helper process survives.
-    public func shutdown() async {
+    public func shutdown(grace: Duration? = nil) async {
         for id in Array(tasks.keys) { await cancel(taskID: id) }
-        await stopProcess()
+        await stopProcess(grace: grace)
     }
 
     // MARK: internals
@@ -409,17 +411,17 @@ public actor AgentHost {
         await stopProcess()
     }
 
-    private func stopProcess() async {
+    private func stopProcess(grace: Duration? = nil) async {
         if let stopping = stopTask { return await stopping.value }
         let stopping = Task {
-            await self.finishStopping()
+            await self.finishStopping(grace: grace)
             self.stopTask = nil
         }
         stopTask = stopping
         await stopping.value
     }
 
-    private func finishStopping() async {
+    private func finishStopping(grace graceOverride: Duration? = nil) async {
         idleTask?.cancel()
         idleTask = nil
         guard let p = process else {
@@ -429,13 +431,14 @@ public actor AgentHost {
         state = .stopping
         try? p.write(HostMessage.shutdown.encoded())
         p.closeInput()
-        let grace = config.shutdownGrace
+        let grace = graceOverride ?? config.shutdownGrace
+        let killDelay: Duration = grace < .seconds(1) ? .milliseconds(400) : .milliseconds(500)
         // waitForExit uses a continuation and cannot be cancelled. Racing it in a
         // task group would wait forever for the losing child before reaching kill.
         let escalation = Task {
             do { try await Task.sleep(for: grace) } catch { return }
             p.terminate(force: false)
-            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            do { try await Task.sleep(for: killDelay) } catch { return }
             p.terminate(force: true)
         }
         _ = await p.waitForExit()

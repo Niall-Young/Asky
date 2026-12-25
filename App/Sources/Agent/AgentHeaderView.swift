@@ -10,6 +10,7 @@ struct AgentGreeting: View {
     private let greeting = NSLocalizedString("你说，我在听", comment: "")
     @State private var animationStartDate: Date = .now
     @State private var isAnimating = true
+    @State private var windowActive = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -28,7 +29,7 @@ struct AgentGreeting: View {
     var body: some View {
         Group {
             if isAnimating && !reduceMotion && !greeting.isEmpty {
-                TimelineView(.animation) { timeline in
+                TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !windowActive)) { timeline in
                     let elapsed = max(0, timeline.date.timeIntervalSince(animationStartDate))
                     let progress = revealProgress(at: elapsed)
                     let cursorAlpha = cursorOpacity(at: elapsed)
@@ -59,6 +60,7 @@ struct AgentGreeting: View {
                 greetingText
             }
         }
+        .background(WindowActivityObserver(isActive: $windowActive))
         .accessibilityLabel(greeting)
         .task(id: taskKey) {
             guard !reduceMotion, !greeting.isEmpty else {

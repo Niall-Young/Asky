@@ -29,12 +29,28 @@ public struct NoteItem: Codable, Identifiable, Hashable, Sendable {
     /// First non-empty line with leading Markdown block markers stripped.
     /// Returns `nil` when the note has no visible title text so the UI can show a localized placeholder.
     public var derivedTitle: String? {
-        for rawLine in Self.splitLines(content) {
-            let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { continue }
-            let stripped = Self.stripLeadingMarkdownBlockMarkers(trimmed)
-            if !stripped.isEmpty {
-                return stripped
+        guard !content.isEmpty else { return nil }
+        var lineStart = content.startIndex
+        var index = content.startIndex
+        while index < content.endIndex {
+            let ch = content[index]
+            if ch == "\r\n" || ch == "\n" || ch == "\r" {
+                let trimmed = content[lineStart..<index].trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    let stripped = Self.stripLeadingMarkdownBlockMarkers(trimmed)
+                    if !stripped.isEmpty { return stripped }
+                }
+                index = content.index(after: index)
+                lineStart = index
+            } else {
+                index = content.index(after: index)
+            }
+        }
+        if lineStart < content.endIndex {
+            let trimmed = content[lineStart..<content.endIndex].trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                let stripped = Self.stripLeadingMarkdownBlockMarkers(trimmed)
+                if !stripped.isEmpty { return stripped }
             }
         }
         return nil

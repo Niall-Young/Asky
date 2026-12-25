@@ -11,13 +11,51 @@ struct WebJSONLDMetadata {
     var authorAvatar: String?
     var articleBody = ""
 
-    private static let jsonLDRegex = try! NSRegularExpression(pattern: #"(?is)<script\b[^>]*type\s*=\s*(?:"application/ld\+json"|'application/ld\+json'|application/ld\+json)[^>]*>([\s\S]*?)</script>"#)
-
     static func extract(in html: String) -> Self {
+        guard html.range(of: "ld+json", options: .caseInsensitive) != nil else { return Self() }
         var result = Self()
-        let ns = html as NSString
-        for match in jsonLDRegex.matches(in: html, range: NSRange(location: 0, length: ns.length)).prefix(3) {
-            result.readScript(ns.substring(with: match.range(at: 1)))
+        let bytes = Array(html.utf8)
+        let n = bytes.count
+        let scriptBytes = Array("script".utf8)
+        @inline(__always) func lower(_ b: UInt8) -> UInt8 { (b >= 0x41 && b <= 0x5A) ? (b | 0x20) : b }
+        @inline(__always) func isWord(_ b: UInt8) -> Bool {
+            (b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A) || b == 0x5F
+        }
+        func matches(_ lit: [UInt8], at idx: Int) -> Bool {
+            guard idx + lit.count <= n else { return false }
+            for o in 0..<lit.count where lower(bytes[idx + o]) != lit[o] { return false }
+            return true
+        }
+        var parsedCount = 0
+        var i = 0
+        while i + 7 < n && parsedCount < 3 {
+            if bytes[i] == 0x3C && matches(scriptBytes, at: i + 1) && !isWord(bytes[i + 7]) {
+                var openEnd = i + 7
+                while openEnd < n && bytes[openEnd] != 0x3E { openEnd += 1 }
+                guard openEnd < n else { break }
+                let openTag = String(decoding: bytes[i...openEnd], as: UTF8.self)
+                var j = openEnd + 1
+                var closeEnd: Int?
+                while j + 8 < n {
+                    if bytes[j] == 0x3C && bytes[j + 1] == 0x2F && matches(scriptBytes, at: j + 2) {
+                        var k = j + 8
+                        while k < n && (bytes[k] == 0x20 || bytes[k] == 0x09 || bytes[k] == 0x0A || bytes[k] == 0x0D) { k += 1 }
+                        if k < n && bytes[k] == 0x3E {
+                            closeEnd = k + 1
+                            break
+                        }
+                    }
+                    j += 1
+                }
+                guard let closeEnd else { break }
+                if openTag.range(of: "application/ld+json", options: .caseInsensitive) != nil {
+                    result.readScript(String(decoding: bytes[(openEnd + 1)..<j], as: UTF8.self))
+                    parsedCount += 1
+                }
+                i = closeEnd
+                continue
+            }
+            i += 1
         }
         return result
     }

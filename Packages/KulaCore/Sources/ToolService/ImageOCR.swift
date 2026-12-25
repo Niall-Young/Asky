@@ -65,12 +65,15 @@ public enum OCRHelperClient {
             signal.finish()
         }
         do { try process.run() } catch { return nil }
-        let deadline = DispatchWorkItem { [weak process] in
-            if let process { PluginProcessTree.terminate(process) }
-        }
+        let launched = PluginProcessTree.identity(of: process.processIdentifier)
         let seconds = timeout ?? timeoutSeconds(for: imageCount)
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + seconds, execute: deadline)
-        defer { deadline.cancel() }
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
+        timer.schedule(deadline: .now() + seconds)
+        timer.setEventHandler { [weak process] in
+            if let process { PluginProcessTree.terminate(process, launched: launched) }
+        }
+        timer.resume()
+        defer { timer.cancel() }
         if let stdin, let input {
             DispatchQueue.global(qos: .utility).async {
                 let writer = stdin.fileHandleForWriting
@@ -84,7 +87,7 @@ public enum OCRHelperClient {
             guard let status = await iterator.next() else { return nil }
             return (output.finishData(), status)
         } onCancel: {
-            PluginProcessTree.terminate(process)
+            PluginProcessTree.terminate(process, launched: launched)
         }
     }
 
@@ -124,8 +127,9 @@ public enum OCRHelperClient {
         let exited = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in exited.signal() }
         do { try process.run() } catch { return false }
+        let launched = PluginProcessTree.identity(of: process.processIdentifier)
         guard exited.wait(timeout: .now() + 10) == .success else {
-            PluginProcessTree.terminate(process)
+            PluginProcessTree.terminate(process, launched: launched)
             return false
         }
         return process.terminationStatus == 0 && FileManager.default.fileExists(atPath: dest.path)

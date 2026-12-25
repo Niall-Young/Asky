@@ -1251,6 +1251,10 @@ final class AppModel {
                 do { try await Task.sleep(for: .seconds(86400)) } catch { return }
                 guard let self else { return }
                 self.maintainCalculatorHistory()
+                _ = try? ActivityStore(self.store).purgeExpired()
+                Task.detached(priority: .utility) {
+                    _ = ManagedStorageSweeper.sweepScreenshotBackdropStaging(in: ScreenshotBackdropStore.defaultRoot)
+                }
                 await self.maintainConversationHistory()
             }
         }
@@ -1285,9 +1289,17 @@ final class AppModel {
 
     func shutdown() async {
         stopForTermination()
-        await tools.externalMCP.disconnectAll(shutdown: true)
-        await ToolService.shutdownSystemActions()
-        await agent?.shutdown()
+        let tools = self.tools
+        let terminal = self.terminal
+        let agent = self.agent
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { await tools.externalMCP.disconnectAll(shutdown: true) }
+            group.addTask { await ToolService.shutdownSystemActions() }
+            group.addTask { await terminal.stopAndWait() }
+            if let agent {
+                group.addTask { await agent.shutdown(grace: .milliseconds(600)) }
+            }
+        }
         if !Task.isCancelled { updater.installOnQuit() }
     }
 

@@ -126,4 +126,34 @@ import Testing
         // 200 lookups of 48 items should easily stay well under 250ms (< 1.25ms per search).
         #expect(elapsed < .milliseconds(250))
     }
+
+    @Test func inMemoryCacheCapsItemsAndQueryAffinitiesBeyondFiveThousandWrites() {
+        let usage = LauncherUsageStore(database: nil)
+        usage.loadSynchronously()
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+
+        for i in 0..<5 {
+            usage.setPinned(true, kind: .app, targetID: "/Applications/Pinned\(i).app", title: "Pinned\(i)", at: base)
+        }
+        for i in 0..<5_200 {
+            let ts = base.addingTimeInterval(Double(i))
+            usage.recordUse(
+                kind: .file,
+                targetID: "/Users/test/file-\(i).md",
+                title: "file-\(i).md",
+                query: "q\(i)",
+                at: ts
+            )
+        }
+
+        #expect(usage.cachedItemCount <= LauncherUsageStore.maxItemUsageRows + 256)
+        #expect(usage.cachedAffinityCount <= LauncherUsageStore.maxQueryAffinityRows + 256)
+        // Pinned items are never evicted by unpinned usage pressure.
+        for i in 0..<5 {
+            #expect(usage.isPinned(kind: .app, targetID: "/Applications/Pinned\(i).app"))
+        }
+        // Most recently used item survives; oldest low-score item was evicted.
+        #expect(usage.record(kind: .file, targetID: "/Users/test/file-5199.md") != nil)
+        #expect(usage.record(kind: .file, targetID: "/Users/test/file-0.md") == nil)
+    }
 }

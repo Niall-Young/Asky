@@ -29,9 +29,22 @@ public final class TerminalRunner: Sendable {
         return true
     }
 
-    private let process = OSAllocatedUnfairLock<Process?>(initialState: nil)
+    private struct ActiveProcess: @unchecked Sendable {
+        let process: Process
+        let launched: PluginProcessTree.Entry?
+    }
+
+    private final class LaunchRecord: @unchecked Sendable {
+        var launched: PluginProcessTree.Entry?
+    }
+
+    private let process = OSAllocatedUnfairLock<ActiveProcess?>(initialState: nil)
     public let memoryLimit: Int
     public let spillDirectory: URL
+
+    public static func pruneExpiredSpillLogs(in directory: URL) {
+        Spill.prune(in: directory)
+    }
 
     public init(memoryLimit: Int = 64 * 1024, spillDirectory: URL) {
         self.memoryLimit = memoryLimit
@@ -61,6 +74,7 @@ public final class TerminalRunner: Sendable {
             }
             let spill = Spill(limit: memoryLimit, directory: spillDirectory)
             let readers = OutputReaders()
+            let record = LaunchRecord()
             do {
                 for (pipe, isErr) in [(out, false), (err, true)] {
                     try readers.watch(pipe.fileHandleForReading) { data in
@@ -69,17 +83,27 @@ public final class TerminalRunner: Sendable {
                         continuation.yield(isErr ? .stderr(s) : .stdout(s))
                     }
                 }
-                p.terminationHandler = { proc in
+                p.terminationHandler = { [process] proc in
                     let code = proc.terminationStatus
+                    let launched = process.withLock { _ in record.launched }
+                    if let launched,
+                       !PluginProcessTree.members(ofGroup: proc.processIdentifier, startedAfter: launched).isEmpty {
+                        PluginProcessTree.terminate(proc, launched: launched, wait: true)
+                    }
+                    process.withLock { current in
+                        if current?.process === proc { current = nil }
+                    }
                     readers.finish {
                         continuation.yield(.exited(code: code, spilledOutput: spill.finish()))
                         continuation.finish()
                     }
                 }
                 try process.withLock { current in
-                    if let current { Self.stop(current) }
+                    if let current { Self.stop(current.process, launched: current.launched) }
                     try p.run()
-                    current = p
+                    let identity = PluginProcessTree.identity(of: p.processIdentifier)
+                    record.launched = identity
+                    current = ActiveProcess(process: p, launched: identity)
                 }
             } catch {
                 p.terminationHandler = nil
@@ -93,24 +117,46 @@ public final class TerminalRunner: Sendable {
                 return
             }
 
-            continuation.onTermination = { reason in
+            continuation.onTermination = { [process] reason in
                 if case .cancelled = reason {
-                    Self.stop(p)
+                    let launched = process.withLock { _ in record.launched }
+                    Self.stop(p, launched: launched)
                     readers.cancel()
                 }
             }
         }
     }
 
-    public var isRunning: Bool { process.withLock { $0?.isRunning == true } }
+    public var isRunning: Bool { process.withLock { $0?.process.isRunning == true } }
 
     /// Terminates the running command (SIGTERM, then SIGKILL after 300 ms).
     public func stop() {
-        if let p = process.withLock({ $0 }) { Self.stop(p) }
+        if let active = process.withLock({ $0 }) {
+            Self.stop(active.process, launched: active.launched)
+        }
     }
 
-    private static func stop(_ p: Process) {
-        PluginProcessTree.terminate(p)
+    /// Terminates the running command and waits synchronously for its process tree to exit.
+    public func stopAndWait() {
+        if let active = process.withLock({ $0 }) {
+            PluginProcessTree.terminate(active.process, launched: active.launched, wait: true)
+        }
+    }
+
+    /// Terminates the running command and awaits full process-tree cleanup off the cooperative pool.
+    public func stopAndWait() async {
+        let active = process.withLock { $0 }
+        guard let active else { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global(qos: .utility).async {
+                PluginProcessTree.terminate(active.process, launched: active.launched, wait: true)
+                continuation.resume()
+            }
+        }
+    }
+
+    private static func stop(_ p: Process, launched: PluginProcessTree.Entry?) {
+        PluginProcessTree.terminate(p, launched: launched)
     }
 
     /// Sources are installed before launch. Their cancellation handlers run after the

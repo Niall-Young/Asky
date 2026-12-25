@@ -157,7 +157,9 @@ final class LauncherFileMetadataSearch: @unchecked Sendable {
         case recentlyUsed
     }
 
-    private let finishBox = OSAllocatedUnfairLock<(@Sendable (Bool) -> Void)?>(initialState: nil)
+    private let finishBox = OSAllocatedUnfairLock<(cancelled: Bool, finish: (@Sendable (Bool) -> Void)?)>(
+        initialState: (cancelled: false, finish: nil)
+    )
 
     func run(
         text: String,
@@ -171,7 +173,11 @@ final class LauncherFileMetadataSearch: @unchecked Sendable {
         return await withTaskCancellationHandler {
             await collect(text: text, scopes: scopes, timeout: timeout, limit: limit, type: type, matchMode: matchMode)
         } onCancel: {
-            self.finishBox.withLock { $0 }?(true)
+            let finish = self.finishBox.withLock { state -> (@Sendable (Bool) -> Void)? in
+                state.cancelled = true
+                return state.finish
+            }
+            finish?(true)
         }
     }
 
@@ -257,12 +263,20 @@ final class LauncherFileMetadataSearch: @unchecked Sendable {
                     state.observer = nil
                     state.deadline?.cancel()
                     state.deadline = nil
-                    self.finishBox.withLock { $0 = nil }
+                    self.finishBox.withLock { $0.finish = nil }
                     continuation.resume(returning: paths)
                 }
             }
 
-            self.finishBox.withLock { $0 = finishOnQueue }
+            let cancelledEarly = self.finishBox.withLock { state -> Bool in
+                if state.cancelled { return true }
+                state.finish = finishOnQueue
+                return false
+            }
+            if cancelledEarly {
+                continuation.resume(returning: [])
+                return
+            }
             state.observer = NotificationCenter.default.addObserver(
                 forName: .NSMetadataQueryDidFinishGathering,
                 object: state.query,

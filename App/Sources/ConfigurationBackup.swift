@@ -1085,6 +1085,34 @@ enum ConfigurationBackupService {
         return data
     }
 
+    static func exportToFile(
+        url: URL,
+        from app: AppModel,
+        sections: Set<BackupSection> = BackupSection.all
+    ) throws {
+        let data = try exportData(from: app, sections: sections)
+        try data.write(to: url, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+
+    static func previewImport(
+        fromFileAt url: URL,
+        currentApp app: AppModel
+    ) throws -> ConfigurationImportPreview {
+        let values = try url.resourceValues(forKeys: [.fileSizeKey])
+        if let size = values.fileSize, size > AskyConfigurationBackup.maxImportFileBytes {
+            throw ConfigurationBackupError.fileTooLarge(
+                maxMegabytes: AskyConfigurationBackup.maxImportFileBytes / (1024 * 1024)
+            )
+        }
+        let data = try Data(contentsOf: url)
+        return try previewImport(
+            from: data,
+            sourceFileName: url.lastPathComponent,
+            currentApp: app
+        )
+    }
+
     /// Parses and strictly validates backup JSON offline without modifying any app state,
     /// returning a structured preview summary for the confirmation dialog.
     static func previewImport(
@@ -1169,7 +1197,6 @@ enum ConfigurationBackupService {
         do {
             if !sections.settingsKeys.isEmpty { try write(target.settings, for: AppSettings.key) }
             if !sections.preferenceKeys.isEmpty { try write(target.preferences, for: SettingsPreferences.key) }
-            if sections.contains(.snippets) { try write(target.snippets, for: SnippetStore.storageKey) }
             if sections.contains(.models) {
                 try write(target.modelCatalog, for: ModelSettings.profilesKey)
                 if let config = target.modelCatalog.activeProfile?.configuration {
@@ -1185,7 +1212,12 @@ enum ConfigurationBackupService {
         let rollbackURL = writeRollbackSnapshotIfPossible(from: app)
 
         do {
-            try app.store.replaceSettings(updates, beforeCommit: beforeCommit)
+            try app.store.replaceSettings(updates, beforeCommit: {
+                if sections.contains(.snippets) {
+                    try app.snippetStore.replaceAll(target.snippets)
+                }
+                try beforeCommit?()
+            })
         } catch {
             throw ConfigurationBackupError.persistenceFailed(error.localizedDescription)
         }

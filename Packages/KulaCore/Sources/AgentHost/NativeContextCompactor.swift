@@ -13,7 +13,7 @@ import Contracts
 ///   - Triggered by real provider `prompt_tokens` or conservative UTF-8 byte budget, and reactively on `contextTooLong`.
 ///   - Supports both multi-turn user boundaries and single-turn multi-tool chains (keeping recent tool groups intact
 ///     and preserving the original user request verbatim).
-enum NativeContextCompactor {
+package enum NativeContextCompactor {
     static let byteThreshold = 280_000
     static let promptTokenThreshold = 96_000
 
@@ -28,7 +28,7 @@ enum NativeContextCompactor {
     private static let acknowledgment: JSONValue = ["role": "assistant", "content": "已了解此前会话上下文"]
     static let toolContextNotice = "工具返回内容已按本轮上下文预算截取；仅依据保留片段作答，需要更多细节时可缩小范围重新查询。"
 
-    enum SplitPlan: Equatable {
+    package enum SplitPlan: Equatable {
         /// Multi-turn session: summarize `messages[..<boundary]`, keep `messages[boundary...]` (starts with `user`).
         case multiTurn(boundary: Int)
         /// Single-turn tool chain: summarize `messages[..<splitIndex]` while preserving original user prompt
@@ -55,7 +55,7 @@ enum NativeContextCompactor {
         messages.reduce(0) { $0 + $1.canonicalData().count }
     }
 
-    static func shouldCompact(messages: [JSONValue], lastPromptTokens: Int?) -> Bool {
+    package static func shouldCompact(messages: [JSONValue], lastPromptTokens: Int?) -> Bool {
         if let tokens = lastPromptTokens, tokens >= promptTokenThreshold {
             return true
         }
@@ -68,7 +68,7 @@ enum NativeContextCompactor {
     /// byte-identical as new ones arrive (preserving prompt prefix caching across continuation rounds).
     /// Web prose instead keeps the newest evidence, so an appended web result may shrink older web
     /// excerpts that no longer fit the prose budget.
-    static func projectForRequest(_ messages: [JSONValue], aggressiveFold: Bool = false) -> [JSONValue] {
+    package static func projectForRequest(_ messages: [JSONValue], aggressiveFold: Bool = false) -> [JSONValue] {
         var projected = NativeWebContext.messages(messages)
         projected = applySequentialToolBudget(projected)
         if aggressiveFold {
@@ -78,7 +78,7 @@ enum NativeContextCompactor {
     }
 
     /// Computes a safe compaction split boundary without ever breaking `assistant(tool_calls)` / `tool` pairs.
-    static func splitPlan(for messages: [JSONValue], aggressive: Bool = false) -> SplitPlan? {
+    package static func splitPlan(for messages: [JSONValue], aggressive: Bool = false) -> SplitPlan? {
         guard let active = messages.lastIndex(where: { $0["role"] == "user" }) else { return nil }
         // A saved handoff (including older sessions without the acknowledgment) is
         // already compact. Only another actual turn warrants a new history summary.
@@ -100,13 +100,13 @@ enum NativeContextCompactor {
 
     /// Prepares the slice to send to the compaction model: folds older bulky tool outputs and bounds
     /// oversized individual messages so the compaction call itself will not fail with `contextTooLong`.
-    static func prepareCompactionInput(_ old: [JSONValue]) -> [JSONValue] {
+    package static func prepareCompactionInput(_ old: [JSONValue]) -> [JSONValue] {
         let folded = foldOlderToolOutputs(old, keepRecentGroups: 1).messages
         return folded.map { boundMessageForCompaction($0, maxBytes: maxCompactionMessageBytes) }
     }
 
     /// Builds the compacted message list from the LLM summary text and the active split plan.
-    static func applySummary(_ summaryText: String, to messages: [JSONValue], plan: SplitPlan) -> [JSONValue] {
+    package static func applySummary(_ summaryText: String, to messages: [JSONValue], plan: SplitPlan) -> [JSONValue] {
         let cleaned = summaryText.trimmingCharacters(in: .whitespacesAndNewlines)
         switch plan {
         case .multiTurn(let boundary):

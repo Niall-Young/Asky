@@ -28,6 +28,13 @@ def strip_swift_line_comments(text: str) -> str:
     return re.sub(r'(?m)^\s*//.*$', '', text)
 
 
+DIRECT_ACTIONS_PROCESS_ALLOWLIST = {
+    'Terminal.swift',
+    'Shortcuts.swift',
+    'ProcessSupport.swift',
+}
+
+
 def check_toolservice_boundary(root: Path) -> list[str]:
     """Rule E1: App, AgentHost, and MCPBridge must not bypass ToolService to call system APIs directly."""
     errors: list[str] = []
@@ -52,6 +59,32 @@ def check_toolservice_boundary(root: Path) -> list[str]:
                 for match in pattern.finditer(source):
                     line = source.count('\n', 0, match.start()) + 1
                     errors.append(f'{path.relative_to(root)}:{line}: {label} bypasses ToolService')
+
+    direct_actions = root / 'Packages/KulaCore/Sources/DirectActions'
+    if direct_actions.exists():
+        process_re = re.compile(r'\bProcess\s*\(')
+        for path in sorted(direct_actions.rglob('*.swift')):
+            if path.name in DIRECT_ACTIONS_PROCESS_ALLOWLIST:
+                continue
+            source = strip_swift_line_comments(path.read_text(encoding='utf-8'))
+            for match in process_re.finditer(source):
+                line = source.count('\n', 0, match.start()) + 1
+                errors.append(
+                    f'{path.relative_to(root)}:{line}: [E1] direct Foundation.Process instantiation in DirectActions '
+                    'is restricted to allowlisted runners'
+                )
+
+    app_sources = root / 'App/Sources'
+    if app_sources.exists():
+        data_contents_re = re.compile(r'\bData\s*\(\s*contentsOf\s*:')
+        for path in sorted(app_sources.rglob('*View.swift')):
+            source = strip_swift_line_comments(path.read_text(encoding='utf-8'))
+            for match in data_contents_re.finditer(source):
+                line = source.count('\n', 0, match.start()) + 1
+                errors.append(
+                    f'{path.relative_to(root)}:{line}: [E1] SwiftUI view must not call Data(contentsOf:) directly; '
+                    'move file I/O into a service or store'
+                )
     return errors
 
 
@@ -342,14 +375,24 @@ def check_no_press_feedback(root: Path) -> list[str]:
 
 COLOR_RAW_ALLOWLIST_FILES = {
     'BrandColor.swift',
-    'SurfaceWindow.swift',
     'LauncherFunctionIcon.swift',
-    'ChatShareCard.swift',
     'ClipboardColor.swift',
 }
 
 # Minimal symbol/block-scoped exemptions for visual-domain palettes embedded inside larger files.
 COLOR_RAW_ALLOWLIST_BLOCKS: dict[str, tuple[re.Pattern[str], ...]] = {
+    'SurfaceWindow.swift': (
+        re.compile(r'\bprivate\s+final\s+class\s+InactiveGlassTintView\b'),
+        re.compile(r'\benum\s+SolidWindowPalette\b'),
+    ),
+    'ChatShareCard.swift': (
+        re.compile(r'\bfinal\s+class\s+ShareCardBackdropCache\b'),
+        re.compile(r'\bstruct\s+ChatShareCardContent\b'),
+        re.compile(r'\bprivate\s+struct\s+ShareCardFrostedGlassStyle\b'),
+        re.compile(r'\bprivate\s+struct\s+ChatSharePreviewSheet\b'),
+        re.compile(r'\bprivate\s+struct\s+ShareScopeOptionButton\b'),
+        re.compile(r'\bprivate\s+struct\s+ShareCircleActionButton\b'),
+    ),
     'ChatMarkdownView.swift': (re.compile(r'\bprivate\s+enum\s+ChatSyntaxPalette\b'),),
     'AgentIdentityCards.swift': (re.compile(r'\bvar\s+fallbackBaseColors\s*:\s*\[Color\]'),),
     'ContentPreviewWindow.swift': (re.compile(r'\bprivate\s+static\s+func\s+dynamic\s*\(\s*_\s+light\s*:\s*UInt32'),),
@@ -1505,16 +1548,40 @@ def _executor_at(scopes, pos: int) -> str | None:
 
 
 def check_cooperative_pool_blocking(root: Path) -> list[str]:
-    """E27: A nested Task switches back to the pool even inside dispatched work."""
+    """E27: Block cooperative-pool blocking calls and legacy ObjC-throwing FileHandle APIs."""
     errors = []
     methods = ('waitUntilExit', 'readToEnd', 'readDataToEndOfFile')
     blocking = re.compile(r'\.\s*(' + '|'.join(methods) + r')\s*\(')
-    for rel, code in _runtime_sources(root, methods):
+    getaddrinfo_re = re.compile(r'\bgetaddrinfo\s*\(')
+    objc_fh_re = re.compile(r'\.\s*(availableData\b|readDataToEndOfFile\s*\(\s*\))')
+    for rel, code in _runtime_sources(root, (*methods, 'availableData', 'getaddrinfo')):
+        file_hits: list[tuple[int, str]] = []
+        for call in objc_fh_re.finditer(code):
+            file_hits.append((
+                call.start(),
+                _runtime_error(rel, code, call.start(),
+                    f'[E27] .{call[1].strip()} throws uncatchable ObjC NSFileHandleOperationException. '
+                    'Use throwing read(upToCount:) or readToEnd().'),
+            ))
         scopes = sorted(_execution_scopes(code), reverse=True)
         for call in blocking.finditer(code):
+            if call[1] == 'readDataToEndOfFile':
+                continue
             if _executor_at(scopes, call.start()) in ('pool', 'detached'):
-                errors.append(_runtime_error(rel, code, call.start(),
-                    f'[E27] {call[1]} blocks the cooperative pool. Offload to GCD or blockingWork.'))
+                file_hits.append((
+                    call.start(),
+                    _runtime_error(rel, code, call.start(),
+                        f'[E27] {call[1]} blocks the cooperative pool. Offload to GCD or blockingWork.'),
+                ))
+        for call in getaddrinfo_re.finditer(code):
+            if _executor_at(scopes, call.start()) in ('pool', 'detached'):
+                file_hits.append((
+                    call.start(),
+                    _runtime_error(rel, code, call.start(),
+                        '[E27] getaddrinfo blocks the cooperative pool. Offload to GCD or blockingWork.'),
+                ))
+        file_hits.sort(key=lambda item: item[0])
+        errors.extend(msg for _, msg in file_hits)
     return errors
 
 
@@ -1576,11 +1643,51 @@ def check_wkwebview_preview_security(root: Path) -> list[str]:
                     or urls[0].strip() != urls[1].strip()):
                 errors.append(_runtime_error(rel, code, call.start(),
                     '[E28] Scope allowingReadAccessTo to the same resolved file, never its parent directory.'))
+
+    gen_service = root / 'Packages/KulaCore/Sources/ToolService/GeneratedFileService.swift'
+    if gen_service.exists():
+        raw_gen = gen_service.read_text(encoding='utf-8')
+        code_gen = _swift_code(raw_gen)
+        required_blocked = ('"terminal"', '"command"', '"workflow"', '"app"', '"webloc"')
+        missing = [ext for ext in required_blocked if ext not in raw_gen]
+        if missing:
+            errors.append(
+                f'Packages/KulaCore/Sources/ToolService/GeneratedFileService.swift: [E28] must block dangerous '
+                f'auto-open extensions: {", ".join(missing)}'
+            )
+        open_fn = _find_type_body(code_gen, re.compile(r'\bfunc\s+openWithDefaultApp\b[^{]*\{'))
+        for _, body, start in open_fn:
+            if 'NSWorkspace.shared.open' in body and 'isDangerousToAutoOpen' not in body:
+                errors.append(_runtime_error(
+                    Path('Packages/KulaCore/Sources/ToolService/GeneratedFileService.swift'),
+                    code_gen, start,
+                    '[E28] GeneratedFileService.openWithDefaultApp must reject dangerous executable/script extensions before NSWorkspace.shared.open.'
+                ))
+
+    for guarded_rel in ('App/Sources/AgentModel.swift', 'App/Sources/ContentPreviewWindow.swift'):
+        guarded_path = root / guarded_rel
+        if not guarded_path.exists():
+            continue
+        code = _swift_code(guarded_path.read_text(encoding='utf-8'))
+        for call in re.finditer(r'\bNSWorkspace\s*\.\s*shared\s*\.\s*open\s*\(', code):
+            errors.append(_runtime_error(
+                Path(guarded_rel), code, call.start(),
+                '[E28] Preview/generated-file open paths must route through GeneratedFileService.openWithDefaultApp instead of raw NSWorkspace.shared.open.'
+            ))
     return errors
 
 
+WAIT_UNTIL_EXIT_ALLOWLIST = {
+    'Packages/KulaCore/Sources/DirectActions/Shortcuts.swift',
+    'Packages/KulaCore/Sources/ToolService/LocalAIProcess.swift',
+    'Packages/KulaCore/Sources/ToolService/PluginProcess.swift',
+    'Packages/KulaCore/Sources/ToolService/PluginWorker.swift',
+    'Packages/KulaCore/Sources/ToolService/SystemActionSupport.swift',
+}
+
+
 def check_subprocess_tree_termination(root: Path) -> list[str]:
-    """E29: Only the process-tree implementations may signal individual PIDs."""
+    """E29: Process-tree termination, bounded waitUntilExit runners, and macOS logout/shutdown safety."""
     errors = []
     modules = {
         'Packages/KulaCore/Sources/DirectActions/ProcessSupport.swift',
@@ -1588,13 +1695,27 @@ def check_subprocess_tree_termination(root: Path) -> list[str]:
         'Packages/KulaCore/Sources/ToolService/PluginProcess.swift',
     }
     raw_kill = re.compile(r'\b(?:(?:Darwin|Glibc|Foundation|C|libc)\s*\.\s*)?kill\s*\(')
-    for rel, code in _runtime_sources(root, ('kill',)):
-        if rel.as_posix() in modules:
-            continue
-        for call in raw_kill.finditer(code):
-            if not re.search(r'(?:\bfunc\s+|\.\s*)$', code[:call.start()]):
+    wait_exit = re.compile(r'\.\s*waitUntilExit\s*\(')
+    for rel, code in _runtime_sources(root, ('kill', 'waitUntilExit')):
+        if rel.as_posix() not in modules:
+            for call in raw_kill.finditer(code):
+                if not re.search(r'(?:\bfunc\s+|\.\s*)$', code[:call.start()]):
+                    errors.append(_runtime_error(rel, code, call.start(),
+                        '[E29] Raw kill can orphan descendants. Use PluginProcessTree.terminate for the process tree.'))
+        if rel.as_posix() not in WAIT_UNTIL_EXIT_ALLOWLIST:
+            for call in wait_exit.finditer(code):
                 errors.append(_runtime_error(rel, code, call.start(),
-                    '[E29] Raw kill can orphan descendants. Use PluginProcessTree.terminate for the process tree.'))
+                    '[E29] Raw waitUntilExit() is restricted to allowlisted bounded process runners.'))
+
+    asky_app = root / 'App/Sources/AskyApp.swift'
+    if asky_app.exists():
+        code = _swift_code(asky_app.read_text(encoding='utf-8'))
+        for _, body, start in _find_type_body(code, re.compile(r'\bfunc\s+applicationShouldTerminate\b[^{]*\{')):
+            if re.search(r'\.terminateCancel\b', body):
+                errors.append(_runtime_error(
+                    Path('App/Sources/AskyApp.swift'), code, start,
+                    '[E29] applicationShouldTerminate must never return .terminateCancel for macOS logout/shutdown AppleEvents.'
+                ))
     return errors
 
 
@@ -1653,11 +1774,138 @@ def check_ui_lifecycle_and_io_hazards(root: Path) -> list[str]:
                             continue
                         errors.append(_runtime_error(rel, code, base + offset + call.start(),
                             '[E30] Move synchronous NSWorkspace/FileManager I/O out of SwiftUI View.body.'))
-        if 'didResignActiveNotification' not in code:
+        if 'didResignActiveNotification' not in code or 'activeSpaceDidChangeNotification' not in code:
             for match in level.finditer(code):
                 if _interactive_overlay(code, match):
                     errors.append(_runtime_error(rel, code, match.start(),
-                        '[E30] Interactive .screenSaver overlays must handle didResignActiveNotification.'))
+                        '[E30] Interactive .screenSaver overlays must handle both didResignActiveNotification '
+                        'and activeSpaceDidChangeNotification.'))
+    return errors
+
+
+def check_animation_timeline_discipline(root: Path) -> list[str]:
+    """Rule E31: TimelineView(.animation...) in App/Sources must specify both minimumInterval: and paused:."""
+    errors: list[str] = []
+    app_sources = root / 'App/Sources'
+    if not app_sources.exists():
+        return errors
+    timeline_re = re.compile(r'\bTimelineView\s*\(')
+    for path in sorted(app_sources.rglob('*.swift')):
+        code = _swift_code(path.read_text(encoding='utf-8'))
+        rel = path.relative_to(root)
+        for match in timeline_re.finditer(code):
+            open_paren = match.end() - 1
+            close_end = _skip_balanced(code, open_paren, '(', ')')
+            args = code[open_paren + 1 : max(open_paren + 1, close_end - 1)]
+            if '.animation' not in args:
+                continue
+            if 'minimumInterval:' not in args or 'paused:' not in args:
+                errors.append(_runtime_error(
+                    rel, code, match.start(),
+                    '[E31] TimelineView(.animation...) must explicitly specify both minimumInterval: and paused: '
+                    'to avoid uncapped 120Hz or background idle rendering.'
+                ))
+    return errors
+
+
+def check_menu_navigation_and_settings_bindings(root: Path) -> list[str]:
+    """Rule E32: Menus/pickers clamp selection without modulo wrap, and Settings text fields never bind $app.settings.* directly."""
+    errors: list[str] = []
+    app_sources = root / 'App/Sources'
+    if not app_sources.exists():
+        return errors
+
+    modulo_count_re = re.compile(r'%\s*[A-Za-z0-9_.]+\.count\b')
+    for path in sorted(app_sources.rglob('*.swift')):
+        if 'Menu' not in path.name and 'Picker' not in path.name:
+            continue
+        code = _swift_code(path.read_text(encoding='utf-8'))
+        rel = path.relative_to(root)
+        for match in modulo_count_re.finditer(code):
+            errors.append(_runtime_error(
+                rel, code, match.start(),
+                '[E32] Scrollable menus and pickers must clamp selection at ends (use MenuSelectionNavigation), '
+                'never wrap around with % *.count.'
+            ))
+
+    settings_dir = app_sources / 'Settings'
+    if settings_dir.exists():
+        field_re = re.compile(r'\b(?:SettingsTextField|TextField)\s*\(')
+        for path in sorted(settings_dir.rglob('*.swift')):
+            code = _swift_code(path.read_text(encoding='utf-8'))
+            rel = path.relative_to(root)
+            for match in field_re.finditer(code):
+                open_paren = match.end() - 1
+                close_end = _skip_balanced(code, open_paren, '(', ')')
+                args = code[open_paren + 1 : max(open_paren + 1, close_end - 1)]
+                if '$app.settings.' in args:
+                    errors.append(_runtime_error(
+                        rel, code, match.start(),
+                        '[E32] Settings text fields must not bind directly to $app.settings.* (causes per-keystroke full settings writes); '
+                        'use local @State with debounced/commit persistence.'
+                    ))
+    return errors
+
+
+def check_resource_and_timer_leak_guards(root: Path) -> list[str]:
+    """Rule E33: Guard against strong Timer(target: self), leaking dlopen(), and missing memory-pressure cache purges."""
+    errors: list[str] = []
+    app_sources = root / 'App/Sources'
+    if app_sources.exists():
+        timer_re = re.compile(r'\bTimer(?:\s*\.\s*scheduledTimer)?\s*\(')
+        for path in sorted(app_sources.rglob('*.swift')):
+            code = _swift_code(path.read_text(encoding='utf-8'))
+            rel = path.relative_to(root)
+            for match in timer_re.finditer(code):
+                open_paren = match.end() - 1
+                close_end = _skip_balanced(code, open_paren, '(', ')')
+                args = code[open_paren + 1 : max(open_paren + 1, close_end - 1)]
+                if re.search(r'\btarget\s*:\s*self\b', args) and re.search(r'\bselector\s*:', args):
+                    errors.append(_runtime_error(
+                        rel, code, match.start(),
+                        '[E33] Timer(target: self, selector:) creates a retain cycle. Use a block-based Timer with [weak self].'
+                    ))
+
+    dlopen_re = re.compile(r'\bdlopen\s*\(')
+    static_let_init_re = re.compile(r'\bstatic\s+let\b[^;{}]*=\s*$')
+    for rel, code in _runtime_sources(root, ('dlopen',)):
+        for match in dlopen_re.finditer(code):
+            prefix = code[max(0, match.start() - 160) : match.start()]
+            if static_let_init_re.search(prefix):
+                continue
+            func_name, func_body = _enclosing_func_body(code, match.start())
+            if func_name is None:
+                # Inside a computed property or top-level block: require dlclose inside its innermost braces.
+                open_brace = code.rfind('{', 0, match.start())
+                span = _extract_brace_block(code, open_brace) if open_brace != -1 else None
+                scope_body = code[span[0]:span[1]] if span and span[0] <= match.start() < span[1] else ''
+            else:
+                scope_body = func_body
+            if 'dlclose(' not in scope_body:
+                errors.append(_runtime_error(
+                    rel, code, match.start(),
+                    '[E33] dlopen() must either be stored in a one-time `static let` handle or paired with dlclose() in the same function.'
+                ))
+
+    asky_app = root / 'App/Sources/AskyApp.swift'
+    if asky_app.exists():
+        code = _swift_code(asky_app.read_text(encoding='utf-8'))
+        pressure_fns = _find_type_body(code, re.compile(r'\bfunc\s+handleMemoryPressure\b[^{]*\{'))
+        if not pressure_fns:
+            errors.append('App/Sources/AskyApp.swift: [E33] handleMemoryPressure is missing')
+        else:
+            required_purges = (
+                'ScreenshotBackdropStore.shared.purge()',
+                'PreviewGradients.purge()',
+                'ShareCardBackdropCache.shared.purge()',
+            )
+            for _, body, start in pressure_fns:
+                for call in required_purges:
+                    if call not in body:
+                        errors.append(_runtime_error(
+                            Path('App/Sources/AskyApp.swift'), code, start,
+                            f'[E33] handleMemoryPressure must call {call} to release large image caches under memory pressure.'
+                        ))
     return errors
 
 
@@ -1689,6 +1937,9 @@ def run_all_checks(root: Path) -> list[str]:
         check_wkwebview_preview_security,
         check_subprocess_tree_termination,
         check_ui_lifecycle_and_io_hazards,
+        check_animation_timeline_discipline,
+        check_menu_navigation_and_settings_bindings,
+        check_resource_and_timer_leak_guards,
     ]
     errors: list[str] = []
     for check in checks:
@@ -1704,7 +1955,7 @@ def main() -> int:
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
-    print('PASS: all repository rule checks passed (E1-E30)')
+    print('PASS: all repository rule checks passed (E1-E33)')
     return 0
 
 

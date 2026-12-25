@@ -12,7 +12,11 @@ final class NotepadModel {
     let store: NotepadStore
     let images: NotepadImages
 
-    private(set) var notes: [NoteItem] = []
+    private(set) var notes: [NoteItem] = [] {
+        didSet {
+            notesRevision &+= 1
+        }
+    }
     private(set) var selectedNoteID: String?
     var draftText: String = ""
     enum Picker { case notes, actions }
@@ -55,7 +59,11 @@ final class NotepadModel {
     @ObservationIgnored private var frameSaveTask: Task<Void, Never>?
     @ObservationIgnored private var pendingPins: [String: Bool] = [:]
     @ObservationIgnored private var pendingNote: NoteItem?
+    @ObservationIgnored private var pendingNoteVersion: UInt64 = 0
     @ObservationIgnored private var lastSavedFrame: NotepadWindowRect?
+    @ObservationIgnored private var notesRevision: UInt64 = 0
+    @ObservationIgnored private var cachedFilterKey: (query: String, revision: UInt64)?
+    @ObservationIgnored private var cachedFilteredNotes: [NoteItem] = []
     private let saveQueue = DispatchQueue(label: "app.asky.notepad.saves", qos: .utility)
 
     private static let saveDebounceNanoseconds: UInt64 = 1_000_000_000
@@ -89,7 +97,14 @@ final class NotepadModel {
     }
 
     var filteredNotes: [NoteItem] {
-        NotepadStore.search(searchQuery, in: notes)
+        let key = (query: searchQuery, revision: notesRevision)
+        if let cached = cachedFilterKey, cached.query == key.query, cached.revision == key.revision {
+            return cachedFilteredNotes
+        }
+        let result = NotepadStore.search(searchQuery, in: notes)
+        cachedFilterKey = key
+        cachedFilteredNotes = result
+        return result
     }
 
     var activeNoteTitle: String {
@@ -229,6 +244,7 @@ final class NotepadModel {
         guard let id = selectedNoteID, let index = notes.firstIndex(where: { $0.id == id }) else { return }
         notes[index].content = newText
         notes[index].updatedAt = Date()
+        pendingNoteVersion &+= 1
         pendingNote = notes[index]
         // Move only on the first edit after switching to an older note.
         if index > 0, notes[index - 1].isPinned == notes[index].isPinned {
@@ -260,31 +276,59 @@ final class NotepadModel {
 
     // Only termination needs a synchronous barrier. UI transitions use the
     // in-memory snapshot immediately and enqueue writes in selection order.
+    // Pending dirty state is cleared only after the matching write succeeds on disk.
     private func submitPendingSave(wait: Bool) {
         saveTask = nil
         guard wait || pendingNote != nil || !pendingPins.isEmpty else { return }
-        let save: @Sendable () -> Void = { [store, pins = pendingPins, note = pendingNote] in
-            for (id, pinned) in pins {
+        let pinsSnapshot = pendingPins
+        let noteSnapshot = pendingNote
+        let noteVersion = pendingNoteVersion
+        let perform: @Sendable () -> (succeededPins: [String: Bool], noteSaved: Bool) = { [store] in
+            var succeededPins: [String: Bool] = [:]
+            for (id, pinned) in pinsSnapshot {
                 do {
                     try store.setPinned(pinned, id: id)
+                    succeededPins[id] = pinned
                 } catch {
                     NSLog("Notepad setPinned failed: %@", error.localizedDescription)
                 }
             }
-            if let note {
+            var noteSaved = false
+            if let noteSnapshot {
                 do {
-                    _ = try store.updateNote(id: note.id, content: note.content, now: note.updatedAt)
+                    _ = try store.updateNote(id: noteSnapshot.id, content: noteSnapshot.content, now: noteSnapshot.updatedAt)
+                    noteSaved = true
                 } catch {
                     NSLog("Notepad updateNote failed: %@", error.localizedDescription)
                 }
             }
+            return (succeededPins, noteSaved)
         }
-        pendingPins.removeAll()
-        pendingNote = nil
+        let applyOutcome: @MainActor ([String: Bool], Bool) -> Void = { [weak self] succeededPins, noteSaved in
+            guard let self else { return }
+            for (id, pinned) in succeededPins where self.pendingPins[id] == pinned {
+                self.pendingPins.removeValue(forKey: id)
+            }
+            if noteSnapshot != nil {
+                if noteSaved {
+                    if self.pendingNoteVersion == noteVersion {
+                        self.pendingNote = nil
+                    }
+                } else {
+                    NSLog("Notepad preserving unsaved draft in memory after disk write failure")
+                }
+            }
+        }
         if wait {
-            saveQueue.sync(execute: save)
+            let outcome = saveQueue.sync(execute: perform)
+            applyOutcome(outcome.succeededPins, outcome.noteSaved)
         } else {
-            saveQueue.async(execute: save)
+            saveQueue.async {
+                let outcome = perform()
+                Task { @MainActor in
+                    applyOutcome(outcome.succeededPins, outcome.noteSaved)
+                }
+            }
         }
     }
 
@@ -445,7 +489,7 @@ final class NotepadModel {
         guard let index = notes.firstIndex(where: { $0.id == id }) else { return false }
         do {
             let wasSelected = (selectedNoteID == id || selectedNoteID == nil)
-            _ = try store.deleteNote(id: id)
+            _ = try store.removeNote(id: id)
             if let deleted = notes.first(where: { $0.id == id }) { images.trackReferences(in: deleted.content) }
             // A queued write may still be pending for a different note.
             notes.removeAll { $0.id == id }

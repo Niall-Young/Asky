@@ -43,7 +43,12 @@ final class ProactiveReminders: NSObject {
         super.init()
     }
 
+    isolated deinit {
+        stop()
+    }
+
     func start() {
+        stop()
         Task { await LegacyReminderNotifications.removeAll() }
 
         let nc = NotificationCenter.default, ws = NSWorkspace.shared.notificationCenter
@@ -91,6 +96,11 @@ final class ProactiveReminders: NSObject {
         }
     }
 
+    private final class EventStoreBox: @unchecked Sendable {
+        let store: EKEventStore
+        init(_ store: EKEventStore) { self.store = store }
+    }
+
     private func reconcile() async {
         let s = app.settings
         guard s.proactiveReminders, s.enabledSources.contains(.calendar), app.native.eventKit.calendarAuthorized else {
@@ -98,12 +108,19 @@ final class ProactiveReminders: NSObject {
             return
         }
         let now = Date()
-        let events = ToolService.upcomingEvents(in: app.native.eventKit.store, now: now)
+        let eventStoreBox = EventStoreBox(app.native.eventKit.store)
+        let events = await Task.detached(priority: .utility) {
+            ToolService.upcomingEvents(in: eventStoreBox.store, now: now)
+        }.value
+        guard !Task.isCancelled else { return }
         let insights = await smartSuggestions(events: events, settings: s, now: now)
         guard !Task.isCancelled else { return }
-        guard let outcome = try? scheduler.reconcile(events: events, insights: insights,
-                                                     travelEnabled: s.enabledSources.contains(.maps), now: now) else { return }
-        guard !Task.isCancelled else { return }
+        let scheduler = self.scheduler
+        let travelEnabled = s.enabledSources.contains(.maps)
+        let outcome = await Task.detached(priority: .utility) {
+            try? scheduler.reconcile(events: events, insights: insights, travelEnabled: travelEnabled, now: now)
+        }.value
+        guard let outcome, !Task.isCancelled else { return }
         for id in outcome.cancel { withdrawCard(id) }
         armDelivery()
     }

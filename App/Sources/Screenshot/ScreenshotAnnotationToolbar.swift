@@ -72,17 +72,17 @@ struct ScreenshotAnnotationInspector: View {
                     ToolbarDivider()
                 }
                 if tool == .mosaic {
-                    ToolbarIconButton(symbol: "mosaic", tooltip: L10n.text("马赛克"), selected: style.privacy == .pixelate) {
+                    ScreenshotToolbarIconButton(symbol: "mosaic", tooltip: L10n.text("马赛克"), selected: style.privacy == .pixelate) {
                         session.modify { $0.privacy = .pixelate }
                     }
-                    ToolbarIconButton(symbol: "eye.slash", tooltip: L10n.text("高斯模糊"), selected: style.privacy == .blur) {
+                    ScreenshotToolbarIconButton(symbol: "eye.slash", tooltip: L10n.text("高斯模糊"), selected: style.privacy == .blur) {
                         session.modify { $0.privacy = .blur }
                     }
                     ToolbarDivider()
-                    ToolbarIconButton(symbol: "rectangle", tooltip: L10n.text("框选"), selected: !style.brush) {
+                    ScreenshotToolbarIconButton(symbol: "rectangle", tooltip: L10n.text("框选"), selected: !style.brush) {
                         session.modify { $0.brush = false }
                     }
-                    ToolbarIconButton(symbol: "paintbrush", tooltip: L10n.text("笔刷"), selected: style.brush) {
+                    ScreenshotToolbarIconButton(symbol: "paintbrush", tooltip: L10n.text("笔刷"), selected: style.brush) {
                         session.modify { $0.brush = true }
                     }
                     valueButtons([6, 12, 20, 32], key: \.strength, title: L10n.text("强度"))
@@ -91,7 +91,7 @@ struct ScreenshotAnnotationInspector: View {
                     valueButtons([1, 3, 5, 8], key: \.lineWidth, title: L10n.text("粗细"))
                 }
                 if tool == .rectangle || tool == .roundedRectangle || tool == .ellipse {
-                    ToolbarIconButton(symbol: "stop.fill", tooltip: L10n.text("填充"), selected: style.filled) {
+                    ScreenshotToolbarIconButton(symbol: "stop.fill", tooltip: L10n.text("填充"), selected: style.filled) {
                         session.modify { $0.filled.toggle() }
                     }
                 }
@@ -102,7 +102,7 @@ struct ScreenshotAnnotationInspector: View {
                 if tool == .text || tool == .stepNumber {
                     valueButtons([14, 20, 28, 40], key: \.fontSize, title: L10n.text("字号"))
                     if tool != .stepNumber {
-                        ToolbarIconButton(symbol: "rectangle.inset.filled", tooltip: L10n.text("文字背景"), selected: style.textBackground) {
+                        ScreenshotToolbarIconButton(symbol: "rectangle.inset.filled", tooltip: L10n.text("文字背景"), selected: style.textBackground) {
                             session.modify { $0.textBackground.toggle() }
                         }
                     }
@@ -170,19 +170,19 @@ struct ScreenshotAnnotationToolbar: View {
     var body: some View {
         HStack(spacing: 2) {
             ForEach(ScreenshotAnnotationTool.allCases, id: \.self) { tool in
-                ToolbarIconButton(symbol: tool.symbol, tooltip: tool.title, shortcut: tool.shortcut, selected: !isOCRActive && session.tool == tool) {
+                ScreenshotToolbarIconButton(symbol: tool.symbol, tooltip: tool.title, shortcut: tool.shortcut, selected: !isOCRActive && session.tool == tool) {
                     if isOCRActive { (onExitOCRForAnnotation ?? onOCR)() }
                     if session.tool != tool || !isOCRActive { session.activate(tool) }
                 }
             }
             ToolbarDivider()
-            ToolbarIconButton(symbol: "corner-up-left", tooltip: L10n.text("撤销"), shortcut: "⌘Z", action: {
+            ScreenshotToolbarIconButton(symbol: "corner-up-left", tooltip: L10n.text("撤销"), shortcut: "⌘Z", action: {
                 if isOCRActive { (onExitOCRForAnnotation ?? onOCR)() }
                 session.undo()
             })
                 .disabled(!session.document.canUndo)
                 .opacity(session.document.canUndo ? 1 : 0.4)
-            ToolbarIconButton(symbol: "corner-up-right", tooltip: L10n.text("重做"), shortcut: "⇧⌘Z", action: {
+            ScreenshotToolbarIconButton(symbol: "corner-up-right", tooltip: L10n.text("重做"), shortcut: "⇧⌘Z", action: {
                 if isOCRActive { (onExitOCRForAnnotation ?? onOCR)() }
                 session.redo()
             })
@@ -191,20 +191,20 @@ struct ScreenshotAnnotationToolbar: View {
 
             ToolbarDivider()
             if let onScroll {
-                ToolbarIconButton(symbol: "scroll-capture", tooltip: L10n.text("滚动截长图"), action: onScroll)
+                ScreenshotToolbarIconButton(symbol: "scroll-capture", tooltip: L10n.text("滚动截长图"), action: onScroll)
             }
             if let onBeautify {
-                ToolbarIconButton(symbol: "magic-3", tooltip: L10n.text("美化"), selected: isBeautifyActive, action: onBeautify)
+                ScreenshotToolbarIconButton(symbol: "magic-3", tooltip: L10n.text("美化"), selected: isBeautifyActive, action: onBeautify)
             }
-            ToolbarIconButton(symbol: LauncherFunctionIcon.Kind.screenshotOCR.symbol, tooltip: L10n.text("提取文字"), selected: isOCRActive, action: onOCR)
-            ToolbarIconButton(symbol: "pin", tooltip: L10n.text("贴图置顶"), shortcut: "P", action: onPin)
-            ToolbarIconButton(symbol: "sparkles", tooltip: L10n.text("问 Asky"), action: onAskAI)
+            ScreenshotToolbarIconButton(symbol: LauncherFunctionIcon.Kind.screenshotOCR.symbol, tooltip: L10n.text("提取文字"), selected: isOCRActive, action: onOCR)
+            ScreenshotToolbarIconButton(symbol: "pin", tooltip: L10n.text("贴图置顶"), shortcut: "P", action: onPin)
+            ScreenshotToolbarIconButton(symbol: "sparkles", tooltip: L10n.text("问 Asky"), action: onAskAI)
 
             ToolbarDivider()
 
-            ToolbarIconButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存到文件夹"), shortcut: "⌘S", action: onSave)
-            ToolbarIconButton(symbol: "xmark", tooltip: L10n.text("取消"), shortcut: "Esc", action: onCancel)
-            ToolbarIconButton(symbol: "checkmark", tooltip: L10n.text("完成并复制"), shortcut: isOCRActive ? nil : "↵", isPrimary: true, action: onCopy)
+            ScreenshotToolbarIconButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存到文件夹"), shortcut: "⌘S", action: onSave)
+            ScreenshotToolbarIconButton(symbol: "xmark", tooltip: L10n.text("取消"), shortcut: "Esc", action: onCancel)
+            ScreenshotToolbarIconButton(symbol: "checkmark", tooltip: L10n.text("完成并复制"), shortcut: isOCRActive ? nil : "↵", isPrimary: true, action: onCopy)
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 6)
@@ -226,7 +226,7 @@ private struct ToolbarDivider: View {
     }
 }
 
-private struct ToolbarIconButton: View {
+struct ScreenshotToolbarIconButton: View {
     let symbol: String
     var iconSize: CGFloat = 18
     let tooltip: String

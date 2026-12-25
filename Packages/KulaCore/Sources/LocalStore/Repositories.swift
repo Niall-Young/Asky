@@ -1034,6 +1034,15 @@ public struct ClipboardStore: Sendable {
 
     /// Stable keyset pages; new captures do not shift an older page's boundary.
     public func page(limit: Int, before: ClipboardItem? = nil) -> [ClipboardItem] {
+        page(limit: limit, before: before, using: db)
+    }
+
+    /// Keyset paging over an isolated WAL reader so background scans never contend on the primary write lock.
+    public func pageIsolated(limit: Int, before: ClipboardItem? = nil) -> [ClipboardItem] {
+        page(limit: limit, before: before, using: db.isolatedReader() ?? db)
+    }
+
+    private func page(limit: Int, before: ClipboardItem? = nil, using connection: Database) -> [ClipboardItem] {
         let cutoff = Date().addingTimeInterval(-retentionInterval)
         let boundary = before == nil ? "" : " AND (created_at, id) < (?, ?)"
         var arguments: [any SQLBindable] = [cutoff]
@@ -1044,9 +1053,9 @@ public struct ClipboardStore: Sendable {
                    byte_size, source_app, source_bundle_id, pinned, content_hash, created_at
             FROM clipboard WHERE created_at > ?
             """ + boundary + " ORDER BY created_at DESC, id DESC LIMIT ?"
-        return (try? db.mapRows(sql, arguments) { stmt in
+        return (try? connection.mapRows(sql, arguments) { stmt in
             func string(_ index: Int32) -> String? {
-                sqlite3_column_text(stmt, index).map { String(cString: $0) }
+                Database.columnText(stmt, index)
             }
             return ClipboardItem(id: string(0) ?? "", kind: ClipboardKind(rawValue: string(1) ?? "") ?? .text,
                                  text: string(2), ocrText: string(3), filePath: string(4), thumbPath: string(5),
@@ -1057,11 +1066,21 @@ public struct ClipboardStore: Sendable {
     }
 
     public func search(_ text: String, limit: Int = 20) -> [ClipboardItem] {
+        search(text, limit: limit, using: db)
+    }
+
+    /// Runs clipboard search (including 1-2 char LIKE fallback scans) on an isolated WAL reader
+    /// so background searches never hold the primary SQLite connection lock.
+    public func searchIsolated(_ text: String, limit: Int = 20) -> [ClipboardItem] {
+        search(text, limit: limit, using: db.isolatedReader() ?? db)
+    }
+
+    private func search(_ text: String, limit: Int, using connection: Database) -> [ClipboardItem] {
         guard limit > 0 else { return [] }
         let limit = min(limit, 1000)
         let cutoff = Date().addingTimeInterval(-retentionInterval)
         let tokens = FTSQuery.tokens(text)
-        guard !tokens.isEmpty else { return page(limit: limit) }
+        guard !tokens.isEmpty else { return page(limit: limit, using: connection) }
         // Match image names before limiting results, including records without stored text.
         // Keep the existing localized type keywords searchable as well.
         let matchesImageTitle = ["图片", "Image"].contains { title in
@@ -1073,7 +1092,7 @@ public struct ClipboardStore: Sendable {
         let imageNameArguments = tokens.map { FTSQuery.likePattern($0) }
         let rows: [Row]
         if FTSQuery.canUseIndex(tokens) {
-            rows = (try? db.query("""
+            rows = (try? connection.query("""
                 SELECT * FROM (
                     SELECT c.* FROM clipboard c
                     INNER JOIN clipboard_fts f ON f.rowid = c.rowid
@@ -1090,7 +1109,7 @@ public struct ClipboardStore: Sendable {
                 let pattern = FTSQuery.likePattern(token)
                 return [pattern, pattern]
             }
-            rows = (try? db.query("""
+            rows = (try? connection.query("""
                 SELECT c.* FROM clipboard c WHERE c.created_at > ? AND ((\(clause))
                     OR (c.kind = 'image' AND (? OR (\(imageNameClause))))
                 ) ORDER BY created_at DESC, id DESC LIMIT ?
@@ -1172,6 +1191,7 @@ public struct ClipboardStore: Sendable {
             guard !victims.isEmpty else { break }
             paths += try delete(ids: victims)
         }
+        _ = try db.reclaimFreePages()
         return paths
     }
 

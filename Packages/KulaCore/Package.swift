@@ -66,7 +66,7 @@ let package = Package(
 if Context.environment["ASKY_SKIP_STRESS_BUILD"] != "1" {
     package.products.append(.executable(name: "asky-stress", targets: ["asky-stress"]))
     package.targets.append(.executableTarget(
-        name: "asky-stress", dependencies: ["Contracts", "LocalStore", "ToolService", "Search",
+        name: "asky-stress", dependencies: ["Contracts", "LocalStore", "ToolService", "AgentHost", "Search",
                                            "ScreenshotCore", "MCPGateway", "DirectActions", "TextRecognition"]
     ))
 }

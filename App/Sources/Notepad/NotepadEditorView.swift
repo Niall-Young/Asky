@@ -1953,9 +1953,9 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
             window.makeFirstResponder(self)
             guard response == .OK, !panel.urls.isEmpty else { return }
             if panel.urls.count == 1 {
-                self.insertImage(try? Data(contentsOf: panel.urls[0], options: .mappedIfSafe))
+                self.insertImage(NotepadImages.readData(from: panel.urls[0]))
             } else {
-                self.insertImages(panel.urls.map { try? Data(contentsOf: $0, options: .mappedIfSafe) })
+                self.insertImages(panel.urls.map { NotepadImages.readData(from: $0) })
             }
         }
     }
@@ -2060,9 +2060,9 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
             (try? $0.resourceValues(forKeys: [.contentTypeKey]).contentType?.conforms(to: .image)) == true
         }) else { return false }
         if files.count == 1 {
-            insertImage(try? Data(contentsOf: files[0], options: .mappedIfSafe))
+            insertImage(NotepadImages.readData(from: files[0]))
         } else {
-            insertImages(files.map { try? Data(contentsOf: $0, options: .mappedIfSafe) })
+            insertImages(files.map { NotepadImages.readData(from: $0) })
         }
         return true
     }

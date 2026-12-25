@@ -153,13 +153,17 @@ final class ScreenshotScrollSession {
         tearDownUI()
     }
 
-    private func tearDownUI() {
+    private func removeKeyMonitors() {
         if let localKeyMonitor { NSEvent.removeMonitor(localKeyMonitor) }
         localKeyMonitor = nil
         if let globalKeyMonitor { NSEvent.removeMonitor(globalKeyMonitor) }
         globalKeyMonitor = nil
         for token in workspaceObservers { NSWorkspace.shared.notificationCenter.removeObserver(token) }
         workspaceObservers.removeAll()
+    }
+
+    private func tearDownUI() {
+        removeKeyMonitors()
         ScreenshotTooltipPresenter.shared.hide()
         borderPanel?.orderOut(nil)
         borderPanel?.close()
@@ -598,6 +602,7 @@ final class ScreenshotScrollSession {
     // MARK: - Keyboard Monitors
 
     private func installKeyMonitors() {
+        removeKeyMonitors()
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
             return self.handleKeyDown(event) ? nil : event
@@ -933,14 +938,14 @@ private struct ScreenshotScrollToolbarView: View {
 
             ScrollToolbarDivider()
 
-            ScrollToolbarButton(
+            ScreenshotToolbarIconButton(
                 symbol: state.isAutoScrolling ? "stop.fill" : "arrow.down",
                 iconSize: state.isAutoScrolling ? 14 : 17,
                 tooltip: state.isAutoScrolling ? L10n.text("停止自动滚动") : L10n.text("自动滚动"),
                 selected: state.isAutoScrolling,
                 action: onToggleAutoScroll
             )
-            ScrollToolbarButton(
+            ScreenshotToolbarIconButton(
                 symbol: "arrow.counterclockwise",
                 tooltip: L10n.text("重新开始"),
                 action: onReset
@@ -948,11 +953,11 @@ private struct ScreenshotScrollToolbarView: View {
 
             ScrollToolbarDivider()
 
-            ScrollToolbarButton(symbol: "line-squiggle", tooltip: L10n.text("标注与编辑"), action: onEdit)
-            ScrollToolbarButton(symbol: "pin", tooltip: L10n.text("贴图置顶"), action: onPin)
-            ScrollToolbarButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存到文件夹"), shortcut: "⌘S", action: onSave)
-            ScrollToolbarButton(symbol: "xmark", tooltip: L10n.text("取消"), shortcut: "Esc", action: onCancel)
-            ScrollToolbarButton(symbol: "checkmark", tooltip: L10n.text("完成并复制"), shortcut: "↵", isPrimary: true, action: onFinish)
+            ScreenshotToolbarIconButton(symbol: "line-squiggle", tooltip: L10n.text("标注与编辑"), action: onEdit)
+            ScreenshotToolbarIconButton(symbol: "pin", tooltip: L10n.text("贴图置顶"), action: onPin)
+            ScreenshotToolbarIconButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存到文件夹"), shortcut: "⌘S", action: onSave)
+            ScreenshotToolbarIconButton(symbol: "xmark", tooltip: L10n.text("取消"), shortcut: "Esc", action: onCancel)
+            ScreenshotToolbarIconButton(symbol: "checkmark", tooltip: L10n.text("完成并复制"), shortcut: "↵", isPrimary: true, action: onFinish)
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 6)
@@ -969,48 +974,5 @@ private struct ScrollToolbarDivider: View {
             .fill(ThemeColor.kBorder)
             .frame(width: 1, height: 20)
             .padding(.horizontal, 3)
-    }
-}
-
-private struct ScrollToolbarButton: View {
-    let symbol: String
-    var iconSize: CGFloat = 18
-    let tooltip: String
-    var shortcut: String? = nil
-    var selected = false
-    var isPrimary = false
-    let action: () -> Void
-
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.isEnabled) private var enabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var hovered = false
-
-    private var showHover: Bool { hovered && enabled }
-
-    var body: some View {
-        Button(action: action) {
-            Image(mingCute: symbol, size: iconSize)
-                .foregroundStyle(isPrimary ? AnyShapeStyle(SolidWindowPalette.actionForeground(scheme)) : AnyShapeStyle(ThemeColor.kText))
-                .frame(minWidth: 28, idealWidth: 32, maxWidth: 32, minHeight: 32, maxHeight: 32)
-                .background(
-                    Capsule()
-                        .fill(backgroundStyle)
-                )
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: showHover)
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.pressScale)
-        .onHover { hovered = $0 }
-        .screenshotTooltip(tooltip, shortcut: shortcut)
-    }
-
-    private var backgroundStyle: AnyShapeStyle {
-        if isPrimary {
-            let fill = SolidWindowPalette.actionFill(scheme)
-            return AnyShapeStyle(showHover ? fill.opacity(0.90) : fill)
-        }
-        if selected { return AnyShapeStyle(ThemeColor.kBackgroundTagSelected) }
-        return showHover ? AnyShapeStyle(ThemeColor.kInteractionHover) : AnyShapeStyle(Color.clear)
     }
 }

@@ -190,15 +190,12 @@ public enum SystemPermissions {
     /// Clearing only this bundle's entry lets the drop record the running build.
     public static func resetAuthorization(_ permission: SystemPermission) async {
         guard let service = permission.tccService, let bundleID = Bundle.main.bundleIdentifier else { return }
-        _ = try? await blockingWork {
-            let process = Process()
-            process.executableURL = URL(filePath: "/usr/bin/tccutil")
-            process.arguments = ["reset", service, bundleID]
-            process.standardOutput = FileHandle.nullDevice
-            process.standardError = FileHandle.nullDevice
-            guard (try? process.run()) != nil else { return }
-            process.waitUntilExit()
-        }
+        let spec = SystemCommandSpec(
+            executablePath: "/usr/bin/tccutil",
+            arguments: ["reset", service, bundleID],
+            timeout: 15
+        )
+        _ = try? await SystemActionCommandRunner.run(spec)
     }
 
     public static func relaunchApp() throws {

@@ -79,18 +79,24 @@ public enum ShortcutsService {
         p.standardInput = FileHandle.nullDevice
         p.standardOutput = out.pipe
         p.standardError = err.pipe
-        let cancelled = OSAllocatedUnfairLock(initialState: false)
+        let state = OSAllocatedUnfairLock(
+            initialState: (cancelled: false, launched: Optional<PluginProcessTree.Entry>.none)
+        )
         return try await withTaskCancellationHandler {
-            try cancelled.withLock { stopped in
-                guard !stopped else { throw CancellationError() }
+            try state.withLock { current in
+                guard !current.cancelled else { throw CancellationError() }
                 try p.run()
+                current.launched = PluginProcessTree.identity(of: p.processIdentifier)
             }
             let result = await withCheckedContinuation { (continuation: CheckedContinuation<ToolResult, Never>) in
                 DispatchQueue.global(qos: .utility).async {
-                    let timeout = DispatchWorkItem { PluginProcessTree.terminate(p) }
-                    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 60, execute: timeout)
+                    let launched = state.withLock { $0.launched }
+                    let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
+                    timer.schedule(deadline: .now() + 60)
+                    timer.setEventHandler { PluginProcessTree.terminate(p, launched: launched) }
+                    timer.resume()
+                    defer { timer.cancel() }
                     p.waitUntilExit()
-                    timeout.cancel()
                     continuation.resume(returning: ToolResult(status: p.terminationStatus,
                                                                stdout: out.finish(), stderr: err.finish()))
                 }
@@ -98,8 +104,11 @@ public enum ShortcutsService {
             try Task.checkCancellation()
             return result
         } onCancel: {
-            cancelled.withLock { $0 = true }
-            PluginProcessTree.terminate(p)
+            let launched = state.withLock { current -> PluginProcessTree.Entry? in
+                current.cancelled = true
+                return current.launched
+            }
+            PluginProcessTree.terminate(p, launched: launched)
         }
     }
 }

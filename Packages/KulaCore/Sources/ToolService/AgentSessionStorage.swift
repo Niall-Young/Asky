@@ -24,6 +24,8 @@ public actor AgentSessionStorage {
     private let maxCachedImages = 16
     private let maxCachedImageBytes = 64 * 1024 * 1024
     private let maxTrackedSessions = 4
+    private static let maxIncrementalFrames = 32
+    private static let maxIncrementalByteRatio = 0.30
 
     private struct EncodedImage {
         let base64: String
@@ -41,6 +43,9 @@ public actor AgentSessionStorage {
         let path: String
         let fileID: UInt64
         let bytes: Int
+        let snapshotBytes: Int
+        let frameCount: Int
+        let appendedBytes: Int
         let hasFrames: Bool
         var lastUse: UInt64
     }
@@ -229,9 +234,9 @@ public actor AgentSessionStorage {
         return result
     }
 
-    /// Intermediate runtime checkpoints append only new messages. Turn boundaries,
-    /// compaction and edits atomically publish a standalone, canonical v1 document.
-    /// Keep both in one file so conversation deletion also removes every checkpoint.
+    /// Intermediate runtime checkpoints and steady turn appends write only new JSONL frames.
+    /// Full atomic v1 compaction runs when history is modified/truncated, the on-disk file changed,
+    /// or accumulated incremental frames exceed the frame-count or byte-ratio threshold.
     @discardableResult public func save(sessionID: String, messages: [JSONValue], checkpoint: Bool = false) throws -> String {
         let file = try file(sessionID)
         let previous = sessions[sessionID]
@@ -246,28 +251,42 @@ public actor AgentSessionStorage {
             encodedMessages += 1
         }
         if let previous, previous.path == file.path, shared == previous.messages.count,
-           checkpoint || !previous.hasFrames && suffix.isEmpty,
            let handle = try? FileHandle(forWritingTo: file) {
             defer { try? handle.close() }
             var info = stat()
             if fstat(handle.fileDescriptor, &info) == 0, info.st_ino == previous.fileID,
                try handle.seekToEnd() == UInt64(previous.bytes) {
                 if suffix.isEmpty {
-                    sessionWriteSkips += 1
-                    return file.path
-                }
-                var frame = Data((previous.hasFrames ? "[" : "\n[").utf8)
-                for (index, fragment) in suffix.enumerated() {
-                    if index > 0 { frame.append(0x2C) }
-                    frame.append(fragment)
-                }
-                frame.append(contentsOf: "]\n".utf8)
-                if previous.bytes + frame.count <= maxSessionBytes {
-                    try handle.write(contentsOf: frame)
-                    sessionBytesWritten += frame.count
-                    track(sessionID, messages: messages, fragments: previous.fragments + suffix, path: file.path,
-                          fileID: previous.fileID, bytes: previous.bytes + frame.count, hasFrames: true)
-                    return file.path
+                    if checkpoint || !previous.hasFrames {
+                        sessionWriteSkips += 1
+                        return file.path
+                    }
+                    // Unchanged transcript with frames already under compaction threshold: skip rewrite.
+                    if previous.frameCount < Self.maxIncrementalFrames,
+                       Double(previous.appendedBytes) < Double(previous.snapshotBytes) * Self.maxIncrementalByteRatio {
+                        sessionWriteSkips += 1
+                        return file.path
+                    }
+                } else {
+                    var frame = Data((previous.hasFrames ? "[" : "\n[").utf8)
+                    for (index, fragment) in suffix.enumerated() {
+                        if index > 0 { frame.append(0x2C) }
+                        frame.append(fragment)
+                    }
+                    frame.append(contentsOf: "]\n".utf8)
+                    let nextFrames = previous.frameCount + 1
+                    let nextAppended = previous.appendedBytes + frame.count
+                    let withinDeferredThreshold = nextFrames < Self.maxIncrementalFrames
+                        && Double(nextAppended) < Double(previous.snapshotBytes) * Self.maxIncrementalByteRatio
+                    if (checkpoint || withinDeferredThreshold), previous.bytes + frame.count <= maxSessionBytes {
+                        try handle.write(contentsOf: frame)
+                        sessionBytesWritten += frame.count
+                        track(sessionID, messages: messages, fragments: previous.fragments + suffix, path: file.path,
+                              fileID: previous.fileID, bytes: previous.bytes + frame.count,
+                              snapshotBytes: previous.snapshotBytes, frameCount: nextFrames,
+                              appendedBytes: nextAppended, hasFrames: true)
+                        return file.path
+                    }
                 }
             }
         }
@@ -284,7 +303,8 @@ public actor AgentSessionStorage {
         let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
         sessionBytesWritten += data.count
         track(sessionID, messages: messages, fragments: fragments, path: file.path,
-              fileID: (attributes[.systemFileNumber] as? NSNumber)?.uint64Value ?? 0, bytes: data.count, hasFrames: false)
+              fileID: (attributes[.systemFileNumber] as? NSNumber)?.uint64Value ?? 0, bytes: data.count,
+              snapshotBytes: data.count, frameCount: 0, appendedBytes: 0, hasFrames: false)
         return file.path
     }
 
@@ -299,11 +319,14 @@ public actor AgentSessionStorage {
     }
 
     private func track(_ sessionID: String, messages: [JSONValue], fragments: [Data], path: String,
-                       fileID: UInt64, bytes: Int, hasFrames: Bool) {
+                       fileID: UInt64, bytes: Int, snapshotBytes: Int, frameCount: Int,
+                       appendedBytes: Int, hasFrames: Bool) {
         clock += 1
         sessionWrites += 1
         sessions[sessionID] = SessionEncoding(messages: messages, fragments: fragments, path: path,
-                                               fileID: fileID, bytes: bytes, hasFrames: hasFrames, lastUse: clock)
+                                               fileID: fileID, bytes: bytes, snapshotBytes: snapshotBytes,
+                                               frameCount: frameCount, appendedBytes: appendedBytes,
+                                               hasFrames: hasFrames, lastUse: clock)
         while sessions.count > maxTrackedSessions,
               let oldest = sessions.min(by: { $0.value.lastUse < $1.value.lastUse })?.key {
             sessions[oldest] = nil

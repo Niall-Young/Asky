@@ -190,6 +190,7 @@ private struct AgentIdentityCard: View {
     @State private var driver = AgentCardShaderDriver()
     @State private var cardSize: CGSize = CGSize(width: 280, height: 176)
     @State private var hoverEnabled = true
+    @State private var windowVisible = true
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -268,6 +269,15 @@ private struct AgentIdentityCard: View {
                 driver.suspend()
             }
         }
+        .onChange(of: windowVisible) { _, visible in
+            if !visible {
+                driver.suspend()
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            driver.suspend()
+        }
+        .background(WindowVisibilityObserver(isVisible: $windowVisible))
         .task(id: isActivePage) {
             if isActivePage {
                 guard !hoverEnabled else { return }
@@ -299,7 +309,7 @@ private struct AgentIdentityCard: View {
 
     @ViewBuilder
     private var cardBackdrop: some View {
-        TimelineView(.animation(paused: !driver.isActive)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !driver.isActive || !windowVisible)) { context in
             shaderSurface
                 .onChange(of: context.date) { _, newDate in
                     driver.step(at: newDate, reduceMotion: reduceMotion)

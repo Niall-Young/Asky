@@ -50,6 +50,7 @@ struct SettingsActivityIndicator: View {
     private let size: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var start = Date.now
+    @State private var windowVisible = true
 
     init(refresh: Bool = false, size: CGFloat = 14) {
         self.size = size
@@ -57,9 +58,10 @@ struct SettingsActivityIndicator: View {
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion || !windowVisible)) { context in
             frame(elapsed: context.date.timeIntervalSince(start), reduceMotion: reduceMotion)
         }
+        .background(WindowVisibilityObserver(isVisible: $windowVisible))
         .accessibilityHidden(true)
     }
 

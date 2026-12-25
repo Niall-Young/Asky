@@ -43,14 +43,18 @@ final class ScreenshotBackdropStore {
     private let previewCache = NSCache<NSString, CGImage>()
     @ObservationIgnored private var loads: [String: Task<CGImage?, Never>] = [:]
 
-    init(root: URL = URL.applicationSupportDirectory.appending(path: "Asky/ScreenshotBackdrops", directoryHint: .isDirectory),
+    nonisolated static let defaultRoot = URL.applicationSupportDirectory.appending(path: "Asky/ScreenshotBackdrops", directoryHint: .isDirectory)
+
+    init(root: URL = ScreenshotBackdropStore.defaultRoot,
          desktopURL: @escaping (NSScreen?) -> URL? = { screen in
              (screen ?? NSScreen.main).flatMap { NSWorkspace.shared.desktopImageURL(for: $0) }
          }) {
         self.desktopURL = desktopURL
         self.root = root
-        cache.totalCostLimit = 256 * 1024 * 1024
-        previewCache.totalCostLimit = 96 * 1024 * 1024
+        cache.countLimit = 8
+        cache.totalCostLimit = 64 * 1024 * 1024
+        previewCache.countLimit = 24
+        previewCache.totalCostLimit = 32 * 1024 * 1024
         let files = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.creationDateKey],
                                                                  options: .skipsHiddenFiles)) ?? []
         ids = files.compactMap { file -> (String, Date)? in
@@ -59,6 +63,45 @@ final class ScreenshotBackdropStore {
                   FileManager.default.fileExists(atPath: file.appending(path: "original").path) else { return nil }
             return (id, (try? file.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast)
         }.sorted { $0.1 > $1.1 }.map(\.0)
+        Task.detached(priority: .utility) {
+            Self.purgeStaleStagingDirectories(in: root)
+        }
+    }
+
+    func purge() {
+        for task in loads.values { task.cancel() }
+        loads.removeAll()
+        cache.removeAllObjects()
+        previewCache.removeAllObjects()
+    }
+
+    /// Removes orphaned hidden staging directories (`.<uuid>`) left by interrupted imports after a 24-hour grace period.
+    @discardableResult
+    nonisolated static func purgeStaleStagingDirectories(
+        in root: URL = defaultRoot,
+        now: Date = Date(),
+        graceInterval: TimeInterval = 86_400
+    ) -> Int {
+        let fm = FileManager.default
+        guard let entries = try? fm.contentsOfDirectory(
+            at: root,
+            includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey],
+            options: []
+        ) else { return 0 }
+        let cutoff = now.addingTimeInterval(-graceInterval)
+        var removed = 0
+        for entry in entries {
+            let name = entry.lastPathComponent
+            guard name.hasPrefix("."), name != ".", name != "..", name != ".DS_Store" else { continue }
+            guard let values = try? entry.resourceValues(forKeys: [.isDirectoryKey, .contentModificationDateKey]),
+                  values.isDirectory == true,
+                  let modified = values.contentModificationDate,
+                  modified < cutoff else { continue }
+            if (try? fm.removeItem(at: entry)) != nil {
+                removed += 1
+            }
+        }
+        return removed
     }
 
     func refreshSystemWallpapers() async {
@@ -204,12 +247,14 @@ final class ScreenshotBackdropStore {
             image = NSImage(named: resource.id)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
         } else {
             let asset = resource.file == nil ? NSDataAsset(name: resource.id)?.data : nil
-            let load = Task.detached(priority: thumbnail ? .utility : .userInitiated) {
-                Self.load(file: resource.file, data: asset, limit: limit)
+            let load = Task.detached(priority: thumbnail ? .utility : .userInitiated) { () -> CGImage? in
+                guard !Task.isCancelled else { return nil }
+                return Self.load(file: resource.file, data: asset, limit: limit)
             }
             loads[request] = load
             image = await load.value
-            loads[request] = nil
+            if loads[request] == load { loads[request] = nil }
+            if load.isCancelled { return nil }
         }
         if let image { storage.setObject(image, forKey: key, cost: image.bytesPerRow * image.height) }
         return image

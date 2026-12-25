@@ -837,6 +837,81 @@ import zlib
         #expect(page.content.contains("Card link: https://example.com/launch?ref=card"))
         #expect(page.content.contains("![photo 1200x630](https://pbs.twimg.com/media/card_banner.jpg)"))
     }
+
+    @Test func srcsetOverflowAndMalformedDescriptorsDoNotCrashAndPickValidCandidate() {
+        let html = """
+        <!doctype html>
+        <html>
+        <body>
+          <article>
+            <h1>Srcset Hardening</h1>
+            <p>A complete article paragraph with enough body text to ensure normal markdown extraction succeeds without any issues.</p>
+            <p><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" srcset="a.jpg 1e20x, b.jpg infx, c.jpg nanx, d.jpg -2x, e.jpg 99999999999999999999999w, f.jpg 2x" alt="Safe"></p>
+            <p><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" srcset="only-huge.jpg 99999999999999999999999w" alt="Fallback"></p>
+          </article>
+        </body>
+        </html>
+        """
+        let doc = WebHTMLMarkdownExtractor.extract(html: html, baseURL: "https://example.com/posts/1")
+        #expect(doc.markdown.contains("![Safe](https://example.com/posts/f.jpg)"))
+        #expect(doc.markdown.contains("![Fallback](https://example.com/posts/only-huge.jpg)"))
+    }
+
+    @Test func xiaoyuzhouDurationOverflowAndInvalidValuesDoNotCrash() {
+        func makeHTML(durationJSON: String) -> String {
+            """
+            <!doctype html>
+            <html><body>
+            <script id="__NEXT_DATA__" type="application/json">
+            {
+              "props": {
+                "pageProps": {
+                  "episode": {
+                    "title": "Hardening Episode",
+                    "duration": \(durationJSON),
+                    "podcast": { "title": "Tech Pod" },
+                    "shownotes": "<p>Detailed podcast shownotes content preserved safely.</p>"
+                  }
+                }
+              }
+            }
+            </script>
+            </body></html>
+            """
+        }
+
+        for badDuration in ["1e30", "-5", "0", "\"NaN\""] {
+            let page = WebLocalPageFetcher.parseXiaoyuzhouHTML(
+                makeHTML(durationJSON: badDuration),
+                finalURL: "https://www.xiaoyuzhoufm.com/episode/demo"
+            )
+            #expect(page != nil)
+            #expect(page?.title == "Hardening Episode")
+            #expect(page?.content.contains("Detailed podcast shownotes content preserved safely.") == true)
+            #expect(page?.content.contains("**时长**:") == false)
+        }
+
+        let validPage = WebLocalPageFetcher.parseXiaoyuzhouHTML(
+            makeHTML(durationJSON: "3661.9"),
+            finalURL: "https://www.xiaoyuzhoufm.com/episode/demo"
+        )
+        #expect(validPage?.content.contains("**时长**: 1:01:01") == true)
+    }
+
+    @Test func deeplyNestedDivsExtractContentWithinLinearTimeBudget() {
+        let depth = 1_500
+        let open = String(repeating: "<div>", count: depth)
+        let close = String(repeating: "</div>", count: depth)
+        let bodyText = "Deeply nested article body paragraph that must be extracted cleanly without stack overflow or quadratic slowdown."
+        let html = "<!doctype html><html><head><title>Deep DOM</title></head><body>\(open)<article><p>\(bodyText)</p></article>\(close)</body></html>"
+
+        let start = ContinuousClock.now
+        let doc = WebHTMLMarkdownExtractor.extract(html: html, baseURL: "https://example.com/deep")
+        let elapsed = start.duration(to: .now)
+
+        #expect(elapsed < .milliseconds(200))
+        #expect(doc.markdown.contains("Deeply nested article body paragraph"))
+    }
 }
 
 private final class LocalGzipHTTPServer: @unchecked Sendable {

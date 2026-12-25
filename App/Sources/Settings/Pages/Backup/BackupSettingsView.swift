@@ -93,9 +93,7 @@ struct BackupSettingsView: View {
 
         panel.beginSettingsSelection { url in
             do {
-                let data = try ConfigurationBackupService.exportData(from: app, sections: selection)
-                try data.write(to: url, options: .atomic)
-                try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+                try ConfigurationBackupService.exportToFile(url: url, from: app, sections: selection)
                 app.settingsToast.showSuccess(NSLocalizedString("配置已导出", comment: ""))
             } catch {
                 presentBackupError(
@@ -156,16 +154,8 @@ struct BackupImportButton<Label: View>: View {
 
         panel.beginSettingsSelection { url in
             do {
-                let values = try url.resourceValues(forKeys: [.fileSizeKey])
-                if let size = values.fileSize, size > AskyConfigurationBackup.maxImportFileBytes {
-                    throw ConfigurationBackupError.fileTooLarge(
-                        maxMegabytes: AskyConfigurationBackup.maxImportFileBytes / (1024 * 1024)
-                    )
-                }
-                let data = try Data(contentsOf: url)
                 let preview = try ConfigurationBackupService.previewImport(
-                    from: data,
-                    sourceFileName: url.lastPathComponent,
+                    fromFileAt: url,
                     currentApp: app
                 )
                 importSections = preview.backup.availableSections
