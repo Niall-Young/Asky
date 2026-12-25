@@ -794,7 +794,7 @@ class ScreenshotOverlayPanel: NSPanel {
 
 // MARK: - High-FPS CoreGraphics Selection Canvas + Pixel Loupe
 
-private final class ScreenshotOverlayCanvasView: NSView {
+final class ScreenshotOverlayCanvasView: NSView {
     private enum DragMode {
         case none
         case creating(anchor: CGPoint)
@@ -1151,14 +1151,14 @@ private final class ScreenshotOverlayCanvasView: NSView {
         case .scrollOnly: "\(L10n.text("滚动截长图")) · "
         case .standard: ""
         }
-        let prefix = (windowName?.isEmpty == false) ? "\(windowName!) · " : ""
+        let prefix = (windowName?.isEmpty == false) ? "\(windowName ?? "") · " : ""
         let text = "\(modeTag)\(prefix)\(pixelW) × \(pixelH)"
-        let badgeFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium) as CTFont
-        let badgeColor = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
-        let textSize = ScreenshotCoreTextRenderer.measureLine(text, font: badgeFont)
+        let badgeFont: CTFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
+        let whiteColor = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+        let built = ScreenshotOverlayTextRenderer.makeLine(text, font: badgeFont, color: whiteColor)
         let padH: CGFloat = 9
         let padV: CGFloat = 4
-        let pillSize = CGSize(width: ceil(textSize.width) + padH * 2, height: ceil(textSize.height) + padV * 2)
+        let pillSize = CGSize(width: built.size.width + padH * 2, height: built.size.height + padV * 2)
 
         var origin = CGPoint(x: rect.minX, y: rect.maxY + 8)
         if origin.y + pillSize.height > bounds.maxY - 8 {
@@ -1178,12 +1178,10 @@ private final class ScreenshotOverlayCanvasView: NSView {
         ctx.strokePath()
         ctx.restoreGState()
 
-        ScreenshotCoreTextRenderer.drawLine(
-            text,
-            font: badgeFont,
-            color: badgeColor,
-            at: CGPoint(x: pillRect.minX + padH, y: pillRect.minY + padV),
-            in: ctx
+        ScreenshotOverlayTextRenderer.draw(
+            built,
+            in: ctx,
+            at: CGPoint(x: pillRect.minX + padH, y: pillRect.minY + padV)
         )
     }
 
@@ -1256,25 +1254,31 @@ private final class ScreenshotOverlayCanvasView: NSView {
         ctx.setLineWidth(0.75)
         ctx.strokePath()
 
-        let colorFont = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .medium) as CTFont
-        let colorTextColor = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
-        ScreenshotCoreTextRenderer.drawLine(
+        let colorFont: CTFont = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .medium)
+        let colorLine = ScreenshotOverlayTextRenderer.makeLine(
             formattedColor,
             font: colorFont,
-            color: colorTextColor,
-            in: CGRect(x: swatchRect.maxX + 6, y: infoRect.maxY - 24, width: infoRect.width - 34, height: 16),
-            ctx: ctx
+            color: CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+        )
+        ScreenshotOverlayTextRenderer.draw(
+            colorLine,
+            in: ctx,
+            at: CGPoint(x: swatchRect.maxX + 6, y: infoRect.maxY - 22),
+            maxWidth: infoRect.width - 34
         )
 
-        let hintFont = NSFont.systemFont(ofSize: 10, weight: .regular) as CTFont
-        let hintTextColor = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.65)
+        let hintFont: CTFont = NSFont.systemFont(ofSize: 10, weight: .regular)
         let coordText = "(\(Int(pointer.x)), \(Int(bounds.height - pointer.y))) · C \(L10n.text("复制色值"))"
-        ScreenshotCoreTextRenderer.drawLine(
+        let hintLine = ScreenshotOverlayTextRenderer.makeLine(
             coordText,
             font: hintFont,
-            color: hintTextColor,
-            in: CGRect(x: infoRect.minX + 10, y: infoRect.minY + 7, width: infoRect.width - 20, height: 16),
-            ctx: ctx
+            color: CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.65)
+        )
+        ScreenshotOverlayTextRenderer.draw(
+            hintLine,
+            in: ctx,
+            at: CGPoint(x: infoRect.minX + 10, y: infoRect.minY + 10),
+            maxWidth: infoRect.width - 20
         )
 
         ctx.restoreGState()
@@ -1379,5 +1383,81 @@ private final class ScreenshotOverlayCanvasView: NSView {
 
     private func formatSampledColor(_ sampled: SampledRGB) -> String {
         ScreenColor(red: sampled.red, green: sampled.green, blue: sampled.blue).formatted(colorFormat)
+    }
+
+    #if DEBUG
+    func setPreviewStateForTesting(
+        pointer: CGPoint?,
+        selection: CGRect?,
+        hoveredWindow: ScreenshotWindowCandidate?
+    ) {
+        pointerLocal = pointer
+        selectionLocal = selection
+        self.hoveredWindow = hoveredWindow
+        if let pointer {
+            refreshHoverState(at: pointer)
+        }
+        needsDisplay = true
+    }
+    #endif
+}
+
+/// Pure CoreText renderer for custom `CGContext` overlays.
+/// Avoids AppKit `NSString.draw(at:/in:withAttributes:)` and `NSGraphicsContext.current`
+/// so `TAttributes::ApplyFont` never throws `NSInvalidArgumentException` on macOS 26/27.
+enum ScreenshotOverlayTextRenderer {
+    struct MeasuredLine {
+        let line: CTLine?
+        let size: CGSize
+        let descent: CGFloat
+    }
+
+    static func makeLine(_ text: String, font: CTFont, color: CGColor) -> MeasuredLine {
+        guard !text.isEmpty else {
+            return MeasuredLine(line: nil, size: .zero, descent: 0)
+        }
+        let attributes: [CFString: Any] = [
+            kCTFontAttributeName: font,
+            kCTForegroundColorAttributeName: color,
+        ]
+        guard let attributed = CFAttributedStringCreate(
+            kCFAllocatorDefault,
+            text as CFString,
+            attributes as CFDictionary
+        ) else {
+            return MeasuredLine(line: nil, size: .zero, descent: 0)
+        }
+        let line = CTLineCreateWithAttributedString(attributed)
+        var ascent: CGFloat = 0
+        var descent: CGFloat = 0
+        var leading: CGFloat = 0
+        let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
+        return MeasuredLine(
+            line: line,
+            size: CGSize(width: ceil(max(0, width)), height: ceil(max(0, ascent + descent))),
+            descent: descent
+        )
+    }
+
+    static func draw(
+        _ measured: MeasuredLine,
+        in ctx: CGContext,
+        at origin: CGPoint,
+        maxWidth: CGFloat? = nil
+    ) {
+        guard let line = measured.line else { return }
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        if let maxWidth, maxWidth > 0 {
+            ctx.clip(to: CGRect(
+                x: origin.x,
+                y: origin.y - 2,
+                width: maxWidth,
+                height: measured.size.height + 4
+            ))
+        }
+        ctx.textMatrix = .identity
+        ctx.textPosition = CGPoint(x: origin.x, y: origin.y + measured.descent)
+        CTLineDraw(line, ctx)
     }
 }

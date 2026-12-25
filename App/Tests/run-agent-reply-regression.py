@@ -3,7 +3,7 @@
 import os
 import platform
 from pathlib import Path
-from regression_resources import copy_core_resources
+from regression_resources import built_app_link_args, copy_core_resources
 import subprocess
 import sys
 import plistlib
@@ -41,7 +41,7 @@ if not (products / "Search.o").exists():
 
 sources = [path for path in sorted((root / "App/Sources").rglob("*.swift"))
            if path.stem != "AskyApp"]
-command = ["xcrun", "swiftc", "-parse-as-library", "-whole-module-optimization", "-swift-version", "6", "-D", "DEBUG",
+command = ["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6", "-D", "DEBUG",
            "-target", platform.machine() + "-apple-macos14.0", "-I", str(products)]
 command += ["-external-plugin-path", "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins#/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/bin/swift-plugin-server"]
 maps = derived_data / "Build/Intermediates.noindex/GeneratedModuleMaps"
@@ -49,7 +49,6 @@ for path in sorted(maps.glob("*.modulemap")):
     command += ["-Xcc", "-fmodule-map-file=" + str(path)]
 for relative in ["swift-cmark/src/include", "swift-cmark/extensions/include"]:
     command += ["-I", str(derived_data / "SourcePackages/checkouts" / relative)]
-command += [str(path) for path in sources]
 test_source = "AgentReplyRegression.swift"
 if "--calendar-stream" in sys.argv:
     test_source = "CalendarStreamRegression.swift"
@@ -63,11 +62,13 @@ elif "--transcript-scroll" in sys.argv:
     test_source = "TranscriptScrollRegression.swift"
 elif "--composer-model" in sys.argv:
     test_source = "ComposerModelRegression.swift"
-command += [str(root / "App/Tests" / test_source)]
+test_files = [root / "App/Tests" / test_source]
 if test_source == "AgentReplyRegression.swift":
-    command += [str(root / "App/Tests/AgentReactionRegression.swift")]
-    command += [str(root / "App/Tests/ApprovalMenuRegression.swift")]
-command += [str(path) for path in sorted(products.glob("*.o"))]
+    test_files += [root / "App/Tests/AgentReactionRegression.swift", root / "App/Tests/ApprovalMenuRegression.swift"]
+reused, link_args = built_app_link_args(root, derived_data, products, sources, test_files)
+if not reused:
+    command += ["-whole-module-optimization"]
+command += link_args
 artifacts = derived_data / "AgentReplyRegression" if "ASKY_DERIVED_DATA" in os.environ else root / "build"
 artifacts.mkdir(parents=True, exist_ok=True)
 binary = artifacts / "agent-reply-regression"

@@ -1,5 +1,7 @@
 """Keep the SwiftPM localization bundle beside native regression executables."""
+import platform
 import shutil
+from pathlib import Path
 
 
 def copy_core_resources(products, destination):
@@ -8,3 +10,33 @@ def copy_core_resources(products, destination):
         raise SystemExit("Build the Debug app first: KulaCore_Contracts.bundle is missing.")
     destination.mkdir(parents=True, exist_ok=True)
     shutil.copytree(source, destination / source.name, dirs_exist_ok=True)
+
+
+def built_app_link_args(root, derived_data, products, sources, test_files):
+    """Reuse precompiled Asky Debug .o files when up-to-date, falling back to full source compilation."""
+    root = Path(root)
+    derived_data = Path(derived_data)
+    products = Path(products)
+    objects = derived_data / "Build/Intermediates.noindex/Asky.build/Debug/Asky.build/Objects-normal" / platform.machine()
+    links = objects / "Asky.LinkFileList"
+    app = products / "Asky.app/Contents/MacOS/Asky"
+    if links.exists() and app.exists() and all(Path(p).stat().st_mtime <= app.stat().st_mtime for p in sources):
+        staged_dir = root / "build/staged-tests"
+        staged_dir.mkdir(parents=True, exist_ok=True)
+        staged_tests = []
+        for test_file in test_files:
+            src = Path(test_file)
+            text = src.read_text(encoding="utf-8")
+            if "@testable import Asky" in text or "\nimport Asky\n" in text or text.startswith("import Asky\n"):
+                staged_tests.append(str(src))
+            else:
+                dst = staged_dir / src.name
+                dst.write_text("@testable import Asky\n" + text, encoding="utf-8")
+                staged_tests.append(str(dst))
+        link_objs = [p for p in links.read_text().splitlines() if Path(p).name != "AskyApp.o"]
+        return True, ["-D", "ASKY_TEST_BUILT_APP", "-I", str(objects)] + link_objs + staged_tests
+    return False, (
+        [str(p) for p in sources]
+        + [str(p) for p in test_files]
+        + [str(p) for p in sorted(products.glob("*.o"))]
+    )

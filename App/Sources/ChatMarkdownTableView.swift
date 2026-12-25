@@ -150,7 +150,7 @@ private struct ChatTableScrollFadeMask: View {
             .init(color: .black.opacity(1 - fade.trailing * 0.45), location: 1 - fadeFraction * 0.45),
             .init(color: .black.opacity(1 - fade.trailing), location: 1)
         ], startPoint: .leading, endPoint: .trailing)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { self.width = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if abs(self.width - $0) > 0.5 { self.width = $0 } }
     }
 }
 
@@ -393,9 +393,10 @@ struct ChatMarkdownTable<Content: View>: View {
                     .fixedSize(horizontal: true, vertical: true)
                 ScrollView(.horizontal) {
                     content()
-                        .onGeometryChange(for: CGRect.self) { content in
-                            content.frame(in: .scrollView)
-                        } action: { contentFrame = $0 }
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .scrollView) } action: {
+                            if abs(contentFrame.minX - $0.minX) > 0.5 || abs(contentFrame.width - $0.width) > 0.5
+                                || abs(contentFrame.height - $0.height) > 0.5 { contentFrame = $0 }
+                        }
                         .background {
                             ChatTableScrollObserver { updated in
                                 fadeState.update(updated)

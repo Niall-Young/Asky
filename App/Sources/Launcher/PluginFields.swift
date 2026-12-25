@@ -48,7 +48,10 @@ struct PluginFields: View {
         let title: String
         var rows: [Field]
 
-        static func sections(_ nodes: [Field], title: String = "") -> [Section] {
+        static let maxDepth = 8
+
+        static func sections(_ nodes: [Field], title: String = "", depth: Int = 0) -> [Section] {
+            guard depth < maxDepth else { return [] }
             var sections: [Section] = []
             var heading = title
             var rows: [Field] = []
@@ -62,7 +65,11 @@ struct PluginFields: View {
                 switch field.type {
                 case "group":
                     flush()
-                    sections += Self.sections(field.children ?? [], title: [heading, field.label].filter { !$0.isEmpty }.joined(separator: " · "))
+                    sections += Self.sections(
+                        field.children ?? [],
+                        title: [heading, field.label].filter { !$0.isEmpty }.joined(separator: " · "),
+                        depth: depth + 1
+                    )
                     heading = ""
                 case "divider": flush()
                 case "preview" where field.text?.isEmpty != false: continue
@@ -122,14 +129,18 @@ struct PluginFields: View {
         Binding(get: { value.wrappedValue == "true" }, set: { value.wrappedValue = String($0) })
     }
 
-    @ViewBuilder private func node(_ field: Field) -> some View {
+    @ViewBuilder private func node(_ field: Field, depth: Int = 0) -> some View {
         let value = binding(field)
         switch field.type {
         case "group":
-            VStack(alignment: .leading, spacing: 12) {
-                if !field.label.isEmpty { Text(field.label).font(.headline) }
-                ForEach(field.children ?? []) { child in AnyView(node(child)) }
-            }.frame(maxWidth: .infinity, alignment: .leading)
+            if depth >= Section.maxDepth {
+                EmptyView()
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    if !field.label.isEmpty { Text(field.label).font(.headline) }
+                    ForEach(field.children ?? []) { child in AnyView(node(child, depth: depth + 1)) }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
         case "divider": Divider()
         case "description":
             Text(field.text ?? field.label).foregroundStyle(ThemeColor.kTextSubtle)

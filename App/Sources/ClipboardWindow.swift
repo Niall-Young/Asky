@@ -606,9 +606,9 @@ final class ClipboardController {
         let host = NSHostingView(rootView: ClipboardHistoryView(controller: self))
         host.sizingOptions = []
         host.frame = NSRect(origin: .zero, size: panel.frame.size)
-        panel.contentView = WindowSurface.glassContentView(host, cornerRadius: ClipboardHistoryView.cornerRadius)
-        WindowSurface.updateCorners(of: panel.contentView!,
-            radius: ClipboardHistoryView.cornerRadius, circular: true)
+        let contentView = WindowSurface.glassContentView(host, cornerRadius: ClipboardHistoryView.cornerRadius)
+        panel.contentView = contentView
+        WindowSurface.updateCorners(of: contentView, radius: ClipboardHistoryView.cornerRadius, circular: true)
         panel.invalidateShadow()
         return panel
     }

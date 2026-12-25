@@ -206,7 +206,11 @@ private struct LauncherInputSourceSetting: View {
             SettingsChoice(selection: $selection, options: options).fixedSize()
         }
         .onAppear { sources = KeyboardInputSources.choices() }
-        .onReceive(DistributedNotificationCenter.default().publisher(for: KeyboardInputSources.enabledDidChange)) { _ in
+        .onReceive(
+            DistributedNotificationCenter.default()
+                .publisher(for: KeyboardInputSources.enabledDidChange)
+                .receive(on: DispatchQueue.main)
+        ) { _ in
             sources = KeyboardInputSources.choices()
         }
     }

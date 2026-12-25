@@ -609,20 +609,17 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
         let indent = (pendingBlock != nil && pendingBlock != .body)
             ? ((typingAttributes[.paragraphStyle] as? NSParagraphStyle)?.firstLineHeadIndent ?? 0)
             : 0
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: (typingAttributes[.font] as? NSFont) ?? Self.editorFont,
-            .foregroundColor: placeholderColor,
-            .paragraphStyle: Self.typography.paragraph(),
-        ]
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let drawFont = (typingAttributes[.font] as? NSFont) ?? Self.editorFont
         let origin = textContainerOrigin
         let padding = textContainer.lineFragmentPadding
-        let rect = NSRect(
-            x: origin.x + padding + indent,
-            y: origin.y,
-            width: max(0, bounds.width - origin.x * 2 - padding * 2 - indent),
-            height: max(24, bounds.height - origin.y * 2)
+        let rect = NSRect(x: origin.x + padding + indent, y: origin.y,
+                          width: max(0, bounds.width - origin.x * 2 - padding * 2 - indent),
+                          height: max(24, bounds.height - origin.y * 2))
+        SafeCoreTextDrawing.drawWrappedText(
+            placeholderText, in: ctx, rect: rect, font: drawFont,
+            color: placeholderColor.cgColor, paragraphStyle: Self.typography.paragraph(), flipped: true
         )
-        (placeholderText as NSString).draw(in: rect, withAttributes: attrs)
     }
 
     /// Draws live list bullets, numbers, task checkboxes, quote bars, or code cards on an empty
@@ -630,6 +627,7 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
     /// or on a live trailing empty line after `\n`.
     private func drawPendingEmptyLineDecoration() {
         guard !hasMarkedText(),
+              let ctx = NSGraphicsContext.current?.cgContext,
               let storage = textStorage,
               let layout = layoutManager as? NotepadLayoutManager,
               let container = textContainer else { return }
@@ -658,14 +656,12 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
         switch pending.kind {
         case let .bullet(level):
             let x = origin.x + container.lineFragmentPadding + CGFloat(level) * 18
-            let y = lineRect.minY + baselineOffset - font.ascender
-            ("•" as NSString).draw(at: NSPoint(x: x, y: y),
-                                   withAttributes: [.font: font, .foregroundColor: editorTextColor])
+            SafeCoreTextDrawing.drawLine("•", in: ctx, atBaseline: CGPoint(x: x, y: lineRect.minY + baselineOffset),
+                                         font: font, color: editorTextColor.cgColor, flipped: true)
         case let .ordered(level, number):
             let x = origin.x + container.lineFragmentPadding + CGFloat(level) * 18
-            let y = lineRect.minY + baselineOffset - font.ascender
-            ("\(number)." as NSString).draw(at: NSPoint(x: x, y: y),
-                                            withAttributes: [.font: font, .foregroundColor: editorTextColor])
+            SafeCoreTextDrawing.drawLine("\(number).", in: ctx, atBaseline: CGPoint(x: x, y: lineRect.minY + baselineOffset),
+                                         font: font, color: editorTextColor.cgColor, flipped: true)
         case let .task(level, checked):
             if let mark = markdown.taskMarkImage(checked: checked, editor: self) {
                 let capHeight = NSFont.systemFont(ofSize: mark.size.height).capHeight
@@ -696,10 +692,10 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
                     height: max(12, bottom - top)
                 )
                 if let gradient = NotepadMarkdown.quoteGradient(for: editorScheme) {
-                    NSGraphicsContext.saveGraphicsState()
+                    ctx.saveGState()
                     NotepadLayoutManager.rightRoundedPath(in: bgRect, radius: 6).addClip()
                     gradient.draw(in: bgRect, angle: 0)
-                    NSGraphicsContext.restoreGraphicsState()
+                    ctx.restoreGState()
                 }
                 let step = MarkdownTextStyle.quoteWidth + MarkdownTextStyle.quoteGap
                 NotepadMarkdown.quoteBarColor(for: editorScheme).setFill()
@@ -1373,7 +1369,9 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
         }
 
         // 6. Code block: double empty trailing line exits onto a clean body line; otherwise continues code block.
-        if case let .codeBlock(id, lang) = style.kind, let block = markdown.blocks.first(where: { $0.id == id }) {
+        if case let .codeBlock(id, lang) = style.kind,
+           let block = markdown.blocks.first(where: { $0.id == id }),
+           block.range.fitsNotepadLength(storage.length) {
             let blockText = nsText.substring(with: block.range)
             if selection.location == NSMaxRange(block.range),
                (blockText.hasSuffix("\n\n") || (blockText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && blockText.contains("\n"))) {
@@ -1559,11 +1557,12 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
         }
 
         let touched = touchedParagraphRanges(for: selection, in: storage)
+        guard let firstTouched = touched.first, let lastTouched = touched.last else { return shift }
         let styles = touched.map { markdown.blockStyle(at: $0.location, in: storage) }
 
         if styles.allSatisfy(\.isList) {
-            let fullRange = NSRange(location: touched.first!.location,
-                                    length: NSMaxRange(touched.last!) - touched.first!.location)
+            let fullRange = NSRange(location: firstTouched.location,
+                                    length: NSMaxRange(lastTouched) - firstTouched.location)
             mutateStorageUndoably(in: fullRange, newSelection: selection) { s in
                 for (range, style) in zip(touched, styles) {
                     let current = style.listLevel ?? 0

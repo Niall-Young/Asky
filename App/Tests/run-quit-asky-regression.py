@@ -3,7 +3,7 @@
 import os
 import platform
 from pathlib import Path
-from regression_resources import copy_core_resources
+from regression_resources import built_app_link_args, copy_core_resources
 import subprocess
 import sys
 import plistlib
@@ -18,25 +18,29 @@ if not (products / "Search.o").exists():
 
 sources = [path for path in sorted((root / "App/Sources").rglob("*.swift"))
            if path.stem != "AskyApp"]
-command = ["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6",
-           "-target", platform.machine() + "-apple-macos26.0", "-I", str(products)]
+command = ["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6", "-D", "DEBUG",
+           "-target", platform.machine() + "-apple-macos14.0", "-I", str(products)]
 maps = derived_data / "Build/Intermediates.noindex/GeneratedModuleMaps"
 for path in sorted(maps.glob("*.modulemap")):
     command += ["-Xcc", "-fmodule-map-file=" + str(path)]
 for relative in ["swift-cmark/src/include", "swift-cmark/extensions/include"]:
     command += ["-I", str(derived_data / "SourcePackages/checkouts" / relative)]
 # Freeze inputs so concurrent edits in the shared checkout cannot interrupt swiftc.
-snapshot = tempfile.TemporaryDirectory(prefix="asky-quit-sources-")
-snapshot_root = Path(snapshot.name)
-for path in sources:
-    rel = path.relative_to(root / "App/Sources")
-    dest = snapshot_root / rel
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(path, dest)
-shutil.copy2(root / "App/Tests/QuitAskyRegression.swift", snapshot_root / "QuitAskyRegression.swift")
-command += [str(snapshot_root / path.relative_to(root / "App/Sources")) for path in sources]
-command += [str(snapshot_root / "QuitAskyRegression.swift")]
-command += [str(path) for path in sorted(products.glob("*.o"))]
+reused, link_args = built_app_link_args(root, derived_data, products, sources, [root / "App/Tests/QuitAskyRegression.swift"])
+if reused:
+    command += link_args
+else:
+    snapshot = tempfile.TemporaryDirectory(prefix="asky-quit-sources-")
+    snapshot_root = Path(snapshot.name)
+    for path in sources:
+        rel = path.relative_to(root / "App/Sources")
+        dest = snapshot_root / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, dest)
+    shutil.copy2(root / "App/Tests/QuitAskyRegression.swift", snapshot_root / "QuitAskyRegression.swift")
+    command += [str(snapshot_root / path.relative_to(root / "App/Sources")) for path in sources]
+    command += [str(snapshot_root / "QuitAskyRegression.swift")]
+    command += [str(path) for path in sorted(products.glob("*.o"))]
 artifacts = derived_data / "LauncherRegression" if "ASKY_DERIVED_DATA" in os.environ else root / "build"
 artifacts.mkdir(parents=True, exist_ok=True)
 binary = artifacts / "quit-asky-regression"

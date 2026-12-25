@@ -1,5 +1,6 @@
 import AppKit
 import Contracts
+import CoreText
 import SwiftUI
 import Theme
 
@@ -91,7 +92,8 @@ private final class SettingsPromptTextView: NSTextView {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        guard string.isEmpty, !hasMarkedText(), !placeholder.isEmpty else { return }
+        guard string.isEmpty, !hasMarkedText(), !placeholder.isEmpty,
+              let ctx = NSGraphicsContext.current?.cgContext else { return }
         let padding = textContainer?.lineFragmentPadding ?? 0
         let origin = textContainerOrigin
         let insetWidth = (textContainer?.containerSize.width ?? bounds.width) - padding * 2
@@ -99,13 +101,28 @@ private final class SettingsPromptTextView: NSTextView {
                           y: origin.y,
                           width: max(0, insetWidth),
                           height: max(0, bounds.height - origin.y * 2))
+        guard rect.width > 0, rect.height > 0 else { return }
         let paragraph = (defaultParagraphStyle?.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: font ?? NSFont.systemFont(ofSize: 14),
-            .foregroundColor: placeholderColor,
-            .paragraphStyle: paragraph
+        let drawFont: CTFont = font ?? NSFont.systemFont(ofSize: 14)
+        let ctAttrs: [CFString: Any] = [
+            kCTFontAttributeName: drawFont,
+            kCTForegroundColorAttributeName: placeholderColor.cgColor,
+            kCTParagraphStyleAttributeName: paragraph,
         ]
-        (placeholder as NSString).draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attributes)
+        guard let attributed = CFAttributedStringCreate(
+            kCFAllocatorDefault,
+            placeholder as CFString,
+            ctAttrs as CFDictionary
+        ) else { return }
+        let framesetter = CTFramesetterCreateWithAttributedString(attributed)
+        ctx.saveGState()
+        ctx.translateBy(x: rect.minX, y: rect.maxY)
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.textMatrix = .identity
+        let path = CGPath(rect: CGRect(origin: .zero, size: rect.size), transform: nil)
+        let frame = CTFramesetterCreateFrame(framesetter, CFRange(location: 0, length: 0), path, nil)
+        CTFrameDraw(frame, ctx)
+        ctx.restoreGState()
     }
 }
 

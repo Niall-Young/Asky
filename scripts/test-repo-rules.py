@@ -1277,6 +1277,25 @@ class RuntimeSafetyTests(unittest.TestCase):
         self.assertTrue(any('PreviewGradients.purge()' in e for e in errors))
         self.assertTrue(any('ShareCardBackdropCache.shared.purge()' in e for e in errors))
 
+    def test_e34_blocks_unsafe_string_draw_force_unwraps_and_missing_recursion_guards(self):
+        self.swift('''final class BadCanvas: NSView {
+            override func draw(_ dirtyRect: NSRect) {
+                ("hello" as NSString).draw(at: .zero, withAttributes: [.font: NSFont(name: "Menlo", size: 12)!])
+                _ = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+            }
+        }''', 'App/Sources/BadCanvas.swift')
+        self.swift('''struct ChatMarkdownView: View { var body: some View { EmptyView() } }''',
+                   'App/Sources/ChatMarkdownView.swift')
+        self.swift('''struct PluginFields: View { var body: some View { EmptyView() } }''',
+                   'App/Sources/Launcher/PluginFields.swift')
+        errors = rules.check_gui_drawing_and_recursion_safety(self.root)
+        self.assertEqual(len(errors), 5, errors)
+        self.assertTrue(any('BadCanvas.swift:3:' in e and 'NSString.draw' in e for e in errors))
+        self.assertTrue(any('BadCanvas.swift:3:' in e and 'NSFont(name:' in e for e in errors))
+        self.assertTrue(any('BadCanvas.swift:4:' in e and 'CGEventType' in e for e in errors))
+        self.assertTrue(any('ChatMarkdownView.swift' in e and 'maxNestingDepth' in e for e in errors))
+        self.assertTrue(any('PluginFields.swift' in e and 'maxDepth' in e for e in errors))
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -101,6 +101,7 @@ final class WindowPresentation: NSObject {
     private var reassertArmedAt: TimeInterval = 0
     private var reassertDeadline: TimeInterval = 0
     private var policyDowngradeDeadline: TimeInterval = 0
+    private var workspaceActivationObserver: NSObjectProtocol?
 
     override init() {
         super.init()
@@ -114,12 +115,16 @@ final class WindowPresentation: NSObject {
         }
         NotificationCenter.default.addObserver(self, selector: #selector(windowDidBecomeKey(_:)),
                                                name: NSWindow.didBecomeKeyNotification, object: nil)
-        NSWorkspace.shared.notificationCenter.addObserver(
-            self,
-            selector: #selector(workspaceDidActivateApplication(_:)),
-            name: NSWorkspace.didActivateApplicationNotification,
-            object: nil
-        )
+        workspaceActivationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            MainActor.assumeIsolated {
+                self?.workspaceDidActivateApplication(app)
+            }
+        }
         if !NSApp.isActive {
             recordCurrentExternalFrontmostApp()
             captureInactiveBackgroundAnchors()
@@ -128,7 +133,9 @@ final class WindowPresentation: NSObject {
 
     isolated deinit {
         NotificationCenter.default.removeObserver(self)
-        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        if let workspaceActivationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(workspaceActivationObserver)
+        }
         activationWatchdog?.cancel()
         inactiveSnapshotTask?.cancel()
         if let pendingReopen {
@@ -400,8 +407,8 @@ final class WindowPresentation: NSObject {
         scheduleInactiveBackgroundSnapshot()
     }
 
-    @objc private func workspaceDidActivateApplication(_ notification: Notification) {
-        guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+    private func workspaceDidActivateApplication(_ app: NSRunningApplication?) {
+        guard let app,
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
         lastActiveExternalApp = app
         guard !NSApp.isActive else { return }

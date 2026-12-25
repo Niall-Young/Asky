@@ -173,31 +173,6 @@ final class StreamingMarkdownBlocks {
     }
 }
 
-// A standard VStack probes each Markdown view at several heights to distribute
-// available space. A reply always wants its intrinsic height at the given width.
-private struct MarkdownColumn: Layout {
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let proposal = ProposedViewSize(width: proposal.width, height: nil)
-        var size = CGSize.zero
-        for child in subviews {
-            let measured = child.sizeThatFits(proposal)
-            size.width = max(size.width, measured.width)
-            size.height += measured.height
-        }
-        size.height += CGFloat(max(0, subviews.count - 1)) * MarkdownTextStyle.paragraphGap
-        return size
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let proposal = ProposedViewSize(width: proposal.width, height: nil)
-        var y = bounds.minY
-        for child in subviews {
-            child.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading, proposal: proposal)
-            y += child.sizeThatFits(proposal).height + MarkdownTextStyle.paragraphGap
-        }
-    }
-}
-
 private struct ChatMarkdownEphemeralStreamingKey: EnvironmentKey {
     static let defaultValue = false
 }
@@ -260,18 +235,23 @@ private struct MarkdownPage: View, Equatable {
     let blocks: [String]
     let compactQuote: Bool
     var ephemeralLastBlock = false
+    let nestingDepth: Int
 
     var body: some View {
-        MarkdownColumn {
-            ForEach(blocks.indices, id: \.self) { index in
-                let ephemeral = ephemeralLastBlock && index == blocks.count - 1
-                ChatMarkdownView(
-                    text: blocks[index],
-                    compactQuote: compactQuote,
-                    isEphemeralStreaming: ephemeral
-                )
-                .equatable()
-                .environment(\.chatMarkdownEphemeralStreaming, ephemeral)
+        if nestingDepth >= ChatMarkdownView.maxNestingDepth {
+            ChatInlineText(markdown: blocks.joined(separator: "\n\n"), literal: true,
+                           fontSize: compactQuote ? 12.5 : MarkdownTextStyle.preview.fontSize,
+                           nonInteractive: compactQuote)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            MarkdownColumn {
+                ForEach(blocks.indices, id: \.self) { index in
+                    let ephemeral = ephemeralLastBlock && index == blocks.count - 1
+                    ChatMarkdownView(text: blocks[index], compactQuote: compactQuote,
+                                     isEphemeralStreaming: ephemeral, nestingDepth: nestingDepth + 1)
+                        .equatable()
+                        .environment(\.chatMarkdownEphemeralStreaming, ephemeral)
+                }
             }
         }
     }
@@ -279,6 +259,9 @@ private struct MarkdownPage: View, Equatable {
 
 /// Shared by live replies, reopened history and local file previews; the stored content remains Markdown source.
 struct ChatMarkdownView: View, Equatable {
+    static let maxNestingDepth = 8
+    static let maxStreamingPages = 64
+
     let text: String
     /// Set for local Markdown files: relative images resolve inside this directory,
     /// and chat-only rewrites (math, photo galleries) are skipped so file content renders as written.
@@ -288,6 +271,7 @@ struct ChatMarkdownView: View, Equatable {
     var compactQuote: Bool = false
     var isStreaming = false
     var isEphemeralStreaming = false
+    var nestingDepth = 0
     @State private var streamingBlocks = StreamingMarkdownBlocks()
     @State private var ephemeralCache = EphemeralBlockCache()
     @Environment(\.chatSelectionGroup) private var replySelection
@@ -299,6 +283,7 @@ struct ChatMarkdownView: View, Equatable {
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.text == rhs.text && lhs.fileDirectory == rhs.fileDirectory && lhs.compactQuote == rhs.compactQuote
             && lhs.isStreaming == rhs.isStreaming && lhs.isEphemeralStreaming == rhs.isEphemeralStreaming
+            && lhs.nestingDepth == rhs.nestingDepth
     }
 
     private var resolvedFontSize: CGFloat { compactQuote ? 12.5 : MarkdownTextStyle.preview.fontSize }
@@ -321,19 +306,23 @@ struct ChatMarkdownView: View, Equatable {
     }
 
     var body: some View {
-        if fileDirectory == nil, isStreaming || streamingBlocks.canReuse(for: text) {
+        if nestingDepth >= Self.maxNestingDepth {
+            ChatInlineText(markdown: text, literal: true, fontSize: resolvedFontSize, nonInteractive: compactQuote)
+                .fixedSize(horizontal: false, vertical: true)
+                .lineSpacing(resolvedLineSpacing)
+                .environment(\.chatInlineForeground, resolvedForeground)
+                .environment(\.chatMarkdownEphemeralStreaming, isEphemeralStreaming)
+        } else if nestingDepth == 0, fileDirectory == nil, isStreaming || streamingBlocks.canReuse(for: text) {
             let blocks = streamingBlocks.split(text)
-            let pageSize = 8
+            let pageSize = max(8, (blocks.count + Self.maxStreamingPages - 1) / Self.maxStreamingPages)
             let pageCount = (blocks.count + pageSize - 1) / pageSize
             MarkdownColumn {
                 ForEach(0..<pageCount, id: \.self) { page in
                     let start = page * pageSize
                     let end = min(blocks.count, start + pageSize)
-                    MarkdownPage(
-                        blocks: Array(blocks[start..<end]),
-                        compactQuote: compactQuote,
-                        ephemeralLastBlock: isStreaming && end == blocks.count
-                    ).equatable().geometryGroup()
+                    MarkdownPage(blocks: Array(blocks[start..<end]), compactQuote: compactQuote,
+                                 ephemeralLastBlock: isStreaming && end == blocks.count,
+                                 nestingDepth: nestingDepth + 1).equatable().geometryGroup()
                 }
             }
             .environment(\.chatMarkdownInBubble, inBubble && blocks.count == 1)
@@ -412,10 +401,8 @@ struct ChatMarkdownView: View, Equatable {
         ChatMarkdownCache.shared.markdownContent(for: content)
     }
 
-    /// Prepares Markdown before GFM parsing so bare URLs stop before trailing CJK prose/punctuation
-    /// and standalone single tildes are not misread as strikethrough.
     static func prepareMarkdown(_ markdown: String) -> String {
-        escapeSingleTildes(delimitBareURLs(markdown))
+        escapeSingleTildes(delimitBareURLs(capBlockNestingDepth(markdown, maxDepth: maxNestingDepth)))
     }
 
     /// Delimits bare `http(s)://` and `www.` URLs outside code, links, and HTML tags so `cmark-gfm`'s
