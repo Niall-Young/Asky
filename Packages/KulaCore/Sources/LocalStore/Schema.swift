@@ -302,6 +302,9 @@ public enum Schema {
         let ftsExisted = (try? db.scalarInt(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'notepad_notes_fts')"
         )) == 1
+        let conversationsExisted = (try? db.scalarInt(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'conversations')"
+        )) == 1
 
         try db.transaction {
             try db.execute("""
@@ -394,12 +397,6 @@ public enum Schema {
                 );
                 CREATE INDEX IF NOT EXISTS agent_step_traces_turn ON agent_step_traces(turn_id, step_index ASC);
 
-                CREATE TRIGGER IF NOT EXISTS agent_turn_traces_cleanup_conversation
-                AFTER DELETE ON conversations
-                BEGIN
-                    DELETE FROM agent_turn_traces WHERE conversation_id = OLD.id;
-                END;
-
                 CREATE TABLE IF NOT EXISTS memory_maintenance_health (
                     singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
                     last_succeeded_at REAL,
@@ -421,6 +418,16 @@ public enum Schema {
                     PRIMARY KEY (endpoint_key, model_key)
                 );
                 """)
+
+            if conversationsExisted {
+                try db.execute("""
+                    CREATE TRIGGER IF NOT EXISTS agent_turn_traces_cleanup_conversation
+                    AFTER DELETE ON conversations
+                    BEGIN
+                        DELETE FROM agent_turn_traces WHERE conversation_id = OLD.id;
+                    END;
+                    """)
+            }
 
             if !ftsExisted {
                 try db.execute("""
