@@ -3,7 +3,7 @@ import Contracts
 import Theme
 
 /// Non-focus-stealing inline HITL approval card rendered inside the active chat transcript.
-/// Reuses the exact card shell, border, typography, and button tokens from `ToolResultCardView` and `ChatFormView`.
+/// Reuses the exact card shell, border, typography, open list rhythm, and button tokens from `ToolResultCardView`.
 struct ChatApprovalCardView: View {
     let request: ConfirmationRequest
     var remaining: Int = 0
@@ -77,18 +77,20 @@ struct ChatApprovalCardView: View {
     }
 
     private func contentSection(_ model: ApprovalCardPresentation) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 14) {
             if let externalBanner = model.externalBanner {
                 Text(externalBanner)
-                    .font(.system(size: 12.5, weight: .regular))
+                    .font(.system(size: 13, weight: .regular))
                     .foregroundStyle(ThemeColor.kTextSubtlest)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if let headline = model.headline, !headline.isEmpty {
+            if let schedule = model.schedule {
+                scheduleBlock(schedule)
+            } else if let headline = model.headline, !headline.isEmpty {
                 Text(headline)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(ThemeColor.kText)
                     .lineSpacing(4)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -111,118 +113,135 @@ struct ChatApprovalCardView: View {
             }
 
             if !model.rows.isEmpty {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(model.rows.enumerated()), id: \.element.id) { index, row in
-                        if index > 0 {
-                            Rectangle()
-                                .fill(SolidWindowPalette.chatCardDivider(contrast: contrast))
-                                .frame(height: 1)
-                        }
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(model.rows) { row in
                         rowView(row)
                     }
                 }
-                .padding(.horizontal, 12)
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(ThemeColor("backgroundPrimarySubtle").color(for: scheme))
-                )
             }
         }
+    }
+
+    private func scheduleBlock(_ schedule: ApprovalScheduleBlock) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if !schedule.title.isEmpty {
+                Text(schedule.title)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(ThemeColor.kTextSubtle)
+                    .lineSpacing(5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if schedule.time != nil || schedule.date != nil {
+                timeDateRow(time: schedule.time, date: schedule.date, size: 16, weight: .medium,
+                            color: ThemeColor.kText, strikethrough: false)
+                    .frame(minHeight: 24)
+            }
+            if let location = schedule.location, !location.isEmpty {
+                Text(location)
+                    .font(.system(size: 14, weight: .regular))
+                    .foregroundStyle(ThemeColor.kTextSubtlest)
+                    .lineSpacing(5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
     private func rowView(_ row: ApprovalCardRow) -> some View {
         switch row.kind {
-        case let .diff(label, before, after, monospaced):
-            VStack(alignment: .leading, spacing: 5) {
+        case let .diff(label, after, before):
+            VStack(alignment: .leading, spacing: 4) {
                 Text(label)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: 13, weight: .regular))
                     .foregroundStyle(ThemeColor.kTextSubtlest)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(verbatim: "−")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(ThemeColor.kTextSubtlest)
-                        Text(before)
-                            .font(.system(size: 13.5, weight: .regular))
-                            .strikethrough(true, color: ThemeColor.kTextSubtlest.color(for: scheme))
-                            .foregroundStyle(ThemeColor.kTextSubtlest)
-                            .lineSpacing(3)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(verbatim: "→")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(ThemeColor.kText)
-                        Text(after)
-                            .font(.system(size: 13.5, weight: .medium))
-                            .foregroundStyle(ThemeColor.kText)
-                            .lineSpacing(3)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .modifier(OptionalMonospacedDigit(enabled: monospaced))
+                valueView(after, size: 15, weight: .medium, color: ThemeColor.kText, strikethrough: false)
+                valueView(before, size: 13.5, weight: .regular, color: ThemeColor.kTextSubtlest, strikethrough: true)
             }
-            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-        case let .field(label, value, monospaced):
-            if let label, !label.isEmpty {
-                if Self.prefersStackedField(label: label, value: value) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(label)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(ThemeColor.kTextSubtlest)
-                        Text(value)
-                            .font(.system(size: 13.5, weight: .regular))
-                            .foregroundStyle(ThemeColor.kText)
-                            .lineSpacing(4)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .modifier(OptionalMonospacedDigit(enabled: monospaced))
-                    }
-                    .padding(.vertical, 9)
-                } else {
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text(label)
-                            .font(.system(size: 13, weight: .regular))
-                            .foregroundStyle(ThemeColor.kTextSubtlest)
-                            .fixedSize(horizontal: true, vertical: false)
-                        Spacer(minLength: 8)
-                        Text(value)
-                            .font(.system(size: 13.5, weight: .medium))
-                            .foregroundStyle(ThemeColor.kText)
-                            .multilineTextAlignment(.trailing)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .modifier(OptionalMonospacedDigit(enabled: monospaced))
-                    }
-                    .padding(.vertical, 9)
+        case let .field(label, value):
+            VStack(alignment: .leading, spacing: 4) {
+                if let label, !label.isEmpty {
+                    Text(label)
+                        .font(.system(size: 13, weight: .regular))
+                        .foregroundStyle(ThemeColor.kTextSubtlest)
                 }
-            } else {
-                Text(value)
-                    .font(.system(size: 13.5, weight: .regular))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-                    .lineSpacing(4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .modifier(OptionalMonospacedDigit(enabled: monospaced))
-                    .padding(.vertical, 9)
+                valueView(value, size: 14, weight: .medium, color: ThemeColor.kTextSubtle, strikethrough: false)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
         case let .notice(text):
             Text(text)
-                .font(.system(size: 13, weight: .regular))
-                .foregroundStyle(ThemeColor.kTextSubtle)
-                .lineSpacing(4)
+                .font(.system(size: 14, weight: .regular))
+                .foregroundStyle(ThemeColor.kTextSubtlest)
+                .lineSpacing(5)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.vertical, 9)
         }
     }
 
-    private static func prefersStackedField(label: String, value: String) -> Bool {
-        value.contains("\n") || value.count > 22
+    @ViewBuilder
+    private func valueView(
+        _ value: ApprovalDisplayValue,
+        size: CGFloat,
+        weight: Font.Weight,
+        color: ThemeColor,
+        strikethrough: Bool
+    ) -> some View {
+        switch value {
+        case let .text(text, monospaced):
+            Text(text)
+                .font(.system(size: size, weight: weight))
+                .strikethrough(strikethrough, color: color.color(for: scheme))
+                .foregroundStyle(color)
+                .lineSpacing(4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .modifier(OptionalMonospacedDigit(enabled: monospaced))
+        case let .timeDate(time, date):
+            timeDateRow(time: time, date: date, size: size, weight: weight, color: color, strikethrough: strikethrough)
+        }
+    }
+
+    private func timeDateRow(
+        time: String?,
+        date: String?,
+        size: CGFloat,
+        weight: Font.Weight,
+        color: ThemeColor,
+        strikethrough: Bool
+    ) -> some View {
+        let hasTime = !(time?.isEmpty ?? true)
+        let hasDate = !(date?.isEmpty ?? true)
+        return HStack(spacing: 8) {
+            if let time, !time.isEmpty {
+                Text(time)
+                    .font(.system(size: size, weight: weight))
+                    .monospacedDigit()
+                    .strikethrough(strikethrough, color: color.color(for: scheme))
+                    .foregroundStyle(color)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            if hasTime && hasDate {
+                Rectangle()
+                    .fill(ThemeColor("borderPrimary"))
+                    .frame(width: 1, height: max(12, size - 1))
+            }
+            if let date, !date.isEmpty {
+                Text(date)
+                    .font(.system(size: size, weight: weight))
+                    .monospacedDigit()
+                    .strikethrough(strikethrough, color: color.color(for: scheme))
+                    .foregroundStyle(color)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            Spacer(minLength: 0)
+        }
     }
 
     private var actionSection: some View {
@@ -269,10 +288,22 @@ private struct OptionalMonospacedDigit: ViewModifier {
     }
 }
 
+private enum ApprovalDisplayValue: Sendable {
+    case text(String, monospaced: Bool)
+    case timeDate(time: String?, date: String?)
+}
+
+private struct ApprovalScheduleBlock: Sendable {
+    var title: String
+    var time: String?
+    var date: String?
+    var location: String?
+}
+
 private struct ApprovalCardRow: Identifiable, Sendable {
     enum Kind: Sendable {
-        case field(label: String?, value: String, monospaced: Bool)
-        case diff(label: String, before: String, after: String, monospaced: Bool)
+        case field(label: String?, value: ApprovalDisplayValue)
+        case diff(label: String, after: ApprovalDisplayValue, before: ApprovalDisplayValue)
         case notice(String)
     }
 
@@ -282,6 +313,7 @@ private struct ApprovalCardRow: Identifiable, Sendable {
 
 private struct ApprovalCardPresentation: Sendable {
     let externalBanner: String?
+    let schedule: ApprovalScheduleBlock?
     let headline: String?
     let commandBlock: String?
     let rows: [ApprovalCardRow]
@@ -297,6 +329,7 @@ private struct ApprovalCardPresentation: Sendable {
             ? String(format: NSLocalizedString("还有 %d 项", comment: ""), remaining)
             : nil
 
+        var schedule: ApprovalScheduleBlock?
         var headline: String?
         var commandBlock: String?
         var rows: [ApprovalCardRow] = []
@@ -306,40 +339,55 @@ private struct ApprovalCardPresentation: Sendable {
         }
 
         let rawTarget = cleanWhitespace(request.target)
+        var pendingCalendarName: String?
+
         if request.tool.hasPrefix("cli_") {
             commandBlock = rawTarget
         } else if request.tool == "calendar_create_event" {
             let calendarName = extractBracketedValue(from: rawTarget) ?? stripMiddleDotPrefix(rawTarget)
             if !calendarName.isEmpty {
-                appendRow(.field(label: NSLocalizedString("日历", comment: ""), value: calendarName, monospaced: false))
+                pendingCalendarName = calendarName
             }
+            schedule = ApprovalScheduleBlock(title: "", time: nil, date: nil, location: nil)
+        } else if request.tool == "calendar_delete_event" {
+            schedule = ApprovalScheduleBlock(title: unwrapTargetTitle(rawTarget), time: nil, date: nil, location: nil)
         } else if request.tool == "reminders_create" {
             let listName = extractBracketedValue(from: rawTarget) ?? rawTarget
             if !listName.isEmpty {
-                appendRow(.field(label: NSLocalizedString("提醒列表", comment: ""), value: listName, monospaced: false))
+                appendRow(.field(
+                    label: NSLocalizedString("提醒列表", comment: ""),
+                    value: .text(listName, monospaced: false)
+                ))
             }
         } else if request.tool == "notes_create" {
             let folderName = extractBracketedValue(from: rawTarget) ?? rawTarget
             if !folderName.isEmpty {
-                appendRow(.field(label: NSLocalizedString("文件夹", comment: ""), value: folderName, monospaced: false))
+                appendRow(.field(
+                    label: NSLocalizedString("文件夹", comment: ""),
+                    value: .text(folderName, monospaced: false)
+                ))
             }
         } else if request.tool == "notes_append" {
             let parsed = parseNoteAppendTarget(rawTarget)
             headline = parsed.title
             if let folder = parsed.folder, !folder.isEmpty {
-                appendRow(.field(label: NSLocalizedString("文件夹", comment: ""), value: folder, monospaced: false))
+                appendRow(.field(
+                    label: NSLocalizedString("文件夹", comment: ""),
+                    value: .text(folder, monospaced: false)
+                ))
             }
         } else if request.tool == "messages_prepare_draft" {
             let recipient = rawTarget.hasPrefix("Messages：")
                 ? String(rawTarget.dropFirst("Messages：".count))
                 : rawTarget
             if !recipient.isEmpty {
-                appendRow(.field(label: NSLocalizedString("收件人", comment: ""), value: recipient, monospaced: false))
+                appendRow(.field(
+                    label: NSLocalizedString("收件人", comment: ""),
+                    value: .text(recipient, monospaced: false)
+                ))
             }
-        } else if request.tool == "memory_correct" {
-            // Rendered as a before → after diff row below.
-        } else if request.tool == "chrome_activate_tab" {
-            // Headline comes from the tab title in `changes`.
+        } else if request.tool == "memory_correct" || request.tool == "chrome_activate_tab" {
+            // Headline/diff comes from `changes`.
         } else if rawTarget.contains(" · ") {
             let segments = splitMiddleDotSegments(rawTarget)
             if let first = segments.first {
@@ -365,31 +413,35 @@ private struct ApprovalCardPresentation: Sendable {
             if request.tool == "memory_correct", value.hasPrefix("改为：") {
                 let before = unwrapTargetTitle(rawTarget)
                 let after = String(value.dropFirst("改为：".count)).trimmingCharacters(in: .whitespacesAndNewlines)
-                appendRow(.diff(label: NSLocalizedString("内容", comment: ""), before: before, after: after, monospaced: false))
+                appendRow(.diff(
+                    label: NSLocalizedString("内容", comment: ""),
+                    after: .text(after, monospaced: false),
+                    before: .text(before, monospaced: false)
+                ))
                 continue
             }
             if request.tool == "calendar_delete_event",
                value.hasPrefix("删除 "), value.hasSuffix(" 的这次日程") {
                 let rawDate = String(value.dropFirst(3).dropLast(6))
-                appendRow(.field(
-                    label: NSLocalizedString("时间", comment: ""),
-                    value: formatDisplayDate(rawDate),
-                    monospaced: true
-                ))
+                let split = splitTimeAndDate(rawDate)
+                schedule?.time = split.time
+                schedule?.date = split.date
                 continue
             }
             if request.tool == "calendar_create_event" {
                 if index == 0, let created = extractPrefixedBracket(value, prefix: "新建「") {
-                    headline = created
+                    schedule?.title = created
                     continue
                 }
                 let rangeParts = value.components(separatedBy: " – ")
                 if rangeParts.count == 2 {
-                    appendRow(.field(
-                        label: NSLocalizedString("时间", comment: ""),
-                        value: formatDisplayDateRange(start: rangeParts[0], end: rangeParts[1]),
-                        monospaced: true
-                    ))
+                    let split = splitTimeAndDateRange(start: rangeParts[0], end: rangeParts[1])
+                    schedule?.time = split.time
+                    schedule?.date = split.date
+                    continue
+                }
+                if value.hasPrefix("地点：") {
+                    schedule?.location = String(value.dropFirst("地点：".count)).trimmingCharacters(in: .whitespacesAndNewlines)
                     continue
                 }
             }
@@ -404,7 +456,10 @@ private struct ApprovalCardPresentation: Sendable {
                     continue
                 }
                 if index > 0 {
-                    appendRow(.field(label: NSLocalizedString("内容", comment: ""), value: value, monospaced: false))
+                    appendRow(.field(
+                        label: NSLocalizedString("内容", comment: ""),
+                        value: .text(value, monospaced: false)
+                    ))
                     continue
                 }
             }
@@ -414,16 +469,26 @@ private struct ApprovalCardPresentation: Sendable {
                     continue
                 }
                 if index > 0 {
-                    appendRow(.field(label: NSLocalizedString("页面地址", comment: ""), value: value, monospaced: false))
+                    appendRow(.field(
+                        label: NSLocalizedString("页面地址", comment: ""),
+                        value: .text(value, monospaced: false)
+                    ))
                     continue
                 }
             }
 
-            if let parsed = parseLabeledChange(value, tool: request.tool) {
+            if let parsed = parseLabeledChange(value) {
                 appendRow(parsed)
             } else {
                 appendStructuredSegment(value, append: appendRow)
             }
+        }
+
+        if let pendingCalendarName {
+            appendRow(.field(
+                label: NSLocalizedString("日历", comment: ""),
+                value: .text(pendingCalendarName, monospaced: false)
+            ))
         }
 
         if let rawNote = request.note?.trimmingCharacters(in: .whitespacesAndNewlines), !rawNote.isEmpty {
@@ -437,21 +502,28 @@ private struct ApprovalCardPresentation: Sendable {
                 .map { cleanWhitespace($0) }
                 .filter { !$0.isEmpty }
             for line in lines {
-                if let parsed = parseLabeledChange(line, tool: request.tool) {
+                if let parsed = parseLabeledChange(line) {
                     appendRow(parsed)
                 } else {
-                    appendRow(.field(label: NSLocalizedString("说明", comment: ""), value: line, monospaced: false))
+                    appendRow(.field(
+                        label: NSLocalizedString("说明", comment: ""),
+                        value: .text(line, monospaced: false)
+                    ))
                 }
             }
         }
 
-        // Preserve headline/target if everything else was empty.
-        if headline == nil && commandBlock == nil && rows.isEmpty && !rawTarget.isEmpty {
+        if let s = schedule, s.title.isEmpty && s.time == nil && s.date == nil && s.location == nil {
+            schedule = nil
+        }
+
+        if schedule == nil && headline == nil && commandBlock == nil && rows.isEmpty && !rawTarget.isEmpty {
             headline = rawTarget
         }
 
         return ApprovalCardPresentation(
             externalBanner: externalBanner,
+            schedule: schedule,
             headline: headline,
             commandBlock: commandBlock,
             rows: rows,
@@ -459,7 +531,7 @@ private struct ApprovalCardPresentation: Sendable {
         )
     }
 
-    private static func parseLabeledChange(_ text: String, tool: String) -> ApprovalCardRow.Kind? {
+    private static func parseLabeledChange(_ text: String) -> ApprovalCardRow.Kind? {
         let separator: String.Index
         if let idx = text.firstIndex(of: "：") {
             separator = idx
@@ -496,34 +568,38 @@ private struct ApprovalCardPresentation: Sendable {
         let isMonospaced = isDateField || rawField == "工作目录" || rawField == "路径"
 
         if let arrow = content.range(of: " → ") {
-            var before = String(content[..<arrow.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
-            var after = String(content[arrow.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let beforeRaw = String(content[..<arrow.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let afterRaw = String(content[arrow.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
             if isDateField {
-                before = formatDisplayDate(before)
-                after = formatDisplayDate(after)
+                let beforeSplit = splitTimeAndDate(beforeRaw)
+                let afterSplit = splitTimeAndDate(afterRaw)
+                return .diff(
+                    label: label,
+                    after: .timeDate(time: afterSplit.time, date: afterSplit.date),
+                    before: .timeDate(time: beforeSplit.time, date: beforeSplit.date)
+                )
             }
-            return .diff(label: label, before: before, after: after, monospaced: isMonospaced)
+            return .diff(
+                label: label,
+                after: .text(afterRaw, monospaced: isMonospaced),
+                before: .text(beforeRaw, monospaced: isMonospaced)
+            )
         }
 
-        let formattedValue = isDateField ? formatDisplayDate(content) : content
-        return .field(label: label, value: formattedValue, monospaced: isMonospaced)
+        if isDateField {
+            let split = splitTimeAndDate(content)
+            return .field(label: label, value: .timeDate(time: split.time, date: split.date))
+        }
+        return .field(label: label, value: .text(content, monospaced: isMonospaced))
     }
 
     private static func appendNoteRow(_ rawNote: String, append: (ApprovalCardRow.Kind) -> Void) {
         if rawNote == "重复日程：仅修改本次" {
-            append(.field(
-                label: NSLocalizedString("范围", comment: ""),
-                value: NSLocalizedString("此次只修改重复日程中的这一次", comment: ""),
-                monospaced: false
-            ))
+            append(.notice(NSLocalizedString("此次只修改重复日程中的这一次", comment: "")))
             return
         }
         if rawNote == "重复日程：仅删除本次" {
-            append(.field(
-                label: NSLocalizedString("范围", comment: ""),
-                value: NSLocalizedString("此次只删除重复日程中的这一次", comment: ""),
-                monospaced: false
-            ))
+            append(.notice(NSLocalizedString("此次只删除重复日程中的这一次", comment: "")))
             return
         }
         let overlap = rawNote.components(separatedBy: " ")
@@ -539,10 +615,10 @@ private struct ApprovalCardPresentation: Sendable {
         for part in parts {
             let trimmed = cleanWhitespace(part)
             guard !trimmed.isEmpty else { continue }
-            if let labeled = parseLabeledChange(trimmed, tool: "") {
+            if let labeled = parseLabeledChange(trimmed) {
                 append(labeled)
             } else {
-                append(.field(label: nil, value: stripTrailingSentencePeriod(trimmed), monospaced: false))
+                append(.field(label: nil, value: .text(stripTrailingSentencePeriod(trimmed), monospaced: false)))
             }
         }
     }
@@ -633,34 +709,45 @@ private struct ApprovalCardPresentation: Sendable {
         return (Locale(identifier: identifier), isChinese || isJapanese)
     }
 
-    private static func formatDisplayDate(_ raw: String) -> String {
-        guard let date = parseISODate(raw) else { return raw }
+    private static func formatDateLabel(_ date: Date) -> String {
         let (locale, usesCJK) = displayLocale()
         let formatter = DateFormatter()
         formatter.locale = locale
         formatter.timeZone = .current
         let sameYear = Calendar.current.component(.year, from: date) == Calendar.current.component(.year, from: Date())
         if usesCJK {
-            formatter.dateFormat = sameYear ? "M月d日 HH:mm" : "yyyy年M月d日 HH:mm"
+            formatter.dateFormat = sameYear ? "M月d日 EEE" : "yyyy年M月d日"
         } else {
-            formatter.setLocalizedDateFormatFromTemplate(sameYear ? "MMMd HHmm" : "yMMMd HHmm")
+            formatter.setLocalizedDateFormatFromTemplate(sameYear ? "MMMd EEE" : "yMMMd")
         }
         return formatter.string(from: date)
     }
 
-    private static func formatDisplayDateRange(start rawStart: String, end rawEnd: String) -> String {
+    private static func formatTimeLabel(_ date: Date) -> String {
+        let (locale, _) = displayLocale()
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.timeZone = .current
+        formatter.dateFormat = "HH:mm"
+        return formatter.string(from: date)
+    }
+
+    private static func splitTimeAndDate(_ raw: String) -> (time: String?, date: String?) {
+        guard let date = parseISODate(raw) else { return (nil, raw) }
+        return (formatTimeLabel(date), formatDateLabel(date))
+    }
+
+    private static func splitTimeAndDateRange(start rawStart: String, end rawEnd: String) -> (time: String?, date: String?) {
         guard let start = parseISODate(rawStart), let end = parseISODate(rawEnd) else {
-            return "\(formatDisplayDate(rawStart)) - \(formatDisplayDate(rawEnd))"
+            return (nil, "\(rawStart) - \(rawEnd)")
         }
         if Calendar.current.isDate(start, inSameDayAs: end) {
-            let (locale, _) = displayLocale()
-            let timeOnly = DateFormatter()
-            timeOnly.locale = locale
-            timeOnly.timeZone = .current
-            timeOnly.dateFormat = "HH:mm"
-            return "\(formatDisplayDate(rawStart)) - \(timeOnly.string(from: end))"
+            return ("\(formatTimeLabel(start)) - \(formatTimeLabel(end))", formatDateLabel(start))
         }
-        return "\(formatDisplayDate(rawStart)) - \(formatDisplayDate(rawEnd))"
+        return (
+            "\(formatTimeLabel(start)) - \(formatTimeLabel(end))",
+            "\(formatDateLabel(start)) - \(formatDateLabel(end))"
+        )
     }
 }
 
