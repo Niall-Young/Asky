@@ -164,6 +164,8 @@ brew install --cask niall-young/asky/asky
 
 在「设置 › 高级 › 备份」中可将 12 类内容导出为一个 JSON 文件，导入时可预览并选择合并或覆盖；剪贴板历史、计算与换算历史、对话与记忆、已安装的插件、本机 AI 连接、授权和钥匙串密钥仅保留在本机。
 
+在「设置 › 通用 › iCloud 同步」中可按需开启基于 CloudKit（`CKSyncEngine`）的记录级增量双向同步，支持记事本与本地配图（并发冲突自动保留冲突副本）、文本片段、AI 长期记忆与人设（覆盖前自动归档至 `.previous/`，绝不上传 `.previous/`）以及跨设备白名单通用偏好与无密钥模型端点；终端工作目录、本地索引路径、窗口位置、系统权限、剪贴板历史与钥匙串 API 密钥仅留在本机，未具备 CloudKit 签名权限的本地构建会自动静默停留在纯本地模式。
+
 ### 常用快捷键
 
 `⌃` Control · `⌥` Option · `⇧` Shift · `⌘` Command
@@ -216,7 +218,7 @@ brew install --cask niall-young/asky/asky
 | `asky://windows` / `asky://windows?q=Xcode` | 打开窗口搜索并可选预填搜索词 |
 | `asky://note/<UUID>` | 在本机打开对应笔记（需启用记事本） |
 | `asky://chat` / `asky://chat?prompt=你好&new=1` | 打开 AI 对话并预填输入框（`new=1` 开启新对话，不自动发送） |
-| `asky://settings/<tab>` | 跳转到[设置页](Packages/KulaCore/Sources/Router/AskyURLRoute.swift)，如 `apps`、`quicklinks`、`calculator`、`quickActions`、`sources`、`mcp`、`usage`、`backup`；旧链接 `dataAndMCP` 仍可打开数据来源 |
+| `asky://settings/<tab>` | 跳转到[设置页](Packages/KulaCore/Sources/Router/AskyURLRoute.swift)，如 `iCloudSync`、`apps`、`quicklinks`、`calculator`、`quickActions`、`sources`、`mcp`、`usage`、`backup`；旧链接 `dataAndMCP` 仍可打开数据来源 |
 | `asky://color-picker` | 启动屏幕取色 |
 | `asky://command/files?q=PDF` / `asky://command/go?q=Swift` | 进入文件搜索或内置网站指令并预填搜索词 |
 | `asky://contact/<id>` | 在 Asky 中定位本机通讯录中的指定联系人。需要通讯录权限，链接只包含联系人标识符 |
@@ -419,6 +421,8 @@ Local AI uses each command-line tool’s account and billing settings; sign in o
 
 In **Settings › Advanced › Backup**, export 12 categories to a single JSON file, then preview and merge or replace categories on import. Clipboard history, calculation and conversion history, chats and memories, installed plugins, Local AI connections, permissions, and Keychain secrets stay on the Mac.
 
+In **Settings › General › iCloud Sync**, opt in to CloudKit (`CKSyncEngine`) record-level incremental sync across Notepad & local images (with zero-data-loss conflict copies), Snippets, AI long-term memory & persona (`SOUL.md`, `MEMORY.md`, and topic files, archiving overwritten local versions to `.previous/` while excluding `.previous/` from upload), and strictly whitelisted general preferences & secret-free model provider endpoints. Machine-local paths, window frames, system permissions, clipboard history, and Keychain API keys stay on the Mac, and unsigned or unentitled builds degrade silently to local-only mode.
+
 ### Shortcuts
 
 `⌃` Control · `⌥` Option · `⇧` Shift · `⌘` Command
@@ -471,7 +475,7 @@ Invoke Asky from `open`, Apple Shortcuts, or external links:
 | `asky://windows` / `asky://windows?q=Xcode` | Open Window Search with an optional search term |
 | `asky://note/<UUID>` | Open the matching local note with Notepad enabled |
 | `asky://chat` / `asky://chat?prompt=hello&new=1` | Open AI Chat with a prefilled prompt (`new=1` starts a new chat; never auto-sends) |
-| `asky://settings/<tab>` | Open a [settings page](Packages/KulaCore/Sources/Router/AskyURLRoute.swift), e.g. `apps`, `quicklinks`, `calculator`, `quickActions`, `sources`, `mcp`, `usage`, or `backup`; `dataAndMCP` still opens Data Sources |
+| `asky://settings/<tab>` | Open a [settings page](Packages/KulaCore/Sources/Router/AskyURLRoute.swift), e.g. `iCloudSync`, `apps`, `quicklinks`, `calculator`, `quickActions`, `sources`, `mcp`, `usage`, or `backup`; `dataAndMCP` still opens Data Sources |
 | `asky://color-picker` | Launch the screen color picker |
 | `asky://command/files?q=PDF` / `asky://command/go?q=Swift` | Prefill file search or a built-in website command |
 | `asky://contact/<id>` | Show a specific local contact in Asky. Requires Contacts access. The link contains only the contact identifier. |

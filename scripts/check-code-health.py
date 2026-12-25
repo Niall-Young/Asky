@@ -99,9 +99,9 @@ def check_dead_assets(root: Path) -> list[Finding]:
 
     # Dynamic prefix families resolved via string interpolation in App/Sources:
     # - ModelProvider-\(id) in AgentView.swift
-    # - Settings-\(rawValue) in SettingsTab.swift
+    # - Settings-\(rawValue), SettingsSidebar-\(rawValue), SettingsHeader-\(rawValue) in SettingsTab.swift
     # - Launcher-quick-action-\(preset) and Launcher-\(key) in LauncherFunctionIcon.swift
-    dynamic_prefixes = ("ModelProvider-", "Settings-", "Launcher-quick-action-", "Launcher-")
+    dynamic_prefixes = ("ModelProvider-", "Settings-", "SettingsSidebar-", "SettingsHeader-", "Launcher-quick-action-", "Launcher-")
 
     # Protected brand asset enforced by check-repo-rules.py (Rule E5).
     protected_assets = {"Agent"}

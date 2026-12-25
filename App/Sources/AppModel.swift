@@ -295,6 +295,7 @@ final class AppModel {
     private(set) var mcpServerError: String?
 
     let settingsRouter = SettingsRouter()
+    @ObservationIgnored lazy var cloudSync = CloudSyncController(app: self)
     var shortcutCoordinator: ShortcutCoordinator { ShortcutCoordinator(app: self) }
     var commandCoordinator: CommandCoordinator { CommandCoordinator(app: self) }
 
@@ -563,7 +564,7 @@ final class AppModel {
                 syncHotKeys()
             }
             if !isApplyingImportedConfiguration {
-                store.setCodableSetting(SettingsPreferences.key, preferences)
+                store.setCodableSetting(SettingsPreferences.key, preferences); notifyCloudSyncSettingsChanged()
             }
             if featuresChanged { onLauncherFeaturesChange?() }
             if preferences.appearance != oldValue.appearance {
@@ -741,7 +742,7 @@ final class AppModel {
         didSet {
             guard settings != oldValue else { return }
             if !isApplyingImportedConfiguration {
-                store.setCodableSetting(AppSettings.key, settings)
+                store.setCodableSetting(AppSettings.key, settings); notifyCloudSyncSettingsChanged()
             }
             if settings.enabledSources.contains(.chrome) != oldValue.enabledSources.contains(.chrome)
                 || settings.chromeBookmarkFolderAccess != oldValue.chromeBookmarkFolderAccess {
@@ -947,22 +948,14 @@ final class AppModel {
     }
 
     func upsertSnippet(_ snippet: Snippet) {
-        snippetStore.upsert(snippet)
-        snippetsRevision &+= 1
-        onSnippetsConfigChange?()
+        snippetStore.upsert(snippet); snippetsRevision &+= 1; onSnippetsConfigChange?(); notifyCloudSyncSnippetsChanged()
     }
-
     func deleteSnippet(id: String) {
-        snippetStore.delete(id: id)
-        preferences.snippetHotKeys.removeValue(forKey: id)
-        snippetsRevision &+= 1
-        onSnippetsConfigChange?()
+        snippetStore.delete(id: id); preferences.snippetHotKeys.removeValue(forKey: id)
+        snippetsRevision &+= 1; onSnippetsConfigChange?(); notifyCloudSyncSnippetsChanged()
     }
-
     func setSnippetEnabled(id: String, enabled: Bool) {
-        snippetStore.setEnabled(id: id, enabled: enabled)
-        snippetsRevision &+= 1
-        onSnippetsConfigChange?()
+        snippetStore.setEnabled(id: id, enabled: enabled); snippetsRevision &+= 1; onSnippetsConfigChange?(); notifyCloudSyncSnippetsChanged()
     }
 
     func snippetKeywordProblem(_ value: String, excludingSnippetID id: String? = nil) -> String? {
@@ -1212,7 +1205,7 @@ final class AppModel {
         gateway = MCPGateway(store: store, tools: tools, resources: resourceContext)
         terminal = TerminalRunner(spillDirectory: store.outputDirectory)
         hostBox.setOnNotepadChanged { [weak self] in
-            Task { await self?.notepadModel.reloadFromStore() }
+            Task { await self?.notepadModel.reloadFromStore(); self?.notifyCloudSyncNotepadChanged() }
         }
         hostBox.setOnPreferencesChanged { [weak self] updated in self?.preferences = updated }
         hostBox.setIsMCPListening { [weak self] in self?.isMCPListening ?? false }
@@ -1480,7 +1473,7 @@ final class AppModel {
             } else {
                 store.setSetting(ModelSettings.configKey, nil)
             }
-            modelConfigurationRevision &+= 1
+            modelConfigurationRevision &+= 1; notifyCloudSyncSettingsChanged()
         }
     }
 
@@ -1566,8 +1559,7 @@ final class AppModel {
     var isMCPBusy: Bool { mcpServer?.isBusy(within: 120) == true }
 
     func notifySnippetsChangedFromTool() {
-        snippetsRevision &+= 1
-        onSnippetsConfigChange?()
+        snippetsRevision &+= 1; onSnippetsConfigChange?(); notifyCloudSyncSnippetsChanged()
     }
 
     static var bridgeExecutablePath: String {

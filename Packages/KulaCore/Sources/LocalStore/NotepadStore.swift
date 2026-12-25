@@ -5,12 +5,15 @@ import Contracts
 /// Notes are independent rows. The two small window settings never contain Markdown.
 public final class NotepadStore: Sendable {
     public static let storageKey = "notepad.v1"
+    public static let cloudSyncEntityType = "notepad"
     private static let frameKey = "notepad.windowFrame.v1"
     private static let selectionKey = "notepad.lastSelectedNoteID.v1"
     private let store: LocalStore
+    private let syncMetadata: CloudSyncMetadataStore
 
     public init(store: LocalStore) {
         self.store = store
+        self.syncMetadata = CloudSyncMetadataStore(store: store)
     }
 
     public convenience init(_ store: LocalStore) {
@@ -34,14 +37,42 @@ public final class NotepadStore: Sendable {
 
     public func saveState(_ state: NotepadState) throws {
         try store.db.transaction {
+            let existingIDs = try store.db.query("SELECT id FROM notepad_notes").compactMap { $0.string("id") }
+            let newIDs = Set(state.notes.map(\.id))
             try store.db.run("DELETE FROM notepad_notes_fts")
             try store.db.run("DELETE FROM notepad_notes")
             try importState(state)
+            for oldID in existingIDs where !newIDs.contains(oldID) {
+                try syncMetadata.recordDeletion(entityType: Self.cloudSyncEntityType, entityID: oldID)
+            }
+            for note in state.notes {
+                try syncMetadata.markDirty(
+                    entityType: Self.cloudSyncEntityType,
+                    entityID: note.id,
+                    localUpdatedAt: note.updatedAt
+                )
+            }
         }
     }
 
     public func notes() -> [NoteItem] {
         loadState().notes
+    }
+
+    public func note(id: String) -> NoteItem? {
+        _ = try? migrateIfNeeded()
+        guard let row = (try? store.db.query("SELECT * FROM notepad_notes WHERE id = ? LIMIT 1", [id]))?.first,
+              let noteID = row.string("id"),
+              let content = row.data("content"),
+              let updated = row.double("updated_at") else {
+            return nil
+        }
+        return try? Self.note(
+            row,
+            id: noteID,
+            content: String(decoding: content, as: UTF8.self),
+            updatedAt: Date(timeIntervalSinceReferenceDate: updated)
+        )
     }
 
     public func createNote(content: String, now: Date = Date()) throws -> NoteItem {
@@ -50,6 +81,11 @@ public final class NotepadStore: Sendable {
             var note = NoteItem(content: content, createdAt: now, updatedAt: now)
             note.lastOpenedAt = now
             try insert(note)
+            try syncMetadata.markDirty(
+                entityType: Self.cloudSyncEntityType,
+                entityID: note.id,
+                localUpdatedAt: now
+            )
             try select(note.id)
             return note
         }
@@ -67,6 +103,11 @@ public final class NotepadStore: Sendable {
                 try store.db.run("DELETE FROM notepad_notes_fts WHERE rowid = ?", [rowid])
                 try store.db.run("INSERT INTO notepad_notes_fts(rowid, content) VALUES (?, ?)", [rowid, Self.ftsIndexText(for: content)])
             }
+            try syncMetadata.markDirty(
+                entityType: Self.cloudSyncEntityType,
+                entityID: id,
+                localUpdatedAt: now
+            )
             try select(id)
             return try Self.note(row, id: id, content: content, updatedAt: now)
         }
@@ -74,7 +115,19 @@ public final class NotepadStore: Sendable {
 
     public func setPinned(_ pinned: Bool, id: String) throws {
         try migrateIfNeeded()
-        try store.db.run("UPDATE notepad_notes SET pinned = ? WHERE id = ? AND pinned != ?", [pinned, id, pinned])
+        try store.db.transaction {
+            let changed = try store.db.run(
+                "UPDATE notepad_notes SET pinned = ? WHERE id = ? AND pinned != ?",
+                [pinned, id, pinned]
+            )
+            if changed > 0 {
+                try syncMetadata.markDirty(
+                    entityType: Self.cloudSyncEntityType,
+                    entityID: id,
+                    localUpdatedAt: Date()
+                )
+            }
+        }
     }
 
     /// Lightweight single-note deletion that queries only ordered note IDs (never reading note bodies)
@@ -93,6 +146,7 @@ public final class NotepadStore: Sendable {
                 try store.db.run("DELETE FROM notepad_notes_fts WHERE rowid = ?", [rowid])
             }
             try store.db.run("DELETE FROM notepad_notes WHERE id = ?", [id])
+            try syncMetadata.recordDeletion(entityType: Self.cloudSyncEntityType, entityID: id)
             var remainingIDs = ids
             remainingIDs.remove(at: index)
             if let selected, remainingIDs.contains(selected) { return selected }
@@ -110,9 +164,67 @@ public final class NotepadStore: Sendable {
     public func clearAllNotes() throws {
         try migrateIfNeeded()
         try store.db.transaction {
+            let existingIDs = try store.db.query("SELECT id FROM notepad_notes").compactMap { $0.string("id") }
             try store.db.run("DELETE FROM notepad_notes_fts")
             try store.db.run("DELETE FROM notepad_notes")
+            for existingID in existingIDs {
+                try syncMetadata.recordDeletion(entityType: Self.cloudSyncEntityType, entityID: existingID)
+            }
             try select(nil)
+        }
+    }
+
+    /// Inserts or updates a note received from CloudSync without marking it dirty.
+    public func upsertSyncedNote(_ note: NoteItem) throws {
+        try migrateIfNeeded()
+        try store.db.transaction {
+            if let existingRowID = try store.db.query(
+                "SELECT rowid FROM notepad_notes WHERE id = ? LIMIT 1",
+                [note.id]
+            ).first?.int("rowid") {
+                try store.db.run("""
+                    UPDATE notepad_notes
+                    SET content = ?, created_at = ?, updated_at = ?, last_opened_at = ?, pinned = ?
+                    WHERE id = ?
+                    """, [
+                        Data(note.content.utf8),
+                        note.createdAt.timeIntervalSinceReferenceDate,
+                        note.updatedAt.timeIntervalSinceReferenceDate,
+                        note.lastOpenedAt?.timeIntervalSinceReferenceDate,
+                        note.isPinned,
+                        note.id
+                    ])
+                try store.db.run("DELETE FROM notepad_notes_fts WHERE rowid = ?", [existingRowID])
+                try store.db.run(
+                    "INSERT INTO notepad_notes_fts(rowid, content) VALUES (?, ?)",
+                    [existingRowID, Self.ftsIndexText(for: note.content)]
+                )
+            } else {
+                try insert(note)
+            }
+        }
+    }
+
+    /// Deletes a note received from CloudSync without recording a local deletion tombstone.
+    public func deleteSyncedNote(id: String) throws {
+        try migrateIfNeeded()
+        try store.db.transaction {
+            let rows = try store.db.query(
+                "SELECT rowid, id FROM notepad_notes ORDER BY pinned DESC, updated_at DESC, created_at DESC, id"
+            )
+            let ids = rows.compactMap { $0.string("id") }
+            guard let index = ids.firstIndex(of: id) else { return }
+            if let rowid = rows[index].int("rowid") {
+                try store.db.run("DELETE FROM notepad_notes_fts WHERE rowid = ?", [rowid])
+            }
+            try store.db.run("DELETE FROM notepad_notes WHERE id = ?", [id])
+            let selected = store.setting(Self.selectionKey)
+            var remainingIDs = ids
+            remainingIDs.remove(at: index)
+            if selected == id {
+                let next = remainingIDs.indices.contains(index) ? remainingIDs[index] : remainingIDs.last
+                try select(next)
+            }
         }
     }
 
