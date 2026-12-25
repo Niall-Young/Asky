@@ -190,6 +190,7 @@ struct SoulEditorSubpage: View {
     private var autosave: DebouncedMarkdownAutosave {
         DebouncedMarkdownAutosave(draft: $draft, saved: $savedContent, toast: app.settingsToast) {
             try app.memory.writeSoul($0)
+            app.cloudSync.notifyLocalChange(.memory)
         }
     }
 
@@ -200,6 +201,7 @@ struct SoulEditorSubpage: View {
         )
         do {
             try app.memory.writeSoul(template)
+            app.cloudSync.notifyLocalChange(.memory)
             let reloaded = app.memory.readSoul()
             savedContent = reloaded
             draft = reloaded
@@ -256,6 +258,7 @@ struct MemoryManagerSubpage: View {
     private var autosave: DebouncedMarkdownAutosave {
         DebouncedMarkdownAutosave(draft: $indexDraft, saved: $savedIndex, toast: app.settingsToast) {
             try app.memory.replaceFile(MarkdownMemoryFolder.indexName, content: $0)
+            app.cloudSync.notifyLocalChange(.memory)
         }
     }
 }
@@ -387,6 +390,7 @@ private struct MemoryTopicDocumentCard: View {
         DebouncedMarkdownAutosave(draft: $draft, saved: $savedContent, deleted: $deleted, toast: app.settingsToast) {
             try app.memory.replaceFile(file, content: $0)
             savedDiskContent = app.memory.read(file)
+            app.cloudSync.notifyLocalChange(.memory)
         }
     }
 
@@ -395,6 +399,7 @@ private struct MemoryTopicDocumentCard: View {
             autosave.flush()
             try app.memory.deleteTopicFile(file, ifMatching: savedDiskContent)
             deleted = true
+            app.cloudSync.notifyLocalChange(.memory)
             onMetadataChanged()
             app.settingsToast.showSuccess(NSLocalizedString("已删除", comment: ""))
         } catch {

@@ -184,6 +184,34 @@ public enum Schema {
         INSERT INTO notepad_notes_fts(rowid, content)
         SELECT rowid, CAST(content AS TEXT) FROM notepad_notes;
         """,
+        // v18: CloudSync metadata, deletion tombstones, and CKSyncEngine state persistence.
+        """
+        CREATE TABLE IF NOT EXISTS cloud_sync_records (
+            entity_type TEXT NOT NULL,
+            entity_id TEXT NOT NULL,
+            record_name TEXT NOT NULL UNIQUE,
+            system_fields BLOB,
+            content_hash TEXT NOT NULL DEFAULT '',
+            local_updated_at REAL NOT NULL DEFAULT 0,
+            dirty INTEGER NOT NULL DEFAULT 1,
+            PRIMARY KEY (entity_type, entity_id)
+        );
+        CREATE INDEX IF NOT EXISTS cloud_sync_records_dirty ON cloud_sync_records(dirty, entity_type);
+        CREATE TABLE IF NOT EXISTS cloud_sync_tombstones (
+            entity_type TEXT NOT NULL,
+            entity_id TEXT NOT NULL,
+            record_name TEXT NOT NULL,
+            deleted_at REAL NOT NULL,
+            synced INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (entity_type, entity_id)
+        );
+        CREATE INDEX IF NOT EXISTS cloud_sync_tombstones_synced ON cloud_sync_tombstones(synced, entity_type);
+        CREATE TABLE IF NOT EXISTS cloud_sync_engine_state (
+            key TEXT PRIMARY KEY NOT NULL,
+            data BLOB NOT NULL,
+            updated_at REAL NOT NULL
+        );
+        """,
     ]
 
     public static func migrate(_ db: Database) throws {

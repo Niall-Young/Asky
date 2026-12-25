@@ -732,3 +732,4 @@
 "OAuth 令牌无效" = "Token de OAuth no válido";
 "授权已完成，可以关闭此页面返回 Asky" = "Autorización completada. Puedes cerrar esta página y volver a Asky.";
 "授权未完成，请返回 Asky 重试" = "Autorización incompleta. Vuelve a Asky e inténtalo de nuevo.";
+"冲突副本" = "Copia en conflicto";

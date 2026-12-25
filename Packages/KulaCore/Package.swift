@@ -12,6 +12,7 @@ let package = Package(
         .library(name: "DirectActions", targets: ["DirectActions"]),
         .library(name: "Resources", targets: ["Resources"]),
         .library(name: "LocalStore", targets: ["LocalStore"]),
+        .library(name: "CloudSync", targets: ["CloudSync"]),
         .library(name: "ToolService", targets: ["ToolService"]),
         .library(name: "AgentHost", targets: ["AgentHost"]),
         .library(name: "Memory", targets: ["Memory"]),
@@ -43,6 +44,7 @@ let package = Package(
         .target(name: "Adapters", dependencies: ["Contracts", "LocalStore", "ToolService", "Search", "DirectActions", "Memory", "Router"]),
         .target(name: "MCPLink", dependencies: ["Contracts"]),
         .target(name: "MCPGateway", dependencies: ["Contracts", "LocalStore", "ToolService", "MCPLink"]),
+        .target(name: "CloudSync", dependencies: ["Contracts", "LocalStore", "ToolService"]),
 
         .testTarget(name: "ContractsTests", dependencies: ["Contracts"]),
         .testTarget(name: "ThemeTests", dependencies: ["Theme"]),
@@ -58,6 +60,7 @@ let package = Package(
         .testTarget(name: "AdaptersTests", dependencies: ["Adapters", "ToolService", "LocalStore"]),
         .testTarget(name: "MCPGatewayTests", dependencies: ["MCPGateway", "MCPLink", "ToolService", "LocalStore"]),
         .testTarget(name: "ScreenshotCoreTests", dependencies: ["ScreenshotCore"]),
+        .testTarget(name: "CloudSyncTests", dependencies: ["CloudSync", "LocalStore", "ToolService", "Contracts"]),
     ],
     swiftLanguageModes: [.v6]
 )

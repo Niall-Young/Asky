@@ -175,6 +175,8 @@ struct BackupImportButton<Label: View>: View {
         pendingImportPreview = nil
         do {
             let result = try ConfigurationBackupService.applyImport(preview.backup, mode: selectedMode, into: app, selection: importSections)
+            app.cloudSync.notifyLocalChange(.snippets)
+            app.cloudSync.notifyLocalChange(.settings)
             if result.languageChanged {
                 app.settingsToast.showSuccess(
                     NSLocalizedString("配置已导入，语言变更将在下次启动后生效", comment: ""),
