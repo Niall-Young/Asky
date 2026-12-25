@@ -22,7 +22,11 @@ struct ChatApprovalCardView: View {
     }
 
     private var presentation: ApprovalCardPresentation {
-        ApprovalCardPresentation.build(for: request, remaining: remaining)
+        ApprovalCardPresentation.build(
+            for: request,
+            title: ConfirmationCenter.title(for: request),
+            remaining: remaining
+        )
     }
 
     var body: some View {
@@ -32,7 +36,7 @@ struct ChatApprovalCardView: View {
         )
         let model = presentation
         VStack(alignment: .leading, spacing: 0) {
-            header(remainingLabel: model.remainingLabel)
+            header(title: model.headerTitle, remainingLabel: model.remainingLabel)
             Rectangle()
                 .fill(SolidWindowPalette.chatCardDivider(contrast: contrast))
                 .frame(height: 1)
@@ -54,11 +58,11 @@ struct ChatApprovalCardView: View {
         .accessibilityIdentifier("chat-approval-card-" + request.id)
     }
 
-    private func header(remainingLabel: String?) -> some View {
+    private func header(title: String, remainingLabel: String?) -> some View {
         HStack(spacing: 12) {
             DataSourceIcon(source: ConfirmationCenter.dataSource(for: request.tool))
                 .frame(width: 24, height: 24)
-            Text(ConfirmationCenter.title(for: request))
+            Text(title)
                 .font(.system(size: 14, weight: .regular))
                 .foregroundStyle(ThemeColor.kText)
                 .lineLimit(1)
@@ -99,17 +103,11 @@ struct ChatApprovalCardView: View {
 
             if let command = model.commandBlock, !command.isEmpty {
                 Text(command)
-                    .font(.system(size: 12.5, weight: .regular, design: .monospaced))
+                    .font(.system(size: 13.5, weight: .medium, design: .monospaced))
                     .foregroundStyle(ThemeColor.kText)
-                    .lineSpacing(3)
+                    .lineSpacing(4)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(SolidWindowPalette.chatCodeBlock(scheme))
-                    )
             }
 
             if !model.rows.isEmpty {
@@ -157,8 +155,16 @@ struct ChatApprovalCardView: View {
                 Text(label)
                     .font(.system(size: 13, weight: .regular))
                     .foregroundStyle(ThemeColor.kTextSubtlest)
-                valueView(after, size: 15, weight: .medium, color: ThemeColor.kText, strikethrough: false)
-                valueView(before, size: 13.5, weight: .regular, color: ThemeColor.kTextSubtlest, strikethrough: true)
+                if case let .timeDate(afterTime, afterDate) = after,
+                   case let .timeDate(beforeTime, beforeDate) = before {
+                    alignedTimeDateDiff(
+                        afterTime: afterTime, afterDate: afterDate,
+                        beforeTime: beforeTime, beforeDate: beforeDate
+                    )
+                } else {
+                    valueView(after, size: 15, weight: .medium, color: ThemeColor.kText, strikethrough: false)
+                    valueView(before, size: 13.5, weight: .regular, color: ThemeColor.kTextSubtlest, strikethrough: true)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -244,6 +250,69 @@ struct ChatApprovalCardView: View {
         }
     }
 
+    private func alignedTimeDateDiff(
+        afterTime: String?,
+        afterDate: String?,
+        beforeTime: String?,
+        beforeDate: String?
+    ) -> some View {
+        let hasAnyTime = !(afterTime?.isEmpty ?? true) || !(beforeTime?.isEmpty ?? true)
+        let hasAnyDate = !(afterDate?.isEmpty ?? true) || !(beforeDate?.isEmpty ?? true)
+        return Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 4) {
+            alignedTimeDateDiffRow(
+                time: afterTime, date: afterDate,
+                hasAnyTime: hasAnyTime, hasAnyDate: hasAnyDate,
+                weight: .medium, color: ThemeColor.kText, strikethrough: false
+            )
+            alignedTimeDateDiffRow(
+                time: beforeTime, date: beforeDate,
+                hasAnyTime: hasAnyTime, hasAnyDate: hasAnyDate,
+                weight: .regular, color: ThemeColor.kTextSubtlest, strikethrough: true
+            )
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func alignedTimeDateDiffRow(
+        time: String?,
+        date: String?,
+        hasAnyTime: Bool,
+        hasAnyDate: Bool,
+        weight: Font.Weight,
+        color: ThemeColor,
+        strikethrough: Bool
+    ) -> some View {
+        let hasTime = !(time?.isEmpty ?? true)
+        let hasDate = !(date?.isEmpty ?? true)
+        GridRow {
+            if hasAnyTime {
+                Text(time ?? "")
+                    .font(.system(size: 15, weight: weight))
+                    .monospacedDigit()
+                    .strikethrough(strikethrough, color: color.color(for: scheme))
+                    .foregroundStyle(color)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            if hasAnyTime && hasAnyDate {
+                Rectangle()
+                    .fill(ThemeColor("borderPrimary"))
+                    .frame(width: 1, height: 14)
+                    .opacity(hasTime && hasDate ? 1 : 0)
+            }
+            if hasAnyDate {
+                Text(date ?? "")
+                    .font(.system(size: 15, weight: weight))
+                    .monospacedDigit()
+                    .strikethrough(strikethrough, color: color.color(for: scheme))
+                    .foregroundStyle(color)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+        }
+    }
+
     private var actionSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             ApprovalActionButton(
@@ -312,6 +381,7 @@ private struct ApprovalCardRow: Identifiable, Sendable {
 }
 
 private struct ApprovalCardPresentation: Sendable {
+    let headerTitle: String
     let externalBanner: String?
     let schedule: ApprovalScheduleBlock?
     let headline: String?
@@ -319,7 +389,7 @@ private struct ApprovalCardPresentation: Sendable {
     let rows: [ApprovalCardRow]
     let remainingLabel: String?
 
-    static func build(for request: ConfirmationRequest, remaining: Int) -> ApprovalCardPresentation {
+    static func build(for request: ConfirmationRequest, title: String, remaining: Int) -> ApprovalCardPresentation {
         let externalBanner: String? = if case .mcp = request.origin {
             stripTrailingSentencePeriod(NSLocalizedString("外部应用请求执行这项操作。", comment: ""))
         } else {
@@ -522,6 +592,7 @@ private struct ApprovalCardPresentation: Sendable {
         }
 
         return ApprovalCardPresentation(
+            headerTitle: stripHeaderPunctuation(title),
             externalBanner: externalBanner,
             schedule: schedule,
             headline: headline,
@@ -673,6 +744,21 @@ private struct ApprovalCardPresentation: Sendable {
 
     private static func cleanWhitespace(_ value: String) -> String {
         value.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
+
+    private static func stripHeaderPunctuation(_ value: String) -> String {
+        let leadingPunctuation = CharacterSet(charactersIn: "¿¡")
+        let trailingPunctuation = CharacterSet(charactersIn: "?？!！。.")
+        var result = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        while let first = result.unicodeScalars.first, leadingPunctuation.contains(first) {
+            result.unicodeScalars.removeFirst()
+            result = result.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        while let last = result.unicodeScalars.last, trailingPunctuation.contains(last) {
+            result.unicodeScalars.removeLast()
+            result = result.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return result
     }
 
     private static func stripTrailingSentencePeriod(_ value: String) -> String {
