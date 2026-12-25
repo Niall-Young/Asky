@@ -36,6 +36,9 @@ struct ExternalMCPToolCatalog {
     private var discovered: [String: [ExternalMCPTool]] = [:]
     private var enabled: [String: ExternalMCPTool] = [:]
     private var names: [String: [String]] = [:]
+    /// Last discovered enabled tool names per server, preserved across transient disconnects
+    /// so system-prompt `guidance(_:)` does not jitter when connections flap.
+    private var stableNames: [String: [String]] = [:]
     // A handful of very large schemas can still overflow the host's 1 MiB frame.
     // Budget complete search rows so descriptions and schemas are never split.
     private static let activationBudget = 256 * 1024
@@ -43,6 +46,8 @@ struct ExternalMCPToolCatalog {
         let name: String
         let bytes: Int
     }
+    /// Monotonically appended active tools in deferred mode (existing positions remain fixed
+    /// to preserve Prompt Cache prefix; oldest entries are evicted only when exceeding limits).
     private var recent: [Activation] = []
     private var cachedDefinitions: [ToolDefinition]?
 
@@ -70,18 +75,21 @@ struct ExternalMCPToolCatalog {
     mutating func setDisabled(_ disabled: Set<String>, serverID: String) {
         guard let tools = discovered[serverID] else { return }
         for name in names[serverID] ?? [] { enabled[name] = nil }
-        names[serverID] = tools.compactMap { tool in
+        let exposed = tools.compactMap { tool -> String? in
             guard !disabled.contains(tool.remoteName) else { return nil }
             enabled[tool.exposedToolName] = tool
             return tool.exposedToolName
         }
+        names[serverID] = exposed
+        stableNames[serverID] = exposed
         invalidate()
     }
 
-    mutating func removeServers(_ ids: [String]) {
+    mutating func removeServers(_ ids: [String], forgetGuidance: Bool = true) {
         for id in ids {
             discovered[id] = nil
             for name in names.removeValue(forKey: id) ?? [] { enabled[name] = nil }
+            if forgetGuidance { stableNames[id] = nil }
         }
         invalidate()
     }
@@ -92,16 +100,66 @@ struct ExternalMCPToolCatalog {
         cachedDefinitions = nil
     }
 
+    /// Generates stable system-prompt guidance strictly from `config.enabled == true`
+    /// without checking transient `.connected`/`.disconnected` runtime status, protecting
+    /// `messages[0]` prompt-cache stability across connection flaps.
     func guidance(_ state: ExternalMCPSnapshot) -> [String] {
-        let services: [String] = state.servers.compactMap { config in
-            guard case .connected = state.statuses[config.id],
-                  let tools = names[config.id], !tools.isEmpty else { return nil }
+        let enabledServers = state.servers.filter(\.enabled)
+        guard !enabledServers.isEmpty else { return [] }
+        let deferred = isDeferred || stableTotalToolCount(for: enabledServers) > limit
+        let services: [String] = enabledServers.compactMap { config in
             let name = config.name.prefix(64)
-            if isDeferred { return "\(name) (\(tools.count))" }
-            return "MCP · \(name): " + tools.joined(separator: ", ")
+            if let tools = stableNames[config.id] {
+                guard !tools.isEmpty else { return nil }
+                if deferred { return "\(name) (\(tools.count))" }
+                return "MCP · \(name): " + tools.joined(separator: ", ")
+            }
+            if deferred { return "\(name)" }
+            return "MCP · \(name)"
         }
-        guard isDeferred else { return services }
+        guard !services.isEmpty else { return [] }
+        guard deferred else { return services }
         return ["MCP · \(services.joined(separator: ", "))。先调用 mcp_search_tools 搜索并加载工具，再按返回的 exposedToolName 和 inputSchema 调用。"]
+    }
+
+    private func stableTotalToolCount(for enabledServers: [ExternalMCPServerConfig]) -> Int {
+        enabledServers.reduce(0) { total, config in
+            total + (stableNames[config.id]?.count ?? 0)
+        }
+    }
+
+    /// Directly activates an enabled external MCP tool when the model invokes it without calling
+    /// `mcp_search_tools` first, appending it monotonically at the tail of the active set.
+    mutating func activateToolIfEnabled(_ name: String) -> ToolDefinition? {
+        guard let tool = enabled[name] else { return nil }
+        if isDeferred {
+            let bytes = tool.searchResult.estimatedMCPBytes
+            if bytes <= Self.activationBudget {
+                appendMonotonically([Activation(name: tool.exposedToolName, bytes: bytes)])
+            }
+        }
+        return tool.definition
+    }
+
+    /// Appends newly activated tools at the tail while keeping previously activated tools
+    /// in their original slots; evicts oldest entries from the front only when exceeding
+    /// `limit` or `activationBudget` (256 KiB).
+    private mutating func appendMonotonically(_ incoming: [Activation]) {
+        guard !incoming.isEmpty else { return }
+        let existingNames = Set(recent.map(\.name))
+        var updated = recent
+        for item in incoming where !existingNames.contains(item.name) {
+            if !updated.contains(where: { $0.name == item.name }) {
+                updated.append(item)
+            }
+        }
+        var totalBytes = updated.reduce(0) { $0 + $1.bytes }
+        while updated.count > limit || (totalBytes > Self.activationBudget && updated.count > 1) {
+            let removed = updated.removeFirst()
+            totalBytes -= removed.bytes
+        }
+        recent = updated
+        cachedDefinitions = nil
     }
 
     mutating func search(_ arguments: JSONValue, servers: [ExternalMCPServerConfig]) throws -> AdapterOutput {
@@ -136,7 +194,7 @@ struct ExternalMCPToolCatalog {
         }
 
         var remaining = Self.activationBudget
-        var activated: [Activation] = []
+        var incoming: [Activation] = []
         var results: [JSONValue] = []
         for tool in (exact + matches).prefix(count) {
             let row = tool.searchResult
@@ -147,16 +205,9 @@ struct ExternalMCPToolCatalog {
             }
             remaining -= bytes
             results.append(row)
-            activated.append(Activation(name: tool.exposedToolName, bytes: bytes))
+            incoming.append(Activation(name: tool.exposedToolName, bytes: bytes))
         }
-        let hits = Set(activated.map(\.name))
-        for item in recent where !hits.contains(item.name) {
-            guard activated.count < limit, item.bytes <= remaining else { break }
-            remaining -= item.bytes
-            activated.append(item)
-        }
-        recent = activated
-        cachedDefinitions = nil
+        appendMonotonically(incoming)
         return AdapterOutput(output: ["tools": .array(results)])
     }
 }

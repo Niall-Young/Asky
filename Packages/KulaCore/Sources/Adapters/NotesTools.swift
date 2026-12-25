@@ -252,15 +252,21 @@ public struct NotesAppendTool: ToolAdapter {
     }
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
         let id = try Args.requiredString(a, "id")
+        let beforeText = (try? await notes.read(id))?.text
         try await notes.append(id, text: try Args.requiredString(a, "text"))
-        return AdapterOutput(output: ["id": .string(id)], targets: [TargetRef(kind: "note", identifier: id)])
+        var out: [String: JSONValue] = ["id": .string(id)]
+        if let beforeText { out["before"] = .string(beforeText) }
+        return AdapterOutput(output: .object(out), targets: [TargetRef(kind: "note", identifier: id)])
     }
     public func readback(_ a: JSONValue, output: AdapterOutput?) async -> JSONValue? {
         guard let id = a["id"]?.stringValue, let text = a["text"]?.stringValue,
               let n = try? await notes.read(id) else { return nil }
         // Notes may normalise whitespace; check the last line of the appended text.
         let probe = text.split(separator: "\n").last.map(String.init) ?? text
-        return n.text.contains(probe) ? ["id": .string(id), "verified": true] : nil
+        guard n.text.contains(probe) else { return nil }
+        var result: [String: JSONValue] = ["id": .string(id), "verified": true, "after": .string(n.text)]
+        if let before = output?.output["before"] { result["before"] = before }
+        return .object(result)
     }
 }
 

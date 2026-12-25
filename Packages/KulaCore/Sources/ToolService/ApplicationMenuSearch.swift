@@ -2,11 +2,13 @@ import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
 import Contracts
+import os
 
 public enum ApplicationMenuSearchError: Error, Equatable, Sendable {
     case accessibility
     case unavailable
     case actionFailed
+    case forbiddenTarget(String)
 }
 
 /// Bounds for Accessibility menu-tree traversal so oversized menus (History, Bookmarks, Fonts)
@@ -729,28 +731,28 @@ public final class ApplicationMenuSnapshot: @unchecked Sendable {
     ) async throws -> ApplicationMenuSnapshot {
         guard AXIsProcessTrusted() else { throw ApplicationMenuSearchError.accessibility }
         guard pid > 0, pid != getpid() else { throw ApplicationMenuSearchError.unavailable }
-        let appInfo: (name: String, path: String)? = await MainActor.run {
+        let appInfo: (name: String, path: String, bundleID: String?, isForbidden: Bool)? = await MainActor.run {
             guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else {
                 return nil
             }
-            return (app.localizedName ?? "", app.bundleURL?.path ?? "")
-        }
-        guard let appInfo else { throw ApplicationMenuSearchError.unavailable }
-
-        let worker = Task.detached(priority: .userInitiated) { () throws -> CapturedMenus in
-            try captureOnBackgroundThread(
-                pid: pid,
-                applicationName: appInfo.name,
-                applicationPath: appInfo.path,
-                limits: limits
+            return (
+                app.localizedName ?? "",
+                app.bundleURL?.path ?? "",
+                app.bundleIdentifier,
+                ForbiddenAutomationTargets.isForbidden(application: app)
             )
         }
-
-        let captured = try await withTaskCancellationHandler {
-            try await worker.value
-        } onCancel: {
-            worker.cancel()
+        guard let appInfo else { throw ApplicationMenuSearchError.unavailable }
+        if appInfo.isForbidden {
+            throw ApplicationMenuSearchError.forbiddenTarget(appInfo.bundleID ?? appInfo.name)
         }
+
+        let captured = try await captureOnGCD(
+            pid: pid,
+            applicationName: appInfo.name,
+            applicationPath: appInfo.path,
+            limits: limits
+        )
 
         return ApplicationMenuSnapshot(
             applicationName: appInfo.name,
@@ -762,13 +764,79 @@ public final class ApplicationMenuSnapshot: @unchecked Sendable {
         )
     }
 
-    private static func captureOnBackgroundThread(
+    /// Captures the menu tree of a specific background `NSRunningApplication` on GCD
+    /// without activating or bringing its windows to the foreground.
+    fileprivate static func captureBackground(
+        application: NSRunningApplication,
+        limits: ApplicationMenuTraversalLimits = .default
+    ) async throws -> ApplicationMenuSnapshot {
+        if ForbiddenAutomationTargets.isForbidden(application: application) {
+            throw ApplicationMenuSearchError.forbiddenTarget(
+                application.bundleIdentifier ?? application.localizedName ?? "\(application.processIdentifier)"
+            )
+        }
+        guard AXIsProcessTrusted() else { throw ApplicationMenuSearchError.accessibility }
+        let pid = application.processIdentifier
+        guard pid > 0, pid != getpid(), !application.isTerminated else {
+            throw ApplicationMenuSearchError.unavailable
+        }
+        let appName = application.localizedName ?? ""
+        let appPath = application.bundleURL?.path ?? ""
+
+        let captured = try await captureOnGCD(
+            pid: pid,
+            applicationName: appName,
+            applicationPath: appPath,
+            limits: limits
+        )
+
+        return ApplicationMenuSnapshot(
+            applicationName: appName,
+            applicationPath: appPath,
+            processIdentifier: pid,
+            entries: captured.entries,
+            targets: captured.targets,
+            isTruncated: captured.isTruncated
+        )
+    }
+
+    private static func captureOnGCD(
         pid: pid_t,
         applicationName: String,
         applicationPath: String,
         limits: ApplicationMenuTraversalLimits
+    ) async throws -> CapturedMenus {
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    do {
+                        let result = try captureOnBackgroundThread(
+                            pid: pid,
+                            applicationName: applicationName,
+                            applicationPath: applicationPath,
+                            limits: limits,
+                            isCancelled: { cancelled.withLock { $0 } }
+                        )
+                        continuation.resume(returning: result)
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
+                }
+            }
+        } onCancel: {
+            cancelled.withLock { $0 = true }
+        }
+    }
+
+    private static func captureOnBackgroundThread(
+        pid: pid_t,
+        applicationName: String,
+        applicationPath: String,
+        limits: ApplicationMenuTraversalLimits,
+        isCancelled: () -> Bool = { Task.isCancelled }
     ) throws -> CapturedMenus {
-        try Task.checkCancellation()
+        if isCancelled() { throw CancellationError() }
         let axApp = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(axApp, limits.messagingTimeout)
 
@@ -807,13 +875,13 @@ public final class ApplicationMenuSnapshot: @unchecked Sendable {
         }
 
         func walkMenu(_ menuElement: AXUIElement, path: [String], depth: Int, inAppMenu: Bool) throws {
-            try Task.checkCancellation()
+            if isCancelled() { throw CancellationError() }
             let children = axChildren(of: menuElement)
             if children.count > limits.maxChildrenPerMenu {
                 isTruncated = true
             }
             for child in children.prefix(limits.maxChildrenPerMenu) {
-                try Task.checkCancellation()
+                if isCancelled() { throw CancellationError() }
                 if visitedNodes >= limits.maxNodes || entries.count >= limits.maxItems {
                     isTruncated = true
                     return
@@ -869,7 +937,7 @@ public final class ApplicationMenuSnapshot: @unchecked Sendable {
 
         var nonAppleMenuIndex = 0
         for topItem in topItems {
-            try Task.checkCancellation()
+            if isCancelled() { throw CancellationError() }
             if visitedNodes >= limits.maxNodes || entries.count >= limits.maxItems {
                 isTruncated = true
                 break
@@ -932,6 +1000,43 @@ public final class ApplicationMenuSnapshot: @unchecked Sendable {
             throw ApplicationMenuSearchError.actionFailed
         }
     }
+
+    /// Triggers `kAXPressAction` against a menu item on GCD without activating, unhiding,
+    /// or bringing the target application to the foreground.
+    fileprivate func performInBackground(_ id: String) async throws {
+        guard AXIsProcessTrusted() else { throw ApplicationMenuSearchError.accessibility }
+        guard let element = targets[id],
+              processIdentifier > 0,
+              processIdentifier != getpid(),
+              let app = NSRunningApplication(processIdentifier: processIdentifier),
+              !app.isTerminated else {
+            throw ApplicationMenuSearchError.unavailable
+        }
+        if ForbiddenAutomationTargets.isForbidden(application: app) {
+            throw ApplicationMenuSearchError.forbiddenTarget(
+                app.bundleIdentifier ?? app.localizedName ?? "\(processIdentifier)"
+            )
+        }
+        let box = SendableAXElement(element)
+        try await blockingWork {
+            let target = box.element
+            AXUIElementSetMessagingTimeout(target, 1.0)
+            var enabledRef: CFTypeRef?
+            if AXUIElementCopyAttributeValue(target, kAXEnabledAttribute as CFString, &enabledRef) == .success,
+               (enabledRef as? Bool) == false {
+                throw ApplicationMenuSearchError.unavailable
+            }
+            let status = AXUIElementPerformAction(target, kAXPressAction as CFString)
+            guard status == .success else {
+                throw ApplicationMenuSearchError.actionFailed
+            }
+        }
+    }
+
+    private final class SendableAXElement: @unchecked Sendable {
+        let element: AXUIElement
+        init(_ element: AXUIElement) { self.element = element }
+    }
 }
 
 extension ToolService {
@@ -946,11 +1051,76 @@ extension ToolService {
         try await ApplicationMenuSnapshot.capture(processIdentifier: processIdentifier, limits: limits)
     }
 
+    /// Captures a menu snapshot of a background `NSRunningApplication` without activating it.
+    public static func backgroundApplicationMenuSnapshot(
+        for application: NSRunningApplication,
+        limits: ApplicationMenuTraversalLimits = .default
+    ) async throws -> ApplicationMenuSnapshot {
+        try await ApplicationMenuSnapshot.captureBackground(application: application, limits: limits)
+    }
+
     @MainActor
     public static func performApplicationMenuItem(
         _ id: String,
         in snapshot: ApplicationMenuSnapshot
     ) async throws {
         try await snapshot.perform(id)
+    }
+
+    /// Executes a menu item silently in the background via `kAXPressAction` without activating the app.
+    public static func performBackgroundApplicationMenuItem(
+        _ id: String,
+        in snapshot: ApplicationMenuSnapshot
+    ) async throws {
+        try await snapshot.performInBackground(id)
+    }
+
+    /// Resolves a running background application by PID, bundle identifier, or localized name,
+    /// enforcing `ForbiddenAutomationTargets` before returning it.
+    public static func resolveBackgroundApplication(
+        bundleIdentifier: String? = nil,
+        appName: String? = nil,
+        processIdentifier: pid_t? = nil
+    ) throws -> NSRunningApplication {
+        if let bundleIdentifier {
+            try ForbiddenAutomationTargets.validate(bundleIdentifier: bundleIdentifier)
+        }
+        let selfPID = getpid()
+        if let pid = processIdentifier {
+            guard pid > 0, pid != selfPID,
+                  let app = NSRunningApplication(processIdentifier: pid),
+                  !app.isTerminated else {
+                throw ToolError(.targetNotFound, CoreLocalization.text("目标应用未运行"))
+            }
+            try ForbiddenAutomationTargets.validate(application: app)
+            return app
+        }
+        let running = NSWorkspace.shared.runningApplications.filter {
+            !$0.isTerminated && $0.processIdentifier != selfPID
+        }
+        if let bundle = bundleIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines), !bundle.isEmpty {
+            guard let app = running.first(where: {
+                $0.bundleIdentifier?.caseInsensitiveCompare(bundle) == .orderedSame
+            }) else {
+                throw ToolError(.targetNotFound, CoreLocalization.text("目标应用未运行"))
+            }
+            try ForbiddenAutomationTargets.validate(application: app)
+            return app
+        }
+        if let name = appName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            let exact = running.first {
+                $0.localizedName?.caseInsensitiveCompare(name) == .orderedSame
+                    || $0.bundleURL?.deletingPathExtension().lastPathComponent.caseInsensitiveCompare(name) == .orderedSame
+            }
+            let partial = exact ?? running.first {
+                $0.localizedName?.localizedStandardContains(name) == true
+            }
+            guard let app = partial else {
+                throw ToolError(.targetNotFound, CoreLocalization.text("目标应用未运行"))
+            }
+            try ForbiddenAutomationTargets.validate(application: app)
+            return app
+        }
+        throw ToolError(.invalidArguments, CoreLocalization.format("缺少参数 %@", "bundleID / appName / pid"))
     }
 }

@@ -156,8 +156,96 @@ public struct ConfirmationRequest: Sendable, Hashable, Codable, Identifiable {
     }
 }
 
-public enum ConfirmationDecision: String, Sendable, Codable {
-    case approved, rejected
+public enum ConfirmationDecision: Sendable, Hashable, Codable {
+    case approved
+    case approvedForSession
+    case rejected
+    case rejectedWithReason(String)
+
+    /// Stable identifier kept for existing callers that logged the former raw-value enum.
+    public var rawValue: String {
+        switch self {
+        case .approved: "approved"
+        case .approvedForSession: "approvedForSession"
+        case .rejected: "rejected"
+        case .rejectedWithReason: "rejectedWithReason"
+        }
+    }
+
+    /// True for both single-use and session-wide approvals.
+    public var isApproval: Bool {
+        switch self {
+        case .approved, .approvedForSession: true
+        case .rejected, .rejectedWithReason: false
+        }
+    }
+
+    /// User-supplied reason for a rejection, trimmed; nil when absent or empty.
+    public var rejectionReason: String? {
+        guard case .rejectedWithReason(let reason) = self else { return nil }
+        let trimmed = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case kind
+        case reason
+    }
+
+    public init(from decoder: Decoder) throws {
+        if let single = try? decoder.singleValueContainer(),
+           let raw = try? single.decode(String.self) {
+            switch raw {
+            case "approved":
+                self = .approved
+                return
+            case "approvedForSession":
+                self = .approvedForSession
+                return
+            case "rejected":
+                self = .rejected
+                return
+            default:
+                break
+            }
+        }
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let kind = try container.decode(String.self, forKey: .kind)
+        switch kind {
+        case "approved":
+            self = .approved
+        case "approvedForSession":
+            self = .approvedForSession
+        case "rejected":
+            self = .rejected
+        case "rejectedWithReason":
+            self = .rejectedWithReason(try container.decodeIfPresent(String.self, forKey: .reason) ?? "")
+        default:
+            throw DecodingError.dataCorruptedError(
+                forKey: .kind,
+                in: container,
+                debugDescription: "Unknown ConfirmationDecision kind: \(kind)"
+            )
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        switch self {
+        case .approved:
+            var container = encoder.singleValueContainer()
+            try container.encode("approved")
+        case .approvedForSession:
+            var container = encoder.singleValueContainer()
+            try container.encode("approvedForSession")
+        case .rejected:
+            var container = encoder.singleValueContainer()
+            try container.encode("rejected")
+        case .rejectedWithReason(let reason):
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode("rejectedWithReason", forKey: .kind)
+            try container.encode(reason, forKey: .reason)
+        }
+    }
 }
 
 public enum ExecutionStatus: String, Sendable, Codable {

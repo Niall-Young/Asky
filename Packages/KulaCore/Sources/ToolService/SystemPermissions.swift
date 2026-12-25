@@ -135,8 +135,35 @@ public enum SystemPermissions {
             return await state(permission)
         }
         pending[permission] = task
-        defer { pending[permission] = nil }
-        return try await task.value
+        return try await withTaskCancellationHandler {
+            defer { pending[permission] = nil }
+            return try await task.value
+        } onCancel: {
+            Task { @MainActor in
+                cancelPending(permission)
+            }
+        }
+    }
+
+    /// Cancels and removes a hung permission request so subsequent calls are not permanently wedged.
+    public static func cancelPending(_ permission: SystemPermission) {
+        pending.removeValue(forKey: permission)?.cancel()
+    }
+
+    /// Cancels any hung permission request associated with `source`.
+    public static func cancelPending(for source: DataSourceID) {
+        guard let permission = SystemPermission.source(source) else { return }
+        cancelPending(permission)
+    }
+
+    /// Test/diagnostics visibility into whether a permission request is currently tracked as pending.
+    public static func hasPendingRequest(_ permission: SystemPermission) -> Bool {
+        pending[permission] != nil
+    }
+
+    /// Registers a pending permission task directly (used for deterministic timeout cleanup tests).
+    static func registerPendingTask(_ task: Task<PermissionState, Error>, for permission: SystemPermission) {
+        pending[permission] = task
     }
 
     public static func require(_ source: DataSourceID, origin: CallerOrigin) async throws {

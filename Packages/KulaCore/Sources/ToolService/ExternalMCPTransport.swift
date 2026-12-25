@@ -144,8 +144,10 @@ private final class MCPStdio: ExternalMCPTransport, @unchecked Sendable {
         }
         process = try LocalAIProcess(executable, timeout: 60, cancelled: cancelled)
         errors.fileHandleForReading.readabilityHandler = { [diagnostics] handle in
-            let data = handle.availableData
-            if data.isEmpty { handle.readabilityHandler = nil; return }
+            guard let data = try? handle.read(upToCount: 65536), !data.isEmpty else {
+                handle.readabilityHandler = nil
+                return
+            }
             diagnostics.withLock { buffer in
                 buffer.append(data)
                 if buffer.count > 4096 { buffer.removeFirst(buffer.count - 4096) }

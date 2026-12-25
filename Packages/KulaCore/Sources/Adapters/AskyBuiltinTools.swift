@@ -257,6 +257,7 @@ public struct SnippetsUpdateTool: ToolAdapter {
         guard var item = snippetStore.snippet(id: id) else {
             throw ToolError(.targetNotFound, CoreLocalization.text("未找到指定的文本片段"))
         }
+        let beforeContent = item.content
         if let name = try Args.string(a["name"], "name", required: false) {
             item.name = name
         }
@@ -283,6 +284,8 @@ public struct SnippetsUpdateTool: ToolAdapter {
                 "keyword": .string(item.normalizedKeyword),
                 "enabled": .bool(item.enabled),
                 "content": .string(item.content),
+                "before": .string(beforeContent),
+                "after": .string(item.content),
             ],
             targets: [TargetRef(kind: "snippet", identifier: item.id)]
         )
@@ -291,13 +294,18 @@ public struct SnippetsUpdateTool: ToolAdapter {
     public func readback(_ a: JSONValue, output: AdapterOutput?) async -> JSONValue? {
         guard let id = output?.targets.first?.identifier,
               let saved = SnippetStore(config.store).snippet(id: id) else { return nil }
-        return [
+        var result: [String: JSONValue] = [
             "id": .string(saved.id),
             "name": .string(saved.name),
             "keyword": .string(saved.normalizedKeyword),
             "enabled": .bool(saved.enabled),
             "content": .string(saved.content),
+            "after": .string(saved.content),
         ]
+        if let before = output?.output["before"] {
+            result["before"] = before
+        }
+        return .object(result)
     }
 }
 
