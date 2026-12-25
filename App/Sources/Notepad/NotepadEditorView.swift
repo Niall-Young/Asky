@@ -1919,7 +1919,73 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
         }
     }
 
-    // MARK: - Copy, Paste & Images
+    // MARK: - Copy, Paste, Line-Numbered Quote & Images
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let baseMenu = super.menu(for: event) ?? NSMenu()
+        guard hasQuotableSelection else { return baseMenu }
+        let quoteItem = NSMenuItem(
+            title: CaptureMermaidCopy.quoteToAskyChat,
+            action: #selector(quoteSelectedLinesToAskyChat(_:)),
+            keyEquivalent: "J"
+        )
+        quoteItem.keyEquivalentModifierMask = [.command, .shift]
+        quoteItem.target = self
+        baseMenu.insertItem(.separator(), at: 0)
+        baseMenu.insertItem(quoteItem, at: 0)
+        return baseMenu
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard !hasMarkedText() else {
+            super.keyDown(with: event)
+            return
+        }
+        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        if flags == [.command, .shift],
+           event.charactersIgnoringModifiers?.lowercased() == "j",
+           hasQuotableSelection {
+            quoteSelectedLinesToAskyChat(self)
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    private var hasQuotableSelection: Bool {
+        let sel = selectedRange()
+        guard sel.length > 0, let storage = textStorage, sel.fitsNotepadLength(storage.length) else { return false }
+        let md = NotepadDocumentCodec.serialize(storage.attributedSubstring(from: sel))
+        return !md.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    @objc func quoteSelectedLinesToAskyChat(_ sender: Any?) {
+        guard !hasMarkedText(), let storage = textStorage else { return }
+        let sel = selectedRange()
+        guard sel.length > 0, sel.fitsNotepadLength(storage.length) else { return }
+        let selectedMarkdown = NotepadDocumentCodec.serialize(storage.attributedSubstring(from: sel))
+        guard !selectedMarkdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+
+        let lineRange = AskyLineRangeCalculator.lineRange(for: sel, in: storage.string)
+        let firstLineTitle = storage.string
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first(where: { !$0.isEmpty })
+        let displayName = firstLineTitle ?? L10n.text("记事本")
+        let reference = AskyLineRangeCalculator.middleTruncatedReference(
+            filePath: nil,
+            displayName: displayName,
+            lineRange: lineRange
+        )
+        AskyLineQuoteDispatcher.post(AskyLineQuoteRequest(
+            source: .notepad,
+            filePath: nil,
+            displayName: displayName,
+            displayReference: reference,
+            startLine: lineRange.lowerBound,
+            endLine: lineRange.upperBound,
+            selectedText: selectedMarkdown
+        ))
+    }
 
     override func copy(_ sender: Any?) {
         guard let storage = textStorage else { super.copy(sender); return }

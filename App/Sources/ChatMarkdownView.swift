@@ -1,3 +1,4 @@
+import Contracts
 import Observation
 import SwiftUI
 import MarkdownUI
@@ -202,11 +203,16 @@ private struct MarkdownColumn: Layout {
 private struct MarkdownPage: View, Equatable {
     let blocks: [String]
     let compactQuote: Bool
+    var lastBlockStreaming = false
 
     var body: some View {
         MarkdownColumn {
             ForEach(blocks.indices, id: \.self) { index in
-                ChatMarkdownView(text: blocks[index], compactQuote: compactQuote).equatable()
+                ChatMarkdownView(
+                    text: blocks[index],
+                    compactQuote: compactQuote,
+                    isStreaming: lastBlockStreaming && index == blocks.count - 1
+                ).equatable()
             }
         }
     }
@@ -253,11 +259,13 @@ struct ChatMarkdownView: View, Equatable {
         if fileDirectory == nil, isStreaming || streamingBlocks.canReuse(for: text) {
             let blocks = streamingBlocks.split(text)
             let pageSize = 8
+            let pageCount = (blocks.count + pageSize - 1) / pageSize
             MarkdownColumn {
-                ForEach(0..<((blocks.count + pageSize - 1) / pageSize), id: \.self) { page in
+                ForEach(0..<pageCount, id: \.self) { page in
                     let start = page * pageSize
                     MarkdownPage(blocks: Array(blocks[start..<min(blocks.count, start + pageSize)]),
-                                 compactQuote: compactQuote).equatable().geometryGroup()
+                                 compactQuote: compactQuote,
+                                 lastBlockStreaming: isStreaming && page == pageCount - 1).equatable().geometryGroup()
                 }
             }
             .environment(\.chatMarkdownInBubble, inBubble && blocks.count == 1)
@@ -822,6 +830,7 @@ struct ChatMarkdownView: View, Equatable {
     private func markdown(_ content: String, standaloneCodeBlock: Bool = false) -> some View {
         let fileDirectory = fileDirectory
         let isCompact = compactQuote
+        let streamingNow = isStreaming || Self.hasUnclosedCodeFence(content)
         let fontSize = resolvedFontSize
         let lineSpacing = resolvedLineSpacing
         let foregroundTheme = resolvedForeground
@@ -881,7 +890,12 @@ struct ChatMarkdownView: View, Equatable {
                     .markdownMargin(top: isCompact ? 3 : MarkdownTextStyle.listGap, bottom: isCompact ? 3 : MarkdownTextStyle.listGap)
             }
             .markdownBlockStyle(\.codeBlock) { configuration in
-                ChatCodeBlock(configuration: configuration, standaloneInBubble: standaloneCodeBlock, compactQuote: isCompact)
+                ChatCodeBlock(
+                    configuration: configuration,
+                    standaloneInBubble: standaloneCodeBlock,
+                    compactQuote: isCompact,
+                    isStreaming: streamingNow
+                )
                     .markdownMargin(top: 0, bottom: standaloneCodeBlock ? 0 : (isCompact ? 6 : 16))
             }
             .markdownTextStyle(\.code) {
@@ -903,10 +917,12 @@ struct ChatMarkdownView: View, Equatable {
                 .markdownMargin(top: 0, bottom: isCompact ? 6 : 16)
             }
             .markdownBlockStyle(\.table) { configuration in
-                let tableLines = configuration.content.renderMarkdown().split(separator: "\n", omittingEmptySubsequences: true)
+                let rawMarkdown = configuration.content.renderMarkdown()
+                let tableLines = rawMarkdown.split(separator: "\n", omittingEmptySubsequences: true)
                 let rowCount = max(1, tableLines.count - 1)
                 let columnCount = Self.tableColumnCount(from: tableLines.first.map(String.init) ?? "")
-                ChatMarkdownTable(nonInteractive: isCompact) {
+                let tableData = isCompact ? nil : ChatMarkdownTableData.parse(rawMarkdown)
+                ChatMarkdownTableBlock(tableData: tableData, nonInteractive: isCompact) {
                     configuration.label
                         .fixedSize(horizontal: false, vertical: true)
                         .markdownTableBorderStyle(.init(.horizontalBorders, color: .clear, width: 0))
@@ -970,6 +986,24 @@ struct ChatMarkdownView: View, Equatable {
             idx = raw.index(after: idx)
         }
         return String(raw[idx...])
+    }
+
+    static func hasUnclosedCodeFence(_ markdown: String) -> Bool {
+        var tracker = ChatMarkdownFenceTracker(includesBlockquotes: true)
+        var insideFence = false
+        for line in markdown.split(separator: "\n", omittingEmptySubsequences: false) {
+            let value = String(line)
+            let before = insideFence
+            let consumed = tracker.consumes(value)
+            if !before && consumed {
+                insideFence = true
+            } else if before && consumed {
+                // Closing line is still consumed; check if a non-fence blank line would be consumed next.
+                var probe = tracker
+                insideFence = probe.consumes("")
+            }
+        }
+        return insideFence
     }
 
     private static func tableColumnCount(from headerLine: String) -> Int {
@@ -1336,6 +1370,215 @@ private struct ChatTableScrollFadeMask: View {
             .init(color: .black.opacity(1 - fade.trailing), location: 1)
         ], startPoint: .leading, endPoint: .trailing)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { self.width = $0 }
+    }
+}
+
+/// Parsed GFM table model enabling lossless TSV copy (Numbers / Excel) and sticky-header expansion.
+struct ChatMarkdownTableData: Equatable {
+    let headers: [String]
+    let alignments: [HorizontalAlignment]
+    let rows: [[String]]
+
+    var tsvString: String {
+        let allRows = [headers] + rows
+        return allRows.map { row in
+            row.map(Self.sanitizeTSVCell).joined(separator: "\t")
+        }.joined(separator: "\n")
+    }
+
+    static func parse(_ markdown: String) -> ChatMarkdownTableData? {
+        let rawLines = markdown
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+            .split(separator: "\n", omittingEmptySubsequences: true)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { $0.contains("|") }
+        guard rawLines.count >= 2 else { return nil }
+
+        let headerCells = splitPipeRow(rawLines[0]).map(plainCellText)
+        guard !headerCells.isEmpty else { return nil }
+
+        let separatorCells = splitPipeRow(rawLines[1])
+        let isSeparator = !separatorCells.isEmpty && separatorCells.allSatisfy { cell in
+            let stripped = cell.trimmingCharacters(in: .whitespaces)
+            return !stripped.isEmpty && stripped.allSatisfy { $0 == "-" || $0 == ":" }
+        }
+        let alignments: [HorizontalAlignment] = (0..<headerCells.count).map { idx in
+            guard isSeparator, idx < separatorCells.count else { return .leading }
+            let token = separatorCells[idx].trimmingCharacters(in: .whitespaces)
+            if token.hasPrefix(":") && token.hasSuffix(":") { return .center }
+            if token.hasSuffix(":") { return .trailing }
+            return .leading
+        }
+
+        let bodyStart = isSeparator ? 2 : 1
+        let colCount = headerCells.count
+        var rows: [[String]] = []
+        for line in rawLines.dropFirst(bodyStart) {
+            var cells = splitPipeRow(line).map(plainCellText)
+            if cells.count < colCount {
+                cells.append(contentsOf: Array(repeating: "", count: colCount - cells.count))
+            } else if cells.count > colCount {
+                cells = Array(cells.prefix(colCount))
+            }
+            rows.append(cells)
+        }
+        return ChatMarkdownTableData(headers: headerCells, alignments: alignments, rows: rows)
+    }
+
+    private static func splitPipeRow(_ line: String) -> [String] {
+        var trimmed = line.trimmingCharacters(in: .whitespaces)
+        if trimmed.hasPrefix("|") { trimmed.removeFirst() }
+        if trimmed.hasSuffix("|") && !trimmed.hasSuffix("\\|") { trimmed.removeLast() }
+
+        var cells: [String] = []
+        var current = ""
+        var inCode = false
+        let chars = Array(trimmed)
+        var i = 0
+        while i < chars.count {
+            let ch = chars[i]
+            if ch == "\\" && i + 1 < chars.count && chars[i + 1] == "|" {
+                current.append("|")
+                i += 2
+                continue
+            }
+            if ch == "`" {
+                inCode.toggle()
+                current.append(ch)
+                i += 1
+                continue
+            }
+            if ch == "|" && !inCode {
+                cells.append(current.trimmingCharacters(in: .whitespaces))
+                current = ""
+                i += 1
+                continue
+            }
+            current.append(ch)
+            i += 1
+        }
+        cells.append(current.trimmingCharacters(in: .whitespaces))
+        return cells
+    }
+
+    private static func plainCellText(_ raw: String) -> String {
+        let normalized = raw
+            .replacingOccurrences(of: "<br/>", with: " ", options: .caseInsensitive)
+            .replacingOccurrences(of: "<br />", with: " ", options: .caseInsensitive)
+            .replacingOccurrences(of: "<br>", with: " ", options: .caseInsensitive)
+        if let parsed = try? AttributedString(
+            markdown: normalized,
+            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        ) {
+            return String(parsed.characters).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return normalized.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func sanitizeTSVCell(_ cell: String) -> String {
+        cell
+            .replacingOccurrences(of: "\r\n", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "\t", with: " ")
+            .trimmingCharacters(in: .whitespaces)
+    }
+}
+
+/// Lightweight table wrapper reusing `ChatCodeBlock`'s existing header typography and `.pressless`
+/// action styling (zero custom card borders or invented colors) to offer Expand & Copy TSV.
+private struct ChatMarkdownTableBlock<Content: View>: View {
+    let tableData: ChatMarkdownTableData?
+    var nonInteractive = false
+    @ViewBuilder let content: () -> Content
+
+    @State private var copiedTSV = false
+    @State private var copyHovered = false
+    @State private var expandHovered = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !nonInteractive, let tableData {
+                HStack(spacing: 8) {
+                    HStack(spacing: 5) {
+                        Image(mingCute: "rectangle.split.3x1", size: 12)
+                            .foregroundStyle(ThemeColor.kTextSubtlest)
+                        Text("\(tableData.headers.count) × \(tableData.rows.count)")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(ThemeColor.kTextSubtlest)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 12)
+
+                    HStack(spacing: 4) {
+                        Button {
+                            copiedTSV = MessageClipboard.copy(tableData.tsvString)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(mingCute: copiedTSV ? "checkmark" : "copy", size: 12)
+                                Text(copiedTSV ? L10n.text("已复制") : CaptureMermaidCopy.copyTSV)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(copyHovered || copiedTSV ? ThemeColor.kText : ThemeColor.kTextSubtle)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background {
+                                if copyHovered {
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .fill(ThemeColor.kInteractionHover)
+                                }
+                            }
+                            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        }
+                        .buttonStyle(.pressless)
+                        .onHover { copyHovered = $0 }
+                        .help(CaptureMermaidCopy.copyTSV)
+
+                        Button {
+                            let label = tableData.headers.prefix(2).filter { !$0.isEmpty }.joined(separator: " · ")
+                            ContentPreviewWindow.shared.showTable(
+                                headers: tableData.headers,
+                                alignments: tableData.alignments,
+                                rows: tableData.rows,
+                                tsv: tableData.tsvString,
+                                label: label.isEmpty ? CaptureMermaidCopy.tablePreviewTitle : label
+                            )
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(mingCute: "arrow.up.left.and.arrow.down.right", size: 12)
+                                Text(CaptureMermaidCopy.expandTable)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(expandHovered ? ThemeColor.kText : ThemeColor.kTextSubtle)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background {
+                                if expandHovered {
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .fill(ThemeColor.kInteractionHover)
+                                }
+                            }
+                            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        }
+                        .buttonStyle(.pressless)
+                        .onHover { expandHovered = $0 }
+                        .help(CaptureMermaidCopy.expandTable)
+                    }
+                }
+                .task(id: copiedTSV) {
+                    guard copiedTSV else { return }
+                    try? await Task.sleep(for: .milliseconds(800))
+                    copiedTSV = false
+                }
+            }
+
+            ChatMarkdownTable(nonInteractive: nonInteractive, content: content)
+        }
     }
 }
 
@@ -2634,7 +2877,11 @@ private struct ChatCodeBlock: View {
     let configuration: CodeBlockConfiguration
     var standaloneInBubble = false
     var compactQuote = false
+    var isStreaming = false
     @State private var copied = false
+    @State private var copiedPNG = false
+    @State private var showingMermaidSource = false
+    @State private var hoveredAction: String?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -2646,11 +2893,21 @@ private struct ChatCodeBlock: View {
         return text
     }
 
+    private var isMermaidFence: Bool {
+        configuration.language?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "mermaid"
+    }
+
+    private var parsedMermaid: MermaidDiagram? {
+        guard !compactQuote, !isStreaming, isMermaidFence else { return nil }
+        return MermaidDiagram.parse(codeContent)
+    }
+
     private var syntaxLanguage: SyntaxLanguage? {
         configuration.language.flatMap(SyntaxLanguage.init(fenceLanguage:))
     }
 
     private var languageLabel: String {
+        if isMermaidFence { return "Mermaid" }
         if let syntaxLanguage { return syntaxLanguage.displayName }
         if let raw = configuration.language?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
             return raw
@@ -2672,6 +2929,83 @@ private struct ChatCodeBlock: View {
         useTranslucentSurface
             ? ThemeColor.kBorder.color(for: scheme)
             : SolidWindowPalette.cardBorder(scheme, contrast: contrast)
+    }
+
+    @ViewBuilder
+    private func headerIconButton(
+        id: String,
+        helpText: String,
+        action: @escaping () -> Void,
+        @ViewBuilder icon: () -> some View
+    ) -> some View {
+        let hovered = hoveredAction == id
+        Button(action: action) {
+            icon()
+                .frame(width: 16, height: 16)
+                .padding(4)
+                .foregroundStyle(hovered ? ThemeColor.kText : ThemeColor("iconSubtlest"))
+                .background {
+                    if hovered {
+                        Circle().fill(ThemeColor.kInteractionHover)
+                    }
+                }
+                .contentShape(Circle())
+        }
+        .buttonStyle(.pressless)
+        .onHover { inside in
+            if inside { hoveredAction = id } else if hoveredAction == id { hoveredAction = nil }
+        }
+        .help(helpText)
+        .accessibilityLabel(helpText)
+    }
+
+    private var mermaidModeToggle: some View {
+        let trackShape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let thumbShape = RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+        return HStack(spacing: 2) {
+            modeSegmentButton(
+                title: CaptureMermaidCopy.diagramTab,
+                active: !showingMermaidSource,
+                shape: thumbShape
+            ) { showingMermaidSource = false }
+            modeSegmentButton(
+                title: CaptureMermaidCopy.sourceTab,
+                active: showingMermaidSource,
+                shape: thumbShape
+            ) { showingMermaidSource = true }
+        }
+        .padding(2)
+        .background(trackShape.fill(SolidWindowPalette.segmentedTrackBackground(scheme)))
+        .overlay {
+            trackShape.strokeBorder(SolidWindowPalette.segmentedTrackBorder(scheme, contrast: contrast), lineWidth: 0.75)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func modeSegmentButton(
+        title: String,
+        active: Bool,
+        shape: RoundedRectangle,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(active ? ThemeColor.kText : ThemeColor.kTextSubtle)
+                .lineLimit(1)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background {
+                    if active {
+                        shape.fill(SolidWindowPalette.segmentedThumbBackground(scheme))
+                            .overlay {
+                                shape.strokeBorder(SolidWindowPalette.segmentedThumbBorder(scheme, contrast: contrast), lineWidth: 0.5)
+                            }
+                    }
+                }
+                .contentShape(shape)
+        }
+        .buttonStyle(.pressless)
     }
 
     var body: some View {
@@ -2714,10 +3048,13 @@ private struct ChatCodeBlock: View {
                     }
             }
         } else {
+        let mermaid = parsedMermaid
+        let showingDiagram = mermaid != nil && !showingMermaidSource
+
         let block = ChatCodeBlockLayout(
             headerSpacing: 10,
             minHeaderGap: 24,
-            fillsProposedWidth: !standaloneInBubble
+            fillsProposedWidth: !standaloneInBubble || showingDiagram
         ) {
             HStack(spacing: 6) {
                 Image(systemName: "chevron.left.forwardslash.chevron.right")
@@ -2728,29 +3065,80 @@ private struct ChatCodeBlock: View {
                     .foregroundStyle(ThemeColor.kText)
                     .lineLimit(1)
             }
-            Button {
-                copied = MessageClipboard.copy(codeContent)
-            } label: {
-                Group {
-                    if copied { Image(mingCute: "checkmark", size: 14) }
-                    else { Image("ChatCopy").resizable().scaledToFit().frame(width: 14, height: 14) }
+            HStack(spacing: 4) {
+                if let mermaid {
+                    mermaidModeToggle
+                    if !showingMermaidSource {
+                        headerIconButton(
+                            id: "mermaid-copy-png",
+                            helpText: copiedPNG ? CaptureMermaidCopy.copiedPNG : CaptureMermaidCopy.copyPNG,
+                            action: {
+                                copiedPNG = ChatMermaidActions.copyPNG(diagram: mermaid, scheme: scheme, contrast: contrast)
+                            }
+                        ) {
+                            if copiedPNG { Image(mingCute: "checkmark", size: 14) }
+                            else { Image("ChatCopy").resizable().scaledToFit().frame(width: 14, height: 14) }
+                        }
+                        headerIconButton(
+                            id: "mermaid-export-png",
+                            helpText: CaptureMermaidCopy.exportPNG,
+                            action: {
+                                ChatMermaidActions.exportPNG(diagram: mermaid, scheme: scheme, contrast: contrast)
+                            }
+                        ) {
+                            Image(mingCute: "arrow.down.to.line", size: 14)
+                        }
+                        headerIconButton(
+                            id: "mermaid-zoom",
+                            helpText: CaptureMermaidCopy.zoomPreview,
+                            action: {
+                                ChatMermaidActions.zoomInPreview(diagram: mermaid, scheme: scheme, contrast: contrast)
+                            }
+                        ) {
+                            Image(mingCute: "arrow.up.left.and.arrow.down.right", size: 14)
+                        }
+                    }
                 }
-                .frame(width: 16, height: 16)
-                .padding(4)
+                if !showingDiagram {
+                    headerIconButton(
+                        id: "code-copy",
+                        helpText: copied ? L10n.text("已复制代码") : L10n.text("复制代码"),
+                        action: {
+                            copied = MessageClipboard.copy(codeContent)
+                        }
+                    ) {
+                        if copied { Image(mingCute: "checkmark", size: 14) }
+                        else { Image("ChatCopy").resizable().scaledToFit().frame(width: 14, height: 14) }
+                    }
+                }
             }
-            .buttonStyle(AgentIconButtonStyle())
-            .foregroundStyle(ThemeColor("iconSubtlest"))
-            .help(copied ? LocalizedStringKey("已复制代码") : LocalizedStringKey("复制代码"))
-            .accessibilityLabel("复制代码")
-            ChatMarkdownTable {
-                ChatInlineText(
-                    markdown: codeContent,
-                    literal: true,
-                    monospaced: true,
-                    syntaxLanguage: syntaxLanguage,
-                    monospacedMinWidth: standaloneInBubble ? 0 : 200
+            if let mermaid, !showingMermaidSource {
+                ChatMermaidCanvasView(
+                    diagram: mermaid,
+                    onCopyPNG: {
+                        copiedPNG = ChatMermaidActions.copyPNG(diagram: mermaid, scheme: scheme, contrast: contrast)
+                    },
+                    onExportPNG: {
+                        ChatMermaidActions.exportPNG(diagram: mermaid, scheme: scheme, contrast: contrast)
+                    },
+                    onZoomPreview: {
+                        ChatMermaidActions.zoomInPreview(diagram: mermaid, scheme: scheme, contrast: contrast)
+                    },
+                    onToggleSource: {
+                        showingMermaidSource = true
+                    }
                 )
-                .fixedSize(horizontal: false, vertical: true)
+            } else {
+                ChatMarkdownTable {
+                    ChatInlineText(
+                        markdown: codeContent,
+                        literal: true,
+                        monospaced: true,
+                        syntaxLanguage: syntaxLanguage,
+                        monospacedMinWidth: standaloneInBubble ? 0 : 200
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .task(id: copied) {
@@ -2758,6 +3146,13 @@ private struct ChatCodeBlock: View {
             do {
                 try await Task.sleep(for: .milliseconds(800))
                 copied = false
+            } catch {}
+        }
+        .task(id: copiedPNG) {
+            guard copiedPNG else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(800))
+                copiedPNG = false
             } catch {}
         }
 
