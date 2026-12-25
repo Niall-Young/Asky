@@ -10,6 +10,9 @@ if [[ -z "${DEVELOPER_DIR:-}" ]]; then
 fi
 
 python3 "$ROOT/scripts/check-repo-rules.py"
+# Enforce strict SQLite/hotpath and localization code-health ratchets.
+# NOTE: Append `--category subprocess-and-boundaries` once `swarm/sys-security` merges the ExternalMCPTransport.swift:147 fix.
+python3 "$ROOT/scripts/check-code-health.py" --category sqlite-and-hotpaths --category localization --strict
 python3 "$ROOT/scripts/generate-plugin-icons.py" --check
 python3 "$ROOT/scripts/test-repo-rules.py"
 python3 "$ROOT/scripts/test-review-diff.py"
