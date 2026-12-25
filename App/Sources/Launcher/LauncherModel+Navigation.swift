@@ -482,7 +482,7 @@ extension LauncherModel {
             let isCategory = command.id == AppModel.quicklinkCreate.0 || calendarCommand != nil || snippetCommand != nil || notepadCommand != nil
                 || ContactsCommand(rawValue: command.id) != nil || LauncherFilter(commandID: command.id) != nil
                 || ["newChat", "clipboard", "bookmark", "browserHistory", "tabs", "link", "colorPicker",
-                    "screenshotArea", "screenshotFullScreen", "screenshotScroll", "screenshotOCR", "screenshotPin",
+                    "screenshotArea", "screenshotFullScreen", "screenshotScroll", "screenshotOCR", "screenshotPin", "screenshotAskAI",
                     "windowPreviousDisplay", "windowNextDisplay"].contains(command.id)
             var exactTitle = false
             var categoryName = false
@@ -549,6 +549,8 @@ extension LauncherModel {
             ["ocr", "text recognition", "extract text", "文字识别", "识别文字", "取字"]
         case "screenshotPin":
             ["pin", "pin image", "float", "贴图", "置顶图片"]
+        case "screenshotAskAI":
+            ["ask ai", "window ai", "capture window", "window to ai", "link window", "截取当前窗口到 AI", "截取窗口到 AI", "窗口截图", "当前窗口", "截屏问 AI", "链接窗口"]
         case "colorHistory":
             ["color history", "颜色历史"]
         case "link", "quickLinks", AppModel.quicklinkCreate.0:
@@ -663,8 +665,9 @@ extension LauncherModel {
             return
         }
         if let screenshotCommand = ScreenshotCommand(rawValue: r.target.identifier) {
+            let externalPID = behindLauncherExternalPID
             onHide()
-            onExecuteScreenshot?(screenshotCommand, true)
+            onExecuteScreenshot?(screenshotCommand, true, externalPID)
             return
         }
         if r.target.identifier == "windowPreviousDisplay" || r.target.identifier == "windowNextDisplay" {

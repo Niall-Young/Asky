@@ -1,4 +1,5 @@
 import Foundation
+import ScreenshotCore
 import ToolService
 
 /// Owns all system registrations. The delegate supplies the action for each stable binding ID.
@@ -76,6 +77,10 @@ final class HotKeyManager {
         result[.menuSearch] = active.menuSearchHotKey
         for panel in PanelCommand.bindings(in: active) {
             if !active.notepadEnabled, NotepadCommand(rawValue: panel.id) != nil { continue }
+            if ScreenshotCommand(rawValue: panel.id) != nil,
+               (!active.screenshotEnabled || active.disabledSearchCommands.contains(panel.id)) {
+                continue
+            }
             result[.panel(panel)] = panel.hotKey(in: active)
         }
         if active.windowManagementEnabled {

@@ -531,4 +531,77 @@ struct ScreenshotCoreTests {
         }
         #expect(brightPixels > 20)
     }
+
+    @Test func askAICommandIsRegisteredInScreenshotFamily() {
+        #expect(ScreenshotCommand.askAI.rawValue == "screenshotAskAI")
+        #expect(ScreenshotCommand.askAI.defaultTitleKey == "截图问 AI")
+        #expect(ScreenshotCommand.allCases.contains(.askAI))
+        #expect(ScreenshotCommand.allCommandIDs.contains("screenshotAskAI"))
+    }
+
+    @Test func targetWindowResolverSkipsAskyAndPicksFrontmostOrPreferredExternalApp() {
+        let ownPID: Int32 = 100
+        let chromePID: Int32 = 200
+        let vscodePID: Int32 = 300
+        let finderPID: Int32 = 400
+
+        let askyOverlay = ScreenshotWindowCandidate(
+            windowID: 1, ownerPID: ownPID, ownerName: "Asky", title: "Launcher",
+            frame: CGRect(x: 200, y: 200, width: 680, height: 420), layer: 0, alpha: 1
+        )
+        let floatingStatus = ScreenshotWindowCandidate(
+            windowID: 2, ownerPID: chromePID, ownerName: "Chrome", title: "Overlay",
+            frame: CGRect(x: 0, y: 0, width: 300, height: 200), layer: 25, alpha: 1
+        )
+        let tinyStrip = ScreenshotWindowCandidate(
+            windowID: 3, ownerPID: finderPID, ownerName: "Finder", title: "",
+            frame: CGRect(x: 0, y: 0, width: 40, height: 20), layer: 0, alpha: 1
+        )
+        let hiddenWindow = ScreenshotWindowCandidate(
+            windowID: 4, ownerPID: finderPID, ownerName: "Finder", title: "Hidden",
+            frame: CGRect(x: 0, y: 0, width: 800, height: 600), layer: 0, alpha: 0
+        )
+        let vscodeWindow = ScreenshotWindowCandidate(
+            windowID: 5, ownerPID: vscodePID, ownerName: "Code", title: "Editor",
+            frame: CGRect(x: 100, y: 100, width: 1200, height: 800), layer: 0, alpha: 1
+        )
+        let chromeWindow = ScreenshotWindowCandidate(
+            windowID: 6, ownerPID: chromePID, ownerName: "Chrome", title: "Docs",
+            frame: CGRect(x: 50, y: 50, width: 1100, height: 750), layer: 0, alpha: 1
+        )
+
+        let zOrder = [askyOverlay, floatingStatus, tinyStrip, hiddenWindow, vscodeWindow, chromeWindow]
+
+        // 1. Global hotkey triggered while Chrome is frontmost -> picks Chrome despite Asky/VSCode in list.
+        #expect(ScreenshotTargetWindowResolver.resolveTargetPID(
+            ownPID: ownPID,
+            frontmostPID: chromePID,
+            preferredExternalPID: vscodePID,
+            candidates: zOrder
+        ) == chromePID)
+
+        // 2. Triggered from Asky Launcher (Asky is frontmost) -> skips ownPID and picks behind-launcher preferred app.
+        #expect(ScreenshotTargetWindowResolver.resolveTargetPID(
+            ownPID: ownPID,
+            frontmostPID: ownPID,
+            preferredExternalPID: chromePID,
+            candidates: zOrder
+        ) == chromePID)
+
+        // 3. Frontmost app (Finder desktop) has no valid visible window -> falls back to topmost visible external window.
+        #expect(ScreenshotTargetWindowResolver.resolveTargetPID(
+            ownPID: ownPID,
+            frontmostPID: finderPID,
+            preferredExternalPID: nil,
+            candidates: zOrder
+        ) == vscodePID)
+
+        // 4. Only Asky windows exist -> returns nil so we never capture Asky itself.
+        #expect(ScreenshotTargetWindowResolver.resolveTargetPID(
+            ownPID: ownPID,
+            frontmostPID: ownPID,
+            preferredExternalPID: ownPID,
+            candidates: [askyOverlay]
+        ) == nil)
+    }
 }

@@ -307,7 +307,7 @@ struct CommandLinkDispatcher {
             if let screenshotCommand = ScreenshotCommand(rawValue: id) {
                 guard text.isEmpty else { return nil }
                 return Command(title) {
-                    model.onExecuteScreenshot?(screenshotCommand, false)
+                    model.onExecuteScreenshot?(screenshotCommand, false, nil)
                 }
             }
             if ["colorPicker", "windowPreviousDisplay", "windowNextDisplay"].contains(id) {
