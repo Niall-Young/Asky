@@ -706,7 +706,7 @@ public struct MarkdownMemoryFolder: Sendable {
         let replacement = Self.oneLine(new)
         guard !replacement.isEmpty else { throw EditError.empty }
         let name = try Self.fileName(file)
-        try Self.lock.withLock {
+        _ = try Self.lock.withLock {
             try update(name) { text in
                 text.replaceSubrange(try Self.uniqueRange(of: old, in: text), with: replacement)
                 return true
@@ -717,7 +717,7 @@ public struct MarkdownMemoryFolder: Sendable {
     /// Removes the line containing exact text that occurs once in a file.
     public func remove(_ old: String, file: String? = nil) throws {
         let name = try Self.fileName(file)
-        try Self.lock.withLock {
+        _ = try Self.lock.withLock {
             try update(name) { text in
                 text.removeSubrange(text.lineRange(for: try Self.uniqueRange(of: old, in: text)))
                 return true

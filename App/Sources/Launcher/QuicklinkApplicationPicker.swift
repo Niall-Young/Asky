@@ -57,11 +57,11 @@ final class QuicklinkApplicationMenu {
         guard event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else { return false }
         switch event.keyCode {
         case 125, 126:
-            guard !results.isEmpty else { return true }
-            let index = results.firstIndex { $0.id == highlighted } ?? 0
             let delta = event.keyCode == 125 ? 1 : -1
-            highlighted = results[(index + delta + results.count) % results.count].id
-            scrollRevision &+= 1
+            if let next = MenuSelectionNavigation.clampedID(in: results, id: \.id, current: highlighted, delta: delta) {
+                highlighted = next
+                scrollRevision &+= 1
+            }
         case 36, 76:
             if !event.isARepeat, let highlighted, results.contains(where: { $0.id == highlighted }) {
                 choose(highlighted)

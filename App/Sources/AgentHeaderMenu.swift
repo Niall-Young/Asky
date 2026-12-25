@@ -209,12 +209,9 @@ struct AgentHeaderMenu: View {
 
     private func moveFocus(by step: Int) {
         let enabled = items.indices.filter { !items[$0].disabled }
-        guard !enabled.isEmpty else { return }
-        guard let current = focusedIndex, let position = enabled.firstIndex(of: current) else {
-            focusedIndex = step > 0 ? enabled.first : enabled.last
-            return
+        if let next = MenuSelectionNavigation.clampedElement(in: enabled, current: focusedIndex, delta: step) {
+            focusedIndex = next
         }
-        focusedIndex = enabled[(position + step + enabled.count) % enabled.count]
     }
 
     private func handleKeyDown(_ event: NSEvent) -> Bool {

@@ -443,6 +443,27 @@ def check_sqlite_and_hotpaths(root: Path) -> list[Finding]:
     return findings
 
 
+OVERSIZED_FILE_DEFAULT_CEILING = 1500
+# Ratchet ceilings for existing >1,500-line production Swift files (shrink-only; never allowed to grow).
+OVERSIZED_FILE_CEILINGS: dict[str, int] = {
+    'App/Sources/AgentModel.swift': 1943,
+    'App/Sources/AppModel.swift': 1892,
+    'App/Sources/ChatFormView.swift': 2053,
+    'App/Sources/ChatLinkCard.swift': 1738,
+    'App/Sources/ChatMarkdownView.swift': 3149,
+    'App/Sources/ChatShareCard.swift': 1567,
+    'App/Sources/ClipboardWindow.swift': 2035,
+    'App/Sources/ComposerCardViews.swift': 1959,
+    'App/Sources/ComposerTextEditor.swift': 1548,
+    'App/Sources/ContentPreviewWindow.swift': 1733,
+    'App/Sources/LauncherModel.swift': 1883,
+    'App/Sources/Notepad/NotepadEditorView.swift': 2300,
+    'App/Sources/SurfaceWindow.swift': 1615,
+    'Packages/KulaCore/Sources/ToolService/ChatLinkService.swift': 1839,
+    'Packages/KulaCore/Sources/ToolService/WebHTMLMarkdownExtractor.swift': 1573,
+}
+
+
 def check_subprocess_and_boundaries(root: Path) -> list[Finding]:
     """H6 & H8: Detect uncatchable NSFileHandle ObjC exception APIs, missing SIGKILL escalation, and oversized files."""
     findings: list[Finding] = []
@@ -452,14 +473,25 @@ def check_subprocess_and_boundaries(root: Path) -> list[Finding]:
         raw = p.read_text(encoding="utf-8")
         src = strip_swift_comments(raw)
         rel = p.relative_to(root)
+        rel_str = rel.as_posix()
         line_count = raw.count("\n") + 1
-        if line_count > 1500:
+        ceiling = OVERSIZED_FILE_CEILINGS.get(rel_str, OVERSIZED_FILE_DEFAULT_CEILING)
+        if line_count > ceiling:
+            findings.append(
+                Finding(
+                    category="maintainability",
+                    severity="HIGH",
+                    location=rel_str,
+                    message=f"Swift source file exceeded line-count ratchet ceiling ({line_count} > {ceiling} lines); split or refactor instead of growing",
+                )
+            )
+        elif line_count > OVERSIZED_FILE_DEFAULT_CEILING:
             findings.append(
                 Finding(
                     category="maintainability",
                     severity="LOW",
-                    location=str(rel),
-                    message=f"Oversized Swift source file ({line_count} lines > 1,500 line threshold)",
+                    location=rel_str,
+                    message=f"Oversized Swift source file ({line_count} lines > 1,500 line threshold; ratchet ceiling {ceiling})",
                 )
             )
         for m in objc_fh_re.finditer(src):

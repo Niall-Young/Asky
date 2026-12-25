@@ -67,7 +67,8 @@ struct EmptyComposerDitherBackdrop: View {
                         glowSpread: glowSpread,
                         orbitUnfurl: orbitUnfurl,
                         ribbonReveal: ribbonReveal,
-                        time: motionTime
+                        time: motionTime,
+                        useOffscreenGroup: !introFinished && !reduceMotion
                     )
                     if !reduceMotion && vanishProgress < 0.999 {
                         ditherMatrix(
@@ -107,7 +108,8 @@ struct EmptyComposerDitherBackdrop: View {
         glowSpread: Double,
         orbitUnfurl: Double,
         ribbonReveal: Double,
-        time: Double
+        time: Double,
+        useOffscreenGroup: Bool
     ) -> some View {
         // Smooth, continuous C2 bloom from compact core behind the hero out to full living aurora.
         let stagePresence = glowPresence * contrastScale
@@ -206,7 +208,19 @@ struct EmptyComposerDitherBackdrop: View {
             }
         }
         .scaleEffect(bloomScale, anchor: UnitPoint(x: 0.5, y: centerYRatio))
-        .drawingGroup(opaque: false)
+        .modifier(OptionalOffscreenDrawingGroup(active: useOffscreenGroup))
+    }
+
+    private struct OptionalOffscreenDrawingGroup: ViewModifier {
+        let active: Bool
+
+        func body(content: Content) -> some View {
+            if active {
+                content.drawingGroup(opaque: false)
+            } else {
+                content
+            }
+        }
     }
 
     private func ditherMatrix(

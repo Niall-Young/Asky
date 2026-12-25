@@ -1855,16 +1855,7 @@ final class AgentModel {
     // MARK: Generated File Card Actions
 
     static func requiresFinderReveal(_ url: URL) -> Bool {
-        let blocked: Set<String> = [
-            "app", "terminal", "command", "tool", "workflow", "action", "pkg", "mpkg", "dmg",
-            "inetloc", "webloc", "fileloc", "applescript", "scpt", "scptd", "osa", "sh", "zsh",
-            "bash", "mobileconfig", "shortcut", "url", "alias"
-        ]
-        let file = url.resolvingSymlinksInPath()
-        guard !blocked.contains(url.pathExtension.lowercased()), !blocked.contains(file.pathExtension.lowercased()),
-              let values = try? file.resourceValues(forKeys: [.contentTypeKey, .isAliasFileKey, .isExecutableKey]),
-              values.isAliasFile != true, values.isExecutable != true, let type = values.contentType else { return true }
-        return [UTType.executable, .bundle, .application, .script].contains { type.conforms(to: $0) }
+        GeneratedFileService.isDangerousToAutoOpen(url)
     }
 
     func previewGeneratedFile(_ card: GeneratedFileCard) {

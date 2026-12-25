@@ -196,7 +196,7 @@ private actor LauncherFileDetailWorker {
         guard let raw = try? handle.read(upToCount: 8192), !raw.isEmpty else { return nil }
         // Reject binary files that happen to share a text-like extension.
         if raw.contains(0) { return nil }
-        var slice = raw
+        let slice = raw
         var decoded: String?
         for drop in 0...3 where slice.count >= drop {
             if let text = String(data: slice.dropLast(drop), encoding: .utf8) {

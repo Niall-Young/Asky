@@ -243,8 +243,8 @@ func tempRoot() -> URL {
         }
         #expect(store.message(source.id, conversationID: cid)?.presentation?.submittedFormValues == nil)
         let replyCID = try store.create(title: "回复")
-        try store.appendFormReply(sourceID: source.id, sourceConversationID: cid,
-                                  conversationID: replyCID, text: "回复", values: values)
+        _ = try store.appendFormReply(sourceID: source.id, sourceConversationID: cid,
+                                      conversationID: replyCID, text: "回复", values: values)
         let reopened = ConversationStore(try LocalStore(root: root))
         let restored = try #require(reopened.message(source.id, conversationID: cid))
         #expect(restored.text == source.text && restored.presentation?.responseID == "form-turn")
@@ -257,8 +257,8 @@ func tempRoot() -> URL {
         try reopened.delete(replyCID)
         #expect(reopened.message(source.id, conversationID: cid)?.presentation?.submittedFormValues == values)
         let empty = try store.append(conversationID: cid, role: "assistant", text: "可选表单")
-        try reopened.appendFormReply(sourceID: empty.id, sourceConversationID: cid,
-                                     conversationID: cid, text: "空答案", values: [:])
+        _ = try reopened.appendFormReply(sourceID: empty.id, sourceConversationID: cid,
+                                         conversationID: cid, text: "空答案", values: [:])
         #expect(reopened.message(empty.id, conversationID: cid)?.presentation?.submittedFormValues == [:])
         try reopened.delete(cid)
         #expect(reopened.message(source.id, conversationID: cid) == nil)

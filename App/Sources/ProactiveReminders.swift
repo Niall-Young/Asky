@@ -43,7 +43,12 @@ final class ProactiveReminders: NSObject {
         super.init()
     }
 
+    isolated deinit {
+        stop()
+    }
+
     func start() {
+        stop()
         Task { await LegacyReminderNotifications.removeAll() }
 
         let nc = NotificationCenter.default, ws = NSWorkspace.shared.notificationCenter

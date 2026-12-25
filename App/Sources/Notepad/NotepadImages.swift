@@ -28,6 +28,10 @@ final class NotepadImages {
         previews.totalCostLimit = 32 * 1024 * 1024
     }
 
+    nonisolated static func readData(from url: URL) -> Data? {
+        try? Data(contentsOf: url, options: .mappedIfSafe)
+    }
+
     nonisolated static func isValidManagedPath(_ path: String) -> Bool {
         guard path.hasPrefix(Self.prefix) else { return false }
         let name = String(path.dropFirst(Self.prefix.count))

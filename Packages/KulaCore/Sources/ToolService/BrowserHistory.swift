@@ -151,8 +151,6 @@ public enum BrowserHistoryService {
         return entries
     }
 
-    private struct DatabaseError: Error { let code: Int32 }
-
     private static func query(_ file: URL, browser: SearchBrowser, cutoff: Date?) throws -> [BrowserHistoryEntry] {
         // SQLite can create missing WAL sidecars even on a read-only connection.
         // Use a main-file snapshot if a WAL database has no live shared-memory index.
@@ -163,65 +161,58 @@ public enum BrowserHistoryService {
         let live = ["-wal", "-shm"].allSatisfy { FileManager.default.fileExists(atPath: file.path + $0) }
         if !wal || live {
             do { return try readSQLite(file, browser: browser, cutoff: cutoff, immutable: false) }
-            catch let error as DatabaseError where [SQLITE_BUSY, SQLITE_LOCKED, SQLITE_CANTOPEN, SQLITE_IOERR, SQLITE_READONLY].contains(error.code) {}
+            catch let error as ReadOnlySQLiteDatabase.SQLiteError where [SQLITE_BUSY, SQLITE_LOCKED, SQLITE_CANTOPEN, SQLITE_IOERR, SQLITE_READONLY].contains(error.code) {}
         }
         return try readSQLite(file, browser: browser, cutoff: cutoff, immutable: true)
     }
 
     private static func readSQLite(_ file: URL, browser: SearchBrowser, cutoff: Date?,
                                    immutable: Bool) throws -> [BrowserHistoryEntry] {
-        var connection: OpaquePointer?
-        let uri = file.absoluteString + "?mode=ro" + (immutable ? "&immutable=1" : "")
-        let rc = sqlite3_open_v2(uri, &connection, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil)
-        defer { sqlite3_close(connection) }
-        guard rc == SQLITE_OK, let db = connection else { throw DatabaseError(code: rc) }
-        sqlite3_busy_timeout(db, 180)
-        sqlite3_progress_handler(db, 1_000, { _ in Task.isCancelled ? 1 : 0 }, nil)
-        guard sqlite3_exec(db, "PRAGMA query_only=ON; PRAGMA temp_store=MEMORY;", nil, nil, nil) == SQLITE_OK else {
-            throw DatabaseError(code: sqlite3_errcode(db))
-        }
-        let safari = browser == .safari
-        let sql: String
-        if safari {
-            sql = """
-                SELECT i.url, v.title, v.visit_time FROM history_visits v
-                JOIN history_items i ON v.history_item = i.id
-                WHERE v.visit_time >= ? ORDER BY v.visit_time DESC LIMIT ?
-                """
-        } else {
-            let hidden = sqlite3_table_column_metadata(db, nil, "urls", "hidden", nil, nil, nil, nil, nil) == SQLITE_OK
-            sql = """
-                SELECT url, title, last_visit_time FROM urls WHERE last_visit_time >= ?
-                \(hidden ? "AND hidden = 0" : "") ORDER BY last_visit_time DESC LIMIT ?
-                """
-        }
-        var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
-            throw DatabaseError(code: sqlite3_errcode(db))
-        }
-        defer { sqlite3_finalize(statement) }
-        let date = cutoff ?? .now
-        if safari { sqlite3_bind_double(statement, 1, date.timeIntervalSinceReferenceDate) }
-        else { sqlite3_bind_int64(statement, 1, Int64((date.timeIntervalSince1970 + chromiumOffset) * 1_000_000)) }
-        sqlite3_bind_int(statement, 2, cutoff == nil ? 0 : Int32(limit))
-        var rows: [BrowserHistoryEntry] = []
-        while true {
-            try Task.checkCancellation()
-            let result = sqlite3_step(statement)
-            if result == SQLITE_DONE { return rows }
-            guard result == SQLITE_ROW else { throw DatabaseError(code: result) }
-            guard sqlite3_column_bytes(statement, 0) <= 8192, sqlite3_column_bytes(statement, 1) <= 8192,
-                  let bytes = sqlite3_column_text(statement, 0) else { continue }
-            let raw = String(cString: bytes)
-            guard ["https", "http"].contains(URL(string: raw)?.scheme?.lowercased() ?? ""),
-                  let url = LauncherWebURL.parse(raw) else { continue }
-            let title = sqlite3_column_text(statement, 1).map {
-                String(cString: $0).trimmingCharacters(in: .whitespacesAndNewlines)
-            } ?? ""
-            let time = sqlite3_column_double(statement, 2)
-            let visited = safari ? Date(timeIntervalSinceReferenceDate: time)
-                : Date(timeIntervalSince1970: time / 1_000_000 - chromiumOffset)
-            rows.append(.init(title: title.isEmpty ? url.absoluteString : title, url: url, lastVisitedAt: visited, browser: browser))
+        try ReadOnlySQLiteDatabase.withDatabase(file, immutable: immutable, busyTimeoutMs: 180) { db in
+            sqlite3_progress_handler(db.handle, 1_000, { _ in Task.isCancelled ? 1 : 0 }, nil)
+            guard sqlite3_exec(db.handle, "PRAGMA query_only=ON; PRAGMA temp_store=MEMORY;", nil, nil, nil) == SQLITE_OK else {
+                throw ReadOnlySQLiteDatabase.SQLiteError(code: db.lastErrorCode)
+            }
+            let safari = browser == .safari
+            let sql: String
+            if safari {
+                sql = """
+                    SELECT i.url, v.title, v.visit_time FROM history_visits v
+                    JOIN history_items i ON v.history_item = i.id
+                    WHERE v.visit_time >= ? ORDER BY v.visit_time DESC LIMIT ?
+                    """
+            } else {
+                let hidden = sqlite3_table_column_metadata(db.handle, nil, "urls", "hidden", nil, nil, nil, nil, nil) == SQLITE_OK
+                sql = """
+                    SELECT url, title, last_visit_time FROM urls WHERE last_visit_time >= ?
+                    \(hidden ? "AND hidden = 0" : "") ORDER BY last_visit_time DESC LIMIT ?
+                    """
+            }
+            return try db.withStatement(sql) { statement in
+                let date = cutoff ?? .now
+                if safari { sqlite3_bind_double(statement, 1, date.timeIntervalSinceReferenceDate) }
+                else { sqlite3_bind_int64(statement, 1, Int64((date.timeIntervalSince1970 + chromiumOffset) * 1_000_000)) }
+                sqlite3_bind_int(statement, 2, cutoff == nil ? 0 : Int32(limit))
+                var rows: [BrowserHistoryEntry] = []
+                while true {
+                    try Task.checkCancellation()
+                    let result = sqlite3_step(statement)
+                    if result == SQLITE_DONE { return rows }
+                    guard result == SQLITE_ROW else { throw ReadOnlySQLiteDatabase.SQLiteError(code: result) }
+                    guard sqlite3_column_bytes(statement, 0) <= 8192, sqlite3_column_bytes(statement, 1) <= 8192,
+                          let bytes = sqlite3_column_text(statement, 0) else { continue }
+                    let raw = String(cString: bytes)
+                    guard ["https", "http"].contains(URL(string: raw)?.scheme?.lowercased() ?? ""),
+                          let url = LauncherWebURL.parse(raw) else { continue }
+                    let title = sqlite3_column_text(statement, 1).map {
+                        String(cString: $0).trimmingCharacters(in: .whitespacesAndNewlines)
+                    } ?? ""
+                    let time = sqlite3_column_double(statement, 2)
+                    let visited = safari ? Date(timeIntervalSinceReferenceDate: time)
+                        : Date(timeIntervalSince1970: time / 1_000_000 - chromiumOffset)
+                    rows.append(.init(title: title.isEmpty ? url.absoluteString : title, url: url, lastVisitedAt: visited, browser: browser))
+                }
+            }
         }
     }
 }

@@ -1578,6 +1578,14 @@ private final class ChatTableScrollMonitor {
 
     private func handle(_ event: NSEvent) -> Bool {
         entries.removeAll { $0.observer == nil }
+        if entries.isEmpty {
+            activeObserver = nil
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+            return false
+        }
         guard let window = event.window else { return false }
         if let activeObserver, activeObserver.window === window, activeObserver.isTrackingHorizontal {
             let consumed = activeObserver.consumeScrollEvent(event)

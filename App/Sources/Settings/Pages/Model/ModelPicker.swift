@@ -148,9 +148,8 @@ final class ModelPickerMenu {
 
     func move(_ delta: Int) {
         let rows = results
-        guard !rows.isEmpty else { return }
-        let index = highlighted.flatMap { rows.firstIndex(of: $0) } ?? (delta > 0 ? -1 : 0)
-        highlighted = rows[(index + delta + rows.count) % rows.count]
+        guard let next = MenuSelectionNavigation.clampedElement(in: rows, current: highlighted, delta: delta) else { return }
+        highlighted = next
     }
 
     func choose(_ name: String) {

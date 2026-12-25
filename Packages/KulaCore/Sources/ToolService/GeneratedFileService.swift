@@ -115,9 +115,27 @@ public enum GeneratedFileService {
         return provider
     }
 
+    public static let blockedAutoOpenExtensions: Set<String> = [
+        "app", "terminal", "command", "tool", "workflow", "action", "pkg", "mpkg", "dmg",
+        "inetloc", "webloc", "fileloc", "applescript", "scpt", "scptd", "osa", "sh", "zsh",
+        "bash", "mobileconfig", "shortcut", "url", "alias"
+    ]
+
+    public static func isDangerousToAutoOpen(_ url: URL) -> Bool {
+        let file = url.resolvingSymlinksInPath()
+        guard !blockedAutoOpenExtensions.contains(url.pathExtension.lowercased()),
+              !blockedAutoOpenExtensions.contains(file.pathExtension.lowercased()),
+              let values = try? file.resourceValues(forKeys: [.contentTypeKey, .isAliasFileKey, .isExecutableKey]),
+              values.isAliasFile != true, values.isExecutable != true, let type = values.contentType else {
+            return true
+        }
+        return [UTType.executable, .bundle, .application, .script].contains { type.conforms(to: $0) }
+    }
+
     @discardableResult
     public static func openWithDefaultApp(_ url: URL) -> Bool {
         guard FileManager.default.fileExists(atPath: url.path) else { return false }
+        guard !isDangerousToAutoOpen(url) else { return false }
         return NSWorkspace.shared.open(url)
     }
 

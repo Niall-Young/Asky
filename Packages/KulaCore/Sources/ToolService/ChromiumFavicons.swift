@@ -140,37 +140,21 @@ public enum ChromiumFaviconService {
     }
 
     private static func read(database: URL, urls: [String]) -> [String: Data] {
-        var handle: OpaquePointer?
-        let uri = "file:\(database.path(percentEncoded: true))?mode=ro&immutable=1"
-        guard sqlite3_open_v2(uri, &handle, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil) == SQLITE_OK,
-              let handle else {
-            if let handle { sqlite3_close(handle) }
-            return [:]
-        }
-        defer { sqlite3_close(handle) }
-
-        var exact: OpaquePointer?
-        var origin: OpaquePointer?
-        guard sqlite3_prepare_v2(handle, exactQuery, -1, &exact, nil) == SQLITE_OK, let exact,
-              sqlite3_prepare_v2(handle, originQuery, -1, &origin, nil) == SQLITE_OK, let origin else {
-            if let exact { sqlite3_finalize(exact) }
-            if let origin { sqlite3_finalize(origin) }
-            return [:]
-        }
-        defer {
-            sqlite3_finalize(exact)
-            sqlite3_finalize(origin)
-        }
-
-        var icons: [String: Data] = [:]
-        for url in urls {
-            guard let lookup = lookupURLs(for: url) else { continue }
-            let data = firstIcon(statement: exact, bindings: [lookup.exact, lookup.withoutFragment, lookup.originRoot])
-                ?? firstIcon(statement: origin, bindings: [lookup.originRoot, lookup.originUpperBound])
-            guard let data, let thumbnail = ChatLinkService.faviconThumbnail(data) else { continue }
-            icons[url] = thumbnail
-        }
-        return icons
+        (try? ReadOnlySQLiteDatabase.withDatabase(database, immutable: true, busyTimeoutMs: 0) { db in
+            try db.withStatement(exactQuery) { exact in
+                try db.withStatement(originQuery) { origin in
+                    var icons: [String: Data] = [:]
+                    for url in urls {
+                        guard let lookup = lookupURLs(for: url) else { continue }
+                        let data = firstIcon(statement: exact, bindings: [lookup.exact, lookup.withoutFragment, lookup.originRoot])
+                            ?? firstIcon(statement: origin, bindings: [lookup.originRoot, lookup.originUpperBound])
+                        guard let data, let thumbnail = ChatLinkService.faviconThumbnail(data) else { continue }
+                        icons[url] = thumbnail
+                    }
+                    return icons
+                }
+            }
+        }) ?? [:]
     }
 
     private static func lookupURLs(for raw: String) -> LookupURLs? {

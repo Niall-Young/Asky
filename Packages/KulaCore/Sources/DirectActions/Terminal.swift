@@ -42,6 +42,10 @@ public final class TerminalRunner: Sendable {
     public let memoryLimit: Int
     public let spillDirectory: URL
 
+    public static func pruneExpiredSpillLogs(in directory: URL) {
+        Spill.prune(in: directory)
+    }
+
     public init(memoryLimit: Int = 64 * 1024, spillDirectory: URL) {
         self.memoryLimit = memoryLimit
         self.spillDirectory = spillDirectory

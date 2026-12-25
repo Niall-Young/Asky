@@ -536,9 +536,10 @@ enum BluetoothPowerControl {
     private typealias GetPowerFn = @convention(c) () -> Int32
     private typealias SetPowerFn = @convention(c) (Int32) -> Void
 
-    private static var handle: UnsafeMutableRawPointer? {
-        dlopen("/System/Library/Frameworks/IOBluetooth.framework/IOBluetooth", RTLD_LAZY)
-    }
+    nonisolated(unsafe) private static let handle: UnsafeMutableRawPointer? = dlopen(
+        "/System/Library/Frameworks/IOBluetooth.framework/IOBluetooth",
+        RTLD_LAZY
+    )
 
     static func probe() -> SystemActionState {
         guard let h = handle,
@@ -563,8 +564,13 @@ enum BluetoothPowerControl {
 enum DesktopRevealBridge {
     private typealias SendNotificationFn = @convention(c) (CFString, UnsafeRawPointer?) -> OSStatus
 
+    nonisolated(unsafe) private static let frameworkHandle: UnsafeMutableRawPointer? = dlopen(
+        "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices",
+        RTLD_LAZY
+    )
+
     static func toggleShowDesktop() -> Bool {
-        _ = dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", RTLD_LAZY)
+        _ = frameworkHandle
         guard let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CoreDockSendNotification") else {
             return false
         }
@@ -781,6 +787,10 @@ public final class BluetoothAudioObserver: NSObject {
         super.init()
     }
 
+    isolated deinit {
+        stop()
+    }
+
     public func start() {
         stop()
         guard BluetoothPermission.state == .authorized else { return }
@@ -937,8 +947,13 @@ enum DisplayFeatureBridge {
         }
     }
 
+    nonisolated(unsafe) private static let frameworkHandle: UnsafeMutableRawPointer? = dlopen(
+        "/System/Library/PrivateFrameworks/CoreBrightness.framework/CoreBrightness",
+        RTLD_LAZY
+    )
+
     private static func client(_ feature: Feature) -> NSObject? {
-        _ = dlopen("/System/Library/PrivateFrameworks/CoreBrightness.framework/CoreBrightness", RTLD_LAZY)
+        _ = frameworkHandle
         guard let cls = NSClassFromString(feature.className) else { return nil }
         return makeClient(cls)
     }

@@ -1,3 +1,4 @@
+import DirectActions
 import Foundation
 import LocalStore
 
@@ -45,6 +46,7 @@ public enum ManagedStorageSweeper {
             now: now,
             graceInterval: effectiveMemoryGrace
         )
+        TerminalRunner.pruneExpiredSpillLogs(in: store.outputDirectory)
         return SweepReport(
             clipboardOrphans: clipboard,
             notepadImageOrphans: notepad,
@@ -91,7 +93,6 @@ public enum ManagedStorageSweeper {
         ) else { return 0 }
 
         var referencedNames = Set<String>()
-        let notepadImagePattern = /NotepadImages\/([0-9A-Fa-f-]{36}\.[A-Za-z0-9]+)/
         for row in rows {
             for col in ["file_path", "thumb_path"] {
                 guard let path = row.string(col), !path.isEmpty else { continue }
