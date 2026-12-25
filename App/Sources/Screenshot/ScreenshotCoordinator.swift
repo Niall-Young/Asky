@@ -42,6 +42,7 @@ final class ScreenshotCoordinator {
 
     private var previewGeneration: UInt64 = 0
     private var outputTask: Task<Void, Never>?
+    private var backdropPurgeTask: Task<Void, Never>?
 
     /// Most recent linked-window metadata (updated first when screenshot lands, then enriched once
     /// background `WindowAccessibilitySnapshot` finishes).
@@ -55,6 +56,7 @@ final class ScreenshotCoordinator {
         checkScreenRecordingPermission: (@MainActor () async -> Bool)? = nil,
         captureDisplays: (@MainActor (Bool, Set<CGWindowID>) async throws -> [CapturedDisplayFrame])? = nil,
         makeOverlayPanel: @escaping @MainActor (CGRect) -> ScreenshotOverlayPanel = ScreenshotOverlayPanel.init(contentRect:),
+        makePinPanel: @escaping @MainActor (CGRect) -> ScreenshotPinPanel = ScreenshotPinPanel.init(contentRect:),
         hideLauncher: @escaping () -> Void
     ) {
         self.app = app
@@ -65,7 +67,7 @@ final class ScreenshotCoordinator {
         self.hideLauncher = hideLauncher
         Task { await ScreenshotOutputStore.shared.purgeStaleFiles() }
 
-        self.pinManager = ScreenshotPinManager { [weak self] scale in
+        self.pinManager = ScreenshotPinManager(makePanel: makePinPanel) { [weak self] scale in
             ScreenshotPinCallbacks(
                 onEdit: { [weak self] image, label, artwork, mode, originScreenRect, finish in
                     self?.edit(image, label: label, artwork: artwork, initialPanel: mode, scaleFactor: scale,
@@ -109,7 +111,20 @@ final class ScreenshotCoordinator {
     }
 
     isolated deinit {
+        backdropPurgeTask?.cancel()
+        backdropPurgeTask = nil
         dismissTransientUI()
+    }
+
+    private func scheduleBackdropPurge() {
+        backdropPurgeTask?.cancel()
+        backdropPurgeTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(60)) } catch { return }
+            guard let self, self.editors.isEmpty else { return }
+            ScreenshotBackdropStore.shared.purge()
+            PreviewGradients.purge()
+            self.backdropPurgeTask = nil
+        }
     }
 
     private func saveBeautifySettings(_ settings: ScreenshotBeautifySettings) {
@@ -125,6 +140,8 @@ final class ScreenshotCoordinator {
                       onPinEditorClose: (@MainActor (ScreenshotEditorWindow.CloseReason) -> Void)? = nil,
                       onReturnToSelection: (@MainActor (ScreenshotArtwork) -> Void)? = nil) {
         guard image.width > 0, image.height > 0 else { return }
+        backdropPurgeTask?.cancel()
+        backdropPurgeTask = nil
         // Editing an existing decorated preview restores its inspector. Explicit OCR always wins.
         let panel = initialPanel == .none && artwork?.beautify.isEnabled == true ? .beautify : initialPanel
         let source = onReturnToSelection != nil ? .selection : returnSource
@@ -149,6 +166,9 @@ final class ScreenshotCoordinator {
             onPinEditorClose?(reason)
             guard let self else { return }
             self.editors.removeValue(forKey: id)
+            if self.editors.isEmpty {
+                self.scheduleBackdropPurge()
+            }
             guard self.overlayEditor?.id == id else { return }
             self.overlayEditor = nil
             if reason != .returnToSelection {
@@ -170,7 +190,6 @@ final class ScreenshotCoordinator {
         if command == .pin, let pastedImage = readImageFromPasteboard() {
             cancelPendingLaunch()
             pinManager.pin(image: pastedImage.image, label: nil, scaleFactor: pastedImage.scale)
-            WindowRoomHUD.shared.show(L10n.text("已贴图置顶"), kind: .success)
             return
         }
 
@@ -253,8 +272,6 @@ final class ScreenshotCoordinator {
                 self.publishLinkedWindowMetadata(initialMetadata)
                 self.agentWindow.model.attach(fileURL: stagedURL)
                 await ScreenshotOutputStore.shared.remove(stagedURL)
-                WindowRoomHUD.shared.show(L10n.format("已链接 %@", snapshot.appName), kind: .success)
-
                 if let axSnapshot = await axCaptureTask.value {
                     let resolvedTitle = snapshot.windowTitle.isEmpty ? axSnapshot.windowTitle : snapshot.windowTitle
                     let enriched = LinkedWindowMetadata(
@@ -415,7 +432,7 @@ final class ScreenshotCoordinator {
         }
     }
 
-    private func handleOverlayOutcome(_ outcome: ScreenshotOverlayOutcome, scaleFactor: CGFloat) {
+    func handleOverlayOutcome(_ outcome: ScreenshotOverlayOutcome, scaleFactor: CGFloat) {
         switch outcome {
         case .cancel:
             break
@@ -445,7 +462,6 @@ final class ScreenshotCoordinator {
             pasteboard.clearContents()
             pasteboard.setString(formatted, forType: .string)
             try? app.colorHistory.record(color)
-            WindowRoomHUD.shared.show("\(L10n.text("已复制")) \(formatted)", kind: .success)
         }
     }
 
@@ -498,8 +514,8 @@ final class ScreenshotCoordinator {
     }
 
     // Serialize confirmations so a slow capture cannot overwrite a newer clipboard result.
-    private func output(_ image: CGImage, label: String?, scaleFactor: CGFloat,
-                        action: ScreenshotDefaultAction? = nil, artwork: ScreenshotArtwork? = nil, preview: Bool = true) {
+    func output(_ image: CGImage, label: String?, scaleFactor: CGFloat,
+                action: ScreenshotDefaultAction? = nil, artwork: ScreenshotArtwork? = nil, preview: Bool = true) {
         guard image.width > 0, image.height > 0 else { return }
         let scale = scaleFactor.isFinite && scaleFactor > 0 ? scaleFactor : 1
         let action = action ?? app.preferences.screenshotDefaultAction
@@ -519,12 +535,6 @@ final class ScreenshotCoordinator {
                 WindowRoomHUD.shared.show(L10n.text("复制截图失败"), kind: .error)
             } else if action != .copyOnly && result.savedURL == nil {
                 WindowRoomHUD.shared.show(L10n.text("保存截图失败"), kind: .error)
-            } else if action == .copyAndSave {
-                WindowRoomHUD.shared.show(L10n.text("已复制并保存截图"), kind: .success)
-            } else if let url = result.savedURL {
-                WindowRoomHUD.shared.show(L10n.format("已保存 %@", url.lastPathComponent), kind: .success)
-            } else {
-                WindowRoomHUD.shared.show(L10n.text("已复制截图"), kind: .success)
             }
             if let thumbnail = result.thumbnail, generation == self.previewGeneration {
                 self.presentPreviewTrayIfEnabled(image: image, thumbnail: thumbnail, scaleFactor: scale,
@@ -532,6 +542,10 @@ final class ScreenshotCoordinator {
                                                 artwork: artwork?.editableSource)
             }
         }
+    }
+
+    func waitForPendingOutput() async {
+        await outputTask?.value
     }
 
     private func presentPreviewTrayIfEnabled(image: CGImage, thumbnail: CGImage, scaleFactor: CGFloat,
@@ -571,8 +585,11 @@ final class ScreenshotCoordinator {
             if !supportsImages {
                 // Current model does not support vision: fall back gracefully to OCR text extraction.
                 let text = await ScreenshotOutputStore.shared.recognizeText(at: stagedURL)
-                let recognized = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                self.agentWindow.showPrefilling(prompt: recognized, startNewConversation: false)
+                guard self.agentWindow.model.appendScreenshotOCRText(text) else {
+                    WindowRoomHUD.shared.show(L10n.text("未识别到文字"), kind: .warning)
+                    return
+                }
+                self.agentWindow.show()
                 WindowRoomHUD.shared.show(L10n.text("当前模型暂不支持识图，已自动提取文字填入对话"), kind: .warning)
                 return
             }

@@ -442,7 +442,7 @@ struct ComposerCapabilityTagChip: View {
                     .frame(width: 20, height: Self.height)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.pressless)
+            .buttonStyle(.pressScale)
             .opacity(hovering ? 1 : 0)
             .allowsHitTesting(hovering)
             .accessibilityLabel(NSLocalizedString("移除能力标签", comment: ""))

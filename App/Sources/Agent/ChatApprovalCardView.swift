@@ -30,7 +30,6 @@ struct ChatApprovalCardView: View {
     }
 
     var body: some View {
-        let border = SolidWindowPalette.chatCardBorder(contrast: contrast)
         let bubbleShape = UnevenRoundedRectangle(
             cornerRadii: grouping.cornerRadii(for: .leading, outerRadius: ToolResultCardView.cardCornerRadius),
             style: .circular
@@ -38,7 +37,7 @@ struct ChatApprovalCardView: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             Rectangle()
-                .fill(border)
+                .fill(SolidWindowPalette.chatCardDivider(contrast: contrast))
                 .frame(height: 1)
 
             VStack(alignment: .leading, spacing: 6) {
@@ -70,9 +69,6 @@ struct ChatApprovalCardView: View {
         .frame(maxWidth: 360, alignment: .leading)
         .background {
             bubbleShape.fill(SolidWindowPalette.chatBubble(scheme))
-        }
-        .overlay {
-            bubbleShape.strokeBorder(border, lineWidth: 1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)

@@ -16,8 +16,9 @@ struct AgentAvatarSettingsRow: View {
                 Button { picker = .quickPick } label: {
                     AgentAvatarPortrait(avatar: app.agentAvatar, size: 32)
                         .contentShape(Circle())
+                        .glassHoverFeedback(in: Circle())
                 }
-                .buttonStyle(.pressless)
+                .buttonStyle(.pressScale)
                 .accessibilityLabel(NSLocalizedString("选择伙伴", comment: ""))
                 .accessibilityValue(app.agentAvatar.title)
                 .accessibilityIdentifier("settings-agent-avatar-select")

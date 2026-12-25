@@ -252,9 +252,9 @@ struct ScreenshotBeautifyInspector: View {
                 } label: {
                     Image(mingCute: "xmark", size: 10)
                         .frame(width: 20, height: 20)
-                        .nativeGlassBackground(in: Circle(), followsLiquidGlassSetting: true)
+                        .interactiveGlassSurface(in: Circle(), followsLiquidGlassSetting: true)
                 }
-                .buttonStyle(.pressless)
+                .buttonStyle(.pressScale)
                 .screenshotTooltip(L10n.text("删除"))
             }
         }
@@ -440,8 +440,11 @@ private struct InspectorButton: View {
     var expands = false
     let action: () -> Void
     @State private var hovered = false
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let showHover = hovered && enabled
         Button(action: action) {
             HStack(spacing: 4) {
                 if let symbol { Image(mingCute: symbol, size: 13) }
@@ -454,11 +457,12 @@ private struct InspectorButton: View {
             .background {
                 RoundedRectangle(cornerRadius: 6)
                     .fill(selected ? ThemeColor.kBackgroundTagSelected : ThemeColor.kInteractionHover)
-                    .opacity(selected || hovered ? 1 : symbol != nil ? 0.75 : 0)
+                    .opacity(selected || showHover ? 1 : symbol != nil ? 0.75 : 0)
             }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: showHover)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(.pressScale)
         .onHover { hovered = $0 }
         .screenshotTooltip(title)
     }

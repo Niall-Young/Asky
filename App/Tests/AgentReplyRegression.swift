@@ -945,20 +945,29 @@ enum AgentReplyRegression {
             let pinCenter = NSPoint(x: pinRect.midX, y: pinRect.midY)
             let closeCenter = NSPoint(x: closeRect.midX, y: closeRect.midY)
 
+            // Native macOS 26 Liquid Glass capsules use pointer-driven `.interactive()` without a
+            // stacked SwiftUI hover overlay; legacy/opaque fallbacks paint flat `kInteractionHover`.
+            let expectsSwiftUIHoverOverlay = !SurfaceCompatibility.usesNativeGlassControl(
+                reduceTransparency: NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency,
+                contrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? .increased : .standard
+            )
+
             // 1. Initial open (after prewarm) baseline at rest.
             precondition(!pinButton.isHovered && !closeButton.isHovered,
                          "[\(appearance.rawValue)] Toolbar buttons must start unhovered on initial open")
             let initialBitmap = captureContent(window)
 
-            // 2. Hover close button -> illumination must appear.
+            // 2. Hover close button -> hover state must activate (and SwiftUI overlay on legacy fallback).
             closeButton.mouseEntered(with: makeEnterExitEvent(type: .mouseEntered, in: window, point: closeCenter))
             precondition(closeButton.isHovered && !pinButton.isHovered,
                          "[\(appearance.rawValue)] Expected closeButton.isHovered == true after mouseEntered")
             try await Task.sleep(for: .milliseconds(250))
-            let hoveredCloseBitmap = captureContent(window)
-            let closeHoverDiff = meanDiff(initialBitmap, hoveredCloseBitmap, in: contentView, rect: closeRect)
-            precondition(closeHoverDiff > 0.005,
-                         "[\(appearance.rawValue)] Expected visible hover illumination on close button, diff=\(closeHoverDiff)")
+            if expectsSwiftUIHoverOverlay {
+                let hoveredCloseBitmap = captureContent(window)
+                let closeHoverDiff = meanDiff(initialBitmap, hoveredCloseBitmap, in: contentView, rect: closeRect)
+                precondition(closeHoverDiff > 0.005,
+                             "[\(appearance.rawValue)] Expected visible hover illumination on close button, diff=\(closeHoverDiff)")
+            }
 
             // 3. Click close button while hovered -> window closes -> reopen must NOT retain hover illumination.
             closeButton.performClick(nil)
@@ -982,15 +991,21 @@ enum AgentReplyRegression {
 
             // 4. Hover pin button, close via window.close() (as Esc/shortcut does), reopen -> must NOT retain hover.
             pinButton.mouseEntered(with: makeEnterExitEvent(type: .mouseEntered, in: window, point: pinCenter))
+            precondition(pinButton.isHovered && !closeButton.isHovered,
+                         "[\(appearance.rawValue)] Expected pinButton.isHovered == true after mouseEntered")
             try await Task.sleep(for: .milliseconds(250))
-            let hoveredPinBitmap = captureContent(window)
-            let pinHoverDiff = meanDiff(initialBitmap, hoveredPinBitmap, in: contentView, rect: pinRect)
-            precondition(pinHoverDiff > 0.005,
-                         "[\(appearance.rawValue)] Expected visible hover illumination on pin button, diff=\(pinHoverDiff)")
+            if expectsSwiftUIHoverOverlay {
+                let hoveredPinBitmap = captureContent(window)
+                let pinHoverDiff = meanDiff(initialBitmap, hoveredPinBitmap, in: contentView, rect: pinRect)
+                precondition(pinHoverDiff > 0.005,
+                             "[\(appearance.rawValue)] Expected visible hover illumination on pin button, diff=\(pinHoverDiff)")
+            }
 
             window.close()
             try await Task.sleep(for: .milliseconds(150))
             precondition(!window.isVisible, "[\(appearance.rawValue)] Expected window to close via window.close()")
+            precondition(!pinButton.isHovered && !closeButton.isHovered,
+                         "[\(appearance.rawValue)] window.close() must clear toolbar button hover state")
             controller.show()
             try await Task.sleep(for: .milliseconds(300))
             precondition(window.isVisible, "[\(appearance.rawValue)] Expected window to reopen after window.close()")
@@ -1003,14 +1018,20 @@ enum AgentReplyRegression {
             pinButton.mouseEntered(with: makeEnterExitEvent(type: .mouseEntered, in: window, point: pinCenter))
             closeButton.mouseEntered(with: makeEnterExitEvent(type: .mouseEntered, in: window, point: closeCenter))
             pinButton.mouseExited(with: makeEnterExitEvent(type: .mouseExited, in: window, point: closeCenter))
+            precondition(closeButton.isHovered && !pinButton.isHovered,
+                         "[\(appearance.rawValue)] Rapid switch from pin to close must keep closeButton.isHovered == true")
             try await Task.sleep(for: .milliseconds(250))
-            let rapidSwitchBitmap = captureContent(window)
-            let rapidSwitchCloseDiff = meanDiff(initialBitmap, rapidSwitchBitmap, in: contentView, rect: closeRect)
-            precondition(rapidSwitchCloseDiff > 0.005,
-                         "[\(appearance.rawValue)] Rapid switch from pin to close lost close-button hover illumination: diff=\(rapidSwitchCloseDiff)")
+            if expectsSwiftUIHoverOverlay {
+                let rapidSwitchBitmap = captureContent(window)
+                let rapidSwitchCloseDiff = meanDiff(initialBitmap, rapidSwitchBitmap, in: contentView, rect: closeRect)
+                precondition(rapidSwitchCloseDiff > 0.005,
+                             "[\(appearance.rawValue)] Rapid switch from pin to close lost close-button hover illumination: diff=\(rapidSwitchCloseDiff)")
+            }
 
-            // 6. Normal hover exit clears illumination cleanly.
+            // 6. Normal hover exit clears hover state cleanly.
             closeButton.mouseExited(with: makeEnterExitEvent(type: .mouseExited, in: window, point: NSPoint(x: 20, y: 20)))
+            precondition(!closeButton.isHovered && !pinButton.isHovered,
+                         "[\(appearance.rawValue)] Hover exit must clear closeButton.isHovered")
             try await Task.sleep(for: .milliseconds(250))
             let exitedBitmap = captureContent(window)
             let exitedCloseDiff = meanDiff(initialBitmap, exitedBitmap, in: contentView, rect: closeRect)
@@ -4195,6 +4216,14 @@ enum AgentReplyRegression {
         selection.selectAll()
         precondition(selection.selectedText == (1...12).map { "Line \($0)" }.joined(separator: "\n") + " completed")
         precondition(!window.isVisible)
+
+        // Regression for stack-overflow recursion when streaming leaf blocks forward streaming state.
+        let streamingMermaid = "Intro paragraph\n\n```mermaid\ngraph TD\n  A-->B\n```"
+        host.rootView = ChatMarkdownView(text: streamingMermaid, isStreaming: true)
+        host.layoutSubtreeIfNeeded()
+        host.rootView = ChatMarkdownView(text: streamingMermaid, isStreaming: false)
+        host.layoutSubtreeIfNeeded()
+        precondition(!window.isVisible)
     }
 
     private static func streamingMarkdownRegression() async throws {
@@ -7065,6 +7094,13 @@ enum AgentReplyRegression {
     static func main() async throws {
         let application = NSApplication.shared
         let offscreen = CommandLine.arguments.contains("--offscreen")
+        if CommandLine.arguments.contains("--streaming-markdown") {
+            application.setActivationPolicy(.prohibited)
+            try await streamingMarkdownRegression()
+            precondition(!application.isActive && !application.windows.contains(where: \.isVisible))
+            print("Streaming Markdown regression passed")
+            return
+        }
         application.setActivationPolicy(offscreen || CommandLine.arguments.contains("--composer-ime-wrap") ? .prohibited : .accessory)
         if offscreen || CommandLine.arguments.count == 1 {
             try await replyNotificationRegression()

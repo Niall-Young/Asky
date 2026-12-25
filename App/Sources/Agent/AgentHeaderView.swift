@@ -10,6 +10,7 @@ struct AgentGreeting: View {
     private let greeting = NSLocalizedString("你说，我在听", comment: "")
     @State private var animationStartDate: Date = .now
     @State private var isAnimating = true
+    @State private var windowActive = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -28,7 +29,7 @@ struct AgentGreeting: View {
     var body: some View {
         Group {
             if isAnimating && !reduceMotion && !greeting.isEmpty {
-                TimelineView(.animation) { timeline in
+                TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !windowActive)) { timeline in
                     let elapsed = max(0, timeline.date.timeIntervalSince(animationStartDate))
                     let progress = revealProgress(at: elapsed)
                     let cursorAlpha = cursorOpacity(at: elapsed)
@@ -59,6 +60,7 @@ struct AgentGreeting: View {
                 greetingText
             }
         }
+        .background(WindowActivityObserver(isActive: $windowActive))
         .accessibilityLabel(greeting)
         .task(id: taskKey) {
             guard !reduceMotion, !greeting.isEmpty else {
@@ -236,10 +238,11 @@ struct AgentToolbarControls: NSViewRepresentable {
 struct AgentHeaderButtonStyle: ButtonStyle {
     let colorScheme: ColorScheme
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtle.color(for: colorScheme))
-            .nativeGlassBackground(in: Circle())
-            .contentShape(.interaction, Circle())
-            .glassHoverFeedback(in: Circle())
+        configuration.label
+            .font(.system(size: 14))
+            .foregroundStyle(ThemeColor.kTextSubtle.color(for: colorScheme))
+            .interactiveGlassSurface(in: Circle())
+            .buttonPressScale(configuration.isPressed)
     }
 }
 
@@ -277,17 +280,21 @@ struct AgentHeaderOutputsTrigger: View {
 
 struct AgentIconButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
+        let showsHover = isEnabled && hovering
         configuration.label
             .contentShape(Circle())
             .background {
-                if isEnabled && hovering {
+                if showsHover {
                     Circle().fill(ThemeColor.kInteractionHover)
                 }
             }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: showsHover)
             .onHover { hovering = $0 }
             .glassHoverFeedback(in: Circle(), illumination: false)
+            .buttonPressScale(configuration.isPressed)
     }
 }

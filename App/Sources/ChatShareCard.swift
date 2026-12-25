@@ -1450,37 +1450,65 @@ private struct ShareScopeToggle: View {
     var body: some View {
         HStack(spacing: 2) {
             ForEach(ShareCardScope.allCases) { option in
-                let isSelected = selection == option
-                Button {
+                ShareScopeOptionButton(
+                    option: option,
+                    isSelected: selection == option,
+                    isDark: isDark,
+                    reduceMotion: reduceMotion,
+                    indicatorFill: indicatorFill,
+                    indicator: indicator
+                ) {
                     withAnimation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.86)) {
                         selection = option
                     }
-                } label: {
-                    Text(option.title)
-                        .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
-                        .foregroundStyle(
-                            isSelected
-                                ? (isDark ? Color.white.opacity(0.96) : Color(white: 0.10))
-                                : (isDark ? Color.white.opacity(0.68) : Color(white: 0.24))
-                        )
-                        .padding(.horizontal, 10)
-                        .frame(height: 22)
-                        .background {
-                            if isSelected {
-                                Capsule()
-                                    .fill(indicatorFill)
-                                    .matchedGeometryEffect(id: "share-scope-indicator", in: indicator)
-                            }
-                        }
-                        .contentShape(Capsule())
                 }
-                .buttonStyle(.pressless)
-                .accessibilityIdentifier("share-scope-\(option.rawValue)")
             }
         }
         .padding(3)
         .frame(height: 28)
         .nativeGlassBackground(in: Capsule())
+    }
+}
+
+private struct ShareScopeOptionButton: View {
+    let option: ShareCardScope
+    let isSelected: Bool
+    let isDark: Bool
+    let reduceMotion: Bool
+    let indicatorFill: Color
+    let indicator: Namespace.ID
+    let action: () -> Void
+    @State private var hovered = false
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Button(action: action) {
+            Text(option.title)
+                .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                .foregroundStyle(
+                    isSelected
+                        ? (isDark ? Color.white.opacity(0.96) : Color(white: 0.10))
+                        : (isDark ? Color.white.opacity(0.68) : Color(white: 0.24))
+                )
+                .padding(.horizontal, 10)
+                .frame(height: 22)
+                .background {
+                    if isSelected {
+                        Capsule()
+                            .fill(indicatorFill)
+                            .matchedGeometryEffect(id: "share-scope-indicator", in: indicator)
+                    } else if hovered {
+                        Capsule()
+                            .fill(InteractionHighlight.hoverFill(for: scheme))
+                    }
+                }
+                .contentShape(Capsule())
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
+        }
+        .buttonStyle(.pressless)
+        .actionArrowCursor()
+        .onHover { hovered = $0 }
+        .accessibilityIdentifier("share-scope-\(option.rawValue)")
     }
 }
 

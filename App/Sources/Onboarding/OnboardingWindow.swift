@@ -480,6 +480,7 @@ struct OnboardingTitle: View {
 struct OnboardingButtonStyle: ButtonStyle {
     var prominent = false
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
 
     func makeBody(configuration: Configuration) -> some View {
@@ -494,7 +495,9 @@ struct OnboardingButtonStyle: ButtonStyle {
             }
             .contentShape(shape)
             .brightness(hovered ? (light ? -0.04 : 0.06) : 0)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
             .onHover { hovered = $0 }
+            .buttonPressScale(configuration.isPressed)
     }
 }
 
@@ -503,6 +506,7 @@ struct OnboardingAction: View {
     var busy = false
     let action: () -> Void
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
 
     var body: some View {
@@ -519,7 +523,8 @@ struct OnboardingAction: View {
                 .overlay(shape.strokeBorder(contrast == .increased ? ThemeColor.kTextSubtle : .kBorderIntense, lineWidth: 1))
                 .contentShape(shape)
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(.pressScale)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
         .onHover { hovered = $0 }
         .disabled(busy)
     }

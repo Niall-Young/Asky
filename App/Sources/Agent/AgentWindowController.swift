@@ -178,7 +178,11 @@ final class AgentWindowController {
     /// and decoded media bitmaps do not stay resident while the chat window is closed.
     func releaseIfIdle() {
         cancelIdleTeardown()
+        // The editor owns the live text and selection. Keep it mounted while an
+        // unsent draft or delayed insertion is waiting (e.g. screenshot OCR).
         guard !model.isRunning,
+              model.draft.isEmpty,
+              model.pendingTextInsertions.isEmpty,
               window?.isVisible != true,
               window?.isMiniaturized != true else { return }
         model.cancelIdleLinkPrefetch()

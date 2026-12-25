@@ -251,7 +251,7 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 
 Debug 和 Release 均使用 Developer ID Application 签名，Release 分发前会完成公证。打包 DMG 时，请按[发布打包指南](docs/development.md#发布打包)安装 Python 依赖。`./scripts/open-debug.sh --verify` 只核对签名；未签名或临时签名的测试构建请使用独立的 DerivedData 目录。
 
-运行仓库规则检查（E1–E30）、代码健康棘轮与单元测试（加 `--app` 同时构建 Debug 应用并验证签名；若网络拉取依赖失败，可在 `xcodebuild` 后加 `-skipPackageUpdates`）：
+运行仓库规则检查（E1–E33）、代码健康棘轮与单元测试（加 `--app` 同时构建 Debug 应用并验证签名；若网络拉取依赖失败，可在 `xcodebuild` 后加 `-skipPackageUpdates`）：
 
 ```sh
 ./scripts/check.sh
@@ -509,7 +509,7 @@ In Debug only, click the Asky menu bar icon and choose [Preview Welcome Tour](do
 
 Both Debug and Release use Developer ID Application signing; releases are notarized before distribution. To build a DMG, install the Python dependencies in the [release packaging guide](docs/development.md#release-packaging). `./scripts/open-debug.sh --verify` checks the signature without launching. Use a separate DerivedData directory for unsigned or ad-hoc test builds.
 
-Run repository rule checks (E1–E30), strict code-health ratchets, and unit tests (pass `--app` to also build the Debug app and verify its signature; add `-skipPackageUpdates` to `xcodebuild` if package resolution fails):
+Run repository rule checks (E1–E33), strict code-health ratchets, and unit tests (pass `--app` to also build the Debug app and verify its signature; add `-skipPackageUpdates` to `xcodebuild` if package resolution fails):
 
 ```sh
 ./scripts/check.sh

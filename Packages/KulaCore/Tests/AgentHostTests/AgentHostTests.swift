@@ -334,6 +334,55 @@ func finalState(_ events: [AgentEvent]) -> AgentTaskState? {
         #expect(finalState(events) == .awaitingInput)
         await host.shutdown()
     }
+
+    @Test func slowConsumerDropsZeroTextDeltasAndZeroControlEventsUnderBurst() async throws {
+        let deltaCount = 1_200
+        let activeTaskID = OSAllocatedUnfairLock<String?>(initialState: nil)
+        let (host, _) = makeHost(script: { msg, reply, _ in
+            switch msg["type"]?.stringValue {
+            case "prompt":
+                guard let id = msg["request"]?["taskID"]?.stringValue else { return }
+                activeTaskID.withLock { $0 = id }
+                for i in 0..<deltaCount {
+                    if i == 400 {
+                        reply(["type": "toolCall", "taskID": .string(id), "callID": "c1", "tool": "read_tool", "arguments": [:]])
+                    }
+                    reply(["type": "textDelta", "taskID": .string(id), "text": .string("d\(i)|")])
+                }
+            case "toolResult":
+                guard let id = activeTaskID.withLock({ $0 }) else { return }
+                reply(["type": "taskState", "taskID": .string(id), "state": "completed"])
+            default:
+                break
+            }
+        }, tool: { req in
+            ExecutionResult(requestID: req.requestID, status: .completed, output: ["ok": true])
+        })
+
+        let stream = await host.submit(AgentRequest(sessionID: "burst", text: "go"))
+        // Simulate a consumer stalled for 180ms while 1,200+ events burst into the stream.
+        try await Task.sleep(for: .milliseconds(180))
+        var deltas: [String] = []
+        var sawToolCall = false
+        var sawToolResult = false
+        var terminalState: AgentTaskState?
+        for await event in stream {
+            switch event {
+            case .textDelta(_, let d): deltas.append(d)
+            case .toolCall(_, let req): if req.tool == "read_tool" { sawToolCall = true }
+            case .toolResult(_, let res): if res.status == .completed { sawToolResult = true }
+            case .taskState(_, let st): terminalState = st
+            default: break
+            }
+        }
+        #expect(deltas.count == deltaCount)
+        #expect(deltas.first == "d0|")
+        #expect(deltas.last == "d\(deltaCount - 1)|")
+        #expect(sawToolCall)
+        #expect(sawToolResult)
+        #expect(terminalState == .completed)
+        await host.shutdown()
+    }
 }
 
 @Suite struct WireProtocolTests {

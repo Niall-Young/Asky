@@ -99,13 +99,96 @@ public final class LauncherUsageStore: Sendable {
     private struct CacheState: Sendable {
         var items: [String: LauncherUsageRecord] = [:]
         var queryAffinity: [String: [String: AffinityRecord]] = [:]
+        var affinityCount = 0
         var loaded = false
         var loading = false
     }
 
-    private static let maxItemUsageRows = 4_000
-    private static let maxQueryAffinityRows = 2_000
+    static let maxItemUsageRows = 4_000
+    static let maxQueryAffinityRows = 2_000
+    private static let itemTrimHysteresis = 256
+    private static let affinityTrimHysteresis = 256
     private static let minimumSuggestedScore = 0.05
+
+    var cachedItemCount: Int { cache.withLock { $0.items.count } }
+    var cachedAffinityCount: Int { cache.withLock { $0.affinityCount } }
+
+    private static func recomputeAffinityCount(_ queryAffinity: [String: [String: AffinityRecord]]) -> Int {
+        queryAffinity.values.reduce(0) { $0 + $1.count }
+    }
+
+    private static func trimInMemoryIfNeeded(_ state: inout CacheState, at now: Date) {
+        if state.items.count > maxItemUsageRows + itemTrimHysteresis {
+            var pinnedCount = 0
+            var unpinned: [(key: String, score: Double, lastUsedAt: Date)] = []
+            unpinned.reserveCapacity(state.items.count)
+            for (key, record) in state.items {
+                if record.pinned {
+                    pinnedCount += 1
+                } else {
+                    unpinned.append((key, record.effectiveScore(at: now), record.lastUsedAt))
+                }
+            }
+            let allowedUnpinned = max(0, maxItemUsageRows - pinnedCount)
+            if unpinned.count > allowedUnpinned {
+                unpinned.sort { lhs, rhs in
+                    if lhs.score != rhs.score { return lhs.score > rhs.score }
+                    if lhs.lastUsedAt != rhs.lastUsedAt { return lhs.lastUsedAt > rhs.lastUsedAt }
+                    return lhs.key < rhs.key
+                }
+                var evictedKeys = Set<String>()
+                evictedKeys.reserveCapacity(unpinned.count - allowedUnpinned)
+                for entry in unpinned[allowedUnpinned...] {
+                    state.items.removeValue(forKey: entry.key)
+                    evictedKeys.insert(entry.key)
+                }
+                if !evictedKeys.isEmpty && !state.queryAffinity.isEmpty {
+                    var removedAffinities = 0
+                    for query in Array(state.queryAffinity.keys) {
+                        guard var bucket = state.queryAffinity[query] else { continue }
+                        let before = bucket.count
+                        for key in evictedKeys { bucket.removeValue(forKey: key) }
+                        removedAffinities += before - bucket.count
+                        if bucket.isEmpty {
+                            state.queryAffinity.removeValue(forKey: query)
+                        } else if bucket.count != before {
+                            state.queryAffinity[query] = bucket
+                        }
+                    }
+                    state.affinityCount = max(0, state.affinityCount - removedAffinities)
+                }
+            }
+        }
+
+        if state.affinityCount > maxQueryAffinityRows + affinityTrimHysteresis {
+            var allAffinities: [(query: String, key: String, record: AffinityRecord)] = []
+            allAffinities.reserveCapacity(state.affinityCount)
+            for (query, bucket) in state.queryAffinity {
+                for (key, record) in bucket {
+                    allAffinities.append((query, key, record))
+                }
+            }
+            if allAffinities.count > maxQueryAffinityRows {
+                allAffinities.sort { lhs, rhs in
+                    if lhs.record.lastUsedAt != rhs.record.lastUsedAt {
+                        return lhs.record.lastUsedAt > rhs.record.lastUsedAt
+                    }
+                    if lhs.record.decayedScore != rhs.record.decayedScore {
+                        return lhs.record.decayedScore > rhs.record.decayedScore
+                    }
+                    return lhs.key < rhs.key
+                }
+                var trimmed: [String: [String: AffinityRecord]] = [:]
+                for entry in allAffinities.prefix(maxQueryAffinityRows) {
+                    trimmed[entry.query, default: [:]][entry.key] = entry.record
+                }
+                state.queryAffinity = trimmed
+                state.affinityCount = maxQueryAffinityRows
+            } else {
+                state.affinityCount = allAffinities.count
+            }
+        }
+    }
 
     private let db: Database?
     private let cache = OSAllocatedUnfairLock<CacheState>(initialState: CacheState())
@@ -245,6 +328,8 @@ public final class LauncherUsageStore: Sendable {
             let didChange = state.items != mergedItems || !state.loaded
             state.items = mergedItems
             state.queryAffinity = mergedAffinity
+            state.affinityCount = Self.recomputeAffinityCount(mergedAffinity)
+            Self.trimInMemoryIfNeeded(&state, at: Date())
             state.loaded = true
             state.loading = false
             return didChange
@@ -447,14 +532,17 @@ public final class LauncherUsageStore: Sendable {
 
             var affinityUpdate: (String, AffinityRecord)?
             if let normalizedQuery {
+                let existed = state.queryAffinity[normalizedQuery]?[key] != nil
                 var existing = state.queryAffinity[normalizedQuery]?[key]
                     ?? AffinityRecord(decayedScore: 0, lastUsedAt: Date(timeIntervalSince1970: 0))
                 let decayedAffinity = existing.effectiveScore(halfLife: kind.queryHalfLifeSeconds, at: date)
                 existing.decayedScore = decayedAffinity + 1.0
                 existing.lastUsedAt = max(existing.lastUsedAt, date)
                 state.queryAffinity[normalizedQuery, default: [:]][key] = existing
+                if !existed { state.affinityCount += 1 }
                 affinityUpdate = (normalizedQuery, existing)
             }
+            Self.trimInMemoryIfNeeded(&state, at: date)
             return (item, affinityUpdate)
         }
 
@@ -531,6 +619,7 @@ public final class LauncherUsageStore: Sendable {
                 return nil
             }
             state.items[key] = item
+            Self.trimInMemoryIfNeeded(&state, at: date)
             return item
         }
 
@@ -571,12 +660,16 @@ public final class LauncherUsageStore: Sendable {
         let key = "\(kind.rawValue):\(normalizedTarget)"
 
         let remainingPinned = cache.withLock { state -> LauncherUsageRecord? in
+            var removedAffinities = 0
             for query in Array(state.queryAffinity.keys) {
-                state.queryAffinity[query]?.removeValue(forKey: key)
+                if state.queryAffinity[query]?.removeValue(forKey: key) != nil {
+                    removedAffinities += 1
+                }
                 if state.queryAffinity[query]?.isEmpty == true {
                     state.queryAffinity.removeValue(forKey: query)
                 }
             }
+            state.affinityCount = max(0, state.affinityCount - removedAffinities)
             guard var item = state.items[key] else { return nil }
             if item.pinned {
                 item.decayedScore = 0

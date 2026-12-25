@@ -844,18 +844,12 @@ private struct ChatEmojiExpandButton: View {
                             .allowsHitTesting(false)
                     }
                 }
-                .overlay {
-                    Circle()
-                        .fill(hovered ? InteractionHighlight.hoverFill(for: scheme) : .clear)
-                        .allowsHitTesting(false)
-                }
-                .nativeGlassBackground(in: Circle(), clear: true)
+                .interactiveGlassSurface(in: Circle(), clear: true)
                 .frame(width: 32, height: 32)
-                .contentShape(Circle())
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isExpanded)
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(.pressScale)
         .onHover { hovered = $0 }
         .help(isExpanded ? NSLocalizedString("收起全部表情", comment: "") : NSLocalizedString("展开全部表情", comment: ""))
         .accessibilityLabel(isExpanded ? NSLocalizedString("收起全部表情", comment: "") : NSLocalizedString("展开全部表情", comment: ""))
@@ -965,7 +959,7 @@ private struct ChatEmojiCategoryTabButton: View {
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: selected)
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(.pressScale)
         .onHover { hovered = $0 }
         .help(category.title)
         .accessibilityLabel(category.title)
@@ -1004,7 +998,7 @@ private struct ChatEmojiOptionButton: View {
                 .contentShape(Circle())
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(.pressScale)
         .onHover { hovered = $0 }
         .accessibilityLabel(emoji)
         .accessibilityAddTraits(selected ? .isSelected : [])

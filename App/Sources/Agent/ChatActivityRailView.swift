@@ -101,7 +101,7 @@ struct ChatActivityRailView: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
-        let border = SolidWindowPalette.chatCardBorder(contrast: contrast)
+        let divider = SolidWindowPalette.chatCardDivider(contrast: contrast)
         let surfaceFill = run.hasError
             ? ThemeColor.kBackgroundWarningSubtle.color(for: scheme)
             : SolidWindowPalette.chatBubble(scheme)
@@ -140,7 +140,7 @@ struct ChatActivityRailView: View {
 
             if isExpanded {
                 Rectangle()
-                    .fill(border)
+                    .fill(divider)
                     .frame(height: 1)
                     .padding(.horizontal, 12)
 
@@ -163,9 +163,6 @@ struct ChatActivityRailView: View {
         .frame(maxWidth: AgentLayout.assistantBubbleMaxWidth, alignment: .leading)
         .background {
             shape.fill(surfaceFill)
-        }
-        .overlay {
-            shape.strokeBorder(border, lineWidth: 1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)

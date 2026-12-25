@@ -291,9 +291,11 @@ private struct PermissionAuthorizationView: View {
                 }
                 Button(action: close) {
                     Image(mingCute: "xmark", size: 12)
-                        .frame(width: 28, height: 28).contentShape(.circle)
+                        .frame(width: 28, height: 28)
+                        .contentShape(.circle)
+                        .glassHoverFeedback(in: Circle())
                 }
-                .buttonStyle(.pressless).foregroundStyle(ThemeColor.kTextSubtle)
+                .buttonStyle(.pressScale).foregroundStyle(ThemeColor.kTextSubtle)
                 .accessibilityLabel(NSLocalizedString("关闭", comment: ""))
             }
             .padding(.leading, 8)

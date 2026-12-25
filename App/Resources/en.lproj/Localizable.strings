@@ -1761,3 +1761,7 @@
 "移交" = "Hand Off";
 "有操作等待你的确认" = "An action is waiting for your confirmation";
 "AI 任务需要你确认或补充信息" = "An AI task needs your confirmation or additional details";
+"Asky 本地数据库可能已损坏" = "Asky’s local database may be corrupted";
+"为避免数据丢失，Asky 会将损坏的旧数据库完整备份到 CorruptedBackups 文件夹后再重建启动" = "To prevent data loss, Asky will back up the corrupted database files into the CorruptedBackups folder before rebuilding and starting fresh";
+"备份旧数据并重建启动" = "Back Up & Rebuild";
+"在访达中打开数据文件夹" = "Show Data Folder in Finder";

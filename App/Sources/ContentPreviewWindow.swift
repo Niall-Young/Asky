@@ -1150,10 +1150,10 @@ struct PreviewActionBar: View {
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(ThemeColor.kIcon)
                 .frame(width: 28, height: 28)
-                .contentShape(.rect)
+                .contentShape(Capsule())
                 .glassHoverFeedback(in: Capsule())
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(.pressScale)
         .focusable(false)
         .disabled(disabled)
         .opacity(disabled ? 0.4 : 1)

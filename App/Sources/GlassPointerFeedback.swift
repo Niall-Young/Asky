@@ -2,10 +2,10 @@ import AppKit
 import SwiftUI
 import Theme
 
-/// Unified hover surface fill shared across menus, popovers, and glass controls.
-/// Light mode uses neutral dark tint (`ThemeColor.kInteractionHover` = black 6%) instead of
-/// additive white, matching Settings, Launcher, Clipboard, and AI surfaces consistently.
-/// Pressing never changes color or size anywhere in the app: only hover illuminates a surface.
+/// Unified hover surface fill shared across non-glass buttons, menus, popovers, and legacy
+/// glass fallbacks. Light mode uses neutral dark tint (`ThemeColor.kInteractionHover` = black 6%)
+/// instead of additive white. Pressing never changes color or opacity anywhere in the app;
+/// interactive push/pill/circle/icon buttons may apply only the centralized `0.97` press-down scale.
 enum InteractionHighlight {
     static let lightInk = ThemeColor.kText.color(for: .light, opaque: true)
 
@@ -18,32 +18,117 @@ enum InteractionHighlight {
     }
 }
 
-/// Hover-only surface light. Press feedback is forbidden app-wide: a click must never
-/// recolor, dim, flash, or resize a control.
+/// Centralized subtle press-down scale (`0.97`) shared across interactive SwiftUI and AppKit buttons.
+/// Never alters color or opacity, and respects Reduce Motion and disabled states.
+@MainActor
+enum ButtonPressFeedback {
+    static let pressedScale: CGFloat = 0.97
+    static let pressDuration: TimeInterval = 0.08
+    static let releaseDuration: TimeInterval = 0.14
+
+    static var pressAnimation: Animation { .easeOut(duration: pressDuration) }
+    static var releaseAnimation: Animation { .easeOut(duration: releaseDuration) }
+
+    /// Applies centered `0.97` layer scaling to an AppKit view without changing `anchorPoint` or `frame`.
+    static func applyLayerScale(to view: NSView, pressed: Bool, animated: Bool = true) {
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let active = pressed && !reduceMotion
+        if !active && view.layer == nil { return }
+        view.wantsLayer = true
+        guard let layer = view.layer else { return }
+        let target: CATransform3D
+        if active {
+            let cx = view.bounds.midX
+            let cy = view.bounds.midY
+            var transform = CATransform3DIdentity
+            transform = CATransform3DTranslate(transform, cx, cy, 0)
+            transform = CATransform3DScale(transform, pressedScale, pressedScale, 1)
+            transform = CATransform3DTranslate(transform, -cx, -cy, 0)
+            target = transform
+        } else {
+            target = CATransform3DIdentity
+        }
+        if animated && !reduceMotion {
+            let animation = CABasicAnimation(keyPath: "transform")
+            animation.fromValue = layer.presentation()?.transform ?? layer.transform
+            animation.toValue = target
+            animation.duration = active ? pressDuration : releaseDuration
+            animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            layer.add(animation, forKey: "askyButtonPressScale")
+        } else {
+            layer.removeAnimation(forKey: "askyButtonPressScale")
+        }
+        layer.transform = target
+    }
+}
+
+private struct ButtonPressScaleModifier: ViewModifier {
+    let isPressed: Bool
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var active: Bool { isPressed && enabled && !reduceMotion }
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(active ? ButtonPressFeedback.pressedScale : 1)
+            .animation(
+                reduceMotion ? nil : (active ? ButtonPressFeedback.pressAnimation : ButtonPressFeedback.releaseAnimation),
+                value: active
+            )
+    }
+}
+
+/// Hover surface fill and action cursor. When `legacyOnly` is true, suppresses the flat hover
+/// wash whenever native macOS 26 Liquid Glass is active (so `.interactive()` owns hover without
+/// double-stacking) while preserving `kInteractionHover` on legacy/opaque fallbacks.
 private struct GlassHoverFeedback<S: Shape>: ViewModifier {
     let shape: S
     var illumination: Bool
+    var legacyOnly: Bool
+    var followsLiquidGlassSetting: Bool
+    var forceOpaque: Bool
     @State private var hovered = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var scheme
+
+    private var showsFlatHover: Bool {
+        guard illumination, enabled, hovered else { return false }
+        if legacyOnly {
+            return !SurfaceCompatibility.usesNativeGlassControl(
+                followsLiquidGlassSetting: followsLiquidGlassSetting,
+                forceOpaque: forceOpaque,
+                reduceTransparency: reduceTransparency,
+                contrast: contrast
+            )
+        }
+        return true
+    }
 
     func body(content: Content) -> some View {
         content
             .overlay {
-                if illumination, enabled, hovered {
+                if showsFlatHover {
                     shape.fill(InteractionHighlight.hoverFill(for: scheme))
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
             }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: showsFlatHover)
             .onHover { hovered = $0 }
             .background(ActionArrowCursor())
     }
 }
 
 extension View {
+    /// Applies centralized `0.97` press-down scale feedback without changing color or opacity.
+    func buttonPressScale(_ isPressed: Bool) -> some View {
+        modifier(ButtonPressScaleModifier(isPressed: isPressed))
+    }
+
     /// Resolve action cursors without adding glass or illumination.
     func actionArrowCursor(enabled: Bool = true) -> some View {
         background {
@@ -58,13 +143,25 @@ extension View {
         }
     }
 
-    func glassHoverFeedback<S: Shape>(in shape: S, illumination: Bool = true) -> some View {
-        modifier(GlassHoverFeedback(shape: shape, illumination: illumination))
+    func glassHoverFeedback<S: Shape>(
+        in shape: S,
+        illumination: Bool = true,
+        legacyOnly: Bool = false,
+        followsLiquidGlassSetting: Bool = false,
+        forceOpaque: Bool = false
+    ) -> some View {
+        modifier(GlassHoverFeedback(
+            shape: shape,
+            illumination: illumination,
+            legacyOnly: legacyOnly,
+            followsLiquidGlassSetting: followsLiquidGlassSetting,
+            forceOpaque: forceOpaque
+        ))
     }
 }
 
-/// Label-only button style that renders unchanged while pressed. Replaces `.plain`, which
-/// dims its label on click, so label-only buttons stay static on press.
+/// Label-only button style that renders completely static while pressed (no dimming, no scale).
+/// Use for rows, checkboxes, text links, cards, and input-like triggers instead of `.plain`.
 struct PresslessButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -73,6 +170,39 @@ struct PresslessButtonStyle: ButtonStyle {
 
 extension ButtonStyle where Self == PresslessButtonStyle {
     static var pressless: PresslessButtonStyle { PresslessButtonStyle() }
+}
+
+/// Label-only button style that applies centralized `0.97` press-down scale without dimming or recoloring.
+/// Use for interactive push, pill, circle, icon, and toolbar buttons that style their own label.
+struct PressScaleButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .buttonPressScale(configuration.isPressed)
+    }
+}
+
+extension ButtonStyle where Self == PressScaleButtonStyle {
+    static var pressScale: PressScaleButtonStyle { PressScaleButtonStyle() }
+}
+
+/// Reports a trigger button's pressed state upward so an enclosing morphing glass container
+/// can apply `.buttonPressScale(isTriggerPressed && !isPresented)` to glass and label together.
+struct PressTrackingButtonStyle: ButtonStyle {
+    @Binding var isPressed: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .onChange(of: configuration.isPressed) { _, pressed in
+                if isPressed != pressed {
+                    isPressed = pressed
+                }
+            }
+            .onDisappear {
+                if isPressed {
+                    isPressed = false
+                }
+            }
+    }
 }
 
 /// Rows inside a glass container (menus, source cards) light up in place like the
@@ -85,40 +215,6 @@ struct GlassRowButtonStyle: ButtonStyle {
             .frame(maxWidth: .infinity)
             .contentShape(.rect(cornerRadius: cornerRadius))
             .glassHoverFeedback(in: RoundedRectangle(cornerRadius: cornerRadius))
-    }
-}
-
-/// A continuous pool of light around the hovered icon, fading across one shared
-/// glass surface. Separate clipped halves create an artificial seam at the center.
-struct GlassCapsuleIllumination: View {
-    var hoveredIndex: Int?
-    var itemCount: Int = 2
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        GeometryReader { geometry in
-            let count = max(1, itemCount)
-            let slotWidth = geometry.size.width / CGFloat(count)
-            let radius = count == 2 ? geometry.size.width * 0.70 : slotWidth * 1.4
-            let tint = InteractionHighlight.tintColor(for: scheme)
-            ZStack {
-                ForEach(0..<count, id: \.self) { index in
-                    Capsule()
-                        .fill(RadialGradient(stops: [
-                            .init(color: tint, location: 0),
-                            .init(color: tint.opacity(0.85), location: 0.28),
-                            .init(color: tint.opacity(0.30), location: 0.65),
-                            .init(color: tint.opacity(0), location: 1)
-                        ], center: UnitPoint(x: (CGFloat(index) + 0.5) / CGFloat(count), y: 0.5),
-                           startRadius: 0, endRadius: radius))
-                        .opacity(hoveredIndex == index ? (scheme == .light ? 0.06 : 0.08) : 0)
-                }
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hoveredIndex)
     }
 }
 
@@ -175,8 +271,19 @@ final class GlassPointerButton: NSButton {
         setHovered(false)
     }
 
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled else {
+            super.mouseDown(with: event)
+            return
+        }
+        ButtonPressFeedback.applyLayerScale(to: self, pressed: true)
+        super.mouseDown(with: event)
+        ButtonPressFeedback.applyLayerScale(to: self, pressed: false)
+    }
+
     func resetPointerState() {
         setHovered(false)
+        ButtonPressFeedback.applyLayerScale(to: self, pressed: false, animated: false)
     }
 
     private var canAcceptHover: Bool {

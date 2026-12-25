@@ -9,6 +9,8 @@ struct TerminalExtensionSettingsView: View {
     @FocusState private var focus: String?
     @State private var keywordError: String?
     @State private var terminals: [LauncherTerminalApplication] = []
+    @State private var workingDirectoryDraft = ""
+    @State private var workingDirectorySaveTask: Task<Void, Never>?
 
     var body: some View {
         SettingsPageScaffold(tab: .terminal) {
@@ -49,16 +51,52 @@ struct TerminalExtensionSettingsView: View {
                                 ToolService.launcherTerminalIcon(terminal).map { (terminal.rawValue, $0) }
                             }))
                     }
-                    SettingsTextField(NSLocalizedString("工作目录", comment: ""), text: $app.settings.terminalWorkingDirectory)
+                    SettingsTextField(NSLocalizedString("工作目录", comment: ""), text: $workingDirectoryDraft)
+                        .focused($focus, equals: "workingDirectory")
+                        .onSubmit { commitWorkingDirectory() }
                 }
             }
         }
-        .onAppear { terminals = ToolService.installedLauncherTerminals() }
+        .onAppear {
+            terminals = ToolService.installedLauncherTerminals()
+            workingDirectoryDraft = app.settings.terminalWorkingDirectory
+        }
+        .onDisappear { commitWorkingDirectory() }
+        .onChange(of: workingDirectoryDraft) { _, newValue in
+            guard newValue != app.settings.terminalWorkingDirectory else {
+                workingDirectorySaveTask?.cancel()
+                workingDirectorySaveTask = nil
+                return
+            }
+            workingDirectorySaveTask?.cancel()
+            workingDirectorySaveTask = Task {
+                do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+                commitWorkingDirectory()
+            }
+        }
+        .onChange(of: focus) { oldFocus, newFocus in
+            if oldFocus == "workingDirectory", newFocus != "workingDirectory" {
+                commitWorkingDirectory()
+            }
+        }
+        .onChange(of: app.settings.terminalWorkingDirectory) { _, externalValue in
+            if focus != "workingDirectory", workingDirectoryDraft != externalValue {
+                workingDirectoryDraft = externalValue
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             terminals = ToolService.installedLauncherTerminals()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
             terminals = ToolService.installedLauncherTerminals()
+        }
+    }
+
+    private func commitWorkingDirectory() {
+        workingDirectorySaveTask?.cancel()
+        workingDirectorySaveTask = nil
+        if app.settings.terminalWorkingDirectory != workingDirectoryDraft {
+            app.settings.terminalWorkingDirectory = workingDirectoryDraft
         }
     }
 

@@ -11,7 +11,7 @@ struct AgentHeaderAvatar: View {
             AgentAvatarBadge(selection: selection, isGenerating: isGenerating)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(.pressScale)
         .actionArrowCursor()
         .accessibilityLabel(String(format: NSLocalizedString("伙伴：%@", comment: ""), selection.title))
         .accessibilityValue(isGenerating ? NSLocalizedString("思考中…", comment: "") : "")
@@ -53,8 +53,7 @@ struct AgentAvatarBadge: View {
                 .lineLimit(1)
                 .padding(.horizontal, 13)
                 .frame(height: AgentLayout.avatarTagHeight)
-                .nativeGlassBackground(in: Capsule(), interactive: true)
-                .glassHoverFeedback(in: Capsule())
+                .interactiveGlassSurface(in: Capsule())
                 .shadow(color: Color.black.opacity(scheme == .dark ? 0.30 : 0.10), radius: 6, y: 2)
                 .zIndex(1)
         }

@@ -187,5 +187,6 @@ private struct ContactAddButtonStyle: ButtonStyle {
             .environment(\.settingsInputFill, ThemeColor.kBackgroundNeutral.color(for: scheme))
             .contentShape(shape)
             .glassHoverFeedback(in: shape)
+            .buttonPressScale(configuration.isPressed)
     }
 }

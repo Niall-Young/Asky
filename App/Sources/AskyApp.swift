@@ -4,6 +4,7 @@ import SwiftUI
 import Resources
 import Carbon.HIToolbox
 import ToolService
+import LocalStore
 import Contracts
 import Router
 import ScreenshotCore
@@ -120,12 +121,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #endif
         guard !AppInstallationPrompt.handleLaunchIfNeeded() else { return }
         do { model = try AppModel() } catch {
-            let alert = AppDialog.make()
-            alert.messageText = NSLocalizedString("Asky 无法打开本地数据", comment: "")
-            alert.informativeText = "\(error)"
-            alert.runModal()
-            NSApp.terminate(nil)
-            return
+            if LocalStore.isCorruptionError(error),
+               let recovered = Self.handleCorruptedDatabaseLaunch(error: error) {
+                model = recovered
+            } else {
+                let alert = AppDialog.make()
+                alert.messageText = NSLocalizedString("Asky 无法打开本地数据", comment: "")
+                alert.informativeText = "\(error)"
+                alert.runModal()
+                NSApp.terminate(nil)
+                return
+            }
         }
         ContentPreviewWindow.shared.bindShortcuts(to: model)
         ContentPreviewWindow.quick.bindShortcuts(to: model)
@@ -428,6 +434,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    private static func handleCorruptedDatabaseLaunch(error: Error) -> AppModel? {
+        let alert = AppDialog.make()
+        alert.alertStyle = .critical
+        alert.messageText = L10n.text("Asky 本地数据库可能已损坏")
+        alert.informativeText = L10n.text("为避免数据丢失，Asky 会将损坏的旧数据库完整备份到 CorruptedBackups 文件夹后再重建启动")
+            + "\n\n\(error.localizedDescription)"
+        alert.addButton(withTitle: L10n.text("备份旧数据并重建启动"))
+        alert.addButton(withTitle: L10n.text("在访达中打开数据文件夹"))
+        alert.addButton(withTitle: L10n.text("退出"))
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            do {
+                let recovered = try LocalStore.quarantineAndRecreate(root: LocalStore.defaultRoot)
+                NSLog("Recovered corrupted database; backup moved to %@", recovered.backupDirectory.path)
+                return try AppModel()
+            } catch {
+                let failure = AppDialog.make()
+                failure.alertStyle = .critical
+                failure.messageText = L10n.text("Asky 无法打开本地数据")
+                failure.informativeText = "\(error)"
+                failure.runModal()
+                return nil
+            }
+        case .alertSecondButtonReturn:
+            NSWorkspace.shared.activateFileViewerSelecting([LocalStore.defaultRoot])
+            return nil
+        default:
+            return nil
+        }
+    }
+
     private func handleMemoryPressure(critical: Bool) {
         launcher.hide()
         notepadWindow?.releaseIfHidden()
@@ -438,6 +475,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ChatLinkCard.purgeImageCache()
         GeneratedFilePreviewCache.shared.purge()
         LauncherActionAppIconCache.purge()
+        ScreenshotBackdropStore.shared.purge()
+        PreviewGradients.purge()
+        ShareCardBackdropCache.shared.purge()
         if critical {
             ChatMarkdownCaches.purge()
             Task { await ChatImageService.shared.purgeDataCache() }

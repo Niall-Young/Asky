@@ -240,6 +240,7 @@ private struct LauncherMorphingAppMenu: View {
     @State private var scrollRevision = 0
     @State private var menuAnchor = AppMenuAnchor()
     @State private var hoverGate = PointerHoverGate()
+    @State private var isTriggerPressed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -256,10 +257,10 @@ private struct LauncherMorphingAppMenu: View {
     }
 
     private var useNativeLiquidGlass: Bool {
-        if #available(macOS 26, *) {
-            return SurfaceCompatibility.supportsLiquidGlass && !reduceTransparency && contrast != .increased
-        }
-        return false
+        SurfaceCompatibility.usesNativeGlassControl(
+            reduceTransparency: reduceTransparency,
+            contrast: contrast
+        )
     }
 
     private func morphAnimation(isShowing: Bool) -> Animation? {
@@ -287,32 +288,28 @@ private struct LauncherMorphingAppMenu: View {
         Group {
             if #available(macOS 26, *), useNativeLiquidGlass {
                 GlassEffectContainer {
-                    surfaceShape
-                        .fill(.clear)
-                        .frame(width: targetWidth, height: targetHeight)
-                        .glassEffect(.regular, in: surfaceShape)
-                        .glassHoverFeedback(in: surfaceShape, illumination: !isPresented)
-                        .overlay(alignment: .bottomLeading) {
-                            ZStack(alignment: .bottomLeading) {
-                                if isPresented {
-                                    menuContent
-                                        .actionArrowCursor()
-                                        .transition(.opacity)
-                                } else {
-                                    trigger
-                                        .transition(.opacity)
-                                }
-                            }
-                            .frame(width: targetWidth, height: targetHeight, alignment: .bottomLeading)
-                            .clipShape(surfaceShape)
+                    ZStack(alignment: .bottomLeading) {
+                        if isPresented {
+                            menuContent
+                                .actionArrowCursor()
+                                .transition(.opacity)
+                        } else {
+                            trigger
+                                .transition(.opacity)
                         }
-                        .glassEffect(.identity)
+                    }
+                    .frame(width: targetWidth, height: targetHeight, alignment: .bottomLeading)
+                    .clipShape(surfaceShape)
+                    .glassEffect(isPresented ? .regular : .regular.interactive(), in: surfaceShape)
+                    .contentShape(.interaction, surfaceShape)
+                    .glassHoverFeedback(in: surfaceShape, illumination: !isPresented, legacyOnly: true)
+                    .buttonPressScale(isTriggerPressed && !isPresented)
                 }
             } else {
                 ZStack(alignment: .bottomLeading) {
                     trigger
-                        .nativeGlassBackground(in: triggerShape)
-                        .glassHoverFeedback(in: triggerShape, illumination: !isPresented)
+                        .interactiveGlassSurface(in: triggerShape, illumination: !isPresented)
+                        .buttonPressScale(isTriggerPressed && !isPresented)
                         .opacity(isPresented ? 0 : 1)
                         .allowsHitTesting(!isPresented)
                         .accessibilityHidden(isPresented)
@@ -336,7 +333,10 @@ private struct LauncherMorphingAppMenu: View {
         .onChange(of: isPresented, initial: true) { _, presented in
             searchQuery = ""
             selectedIndex = 0
-            if presented { hoverGate.reset() }
+            if presented {
+                isTriggerPressed = false
+                hoverGate.reset()
+            }
         }
         .onChange(of: searchQuery) { _, _ in
             selectedIndex = 0
@@ -363,12 +363,16 @@ private struct LauncherMorphingAppMenu: View {
                 setPresented(false)
             }
         }
-        .onDisappear { isPresented = false }
+        .onDisappear {
+            isPresented = false
+            isTriggerPressed = false
+        }
     }
 
     private func setPresented(_ value: Bool) {
         guard isPresented != value else { return }
         if value {
+            isTriggerPressed = false
             onWillOpen()
         }
         withAnimation(morphAnimation(isShowing: value)) {
@@ -386,7 +390,7 @@ private struct LauncherMorphingAppMenu: View {
                 .frame(width: Self.triggerSize, height: Self.triggerSize)
                 .contentShape(Circle())
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(PressTrackingButtonStyle(isPressed: $isTriggerPressed))
         .focusable(false)
         .help(NSLocalizedString("菜单", comment: ""))
         .accessibilityLabel(NSLocalizedString("菜单", comment: ""))

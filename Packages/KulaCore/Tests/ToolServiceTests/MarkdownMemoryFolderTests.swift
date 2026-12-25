@@ -26,4 +26,57 @@ import Testing
         #expect(folder.topicMetadata(file).keywords == ["Swift", "UI"])
         #expect(folder.read(file).components(separatedBy: "updated_at:").count == 2)
     }
+
+    @Test func relevantTopicsCachesEightyTopicsWithSingleReadAndZeroWarmIO() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("asky-mem-cache-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let folder = MarkdownMemoryFolder(root: root)
+
+        var indexLines = ["# Asky Memory", "", "## Topic Files"]
+        for i in 0..<80 {
+            let name = String(format: "topic-%02d.md", i)
+            let keyword = i == 42 ? "quantum, photonics" : "general-\(i)"
+            let body = """
+            ---
+            type: project
+            description: Topic summary \(i)
+            keywords: \(keyword)
+            ---
+            # Topic \(i)
+            - Detailed notes for project \(i) \(i == 42 ? "covering quantum photonics architecture" : "")
+            """
+            try body.write(to: root.appendingPathComponent(name), atomically: true, encoding: .utf8)
+            indexLines.append("- [\(name)](\(name)) — Topic summary \(i)")
+        }
+        try indexLines.joined(separator: "\n").write(to: folder.indexURL, atomically: true, encoding: .utf8)
+
+        let cold = folder.relevantTopics(for: "quantum photonics", limit: 2)
+        #expect(cold.map(\.file) == ["topic-42.md"])
+        let readsAfterCold = folder.cachedTopicDiskReadCount
+        // At most 1 read per topic (80) + 1 read of MEMORY.md (never 2-3x redundant reads).
+        #expect(readsAfterCold <= 81)
+
+        let warmStart = ContinuousClock.now
+        let warm = folder.relevantTopics(for: "quantum photonics", limit: 2)
+        let warmElapsed = warmStart.duration(to: .now)
+        #expect(warm.map(\.file) == ["topic-42.md"])
+        #expect(folder.cachedTopicDiskReadCount == readsAfterCold)
+        #expect(warmElapsed < .milliseconds(50))
+
+        // Modifying one file invalidates only that file (+1 disk read) and reflects immediately.
+        let updated = """
+        ---
+        type: project
+        description: Updated topic 7
+        keywords: nebula, pulsar
+        ---
+        # Topic 7
+        - Brand new nebula pulsar observations
+        """
+        try updated.write(to: root.appendingPathComponent("topic-07.md"), atomically: true, encoding: .utf8)
+        let afterEdit = folder.relevantTopics(for: "nebula pulsar", limit: 2)
+        #expect(afterEdit.map(\.file) == ["topic-07.md"])
+        #expect(folder.cachedTopicDiskReadCount == readsAfterCold + 1)
+    }
 }

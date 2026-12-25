@@ -19,6 +19,7 @@ struct ToolResultCardView: View {
     var onAction: (ToolResultCard.Action) -> Void = { _ in }
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var actionHovered = false
     @State private var diffButtonHovered = false
     @State private var showingDiffPopover = false
@@ -34,7 +35,6 @@ struct ToolResultCardView: View {
     }
 
     var body: some View {
-        let border = SolidWindowPalette.chatCardBorder(contrast: contrast)
         let bubbleShape = UnevenRoundedRectangle(
             cornerRadii: grouping.cornerRadii(for: .leading, outerRadius: Self.cardCornerRadius),
             style: .circular
@@ -42,7 +42,7 @@ struct ToolResultCardView: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             Rectangle()
-                .fill(border)
+                .fill(SolidWindowPalette.chatCardDivider(contrast: contrast))
                 .frame(height: 1)
 
             content
@@ -65,9 +65,6 @@ struct ToolResultCardView: View {
         .frame(maxWidth: 360, alignment: .leading)
         .background {
             bubbleShape.fill(SolidWindowPalette.chatBubble(scheme))
-        }
-        .overlay {
-            bubbleShape.strokeBorder(border, lineWidth: 1)
         }
         .contextMenu {
             if let action = displayCard.action {
@@ -523,9 +520,10 @@ struct ToolResultCardView: View {
                 }
                 .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(.pressScale)
+        .actionArrowCursor()
         .onHover { actionHovered = $0 }
-        .animation(.easeOut(duration: 0.12), value: actionHovered)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: actionHovered)
     }
 
     private func diffActionButton(_ diff: ToolResultDiffContent) -> some View {

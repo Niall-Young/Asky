@@ -119,9 +119,8 @@ final class LauncherTypeMenu<Option: LauncherTypeOption> {
 
     func move(_ delta: Int) {
         let rows = matches
-        guard !rows.isEmpty else { return }
-        let index = highlighted.flatMap(rows.firstIndex(of:)) ?? 0
-        highlighted = rows[(index + delta + rows.count) % rows.count]
+        guard let next = MenuSelectionNavigation.clampedElement(in: rows, current: highlighted, delta: delta) else { return }
+        highlighted = next
         scrollRevision &+= 1
     }
 
@@ -169,11 +168,11 @@ struct LauncherTypeButton: View {
             .foregroundStyle(ThemeColor.kTextSubtle)
             .padding(.horizontal, 12)
             .frame(height: 32)
-            .contentShape(Rectangle())
+            .contentShape(RoundedRectangle(cornerRadius: 12))
+            .glassHoverFeedback(in: RoundedRectangle(cornerRadius: 12), illumination: !isPresented)
         }
         .fixedSize()
-        .buttonStyle(.pressless)
-        .glassHoverFeedback(in: RoundedRectangle(cornerRadius: 12), illumination: !isPresented)
+        .buttonStyle(.pressScale)
         .anchorPreference(key: LauncherTypeAnchorKey.self, value: .bounds) { $0 }
         .opacity(isPresented ? 0 : 1)
         .animation(reduceMotion ? nil : (isPresented ? SettingsChoiceLayout.openAnimation : SettingsChoiceLayout.closeAnimation),

@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Testing
 import Contracts
@@ -368,49 +369,57 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
                                            directory: directory, payload: payload, saveState: { _ in })
         }
     }
-    @Test func cancellationNeverSignalsProcessesThatAppearedAfterIt() async throws {
+    @Test func cancellationReclaimsSameGroupDescendantsSpawnedBeforeSIGKILL() async throws {
         let early = FileManager.default.temporaryDirectory.appending(path: "asky-early-\(UUID().uuidString).pid")
         let late = FileManager.default.temporaryDirectory.appending(path: "asky-late-\(UUID().uuidString).pid")
-        defer { try? FileManager.default.removeItem(at: early); try? FileManager.default.removeItem(at: late) }
-        // SIGTERM is ignored so the group survives cancellation and can still start a new process.
-        let script = "trap \"\" TERM; sleep 30 & echo $! > \(early.path); sleep 0.6; sleep 30 & echo $! > \(late.path); wait"
         let p = Process()
+        defer {
+            if let pid = try? descendantPID(early), pid > 1 { _ = kill(pid, SIGKILL) }
+            if let pid = try? descendantPID(late), pid > 1 { _ = kill(pid, SIGKILL) }
+            if p.processIdentifier > 1 { _ = kill(p.processIdentifier, SIGKILL) }
+            try? FileManager.default.removeItem(at: early); try? FileManager.default.removeItem(at: late)
+        }
+        // SIGTERM is ignored so the group survives until SIGKILL and spawns another member in the grace window.
+        let script = "trap \"\" TERM; sleep 30 & echo $! > \(early.path); sleep 0.6; sleep 30 & echo $! > \(late.path); wait"
         p.executableURL = URL(filePath: "/bin/sh"); p.arguments = ["-c", script]
         p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
         let control = PluginProcessControl()
         try control.launch(p)
         try await Task.sleep(for: .milliseconds(300))
         control.cancel()
-        try await Task.sleep(for: .milliseconds(1500))
-        let registered = try descendantPID(early), unregistered = try descendantPID(late)
-        // Registered at cancellation: reclaimed. Started afterwards: never signalled.
+        try await Task.sleep(for: .milliseconds(1000))
+        let registered = try descendantPID(early), lateDescendant = try descendantPID(late)
+        // Both initial members and same-group descendants spawned before SIGKILL are reclaimed by the identity-bound rescan.
         #expect(await waitUntilGone(registered, attempts: 20))
-        #expect(kill(unregistered, 0) == 0)
-        kill(unregistered, SIGKILL); kill(p.processIdentifier, SIGKILL)
+        #expect(await waitUntilGone(lateDescendant, attempts: 20))
+        #expect(await waitUntilGone(p.processIdentifier, attempts: 20))
     }
-    @Test func repeatedCancellationKeepsOneSnapshotAndStillReportsTimeout() async throws {
+    @Test func repeatedCancellationEscalatesOnceReclaimsLateDescendantsAndStillReportsTimeout() async throws {
         let early = FileManager.default.temporaryDirectory.appending(path: "asky-twice-early-\(UUID().uuidString).pid")
         let late = FileManager.default.temporaryDirectory.appending(path: "asky-twice-late-\(UUID().uuidString).pid")
-        defer { try? FileManager.default.removeItem(at: early); try? FileManager.default.removeItem(at: late) }
-        let script = "trap \"\" TERM; sleep 30 & echo $! > \(early.path); sleep 0.6; sleep 30 & echo $! > \(late.path); wait"
         let p = Process()
+        defer {
+            if let pid = try? descendantPID(early), pid > 1 { _ = kill(pid, SIGKILL) }
+            if let pid = try? descendantPID(late), pid > 1 { _ = kill(pid, SIGKILL) }
+            if p.processIdentifier > 1 { _ = kill(p.processIdentifier, SIGKILL) }
+            try? FileManager.default.removeItem(at: early); try? FileManager.default.removeItem(at: late)
+        }
+        let script = "trap \"\" TERM; sleep 30 & echo $! > \(early.path); sleep 0.6; sleep 30 & echo $! > \(late.path); wait"
         p.executableURL = URL(filePath: "/bin/sh"); p.arguments = ["-c", script]
         p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
         let control = PluginProcessControl()
         try control.launch(p)
         try await Task.sleep(for: .milliseconds(300))
         control.cancel()
-        // The late starter exists by now, so a second call would see it if it snapshotted again.
+        // Wait past the first cancellation's SIGKILL escalation before issuing a second cancel.
         try await Task.sleep(for: .milliseconds(800))
         control.cancel(timedOut: true)
-        // The second call still refines the reported reason.
+        // The second call still refines the reported reason without re-signalling.
         #expect(throws: ToolError.self) { try control.check() }
-        try await Task.sleep(for: .milliseconds(1200))
-        let registered = try descendantPID(early), unregistered = try descendantPID(late)
-        // Only the first call snapshotted: the late starter is still untouched.
+        let registered = try descendantPID(early), lateDescendant = try descendantPID(late)
         #expect(await waitUntilGone(registered, attempts: 20))
-        #expect(kill(unregistered, 0) == 0)
-        kill(unregistered, SIGKILL); kill(p.processIdentifier, SIGKILL)
+        #expect(await waitUntilGone(lateDescendant, attempts: 20))
+        #expect(await waitUntilGone(p.processIdentifier, attempts: 20))
     }
     @Test func aGroupWhoseLeaderIsNoLongerOursIsSkippedEntirely() async throws {
         let marker = FileManager.default.temporaryDirectory.appending(path: "asky-leader-\(UUID().uuidString).pid")
@@ -673,6 +682,121 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
         // Previous valid checkpoint remains intact and settingsRevision stays untouched.
         #expect(store.codableSetting("plugins.state.stateful", as: JSONValue.self)?["blob"] == "small-checkpoint")
         #expect(store.settingsRevision == revBefore)
+    }
+
+    private static func openFileDescriptorCount() -> Int {
+        (try? FileManager.default.contentsOfDirectory(atPath: "/dev/fd").count) ?? 0
+    }
+
+    @Test func pluginProcessCommandDoesNotLeakFileDescriptorsAcrossRepeatedCalls() async throws {
+        // Warm up once before measuring baseline open FDs.
+        let warmup = try await PluginProcess.command("/usr/bin/true", [], seconds: 60)
+        #expect(warmup.exitCode == 0)
+
+        let fdBefore = Self.openFileDescriptorCount()
+        for _ in 0..<40 {
+            let result = try await PluginProcess.command("/usr/bin/true", [], seconds: 60)
+            #expect(result.exitCode == 0)
+        }
+        let fdAfter = Self.openFileDescriptorCount()
+        #expect(fdAfter - fdBefore <= 4)
+    }
+
+    @Test func pluginProcessCommandNormalExitReapsBackgroundGrandchild() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "asky-proc-orphan-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let marker = dir.appending(path: "grandchild.pid")
+        var spawnedPID: pid_t?
+        defer {
+            if let pid = spawnedPID, pid > 1 { _ = kill(pid, SIGKILL) }
+            try? FileManager.default.removeItem(at: dir)
+        }
+
+        let result = try await PluginProcess.command(
+            "/bin/zsh",
+            ["-c", "/bin/sleep 15 >/dev/null 2>&1 & echo $! > '\(marker.path)'; exit 0"],
+            seconds: 10
+        )
+        #expect(result.exitCode == 0)
+
+        let pid = try descendantPID(marker)
+        spawnedPID = pid
+        #expect(await waitUntilGone(pid))
+    }
+
+    @Test func pluginProcessCommandCancelReapsTermTrapGrandchild() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "asky-proc-trap-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let ready = dir.appending(path: "ready")
+        let trapMarker = dir.appending(path: "trap.pid")
+        defer {
+            if let raw = try? String(contentsOf: trapMarker, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+               let pid = pid_t(raw), pid > 1 {
+                _ = kill(pid, SIGKILL)
+            }
+            try? FileManager.default.removeItem(at: dir)
+        }
+
+        let script = """
+            trap '/bin/sleep 15 >/dev/null 2>&1 & echo $! > "\(trapMarker.path)"; exit 0' TERM
+            echo ok > "\(ready.path)"
+            /bin/sleep 15
+            """
+        let task = Task {
+            try await PluginProcess.command("/bin/zsh", ["-c", script], seconds: 30)
+        }
+        for _ in 0..<80 {
+            if FileManager.default.fileExists(atPath: ready.path) { break }
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(FileManager.default.fileExists(atPath: ready.path))
+
+        task.cancel()
+        _ = await task.result
+
+        for _ in 0..<40 {
+            if FileManager.default.fileExists(atPath: trapMarker.path) { break }
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        let pid = try descendantPID(trapMarker)
+        #expect(await waitUntilGone(pid))
+    }
+
+    @Test func pluginWorkerCapsStderrAtOneMiBWithoutDeadlocking() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "asky-worker-stderr-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let script = dir.appending(path: "spam.py")
+        let body = """
+        #!/usr/bin/env python3
+        import json, sys
+        _ = sys.stdin.readline()
+        chunk = "E" * 65536
+        for _ in range(64):
+            sys.stderr.write(chunk)
+        sys.stderr.flush()
+        sys.stdout.write(json.dumps({"type": "result", "value": {"ok": True}}) + "\\n")
+        sys.stdout.flush()
+        """
+        try body.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+
+        let result = try await PluginWorker.run(
+            executable: script.path,
+            arguments: [],
+            directory: dir,
+            payload: ["ping": true],
+            saveState: { _ in }
+        )
+        #expect(result["ok"] == true)
+
+        let logURL = dir.appending(path: "execution.log")
+        let logData = try Data(contentsOf: logURL)
+        #expect(logData.count >= 1024 * 1024)
+        #expect(logData.count <= Int(1.1 * 1024 * 1024))
+        let tail = String(decoding: logData.suffix(128), as: UTF8.self)
+        #expect(tail.contains("[stderr truncated at 1 MiB]"))
     }
 
 }

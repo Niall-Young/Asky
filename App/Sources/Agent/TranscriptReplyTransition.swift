@@ -648,21 +648,24 @@ private struct ChatTypingBubble: View {
 struct ChatTypingDots: View {
     var animated = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var windowVisible = true
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion || !animated)) { context in
+        let shouldAnimate = animated && !reduceMotion && windowVisible
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !shouldAnimate)) { context in
             let elapsed = context.date.timeIntervalSinceReferenceDate
             HStack(spacing: 5) {
                 ForEach(0..<3) { index in
-                    let wave = (reduceMotion || !animated) ? 0.5 : (sin(elapsed * 2 * .pi / 1.15 - Double(index) * 0.85) + 1) / 2
+                    let wave = !shouldAnimate ? 0.5 : (sin(elapsed * 2 * .pi / 1.15 - Double(index) * 0.85) + 1) / 2
                     Circle().fill(ThemeColor.kTextSubtlest)
                         .frame(width: 5, height: 5)
                         .scaleEffect(0.8 + wave * 0.5)
-                        .offset(y: (reduceMotion || !animated) ? 0 : -wave * 2)
+                        .offset(y: !shouldAnimate ? 0 : -wave * 2)
                         .opacity(0.35 + wave * 0.65)
                 }
             }
         }
+        .background(WindowVisibilityObserver(isVisible: $windowVisible))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(NSLocalizedString("思考中…", comment: ""))
     }

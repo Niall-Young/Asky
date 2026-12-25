@@ -137,7 +137,7 @@ struct ChatReactionBadge: View {
                     .contentShape(Circle())
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
             }
-            .buttonStyle(.pressless)
+            .buttonStyle(.pressScale)
             .onHover { hovered = $0 }
             .actionArrowCursor()
             .modifier(OptionalHelpModifier(text: helpText))

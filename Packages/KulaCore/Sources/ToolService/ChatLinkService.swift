@@ -926,14 +926,11 @@ public actor ChatLinkService {
         var isBlockedInterstitial: Bool = false
     }
 
-    private static let commentRegex = try! NSRegularExpression(pattern: #"(?is)<!--.*?-->"#)
-    private static let stripScriptStyleRegex = try! NSRegularExpression(pattern: #"(?is)<(script|style|noscript)\b[^>]*>[\s\S]*?</\1\s*>"#)
-    private static let metaTagRegex = try! NSRegularExpression(pattern: #"(?is)<meta\b(?:[^>"']|"[^"]*"|'[^']*')*>"#)
-    private static let linkTagRegex = try! NSRegularExpression(pattern: #"(?is)<link\b(?:[^>"']|"[^"]*"|'[^']*')*>"#)
     private static let attrRegex = try! NSRegularExpression(pattern: #"(?is)([a-z_:][a-z0-9_:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))"#)
-    private static let titleTagRegex = try! NSRegularExpression(pattern: #"(?is)<title\b[^>]*>([\s\S]*?)</title>"#)
     private static let numericEntityRegex = try! NSRegularExpression(pattern: #"&#(x[0-9a-fA-F]+|[0-9]+);"#)
     private static let whitespaceRegex = try! NSRegularExpression(pattern: #"\s+"#)
+    private static let maxMetadataScanBytes = 512 * 1024
+    private static let maxSingleTagBytes = 8 * 1024
 
     private static let blockedSiteNames: Set<String> = [
         "title", "untitled", "document", "home", "index", "website", "web", "app", "default", "page"
@@ -947,12 +944,12 @@ public actor ChatLinkService {
         if WebInterstitial.isInterstitialURL(base, original: fallbackURL) {
             return ParsedPage(preview: Preview(), iconURLs: [], isBlockedInterstitial: true)
         }
-        let noComments = commentRegex.stringByReplacingMatches(in: html, range: NSRange(html.startIndex..., in: html), withTemplate: "")
+        let noComments = stripHTMLCommentsLinear(html)
         let jsonLD = WebJSONLDMetadata.extract(in: noComments)
-        let cleaned = stripScriptStyleRegex.stringByReplacingMatches(in: noComments, range: NSRange(noComments.startIndex..., in: noComments), withTemplate: "")
+        let cleaned = stripScriptStyleLinear(noComments)
 
         let metas = parseMetaTags(in: cleaned)
-        let htmlTitle = firstMatch(titleTagRegex, in: cleaned, group: 1).map(decode)
+        let htmlTitle = extractFirstTitleLinear(in: cleaned).map(decode)
         let effectiveURL = base ?? fallbackURL
 
         let rawTitleCandidates: [String?] = [
@@ -1421,11 +1418,210 @@ public actor ChatLinkService {
         return resolved
     }
 
+    @inline(__always)
+    private static func asciiLower(_ b: UInt8) -> UInt8 {
+        (b >= 0x41 && b <= 0x5A) ? (b | 0x20) : b
+    }
+
+    @inline(__always)
+    private static func isASCIIWordByte(_ b: UInt8) -> Bool {
+        (b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A) || b == 0x5F
+    }
+
+    @inline(__always)
+    private static func isASCIIWhitespaceByte(_ b: UInt8) -> Bool {
+        b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D || b == 0x0C
+    }
+
+    private static func matchesASCII(_ bytes: [UInt8], at index: Int, literal: [UInt8]) -> Bool {
+        guard index + literal.count <= bytes.count else { return false }
+        for offset in 0..<literal.count where asciiLower(bytes[index + offset]) != literal[offset] {
+            return false
+        }
+        return true
+    }
+
+    /// Single-pass O(N) HTML comment stripper (matches `<!--.*?-->` without quadratic backtracking).
+    private static func stripHTMLCommentsLinear(_ html: String) -> String {
+        guard html.contains("<!--") else { return html }
+        let bytes = Array(html.utf8)
+        let n = bytes.count
+        var out: [UInt8] = []
+        out.reserveCapacity(n)
+        var i = 0
+        while i < n {
+            if i + 3 < n && bytes[i] == 0x3C && bytes[i + 1] == 0x21 && bytes[i + 2] == 0x2D && bytes[i + 3] == 0x2D {
+                var j = i + 4
+                var foundClose = false
+                while j + 2 < n {
+                    if bytes[j] == 0x2D && bytes[j + 1] == 0x2D && bytes[j + 2] == 0x3E {
+                        i = j + 3
+                        foundClose = true
+                        break
+                    }
+                    j += 1
+                }
+                if foundClose { continue }
+                // No closing `-->` remains anywhere in the tail: copy remainder verbatim in O(1).
+                out.append(contentsOf: bytes[i..<n])
+                break
+            }
+            out.append(bytes[i])
+            i += 1
+        }
+        return String(decoding: out, as: UTF8.self)
+    }
+
+    /// Single-pass O(N) `<script>/<style>/<noscript>` stripper immune to thousands of unclosed tags.
+    private static func stripScriptStyleLinear(_ html: String) -> String {
+        let bytes = Array(html.utf8)
+        let n = bytes.count
+        guard n > 0 else { return html }
+        let lastGT = bytes.lastIndex(of: 0x3E) ?? -1
+        guard lastGT >= 0 else { return html }
+
+        let scriptBytes = Array("script".utf8)
+        let styleBytes = Array("style".utf8)
+        let noscriptBytes = Array("noscript".utf8)
+        var missingClose = Set<UInt8>()
+        var out: [UInt8] = []
+        out.reserveCapacity(n)
+        var i = 0
+
+        while i < n {
+            if bytes[i] == 0x3C, i < lastGT {
+                let matchedTag: (id: UInt8, name: [UInt8])?
+                if matchesASCII(bytes, at: i + 1, literal: scriptBytes),
+                   i + 1 + scriptBytes.count < n, !isASCIIWordByte(bytes[i + 1 + scriptBytes.count]) {
+                    matchedTag = (1, scriptBytes)
+                } else if matchesASCII(bytes, at: i + 1, literal: styleBytes),
+                          i + 1 + styleBytes.count < n, !isASCIIWordByte(bytes[i + 1 + styleBytes.count]) {
+                    matchedTag = (2, styleBytes)
+                } else if matchesASCII(bytes, at: i + 1, literal: noscriptBytes),
+                          i + 1 + noscriptBytes.count < n, !isASCIIWordByte(bytes[i + 1 + noscriptBytes.count]) {
+                    matchedTag = (3, noscriptBytes)
+                } else {
+                    matchedTag = nil
+                }
+
+                if let tag = matchedTag, !missingClose.contains(tag.id) {
+                    var openEnd = i + 1 + tag.name.count
+                    while openEnd <= lastGT && bytes[openEnd] != 0x3E { openEnd += 1 }
+                    if openEnd <= lastGT && bytes[openEnd] == 0x3E {
+                        var j = openEnd + 1
+                        var closedAt: Int?
+                        while j + 2 + tag.name.count <= lastGT {
+                            if bytes[j] == 0x3C && bytes[j + 1] == 0x2F
+                                && matchesASCII(bytes, at: j + 2, literal: tag.name) {
+                                var k = j + 2 + tag.name.count
+                                while k <= lastGT && isASCIIWhitespaceByte(bytes[k]) { k += 1 }
+                                if k <= lastGT && bytes[k] == 0x3E {
+                                    closedAt = k + 1
+                                    break
+                                }
+                            }
+                            j += 1
+                        }
+                        if let closedAt {
+                            i = closedAt
+                            continue
+                        } else {
+                            missingClose.insert(tag.id)
+                        }
+                    }
+                }
+            }
+            out.append(bytes[i])
+            i += 1
+        }
+        return String(decoding: out, as: UTF8.self)
+    }
+
+    /// Single-pass O(N) extractor for `<meta ...>` and `<link ...>` tags within a bounded prefix window.
+    private static func extractTagsLinear(named tagName: String, in html: String) -> [String] {
+        let allBytes = Array(html.utf8)
+        let scanEnd = min(allBytes.count, maxMetadataScanBytes)
+        guard scanEnd > 0 else { return [] }
+        var lastGT = -1
+        for idx in stride(from: scanEnd - 1, through: 0, by: -1) {
+            if allBytes[idx] == 0x3E { lastGT = idx; break }
+        }
+        guard lastGT >= 0 else { return [] }
+
+        let nameBytes = Array(tagName.lowercased().utf8)
+        let nameLen = nameBytes.count
+        var tags: [String] = []
+        var i = 0
+        while i < lastGT {
+            if allBytes[i] == 0x3C,
+               i + 1 + nameLen <= lastGT,
+               matchesASCII(allBytes, at: i + 1, literal: nameBytes),
+               !isASCIIWordByte(allBytes[i + 1 + nameLen]) {
+                let tagLimit = min(lastGT, i + maxSingleTagBytes)
+                var j = i + 1 + nameLen
+                var quote: UInt8 = 0
+                var foundEnd = -1
+                while j <= tagLimit {
+                    let b = allBytes[j]
+                    if quote != 0 {
+                        if b == quote { quote = 0 }
+                    } else if b == 0x22 || b == 0x27 {
+                        quote = b
+                    } else if b == 0x3E {
+                        foundEnd = j
+                        break
+                    }
+                    j += 1
+                }
+                if foundEnd >= 0 {
+                    tags.append(String(decoding: allBytes[i...foundEnd], as: UTF8.self))
+                    i = foundEnd + 1
+                    continue
+                }
+                // Unclosed tag: advance past `<name` without quadratic rescanning.
+                i += 1 + nameLen
+                continue
+            }
+            i += 1
+        }
+        return tags
+    }
+
+    private static func extractFirstTitleLinear(in html: String) -> String? {
+        let allBytes = Array(html.utf8)
+        let scanEnd = min(allBytes.count, maxMetadataScanBytes)
+        guard scanEnd > 0 else { return nil }
+        let titleBytes = Array("title".utf8)
+        var i = 0
+        while i + 7 < scanEnd {
+            if allBytes[i] == 0x3C,
+               matchesASCII(allBytes, at: i + 1, literal: titleBytes),
+               !isASCIIWordByte(allBytes[i + 6]) {
+                var openEnd = i + 6
+                while openEnd < scanEnd && allBytes[openEnd] != 0x3E { openEnd += 1 }
+                guard openEnd < scanEnd else { return nil }
+                var j = openEnd + 1
+                while j + 7 < scanEnd {
+                    if allBytes[j] == 0x3C && allBytes[j + 1] == 0x2F
+                        && matchesASCII(allBytes, at: j + 2, literal: titleBytes) {
+                        var k = j + 7
+                        while k < scanEnd && isASCIIWhitespaceByte(allBytes[k]) { k += 1 }
+                        if k < scanEnd && allBytes[k] == 0x3E {
+                            return String(decoding: allBytes[(openEnd + 1)..<j], as: UTF8.self)
+                        }
+                    }
+                    j += 1
+                }
+                return nil
+            }
+            i += 1
+        }
+        return nil
+    }
+
     private static func parseMetaTags(in html: String) -> [String: String] {
         var result: [String: String] = [:]
-        let ns = html as NSString
-        for match in metaTagRegex.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
-            let tag = ns.substring(with: match.range)
+        for tag in extractTagsLinear(named: "meta", in: html) {
             let attrs = parseAttributes(in: tag)
             guard let key = (attrs["property"] ?? attrs["name"] ?? attrs["itemprop"])?.lowercased(),
                   let content = attrs["content"] else { continue }
@@ -1453,9 +1649,7 @@ public actor ChatLinkService {
     static func extractIconURLs(in html: String, base: URL) -> [URL] {
         var scored: [(url: URL, score: Int)] = []
         var seen = Set<URL>()
-        let ns = html as NSString
-        for match in linkTagRegex.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
-            let tag = ns.substring(with: match.range)
+        for tag in extractTagsLinear(named: "link", in: html) {
             let attrs = parseAttributes(in: tag)
             guard let relRaw = attrs["rel"]?.lowercased(),
                   let hrefRaw = attrs["href"] else { continue }
@@ -1577,9 +1771,7 @@ public actor ChatLinkService {
 
     static func meta(_ name: String, in html: String) -> String? {
         let lower = name.lowercased()
-        let ns = html as NSString
-        for match in metaTagRegex.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
-            let tag = ns.substring(with: match.range)
+        for tag in extractTagsLinear(named: "meta", in: html) {
             let attrs = parseAttributes(in: tag)
             if (attrs["property"] ?? attrs["name"])?.lowercased() == lower {
                 return attrs["content"]

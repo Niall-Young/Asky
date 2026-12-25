@@ -615,4 +615,121 @@ struct NotepadStoreTests {
         let codeTrailing = NotepadMarkdownFormatter.apply(.inlineCode, to: "`foo`", selectedRange: NSRange(location: 1, length: 4))
         #expect(codeTrailing == NotepadMarkdownEdit(text: "foo", selectedRange: NSRange(location: 0, length: 3)))
     }
+
+    @Test
+    func corruptLegacyNotepadV1BacksUpWithoutHidingOrDeadlockingExistingNotes() throws {
+        let (root, store, notepad) = try Self.makeTempStore()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let existing = try notepad.createNote(content: "# Existing Note\nPreserved body", now: Self.date(offsetSeconds: 10))
+        store.setSetting(NotepadStore.storageKey, "{corrupt")
+
+        let loaded = notepad.loadState()
+        #expect(loaded.notes.map(\.id) == [existing.id])
+        #expect(loaded.notes.first?.content == existing.content)
+        #expect(store.setting(NotepadStore.storageKey) == nil)
+
+        let backupRows = try store.db.query("SELECT key, value FROM settings WHERE key LIKE 'notepad.v1.corrupt.%'")
+        #expect(backupRows.count == 1)
+        #expect(backupRows.first?.string("value") == "{corrupt")
+
+        // All subsequent mutations must succeed without deadlock.
+        let created = try notepad.createNote(content: "Second note", now: Self.date(offsetSeconds: 20))
+        let updated = try notepad.updateNote(id: created.id, content: "Second note updated", now: Self.date(offsetSeconds: 30))
+        #expect(updated?.content == "Second note updated")
+        let deleted = try notepad.deleteNote(id: created.id)
+        #expect(deleted.remaining.map(\.id) == [existing.id])
+        try notepad.clearAllNotes()
+        #expect(notepad.notes().isEmpty)
+    }
+
+    @Test
+    func fastSingleDeleteAndBulkSearchStayResponsiveAndAccurate() throws {
+        let (root, _, notepad) = try Self.makeTempStore()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let filler = String(repeating: "这是一段用于压测检索和删除性能的常规中文与英文 mixed note body 1234567890。\n", count: 220)
+        var bulkNotes: [NoteItem] = []
+        bulkNotes.reserveCapacity(500)
+        for i in 0..<500 {
+            let extra = (i == 250) ? "\n特别命中关键词：会议纪要 🚀 AlphaBeta" : ""
+            let ts = Self.date(offsetSeconds: TimeInterval(i))
+            bulkNotes.append(NoteItem(id: "note-\(i)", content: "# Note \(i)\n\(filler)\(extra)", createdAt: ts, updatedAt: ts))
+        }
+        try notepad.saveState(NotepadState(notes: bulkNotes, lastSelectedNoteID: "note-499"))
+
+        // Lightweight removeNote(id:) must avoid loading note bodies and complete well under 50ms.
+        let delStart = ContinuousClock.now
+        let nextSelected = try notepad.removeNote(id: "note-499")
+        let delElapsed = delStart.duration(to: .now)
+        #expect(nextSelected == "note-498")
+        #expect(delElapsed < .milliseconds(50))
+
+        // In-memory search on ~500 x 16KB corpus (~8MB) and isolated SQLite search must match identically.
+        let sorted = NotepadStore.sortedNotes(bulkNotes.filter { $0.id != "note-499" })
+        let searchStart = ContinuousClock.now
+        let cjkHits = NotepadStore.search("会议", in: sorted)
+        let asciiHits = NotepadStore.search("alphabeta", in: sorted)
+        let emojiHits = NotepadStore.search("🚀", in: sorted)
+        let searchElapsed = searchStart.duration(to: .now)
+
+        #expect(searchElapsed < .milliseconds(250))
+        #expect(cjkHits.map(\.id) == ["note-250"])
+        #expect(asciiHits.map(\.id) == ["note-250"])
+        #expect(emojiHits.map(\.id) == ["note-250"])
+        #expect(notepad.searchNotes("会议").map(\.id) == ["note-250"])
+        #expect(notepad.searchNotes("AlphaBeta").map(\.id) == ["note-250"])
+    }
+
+    @Test
+    func formatterNeverSplitsEmojiSurrogatePairsAcrossAllActions() {
+        func containsLoneSurrogate(_ text: String) -> Bool {
+            let ns = text as NSString
+            var i = 0
+            while i < ns.length {
+                let u = ns.character(at: i)
+                if u >= 0xD800 && u <= 0xDBFF {
+                    guard i + 1 < ns.length else { return true }
+                    let next = ns.character(at: i + 1)
+                    guard next >= 0xDC00 && next <= 0xDFFF else { return true }
+                    i += 2
+                    continue
+                }
+                if u >= 0xDC00 && u <= 0xDFFF {
+                    return true
+                }
+                i += 1
+            }
+            return false
+        }
+
+        let source = "🚀hello" // 🚀 occupies UTF-16 [0, 2); location 1 is inside the surrogate pair.
+        for action in NotepadMarkdownAction.allCases {
+            for badRange in [NSRange(location: 1, length: 0), NSRange(location: 1, length: 2)] {
+                let edit = NotepadMarkdownFormatter.apply(action, to: source, selectedRange: badRange)
+                #expect(!containsLoneSurrogate(edit.text), "Lone surrogate produced by \(action) for range \(badRange)")
+                #expect(NSMaxRange(edit.selectedRange) <= (edit.text as NSString).length)
+            }
+        }
+    }
+
+    @Test
+    func searchNotesMatchesInMemoryRecallForUnicodeCaseFoldingAndDerivedTitles() throws {
+        let (root, _, notepad) = try Self.makeTempStore()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let n1 = try notepad.createNote(content: "# äpfel kuchen\nBody 1", now: Self.date(offsetSeconds: 10))
+        let n2 = try notepad.createNote(content: "> ## Äpfel Strudel\nBody 2", now: Self.date(offsetSeconds: 20))
+        let n3 = try notepad.createNote(content: "- [x] CAFÉ Menu\nBody 3", now: Self.date(offsetSeconds: 30))
+        let n4 = try notepad.createNote(content: "1. café notes\nBody 4", now: Self.date(offsetSeconds: 40))
+
+        let all = notepad.notes()
+        for query in ["äpfel", "Äpfel", "café", "CAFÉ", "Strudel"] {
+            let expected = NotepadStore.search(query, in: all).map(\.id)
+            let actual = notepad.searchNotes(query).map(\.id)
+            #expect(actual == expected, "Recall mismatch for query '\(query)'")
+        }
+        #expect(notepad.searchNotes("äpfel").map(\.id) == [n2.id, n1.id])
+        #expect(notepad.searchNotes("café").map(\.id) == [n4.id, n3.id])
+    }
 }

@@ -43,6 +43,11 @@ public enum HapticFeedback {
         static let mediumActuationID: Int32 = 4
         static let strongActuationID: Int32 = 6
 
+        private nonisolated(unsafe) static let frameworkHandle: UnsafeMutableRawPointer? = dlopen(
+            "/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport",
+            RTLD_NOW
+        )
+
         static let shared = PrivateMultitouchBridge()
 
         let products: [String]
@@ -56,10 +61,7 @@ public enum HapticFeedback {
 
         private init() {
             let devices = Self.discoverMultitouchDevices()
-            guard let handle = dlopen(
-                "/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport",
-                RTLD_NOW
-            ),
+            guard let handle = Self.frameworkHandle,
             let createSym = dlsym(handle, "MTActuatorCreateFromDeviceID"),
             let openSym = dlsym(handle, "MTActuatorOpen"),
             let actuateSym = dlsym(handle, "MTActuatorActuate") else {

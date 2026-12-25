@@ -18,9 +18,14 @@ struct ScreenshotPinCallbacks {
 @MainActor
 final class ScreenshotPinManager {
     private var controllers: [UUID: ScreenshotPinWindowController] = [:]
+    private let makePanel: @MainActor (CGRect) -> ScreenshotPinPanel
     private let makeCallbacks: (CGFloat) -> ScreenshotPinCallbacks
 
-    init(makeCallbacks: @escaping (CGFloat) -> ScreenshotPinCallbacks) {
+    init(
+        makePanel: @escaping @MainActor (CGRect) -> ScreenshotPinPanel = ScreenshotPinPanel.init(contentRect:),
+        makeCallbacks: @escaping (CGFloat) -> ScreenshotPinCallbacks
+    ) {
+        self.makePanel = makePanel
         self.makeCallbacks = makeCallbacks
     }
 
@@ -47,6 +52,7 @@ final class ScreenshotPinManager {
             initialScreenRect: initialScreenRect,
             scaleFactor: scaleFactor,
             callbacks: makeCallbacks(scaleFactor),
+            makePanel: makePanel,
             onClose: { [weak self] closedID in
                 self?.controllers.removeValue(forKey: closedID)
             },
@@ -1300,11 +1306,11 @@ private struct PinBottomPillHUD: View {
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 4)
-            .nativeGlassBackground(
+            .interactiveGlassSurface(
                 in: Capsule(),
-                interactive: true,
                 followsLiquidGlassSetting: true,
-                matchesActiveAppearance: true
+                matchesActiveAppearance: true,
+                illumination: false
             )
             .modifier(ConditionalLegacyFloatingShadow(enabled: showsLegacyShadow, radius: 12, y: 4))
 
@@ -1361,29 +1367,20 @@ private struct PinGlassCircleButton: View {
     var shortcut: String? = nil
     var showsLegacyShadow: Bool = true
     let action: () -> Void
-    @State private var hovered = false
 
     var body: some View {
         Button(action: action) {
             Image(mingCute: symbol, size: iconSize)
                 .foregroundStyle(ThemeColor.kText)
                 .frame(width: diameter, height: diameter)
-                .background(
-                    Circle()
-                        .fill(hovered ? AnyShapeStyle(ThemeColor.kInteractionHover) : AnyShapeStyle(Color.clear))
-                )
-                .nativeGlassBackground(
+                .interactiveGlassSurface(
                     in: Circle(),
-                    interactive: true,
                     followsLiquidGlassSetting: true,
                     matchesActiveAppearance: true
                 )
                 .modifier(ConditionalLegacyFloatingShadow(enabled: showsLegacyShadow, radius: 8, y: 2))
-                .contentShape(Circle())
         }
-        .buttonStyle(.pressless)
-        .actionArrowCursor()
-        .onHover { hovered = $0 }
+        .buttonStyle(.pressScale)
         .screenshotTooltip(tooltip, shortcut: shortcut)
     }
 }
@@ -1392,22 +1389,16 @@ private struct PinGlassPillButton: View {
     let symbol: String
     let tooltip: String
     let action: () -> Void
-    @State private var hovered = false
 
     var body: some View {
         Button(action: action) {
             Image(mingCute: symbol, size: 16.5)
                 .foregroundStyle(ThemeColor.kText)
                 .frame(width: 32, height: 28)
-                .background(
-                    Capsule()
-                        .fill(hovered ? AnyShapeStyle(ThemeColor.kInteractionHover) : AnyShapeStyle(Color.clear))
-                )
                 .contentShape(Capsule())
+                .glassHoverFeedback(in: Capsule(), legacyOnly: true, followsLiquidGlassSetting: true)
         }
-        .buttonStyle(.pressless)
-        .actionArrowCursor()
-        .onHover { hovered = $0 }
+        .buttonStyle(.pressScale)
         .accessibilityLabel(tooltip)
         .screenshotTooltip(tooltip)
     }

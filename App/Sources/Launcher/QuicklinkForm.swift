@@ -142,9 +142,10 @@ private struct QuicklinkIconPicker: View {
                     .rotationEffect(.degrees(overlay?.isOpen("quicklink-icon") == true ? 180 : 0))
             }
             .frame(width: 44, height: 28)
-            .contentShape(Rectangle())
+            .contentShape(RoundedRectangle(cornerRadius: 8))
+            .glassHoverFeedback(in: RoundedRectangle(cornerRadius: 8))
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(.pressScale)
         .background(ChatBubbleAnchorReader(box: anchor).allowsHitTesting(false))
         .accessibilityIdentifier("quicklink-icon-picker")
         .help(L10n.text("图标"))
@@ -170,10 +171,10 @@ struct QuicklinkIconGrid: View {
                         .frame(width: 32, height: 32)
                         .background(choice == symbol ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
                                     in: RoundedRectangle(cornerRadius: 8))
-                        .contentShape(Rectangle())
+                        .contentShape(RoundedRectangle(cornerRadius: 8))
+                        .glassHoverFeedback(in: RoundedRectangle(cornerRadius: 8))
                 }
-                .buttonStyle(.pressless)
-                .glassHoverFeedback(in: RoundedRectangle(cornerRadius: 8))
+                .buttonStyle(.pressScale)
                 .accessibilityIdentifier("quicklink-icon-" + choice)
                 .accessibilityLabel(choice)
                 .accessibilityAddTraits(choice == symbol ? .isSelected : [])

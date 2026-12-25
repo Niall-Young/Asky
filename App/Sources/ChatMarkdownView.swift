@@ -198,21 +198,80 @@ private struct MarkdownColumn: Layout {
     }
 }
 
+private struct ChatMarkdownEphemeralStreamingKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private extension EnvironmentValues {
+    var chatMarkdownEphemeralStreaming: Bool {
+        get { self[ChatMarkdownEphemeralStreamingKey.self] }
+        set { self[ChatMarkdownEphemeralStreamingKey.self] = newValue }
+    }
+}
+
+/// Single-slot local cache for an actively streaming, unfinished Markdown block so
+/// 30fps temporary prefixes never thrash the global 256-slot `ChatMarkdownCache`.
+@MainActor
+private final class EphemeralBlockCache {
+    private var galleryKey: String?
+    private var galleryValue: [ChatGalleryPart] = []
+    private var markdownKey: String?
+    private var markdownValue: MarkdownContent?
+    private var paragraphKey: String?
+    private var paragraphValue: String?
+
+    func markdownContent(for content: String) -> MarkdownContent {
+        if markdownKey == content, let markdownValue { return markdownValue }
+        let parsed = MarkdownContent(ChatMarkdownView.prepareMarkdown(content))
+        markdownKey = content
+        markdownValue = parsed
+        return parsed
+    }
+
+    func galleryParts(for text: String) -> [ChatGalleryPart] {
+        if galleryKey == text { return galleryValue }
+        let mathMarkdown = ChatMarkdownView.prepareMath(text)
+        let parts: [ChatGalleryPart]
+        if mathMarkdown.contains("![") || mathMarkdown.contains("<!-- end list -->") {
+            parts = ChatImageGalleryContent.parts(
+                markdownContent(for: mathMarkdown).renderMarkdown()
+            )
+        } else {
+            let trimmed = mathMarkdown.trimmingCharacters(in: .newlines)
+            parts = trimmed.isEmpty ? [] : [.markdown(trimmed)]
+        }
+        galleryKey = text
+        galleryValue = parts
+        return parts
+    }
+
+    func paragraph(for source: String) -> String {
+        if paragraphKey == source, let paragraphValue { return paragraphValue }
+        let rendered = markdownContent(for: source).renderMarkdown()
+        paragraphKey = source
+        paragraphValue = rendered
+        return rendered
+    }
+}
+
 // Stable subtrees bound the diff to the last few blocks. Native selection still
 // traverses every text view in document order, including across page boundaries.
 private struct MarkdownPage: View, Equatable {
     let blocks: [String]
     let compactQuote: Bool
-    var lastBlockStreaming = false
+    var ephemeralLastBlock = false
 
     var body: some View {
         MarkdownColumn {
             ForEach(blocks.indices, id: \.self) { index in
+                let ephemeral = ephemeralLastBlock && index == blocks.count - 1
                 ChatMarkdownView(
                     text: blocks[index],
                     compactQuote: compactQuote,
-                    isStreaming: lastBlockStreaming && index == blocks.count - 1
-                ).equatable()
+                    isEphemeralStreaming: ephemeral
+                )
+                .equatable()
+                .environment(\.chatMarkdownEphemeralStreaming, ephemeral)
             }
         }
     }
@@ -228,7 +287,9 @@ struct ChatMarkdownView: View, Equatable {
     /// Markdown, LaTeX formulas, tables, and code blocks keep their real structure.
     var compactQuote: Bool = false
     var isStreaming = false
+    var isEphemeralStreaming = false
     @State private var streamingBlocks = StreamingMarkdownBlocks()
+    @State private var ephemeralCache = EphemeralBlockCache()
     @Environment(\.chatSelectionGroup) private var replySelection
     @State private var localSelection = ChatSelectionGroup()
     private var selectionGroup: ChatSelectionGroup { replySelection ?? localSelection }
@@ -236,7 +297,8 @@ struct ChatMarkdownView: View, Equatable {
     @Environment(\.chatMarkdownInBubble) private var inBubble
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.text == rhs.text && lhs.fileDirectory == rhs.fileDirectory && lhs.compactQuote == rhs.compactQuote && lhs.isStreaming == rhs.isStreaming
+        lhs.text == rhs.text && lhs.fileDirectory == rhs.fileDirectory && lhs.compactQuote == rhs.compactQuote
+            && lhs.isStreaming == rhs.isStreaming && lhs.isEphemeralStreaming == rhs.isEphemeralStreaming
     }
 
     private var resolvedFontSize: CGFloat { compactQuote ? 12.5 : MarkdownTextStyle.preview.fontSize }
@@ -252,6 +314,9 @@ struct ChatMarkdownView: View, Equatable {
             let trimmed = text.trimmingCharacters(in: .newlines)
             return trimmed.isEmpty ? [] : [.markdown(trimmed)]
         }
+        if isEphemeralStreaming {
+            return ephemeralCache.galleryParts(for: text)
+        }
         return ChatMarkdownCache.shared.galleryParts(for: text)
     }
 
@@ -263,9 +328,12 @@ struct ChatMarkdownView: View, Equatable {
             MarkdownColumn {
                 ForEach(0..<pageCount, id: \.self) { page in
                     let start = page * pageSize
-                    MarkdownPage(blocks: Array(blocks[start..<min(blocks.count, start + pageSize)]),
-                                 compactQuote: compactQuote,
-                                 lastBlockStreaming: isStreaming && page == pageCount - 1).equatable().geometryGroup()
+                    let end = min(blocks.count, start + pageSize)
+                    MarkdownPage(
+                        blocks: Array(blocks[start..<end]),
+                        compactQuote: compactQuote,
+                        ephemeralLastBlock: isStreaming && end == blocks.count
+                    ).equatable().geometryGroup()
                 }
             }
             .environment(\.chatMarkdownInBubble, inBubble && blocks.count == 1)
@@ -273,14 +341,19 @@ struct ChatMarkdownView: View, Equatable {
         } else if fileDirectory == nil, !compactQuote, Self.isProse(text) {
             // A single paragraph still goes through the same parser and the same
             // native selectable view as the MarkdownUI paragraph style.
-            ChatInlineText(markdown: ChatMarkdownCache.shared.paragraph(for: text))
+            let paragraph = isEphemeralStreaming
+                ? ephemeralCache.paragraph(for: text)
+                : ChatMarkdownCache.shared.paragraph(for: text)
+            ChatInlineText(markdown: paragraph)
                 .fixedSize(horizontal: false, vertical: true)
                 .lineSpacing(resolvedLineSpacing)
                 .textSelection(.enabled)
                 .environment(\.chatSelectionGroup, selectionGroup)
                 .environment(\.chatInlineForeground, resolvedForeground)
+                .environment(\.chatMarkdownEphemeralStreaming, isEphemeralStreaming)
         } else {
             rendered
+                .environment(\.chatMarkdownEphemeralStreaming, isEphemeralStreaming)
         }
     }
 
@@ -380,6 +453,64 @@ struct ChatMarkdownView: View, Equatable {
         return true
     }
 
+    private struct MarkdownLineMemo {
+        var failedBackticks = Set<Int>()
+        var bracketMatches: [Int: Int]?
+        var lastCloseAngle: Int?
+        var lastCloseParen: Int?
+
+        mutating func findClosingBackticks(in chars: [Character], from start: Int, length: Int) -> Int? {
+            if failedBackticks.contains(length) { return nil }
+            if let hit = ChatMarkdownView.findClosingBackticks(in: chars, from: start, length: length) {
+                return hit
+            }
+            failedBackticks.insert(length)
+            return nil
+        }
+
+        mutating func closingBracket(for openBracket: Int, in chars: [Character]) -> Int? {
+            if bracketMatches == nil {
+                var table: [Int: Int] = [:]
+                var stack: [Int] = []
+                var j = 0
+                let count = chars.count
+                while j < count {
+                    let ch = chars[j]
+                    if ch == "\\", j + 1 < count { j += 2; continue }
+                    if ch == "`" {
+                        var ticks = 0
+                        while j + ticks < count, chars[j + ticks] == "`" { ticks += 1 }
+                        if let closeStart = findClosingBackticks(in: chars, from: j + ticks, length: ticks) {
+                            j = closeStart + ticks
+                        } else {
+                            j += ticks
+                        }
+                        continue
+                    }
+                    if ch == "[" { stack.append(j) }
+                    else if ch == "]", let open = stack.popLast() { table[open] = j }
+                    j += 1
+                }
+                bracketMatches = table
+            }
+            return bracketMatches?[openBracket]
+        }
+
+        mutating func hasCloseAngle(after index: Int, in chars: [Character]) -> Bool {
+            if lastCloseAngle == nil {
+                lastCloseAngle = chars.lastIndex(of: ">") ?? -1
+            }
+            return (lastCloseAngle ?? -1) > index
+        }
+
+        mutating func hasCloseParen(after index: Int, in chars: [Character]) -> Bool {
+            if lastCloseParen == nil {
+                lastCloseParen = chars.lastIndex(of: ")") ?? -1
+            }
+            return (lastCloseParen ?? -1) > index
+        }
+    }
+
     private static func delimitBareURLsInLine(_ line: String) -> String {
         guard line.range(of: "http", options: .caseInsensitive) != nil
             || line.range(of: "www.", options: .caseInsensitive) != nil else {
@@ -389,6 +520,7 @@ struct ChatMarkdownView: View, Equatable {
         let count = chars.count
         var out = ""
         out.reserveCapacity(count + 16)
+        var memo = MarkdownLineMemo()
         var i = 0
 
         while i < count {
@@ -402,7 +534,7 @@ struct ChatMarkdownView: View, Equatable {
             if ch == "`" {
                 var ticks = 0
                 while i + ticks < count, chars[i + ticks] == "`" { ticks += 1 }
-                if let closeStart = findClosingBackticks(in: chars, from: i + ticks, length: ticks) {
+                if let closeStart = memo.findClosingBackticks(in: chars, from: i + ticks, length: ticks) {
                     out.append(contentsOf: chars[i..<(closeStart + ticks)])
                     i = closeStart + ticks
                     continue
@@ -411,7 +543,7 @@ struct ChatMarkdownView: View, Equatable {
                 i += ticks
                 continue
             }
-            if ch == "<" {
+            if ch == "<", memo.hasCloseAngle(after: i, in: chars) {
                 if hasURLScheme(in: chars, at: i + 1) {
                     var j = i + 1
                     while j < count, chars[j] != ">", !chars[j].isWhitespace { j += 1 }
@@ -428,8 +560,9 @@ struct ChatMarkdownView: View, Equatable {
             }
             if (ch == "[" || (ch == "!" && i + 1 < count && chars[i + 1] == "[")) {
                 let openBracket = ch == "!" ? i + 1 : i
-                if let closeBracket = findClosingBracket(in: chars, openBracket: openBracket),
+                if let closeBracket = memo.closingBracket(for: openBracket, in: chars),
                    closeBracket + 1 < count, chars[closeBracket + 1] == "(",
+                   memo.hasCloseParen(after: closeBracket + 1, in: chars),
                    let closeParen = findLinkDestinationEnd(in: chars, openParen: closeBracket + 1) {
                     out.append(contentsOf: chars[i...closeParen])
                     i = closeParen + 1
@@ -671,6 +804,7 @@ struct ChatMarkdownView: View, Equatable {
         let count = chars.count
         var out = ""
         out.reserveCapacity(count + 8)
+        var memo = MarkdownLineMemo()
         var i = 0
 
         while i < count {
@@ -686,7 +820,7 @@ struct ChatMarkdownView: View, Equatable {
             if ch == "`" {
                 var ticks = 0
                 while i + ticks < count, chars[i + ticks] == "`" { ticks += 1 }
-                if let closeStart = findClosingBackticks(in: chars, from: i + ticks, length: ticks) {
+                if let closeStart = memo.findClosingBackticks(in: chars, from: i + ticks, length: ticks) {
                     out.append(contentsOf: chars[i..<(closeStart + ticks)])
                     i = closeStart + ticks
                     continue
@@ -696,7 +830,7 @@ struct ChatMarkdownView: View, Equatable {
                 continue
             }
             // Preserve autolinks (`<https://...>`, `<http://...>`, `<mailto:...>`).
-            if ch == "<", hasURLScheme(in: chars, at: i + 1) {
+            if ch == "<", memo.hasCloseAngle(after: i, in: chars), hasURLScheme(in: chars, at: i + 1) {
                 var j = i + 1
                 while j < count, chars[j] != ">", !chars[j].isWhitespace { j += 1 }
                 if j < count, chars[j] == ">" {
@@ -706,7 +840,7 @@ struct ChatMarkdownView: View, Equatable {
                 }
             }
             // Preserve Markdown link/image destinations `](...)`.
-            if ch == "]", i + 1 < count, chars[i + 1] == "(" {
+            if ch == "]", i + 1 < count, chars[i + 1] == "(", memo.hasCloseParen(after: i + 1, in: chars) {
                 if let closeParen = findLinkDestinationEnd(in: chars, openParen: i + 1) {
                     out.append(contentsOf: chars[i...closeParen])
                     i = closeParen + 1
@@ -830,11 +964,13 @@ struct ChatMarkdownView: View, Equatable {
     private func markdown(_ content: String, standaloneCodeBlock: Bool = false) -> some View {
         let fileDirectory = fileDirectory
         let isCompact = compactQuote
-        let streamingNow = isStreaming || Self.hasUnclosedCodeFence(content)
+        let streamingNow = isStreaming || isEphemeralStreaming || Self.hasUnclosedCodeFence(content)
         let fontSize = resolvedFontSize
         let lineSpacing = resolvedLineSpacing
         let foregroundTheme = resolvedForeground
-        let parsed = ChatMarkdownCache.shared.markdownContent(for: content)
+        let parsed = isEphemeralStreaming
+            ? ephemeralCache.markdownContent(for: content)
+            : ChatMarkdownCache.shared.markdownContent(for: content)
         return Markdown(parsed, baseURL: fileDirectory, imageBaseURL: fileDirectory)
             // The default theme is basic; setting it here would override the block styles below.
             .markdownTextStyle {
@@ -1098,11 +1234,15 @@ private final class ChatMarkdownCache {
 
     func parsedInline(_ markdown: String) -> AttributedString {
         if let hit = inlineCache[markdown] { return hit }
-        let sanitized = ChatMarkdownView.prepareMarkdown(markdown)
-        let parsed = (try? AttributedString(markdown: sanitized,
-            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(markdown)
+        let parsed = parseInlineUncached(markdown)
         inlineCache[markdown] = parsed
         return parsed
+    }
+
+    func parseInlineUncached(_ markdown: String) -> AttributedString {
+        let sanitized = ChatMarkdownView.prepareMarkdown(markdown)
+        return (try? AttributedString(markdown: sanitized,
+            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(markdown)
     }
 
     func bulletAttachment(for bullet: ChatListBullet, color: NSColor) -> NSTextAttachment {
@@ -1675,6 +1815,14 @@ private final class ChatTableScrollMonitor {
 
     private func handle(_ event: NSEvent) -> Bool {
         entries.removeAll { $0.observer == nil }
+        if entries.isEmpty {
+            activeObserver = nil
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+            return false
+        }
         guard let window = event.window else { return false }
         if let activeObserver, activeObserver.window === window, activeObserver.isTrackingHorizontal {
             let consumed = activeObserver.consumeScrollEvent(event)
@@ -2180,6 +2328,7 @@ struct ChatInlineText: View {
     var nonInteractive = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.chatInlineForeground) private var foreground
+    @Environment(\.chatMarkdownEphemeralStreaming) private var isEphemeralStreaming
     @State private var images = ChatInlineImages()
     @State private var sourceNames: [URL: String] = [:]
     @State private var baselineBox = ChatInlineBaselineBox()
@@ -2206,7 +2355,9 @@ struct ChatInlineText: View {
     }
 
     var body: some View {
-        let content = literal ? AttributedString(markdown) : Self.parsed(markdown)
+        let content = literal
+            ? AttributedString(markdown)
+            : (isEphemeralStreaming ? ChatMarkdownCache.shared.parseInlineUncached(markdown) : Self.parsed(markdown))
         let mayHaveLinks = !literal && (markdown.contains("](") || markdown.contains("http"))
         let mayHaveImages = !literal && markdown.contains("![")
         let sources = mayHaveLinks ? ChatSourceTextView.sources(in: content) : []
@@ -2460,6 +2611,7 @@ private struct ChatInlineNativeText: NSViewRepresentable {
     @Environment(\.chatCopyFeedbackAction) private var copyFeedbackAction
     @Environment(\.chatBubbleContextActions) private var bubbleContextActions
     @Environment(\.chatSelectionGroup) private var selectionGroup
+    @Environment(\.chatMarkdownEphemeralStreaming) private var isEphemeralStreaming
     let images: ChatInlineImages
     let sourceName: String?
     let foreground: NSColor
@@ -2473,6 +2625,92 @@ private struct ChatInlineNativeText: NSViewRepresentable {
     final class Measurement {
         var lastRenderKey: ChatInlineTextMeasurer.RenderKey?
         var entry: ChatInlineTextMeasurer.Entry?
+
+        private struct StreamingCodeCache {
+            let language: SyntaxLanguage
+            let isDark: Bool
+            let fontSize: CGFloat
+            let foreground: NSColor
+            var completedPrefix: String
+            var completedStyled: NSAttributedString
+        }
+        private var streamingCodeCache: StreamingCodeCache?
+
+        private static func hasMultilineDelimiter(_ text: String) -> Bool {
+            text.contains("/*") || text.contains("*/") || text.contains("\"\"\"") || text.contains("'''") || text.contains("`")
+        }
+
+        /// Incrementally highlights growing streaming code blocks by reusing already-highlighted
+        /// completed lines, avoiding O(N^2) full-block re-lexing on every 30fps streaming frame.
+        func highlightStreamingCode(
+            _ raw: String,
+            language: SyntaxLanguage,
+            font: NSFont,
+            foreground: NSColor,
+            paragraph: NSParagraphStyle,
+            scheme: ColorScheme
+        ) -> NSAttributedString {
+            let isDark = scheme == .dark
+            let baseAttrs: [NSAttributedString.Key: Any] = [
+                .font: font,
+                .foregroundColor: foreground,
+                .paragraphStyle: paragraph
+            ]
+            if let cached = streamingCodeCache,
+               cached.language == language,
+               cached.isDark == isDark,
+               cached.fontSize == font.pointSize,
+               cached.foreground == foreground,
+               !cached.completedPrefix.isEmpty,
+               raw.hasPrefix(cached.completedPrefix) {
+                let tail = String(raw.dropFirst(cached.completedPrefix.count))
+                if !Self.hasMultilineDelimiter(tail) {
+                    let combined = NSMutableAttributedString(attributedString: cached.completedStyled)
+                    let tailStyled = NSMutableAttributedString(string: tail, attributes: baseAttrs)
+                    if !tail.isEmpty {
+                        MarkdownTextStyle.highlight(tail, as: language, in: tailStyled, scheme: scheme)
+                        combined.append(tailStyled)
+                    }
+                    if let lastNewline = tail.lastIndex(of: "\n") {
+                        let newCompletedLen = tail.distance(from: tail.startIndex, to: tail.index(after: lastNewline))
+                        let completedTail = String(tail.prefix(newCompletedLen))
+                        let nextPrefix = cached.completedPrefix + completedTail
+                        let nextPrefixUTF16 = (nextPrefix as NSString).length
+                        if nextPrefixUTF16 <= combined.length {
+                            streamingCodeCache?.completedPrefix = nextPrefix
+                            streamingCodeCache?.completedStyled = combined.attributedSubstring(
+                                from: NSRange(location: 0, length: nextPrefixUTF16)
+                            )
+                        }
+                    }
+                    return combined
+                }
+            }
+
+            let full = NSMutableAttributedString(string: raw, attributes: baseAttrs)
+            MarkdownTextStyle.highlight(raw, as: language, in: full, scheme: scheme)
+            if !Self.hasMultilineDelimiter(raw), let lastNewline = raw.lastIndex(of: "\n") {
+                let prefix = String(raw[...lastNewline])
+                let prefixUTF16 = (prefix as NSString).length
+                if prefixUTF16 <= full.length {
+                    streamingCodeCache = StreamingCodeCache(
+                        language: language,
+                        isDark: isDark,
+                        fontSize: font.pointSize,
+                        foreground: foreground,
+                        completedPrefix: prefix,
+                        completedStyled: full.attributedSubstring(from: NSRange(location: 0, length: prefixUTF16))
+                    )
+                }
+            } else {
+                streamingCodeCache = nil
+            }
+            return full
+        }
+
+        func clearStreamingCodeCache() {
+            streamingCodeCache = nil
+        }
 
         var naturalWidth: CGFloat {
             guard let entry else { return 2 }
@@ -2600,20 +2838,32 @@ private final class ChatSourceTextViewPool {
         guard context.coordinator.lastRenderKey != renderKey else { return }
         context.coordinator.lastRenderKey = renderKey
 
-        let entry = ChatInlineTextMeasurer.shared.entry(for: renderKey) {
+        let buildAttributed: () -> (NSAttributedString, Bool) = {
             let result = NSMutableAttributedString()
             let paragraph = typography.paragraph(monospaced: monospaced)
             var hasSources = false
             if monospaced, let syntaxLanguage {
                 let raw = String(content.characters)
                 let font = NSFont.monospacedSystemFont(ofSize: monospacedFontSize, weight: .regular)
-                let styled = NSMutableAttributedString(string: raw, attributes: [
-                    .font: font,
-                    .foregroundColor: foreground,
-                    .paragraphStyle: paragraph
-                ])
-                MarkdownTextStyle.highlight(raw, as: syntaxLanguage, in: styled, scheme: colorScheme)
-                result.append(styled)
+                if isEphemeralStreaming {
+                    result.append(context.coordinator.highlightStreamingCode(
+                        raw,
+                        language: syntaxLanguage,
+                        font: font,
+                        foreground: foreground,
+                        paragraph: paragraph,
+                        scheme: colorScheme
+                    ))
+                } else {
+                    context.coordinator.clearStreamingCodeCache()
+                    let styled = NSMutableAttributedString(string: raw, attributes: [
+                        .font: font,
+                        .foregroundColor: foreground,
+                        .paragraphStyle: paragraph
+                    ])
+                    MarkdownTextStyle.highlight(raw, as: syntaxLanguage, in: styled, scheme: colorScheme)
+                    result.append(styled)
+                }
             } else if let bullet {
                 let attachment = ChatMarkdownCache.shared.bulletAttachment(for: bullet, color: foreground)
                 let fragment = NSMutableAttributedString(attachment: attachment)
@@ -2715,6 +2965,13 @@ private final class ChatSourceTextViewPool {
                 result.replaceCharacters(in: range, with: badge.fragment(scheme: colorScheme, contrast: contrast, paragraph: paragraph))
             }
             return (result, hasSources)
+        }
+        let entry: ChatInlineTextMeasurer.Entry
+        if isEphemeralStreaming {
+            let built = buildAttributed()
+            entry = ChatInlineTextMeasurer.Entry(attributedString: built.0, hasSources: built.1)
+        } else {
+            entry = ChatInlineTextMeasurer.shared.entry(for: renderKey, build: buildAttributed)
         }
         context.coordinator.entry = entry
         if let sourceView = view as? ChatSourceTextView {

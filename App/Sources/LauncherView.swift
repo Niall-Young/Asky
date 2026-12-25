@@ -15,9 +15,10 @@ struct LauncherBackButton: View {
             Image(mingCute: "chevron.left", size: LauncherLayout.searchIconSize)
                 .foregroundStyle(ThemeColor.kIconSubtle.color(for: colorScheme))
                 .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
-                .contentShape(Rectangle())
+                .contentShape(Circle())
+                .glassHoverFeedback(in: Circle())
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(.pressScale)
         .accessibilityLabel(L10n.text("返回"))
     }
 }

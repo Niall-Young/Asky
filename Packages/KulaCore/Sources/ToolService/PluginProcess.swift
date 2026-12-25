@@ -18,12 +18,19 @@ final class PluginProcessControl: @unchecked Sendable {
     private var cancelled = false
     private var timedOut = false
     private var signalled = false
-    func launch(_ process: Process) throws {
+    @discardableResult
+    func launch(_ process: Process) throws -> PluginProcessTree.Entry? {
         lock.lock(); defer { lock.unlock() }
         if timedOut { throw ToolError(.timeout, CoreLocalization.text("进程执行超时")) }
         if cancelled { throw CancellationError() }
         try process.run()
-        processes.append(Registration(process: process, identity: PluginProcessTree.identity(of: process.processIdentifier)))
+        let identity = PluginProcessTree.identity(of: process.processIdentifier)
+        processes.append(Registration(process: process, identity: identity))
+        return identity
+    }
+    func unregister(_ process: Process) {
+        lock.lock(); defer { lock.unlock() }
+        processes.removeAll { $0.process === process }
     }
     func check() throws {
         lock.lock(); defer { lock.unlock() }
@@ -36,7 +43,10 @@ final class PluginProcessControl: @unchecked Sendable {
             guard !cancelled else { throw CancellationError() }
             children.append(child)
         }
-        defer { lock.withLock { children.removeAll { $0 === child } } }
+        defer {
+            child.cancel()
+            lock.withLock { children.removeAll { $0 === child } }
+        }
         return try body(child)
     }
 
@@ -54,17 +64,22 @@ final class PluginProcessControl: @unchecked Sendable {
         // own still has a process group whose members keep our pipes open.
         for registration in launched {
             let p = registration.process, pid = p.processIdentifier
-            // Registered once, here. The later SIGKILL escalates to exactly this set — never to a
-            // fresh scan of the old group id, which could hit processes this launch never started.
+            let identity = registration.identity
             // Without a launch identity the group cannot be tied back to this launch, so nothing
             // beyond the direct child is signalled.
-            let tree = registration.identity.map { PluginProcessTree.members(ofGroup: pid, startedAfter: $0) } ?? []
-            if p.isRunning { p.terminate() }
+            let tree = identity.map { PluginProcessTree.members(ofGroup: pid, startedAfter: $0) } ?? []
+            if let identity { PluginProcessTree.signal([identity], SIGTERM) }
+            else if p.isRunning { p.terminate() }
             PluginProcessTree.signal(tree, SIGTERM)
             DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) {
-                // Identity-checked like every other signal: a recycled pid is never hit.
-                if let identity = registration.identity { PluginProcessTree.signal([identity], SIGKILL) }
-                PluginProcessTree.signal(tree, SIGKILL)
+                // Rescan with the same launch identity before escalating to SIGKILL so grandchildren
+                // spawned inside a TERM trap cannot escape; recycled pids are still excluded.
+                let refreshed = identity.map { PluginProcessTree.members(ofGroup: pid, startedAfter: $0) } ?? []
+                var mergedByPID: [pid_t: PluginProcessTree.Entry] = [:]
+                for entry in tree { mergedByPID[entry.pid] = entry }
+                for entry in refreshed { mergedByPID[entry.pid] = entry }
+                if let identity { PluginProcessTree.signal([identity], SIGKILL) }
+                PluginProcessTree.signal(Array(mergedByPID.values), SIGKILL)
             }
         }
     }
@@ -184,11 +199,14 @@ enum PluginProcess {
         p.executableURL = URL(filePath: try self.executable(executable)); p.arguments = arguments
         p.environment = custom ?? environment(); p.currentDirectoryURL = cwd
         p.standardOutput = out; p.standardError = err; p.standardInput = FileHandle.nullDevice
-        try control.launch(p)
+        let identity = try control.launch(p)
         // Always armed, even after the direct child exited: a surviving descendant can still hold
         // both pipes open, and only this deadline keeps the drain from waiting on it forever.
-        let timer = DispatchWorkItem { control.cancel(timedOut: true) }
-        DispatchQueue.global().asyncAfter(deadline: .now() + seconds, execute: timer)
+        // Use a DispatchSourceTimer so cancelling it immediately releases `control`, `p`, and both pipes.
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global())
+        timer.schedule(deadline: .now() + seconds)
+        timer.setEventHandler { control.cancel(timedOut: true) }
+        timer.resume()
         let group = DispatchGroup(), stderr = PluginDataBox()
         group.enter()
         DispatchQueue.global().async {
@@ -198,11 +216,19 @@ enum PluginProcess {
         let stdout = Result { try PluginPipe.drain(out.fileHandleForReading, limit: maxOutput, control: control) }
         group.wait()
         // Cancellation escalates to SIGKILL, so reaping stays bounded even when draining failed.
-        p.waitUntilExit(); timer.cancel()
+        p.waitUntilExit()
+        timer.cancel()
+        if let identity,
+           !PluginProcessTree.members(ofGroup: p.processIdentifier, startedAfter: identity).isEmpty {
+            PluginProcessTree.terminate(p, launched: identity, wait: true)
+        }
+        control.unregister(p)
+        try? out.fileHandleForReading.close()
+        try? err.fileHandleForReading.close()
         let output = try stdout.get(), diagnostic = try stderr.result!.get()
         try control.check()
         return PluginCommandResult(stdout: String(decoding: output, as: UTF8.self),
-                                       stderr: String(decoding: diagnostic, as: UTF8.self), exitCode: p.terminationStatus)
+                                   stderr: String(decoding: diagnostic, as: UTF8.self), exitCode: p.terminationStatus)
     }
     static func command(_ executable: String, _ arguments: [String], cwd: URL? = nil, seconds: Double = 60,
                         environment: [String: String]? = nil) async throws -> PluginCommandResult {

@@ -20,7 +20,7 @@ struct ScreenshotOCRInspector: View {
                             .contentShape(Rectangle())
                             .glassHoverFeedback(in: RoundedRectangle(cornerRadius: 6))
                     }
-                    .buttonStyle(.pressless)
+                    .buttonStyle(.pressScale)
                     .accessibilityLabel(L10n.text("重新识别"))
                     .screenshotTooltip(L10n.text("重新识别"))
                     .disabled(loading)
@@ -99,7 +99,7 @@ struct ScreenshotOCRInspector: View {
                 .contentShape(Rectangle())
                 .glassHoverFeedback(in: RoundedRectangle(cornerRadius: 7))
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(.pressScale)
     }
 }
 

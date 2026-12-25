@@ -872,6 +872,21 @@ final class ChatLinkServiceTests: XCTestCase {
         XCTAssertEqual(preview.post?.prefersOverCoverImage, true)
         XCTAssertEqual(preview.post?.text, "here's the last thing i'll say about software factory")
     }
+
+    func testMalformedUnclosedScriptsAndMetaTagsParseInLinearTime() {
+        let scripts = String(repeating: "<script>var x = 1;", count: 2_000)
+        let metas = String(repeating: "<meta name=\"k\" content=\"v", count: 500)
+        let html = "<html><head><title>Safe Linear Title</title><meta property=\"og:title\" content=\"OG Linear Title\">"
+            + scripts + metas + "</head><body><p>Body</p></body></html>"
+        let url = URL(string: "https://example.com/malformed")!
+
+        let start = ContinuousClock.now
+        let parsed = ChatLinkService.parseHTML(html, base: url, fallbackURL: url)
+        let elapsed = start.duration(to: .now)
+
+        XCTAssertLessThan(elapsed, .milliseconds(200))
+        XCTAssertEqual(parsed.preview.title, "OG Linear Title")
+    }
 }
 
 private final class LinkFixtureProtocol: URLProtocol, @unchecked Sendable {

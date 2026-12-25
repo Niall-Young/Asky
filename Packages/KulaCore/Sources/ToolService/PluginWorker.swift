@@ -1,7 +1,12 @@
 import Foundation
+import Darwin
 import Contracts
 
 enum PluginWorker {
+    private static let maxSessionLogBytes = 1024 * 1024
+    private static let truncationMarker = Data("\n[stderr truncated at 1 MiB]\n".utf8)
+    private static let logLock = NSLock()
+
     static func run(executable: String, arguments: [String], directory: URL, payload: JSONValue,
                     saveState: @escaping @Sendable (JSONValue) throws -> Void) async throws -> JSONValue {
         let control = PluginProcessControl()
@@ -23,6 +28,47 @@ enum PluginWorker {
         } onCancel: { control.cancel() }
     }
 
+    private static func appendLog(_ data: Data, to log: URL) {
+        guard !data.isEmpty else { return }
+        logLock.withLock {
+            if !FileManager.default.fileExists(atPath: log.path) {
+                FileManager.default.createFile(atPath: log.path, contents: nil)
+            }
+            guard let handle = try? FileHandle(forWritingTo: log) else { return }
+            defer { try? handle.close() }
+            _ = try? handle.seekToEnd()
+            try? handle.write(contentsOf: data)
+        }
+    }
+
+    private static func drain(_ readHandle: FileHandle, to log: URL) {
+        let fd = readHandle.fileDescriptor
+        var buffer = [UInt8](repeating: 0, count: 16_384)
+        var written = 0
+        var truncated = false
+        while true {
+            let count = Darwin.read(fd, &buffer, buffer.count)
+            if count < 0 {
+                if errno == EINTR { continue }
+                break
+            }
+            if count == 0 { break }
+            if truncated { continue }
+            let remaining = maxSessionLogBytes - written
+            if count <= remaining {
+                appendLog(Data(buffer[0..<count]), to: log)
+                written += count
+            } else {
+                if remaining > 0 {
+                    appendLog(Data(buffer[0..<remaining]), to: log)
+                    written += remaining
+                }
+                appendLog(truncationMarker, to: log)
+                truncated = true
+            }
+        }
+    }
+
     private static func runSync(
         executable: String,
         arguments: [String],
@@ -31,26 +77,39 @@ enum PluginWorker {
         control: PluginProcessControl,
         saveState: @escaping @Sendable (JSONValue) throws -> Void
     ) throws -> JSONValue {
-        let p = Process(), input = Pipe(), output = Pipe()
+        let p = Process(), input = Pipe(), output = Pipe(), errorPipe = Pipe()
         p.executableURL = URL(filePath: executable); p.arguments = arguments
         p.currentDirectoryURL = directory; p.environment = PluginProcess.environment()
-        p.standardInput = input; p.standardOutput = output
+        p.standardInput = input; p.standardOutput = output; p.standardError = errorPipe
         let log = directory.appending(path: "execution.log")
-        if !FileManager.default.fileExists(atPath: log.path) { FileManager.default.createFile(atPath: log.path, contents: nil) }
-        // Bound the retained diagnostic log between calls.
-        if (try? log.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0 > 1024 * 1024 { try Data().write(to: log) }
-        let diagnostics = try FileHandle(forWritingTo: log); try diagnostics.seekToEnd()
-        p.standardError = diagnostics
-        var launched = false
+        try logLock.withLock {
+            if !FileManager.default.fileExists(atPath: log.path) {
+                FileManager.default.createFile(atPath: log.path, contents: nil)
+            }
+            // Bound the retained diagnostic log between calls.
+            if (try? log.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0 > maxSessionLogBytes {
+                try Data().write(to: log)
+            }
+        }
+        try control.launch(p)
+        let errorReader = errorPipe.fileHandleForReading
+        let stderrDone = DispatchGroup()
+        stderrDone.enter()
+        DispatchQueue.global(qos: .utility).async {
+            defer {
+                try? errorReader.close()
+                stderrDone.leave()
+            }
+            Self.drain(errorReader, to: log)
+        }
         // Cancellation reclaims the worker and any descendant still holding our pipes, then
         // reaps the child; the SIGKILL escalation keeps that wait bounded.
         defer {
             control.cancel()
-            try? diagnostics.close(); try? input.fileHandleForWriting.close(); try? output.fileHandleForReading.close()
-            if launched { p.waitUntilExit() }
+            try? input.fileHandleForWriting.close(); try? output.fileHandleForReading.close()
+            p.waitUntilExit()
+            _ = stderrDone.wait(timeout: .now() + 1.0)
         }
-        try control.launch(p)
-        launched = true
         func send(_ value: JSONValue) throws {
             var data = try JSONEncoder().encode(value); data.append(10)
             try PluginPipe.write(data, to: input.fileHandleForWriting, control: control)

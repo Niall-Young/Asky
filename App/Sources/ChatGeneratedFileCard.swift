@@ -48,7 +48,6 @@ struct ChatGeneratedFileCard: View {
 
     var body: some View {
         let currentSizeLine = sizeLine(exists: exists)
-        let border = SolidWindowPalette.chatCardBorder(contrast: contrast)
         let bubbleShape = UnevenRoundedRectangle(
             cornerRadii: grouping.cornerRadii(
                 for: .leading,
@@ -63,7 +62,7 @@ struct ChatGeneratedFileCard: View {
 
             if exists {
                 Rectangle()
-                    .fill(border)
+                    .fill(SolidWindowPalette.chatCardDivider(contrast: contrast))
                     .frame(height: 1)
 
                 if let preview, preview.hasVisualStage {
@@ -84,9 +83,6 @@ struct ChatGeneratedFileCard: View {
         .frame(width: Self.cardWidth, alignment: .leading)
         .background {
             bubbleShape.fill(SolidWindowPalette.chatBubble(scheme))
-        }
-        .overlay {
-            bubbleShape.strokeBorder(border, lineWidth: 1)
         }
         .clipShape(bubbleShape)
         .contentShape(bubbleShape)
@@ -292,7 +288,8 @@ struct ChatGeneratedFileCard: View {
                 .background(shape.fill(fill))
                 .contentShape(shape)
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(.pressScale)
+        .actionArrowCursor()
         .onHover { hovered.wrappedValue = $0 }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered.wrappedValue)
         .accessibilityLabel(title)

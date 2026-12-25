@@ -336,9 +336,8 @@ struct LauncherActionLabel: View {
 struct LauncherActionButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .nativeGlassBackground(in: Capsule())
-            .contentShape(.interaction, Capsule())
-            .glassHoverFeedback(in: Capsule())
+            .interactiveGlassSurface(in: Capsule())
+            .buttonPressScale(configuration.isPressed)
     }
 }
 
@@ -715,15 +714,16 @@ struct MorphingActionsContainer<MenuContent: View>: View {
     let toggle: () -> Void
     @ViewBuilder let menu: () -> MenuContent
     @State private var buttonSize: CGSize = .zero
+    @State private var isTriggerPressed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
     private var useNativeLiquidGlass: Bool {
-        if #available(macOS 26, *) {
-            return SurfaceCompatibility.supportsLiquidGlass && !reduceTransparency && contrast != .increased
-        }
-        return false
+        SurfaceCompatibility.usesNativeGlassControl(
+            reduceTransparency: reduceTransparency,
+            contrast: contrast
+        )
     }
 
     private var morphAnimation: Animation? {
@@ -760,13 +760,10 @@ struct MorphingActionsContainer<MenuContent: View>: View {
                         alignment: .bottomTrailing
                     )
                     .clipShape(surfaceShape)
-                    .background {
-                        surfaceShape
-                            .fill(.clear)
-                            .glassEffect(.regular, in: surfaceShape)
-                            .glassHoverFeedback(in: surfaceShape, illumination: !isPresented)
-                    }
-                    .glassEffect(.identity)
+                    .glassEffect(isPresented ? .regular : .regular.interactive(), in: surfaceShape)
+                    .contentShape(.interaction, surfaceShape)
+                    .glassHoverFeedback(in: surfaceShape, illumination: !isPresented, legacyOnly: true)
+                    .buttonPressScale(isTriggerPressed && !isPresented)
                 }
             } else {
                 ZStack(alignment: .bottomTrailing) {
@@ -788,13 +785,17 @@ struct MorphingActionsContainer<MenuContent: View>: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         .animation(morphAnimation, value: isPresented)
+        .onChange(of: isPresented) { _, presented in
+            if presented { isTriggerPressed = false }
+        }
+        .onDisappear { isTriggerPressed = false }
     }
 
     private var nativeButton: some View {
         Button(action: toggle) {
             LauncherActionLabel(title: "更多", shortcut: shortcutLabel)
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(PressTrackingButtonStyle(isPressed: $isTriggerPressed))
         .contentShape(.interaction, Capsule())
         .fixedSize()
         .focusable(false)

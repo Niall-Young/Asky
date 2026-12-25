@@ -256,6 +256,48 @@ import Contracts
         #expect(!garbledResult.text.contains("鰔錏"))
     }
 
+    @Test func deferredCompactionCutsTurnEndWriteAmplificationAndCompactsAtThreshold() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "asky-session-defer-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let storage = AgentSessionStorage(root: root)
+
+        var messages: [JSONValue] = [
+            ["role": "user", "content": .string(String(repeating: "context-", count: 8192))]
+        ]
+        let path = try await storage.save(sessionID: "long-session", messages: messages)
+        let url = URL(filePath: path)
+        let initialSnapshotBytes = try Data(contentsOf: url).count
+        #expect(initialSnapshotBytes > 64_000)
+
+        // 20 turn-end saves (checkpoint: false) stay incremental because frame count < 32 and appended bytes < 30%.
+        for turn in 0..<20 {
+            messages.append(["role": "assistant", "content": .string("turn reply \(turn)")])
+            try await storage.save(sessionID: "long-session", messages: messages)
+        }
+        let statsAfter20 = await storage.statistics()
+        // Without deferred compaction, 20 full rewrites would write > 20 * initialSnapshotBytes (> 1.3 MB).
+        #expect(statsAfter20.sessionBytesWritten < initialSnapshotBytes + 8_192)
+        let rawBeforeCompaction = try Data(contentsOf: url)
+        #expect(rawBeforeCompaction.contains(10)) // Snapshot + incremental JSONL frames.
+
+        let reader = AgentSessionStorage(root: root)
+        #expect(try await reader.load(sessionID: "long-session", legacyPath: nil) == messages)
+
+        // Reaching frame 32 triggers full canonical v1 compaction automatically.
+        for turn in 20..<32 {
+            messages.append(["role": "assistant", "content": .string("turn reply \(turn)")])
+            try await storage.save(sessionID: "long-session", messages: messages)
+        }
+        let compactedDisk = try Data(contentsOf: url)
+        let expectedCanonical = JSONValue.object([
+            "version": 1,
+            "sessionID": "long-session",
+            "messages": .array(messages)
+        ]).canonicalData()
+        #expect(compactedDisk == expectedCanonical)
+        #expect(try await reader.load(sessionID: "long-session", legacyPath: nil) == messages)
+    }
+
     private func writeBlankGraphicPDF(to url: URL) throws {
         var box = CGRect(x: 0, y: 0, width: 300, height: 200)
         guard let ctx = CGContext(url as CFURL, mediaBox: &box, nil) else {

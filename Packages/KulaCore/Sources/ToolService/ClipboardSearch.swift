@@ -66,7 +66,7 @@ extension ClipboardAccess {
         var result: [ClipboardItem] = []
         var cursor = before
         while !isCancelled() {
-            let batch = store.page(limit: 128, before: cursor)
+            let batch = store.pageIsolated(limit: 128, before: cursor)
             for item in batch {
                 guard !isCancelled() else { return SearchPage(items: [], cursor: before, hasMore: false) }
                 cursor = item

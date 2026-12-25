@@ -1761,3 +1761,7 @@
 "移交" = "Transférer";
 "有操作等待你的确认" = "Une action attend votre confirmation";
 "AI 任务需要你确认或补充信息" = "Une tâche IA nécessite votre confirmation ou des précisions";
+"Asky 本地数据库可能已损坏" = "La base de données locale d’Asky est peut-être corrompue";
+"为避免数据丢失，Asky 会将损坏的旧数据库完整备份到 CorruptedBackups 文件夹后再重建启动" = "Pour éviter toute perte de données, Asky sauvegardera l’ancienne base corrompue dans le dossier CorruptedBackups avant de la reconstruire et de démarrer";
+"备份旧数据并重建启动" = "Sauvegarder et reconstruire";
+"在访达中打开数据文件夹" = "Afficher le dossier de données dans le Finder";

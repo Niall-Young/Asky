@@ -193,8 +193,11 @@ final class WindowSnapGuides: NSPanel {
             }
             setNeedsDisplay(bounds)
             if flashTimer == nil {
-                let timer = Timer(timeInterval: 1.0 / 60.0, target: self,
-                                  selector: #selector(flashTimerFired), userInfo: nil, repeats: true)
+                let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        self?.advanceFlash(to: ProcessInfo.processInfo.systemUptime)
+                    }
+                }
                 RunLoop.main.add(timer, forMode: .common)
                 flashTimer = timer
             }
@@ -223,13 +226,13 @@ final class WindowSnapGuides: NSPanel {
             return remaining * remaining
         }
 
+        isolated deinit {
+            stopFlash()
+        }
+
         func stopFlash() {
             flashTimer?.invalidate()
             flashTimer = nil
-        }
-
-        @objc private func flashTimerFired() {
-            advanceFlash(to: ProcessInfo.processInfo.systemUptime)
         }
 
         override func draw(_ dirtyRect: NSRect) {

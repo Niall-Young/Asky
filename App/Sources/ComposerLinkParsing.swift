@@ -32,12 +32,78 @@ enum ComposerLinkParsing {
         return matches
     }
 
+    private struct LineMemo {
+        var failedBackticks = Set<Int>()
+        var bracketMatches: [Int: Int]?
+        var lastCloseParen: Int?
+
+        mutating func closingBracket(for openBracket: Int, in text: NSString, lineStart: Int, lineEnd: Int) -> Int? {
+            if bracketMatches == nil {
+                var table: [Int: Int] = [:]
+                var stack: [Int] = []
+                var j = lineStart
+                while j < lineEnd {
+                    let ch = text.character(at: j)
+                    if ch == 0x5C, j + 1 < lineEnd { // backslash escape
+                        j += 2
+                        continue
+                    }
+                    if ch == 0x60 { // inline code span
+                        let tickCount = ComposerLinkParsing.countRepeating(0x60, in: text, from: j, end: lineEnd)
+                        if let closingEnd = findClosingBackticks(in: text, from: j + tickCount, end: lineEnd, count: tickCount) {
+                            j = closingEnd
+                        } else {
+                            j += tickCount
+                        }
+                        continue
+                    }
+                    if ch == 0x5B { // [
+                        stack.append(j)
+                    } else if ch == 0x5D { // ]
+                        if let open = stack.popLast() {
+                            table[open] = j
+                        }
+                    }
+                    j += 1
+                }
+                bracketMatches = table
+            }
+            return bracketMatches?[openBracket]
+        }
+
+        mutating func findClosingBackticks(in text: NSString, from start: Int, end: Int, count: Int) -> Int? {
+            if failedBackticks.contains(count) { return nil }
+            if let hit = ComposerLinkParsing.findClosingBackticks(in: text, from: start, end: end, count: count) {
+                return hit
+            }
+            failedBackticks.insert(count)
+            return nil
+        }
+
+        mutating func hasCloseParen(after index: Int, in text: NSString, lineStart: Int, lineEnd: Int) -> Bool {
+            if lastCloseParen == nil {
+                var last = -1
+                var j = lineEnd - 1
+                while j >= lineStart {
+                    if text.character(at: j) == 0x29 {
+                        last = j
+                        break
+                    }
+                    j -= 1
+                }
+                lastCloseParen = last
+            }
+            return (lastCloseParen ?? -1) > index
+        }
+    }
+
     private static func scanLine(
         in text: NSString,
         start: Int,
         end: Int,
         into matches: inout [ComposerLinkMatch]
     ) {
+        var memo = LineMemo()
         var i = start
         while i < end {
             let unit = text.character(at: i)
@@ -45,7 +111,7 @@ enum ComposerLinkParsing {
             // 1. Inline code span (`...`, ``...``, etc.)
             if unit == 0x60, !isEscaped(at: i, start: start, in: text) { // `
                 let tickCount = countRepeating(0x60, in: text, from: i, end: end)
-                if let closingEnd = findClosingBackticks(in: text, from: i + tickCount, end: end, count: tickCount) {
+                if let closingEnd = memo.findClosingBackticks(in: text, from: i + tickCount, end: end, count: tickCount) {
                     i = closingEnd
                 } else {
                     i += tickCount
@@ -56,7 +122,7 @@ enum ComposerLinkParsing {
             // 2. Markdown image syntax `![alt](url)` — skip so it is not styled as a link.
             if unit == 0x21, i + 1 < end, text.character(at: i + 1) == 0x5B, // ![
                !isEscaped(at: i, start: start, in: text),
-               let imageEnd = matchMarkdownBracketParenEnd(in: text, openBracket: i + 1, end: end) {
+               let imageEnd = matchMarkdownBracketParenEnd(in: text, openBracket: i + 1, lineStart: start, end: end, memo: &memo) {
                 i = imageEnd
                 continue
             }
@@ -64,7 +130,7 @@ enum ComposerLinkParsing {
             // 3. Markdown inline link `[label](url)`
             if unit == 0x5B, // [
                !isEscaped(at: i, start: start, in: text),
-               let link = matchMarkdownLink(in: text, openBracket: i, end: end) {
+               let link = matchMarkdownLink(in: text, openBracket: i, lineStart: start, end: end, memo: &memo) {
                 matches.append(link)
                 i = NSMaxRange(link.range)
                 continue
@@ -97,11 +163,14 @@ enum ComposerLinkParsing {
     private static func matchMarkdownLink(
         in text: NSString,
         openBracket: Int,
-        end: Int
+        lineStart: Int,
+        end: Int,
+        memo: inout LineMemo
     ) -> ComposerLinkMatch? {
-        guard let closeBracket = findClosingBracket(in: text, openBracket: openBracket, end: end),
+        guard let closeBracket = memo.closingBracket(for: openBracket, in: text, lineStart: lineStart, lineEnd: end),
               closeBracket + 1 < end,
-              text.character(at: closeBracket + 1) == 0x28 else { // (
+              text.character(at: closeBracket + 1) == 0x28, // (
+              memo.hasCloseParen(after: closeBracket + 1, in: text, lineStart: lineStart, lineEnd: end) else {
             return nil
         }
 
@@ -127,11 +196,14 @@ enum ComposerLinkParsing {
     private static func matchMarkdownBracketParenEnd(
         in text: NSString,
         openBracket: Int,
-        end: Int
+        lineStart: Int,
+        end: Int,
+        memo: inout LineMemo
     ) -> Int? {
-        guard let closeBracket = findClosingBracket(in: text, openBracket: openBracket, end: end),
+        guard let closeBracket = memo.closingBracket(for: openBracket, in: text, lineStart: lineStart, lineEnd: end),
               closeBracket + 1 < end,
-              text.character(at: closeBracket + 1) == 0x28 else {
+              text.character(at: closeBracket + 1) == 0x28, // (
+              memo.hasCloseParen(after: closeBracket + 1, in: text, lineStart: lineStart, lineEnd: end) else {
             return nil
         }
         var j = closeBracket + 2
@@ -149,37 +221,6 @@ enum ComposerLinkParsing {
                     return j + 1
                 }
                 parenDepth -= 1
-            }
-            j += 1
-        }
-        return nil
-    }
-
-    private static func findClosingBracket(in text: NSString, openBracket: Int, end: Int) -> Int? {
-        var j = openBracket + 1
-        var depth = 1
-        while j < end {
-            let ch = text.character(at: j)
-            if ch == 0x5C, j + 1 < end { // backslash escape
-                j += 2
-                continue
-            }
-            if ch == 0x60 { // inline code inside label
-                let tickCount = countRepeating(0x60, in: text, from: j, end: end)
-                if let closingEnd = findClosingBackticks(in: text, from: j + tickCount, end: end, count: tickCount) {
-                    j = closingEnd
-                } else {
-                    j += tickCount
-                }
-                continue
-            }
-            if ch == 0x5B { // [
-                depth += 1
-            } else if ch == 0x5D { // ]
-                depth -= 1
-                if depth == 0 {
-                    return j
-                }
             }
             j += 1
         }

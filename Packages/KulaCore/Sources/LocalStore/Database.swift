@@ -5,6 +5,12 @@ public struct SQLiteError: Error, CustomStringConvertible {
     public let code: Int32
     public let message: String
     public var description: String { "SQLite(\(code)): \(message)" }
+
+    /// True when SQLite reports a corrupted or non-database file (`SQLITE_CORRUPT` / `SQLITE_NOTADB`).
+    public var isDatabaseCorruption: Bool {
+        let primary = code & 0xFF
+        return primary == SQLITE_CORRUPT || primary == SQLITE_NOTADB
+    }
 }
 
 public enum SQLValue: Sendable, Equatable {
@@ -72,10 +78,11 @@ public final class Database: @unchecked Sendable {
                                                     withIntermediateDirectories: true)
         }
         let flags = (creating ? SQLITE_OPEN_CREATE : 0) | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX
-        guard sqlite3_open_v2(path, &handle, flags, nil) == SQLITE_OK else {
+        let openRC = sqlite3_open_v2(path, &handle, flags, nil)
+        guard openRC == SQLITE_OK else {
             let msg = handle.map { String(cString: sqlite3_errmsg($0)) } ?? "open failed"
             sqlite3_close(handle)
-            throw SQLiteError(code: -1, message: msg)
+            throw SQLiteError(code: openRC, message: msg)
         }
         if creating, try scalarInt("PRAGMA page_count") == 0 {
             try execute("PRAGMA auto_vacuum = INCREMENTAL")
@@ -85,6 +92,7 @@ public final class Database: @unchecked Sendable {
             if creating {
                 try execute("PRAGMA journal_mode = WAL")
                 try execute("PRAGMA synchronous = NORMAL")
+                _ = try scalarInt("SELECT COUNT(*) FROM sqlite_master")
             }
             try execute("PRAGMA busy_timeout = 5000")
         }
@@ -143,7 +151,7 @@ public final class Database: @unchecked Sendable {
                 switch sqlite3_column_type(stmt, i) {
                 case SQLITE_INTEGER: values[name] = .int(sqlite3_column_int64(stmt, i))
                 case SQLITE_FLOAT: values[name] = .double(sqlite3_column_double(stmt, i))
-                case SQLITE_TEXT: values[name] = .text(String(cString: sqlite3_column_text(stmt, i)))
+                case SQLITE_TEXT: values[name] = .text(Self.columnText(stmt, i) ?? "")
                 case SQLITE_BLOB:
                     let n = Int(sqlite3_column_bytes(stmt, i))
                     values[name] = .blob(n > 0 ? Data(bytes: sqlite3_column_blob(stmt, i), count: n) : Data())
@@ -153,6 +161,15 @@ public final class Database: @unchecked Sendable {
             rows.append(Row(values: values))
         }
         return rows
+    }
+
+    /// Reads a TEXT column using its exact UTF-8 byte length so embedded NULs are preserved.
+    static func columnText(_ stmt: OpaquePointer?, _ index: Int32) -> String? {
+        guard sqlite3_column_type(stmt, index) != SQLITE_NULL else { return nil }
+        guard let ptr = sqlite3_column_text(stmt, index) else { return "" }
+        let len = Int(sqlite3_column_bytes(stmt, index))
+        guard len > 0 else { return "" }
+        return String(decoding: UnsafeBufferPointer(start: ptr, count: len), as: UTF8.self)
     }
 
     /// Decode a fixed projection while stepping the statement, without a dictionary per row.
@@ -176,6 +193,35 @@ public final class Database: @unchecked Sendable {
             if case .int(let i) = v { return Int(i) }
             return nil
         } ?? 0
+    }
+
+    /// Adaptively reclaims freed SQLite pages without stalling the UI on huge full-database vacuums.
+    /// - When `auto_vacuum == 2` (INCREMENTAL) and `freelist_count > minFreelistPages`, reclaims up to `maxPagesPerPass` pages.
+    /// - When `auto_vacuum == 0` (legacy database) and `allowLegacyVacuumMigration` is true with
+    ///   `freelist_count > legacyMigrationThreshold`, performs a one-time migration to `INCREMENTAL` via `VACUUM`.
+    @discardableResult
+    public func reclaimFreePages(
+        minFreelistPages: Int = 256,
+        maxPagesPerPass: Int = 4096,
+        allowLegacyVacuumMigration: Bool = false,
+        legacyMigrationThreshold: Int = 1024
+    ) throws -> Int {
+        guard path != ":memory:" else { return 0 }
+        let freelistBefore = try scalarInt("PRAGMA freelist_count")
+        guard freelistBefore > minFreelistPages else { return 0 }
+        let autoVacuum = try scalarInt("PRAGMA auto_vacuum")
+        if autoVacuum == 0 {
+            guard allowLegacyVacuumMigration, freelistBefore > legacyMigrationThreshold else { return 0 }
+            try execute("PRAGMA auto_vacuum = INCREMENTAL")
+            try execute("VACUUM")
+        } else if autoVacuum == 2 {
+            let pages = min(freelistBefore, max(1, maxPagesPerPass))
+            try execute("PRAGMA incremental_vacuum(\(pages))")
+        } else {
+            return 0
+        }
+        let freelistAfter = try scalarInt("PRAGMA freelist_count")
+        return max(0, freelistBefore - freelistAfter)
     }
 
     /// Nestable: the outermost call uses BEGIN IMMEDIATE, inner calls use savepoints.
@@ -211,7 +257,17 @@ public final class Database: @unchecked Sendable {
             case .null: sqlite3_bind_null(stmt, idx)
             case .int(let v): sqlite3_bind_int64(stmt, idx, v)
             case .double(let v): sqlite3_bind_double(stmt, idx, v)
-            case .text(let v): sqlite3_bind_text(stmt, idx, v, -1, SQLITE_TRANSIENT)
+            case .text(let v):
+                var copy = v
+                copy.withUTF8 { buf in
+                    if buf.isEmpty {
+                        _ = sqlite3_bind_text(stmt, idx, "", 0, SQLITE_TRANSIENT)
+                    } else if let base = buf.baseAddress {
+                        base.withMemoryRebound(to: CChar.self, capacity: buf.count) { ptr in
+                            _ = sqlite3_bind_text(stmt, idx, ptr, Int32(buf.count), SQLITE_TRANSIENT)
+                        }
+                    }
+                }
             case .blob(let v): _ = v.withUnsafeBytes { sqlite3_bind_blob(stmt, idx, $0.baseAddress, Int32(v.count), SQLITE_TRANSIENT) }
             }
         }

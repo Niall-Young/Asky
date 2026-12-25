@@ -245,6 +245,7 @@ private struct CalendarMonthNavButton: View {
     let action: () -> Void
     @State private var hovered = false
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
@@ -254,7 +255,8 @@ private struct CalendarMonthNavButton: View {
                 .background(hovered ? ThemeColor.kInteractionHover.color(for: scheme) : .clear, in: Circle())
                 .contentShape(Circle())
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(.pressScale)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
         .onHover { hovered = $0 }
         .accessibilityLabel(Text(NSLocalizedString(title, comment: "")))
     }

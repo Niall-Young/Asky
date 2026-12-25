@@ -309,7 +309,7 @@ public enum ClipboardAccess {
 
     public nonisolated static func cleanExpiredDragFiles(now: Date) {
         let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isRegularFileKey]
-        for folder in ["AskyDrag", "AskyPreview"] {
+        for folder in ["AskyDrag", "AskyPreview", "AskyShare"] {
             let directory = FileManager.default.temporaryDirectory.appending(path: folder)
             guard let urls = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys)) else { continue }
             for url in urls {

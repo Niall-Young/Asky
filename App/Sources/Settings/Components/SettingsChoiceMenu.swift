@@ -449,6 +449,7 @@ struct SettingsChoiceTriggerButtonStyle: ButtonStyle {
             .opacity(enabled ? 1 : 0.55)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: showHover)
             .onHover { hovered = $0 }
+            .buttonPressScale(configuration.isPressed)
     }
 }
 
@@ -677,12 +678,10 @@ final class SettingsChoiceOverlayModel {
             anchorID = highlightedIndex
         }
 
-        let nextPosition: Int
-        if let currentPos = filteredOptions.firstIndex(where: { $0.id == anchorID }) {
-            nextPosition = (currentPos + delta + filteredOptions.count) % filteredOptions.count
-        } else {
-            nextPosition = delta >= 0 ? 0 : filteredOptions.count - 1
-        }
+        let currentPos = filteredOptions.firstIndex(where: { $0.id == anchorID })
+        guard let nextPosition = MenuSelectionNavigation.clampedIndex(
+            current: currentPos, count: filteredOptions.count, delta: delta
+        ) else { return }
         keyboardNavigationActive = true
         highlightedIndex = filteredOptions[nextPosition].id
     }
