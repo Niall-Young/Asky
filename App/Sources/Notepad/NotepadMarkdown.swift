@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import SwiftUI
 import Theme
 import ToolService
@@ -1047,11 +1048,12 @@ final class NotepadLayoutManager: MarkdownLayoutManager {
                 width: max(0, container.containerSize.width - 2 * padding - barHalf),
                 height: max(12, bottom - top)
             )
-            if let gradient = NotepadMarkdown.quoteGradient(for: self.activeScheme) {
-                NSGraphicsContext.saveGraphicsState()
+            if let gradient = NotepadMarkdown.quoteGradient(for: self.activeScheme),
+               let ctx = NSGraphicsContext.current?.cgContext {
+                ctx.saveGState()
                 Self.rightRoundedPath(in: bgRect, radius: 6).addClip()
                 gradient.draw(in: bgRect, angle: 0)
-                NSGraphicsContext.restoreGraphicsState()
+                ctx.restoreGState()
             }
             let step = MarkdownTextStyle.quoteWidth + MarkdownTextStyle.quoteGap
             decoration.color.setFill()
@@ -1095,14 +1097,31 @@ final class NotepadLayoutManager: MarkdownLayoutManager {
                let rect = self.taskRect(at: lineRange.location, image: mark, in: container)?.offsetBy(dx: origin.x, dy: origin.y) {
                 mark.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             } else if let marker = storage.attribute(.notepadListMarker, at: lineRange.location, effectiveRange: nil) as? NotepadListMarkerDecoration,
-                      let glyph = self.notepadGlyph(at: lineRange.location) {
+                      let glyph = self.notepadGlyph(at: lineRange.location),
+                      let ctx = NSGraphicsContext.current?.cgContext,
+                      !marker.text.isEmpty {
                 let frag = self.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
                 let font = NSFont.systemFont(ofSize: 14, weight: .regular)
                 let baselineY = self.markerBaselineY(at: lineRange.location, glyph: glyph, font: font)
-                let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: marker.color]
-                let x = origin.x + container.lineFragmentPadding + marker.indent
-                let y = origin.y + frag.minY + baselineY - font.ascender
-                (marker.text as NSString).draw(at: NSPoint(x: x, y: y), withAttributes: attrs)
+                let ctAttrs: [CFString: Any] = [
+                    kCTFontAttributeName: font as CTFont,
+                    kCTForegroundColorAttributeName: marker.color.cgColor,
+                ]
+                if let attributed = CFAttributedStringCreate(
+                    kCFAllocatorDefault,
+                    marker.text as CFString,
+                    ctAttrs as CFDictionary
+                ) {
+                    let line = CTLineCreateWithAttributedString(attributed)
+                    ctx.saveGState()
+                    ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+                    ctx.textPosition = CGPoint(
+                        x: origin.x + container.lineFragmentPadding + marker.indent,
+                        y: origin.y + frag.minY + baselineY
+                    )
+                    CTLineDraw(line, ctx)
+                    ctx.restoreGState()
+                }
             }
             let next = NSMaxRange(lineRange)
             if next <= offset { break }

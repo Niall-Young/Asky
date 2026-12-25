@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import SwiftUI
 import Theme
 
@@ -529,6 +530,7 @@ final class LegacyCompatibleButton: NSButton {
             titleColor = NSColor(ThemeColor.kIcon.color(for: legacyScheme))
         }
 
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         fillColor.setFill()
         path.fill()
         if let borderColor {
@@ -539,6 +541,7 @@ final class LegacyCompatibleButton: NSButton {
 
         if legacyRole == .closeCircle, let icon = legacyIcon ?? image {
             let iconSize = icon.size
+            guard iconSize.width > 0, iconSize.height > 0 else { return }
             let drawRect = NSRect(
                 x: round((bounds.width - iconSize.width) / 2),
                 y: round((bounds.height - iconSize.height) / 2),
@@ -555,18 +558,36 @@ final class LegacyCompatibleButton: NSButton {
             return
         }
 
-        let drawFont = font ?? NSFont.systemFont(ofSize: 14, weight: legacyRole == .neutral ? .regular : .medium)
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: drawFont,
-            .foregroundColor: titleColor,
+        guard !title.isEmpty else { return }
+        let drawFont: CTFont = font ?? NSFont.systemFont(ofSize: 14, weight: legacyRole == .neutral ? .regular : .medium)
+        let cgColor = titleColor.cgColor
+        let ctAttrs: [CFString: Any] = [
+            kCTFontAttributeName: drawFont,
+            kCTForegroundColorAttributeName: cgColor,
         ]
-        let text = title as NSString
-        let size = text.size(withAttributes: attrs)
-        let drawPoint = NSPoint(
-            x: round((bounds.width - size.width) / 2),
-            y: round((bounds.height - size.height) / 2)
-        )
-        text.draw(at: drawPoint, withAttributes: attrs)
+        guard let attributed = CFAttributedStringCreate(
+            kCFAllocatorDefault,
+            title as CFString,
+            ctAttrs as CFDictionary
+        ) else { return }
+        let line = CTLineCreateWithAttributedString(attributed)
+        var ascent: CGFloat = 0
+        var descent: CGFloat = 0
+        var leading: CGFloat = 0
+        let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
+        let height = ascent + descent
+        let drawX = round((bounds.width - width) / 2)
+        let drawY = round((bounds.height - height) / 2)
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        if isFlipped {
+            ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+            ctx.textPosition = CGPoint(x: drawX, y: drawY + ascent)
+        } else {
+            ctx.textMatrix = .identity
+            ctx.textPosition = CGPoint(x: drawX, y: drawY + descent)
+        }
+        CTLineDraw(line, ctx)
     }
 }
 

@@ -3,7 +3,7 @@
 import os
 import platform
 from pathlib import Path
-from regression_resources import copy_core_resources
+from regression_resources import built_app_link_args, copy_core_resources
 import subprocess
 import sys
 import plistlib
@@ -34,17 +34,21 @@ for path in sorted(maps.glob("*.modulemap")):
 for relative in ["swift-cmark/src/include", "swift-cmark/extensions/include"]:
     command += ["-I", str(derived_data / "SourcePackages/checkouts" / relative)]
 
-snapshot = tempfile.TemporaryDirectory(prefix="asky-backup-sources-")
-snapshot_root = Path(snapshot.name)
-for path in sources:
-    rel = path.relative_to(root / "App/Sources")
-    dest = snapshot_root / rel
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(path, dest)
-shutil.copy2(root / "App/Tests/ConfigurationBackupRegression.swift", snapshot_root / "ConfigurationBackupRegression.swift")
-command += [str(snapshot_root / path.relative_to(root / "App/Sources")) for path in sources]
-command += [str(snapshot_root / "ConfigurationBackupRegression.swift")]
-command += [str(path) for path in sorted(products.glob("*.o"))]
+reused, link_args = built_app_link_args(root, derived_data, products, sources, [root / "App/Tests/ConfigurationBackupRegression.swift"])
+if reused:
+    command += link_args
+else:
+    snapshot = tempfile.TemporaryDirectory(prefix="asky-backup-sources-")
+    snapshot_root = Path(snapshot.name)
+    for path in sources:
+        rel = path.relative_to(root / "App/Sources")
+        dest = snapshot_root / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, dest)
+    shutil.copy2(root / "App/Tests/ConfigurationBackupRegression.swift", snapshot_root / "ConfigurationBackupRegression.swift")
+    command += [str(snapshot_root / path.relative_to(root / "App/Sources")) for path in sources]
+    command += [str(snapshot_root / "ConfigurationBackupRegression.swift")]
+    command += [str(path) for path in sorted(products.glob("*.o"))]
 
 artifacts = derived_data / "LauncherRegression" if "ASKY_DERIVED_DATA" in os.environ else root / "build"
 artifacts.mkdir(parents=True, exist_ok=True)

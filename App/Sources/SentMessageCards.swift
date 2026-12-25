@@ -90,17 +90,17 @@ private struct SentReplyMarkdownPreview: View {
             if isOverflowing != next { isOverflowing = next }
         }
 
-        if isOverflowing {
-            clamped.mask(
-                VStack(spacing: 0) {
-                    Color.black
-                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                        .frame(height: 24)
-                }
-            )
-        } else {
-            clamped
-        }
+        clamped.mask(
+            VStack(spacing: 0) {
+                Color.black
+                LinearGradient(
+                    colors: [.black, isOverflowing ? .clear : .black],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 24)
+            }
+        )
     }
 }
 
@@ -559,19 +559,17 @@ private struct SentDogEarNoteCard: View {
         }
 
         ZStack(alignment: .bottomLeading) {
-            Group {
-                if isOverflowing {
-                    clamped.mask(
-                        VStack(spacing: 0) {
-                            Color.black
-                            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                                .frame(height: 24)
-                        }
+            clamped.mask(
+                VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(
+                        colors: [.black, isOverflowing ? .clear : .black],
+                        startPoint: .top,
+                        endPoint: .bottom
                     )
-                } else {
-                    clamped
+                    .frame(height: 24)
                 }
-            }
+            )
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .padding(textPadding)
 

@@ -37,8 +37,10 @@ struct ChatImageGallery: View {
                         }
                     }
                 }
-                .onPreferenceChange(ChatGalleryOffsetKey.self) {
-                    if SurfaceCompatibility.useMacOS14Compatibility { contentOffset = $0 }
+                .onPreferenceChange(ChatGalleryOffsetKey.self) { offset in
+                    if SurfaceCompatibility.useMacOS14Compatibility, abs(contentOffset - offset) > 0.5 {
+                        contentOffset = offset
+                    }
                 }
                 .modifier(ChatGalleryScrollOffset(offset: $contentOffset))
                 .overlay(alignment: .leading) {

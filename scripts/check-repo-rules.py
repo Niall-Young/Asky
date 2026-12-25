@@ -1909,6 +1909,57 @@ def check_resource_and_timer_leak_guards(root: Path) -> list[str]:
     return errors
 
 
+def check_gui_drawing_and_recursion_safety(root: Path) -> list[str]:
+    """Rule E34: Block unsafe NSString.draw in custom drawing, risky font/event force-unwraps, and unbounded recursion."""
+    errors: list[str] = []
+    app_sources = root / 'App/Sources'
+    unsafe_draw_re = re.compile(r'\.draw\s*\([^)]*\b(?:withAttributes|attributes)\s*:')
+    force_font_re = re.compile(r'\bNSFont\s*\(\s*name\s*:[^)]*\)\s*!')
+    force_event_re = re.compile(r'\bCGEventType\s*\(\s*rawValue\s*:\s*~\s*0\s*\)\s*!')
+
+    if app_sources.is_dir():
+        for path in sorted(app_sources.rglob('*.swift')):
+            rel = path.relative_to(root)
+            code = strip_swift_line_comments(path.read_text(encoding='utf-8'))
+            for m in unsafe_draw_re.finditer(code):
+                errors.append(_runtime_error(
+                    rel, code, m.start(),
+                    '[E34] Avoid NSString.draw(at:/in:/with:attributes:) in App/Sources (can trigger CoreText '
+                    'TAttributes::ApplyFont NSInvalidArgumentException on macOS 26/27). Use CoreText '
+                    'CFAttributedStringCreate + CTLineDraw / CTFrameDraw instead.'
+                ))
+            for m in force_font_re.finditer(code):
+                errors.append(_runtime_error(
+                    rel, code, m.start(),
+                    '[E34] Do not force-unwrap NSFont(name:...)!. Provide a system font fallback.'
+                ))
+            for m in force_event_re.finditer(code):
+                errors.append(_runtime_error(
+                    rel, code, m.start(),
+                    '[E34] Do not force-unwrap CGEventType(rawValue: ~0)!. Query explicit CGEventType cases instead.'
+                ))
+
+    chat_md = root / 'App/Sources/ChatMarkdownView.swift'
+    if chat_md.is_file():
+        code = strip_swift_line_comments(chat_md.read_text(encoding='utf-8'))
+        if 'maxNestingDepth' not in code or 'capBlockNestingDepth' not in code:
+            errors.append(
+                'App/Sources/ChatMarkdownView.swift: [E34] ChatMarkdownView must preserve maxNestingDepth '
+                'and capBlockNestingDepth guards against deep Markdown recursion stack overflow.'
+            )
+
+    plugin_fields = root / 'App/Sources/Launcher/PluginFields.swift'
+    if plugin_fields.is_file():
+        code = strip_swift_line_comments(plugin_fields.read_text(encoding='utf-8'))
+        if 'maxDepth' not in code:
+            errors.append(
+                'App/Sources/Launcher/PluginFields.swift: [E34] PluginFields must preserve maxDepth '
+                'recursion guard for nested group fields.'
+            )
+
+    return errors
+
+
 def run_all_checks(root: Path) -> list[str]:
     checks = [
         check_toolservice_boundary,
@@ -1940,6 +1991,7 @@ def run_all_checks(root: Path) -> list[str]:
         check_animation_timeline_discipline,
         check_menu_navigation_and_settings_bindings,
         check_resource_and_timer_leak_guards,
+        check_gui_drawing_and_recursion_safety,
     ]
     errors: list[str] = []
     for check in checks:
@@ -1955,7 +2007,7 @@ def main() -> int:
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
-    print('PASS: all repository rule checks passed (E1-E33)')
+    print('PASS: all repository rule checks passed (E1-E34)')
     return 0
 
 

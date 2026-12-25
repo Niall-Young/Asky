@@ -280,11 +280,13 @@ enum RichTextFormatting {
     }
 
     private static func requestLink(in editor: NSTextView, scheme: ColorScheme) {
-        let selection = editor.selectedRange()
+        let rawSelection = editor.selectedRange()
+        let nsText = editor.string as NSString
+        let selection = NSIntersectionRange(rawSelection, NSRange(location: 0, length: nsText.length))
         let base = baseAttributes(from: editor)
         let currentStyle = style(in: editor)
         let selectedText = selection.length > 0
-            ? ((editor.string as NSString).substring(with: selection)).trimmingCharacters(in: .whitespacesAndNewlines)
+            ? nsText.substring(with: selection).trimmingCharacters(in: .whitespacesAndNewlines)
             : ""
         if selection.length > 0, isURLText(selectedText), let url = normalizedURL(selectedText) {
             applyLink(url, in: editor, selection: selection, baseStyle: currentStyle, base: base, scheme: scheme)

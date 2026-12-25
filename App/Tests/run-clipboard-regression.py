@@ -3,30 +3,30 @@
 import os
 import platform
 from pathlib import Path
-from regression_resources import copy_core_resources
+from regression_resources import built_app_link_args, copy_core_resources
 import subprocess
 import sys
 import plistlib
 import shutil
 
 root = Path(__file__).resolve().parents[2]
-products = root / "build/DerivedData/Build/Products/Debug"
+derived_data = Path(os.environ.get("ASKY_DERIVED_DATA", str(root / "build/DerivedData")))
+products = derived_data / "Build/Products/Debug"
 if not (products / "Search.o").exists():
     sys.exit("Build the Debug app with the README command first.")
 
 sources = [path for path in sorted((root / "App/Sources").rglob("*.swift"))
            if path.stem != "AskyApp"]
-command = ["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6",
+command = ["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6", "-D", "DEBUG",
            "-target", platform.machine() + "-apple-macos26.0", "-I", str(products)]
 command += ["-external-plugin-path", "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins#/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/bin/swift-plugin-server"]
-maps = root / "build/DerivedData/Build/Intermediates.noindex/GeneratedModuleMaps"
+maps = derived_data / "Build/Intermediates.noindex/GeneratedModuleMaps"
 for path in sorted(maps.glob("*.modulemap")):
     command += ["-Xcc", "-fmodule-map-file=" + str(path)]
 for relative in ["swift-cmark/src/include", "swift-cmark/extensions/include"]:
-    command += ["-I", str(root / "build/DerivedData/SourcePackages/checkouts" / relative)]
-command += [str(path) for path in sources]
-command += [str(root / "App/Tests/ClipboardRegression.swift")]
-command += [str(path) for path in sorted(products.glob("*.o"))]
+    command += ["-I", str(derived_data / "SourcePackages/checkouts" / relative)]
+_, link_args = built_app_link_args(root, derived_data, products, sources, [root / "App/Tests/ClipboardRegression.swift"])
+command += link_args
 video_test = "--video-preview" in sys.argv
 binary = root / ("build/clipboard-video-regression" if video_test else "build/clipboard-regression")
 command += ["-lsqlite3", "-lcurl", "-o", str(binary)]

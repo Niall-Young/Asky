@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import SwiftUI
 @preconcurrency import SwiftMath
 import Theme
@@ -231,12 +232,47 @@ enum ChatMathRenderer {
     }
 
     static func sourceImage(_ source: String, color: NSColor) -> NSImage {
-        let text = NSAttributedString(string: source, attributes: [
-            .font: NSFont.monospacedSystemFont(ofSize: 14, weight: .regular), .foregroundColor: color])
-        let image = NSImage(size: NSSize(width: max(1, text.size().width), height: max(1, text.size().height)))
-        image.lockFocus()
-        text.draw(at: .zero)
-        image.unlockFocus()
+        let clampedSource = source.count > 512 ? String(source.prefix(512)) + "…" : source
+        let drawFont: CTFont = NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)
+        let ctAttrs: [CFString: Any] = [
+            kCTFontAttributeName: drawFont,
+            kCTForegroundColorAttributeName: color.cgColor,
+        ]
+        guard !clampedSource.isEmpty,
+              let attributed = CFAttributedStringCreate(
+                  kCFAllocatorDefault,
+                  clampedSource as CFString,
+                  ctAttrs as CFDictionary
+              ) else {
+            return NSImage(size: NSSize(width: 1, height: 1))
+        }
+        let line = CTLineCreateWithAttributedString(attributed)
+        var ascent: CGFloat = 0
+        var descent: CGFloat = 0
+        var leading: CGFloat = 0
+        let rawWidth = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
+        let width = min(4096, max(1, Int(ceil(rawWidth))))
+        let height = min(1024, max(1, Int(ceil(ascent + descent))))
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: width,
+            pixelsHigh: height,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ), let graphics = NSGraphicsContext(bitmapImageRep: rep) else {
+            return NSImage(size: NSSize(width: width, height: height))
+        }
+        let ctx = graphics.cgContext
+        ctx.textMatrix = .identity
+        ctx.textPosition = CGPoint(x: 0, y: descent)
+        CTLineDraw(line, ctx)
+        let image = NSImage(size: NSSize(width: width, height: height))
+        image.addRepresentation(rep)
         return image
     }
 

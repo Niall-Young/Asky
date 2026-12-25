@@ -3,7 +3,7 @@
 import os
 import platform
 from pathlib import Path
-from regression_resources import copy_core_resources
+from regression_resources import built_app_link_args, copy_core_resources
 import subprocess
 import sys
 import plistlib
@@ -24,12 +24,12 @@ sources = [path for path in sorted((root / "App/Sources").rglob("*.swift"))
            if path.stem != "AskyApp"]
 command = ["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6", "-D", "DEBUG",
            "-target", platform.machine() + "-apple-macos14.0", "-I", str(products)]
+command += ["-external-plugin-path", "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins#/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/bin/swift-plugin-server"]
 maps = derived_data / "Build/Intermediates.noindex/GeneratedModuleMaps"
 for path in sorted(maps.glob("*.modulemap")):
     command += ["-Xcc", "-fmodule-map-file=" + str(path)]
 for relative in ["swift-cmark/src/include", "swift-cmark/extensions/include"]:
     command += ["-I", str(derived_data / "SourcePackages/checkouts" / relative)]
-command += [str(path) for path in sources]
 test_source = ("PluginLauncherRegression.swift" if "--plugins" in sys.argv else
                "ColorPickerRegression.swift" if "--color-picker" in sys.argv else
                "CalculatorHistoryRegression.swift" if "--calculator-history" in sys.argv else
@@ -74,8 +74,8 @@ if "--quick-actions" in sys.argv:
     test_source = "QuickActionsRegression.swift"
 if "--menu-search" in sys.argv:
     test_source = "MenuSearchRegression.swift"
-command += [str(root / "App/Tests" / test_source)]
-command += [str(path) for path in sorted(products.glob("*.o"))]
+_, link_args = built_app_link_args(root, derived_data, products, sources, [root / "App/Tests" / test_source])
+command += link_args
 artifacts = derived_data / "LauncherRegression" if "ASKY_DERIVED_DATA" in os.environ else root / "build"
 artifacts.mkdir(parents=True, exist_ok=True)
 binary = artifacts / "launcher-window-regression"

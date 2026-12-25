@@ -1024,24 +1024,20 @@ private final class ComposerTextView: NSTextView {
 
     @discardableResult
     private func applyListEdit(_ edit: ComposerListEdit) -> Bool {
+        guard let storage = textStorage else { return false }
         if edit.replaceRange.length == 0 && edit.replacement.isEmpty {
-            if selectedRange() != edit.selectedRange {
-                setSelectedRange(edit.selectedRange)
-                updateTypingAttributes()
-            }
+            let clamped = NSIntersectionRange(edit.selectedRange, NSRange(location: 0, length: storage.length))
+            if selectedRange() != clamped { setSelectedRange(clamped); updateTypingAttributes() }
             return true
         }
-        guard shouldChangeText(in: edit.replaceRange, replacementString: edit.replacement) else {
-            return false
-        }
-        textStorage?.replaceCharacters(
-            in: edit.replaceRange,
-            with: NSAttributedString(string: edit.replacement, attributes: baseAttributes())
-        )
+        guard edit.replaceRange.fits(in: storage.length),
+              shouldChangeText(in: edit.replaceRange, replacementString: edit.replacement),
+              edit.replaceRange.fits(in: storage.length) else { return false }
+        storage.replaceCharacters(in: edit.replaceRange,
+                                  with: NSAttributedString(string: edit.replacement, attributes: baseAttributes()))
         didChangeText()
-        setSelectedRange(edit.selectedRange)
-        updateTypingAttributes()
-        scrollRangeToVisible(edit.selectedRange)
+        let clamped = NSIntersectionRange(edit.selectedRange, NSRange(location: 0, length: storage.length))
+        setSelectedRange(clamped); updateTypingAttributes(); scrollRangeToVisible(clamped)
         return true
     }
 

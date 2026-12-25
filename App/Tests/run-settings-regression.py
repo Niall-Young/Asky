@@ -3,7 +3,7 @@
 import os
 import platform
 from pathlib import Path
-from regression_resources import copy_core_resources
+from regression_resources import built_app_link_args, copy_core_resources
 import subprocess
 import sys
 import plistlib
@@ -29,12 +29,11 @@ for path in sorted(maps.glob("*.modulemap")):
     command += ["-Xcc", "-fmodule-map-file=" + str(path)]
 for relative in ["swift-cmark/src/include", "swift-cmark/extensions/include"]:
     command += ["-I", str(derived_data / "SourcePackages/checkouts" / relative)]
-command += [str(path) for path in sources]
 test_source = ("AboutSettingsRegression.swift" if "--about-page" in sys.argv else
                "PluginSettingsRegression.swift" if "--plugin-tabs" in sys.argv else
                "LocalShortcutsRegression.swift" if "--local-shortcuts" in sys.argv else "SettingsRegression.swift")
-command += [str(root / "App/Tests" / test_source)]
-command += [str(path) for path in sorted(products.glob("*.o"))]
+_, link_args = built_app_link_args(root, derived_data, products, sources, [root / "App/Tests" / test_source])
+command += link_args
 binary = root / "build/settings-regression"
 command += ["-lsqlite3", "-lcurl", "-lxml2", "-o", str(binary)]
 subprocess.run(command, env=environment, cwd=root, check=True)

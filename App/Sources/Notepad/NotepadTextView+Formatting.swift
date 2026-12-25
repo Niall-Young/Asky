@@ -121,28 +121,29 @@ extension NotepadTextView {
 
     private func toggleLink(in storage: NSTextStorage, selection: NSRange) {
         if storage.length > 0 {
-            let loc = min(selection.location, storage.length)
+            let clampedSelection = NSIntersectionRange(selection, NSRange(location: 0, length: storage.length))
+            let loc = min(clampedSelection.location, storage.length)
             if markdown.isCode(at: loc) { return }
-            if selection.length > 0 {
+            if clampedSelection.length > 0 {
                 var allLinked = true
-                storage.enumerateAttribute(.notepadLink, in: selection) { value, _, stop in
+                storage.enumerateAttribute(.notepadLink, in: clampedSelection) { value, _, stop in
                     if value == nil { allLinked = false; stop.pointee = true }
                 }
                 if allLinked {
-                    mutateStorageUndoably(in: selection, newSelection: selection) { s in
-                        s.removeAttribute(.notepadLink, range: selection)
-                        s.removeAttribute(.underlineStyle, range: selection)
+                    mutateStorageUndoably(in: clampedSelection, newSelection: clampedSelection) { s in
+                        s.removeAttribute(.notepadLink, range: clampedSelection)
+                        s.removeAttribute(.underlineStyle, range: clampedSelection)
                     }
                     return
                 }
-                let text = (storage.string as NSString).substring(with: selection)
+                let text = (storage.string as NSString).substring(with: clampedSelection)
                 let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 let lower = trimmed.lowercased()
                 let url = (lower.hasPrefix("http://") || lower.hasPrefix("https://") || lower.hasPrefix("mailto:") || lower.hasPrefix("asky://"))
                     ? trimmed
                     : "url"
-                mutateStorageUndoably(in: selection, newSelection: selection) { s in
-                    s.addAttribute(.notepadLink, value: url, range: selection)
+                mutateStorageUndoably(in: clampedSelection, newSelection: clampedSelection) { s in
+                    s.addAttribute(.notepadLink, value: url, range: clampedSelection)
                 }
                 return
             }

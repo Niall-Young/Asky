@@ -61,6 +61,7 @@ final class NotepadModel {
     @ObservationIgnored private var pendingPins: [String: Bool] = [:]
     @ObservationIgnored private var pendingNote: NoteItem?
     @ObservationIgnored private var pendingNoteVersion: UInt64 = 0
+    @ObservationIgnored private var inFlightNoteVersion: UInt64?
     @ObservationIgnored private var lastSavedFrame: NotepadWindowRect?
     @ObservationIgnored private var notesRevision: UInt64 = 0
     @ObservationIgnored private var cachedFilterKey: (query: String, revision: UInt64)?
@@ -283,10 +284,14 @@ final class NotepadModel {
     // Pending dirty state is cleared only after the matching write succeeds on disk.
     private func submitPendingSave(wait: Bool) {
         saveTask = nil
-        guard wait || pendingNote != nil || !pendingPins.isEmpty else { return }
+        let shouldSubmitNote = pendingNote != nil && inFlightNoteVersion != pendingNoteVersion
+        guard wait || shouldSubmitNote || !pendingPins.isEmpty else { return }
         let pinsSnapshot = pendingPins
-        let noteSnapshot = pendingNote
+        let noteSnapshot = shouldSubmitNote ? pendingNote : nil
         let noteVersion = pendingNoteVersion
+        if noteSnapshot != nil {
+            inFlightNoteVersion = noteVersion
+        }
         let perform: @Sendable () -> (succeededPins: [String: Bool], noteSaved: Bool) = { [store] in
             var succeededPins: [String: Bool] = [:]
             for (id, pinned) in pinsSnapshot {
@@ -314,6 +319,9 @@ final class NotepadModel {
                 self.pendingPins.removeValue(forKey: id)
             }
             if noteSnapshot != nil {
+                if self.inFlightNoteVersion == noteVersion {
+                    self.inFlightNoteVersion = nil
+                }
                 if noteSaved {
                     if self.pendingNoteVersion == noteVersion {
                         self.pendingNote = nil
