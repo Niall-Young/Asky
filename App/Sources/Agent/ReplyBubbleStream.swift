@@ -27,11 +27,15 @@ final class ReplyBubbleStream {
     @ObservationIgnored private var entries: [Entry] = []
     @ObservationIgnored private var finished = false
 
-    @ObservationIgnored private var catchUpStep = 0
-
-    static func stepSize(remainingSteps: Int, finished: Bool = false) -> Int {
-        if finished || remainingSteps > 120 { return max(1, (remainingSteps + 5) / 6) }
-        return remainingSteps <= 40 ? 1 : 2
+    /// Bounded per-tick step size so short narrations feel gentle and long replies never
+    /// dump tens of characters in a single frame or trigger sudden layout jumps.
+    static func stepSize(remainingSteps: Int) -> Int {
+        switch remainingSteps {
+        case ...40: return 1
+        case 41...180: return 2
+        case 181...420: return 3
+        default: return 4
+        }
     }
 
     func reset() {
@@ -40,7 +44,6 @@ final class ReplyBubbleStream {
         pendingDraft = nil
         entries = []
         finished = false
-        catchUpStep = 0
         activeResponseID = nil
         if !visible.isEmpty { visible = [] }
         if !hiddenItemIDs.isEmpty { hiddenItemIDs = [] }
@@ -248,11 +251,7 @@ final class ReplyBubbleStream {
         // Later bubbles must not accelerate the last few characters of this one.
         let remainingSteps = entry.plan.steps(after: entry.revealed)
         let wasEmpty = visible.isEmpty
-        // Keep the initial six-frame budget as the backlog shrinks. Recomputing
-        // a fraction alone would leave a long slow tail after every large burst.
-        let proposed = Self.stepSize(remainingSteps: remainingSteps, finished: finished)
-        if finished || remainingSteps > 120 { catchUpStep = max(catchUpStep, proposed) }
-        let step = max(proposed, catchUpStep)
+        let step = Self.stepSize(remainingSteps: remainingSteps)
         let increment: Int
         if entry.revealed == 0 && entry.plan.steps == 2 && entry.isDraft {
             // Keep very short 2-char initial drafts whole on the first visible frame.
@@ -274,7 +273,6 @@ final class ReplyBubbleStream {
             entries.remove(at: activeIndex)
         }
 
-        if finishedActiveEntry { catchUpStep = 0 }
         if finishedActiveEntry && !hasMoreUnrevealed {
             if entries.isEmpty || finished || !entries.contains(where: \.isDraft) {
                 reset()
@@ -286,9 +284,7 @@ final class ReplyBubbleStream {
 
         if !finishedActiveEntry || hasMoreUnrevealed {
             let delay: Int
-            if catchUpStep > 0 {
-                delay = Self.textIntervalMS
-            } else if wasEmpty {
+            if wasEmpty {
                 delay = Self.firstFrameDelayMS
             } else if finishedActiveEntry {
                 delay = Self.betweenBubblesDelayMS
