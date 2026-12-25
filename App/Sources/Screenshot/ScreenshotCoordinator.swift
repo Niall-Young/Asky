@@ -5,10 +5,25 @@ import ScreenshotCore
 import SwiftUI
 import ToolService
 
+/// Structured metadata captured for an external app window linked into AI chat ("链接 {App}"),
+/// pairing source application identity with the asynchronous bounded Accessibility semantic tree.
+struct LinkedWindowMetadata: Sendable, Equatable {
+    let ownerPID: pid_t
+    let bundleIdentifier: String?
+    let appName: String
+    let windowTitle: String
+    let stagedFileName: String
+    let capturedAt: Date
+    var accessibilitySnapshot: WindowAccessibilitySnapshot?
+}
+
 /// Central coordinator for Screenshot capture, Quick Access preview tray, Pin windows,
 /// OCR extraction, and bidirectional AI chat integration (including Codex-style "链接 {App}").
 @MainActor
 final class ScreenshotCoordinator {
+    static let didCaptureLinkedWindowMetadataNotification = Notification.Name("AskyDidCaptureLinkedWindowMetadata")
+    static let linkedWindowMetadataUserInfoKey = "metadata"
+
     private let app: AppModel
     private let agentWindow: AgentWindowController
     private let hideLauncher: () -> Void
@@ -27,6 +42,12 @@ final class ScreenshotCoordinator {
 
     private var previewGeneration: UInt64 = 0
     private var outputTask: Task<Void, Never>?
+
+    /// Most recent linked-window metadata (updated first when screenshot lands, then enriched once
+    /// background `WindowAccessibilitySnapshot` finishes).
+    private(set) var latestLinkedWindowMetadata: LinkedWindowMetadata?
+    private(set) var linkedWindowMetadataByFileName: [String: LinkedWindowMetadata] = [:]
+    var onLinkedWindowMetadata: (@MainActor (LinkedWindowMetadata) -> Void)?
 
     init(
         app: AppModel,
@@ -191,15 +212,27 @@ final class ScreenshotCoordinator {
     }
 
     /// Codex-style "链接 {App 名称}" in AI chat composer `+` menu:
-    /// silently captures the frontmost window of `application` and inserts it directly into the chat composer.
+    /// silently captures the frontmost window of `application` and inserts it directly into the chat composer
+    /// while concurrently collecting a bounded background Accessibility semantic snapshot.
     func linkExternalAppWindow(_ application: NSRunningApplication) {
         guard app.preferences.screenshotEnabled else { return }
         let pid = application.processIdentifier
+        let bundleIdentifier = application.bundleIdentifier
         let appName = application.localizedName ?? L10n.text("应用窗口")
 
         Task { @MainActor [weak self] in
             guard let self else { return }
             guard await self.ensureScreenRecordingPermission() else { return }
+
+            // Start bounded background AX capture immediately without blocking screenshot attachment.
+            let axCaptureTask = Task.detached(priority: .utility) {
+                await WindowAccessibilitySnapshot.capture(
+                    pid: pid,
+                    bundleIdentifier: bundleIdentifier,
+                    localizedName: appName
+                )
+            }
+
             do {
                 let snapshot = try await ScreenshotCaptureEngine.captureFrontmostWindow(
                     forPID: pid,
@@ -207,13 +240,54 @@ final class ScreenshotCoordinator {
                     includeShadow: false
                 )
                 let stagedURL = try await ScreenshotOutputStore.shared.stage(snapshot.image, label: snapshot.appName)
+                let stagedFileName = stagedURL.lastPathComponent
+                let initialMetadata = LinkedWindowMetadata(
+                    ownerPID: pid,
+                    bundleIdentifier: bundleIdentifier,
+                    appName: snapshot.appName,
+                    windowTitle: snapshot.windowTitle,
+                    stagedFileName: stagedFileName,
+                    capturedAt: Date(),
+                    accessibilitySnapshot: nil
+                )
+                self.publishLinkedWindowMetadata(initialMetadata)
                 self.agentWindow.model.attach(fileURL: stagedURL)
                 await ScreenshotOutputStore.shared.remove(stagedURL)
                 WindowRoomHUD.shared.show(L10n.format("已链接 %@", snapshot.appName), kind: .success)
+
+                if let axSnapshot = await axCaptureTask.value {
+                    let resolvedTitle = snapshot.windowTitle.isEmpty ? axSnapshot.windowTitle : snapshot.windowTitle
+                    let enriched = LinkedWindowMetadata(
+                        ownerPID: pid,
+                        bundleIdentifier: axSnapshot.bundleIdentifier ?? bundleIdentifier,
+                        appName: snapshot.appName,
+                        windowTitle: resolvedTitle,
+                        stagedFileName: stagedFileName,
+                        capturedAt: initialMetadata.capturedAt,
+                        accessibilitySnapshot: axSnapshot
+                    )
+                    self.publishLinkedWindowMetadata(enriched)
+                }
             } catch {
+                axCaptureTask.cancel()
                 WindowRoomHUD.shared.show(error.localizedDescription, kind: .warning)
             }
         }
+    }
+
+    private func publishLinkedWindowMetadata(_ metadata: LinkedWindowMetadata) {
+        latestLinkedWindowMetadata = metadata
+        linkedWindowMetadataByFileName[metadata.stagedFileName] = metadata
+        if linkedWindowMetadataByFileName.count > 32,
+           let oldestKey = linkedWindowMetadataByFileName.min(by: { $0.value.capturedAt < $1.value.capturedAt })?.key {
+            linkedWindowMetadataByFileName.removeValue(forKey: oldestKey)
+        }
+        onLinkedWindowMetadata?(metadata)
+        NotificationCenter.default.post(
+            name: Self.didCaptureLinkedWindowMetadataNotification,
+            object: self,
+            userInfo: [Self.linkedWindowMetadataUserInfoKey: metadata]
+        )
     }
 
     func dismissTransientUI() {
