@@ -5,6 +5,8 @@ import ToolService
 
 /// Invites the user to star the Asky repository and shows a filled star once they have.
 struct StarRepositoryRow: View {
+    let minimumWidth: CGFloat
+
     /// Last known star state; a GitHub CLI answer overrides it, otherwise visiting the page counts.
     @AppStorage("about.starredRepository") private var starred = false
     @State private var openedPage = false
@@ -12,27 +14,21 @@ struct StarRepositoryRow: View {
 
     var body: some View {
         HStack(spacing: SettingsMetrics.rowSpacing) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(NSLocalizedString("开源项目", comment: ""))
-                    if starred {
-                        Image(mingCute: "star.fill", size: 14)
-                            .foregroundStyle(BrandColor.yellow.tint)
-                            .symbolEffect(.bounce, value: bounce)
-                            .accessibilityLabel(NSLocalizedString("已点亮 Star，感谢支持！", comment: ""))
-                    }
-                }
-                Text(verbatim: ToolService.appRepositoryURL.pathComponents.dropFirst().joined(separator: "/"))
-                    .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                    .foregroundStyle(ThemeColor.kTextSubtlest)
-            }
+            Text(NSLocalizedString("开源项目", comment: ""))
             Spacer(minLength: 0)
+            if starred {
+                Image(mingCute: "star.fill", size: 14)
+                    .foregroundStyle(BrandColor.yellow.tint)
+                    .symbolEffect(.bounce, value: bounce)
+                    .accessibilityLabel(NSLocalizedString("已点亮 Star，感谢支持！", comment: ""))
+            }
             SettingsButton(starred ? NSLocalizedString("查看仓库", comment: "")
                                    : NSLocalizedString("去点 Star", comment: ""),
-                           assetImage: "GitHubMark") {
+                           assetImage: "GitHubMark", minimumWidth: minimumWidth) {
                 openedPage = true
                 _ = ToolService.openLauncherURL(ToolService.appRepositoryURL)
             }
+            .help(ToolService.appRepositoryURL.absoluteString)
         }
         .task { await refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in

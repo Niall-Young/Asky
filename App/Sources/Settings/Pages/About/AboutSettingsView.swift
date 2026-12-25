@@ -12,24 +12,20 @@ struct AboutSettingsView: View {
         SettingsPageScaffold(tab: .about, title: "Asky") {
             SettingsForm {
                 Section {
-                    HStack(alignment: .center, spacing: 16) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 8) {
-                                Text(NSLocalizedString("软件更新", comment: ""))
-                                SettingsStatusBadge(title: ToolService.currentAppVersion)
-                                    .textSelection(.enabled)
-                                    .accessibilityLabel(currentVersionText)
-                            }
-                            statusText
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
+                            Text(NSLocalizedString("软件更新", comment: ""))
+                            updateDetail
+                                .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                                .foregroundStyle(ThemeColor.kTextSubtlest)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        Spacer(minLength: 16)
-                        actionArea
+                        Spacer(minLength: 0)
+                        actionButton
                     }
                     Toggle(NSLocalizedString("自动更新", comment: ""), isOn: $app.preferences.automaticUpdates)
-                }
-
-                Section {
-                    StarRepositoryRow()
+                    StarRepositoryRow(minimumWidth: actionWidth)
+                } footer: {
                     authorRow
                         .settingsHighlightTarget("about-author", router: app.settingsRouter)
                 }
@@ -50,128 +46,109 @@ struct AboutSettingsView: View {
     }
 
     private var authorRow: some View {
-        HStack(spacing: SettingsMetrics.rowSpacing) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Text(verbatim: "Niall Young").textSelection(.enabled)
-                    Text(NSLocalizedString("作者", comment: ""))
-                        .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                        .foregroundStyle(ThemeColor.kTextSubtlest)
-                }
-                Link("niallyoung2002@gmail.com", destination: URL(string: "mailto:niallyoung2002@gmail.com")!)
-                    .buttonStyle(.pressless)
-                    .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-            }
-            Spacer(minLength: 0)
-            profileLink("GitHub", url: "https://github.com/Niall-Young")
-            profileLink("X", url: "https://x.com/NiallxYoung")
-        }
-    }
-
-    private func profileLink(_ title: String, url: String) -> some View {
-        Link(destination: URL(string: url)!) {
-            HStack(spacing: 4) {
-                Text(verbatim: title)
-                Image(mingCute: "arrow.up.right", size: 12)
-                    .foregroundStyle(ThemeColor.kIconSubtle)
-                    .accessibilityHidden(true)
-            }
-            .frame(minHeight: SettingsMetrics.controlHeight)
-            .contentShape(Rectangle())
+        HStack(spacing: 16) {
+            Text(verbatim: "Niall Young")
+                .textSelection(.enabled)
+                .accessibilityLabel(NSLocalizedString("作者", comment: ""))
+                .accessibilityValue("Niall Young")
+            Divider().frame(height: 12)
+            Link(NSLocalizedString("邮箱", comment: ""), destination: URL(string: "mailto:niallyoung2002@gmail.com")!)
+                .help("niallyoung2002@gmail.com")
+                .accessibilityHint("niallyoung2002@gmail.com")
+            Link("GitHub", destination: URL(string: "https://github.com/Niall-Young")!)
+                .help("github.com/Niall-Young")
+            Link("X", destination: URL(string: "https://x.com/NiallxYoung")!)
+                .help("x.com/NiallxYoung")
         }
         .buttonStyle(.pressless)
-        .foregroundStyle(ThemeColor.kText)
-        .help(url)
+        .font(.system(size: 13))
+        .foregroundStyle(ThemeColor.kTextSubtle)
+        .frame(maxWidth: .infinity, minHeight: SettingsMetrics.controlHeight)
+        .padding(.top, 8)
     }
 
     private var currentVersionText: String {
         String(format: NSLocalizedString("当前版本 %@", comment: ""), ToolService.currentAppVersion)
     }
 
-    @ViewBuilder private var statusText: some View {
+    @ViewBuilder private var updateDetail: some View {
         switch updater.status {
         case .idle:
-            Text(NSLocalizedString("尚未检查更新", comment: ""))
-                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                .foregroundStyle(ThemeColor.kTextSubtlest)
-        case .checking:
-            HStack(spacing: 6) {
-                SettingsActivityIndicator()
-                Text(NSLocalizedString("检查中…", comment: ""))
-            }
-            .font(.system(size: SettingsMetrics.rowSubtitleSize))
-            .foregroundStyle(ThemeColor.kTextSubtlest)
-        case .upToDate:
-            Text(NSLocalizedString("已是最新版本", comment: ""))
-                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                .foregroundStyle(ThemeColor.kTextSubtlest)
-        case .available(let release):
-            Text(String(format: NSLocalizedString("发现新版本 %@", comment: ""), release.version))
-                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                .foregroundStyle(ThemeColor.kTextSubtlest)
-                .fixedSize(horizontal: false, vertical: true)
-        case .downloading(_, let step):
-            HStack(spacing: 6) {
-                SettingsActivityIndicator()
-                Text(step)
-            }
-            .font(.system(size: SettingsMetrics.rowSubtitleSize))
-            .foregroundStyle(ThemeColor.kTextSubtlest)
-        case .ready(let staged):
-            Text(String(format: NSLocalizedString("新版本 %@ 已就绪", comment: ""),
-                        staged.release.version))
-                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                .foregroundStyle(ThemeColor.kTextSubtlest)
-                .fixedSize(horizontal: false, vertical: true)
-        case .installing:
-            HStack(spacing: 6) {
-                SettingsActivityIndicator()
-                Text(NSLocalizedString("正在安装…", comment: ""))
-            }
-            .font(.system(size: SettingsMetrics.rowSubtitleSize))
-            .foregroundStyle(ThemeColor.kTextSubtlest)
-        case .failed(let message):
-            Text(message)
-                .font(.system(size: SettingsMetrics.errorTextSize))
-                .foregroundStyle(ThemeColor.kTextNegative)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private var pendingRelease: AppRelease? {
-        switch updater.status {
-        case .available(let release), .downloading(let release, _): release
-        case .ready(let staged): staged.release
-        default: nil
-        }
-    }
-
-    @ViewBuilder private var actionArea: some View {
-        HStack(spacing: 8) {
-            if let release = pendingRelease {
-                SettingsButton(NSLocalizedString("查看发布说明", comment: "")) {
-                    _ = ToolService.openLauncherURL(release.pageURL)
+            Text(currentVersionText).textSelection(.enabled)
+        case .checking, .upToDate:
+            HStack(spacing: 5) {
+                Text(currentVersionText).textSelection(.enabled)
+                Text(verbatim: "·")
+                if updater.status == .checking {
+                    progress(NSLocalizedString("检查中…", comment: ""))
+                } else {
+                    Text(NSLocalizedString("已是最新版本", comment: ""))
                 }
             }
-            actionButton
+        case .available(let release):
+            releaseDetail(release, format: NSLocalizedString("发现新版本 %@", comment: ""))
+        case .downloading(let release, let step):
+            HStack(spacing: 10) {
+                progress(step)
+                releaseNotes(release)
+            }
+        case .ready(let staged):
+            releaseDetail(staged.release, format: NSLocalizedString("新版本 %@ 已就绪", comment: ""))
+        case .installing:
+            progress(NSLocalizedString("正在安装…", comment: ""))
+        case .failed(let message):
+            Text(message).foregroundStyle(ThemeColor.kTextNegative)
+        }
+    }
+
+    private func progress(_ message: String) -> some View {
+        HStack(spacing: 6) {
+            SettingsActivityIndicator(size: 12)
+            Text(message).monospacedDigit()
+        }
+    }
+
+    private func releaseDetail(_ release: AppRelease, format: String) -> some View {
+        HStack(spacing: 10) {
+            Text(String(format: format, release.version))
+            releaseNotes(release)
+        }
+    }
+
+    private func releaseNotes(_ release: AppRelease) -> some View {
+        Link(NSLocalizedString("查看发布说明", comment: ""), destination: release.pageURL)
+            .buttonStyle(.pressless)
+            .underline()
+    }
+
+    // Reserve the same space when a localized action changes to Cancel.
+    private var actionWidth: CGFloat {
+        let titles = [
+            NSLocalizedString("检查更新", comment: ""), NSLocalizedString("下载更新", comment: ""),
+            NSLocalizedString("立即重启", comment: ""), NSLocalizedString("取消", comment: ""),
+            NSLocalizedString("取消下载", comment: "")
+        ]
+        let font = NSFont.systemFont(ofSize: SettingsMetrics.rowTitleSize)
+        return titles.reduce(CGFloat(104)) { width, title in
+            let size = (title as NSString).size(withAttributes: [.font: font])
+            return max(width, ceil(size.width) + 2 * SettingsMetrics.inputHorizontalPadding)
         }
     }
 
     @ViewBuilder private var actionButton: some View {
         switch updater.status {
         case .available(let release):
-            SettingsButton(NSLocalizedString("下载更新", comment: ""), isProminent: true) { updater.startDownload(release) }
+            SettingsButton(NSLocalizedString("下载更新", comment: ""), isProminent: true, minimumWidth: actionWidth) { updater.startDownload(release) }
         case .ready:
-            SettingsButton(NSLocalizedString("立即重启", comment: ""), isProminent: true) { confirmingInstall = true }
+            SettingsButton(NSLocalizedString("立即重启", comment: ""), isProminent: true, minimumWidth: actionWidth) { confirmingInstall = true }
         case .checking:
-            SettingsButton(NSLocalizedString("取消", comment: "")) { updater.cancel() }
+            SettingsButton(NSLocalizedString("取消", comment: ""), minimumWidth: actionWidth) { updater.cancel() }
         case .downloading:
-            SettingsButton(NSLocalizedString("取消下载", comment: "")) { updater.cancel() }
+            SettingsButton(NSLocalizedString("取消下载", comment: ""), minimumWidth: actionWidth) { updater.cancel() }
         case .installing:
-            SettingsButton(NSLocalizedString("检查更新", comment: "")) {}.disabled(true)
+            SettingsButton(NSLocalizedString("检查更新", comment: ""), minimumWidth: actionWidth) {}.disabled(true)
         default:
-            SettingsButton(NSLocalizedString("检查更新", comment: "")) {
+            SettingsButton(NSLocalizedString("检查更新", comment: ""), minimumWidth: actionWidth) {
                 updater.startCheck(stage: app.preferences.automaticUpdates && AppUpdater.isSupported)
             }
         }
