@@ -1058,8 +1058,8 @@ enum SolidWindowPalette {
         scheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.07)
     }
 
-    /// The outline and header divider blend with the translucent chat bubble.
-    static func chatCardBorder(contrast: ColorSchemeContrast) -> ThemeColor {
+    /// Header divider that blends with the translucent chat bubble.
+    static func chatCardDivider(contrast: ColorSchemeContrast) -> ThemeColor {
         contrast == .increased ? .kBorderPrimary : .kBorder
     }
 
