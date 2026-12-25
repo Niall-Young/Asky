@@ -156,20 +156,16 @@ struct iCloudSyncSettingsView: View {
 
         if state.canEnable && state.isEnabled {
             Section(L10n.text("同步内容")) {
-                Toggle(L10n.text("记事本"), isOn: notepadBinding)
-                    .toggleStyle(.settingsSwitch)
+                syncToggle(L10n.text("记事本"), tab: .notepad, isOn: notepadBinding)
                     .accessibilityIdentifier("icloud-sync-notepad")
 
-                Toggle(L10n.text("文本片段"), isOn: snippetsBinding)
-                    .toggleStyle(.settingsSwitch)
+                syncToggle(L10n.text("文本片段"), tab: .snippets, isOn: snippetsBinding)
                     .accessibilityIdentifier("icloud-sync-snippets")
 
-                Toggle(L10n.text("AI 记忆"), isOn: memoryBinding)
-                    .toggleStyle(.settingsSwitch)
+                syncToggle(L10n.text("AI 记忆"), tab: .agent, isOn: memoryBinding)
                     .accessibilityIdentifier("icloud-sync-memory")
 
-                Toggle(L10n.text("通用设置"), isOn: settingsBinding)
-                    .toggleStyle(.settingsSwitch)
+                syncToggle(L10n.text("通用设置"), tab: .general, isOn: settingsBinding)
                     .accessibilityIdentifier("icloud-sync-settings")
             }
         }
@@ -179,6 +175,16 @@ struct iCloudSyncSettingsView: View {
             .foregroundStyle(ThemeColor.kTextSubtlest)
             .padding(.horizontal, 4)
             .accessibilityIdentifier("icloud-sync-privacy-note")
+    }
+
+    private func syncToggle(_ title: String, tab: SettingsTab, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            HStack(spacing: SettingsMetrics.listIconSpacing) {
+                SettingsSidebarIcon(tab: tab, size: SettingsMetrics.listIconSize)
+                Text(title)
+            }
+        }
+        .toggleStyle(.settingsSwitch)
     }
 
     private var enabledBinding: Binding<Bool> {
