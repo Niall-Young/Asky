@@ -69,10 +69,11 @@ struct Composer: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
+    private var hasQueuedFollowUps: Bool { !model.queuedFollowUps.isEmpty }
     private var hasLiveQuotes: Bool { !model.quotes.isEmpty }
     private var hasCapabilityTags: Bool { !model.capabilityTags.isEmpty }
     private var hasMediaCards: Bool { !model.attachments.isEmpty || !model.pastedTexts.isEmpty }
-    private var hasCards: Bool { hasLiveQuotes || hasMediaCards }
+    private var hasCards: Bool { hasQueuedFollowUps || hasLiveQuotes || hasMediaCards }
     private var activeQuoteList: [MessageQuote] { hasLiveQuotes ? model.quotes : cachedQuotes }
     private var isCompact: Bool { compactState.isCompact && !hasCards }
     private var showsCardsSlot: Bool { !isCompact && (hasCards || !cachedQuotes.isEmpty) }
@@ -120,7 +121,8 @@ struct Composer: View {
         guard showsCardsSlot else { return 0 }
         return ComposerCardMetrics.extraComposerHeight(
             quoteCount: model.quotes.count,
-            mediaCount: model.attachments.count + model.pastedTexts.count
+            mediaCount: model.attachments.count + model.pastedTexts.count,
+            queuedFollowUpCount: model.queuedFollowUps.count
         )
     }
 
@@ -191,6 +193,20 @@ struct Composer: View {
             .onChange(of: model.quotes) { _, newQuotes in
                 syncCachedQuotes(newQuotes)
                 updateMultilineState()
+            }
+            .onChange(of: model.queuedFollowUps) { _, _ in
+                updateMultilineState()
+            }
+            .background {
+                if model.isRunning && (model.canSend || hasQueuedFollowUps) {
+                    Button("") {
+                        compactState.expand()
+                        model.steerFromShortcut()
+                    }
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .hidden()
+                    .accessibilityHidden(true)
+                }
             }
             .onChange(of: editorFocused) { _, focused in
                 if focused {
@@ -282,6 +298,28 @@ struct Composer: View {
                 let liveQuoteBannerHeight = ComposerCardMetrics.quoteBannerHeight(count: model.quotes.count)
                 let renderedQuoteBannerHeight = ComposerCardMetrics.quoteBannerHeight(count: activeQuoteList.count)
                 VStack(alignment: .leading, spacing: 0) {
+                    if hasQueuedFollowUps {
+                        ComposerQueuedFollowUpBanner(
+                            items: model.queuedFollowUps,
+                            isRunning: model.isRunning,
+                            onEdit: { id in
+                                compactState.expand()
+                                model.editQueuedFollowUp(id)
+                                editorFocused = true
+                            },
+                            onSteer: { id in
+                                compactState.expand()
+                                model.steerQueuedFollowUp(id)
+                            },
+                            onRemove: { id in
+                                withAnimation(ComposerCardMotion.heightAnimation(reduceMotion: reduceMotion)) {
+                                    model.removeQueuedFollowUp(id)
+                                }
+                            }
+                        )
+                        .padding(.bottom, (hasLiveQuotes || hasMediaCards) ? ComposerCardMetrics.sectionSpacing : 0)
+                        .transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 0.98, anchor: .top)))
+                    }
                     if !activeQuoteList.isEmpty {
                         ComposerQuoteBanner(
                             quotes: activeQuoteList,
@@ -314,6 +352,7 @@ struct Composer: View {
                             attachments: model.attachments,
                             thumbnails: model.attachmentThumbnails,
                             pastedTexts: model.pastedTexts,
+                            linkedSources: model.linkedAttachmentSources,
                             onRemoveAttachment: { model.removeAttachment($0) },
                             onRemovePastedText: { model.removePastedText($0) },
                             onExpandPastedText: { model.expandPastedTextToDraft($0) }

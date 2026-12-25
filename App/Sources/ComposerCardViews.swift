@@ -779,14 +779,20 @@ enum ComposerCardMetrics {
         return min(total, floor(quoteRowHeight * maxVisibleQuoteRows))
     }
 
+    static func queuedFollowUpBannerHeight(count: Int) -> CGFloat {
+        quoteBannerHeight(count: count)
+    }
+
     static func mediaTrayHeight(itemCount: Int) -> CGFloat {
         itemCount > 0 ? mediaCardHeight : 0
     }
 
-    static func extraComposerHeight(quoteCount: Int, mediaCount: Int) -> CGFloat {
+    static func extraComposerHeight(quoteCount: Int, mediaCount: Int, queuedFollowUpCount: Int = 0) -> CGFloat {
         var extra: CGFloat = 0
+        let queuedHeight = queuedFollowUpBannerHeight(count: queuedFollowUpCount)
         let quoteHeight = quoteBannerHeight(count: quoteCount)
         let mediaHeight = mediaTrayHeight(itemCount: mediaCount)
+        if queuedHeight > 0 { extra += queuedHeight + sectionSpacing }
         if quoteHeight > 0 { extra += quoteHeight + sectionSpacing }
         if mediaHeight > 0 { extra += mediaHeight + sectionSpacing }
         return extra
@@ -869,6 +875,8 @@ struct ComposerQuoteBanner: View {
                 VStack(spacing: 0) {
                     ComposerQuoteRow(
                         title: titleForQuote(quote, index),
+                        fileDisplayName: quote.lineQuoteDisplayName,
+                        lineRangeLabel: quote.lineRangeLabel,
                         preview: ComposerTextPreview.quotePreviewContent(quote),
                         onRemove: { onRemove(quote.id) }
                     )
@@ -891,6 +899,8 @@ struct ComposerQuoteBanner: View {
 
 private struct ComposerQuoteRow: View {
     let title: String
+    var fileDisplayName: String? = nil
+    var lineRangeLabel: String? = nil
     let preview: ComposerQuotePreviewContent
     let onRemove: () -> Void
     @State private var hoveringClose = false
@@ -903,10 +913,25 @@ private struct ComposerQuoteRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .center, spacing: 8) {
-                Text(title)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(ThemeColor.kTextSubtlest.color(for: colorScheme))
-                    .lineLimit(1)
+                if let fileDisplayName {
+                    HStack(alignment: .center, spacing: 5) {
+                        Text(fileDisplayName)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(ThemeColor.kTextSubtlest.color(for: colorScheme))
+                            .fileNameLineLimit(1)
+                        if let lineRangeLabel {
+                            Text(lineRangeLabel)
+                                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                                .foregroundStyle(ThemeColor.kTextSubtlest.color(for: colorScheme))
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                    }
+                } else {
+                    Text(title)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(ThemeColor.kTextSubtlest.color(for: colorScheme))
+                        .lineLimit(1)
+                }
                 Spacer(minLength: 0)
                 Button(action: onRemove) {
                     Image(mingCute: "xmark", size: 9.5)
@@ -946,6 +971,186 @@ private struct ComposerQuoteRow: View {
     }
 }
 
+// MARK: - Queued Follow-Up Strip (Reuses ComposerQuoteBanner Surface & Row Geometry)
+
+struct ComposerQueuedFollowUpBanner: View {
+    let items: [QueuedFollowUpItem]
+    let isRunning: Bool
+    let onEdit: (String) -> Void
+    let onSteer: (String) -> Void
+    let onRemove: (String) -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var surfaceFill: Color {
+        SolidWindowPalette.composerSurfaceFill(colorScheme, reduceTransparency: reduceTransparency)
+    }
+
+    private var borderStroke: Color {
+        SolidWindowPalette.composerSurfaceBorder(colorScheme)
+    }
+
+    private var dividerColor: Color {
+        SolidWindowPalette.composerSurfaceDivider(colorScheme)
+    }
+
+    var body: some View {
+        let bannerHeight = ComposerCardMetrics.queuedFollowUpBannerHeight(count: items.count)
+        let needsScroll = items.count > 2
+        let itemIDs = items.map(\.id)
+        AskyScrollView(.vertical) {
+            VStack(spacing: 0) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    VStack(spacing: 0) {
+                        ComposerQueuedFollowUpRow(
+                            item: item,
+                            index: index,
+                            totalCount: items.count,
+                            isRunning: isRunning,
+                            onEdit: { onEdit(item.id) },
+                            onSteer: { onSteer(item.id) },
+                            onRemove: { onRemove(item.id) }
+                        )
+                        if index + 1 < items.count {
+                            Rectangle()
+                                .fill(dividerColor)
+                                .frame(height: 1)
+                                .padding(.horizontal, 12)
+                        }
+                    }
+                    .transition(
+                        reduceMotion
+                            ? .opacity
+                            : .opacity.combined(with: .scale(scale: 0.98, anchor: .top))
+                    )
+                }
+            }
+        }
+        .scrollDisabled(!needsScroll)
+        .frame(height: bannerHeight, alignment: .top)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: ComposerCardMetrics.innerCornerRadius, style: .continuous)
+                .fill(surfaceFill)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: ComposerCardMetrics.innerCornerRadius, style: .continuous)
+                .strokeBorder(borderStroke, lineWidth: 0.5)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: ComposerCardMetrics.innerCornerRadius, style: .continuous))
+        .animation(ComposerCardMotion.rowAnimation(reduceMotion: reduceMotion), value: itemIDs)
+        .accessibilityIdentifier("composer-queued-followup-banner")
+    }
+}
+
+private struct ComposerQueuedFollowUpRow: View {
+    let item: QueuedFollowUpItem
+    let index: Int
+    let totalCount: Int
+    let isRunning: Bool
+    let onEdit: () -> Void
+    let onSteer: () -> Void
+    let onRemove: () -> Void
+
+    @State private var hoveringSteer = false
+    @State private var hoveringClose = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var titleText: String {
+        let base = totalCount > 1
+            ? String(format: NSLocalizedString("待发追问 · %d", comment: ""), index + 1)
+            : NSLocalizedString("待发追问", comment: "")
+        guard !item.attachments.isEmpty else { return base }
+        let suffix = String(format: NSLocalizedString("含 %d 个附件", comment: ""), item.attachments.count)
+        return "\(base) · \(suffix)"
+    }
+
+    private var previewLine: String {
+        ComposerTextPreview.singleLine(item.text)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .center, spacing: 8) {
+                Text(titleText)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(ThemeColor.kTextSubtlest.color(for: colorScheme))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Button(action: onSteer) {
+                    HStack(spacing: 4) {
+                        Text(isRunning
+                             ? NSLocalizedString("立即转向", comment: "")
+                             : NSLocalizedString("立即发送", comment: ""))
+                            .font(.system(size: 11, weight: .medium))
+                        if isRunning && index == 0 {
+                            Text("⌘↵")
+                                .font(.system(size: 10.5, weight: .regular))
+                                .foregroundStyle(ThemeColor.kTextSubtlest.color(for: colorScheme))
+                        }
+                    }
+                    .foregroundStyle(hoveringSteer
+                                     ? ThemeColor.kText.color(for: colorScheme)
+                                     : ThemeColor.kTextSubtle.color(for: colorScheme))
+                    .padding(.horizontal, 8)
+                    .frame(height: 20)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(
+                                colorScheme == .dark
+                                    ? Color.white.opacity(hoveringSteer ? 0.18 : 0.10)
+                                    : Color.black.opacity(hoveringSteer ? 0.12 : 0.06)
+                            )
+                    )
+                }
+                .buttonStyle(.pressless)
+                .onHover { hoveringSteer = $0 }
+                .accessibilityIdentifier("composer-steer-followup-" + item.id)
+
+                Button(action: onRemove) {
+                    Image(mingCute: "xmark", size: 9.5)
+                        .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.86) : Color.black.opacity(0.68))
+                        .frame(width: 20, height: 20)
+                        .background(
+                            Circle().fill(
+                                colorScheme == .dark
+                                    ? Color.white.opacity(hoveringClose ? 0.2 : 0.12)
+                                    : Color.black.opacity(hoveringClose ? 0.14 : 0.08)
+                            )
+                        )
+                }
+                .buttonStyle(.pressless)
+                .onHover { hoveringClose = $0 }
+                .accessibilityLabel(NSLocalizedString("移除待发追问", comment: ""))
+                .accessibilityIdentifier("composer-remove-followup-" + item.id)
+            }
+
+            Button(action: onEdit) {
+                Text(previewLine)
+                    .font(.system(size: 13.5, weight: .regular))
+                    .foregroundStyle(ThemeColor.kText.color(for: colorScheme))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressless)
+            .help(NSLocalizedString("点击回填编辑", comment: ""))
+            .accessibilityLabel(previewLine)
+            .accessibilityIdentifier("composer-edit-followup-" + item.id)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 12)
+        .padding(.trailing, 10)
+        .padding(.top, 8)
+        .padding(.bottom, 10)
+        .frame(height: ComposerCardMetrics.quoteRowHeight)
+        .help(String(previewLine.prefix(180)))
+    }
+}
+
 // MARK: - Muse-style Composer Media / File / Pasted Text Tray
 
 enum ComposerTrayItem: Identifiable, Equatable {
@@ -964,6 +1169,7 @@ struct ComposerMediaTray: View {
     let attachments: [AttachmentRef]
     let thumbnails: [String: Data]
     let pastedTexts: [MessagePastedText]
+    var linkedSources: [String: LinkedAttachmentSource] = [:]
     let onRemoveAttachment: (AttachmentRef) -> Void
     let onRemovePastedText: (String) -> Void
     let onExpandPastedText: (MessagePastedText) -> Void
@@ -982,6 +1188,7 @@ struct ComposerMediaTray: View {
                             MuseImageTile(
                                 attachment: ref,
                                 thumbnail: thumbnails[ref.id],
+                                linkedSource: linkedSources[ref.id],
                                 onRemove: { onRemoveAttachment(ref) }
                             )
                         } else {
@@ -1027,9 +1234,50 @@ private struct TileCloseBadge: View {
     }
 }
 
+private struct LinkedAppSourceBadge: View {
+    let source: LinkedAttachmentSource
+    @State private var loadedIcon: NSImage?
+
+    var body: some View {
+        let request = source.bundleIdentifier.map { LauncherArtworkRequest.application(bundleID: $0) }
+        let warm = request.flatMap { ToolService.cachedLauncherPresentation(for: $0)?.icon }
+        let icon = warm ?? loadedIcon
+        Group {
+            if let icon {
+                Image(nsImage: icon)
+                    .renderingMode(.original)
+                    .resizable()
+                    .scaledToFit()
+            } else {
+                Image(mingCute: "macwindow", size: 11)
+                    .foregroundStyle(.white.opacity(0.92))
+            }
+        }
+        .frame(width: 16, height: 16)
+        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+        .padding(2)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(Color.black.opacity(0.52))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(.white.opacity(0.2), lineWidth: 0.5)
+                )
+        )
+        .padding(5)
+        .task(id: source.bundleIdentifier) {
+            guard let request, warm == nil else { return }
+            loadedIcon = await ToolService.loadLauncherPresentation(for: request)?.icon
+        }
+        .help(source.windowTitle.isEmpty ? source.appName : "\(source.appName) · \(source.windowTitle)")
+        .accessibilityLabel(source.appName)
+    }
+}
+
 private struct MuseImageTile: View {
     let attachment: AttachmentRef
     let thumbnail: Data?
+    var linkedSource: LinkedAttachmentSource? = nil
     let onRemove: () -> Void
     @State private var loadedImage: NSImage?
     @Environment(\.colorScheme) private var colorScheme
@@ -1064,6 +1312,11 @@ private struct MuseImageTile: View {
                 accessibilityLabel: String(format: NSLocalizedString("删除附件：%@", comment: ""), fileName),
                 action: onRemove
             )
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if let linkedSource {
+                LinkedAppSourceBadge(source: linkedSource)
+            }
         }
         .task(id: "\(attachment.id)#\(attachment.path)#\(displayScale)") {
             guard thumbnail == nil, loadedImage == nil else { return }

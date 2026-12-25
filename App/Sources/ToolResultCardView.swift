@@ -1,11 +1,18 @@
 import SwiftUI
 import Contracts
 import Theme
+import ToolService
+
+struct ToolResultDiffContent: Hashable, Sendable {
+    let before: String
+    let after: String
+}
 
 /// Dedicated native result card rendered below assistant replies for completed macOS capabilities.
 struct ToolResultCardView: View {
     let card: ToolResultCard
     var grouping: ChatBubbleGrouping = .solo
+    var diffContent: ToolResultDiffContent? = nil
     var onCopy: (() -> Void)? = nil
     var onReply: (() -> Void)? = nil
     var onShare: (() -> Void)? = nil
@@ -13,6 +20,8 @@ struct ToolResultCardView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var actionHovered = false
+    @State private var diffButtonHovered = false
+    @State private var showingDiffPopover = false
 
     static let cardCornerRadius: CGFloat = 24
     private static let headerIconTitleSpacing: CGFloat = 12
@@ -39,10 +48,17 @@ struct ToolResultCardView: View {
             content
                 .padding(.vertical, 12)
 
-            if let action = displayCard.action {
-                actionButton(action)
-                    .padding(.top, 8)
-                    .padding(.bottom, 16)
+            if displayCard.action != nil || diffContent != nil {
+                VStack(spacing: 8) {
+                    if let action = displayCard.action {
+                        actionButton(action)
+                    }
+                    if let diffContent {
+                        diffActionButton(diffContent)
+                    }
+                }
+                .padding(.top, 8)
+                .padding(.bottom, 16)
             }
         }
         .padding(.horizontal, 16)
@@ -512,6 +528,36 @@ struct ToolResultCardView: View {
         .animation(.easeOut(duration: 0.12), value: actionHovered)
     }
 
+    private func diffActionButton(_ diff: ToolResultDiffContent) -> some View {
+        Button {
+            showingDiffPopover.toggle()
+        } label: {
+            Text(NSLocalizedString("查看改动", comment: ""))
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(diffButtonHovered ? ThemeColor.kText : ThemeColor.kTextSubtle)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
+                .frame(height: 40)
+                .background {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(diffButtonHovered
+                              ? ThemeColor("borderIntense").color(for: scheme)
+                              : ThemeColor("backgroundPrimarySubtle").color(for: scheme))
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.pressless)
+        .onHover { diffButtonHovered = $0 }
+        .animation(.easeOut(duration: 0.12), value: diffButtonHovered)
+        .popover(isPresented: $showingDiffPopover, arrowEdge: .trailing) {
+            ToolResultDiffPopover(
+                title: displayCard.headline.isEmpty ? displayCard.categoryTitle : displayCard.headline,
+                diffContent: diff
+            )
+        }
+        .accessibilityIdentifier("tool-result-diff-button-" + displayCard.id)
+    }
+
     private var buttonFill: Color {
         if actionHovered {
             return ThemeColor("borderIntense").color(for: scheme)
@@ -620,5 +666,88 @@ struct ToolResultCardView: View {
             return (dateStr, rest.isEmpty ? nil : rest)
         }
         return (nil, trimmed)
+    }
+}
+
+/// Computes `QuickActionDiff` off the main thread (E27/E30) and renders red-deletion / green-insertion comparison
+/// inside `AskyScrollView` (E24).
+private struct ToolResultDiffPopover: View {
+    let title: String
+    let diffContent: ToolResultDiffContent
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var computedDiff: QuickActionDiff?
+    @State private var isComputing = true
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text(NSLocalizedString("改动对比", comment: ""))
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(ThemeColor.kText.color(for: scheme))
+                if !title.isEmpty {
+                    Text(title)
+                        .font(.system(size: 12, weight: .regular))
+                        .foregroundStyle(ThemeColor.kTextSubtlest.color(for: scheme))
+                        .fileNameLineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Button(copied ? NSLocalizedString("已复制", comment: "") : NSLocalizedString("复制新内容", comment: "")) {
+                    if MessageClipboard.copy(diffContent.after) {
+                        copied = true
+                    }
+                }
+                .buttonStyle(.pressless)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(ThemeColor.kTextSubtle.color(for: scheme))
+                .padding(.horizontal, 8)
+                .frame(height: 24)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(ThemeColor("backgroundPrimarySubtle").color(for: scheme))
+                )
+            }
+
+            AskyScrollView(.vertical) {
+                Group {
+                    if isComputing {
+                        HStack {
+                            Spacer(minLength: 0)
+                            ProgressView()
+                                .controlSize(.small)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.vertical, 24)
+                    } else if let computedDiff {
+                        Text(computedDiff.attributed(for: scheme))
+                            .font(.system(size: 13))
+                            .lineSpacing(4)
+                            .foregroundStyle(ThemeColor.kText.color(for: scheme))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        Text(NSLocalizedString("暂无差异", comment: ""))
+                            .font(.system(size: 13))
+                            .foregroundStyle(ThemeColor.kTextSubtle.color(for: scheme))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+            .frame(maxHeight: 300)
+        }
+        .padding(14)
+        .frame(width: 380)
+        .task(id: diffContent) {
+            isComputing = true
+            let before = diffContent.before
+            let after = diffContent.after
+            let result = await Task.detached(priority: .userInitiated) {
+                QuickActionDiff(before: before, after: after)
+            }.value
+            guard !Task.isCancelled else { return }
+            computedDiff = result
+            isComputing = false
+        }
     }
 }

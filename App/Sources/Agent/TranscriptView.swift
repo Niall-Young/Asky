@@ -203,15 +203,30 @@ private struct TranscriptGroupRow: View, Equatable {
     }
 
     var body: some View {
+        let activityRuns = ChatActivityRun.extract(from: group.items, isGroupRunning: group.isRunning)
         TranscriptGroupWindow(pinned: pinned, estimatedHeight: estimatedHeight, selection: selection,
                               links: { group.content.compactMap(ChatLinkCardCandidate.firstLink(for:)) }) {
             let formStates = group.items.compactMap { item -> ResponseGroupView.FormSnapshot? in
                 guard item.kind == .assistant, ChatReplyContent.resolve(item.text).form != nil else { return nil }
                 return .init(id: item.id, answers: model.formAnswers(item.id), active: !isRunning && item.canAnswerForm)
             }
-            ResponseGroupView(group: group, layout: layout, model: model, bubblePopover: bubblePopover,
-                              brandColor: brandColor, canDelete: canDelete, formStates: formStates,
-                              arrivalTransition: arrivalTransition, selection: selection).equatable()
+            VStack(alignment: .leading, spacing: AgentLayout.groupInternalSpacing) {
+                if !activityRuns.isEmpty {
+                    VStack(alignment: .leading, spacing: AgentLayout.linkedBubbleSpacing) {
+                        ForEach(activityRuns) { run in
+                            ChatActivityRailView(
+                                run: run,
+                                onOpenPermissions: { model.openSettings(permissions: true) }
+                            )
+                        }
+                    }
+                }
+                if !group.content.isEmpty || group.showsThinkingIndicator {
+                    ResponseGroupView(group: group, layout: layout, model: model, bubblePopover: bubblePopover,
+                                      brandColor: brandColor, canDelete: canDelete, formStates: formStates,
+                                      arrivalTransition: arrivalTransition, selection: selection).equatable()
+                }
+            }
         }
     }
 }
@@ -307,12 +322,13 @@ struct Transcript: View {
                 typingTopSpacing: thinkingGroupIndex.map { groupLayouts[$0].typingTopSpacing },
                 typingStatus: thinkingGroupIndex.flatMap { allGroups[$0].longWaitStatus }
             )
+            let pendingConfirmations = model.pendingAgentConfirmations
             let isStreamingReply = !model.replyStream.visible.isEmpty || !model.replyStream.hiddenItemIDs.isEmpty
             let latestCompletedReplyID = allGroups.last(where: { $0.content.contains { $0.kind == .assistant } })?
                 .content.first(where: { $0.kind == .assistant })?.id
             CompatibleTranscriptScroll(
                 submittedMessageID: items.last(where: { $0.kind == .user })?.id,
-                isWaiting: isRunning || isStreamingReply,
+                isWaiting: isRunning || isStreamingReply || !pendingConfirmations.isEmpty,
                 completedReplyID: latestCompletedReplyID,
                 viewport: viewport,
                 scrollActivity: scrollActivity,
@@ -360,6 +376,20 @@ struct Transcript: View {
                             .geometryGroup()
                             .background { TranscriptPositionMarker(prefix: "transcript-group-", id: group.id) }
                             .padding(.top, layout.topSpacing)
+                    }
+                    if !pendingConfirmations.isEmpty {
+                        VStack(alignment: .leading, spacing: AgentLayout.groupInternalSpacing) {
+                            ForEach(Array(pendingConfirmations.enumerated()), id: \.element.id) { index, pending in
+                                ChatApprovalCardView(
+                                    request: pending.request,
+                                    remaining: max(0, pendingConfirmations.count - index - 1),
+                                    onResolve: { decision in
+                                        model.resolveConfirmation(pending.id, decision: decision)
+                                    }
+                                )
+                            }
+                        }
+                        .padding(.top, AgentLayout.groupInternalSpacing)
                     }
                     if model.hasNewer && !isRunning {
                         TranscriptHistoryLoadingRow(
@@ -465,7 +495,11 @@ struct Transcript: View {
                 result[last].streamingHiddenIDs = hiddenIDs
             }
         }
-        return result.filter { $0.showsThinkingIndicator || !$0.content.isEmpty }
+        return result.filter {
+            $0.showsThinkingIndicator
+                || !$0.content.isEmpty
+                || !ChatActivityRun.extract(from: $0.items, isGroupRunning: $0.isRunning).isEmpty
+        }
     }
 
     nonisolated static func label(_ s: AgentTaskState) -> String {

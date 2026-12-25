@@ -746,6 +746,7 @@ struct ChatBubble: View {
                             ToolResultCardView(
                                 card: card,
                                 grouping: resultGrouping,
+                                diffContent: item.toolDiffContent,
                                 onCopy: copyAction,
                                 onReply: replyAction,
                                 onShare: shareAction
@@ -827,7 +828,10 @@ struct ChatBubble: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                EmptyView()
+                ChatActivityRailView(
+                    run: ChatActivityRun(id: item.id, items: [item], isGroupRunning: item.kind == .tool(nil)),
+                    onOpenPermissions: { model.openSettings(permissions: true) }
+                )
             }
         case .notice, .error:
             ChatStatusBubble(text: item.text, isError: item.kind == .error, grouping: grouping)
