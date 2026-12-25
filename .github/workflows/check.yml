@@ -1,0 +1,72 @@
+name: Check
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+
+concurrency:
+  group: check-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: Repository Rules, Core Tests & Headless Regressions
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      ASKY_SKIP_STRESS_BUILD: "1"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Select Swift 6.2+ Xcode toolchain
+        run: |
+          if ! swift --version 2>/dev/null | grep -qE 'Swift version 6\.[2-9]'; then
+            for candidate in $(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V -r); do
+              if [[ -x "$candidate/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift" ]]; then
+                if "$candidate/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift" --version 2>/dev/null | grep -qE 'Swift version 6\.[0-9]'; then
+                  echo "DEVELOPER_DIR=$candidate/Contents/Developer" >> "$GITHUB_ENV"
+                  break
+                fi
+              fi
+            done
+          fi
+
+      - name: Show toolchain & environment
+        run: |
+          swift --version
+          python3 --version
+
+      - name: Generate Xcode project & entitlements (required by SigningTests)
+        timeout-minutes: 5
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen generate
+
+      - name: Run repository gate (E1–E30, code health, MCPBridge & KulaCore tests)
+        timeout-minutes: 15
+        run: ./scripts/check.sh
+
+      - name: Verify 8-language localization parity
+        timeout-minutes: 3
+        run: python3 App/Tests/check-localization.py
+
+      - name: Run headless TCC-free regressions & release/eval self-tests
+        timeout-minutes: 7
+        run: |
+          python3 App/Tests/run-agent-reply-regression.py --chat-form-parser --model-provider
+          python3 scripts/test-stress.py
+          python3 scripts/verify-release.py --dry-run
+          python3 scripts/run-agent-eval.py --self-test
+          mkdir -p build/ci-headless
+          xcrun swiftc -parse-as-library -swift-version 6 App/Sources/OutsideClickDismissal.swift App/Tests/OutsideClickDismissalRegression.swift -o build/ci-headless/outside-click-regression
+          ./build/ci-headless/outside-click-regression

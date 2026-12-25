@@ -68,6 +68,11 @@ class HotspotRule:
     history: str
     checklist: tuple[str, ...]
     tests: tuple[str, ...]
+    postmortem: str = ''
+
+    @property
+    def postmortem_doc(self) -> str:
+        return self.postmortem or f'docs/postmortems/{self.id}.md'
 
 
 HOTSPOT_RULES: tuple[HotspotRule, ...] = (
@@ -168,6 +173,8 @@ HOTSPOT_RULES: tuple[HotspotRule, ...] = (
             r'^App/Sources/LauncherActions\.swift$',
             r'^App/Sources/Screenshot/.*\.swift$',
             r'^App/Sources/SystemActions/SystemActionsMenuBarPanel\.swift$',
+            r'^App/Sources/ReminderBanner\.swift$',
+            r'^App/Sources/ProactiveReminders\.swift$',
         ),
         history='1922a561, 648651ef, 321c10d9, c7684fe3, d16245b4, dc772741, 871c107b',
         checklist=(
@@ -493,6 +500,10 @@ def collect_required_tests(matched_hotspots: list[tuple[HotspotRule, list[str]]]
                  'App/Tests/ChatFormParserRegression.swift', 'App/Tests/ModelProviderRegression.swift',
                  'App/Tests/run-agent-reply-regression.py'} for f in changed_files):
         add('python3 App/Tests/run-agent-reply-regression.py --chat-form-parser --model-provider')
+    if any(f in {'App/Sources/ReminderBanner.swift', 'App/Sources/ProactiveReminders.swift',
+                 'App/Tests/ReminderBannerRegression.swift',
+                 'App/Tests/run-reminder-banner-regression.py'} for f in changed_files):
+        add('python3 App/Tests/run-reminder-banner-regression.py')
     for rule, _ in matched_hotspots:
         for cmd in rule.tests:
             add(cmd)
@@ -543,6 +554,7 @@ def review_diff(
                 'title': rule.title,
                 'files': hits,
                 'history': rule.history,
+                'postmortem': rule.postmortem_doc,
                 'checklist': list(rule.checklist),
                 'tests': list(rule.tests),
             }
@@ -566,6 +578,7 @@ def format_text(report: dict) -> str:
         lines.append('Recurring-bug review checklist for touched hotspots:')
         for h in report['hotspots']:
             lines.append(f"  [{h['id']}] {h['title']} (history: {h['history']})")
+            lines.append(f"    Postmortem: {h['postmortem']}")
             lines.append(f"    Files: {', '.join(h['files'])}")
             for item in h['checklist']:
                 lines.append(f'    * {item}')
@@ -593,7 +606,7 @@ def format_markdown(report: dict) -> str:
     if report['hotspots']:
         lines.append('### Recurring-Bug Review Checklist')
         for h in report['hotspots']:
-            lines.append(f"- **{h['id']} — {h['title']}** *(prior fixes: {h['history']})*")
+            lines.append(f"- **{h['id']} — {h['title']}** *(prior fixes: {h['history']}; postmortem: `{h['postmortem']}`)*")
             lines.append(f"  - Touched: {', '.join(f'`{f}`' for f in h['files'])}")
             for item in h['checklist']:
                 lines.append(f'  - [ ] {item}')
