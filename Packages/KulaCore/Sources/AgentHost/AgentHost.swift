@@ -137,7 +137,9 @@ public actor AgentHost {
     // MARK: submit / cancel
 
     public func submit(_ request: AgentRequest, onLateResult: LateResultHandler? = nil) -> AsyncStream<AgentEvent> {
-        let (stream, cont) = AsyncStream<AgentEvent>.makeStream(bufferingPolicy: .bufferingNewest(512))
+        // Use unbounded buffering so slow consumers never drop `.textDelta` or control events
+        // (`.toolCall`, `.toolResult`, `.confirmationRequired`, `.taskState`).
+        let (stream, cont) = AsyncStream<AgentEvent>.makeStream(bufferingPolicy: .unbounded)
         if tasks.values.contains(where: { $0.sessionID == request.sessionID }) {
             cont.yield(.error(taskID: request.taskID, CoreLocalization.text("当前会话已有任务正在处理，请等待完成后再试")))
             cont.finish()

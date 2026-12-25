@@ -897,6 +897,21 @@ import zlib
         )
         #expect(validPage?.content.contains("**时长**: 1:01:01") == true)
     }
+
+    @Test func deeplyNestedDivsExtractContentWithinLinearTimeBudget() {
+        let depth = 1_500
+        let open = String(repeating: "<div>", count: depth)
+        let close = String(repeating: "</div>", count: depth)
+        let bodyText = "Deeply nested article body paragraph that must be extracted cleanly without stack overflow or quadratic slowdown."
+        let html = "<!doctype html><html><head><title>Deep DOM</title></head><body>\(open)<article><p>\(bodyText)</p></article>\(close)</body></html>"
+
+        let start = ContinuousClock.now
+        let doc = WebHTMLMarkdownExtractor.extract(html: html, baseURL: "https://example.com/deep")
+        let elapsed = start.duration(to: .now)
+
+        #expect(elapsed < .milliseconds(200))
+        #expect(doc.markdown.contains("Deeply nested article body paragraph"))
+    }
 }
 
 private final class LocalGzipHTTPServer: @unchecked Sendable {

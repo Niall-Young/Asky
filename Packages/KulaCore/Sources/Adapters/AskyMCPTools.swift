@@ -315,7 +315,7 @@ public struct NotepadDeleteTool: ToolAdapter {
 
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
         let existing = try resolveNote(a)
-        _ = try NotepadStore(config.store).deleteNote(id: existing.id)
+        _ = try NotepadStore(config.store).removeNote(id: existing.id)
         config.onNotepadChanged?()
         return AdapterOutput(
             output: ["deleted": true, "id": .string(existing.id)],

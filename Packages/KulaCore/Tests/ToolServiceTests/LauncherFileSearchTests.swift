@@ -348,4 +348,32 @@ import Testing
         #expect(index.searchCached("BundleOut", limit: 5)?.map(\.title) == ["BundleOut.bin"])
         #expect(index.searchCached("ignored_by_dotignore", limit: 5)?.map(\.title) == ["ignored_by_dotignore.txt"])
     }
+
+    @Test func metadataSearchHandlesImmediateCancellationWindowWithoutHanging() async {
+        let scope = FileManager.default.temporaryDirectory
+        for iteration in 0..<20 {
+            let search = LauncherFileMetadataSearch()
+            let task = Task {
+                await search.run(
+                    text: "asky-nonexistent-\(iteration)",
+                    scopes: [scope],
+                    timeout: .seconds(5),
+                    limit: 100,
+                    type: .all,
+                    matchMode: .contains
+                )
+            }
+            if iteration % 2 == 0 {
+                task.cancel()
+            } else {
+                try? await Task.sleep(for: .microseconds(300))
+                task.cancel()
+            }
+            let start = ContinuousClock.now
+            let result = await task.value
+            let elapsed = start.duration(to: .now)
+            #expect(result.isEmpty)
+            #expect(elapsed < .seconds(2))
+        }
+    }
 }

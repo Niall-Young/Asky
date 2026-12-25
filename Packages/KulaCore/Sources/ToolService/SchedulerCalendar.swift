@@ -3,7 +3,7 @@ import EventKit
 import Contracts
 
 extension ToolService {
-    @MainActor public static func upcomingEvents(in ek: EKEventStore, now: Date) -> [EventSnapshot] {
+    public nonisolated static func upcomingEvents(in ek: EKEventStore, now: Date) -> [EventSnapshot] {
         let pred = ek.predicateForEvents(withStart: now, end: now.addingTimeInterval(7 * 24 * 3600), calendars: nil)
         return ek.events(matching: pred).filter { $0.availability != .free }.map {
             EventSnapshot(id: $0.eventIdentifier ?? UUID().uuidString, title: $0.title ?? "", start: $0.startDate,

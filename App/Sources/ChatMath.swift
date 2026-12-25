@@ -20,91 +20,166 @@ enum ChatMath {
     /// Protect code, escaped delimiters, and Markdown link/image destinations before math parsing.
     static func markdown(_ source: String) -> String {
         let chars = Array(source)
+        let count = chars.count
         var result = ""
+        result.reserveCapacity(source.utf8.count)
         var i = 0
         var fence: (Character, Int)?
-        func matches(_ value: String, at index: Int) -> Bool {
-            let token = Array(value)
-            return index + token.count <= chars.count && Array(chars[index..<(index + token.count)]) == token
+
+        @inline(__always)
+        func matches2(_ a: Character, _ b: Character, at index: Int) -> Bool {
+            index + 1 < count && chars[index] == a && chars[index + 1] == b
         }
-        while i < chars.count {
+
+        @inline(__always)
+        func matches4Spaces(at index: Int) -> Bool {
+            index + 3 < count
+                && chars[index] == " " && chars[index + 1] == " "
+                && chars[index + 2] == " " && chars[index + 3] == " "
+        }
+
+        @inline(__always)
+        func matchesBackticks(_ runLength: Int, at index: Int) -> Bool {
+            guard index + runLength <= count else { return false }
+            for offset in 0..<runLength where chars[index + offset] != "`" { return false }
+            return index + runLength == count || chars[index + runLength] != "`"
+        }
+
+        // Monotonic failure frontiers: once scanning for an unclosed delimiter reaches `end`
+        // (line/paragraph break or EOF), any later opener of the same kind before `end` cannot close.
+        var failedBacktickLengths = Set<Int>()
+        var failedDoubleDollarUntil = -1
+        var failedDisplayBracketUntil = -1
+        var failedInlineParenUntil = -1
+        var failedSingleDollarUntil = -1
+
+        while i < count {
             if i == 0 || chars[i - 1] == "\n" {
-                if fence == nil && (matches("    ", at: i) || chars[i] == "\t") {
+                if fence == nil && (matches4Spaces(at: i) || chars[i] == "\t") {
                     var end = i
-                    while end < chars.count && chars[end] != "\n" { end += 1 }
-                    result += String(chars[i..<end]); i = end; continue
+                    while end < count && chars[end] != "\n" { end += 1 }
+                    result.append(contentsOf: chars[i..<end]); i = end; continue
                 }
                 var start = i
-                while start < chars.count && start - i < 3 && chars[start] == " " { start += 1 }
-                if start < chars.count && (chars[start] == "`" || chars[start] == "~") {
+                while start < count && start - i < 3 && chars[start] == " " { start += 1 }
+                if start < count && (chars[start] == "`" || chars[start] == "~") {
                     var end = start
-                    while end < chars.count && chars[end] == chars[start] { end += 1 }
+                    while end < count && chars[end] == chars[start] { end += 1 }
                     if end - start >= 3 {
                         if let active = fence {
                             if active.0 == chars[start] && end - start >= active.1 { fence = nil }
                         } else { fence = (chars[start], end - start) }
-                        while end < chars.count && chars[end] != "\n" { end += 1 }
-                        result += String(chars[i..<end]); i = end; continue
+                        while end < count && chars[end] != "\n" { end += 1 }
+                        result.append(contentsOf: chars[i..<end]); i = end; continue
                     }
                 }
             }
             if fence != nil { result.append(chars[i]); i += 1; continue }
             if chars[i] == "`" {
                 var end = i
-                while end < chars.count && chars[end] == "`" { end += 1 }
-                let token = String(chars[i..<end])
-                var close = end
-                while close < chars.count {
-                    if matches(token, at: close),
-                       close + token.count == chars.count || chars[close + token.count] != "`" { break }
-                    close += 1
+                while end < count && chars[end] == "`" { end += 1 }
+                let runLength = end - i
+                if !failedBacktickLengths.contains(runLength) {
+                    var close = end
+                    while close < count {
+                        if chars[close] == "`" {
+                            if matchesBackticks(runLength, at: close) { break }
+                            while close < count && chars[close] == "`" { close += 1 }
+                        } else {
+                            close += 1
+                        }
+                    }
+                    if close < count {
+                        end = close + runLength
+                    } else {
+                        failedBacktickLengths.insert(runLength)
+                    }
                 }
-                if close < chars.count { end = close + token.count }
-                result += String(chars[i..<end]); i = end; continue
+                result.append(contentsOf: chars[i..<end]); i = end; continue
             }
-            if matches("](", at: i) {
+            if matches2("]", "(", at: i) {
                 var end = i + 2
                 var depth = 1
-                while end < chars.count && depth > 0 {
-                    if chars[end] == "\\" { end = min(chars.count, end + 2); continue }
+                while end < count && depth > 0 {
+                    if chars[end] == "\\" { end = min(count, end + 2); continue }
                     if chars[end] == "(" { depth += 1 }
                     if chars[end] == ")" { depth -= 1 }
                     end += 1
                 }
-                result += String(chars[i..<end]); i = end; continue
+                result.append(contentsOf: chars[i..<end]); i = end; continue
             }
-            let opener: String?
-            let closer: String
-            if matches("$$", at: i) { opener = "$$"; closer = "$$" }
-            else if matches("\\[", at: i) { opener = "\\["; closer = "\\]" }
-            else if matches("\\(", at: i) { opener = "\\("; closer = "\\)" }
-            else if chars[i] == "$" { opener = "$"; closer = "$" }
-            else { opener = nil; closer = "" }
-            if let opener {
-                let start = i + opener.count
-                let display = opener == "$$" || opener == "\\["
-                var end = start
-                while end < chars.count {
-                    if matches(closer, at: end) { break }
-                    if display && matches("\n\n", at: end) { break }
-                    if !display && chars[end] == "\n" { break }
-                    if chars[end] == "\\" { end += 1 }
-                    end += 1
+
+            enum MathOpener { case doubleDollar, displayBracket, inlineParen, singleDollar }
+            let kind: MathOpener?
+            if matches2("$", "$", at: i) { kind = .doubleDollar }
+            else if matches2("\\", "[", at: i) { kind = .displayBracket }
+            else if matches2("\\", "(", at: i) { kind = .inlineParen }
+            else if chars[i] == "$" { kind = .singleDollar }
+            else { kind = nil }
+
+            if let kind {
+                let openerLen: Int
+                let closerLen: Int
+                let display: Bool
+                let failedUntil: Int
+                switch kind {
+                case .doubleDollar:
+                    openerLen = 2; closerLen = 2; display = true; failedUntil = failedDoubleDollarUntil
+                case .displayBracket:
+                    openerLen = 2; closerLen = 2; display = true; failedUntil = failedDisplayBracketUntil
+                case .inlineParen:
+                    openerLen = 2; closerLen = 2; display = false; failedUntil = failedInlineParenUntil
+                case .singleDollar:
+                    openerLen = 1; closerLen = 1; display = false; failedUntil = failedSingleDollarUntil
                 }
-                let latex = String(chars[start..<min(end, chars.count)])
-                let validEdges = display || (latex.first?.isWhitespace == false && latex.last?.isWhitespace == false)
-                // Dollar amounts such as $20 and $30 are ordinary prose.
-                let currency = opener == "$" && latex.first?.isNumber == true
-                    && end + 1 < chars.count && chars[end + 1].isNumber
-                if end < chars.count && matches(closer, at: end) && !latex.isEmpty && validEdges && !currency {
-                    let encoded = Data(latex.utf8).base64EncodedString()
-                    let image = "![formula](asky-math://\(display ? "display" : "inline")/\(encoded))"
-                    result += display ? "\n\n\(image)\n\n" : image
-                    i = end + closer.count; continue
+
+                if i >= failedUntil {
+                    let start = i + openerLen
+                    var end = start
+                    var matchedCloser = false
+                    while end < count {
+                        switch kind {
+                        case .doubleDollar:
+                            if matches2("$", "$", at: end) { matchedCloser = true }
+                        case .displayBracket:
+                            if matches2("\\", "]", at: end) { matchedCloser = true }
+                        case .inlineParen:
+                            if matches2("\\", ")", at: end) { matchedCloser = true }
+                        case .singleDollar:
+                            if chars[end] == "$" { matchedCloser = true }
+                        }
+                        if matchedCloser { break }
+                        if display && matches2("\n", "\n", at: end) { break }
+                        if !display && chars[end] == "\n" { break }
+                        if chars[end] == "\\" { end += 1 }
+                        end += 1
+                    }
+                    if !matchedCloser {
+                        switch kind {
+                        case .doubleDollar: failedDoubleDollarUntil = max(failedDoubleDollarUntil, end)
+                        case .displayBracket: failedDisplayBracketUntil = max(failedDisplayBracketUntil, end)
+                        case .inlineParen: failedInlineParenUntil = max(failedInlineParenUntil, end)
+                        case .singleDollar: failedSingleDollarUntil = max(failedSingleDollarUntil, end)
+                        }
+                    } else {
+                        let latex = String(chars[start..<end])
+                        let validEdges = display || (latex.first?.isWhitespace == false && latex.last?.isWhitespace == false)
+                        // Dollar amounts such as $20 and $30 are ordinary prose.
+                        let currency = kind == .singleDollar && latex.first?.isNumber == true
+                            && end + 1 < count && chars[end + 1].isNumber
+                        if !latex.isEmpty && validEdges && !currency {
+                            let encoded = Data(latex.utf8).base64EncodedString()
+                            let image = "![formula](asky-math://\(display ? "display" : "inline")/\(encoded))"
+                            result += display ? "\n\n\(image)\n\n" : image
+                            i = end + closerLen; continue
+                        }
+                    }
                 }
             }
-            if chars[i] == "\\", i + 1 < chars.count {
-                result += String(chars[i...i + 1]); i += 2
+            if chars[i] == "\\", i + 1 < count {
+                result.append(chars[i])
+                result.append(chars[i + 1])
+                i += 2
             } else { result.append(chars[i]); i += 1 }
         }
         return result

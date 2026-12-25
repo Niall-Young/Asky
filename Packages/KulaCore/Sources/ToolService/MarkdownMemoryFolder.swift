@@ -1,4 +1,6 @@
+import Darwin
 import Foundation
+import os
 import Contracts
 import LocalStore
 
@@ -68,6 +70,95 @@ public struct MarkdownMemoryFolder: Sendable {
 
     public let root: URL
     private static let lock = NSLock()
+
+    private struct FileStamp: Equatable, Sendable {
+        let mtimeSec: Int
+        let mtimeNsec: Int
+        let size: Int64
+        let inode: UInt64
+
+        static func read(path: String) -> FileStamp? {
+            var info = stat()
+            guard stat(path, &info) == 0 else { return nil }
+            return FileStamp(
+                mtimeSec: info.st_mtimespec.tv_sec,
+                mtimeNsec: info.st_mtimespec.tv_nsec,
+                size: info.st_size,
+                inode: info.st_ino
+            )
+        }
+    }
+
+    private struct CachedTopic: Sendable {
+        let stamp: FileStamp
+        let text: String
+        let lowerText: String
+        let meta: TopicMetadata
+        let metaSearchText: String
+    }
+
+    private struct FolderCacheState: Sendable {
+        var indexStamp: FileStamp?
+        var indexText: String = ""
+        var indexDescriptions: [String: String] = [:]
+        var topics: [String: CachedTopic] = [:]
+        var diskReadCount: Int = 0
+        var lastUse: UInt64 = 0
+    }
+
+    private struct AllCachesState: Sendable {
+        var byRoot: [String: FolderCacheState] = [:]
+        var clock: UInt64 = 0
+    }
+
+    private static let topicCache = OSAllocatedUnfairLock<AllCachesState>(initialState: AllCachesState())
+    private static let maxCachedRoots = 16
+
+    /// Exposed internally for unit tests to verify single-read cold load and zero-read warm cache hits.
+    var cachedTopicDiskReadCount: Int {
+        let key = root.standardizedFileURL.path
+        return Self.topicCache.withLock { $0.byRoot[key]?.diskReadCount ?? 0 }
+    }
+
+    private static func parseIndexDescriptions(from indexText: String) -> [String: String] {
+        var map: [String: String] = [:]
+        for line in indexText.components(separatedBy: "\n") {
+            guard let open = line.range(of: "]("),
+                  let close = line.range(of: ")", range: open.upperBound..<line.endIndex) else { continue }
+            let file = String(line[open.upperBound..<close.lowerBound])
+            guard file.hasSuffix(".md"), map[file] == nil else { continue }
+            let after = line[close.upperBound...]
+            if let sep = after.range(of: "—") ?? after.range(of: "-") {
+                let desc = after[sep.upperBound...].trimmingCharacters(in: .whitespaces)
+                if !desc.isEmpty { map[file] = desc }
+            }
+        }
+        return map
+    }
+
+    private static func parseTopicMetadata(file: String, text: String, fallbackDescription: String?) -> TopicMetadata {
+        var meta = TopicMetadata(file: file)
+        if let (block, _) = frontmatter(in: text) {
+            for rawLine in block.components(separatedBy: "\n") {
+                guard let colon = rawLine.firstIndex(of: ":") else { continue }
+                let key = rawLine[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+                let value = rawLine[rawLine.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+                switch key {
+                case "type": meta.type = MemoryType(rawValue: value.lowercased())
+                case "description": meta.description = value
+                case "keywords":
+                    meta.keywords = value.split(whereSeparator: { $0 == "," || $0 == "、" || $0 == ";" })
+                        .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                case "updated_at": meta.updatedAt = value
+                default: break
+                }
+            }
+        }
+        if meta.description.isEmpty, let fallbackDescription, !fallbackDescription.isEmpty {
+            meta.description = fallbackDescription
+        }
+        return meta
+    }
 
     public init(root: URL) { self.root = root }
     public init(_ store: LocalStore) { root = store.root.appendingPathComponent(Self.directoryName, isDirectory: true) }
@@ -285,23 +376,7 @@ public struct MarkdownMemoryFolder: Sendable {
     /// Parses optional YAML frontmatter from a topic file, falling back to index description when absent.
     public func topicMetadata(_ file: String) -> TopicMetadata {
         let text = read(file)
-        var meta = TopicMetadata(file: file)
-        if let (block, _) = Self.frontmatter(in: text) {
-            for rawLine in block.components(separatedBy: "\n") {
-                guard let colon = rawLine.firstIndex(of: ":") else { continue }
-                let key = rawLine[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
-                let value = rawLine[rawLine.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-                switch key {
-                case "type": meta.type = MemoryType(rawValue: value.lowercased())
-                case "description": meta.description = value
-                case "keywords":
-                    meta.keywords = value.split(whereSeparator: { $0 == "," || $0 == "、" || $0 == ";" })
-                        .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-                case "updated_at": meta.updatedAt = value
-                default: break
-                }
-            }
-        }
+        var meta = Self.parseTopicMetadata(file: file, text: text, fallbackDescription: nil)
         if meta.description.isEmpty {
             let index = read()
             for line in index.components(separatedBy: "\n") where line.contains("(\(file))") {
@@ -344,23 +419,117 @@ public struct MarkdownMemoryFolder: Sendable {
     }
 
     /// Lightweight per-turn pre-recall of relevant topic files based on filename, frontmatter description/keywords, and body matches.
+    /// Uses mtime/size/inode-validated caching so each unchanged topic file is read at most once and warm recalls do zero disk I/O.
     public func relevantTopics(for query: String, limit: Int = 2, maxCharacters: Int = 3000) -> [(file: String, text: String)] {
         let tokens = Self.queryTokens(query)
         guard !tokens.isEmpty, limit > 0, maxCharacters > 0 else { return [] }
         let topics = topicFiles()
         guard !topics.isEmpty else { return [] }
+
+        let rootKey = root.standardizedFileURL.path
+        let currentIndexStamp = FileStamp.read(path: indexURL.path)
+        let topicSet = Set(topics)
+
+        let entries: [(file: String, cached: CachedTopic)] = Self.topicCache.withLock { all in
+            all.clock &+= 1
+            var state = all.byRoot[rootKey] ?? FolderCacheState()
+            state.lastUse = all.clock
+
+            // Refresh MEMORY.md descriptions only when MEMORY.md itself changed.
+            var indexChanged = false
+            if state.indexStamp != currentIndexStamp {
+                indexChanged = true
+                state.indexStamp = currentIndexStamp
+                if currentIndexStamp != nil,
+                   let rawIndex = try? String(contentsOf: indexURL, encoding: .utf8) {
+                    state.indexText = rawIndex
+                    state.indexDescriptions = Self.parseIndexDescriptions(from: rawIndex)
+                    state.diskReadCount += 1
+                } else {
+                    state.indexText = ""
+                    state.indexDescriptions = [:]
+                }
+            }
+
+            // Drop removed topic files from cache.
+            for existing in Array(state.topics.keys) where !topicSet.contains(existing) {
+                state.topics.removeValue(forKey: existing)
+            }
+
+            var ordered: [(file: String, cached: CachedTopic)] = []
+            ordered.reserveCapacity(topics.count)
+            for file in topics {
+                let url = root.appendingPathComponent(file)
+                guard let stamp = FileStamp.read(path: url.path) else {
+                    state.topics.removeValue(forKey: file)
+                    continue
+                }
+                if let hit = state.topics[file], hit.stamp == stamp {
+                    if !indexChanged || !hit.meta.description.isEmpty {
+                        ordered.append((file, hit))
+                        continue
+                    }
+                    // Index description may have changed for a topic without frontmatter description.
+                    let updatedMeta = Self.parseTopicMetadata(
+                        file: file,
+                        text: hit.text,
+                        fallbackDescription: state.indexDescriptions[file]
+                    )
+                    let stem = file.hasSuffix(".md") ? String(file.dropLast(3)) : file
+                    let metaText = ([stem, updatedMeta.description] + updatedMeta.keywords)
+                        .joined(separator: " ").lowercased()
+                    let refreshed = CachedTopic(
+                        stamp: stamp,
+                        text: hit.text,
+                        lowerText: hit.lowerText,
+                        meta: updatedMeta,
+                        metaSearchText: metaText
+                    )
+                    state.topics[file] = refreshed
+                    ordered.append((file, refreshed))
+                    continue
+                }
+
+                // Cold or modified file: read from disk at most once.
+                guard let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
+                state.diskReadCount += 1
+                guard !text.isEmpty else {
+                    state.topics.removeValue(forKey: file)
+                    continue
+                }
+                let meta = Self.parseTopicMetadata(
+                    file: file,
+                    text: text,
+                    fallbackDescription: state.indexDescriptions[file]
+                )
+                let stem = file.hasSuffix(".md") ? String(file.dropLast(3)) : file
+                let metaText = ([stem, meta.description] + meta.keywords).joined(separator: " ").lowercased()
+                let entry = CachedTopic(
+                    stamp: stamp,
+                    text: text,
+                    lowerText: text.lowercased(),
+                    meta: meta,
+                    metaSearchText: metaText
+                )
+                state.topics[file] = entry
+                ordered.append((file, entry))
+            }
+
+            all.byRoot[rootKey] = state
+            while all.byRoot.count > Self.maxCachedRoots,
+                  let oldest = all.byRoot.min(by: { $0.value.lastUse < $1.value.lastUse })?.key {
+                all.byRoot.removeValue(forKey: oldest)
+            }
+            return ordered
+        }
+
         var scored: [(file: String, text: String, score: Int)] = []
-        for file in topics {
-            let text = read(file)
-            guard !text.isEmpty else { continue }
-            let meta = topicMetadata(file)
-            let stem = file.hasSuffix(".md") ? String(file.dropLast(3)) : file
-            let metaText = ([stem, meta.description] + meta.keywords).joined(separator: " ").lowercased()
-            let metaScore = Self.matchScore(lower: metaText, tokens: tokens) * 3
-            let bodyScore = Self.matchScore(lower: text.lowercased(), tokens: tokens)
+        for (file, cached) in entries {
+            let metaScore = Self.matchScore(lower: cached.metaSearchText, tokens: tokens) * 3
+            let bodyScore = Self.matchScore(lower: cached.lowerText, tokens: tokens)
             let total = metaScore + bodyScore
             guard total >= 2 else { continue }
-            scored.append((file, text, total))
+            scored.append((file, cached.text, total))
         }
         var budget = maxCharacters
         var out: [(file: String, text: String)] = []

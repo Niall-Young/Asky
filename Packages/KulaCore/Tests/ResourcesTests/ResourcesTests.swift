@@ -42,6 +42,31 @@ import Foundation
         #expect(peak.max <= 2)
     }
 
+    @Test func limiterClampsNonPositiveLimitAndPreventsReleaseUnderflow() async {
+        let zeroLimiter = ConcurrencyLimiter(limit: 0)
+        let negativeLimiter = ConcurrencyLimiter(limit: -5)
+        // Extra release() calls before acquire must never underflow running below 0.
+        await zeroLimiter.release()
+        await zeroLimiter.release()
+
+        let peak = Peak()
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<4 {
+                group.addTask {
+                    await zeroLimiter.withPermit {
+                        peak.enter()
+                        try? await Task.sleep(for: .milliseconds(10))
+                        peak.leave()
+                    }
+                }
+            }
+        }
+        #expect(peak.max == 1)
+
+        let ran = await negativeLimiter.withPermit { true }
+        #expect(ran)
+    }
+
     @Test func thumbnailDecodeIsBounded() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).png")
         try makePNG(width: 2000, height: 1000, to: url)

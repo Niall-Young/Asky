@@ -177,6 +177,13 @@ public enum Schema {
         );
         CREATE INDEX IF NOT EXISTS snippets_sort_order ON snippets(sort_order ASC, updated_at DESC);
         """,
+        // v17: Covering order index and trigram FTS5 index for fast notepad deletion & search.
+        """
+        CREATE INDEX IF NOT EXISTS notepad_notes_order ON notepad_notes(pinned DESC, updated_at DESC, created_at DESC, id);
+        CREATE VIRTUAL TABLE IF NOT EXISTS notepad_notes_fts USING fts5(content, tokenize='trigram');
+        INSERT INTO notepad_notes_fts(rowid, content)
+        SELECT rowid, CAST(content AS TEXT) FROM notepad_notes;
+        """,
     ]
 
     public static func migrate(_ db: Database) throws {

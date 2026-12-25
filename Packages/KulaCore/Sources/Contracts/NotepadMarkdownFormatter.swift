@@ -70,14 +70,37 @@ public enum NotepadMarkdownFormatter {
     // MARK: - Range Clamping
 
     private static func clampRange(_ range: NSRange, in text: String) -> NSRange {
-        let totalLength = (text as NSString).length
+        let nsText = text as NSString
+        let totalLength = nsText.length
         guard range.location != NSNotFound else {
             return NSRange(location: totalLength, length: 0)
         }
-        let location = max(0, min(range.location, totalLength))
-        let maxLength = max(0, totalLength - location)
-        let length = max(0, min(range.length, maxLength))
-        return NSRange(location: location, length: length)
+        let rawStart = max(0, min(range.location, totalLength))
+        let rawEnd = max(rawStart, min(rawStart + max(0, range.length), totalLength))
+        if rawStart == rawEnd {
+            if rawStart > 0 && rawStart < totalLength {
+                let seq = nsText.rangeOfComposedCharacterSequence(at: rawStart)
+                if rawStart > seq.location && rawStart < NSMaxRange(seq) {
+                    return NSRange(location: NSMaxRange(seq), length: 0)
+                }
+            }
+            return NSRange(location: rawStart, length: 0)
+        }
+        let alignedStart: Int
+        if rawStart > 0 && rawStart < totalLength {
+            let seq = nsText.rangeOfComposedCharacterSequence(at: rawStart)
+            alignedStart = rawStart > seq.location ? seq.location : rawStart
+        } else {
+            alignedStart = rawStart
+        }
+        let alignedEnd: Int
+        if rawEnd > 0 && rawEnd < totalLength {
+            let seq = nsText.rangeOfComposedCharacterSequence(at: rawEnd)
+            alignedEnd = rawEnd > seq.location ? NSMaxRange(seq) : rawEnd
+        } else {
+            alignedEnd = rawEnd
+        }
+        return NSRange(location: alignedStart, length: max(0, alignedEnd - alignedStart))
     }
 
     // MARK: - Inline Styles

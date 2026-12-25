@@ -4,7 +4,7 @@ public actor ConcurrencyLimiter {
     private var running = 0
     private var waiters: [CheckedContinuation<Void, Never>] = []
 
-    public init(limit: Int) { self.limit = limit }
+    public init(limit: Int) { self.limit = max(1, limit) }
 
     public func acquire() async {
         if running < limit {
@@ -18,7 +18,7 @@ public actor ConcurrencyLimiter {
         if !waiters.isEmpty {
             waiters.removeFirst().resume()
         } else {
-            running -= 1
+            running = max(0, running - 1)
         }
     }
 

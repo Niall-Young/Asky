@@ -91,4 +91,22 @@ import Testing
         #expect(store.item(id: poster.id)?.ocrText == "春季新品发布会\nAsky Launch 2026")
         #expect(store.imagesNeedingOCR().isEmpty)
     }
+
+    @Test func searchIsolatedAndPageIsolatedMatchPrimarySearchWithoutHoldingWriteLock() throws {
+        let root = tempRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let local = try LocalStore(root: root)
+        let store = ClipboardStore(local)
+        let now = Date()
+        let first = ClipboardItem(kind: .text, text: "会议纪要：季度复盘", byteSize: 27, contentHash: "iso-1", createdAt: now)
+        let second = ClipboardItem(kind: .text, text: "Swift Concurrency Notes", byteSize: 23, contentHash: "iso-2", createdAt: now.addingTimeInterval(1))
+        try store.insert(first)
+        try store.insert(second)
+
+        #expect(store.pageIsolated(limit: 10).map(\.id) == [second.id, first.id])
+        // Short 2-char CJK (LIKE path) and 3+ char FTS path must match identically via isolated reader.
+        #expect(store.searchIsolated("会议").map(\.id) == [first.id])
+        #expect(store.searchIsolated("Concurrency").map(\.id) == [second.id])
+        #expect(store.searchIsolated("").map(\.id) == [second.id, first.id])
+    }
 }
