@@ -176,8 +176,8 @@ struct ExternalMCPScaleTests {
         #expect(first.output["tools"]?.arrayValue?.first?["inputSchema"] == tools[0].inputSchema)
         _ = try catalog.search(["query": "lookup_29"], servers: [server])
         let definitions = catalog.definitions
-        #expect(definitions.map(\.name) == ["mcp_search_tools", "mcp_Large__lookup_29",
-                                           "mcp_Large__lookup_0", "mcp_Large__lookup_1"])
+        #expect(definitions.map(\.name) == ["mcp_search_tools", "mcp_Large__lookup_1",
+                                           "mcp_Large__lookup_2", "mcp_Large__lookup_29"])
         #expect(JSONValue.array(definitions.map(\.inputSchema)).canonicalData().count < 256 * 1024)
     }
 

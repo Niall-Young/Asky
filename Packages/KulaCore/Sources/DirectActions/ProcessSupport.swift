@@ -86,8 +86,8 @@ package enum PluginProcessTree {
         guard pid > 1 else { return }
         let leader = launched ?? identity(of: pid)
         let children = leader.map { members(ofGroup: pid, startedAfter: $0) } ?? []
-        if let leader { signal([leader], SIGTERM) }
-        else if process.isRunning { process.terminate() }
+        if process.isRunning { process.terminate() }
+        else if let leader { signal([leader], SIGTERM) }
         signal(children, SIGTERM)
         let escalate: @Sendable () -> Void = {
             // Rescan with the same launch identity before SIGKILL so grandchildren spawned
@@ -97,8 +97,8 @@ package enum PluginProcessTree {
             for child in children { mergedByPID[child.pid] = child }
             for child in refreshed { mergedByPID[child.pid] = child }
             signal(Array(mergedByPID.values), SIGKILL)
-            if let leader { signal([leader], SIGKILL) }
-            else if process.isRunning { kill(pid, SIGKILL) }
+            if process.isRunning { kill(pid, SIGKILL) }
+            else if let leader { signal([leader], SIGKILL) }
         }
         if wait {
             var signalledPIDs = Set(children.map(\.pid))
@@ -114,7 +114,7 @@ package enum PluginProcessTree {
                 usleep(10_000)
             }
             escalate()
-            for _ in 0..<10 {
+            for _ in 0..<50 {
                 let remaining = leader.map { members(ofGroup: pid, startedAfter: $0) } ?? []
                 if !process.isRunning && remaining.isEmpty { return }
                 usleep(10_000)

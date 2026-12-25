@@ -175,7 +175,13 @@ public actor ExternalMCPManager {
 
     // Invalidate adapters before the first suspension, including requests waiting for approval.
     func refresh(_ ids: [String], connect: Bool = true, revision: UUID = UUID()) async {
-        catalog.removeServers(ids)
+        let forgetIDs = ids.filter { id in
+            guard let config = state.servers.first(where: { $0.id == id }) else { return true }
+            return !config.enabled
+        }
+        let keepGuidanceIDs = ids.filter { !forgetIDs.contains($0) }
+        if !forgetIDs.isEmpty { catalog.removeServers(forgetIDs, forgetGuidance: true) }
+        if !keepGuidanceIDs.isEmpty { catalog.removeServers(keepGuidanceIDs, forgetGuidance: false) }
         let pending = ids.map { id in
             let config = state.servers.first { $0.id == id }
             oauth.cancel(id)
@@ -235,7 +241,7 @@ public actor ExternalMCPManager {
         guard revisions[id] == revision, case .connected = state.statuses[id] else { return }
         // Keep local definitions for one pre-call reconnect. HTTP requires an explicit refresh.
         if state.servers.contains(where: { $0.id == id && $0.kind == .remote }) {
-            catalog.removeServers([id])
+            catalog.removeServers([id], forgetGuidance: false)
         }
         state.statuses[id] = status
         publish()
@@ -288,6 +294,12 @@ public actor ExternalMCPManager {
 
     public func guidance() -> [String] {
         catalog.guidance(state)
+    }
+
+    /// Directly activates an enabled external MCP tool if the model invokes it without
+    /// searching first, preserving monotonic activation order for prompt-cache stability.
+    public func activateToolIfEnabled(_ name: String) -> ToolDefinition? {
+        catalog.activateToolIfEnabled(name)
     }
 
     func searchTools(_ arguments: JSONValue) throws -> AdapterOutput {

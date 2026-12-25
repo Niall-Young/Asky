@@ -307,12 +307,13 @@ struct Transcript: View {
                 typingTopSpacing: thinkingGroupIndex.map { groupLayouts[$0].typingTopSpacing },
                 typingStatus: thinkingGroupIndex.flatMap { allGroups[$0].longWaitStatus }
             )
+            let pendingConfirmations = model.pendingAgentConfirmations
             let isStreamingReply = !model.replyStream.visible.isEmpty || !model.replyStream.hiddenItemIDs.isEmpty
             let latestCompletedReplyID = allGroups.last(where: { $0.content.contains { $0.kind == .assistant } })?
                 .content.first(where: { $0.kind == .assistant })?.id
             CompatibleTranscriptScroll(
                 submittedMessageID: items.last(where: { $0.kind == .user })?.id,
-                isWaiting: isRunning || isStreamingReply,
+                isWaiting: isRunning || isStreamingReply || !pendingConfirmations.isEmpty,
                 completedReplyID: latestCompletedReplyID,
                 viewport: viewport,
                 scrollActivity: scrollActivity,
@@ -360,6 +361,20 @@ struct Transcript: View {
                             .geometryGroup()
                             .background { TranscriptPositionMarker(prefix: "transcript-group-", id: group.id) }
                             .padding(.top, layout.topSpacing)
+                    }
+                    if !pendingConfirmations.isEmpty {
+                        VStack(alignment: .leading, spacing: AgentLayout.groupInternalSpacing) {
+                            ForEach(Array(pendingConfirmations.enumerated()), id: \.element.id) { index, pending in
+                                ChatApprovalCardView(
+                                    request: pending.request,
+                                    remaining: max(0, pendingConfirmations.count - index - 1),
+                                    onResolve: { decision in
+                                        model.resolveConfirmation(pending.id, decision: decision)
+                                    }
+                                )
+                            }
+                        }
+                        .padding(.top, AgentLayout.groupInternalSpacing)
                     }
                     if model.hasNewer && !isRunning {
                         TranscriptHistoryLoadingRow(

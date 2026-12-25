@@ -9,9 +9,18 @@ public enum MCPLink {
     public static let version = 1
     public static let maxFrameBytes = 1 << 20
 
-    public static func defaultSocketPath() -> String {
+    public static func defaultSocketPath(
+        bundleIdentifier: String? = Bundle.main.bundleIdentifier,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> String {
+        if let override = (environment["ASKY_MCP_SOCKET"] ?? environment["KULAHERE_MCP_SOCKET"])?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !override.isEmpty {
+            return override
+        }
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return base.appending(path: "KulaHere/mcp.sock").path
+        let fileName = bundleIdentifier?.hasSuffix(".Debug") == true ? "mcp-debug.sock" : "mcp.sock"
+        return base.appending(path: "KulaHere/\(fileName)").path
     }
 
     public enum ClientFrame: Sendable, Codable, Equatable {

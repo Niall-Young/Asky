@@ -1,5 +1,6 @@
 import Foundation
 import Contracts
+import DirectActions
 import LocalStore
 
 /// How Asky's own AI may run an authorized command-line tool.
@@ -18,10 +19,81 @@ public struct AuthorizedCLI: Codable, Sendable, Hashable, Identifiable {
     public var command: String
     public var policy: CLIApprovalPolicy
     public var enabled: Bool
-    public init(command: String, policy: CLIApprovalPolicy = .confirm, enabled: Bool = true) {
+    /// Extra environment variable names the user explicitly forwards to this CLI.
+    /// Credential-like names (`ASKY_*`, `*_TOKEN`, `*_SECRET`, `*_API_KEY`, `DYLD_*`) are always stripped.
+    public var allowedEnvKeys: [String]
+    /// Extra argv prefixes the user marks as read-only for this CLI (e.g. `["project", "list"]`).
+    public var readOnlyArgumentPrefixes: [[String]]
+
+    public init(command: String, policy: CLIApprovalPolicy = .confirm, enabled: Bool = true,
+                allowedEnvKeys: [String] = [], readOnlyArgumentPrefixes: [[String]] = []) {
         self.command = command
         self.policy = policy
         self.enabled = enabled
+        self.allowedEnvKeys = allowedEnvKeys
+        self.readOnlyArgumentPrefixes = readOnlyArgumentPrefixes
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case command, policy, enabled, allowedEnvKeys, readOnlyArgumentPrefixes
+    }
+
+    // Settings saved before these fields existed must keep decoding.
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        command = try fields.decode(String.self, forKey: .command)
+        policy = try fields.decodeIfPresent(CLIApprovalPolicy.self, forKey: .policy) ?? .confirm
+        enabled = try fields.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        allowedEnvKeys = try fields.decodeIfPresent([String].self, forKey: .allowedEnvKeys) ?? []
+        readOnlyArgumentPrefixes = try fields.decodeIfPresent([[String]].self, forKey: .readOnlyArgumentPrefixes) ?? []
+    }
+}
+
+/// Zero-latency local check that recognises purely read-only argv shapes so they can run
+/// without a confirmation prompt. Anything unknown keeps the configured approval policy.
+public enum CLIReadOnlyArguments {
+    /// Single-flag invocations that only print help or version information.
+    public static let informationalFlags: Set<String> = ["--help", "-h", "--version", "-V", "-v", "version", "help"]
+
+    /// Built-in read-only subcommand prefixes per executable name.
+    public static let builtInPrefixes: [String: [[String]]] = [
+        "git": [["status"], ["log"], ["diff"], ["show"], ["blame"], ["rev-parse"], ["ls-files"], ["describe"]],
+        "gh": [["pr", "view"], ["pr", "list"], ["pr", "status"], ["pr", "diff"], ["pr", "checks"],
+               ["issue", "view"], ["issue", "list"], ["issue", "status"],
+               ["repo", "view"], ["run", "list"], ["run", "view"], ["auth", "status"]],
+        "orca": [["list"], ["status"]],
+    ]
+
+    /// Options that can write files, open a browser or execute helpers even under a read-only subcommand.
+    static let sideEffectOptions: [String] = [
+        "--output", "--ext-diff", "--textconv", "--exec", "--web", "-w", "--edit", "--delete", "--force",
+    ]
+
+    public static func isReadOnly(command: String, arguments: [String], extraPrefixes: [[String]] = []) -> Bool {
+        let name = (command as NSString).lastPathComponent.lowercased()
+        if arguments.count == 1, informationalFlags.contains(arguments[0]) { return true }
+        // `<subcommand words> --help` prints help without executing the subcommand.
+        if let last = arguments.last, last == "--help" || last == "-h",
+           arguments.count <= 4, arguments.dropLast().allSatisfy(isPlainWord) {
+            return true
+        }
+        guard !arguments.isEmpty,
+              !arguments.contains(where: hasSideEffectOption) else { return false }
+        let prefixes = (builtInPrefixes[name] ?? []) + extraPrefixes.filter { !$0.isEmpty }
+        return prefixes.contains { prefix in
+            arguments.count >= prefix.count && zip(prefix, arguments).allSatisfy { $0 == $1 }
+        }
+    }
+
+    private static func isPlainWord(_ argument: String) -> Bool {
+        !argument.isEmpty && !argument.hasPrefix("-") && !argument.contains("=")
+            && argument.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+    }
+
+    private static func hasSideEffectOption(_ argument: String) -> Bool {
+        sideEffectOptions.contains { option in
+            argument == option || argument.hasPrefix(option + "=")
+        }
     }
 }
 
@@ -290,7 +362,9 @@ public actor AICapabilityManager {
             return SkillReadAdapter(definition: Self.skillReadDefinition(names: Array(names)), manager: self)
         }
         guard let match = enabledCLIs().first(where: { $0.tool == name }) else { return nil }
-        return CLIAdapter(definition: Self.cliDefinition(match.tool, match.cli), command: match.cli.command)
+        return CLIAdapter(definition: Self.cliDefinition(match.tool, match.cli), command: match.cli.command,
+                          allowedEnvKeys: match.cli.allowedEnvKeys,
+                          readOnlyPrefixes: match.cli.readOnlyArgumentPrefixes)
     }
 
     /// Compact catalogue for the system prompt. Full skill text is loaded with `skill_read`.
@@ -324,8 +398,28 @@ private struct SkillReadAdapter: ToolAdapter {
 struct CLIAdapter: ToolAdapter {
     let definition: ToolDefinition
     let command: String
+    var allowedEnvKeys: [String] = []
+    var readOnlyPrefixes: [[String]] = []
     var executionTimeout: Duration? { .seconds(AICapabilityManager.maxTimeout + 10) }
     var deduplicatesArguments: Bool { false }
+
+    /// Read-only argv shapes skip the confirmation prompt; everything else keeps the configured policy.
+    func isReadOnlyInvocation(_ arguments: JSONValue) -> Bool {
+        guard let raw = arguments["args"]?.arrayValue else { return false }
+        let args = raw.compactMap(\.stringValue)
+        guard args.count == raw.count else { return false }
+        return CLIReadOnlyArguments.isReadOnly(command: command, arguments: args, extraPrefixes: readOnlyPrefixes)
+    }
+
+    /// Minimal child environment: a safe allowlist plus user-forwarded keys, never Asky credentials.
+    static func environment(executable: URL, allowedEnvKeys: [String],
+                            source: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {
+        var environment = TerminalRunner.sanitizedEnvironment(from: source, allowedKeys: allowedEnvKeys)
+        environment["PATH"] = ([executable.deletingLastPathComponent().path] + LocalAIProcess.searchPath).joined(separator: ":")
+        environment["NO_COLOR"] = "1"
+        environment["TERM"] = "dumb"
+        return environment
+    }
 
     struct Invocation {
         var executable: URL
@@ -384,10 +478,7 @@ struct CLIAdapter: ToolAdapter {
 
     func execute(_ arguments: JSONValue) async throws -> AdapterOutput {
         let call = try invocation(arguments)
-        var environment = ProcessInfo.processInfo.environment
-        environment["PATH"] = ([call.executable.deletingLastPathComponent().path] + LocalAIProcess.searchPath).joined(separator: ":")
-        environment["NO_COLOR"] = "1"
-        environment["TERM"] = "dumb"
+        let environment = Self.environment(executable: call.executable, allowedEnvKeys: allowedEnvKeys)
         let result = try await PluginProcess.command(call.executable.path, call.args, cwd: call.cwd,
                                                      seconds: Double(call.timeout), environment: environment)
         let stdout = Self.clip(result.stdout, AICapabilityManager.maxStdoutBytes)

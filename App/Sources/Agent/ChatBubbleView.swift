@@ -746,6 +746,7 @@ struct ChatBubble: View {
                             ToolResultCardView(
                                 card: card,
                                 grouping: resultGrouping,
+                                diffContent: item.toolDiffContent,
                                 onCopy: copyAction,
                                 onReply: replyAction,
                                 onShare: shareAction

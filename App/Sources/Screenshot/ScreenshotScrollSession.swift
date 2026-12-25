@@ -281,7 +281,7 @@ final class ScreenshotScrollSession {
 
     private func startCaptureStream() async {
         do {
-            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            let content = try await ShareableContentCache.shared.snapshot(requireFreshWindows: true)
             guard !isDismissed, !Task.isCancelled else { return }
             guard let scDisplay = content.displays.first(where: { $0.displayID == displayID }) else {
                 WindowRoomHUD.shared.show(L10n.text("未检测到可用显示器"), kind: .error)
@@ -302,7 +302,10 @@ final class ScreenshotScrollSession {
                 ?? CGColorSpaceCreateDeviceRGB()
 
             // Seed frame 0 immediately so even a single screen without scrolling is ready.
-            let initialImage = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+            let initialImage = try await ScreenCaptureWatch.shared.captureImage(
+                filter: ScreenCaptureTransferBox(filter),
+                configuration: ScreenCaptureTransferBox(config)
+            )
             guard !isDismissed, !Task.isCancelled else { return }
 
             let initialOutcome: (ScreenshotScrollFrameOutcome, CGImage?) = await withCheckedContinuation { continuation in
@@ -335,7 +338,7 @@ final class ScreenshotScrollSession {
             )
             let scStream = SCStream(filter: filter, configuration: config, delegate: bridge)
             try scStream.addStreamOutput(bridge, type: .screen, sampleHandlerQueue: processingQueue)
-            try await scStream.startCapture()
+            try await ScreenCaptureWatch.shared.startStream(ScreenCaptureTransferBox(scStream))
             guard !isDismissed, !Task.isCancelled else {
                 try? await scStream.stopCapture()
                 return
@@ -521,7 +524,7 @@ final class ScreenshotScrollSession {
         Task { @MainActor [weak self] in
             guard let self, !self.isDismissed else { return }
             do {
-                let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+                let content = try await ShareableContentCache.shared.snapshot(requireFreshWindows: true)
                 guard !self.isDismissed,
                       let scDisplay = content.displays.first(where: { $0.displayID == self.displayID }) else { return }
                 var excluded = self.extraExcludedWindowIDs
@@ -530,9 +533,10 @@ final class ScreenshotScrollSession {
                     display: scDisplay,
                     excludingWindows: content.windows.filter { excluded.contains($0.windowID) }
                 )
-                let fresh = try await SCScreenshotManager.captureImage(
-                    contentFilter: filter,
-                    configuration: self.makeStreamConfiguration()
+                let streamConfig = self.makeStreamConfiguration()
+                let fresh = try await ScreenCaptureWatch.shared.captureImage(
+                    filter: ScreenCaptureTransferBox(filter),
+                    configuration: ScreenCaptureTransferBox(streamConfig)
                 )
                 guard !self.isDismissed else { return }
                 let seeded: (ScreenshotScrollFrameOutcome, CGImage?) = await withCheckedContinuation { continuation in

@@ -44,7 +44,8 @@ def iter_files(root: Path, rel_dirs: list[str], suffixes: set[str]) -> list[Path
         if not base.exists():
             continue
         for p in sorted(base.rglob("*")):
-            if any(part in EXCLUDED_DIRS or (part.startswith(".") and part != ".githooks") for part in p.parts):
+            rel_parts = p.relative_to(root).parts
+            if any(part in EXCLUDED_DIRS or (part.startswith(".") and part != ".githooks") for part in rel_parts):
                 continue
             if p.is_file() and p.suffix in suffixes:
                 out.append(p)

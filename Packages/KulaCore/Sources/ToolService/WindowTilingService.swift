@@ -326,6 +326,7 @@ final class WindowTilingController {
                 memory.forgetCycle(key: target.key, isFullScreen: wanted)
             }
             _ = await target.surface.confirmFullScreen(request, wanted: wanted)
+            HapticFeedback.perform(.medium)
             return
         }
 
@@ -507,6 +508,7 @@ final class WindowTilingController {
             now: now,
             appliedFullScreen: endsFullScreen
         )
+        HapticFeedback.perform(command == .restore ? .weak : .medium)
     }
 }
 

@@ -4216,6 +4216,14 @@ enum AgentReplyRegression {
         selection.selectAll()
         precondition(selection.selectedText == (1...12).map { "Line \($0)" }.joined(separator: "\n") + " completed")
         precondition(!window.isVisible)
+
+        // Regression for stack-overflow recursion when streaming leaf blocks forward streaming state.
+        let streamingMermaid = "Intro paragraph\n\n```mermaid\ngraph TD\n  A-->B\n```"
+        host.rootView = ChatMarkdownView(text: streamingMermaid, isStreaming: true)
+        host.layoutSubtreeIfNeeded()
+        host.rootView = ChatMarkdownView(text: streamingMermaid, isStreaming: false)
+        host.layoutSubtreeIfNeeded()
+        precondition(!window.isVisible)
     }
 
     private static func streamingMarkdownRegression() async throws {
@@ -7116,6 +7124,13 @@ enum AgentReplyRegression {
     static func main() async throws {
         let application = NSApplication.shared
         let offscreen = CommandLine.arguments.contains("--offscreen")
+        if CommandLine.arguments.contains("--streaming-markdown") {
+            application.setActivationPolicy(.prohibited)
+            try await streamingMarkdownRegression()
+            precondition(!application.isActive && !application.windows.contains(where: \.isVisible))
+            print("Streaming Markdown regression passed")
+            return
+        }
         application.setActivationPolicy(offscreen || CommandLine.arguments.contains("--composer-ime-wrap") ? .prohibited : .accessory)
         if offscreen || CommandLine.arguments.count == 1 {
             try await replyNotificationRegression()

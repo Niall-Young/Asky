@@ -51,12 +51,34 @@ public final class EventKitBridge: @unchecked Sendable {
         guard remindersAuthorized else { throw ToolError(.permissionDenied, CoreLocalization.text("未获得提醒事项访问权限")) }
     }
 
+    /// Inclusive local calendar days (`yyyy-MM-dd`) covered by an event.
+    /// An exclusive midnight end (`00:00:00`) belongs to the previous local day when `end > start`.
+    public static func localDaySpan(start: Date, end: Date, timeZone: TimeZone = .current) -> (startDay: String, endDay: String) {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = calendar
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "yyyy-MM-dd"
+        let inclusiveEnd = end > start ? end.addingTimeInterval(-1) : start
+        return (formatter.string(from: start), formatter.string(from: max(start, inclusiveEnd)))
+    }
+
+    /// Strict half-open overlap check `[eventStart, eventEnd)` against `[rangeStart, rangeEnd)`.
+    /// Excludes zero-overlap midnight-adjacent events.
+    public static func overlaps(eventStart: Date, eventEnd: Date, rangeStart: Date, rangeEnd: Date) -> Bool {
+        eventStart < rangeEnd && eventEnd > rangeStart
+    }
+
     func eventJSON(_ e: EKEvent) -> JSONValue { eventJSON(e, includeNotes: false) }
 
     func eventJSON(_ e: EKEvent, includeNotes: Bool) -> JSONValue {
+        let daySpan = Self.localDaySpan(start: e.startDate, end: e.endDate)
         var o: [String: JSONValue] = [
             "id": .string(e.eventIdentifier ?? ""), "title": .string(e.title ?? ""),
             "start": .string(Args.iso(e.startDate)), "end": .string(Args.iso(e.endDate)),
+            "startDay": .string(daySpan.startDay), "endDay": .string(daySpan.endDay),
             "allDay": .bool(e.isAllDay), "calendar": .string(e.calendar?.title ?? ""),
             "application": .string("Apple Calendar"),
             "calendarID": .string(e.calendar?.calendarIdentifier ?? ""),
@@ -275,7 +297,10 @@ public struct CalendarSearchTool: ToolAdapter {
             .filter { q == nil || ($0.title ?? "").lowercased().contains(q!) || ($0.location ?? "").lowercased().contains(q!) }
         if let page {
             // EventKit returns overlaps. Only the initial window needs events already in progress.
-            let candidates = matches.filter { $0.startDate < end && ($0.startDate >= start || a["includeOngoing"] == true) }
+            let candidates = matches.filter {
+                EventKitBridge.overlaps(eventStart: $0.startDate, eventEnd: $0.endDate, rangeStart: start, rangeEnd: end)
+                    && ($0.startDate >= start || a["includeOngoing"] == true)
+            }
             let rows = page.select(candidates, limit: limit) { event in
                 CalendarSearchPage.key(start: event.startDate, calendar: event.calendar?.calendarIdentifier ?? "",
                                        id: event.eventIdentifier ?? "", occurrence: event.occurrenceDate ?? event.startDate)
@@ -286,7 +311,9 @@ public struct CalendarSearchTool: ToolAdapter {
                 return .object(fields)
             }), targets: rows.map { TargetRef(kind: "event", identifier: $0.value.eventIdentifier ?? "") })
         }
-        let events = matches.prefix(limit)
+        let events = matches
+            .filter { EventKitBridge.overlaps(eventStart: $0.startDate, eventEnd: $0.endDate, rangeStart: start, rangeEnd: end) }
+            .prefix(limit)
         return AdapterOutput(output: .array(events.map { ek.eventJSON($0, includeNotes: includeNotes) }),
                              targets: events.map { TargetRef(kind: "event", identifier: $0.eventIdentifier ?? "") })
     }

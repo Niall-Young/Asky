@@ -89,6 +89,18 @@ public typealias ConfirmationPresenter = @Sendable (ConfirmationRequest) async -
 public actor ToolService {
     public static let dedupeWindow: TimeInterval = 10 * 60
     public static let defaultTimeout: Duration = .seconds(20)
+    public static let defaultAuthorizeTimeout: Duration = .seconds(15)
+
+    private struct SessionApprovalKey: Hashable {
+        let sessionID: String
+        let toolName: String
+    }
+
+    private struct PendingConfirmation {
+        let sessionKey: SessionApprovalKey
+        let continuation: CheckedContinuation<ConfirmationDecision, Never>
+        let presenterTask: Task<Void, Never>
+    }
 
     public nonisolated let externalMCP: ExternalMCPManager
     public nonisolated let plugins: PluginManager
@@ -99,14 +111,18 @@ public actor ToolService {
     private let presenter: ConfirmationPresenter
     private let authorize: @Sendable (DataSourceID, CallerOrigin) async throws -> Void
     private let timeout: Duration
+    private let authorizeTimeout: Duration
     private var writeLocks: [String: AsyncLock] = [:]
     private var inFlight: [String: (request: ActionRequest, task: Task<ExecutionResult, Never>)] = [:]
     private var inFlightSources: [String: DataSourceID] = [:]
     private var inFlightSessions: [String: String] = [:]
+    private var sessionApprovedTools: Set<SessionApprovalKey> = []
+    private var pendingConfirmations: [UUID: PendingConfirmation] = [:]
     public var activeAgentSessionIDs: Set<String> { Set(inFlightSessions.values) }
 
     public init(store: LocalStore, policy: @escaping @Sendable () -> PolicySnapshot,
                 presenter: @escaping ConfirmationPresenter, timeout: Duration = ToolService.defaultTimeout,
+                authorizeTimeout: Duration = ToolService.defaultAuthorizeTimeout,
                 pluginRuntime: PluginRuntimeConfiguration = .init(),
                 externalMCPSecrets: (any ExternalMCPSecretStore)? = nil,
                 authorize: @escaping @Sendable (DataSourceID, CallerOrigin) async throws -> Void = { _, _ in }) {
@@ -117,7 +133,16 @@ public actor ToolService {
         self.policy = policy
         self.presenter = presenter
         self.timeout = timeout
+        self.authorizeTimeout = authorizeTimeout
         self.authorize = authorize
+    }
+
+    public func clearSessionApprovals(for sessionID: String) {
+        sessionApprovedTools = sessionApprovedTools.filter { $0.sessionID != sessionID }
+    }
+
+    public func hasSessionApproval(sessionID: String, toolName: String) -> Bool {
+        sessionApprovedTools.contains(SessionApprovalKey(sessionID: sessionID, toolName: toolName))
     }
 
     public func register(_ adapter: any ToolAdapter) {
@@ -206,13 +231,29 @@ public actor ToolService {
         }
         do {
             if !Self.builtInAgentTools.contains(def.name) && !AICapabilityManager.owns(def.name) && !ExternalMCPManager.owns(def.name) {
-                try await authorize(def.source, request.origin)
+                let source = def.source
+                let origin = request.origin
+                let authorizeFn = self.authorize
+                do {
+                    try await withTimeout(authorizeTimeout) {
+                        try await authorizeFn(source, origin)
+                    }
+                } catch let e as ToolError where e.code == .timeout {
+                    await SystemPermissions.cancelPending(for: source)
+                    throw ToolError(.timeout, CoreLocalization.text("操作超时，请重试"))
+                }
             }
         } catch { return failure(request, error) }
         if let err = exposureError(def, origin: request.origin, policy: policy()) {
             return .failure(request.requestID, err.code, err.message, status: .rejected)
         }
-        if def.effect == .read && !needsConfirmation(def, request) {
+        let isReadOnlyCLI: Bool
+        if case .agent = request.origin, let cliAdapter = adapter as? CLIAdapter {
+            isReadOnlyCLI = cliAdapter.isReadOnlyInvocation(request.arguments)
+        } else {
+            isReadOnlyCLI = false
+        }
+        if isReadOnlyCLI || (def.effect == .read && !needsConfirmation(def, request)) {
             return await runRead(adapter, request)
         }
 
@@ -232,25 +273,106 @@ public actor ToolService {
         let fullAccess: Bool
         if case .agent = request.origin { fullAccess = p.approvalMode == .fullAccess } else { fullAccess = false }
 
-        if def.confirmation != .never && request.intent == .aiSuggested && !fullAccess {
+        let sessionKey = Self.sessionApprovalKey(for: def, origin: request.origin)
+        let alreadyApprovedForSession = sessionKey.map { sessionApprovedTools.contains($0) } ?? false
+
+        if def.confirmation != .never && request.intent == .aiSuggested && !fullAccess && !alreadyApprovedForSession {
             return ExecutionResult(requestID: request.requestID, status: .suggestion, confirmation: confirmation)
         }
 
-        if !fullAccess && needsConfirmation(def, request) {
+        if !fullAccess && !alreadyApprovedForSession && needsConfirmation(def, request) {
             if Task.isCancelled { return failure(request, CancellationError()) }
             persist(request, status: .awaitingConfirmation, result: nil)
-            let decision = await presenter(confirmation)
+            let decision = await requestConfirmation(confirmation, sessionKey: sessionKey)
+            if Task.isCancelled { return failure(request, CancellationError()) }
             // Re-check policy after waiting: a source or instance may have been revoked meanwhile.
             if let err = exposureError(def, origin: request.origin, policy: policy()) {
                 return record(request, .failure(request.requestID, err.code, err.message, status: .rejected))
             }
-            guard decision == .approved else {
+            guard decision.isApproval else {
+                let baseMessage = CoreLocalization.text("用户未确认，操作未执行")
+                let message: String
+                if let reason = decision.rejectionReason {
+                    message = CoreLocalization.format("%@：%@", baseMessage, reason)
+                } else {
+                    message = baseMessage
+                }
                 return record(request, ExecutionResult(requestID: request.requestID, status: .rejected,
-                                                       error: ToolError(.userRejected, CoreLocalization.text("用户未确认，操作未执行")),
+                                                       error: ToolError(.userRejected, message),
                                                        confirmation: confirmation))
             }
         }
         return await runWrite(adapter, request)
+    }
+
+    private nonisolated static func sessionApprovalKey(for def: ToolDefinition, origin: CallerOrigin) -> SessionApprovalKey? {
+        guard case .agent(let sessionID) = origin,
+              def.writeKind != .delete else { return nil }
+        return SessionApprovalKey(sessionID: sessionID, toolName: def.name)
+    }
+
+    private func requestConfirmation(
+        _ confirmation: ConfirmationRequest,
+        sessionKey: SessionApprovalKey?
+    ) async -> ConfirmationDecision {
+        if let sessionKey, sessionApprovedTools.contains(sessionKey) {
+            return .approvedForSession
+        }
+        guard let sessionKey else {
+            return await presenter(confirmation)
+        }
+        let waiterID = UUID()
+        let presenter = self.presenter
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if self.sessionApprovedTools.contains(sessionKey) {
+                    continuation.resume(returning: .approvedForSession)
+                    return
+                }
+                let presenterTask = Task { [weak self] in
+                    let decision = await presenter(confirmation)
+                    await self?.resolveConfirmationWaiter(
+                        id: waiterID,
+                        sessionKey: sessionKey,
+                        decision: decision
+                    )
+                }
+                self.pendingConfirmations[waiterID] = PendingConfirmation(
+                    sessionKey: sessionKey,
+                    continuation: continuation,
+                    presenterTask: presenterTask
+                )
+            }
+        } onCancel: {
+            Task { await self.cancelConfirmationWaiter(id: waiterID) }
+        }
+    }
+
+    private func resolveConfirmationWaiter(
+        id: UUID,
+        sessionKey: SessionApprovalKey,
+        decision: ConfirmationDecision
+    ) {
+        if decision == .approvedForSession {
+            sessionApprovedTools.insert(sessionKey)
+            let matchingIDs = pendingConfirmations.compactMap { entry in
+                entry.value.sessionKey == sessionKey ? entry.key : nil
+            }
+            for waiterID in matchingIDs {
+                guard let waiter = pendingConfirmations.removeValue(forKey: waiterID) else { continue }
+                if waiterID != id { waiter.presenterTask.cancel() }
+                waiter.continuation.resume(returning: .approvedForSession)
+            }
+            return
+        }
+        guard let waiter = pendingConfirmations.removeValue(forKey: id) else { return }
+        waiter.continuation.resume(returning: decision)
+    }
+
+    private func cancelConfirmationWaiter(id: UUID) {
+        guard let waiter = pendingConfirmations.removeValue(forKey: id) else { return }
+        waiter.presenterTask.cancel()
+        waiter.continuation.resume(returning: .rejected)
     }
 
     private func runRead(_ adapter: any ToolAdapter, _ request: ActionRequest) async -> ExecutionResult {

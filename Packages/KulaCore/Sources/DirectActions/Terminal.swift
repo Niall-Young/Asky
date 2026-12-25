@@ -20,6 +20,99 @@ public final class TerminalRunner: Sendable {
 
     static let replCommands: Set<String> = ["python", "python3", "node", "irb", "sqlite3", "mysql", "psql"]
 
+    private static let baseAllowedEnvironmentKeys: Set<String> = [
+        "PATH", "HOME", "USER", "LOGNAME", "LANG", "TMPDIR", "SSH_AUTH_SOCK",
+        "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+        "http_proxy", "https_proxy", "all_proxy", "no_proxy",
+        "XDG_CONFIG_HOME",
+    ]
+
+    /// Returns true when an environment variable name carries host credentials, dynamic loader hooks,
+    /// or secret tokens that must never leak to child CLI processes.
+    public static func isForbiddenEnvironmentKey(_ key: String) -> Bool {
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return true }
+        let upper = trimmed.uppercased()
+        if upper.hasPrefix("ASKY_") || upper.hasPrefix("KULAHERE_") || upper.hasPrefix("DYLD_") {
+            return true
+        }
+        if upper == "API_KEY" || upper.hasSuffix("_API_KEY") || upper.hasSuffix("_KEY") {
+            return true
+        }
+        if upper == "TOKEN" || upper.hasSuffix("_TOKEN") {
+            return true
+        }
+        if upper == "SECRET" || upper.hasSuffix("_SECRET") {
+            return true
+        }
+        if upper == "CREDENTIAL" || upper.hasSuffix("_CREDENTIAL") || upper == "PASSWORD" || upper.hasSuffix("_PASSWORD") {
+            return true
+        }
+        return false
+    }
+
+    /// Constructs a sanitized child-process environment from a safe allowlist while forcibly stripping
+    /// `ASKY_*`, `KULAHERE_*`, `DYLD_*`, `*_API_KEY`, `*_KEY`, `*_TOKEN`, and `*_SECRET`.
+    public static func sanitizedEnvironment(
+        from source: [String: String] = ProcessInfo.processInfo.environment,
+        allowedKeys: [String] = []
+    ) -> [String: String] {
+        let extraAllowed = Set(
+            allowedKeys
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty && !isForbiddenEnvironmentKey($0) }
+        )
+        var result: [String: String] = [:]
+        for (key, value) in source {
+            guard !isForbiddenEnvironmentKey(key) else { continue }
+            let upper = key.uppercased()
+            if baseAllowedEnvironmentKeys.contains(key)
+                || baseAllowedEnvironmentKeys.contains(upper)
+                || upper.hasPrefix("LC_")
+                || extraAllowed.contains(key)
+            {
+                result[key] = value
+            }
+        }
+        if result["PATH"] == nil {
+            result["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+        }
+        if result["HOME"] == nil {
+            result["HOME"] = FileManager.default.homeDirectoryForCurrentUser.path
+        }
+        if result["TMPDIR"] == nil {
+            result["TMPDIR"] = NSTemporaryDirectory()
+        }
+        if result["LANG"] == nil {
+            result["LANG"] = "en_US.UTF-8"
+        }
+        return result
+    }
+
+    /// Length of `buf` excluding any trailing UTF-8 lead byte (1–3 bytes) whose continuation bytes
+    /// have not all arrived in the current pipe read chunk.
+    public static func completeUTF8PrefixLength(_ buf: Data) -> Int {
+        let len = buf.count
+        guard len > 0 else { return 0 }
+        let maxLookback = min(3, len)
+        for back in 1...maxLookback {
+            let idx = len - back
+            let byte = buf[buf.startIndex + idx]
+            if (byte & 0xC0) == 0x80 {
+                continue
+            }
+            let needed: Int
+            switch byte {
+            case 0xC2...0xDF: needed = 2
+            case 0xE0...0xEF: needed = 3
+            case 0xF0...0xF4: needed = 4
+            default: needed = 1
+            }
+            return needed > back ? idx : len
+        }
+        return len
+    }
+
     public static func isInteractive(_ command: String) -> Bool {
         let parts = command.trimmingCharacters(in: .whitespaces).split(separator: " ")
         let exe = ((parts.first.map(String.init) ?? "") as NSString).lastPathComponent
@@ -63,7 +156,8 @@ public final class TerminalRunner: Sendable {
             p.executableURL = URL(fileURLWithPath: "/bin/zsh")
             p.arguments = ["-c", command]
             p.currentDirectoryURL = workingDirectory
-            if let environment { p.environment = environment }
+            // Never forward Asky's full process environment (credentials, DYLD hooks) to a user shell.
+            p.environment = environment ?? Self.sanitizedEnvironment()
             p.standardInput = FileHandle.nullDevice
             let out = Pipe(), err = Pipe()
             p.standardOutput = out
@@ -172,15 +266,19 @@ public final class TerminalRunner: Sendable {
             let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
             sources.append(source)
             group.enter()
+            let carry = UTF8Carry()
             source.setEventHandler {
                 var buffer = [UInt8](repeating: 0, count: 16_384)
                 let count = Darwin.read(fd, &buffer, buffer.count)
-                if count > 0 { receive(Data(buffer.prefix(count))) }
-                else if count == 0 || (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK) {
+                if count > 0 {
+                    if let complete = carry.push(Data(buffer.prefix(count))) { receive(complete) }
+                } else if count == 0 || (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK) {
                     source.cancel()
                 }
             }
             source.setCancelHandler { [group] in
+                // Flush any trailing bytes of an incomplete sequence exactly once at end of stream.
+                if let rest = carry.flush() { receive(rest) }
                 try? handle.close()
                 group.leave()
             }
@@ -189,6 +287,27 @@ public final class TerminalRunner: Sendable {
 
         func cancel() {
             for source in sources { source.cancel() }
+        }
+
+        /// Holds the 1–3 trailing bytes of a UTF-8 sequence split across pipe reads.
+        /// Confined to the serial reader queue.
+        private final class UTF8Carry: @unchecked Sendable {
+            private var pending = Data()
+
+            func push(_ chunk: Data) -> Data? {
+                pending.append(chunk)
+                let cut = TerminalRunner.completeUTF8PrefixLength(pending)
+                guard cut > 0 else { return nil }
+                let complete = pending.prefix(cut)
+                pending = Data(pending.dropFirst(cut))
+                return Data(complete)
+            }
+
+            func flush() -> Data? {
+                guard !pending.isEmpty else { return nil }
+                defer { pending.removeAll() }
+                return pending
+            }
         }
 
         func finish(_ completion: @escaping @Sendable () -> Void) {

@@ -16,7 +16,9 @@ extension ToolService {
             MainActor.assumeIsolated {
                 isSamplingScreenColor = false
                 guard let color, shouldCopy() else { completion(nil); return }
-                completion(copyScreenColor(color, format: format, onCopy: onCopy))
+                let copied = copyScreenColor(color, format: format, onCopy: onCopy)
+                if copied { HapticFeedback.perform(.weak) }
+                completion(copied)
             }
         }
     }

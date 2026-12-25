@@ -138,7 +138,8 @@ struct AgentView: View {
         ))
         .modifier(ChatBubblePopoverPresentation(
             controller: bubblePopover,
-            headerHeight: AgentLayout.headerHeight
+            headerHeight: AgentLayout.headerHeight,
+            model: model
         ))
         .modifier(FormPickerOverlayPresentation(
             controller: formPickerOverlay,

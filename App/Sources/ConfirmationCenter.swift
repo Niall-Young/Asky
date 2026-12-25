@@ -14,25 +14,136 @@ final class ConfirmationCenter {
 
     private(set) var queue: [Pending] = []
     private var alert: NSAlert?
+    private var activeAlertRequestID: String?
 
     nonisolated init() {}
+
+    static func isInlineAgentRequest(_ request: ConfirmationRequest) -> Bool {
+        if case .agent = request.origin { return true }
+        return false
+    }
+
+    static func isDeleteTool(_ tool: String) -> Bool {
+        let destructiveTools: Set<String> = [
+            "calendar_delete_event",
+            "memory_forget",
+            "snippets_delete",
+            "system_actions_confirm_run",
+            "notepad_delete",
+            "quicklinks_delete"
+        ]
+        return destructiveTools.contains(tool)
+            || tool.hasSuffix("_delete")
+            || tool.contains("_delete_")
+    }
+
+    static func allowsSessionApproval(for request: ConfirmationRequest) -> Bool {
+        isInlineAgentRequest(request) && !isDeleteTool(request.tool)
+    }
+
+    static func title(for request: ConfirmationRequest) -> String {
+        let titles = [
+            "calendar_create_event": "创建日程？",
+            "calendar_update_event": "修改日程？",
+            "calendar_delete_event": "删除日程？",
+            "reminders_create": "创建提醒事项？",
+            "notes_create": "创建备忘录？",
+            "notes_append": "追加备忘录内容？",
+            "messages_prepare_draft": "准备信息草稿？",
+            "shortcuts_run": "运行快捷指令？",
+            "chrome_activate_tab": "切换浏览器标签页？",
+            "memory_save": "保存这条记忆？",
+            "memory_correct": "修改这条记忆？",
+            "memory_forget": "删除这条记忆？",
+            "snippets_delete": "删除文本片段？",
+            "notepad_delete": "删除笔记？",
+            "quicklinks_delete": "删除快速链接？",
+            "system_actions_confirm_run": "执行系统操作？"
+        ]
+        return request.title ?? NSLocalizedString(titles[request.tool] ?? "执行这项操作？", comment: "")
+    }
+
+    static func dataSource(for tool: String) -> DataSourceID {
+        switch tool {
+        case let n where n.hasPrefix("calendar_"): return .calendar
+        case let n where n.hasPrefix("reminders_"): return .reminders
+        case let n where n.hasPrefix("notes_"): return .notes
+        case let n where n.hasPrefix("contacts_"): return .contacts
+        case let n where n.hasPrefix("messages_"): return .messages
+        case let n where n.hasPrefix("chrome_"): return .chrome
+        case let n where n.hasPrefix("shortcuts_"): return .shortcuts
+        case let n where n.hasPrefix("snippets_"): return .snippets
+        case let n where n.hasPrefix("clipboard_"): return .clipboard
+        case let n where n.hasPrefix("quicklinks_"): return .quicklinks
+        case let n where n.hasPrefix("window_"): return .windowManagement
+        case let n where n.hasPrefix("system_actions_"): return .systemActions
+        case let n where n.hasPrefix("notepad_"): return .notepad
+        case let n where n.hasPrefix("memory_"): return .memory
+        case let n where n.hasPrefix("maps_"): return .maps
+        case let n where n.hasPrefix("cli_"): return .terminal
+        case let n where n.hasPrefix("mcp_"), let n where n.hasPrefix("plugin_"): return .plugins
+        case "web_search", "web_read_page": return .web
+        default: return .askySettings
+        }
+    }
+
+    func pendingAgentConfirmations(for sessionID: String?) -> [Pending] {
+        queue.filter { pending in
+            guard case .agent(let originSessionID) = pending.request.origin else { return false }
+            if let sessionID {
+                return originSessionID == sessionID
+            }
+            return true
+        }
+    }
 
     func present(_ request: ConfirmationRequest) async -> ConfirmationDecision {
         await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 guard !Task.isCancelled else { continuation.resume(returning: .rejected); return }
                 queue.append(Pending(request: request, continuation: continuation))
-                showNextAlert()
+                if !Self.isInlineAgentRequest(request) {
+                    showNextAlert()
+                }
             }
         } onCancel: {
             Task { @MainActor [weak self] in self?.cancel(request.id) }
         }
     }
 
+    func resolve(_ id: String, decision: ConfirmationDecision) {
+        guard let index = queue.firstIndex(where: { $0.id == id }) else { return }
+        let resolved = queue.remove(at: index)
+        resolved.continuation.resume(returning: decision)
+        if activeAlertRequestID == id, let alert {
+            AppDialog.dismiss(alert)
+        }
+        if decision == .approvedForSession,
+           case .agent(let sessionID) = resolved.request.origin,
+           !Self.isDeleteTool(resolved.request.tool) {
+            var remaining: [Pending] = []
+            var siblingMatches: [Pending] = []
+            for item in queue {
+                if case .agent(let otherSessionID) = item.request.origin,
+                   otherSessionID == sessionID,
+                   item.request.tool == resolved.request.tool,
+                   !Self.isDeleteTool(item.request.tool) {
+                    siblingMatches.append(item)
+                } else {
+                    remaining.append(item)
+                }
+            }
+            if !siblingMatches.isEmpty {
+                queue = remaining
+                siblingMatches.forEach { $0.continuation.resume(returning: .approvedForSession) }
+            }
+        }
+    }
+
     private func cancel(_ id: String) {
         guard let index = queue.firstIndex(where: { $0.id == id }) else { return }
         queue.remove(at: index).continuation.resume(returning: .rejected)
-        if index == 0, let alert { AppDialog.dismiss(alert) }
+        if activeAlertRequestID == id, let alert { AppDialog.dismiss(alert) }
     }
 
     func rejectAll() {
@@ -212,26 +323,21 @@ final class ConfirmationCenter {
     }
 
     private func showNextAlert() {
-        guard alert == nil, let pending = queue.first else { return }
+        guard alert == nil,
+              let pending = queue.first(where: { !Self.isInlineAgentRequest($0.request) }) else { return }
         let request = pending.request
+        let externalRemaining = max(0, queue.filter { !Self.isInlineAgentRequest($0.request) }.count - 1)
         let alert = AppDialog.make()
-        let titles = [
-            "calendar_create_event": "创建日程？", "calendar_update_event": "修改日程？",
-            "calendar_delete_event": "删除日程？", "reminders_create": "创建提醒事项？",
-            "notes_create": "创建备忘录？", "notes_append": "追加备忘录内容？",
-            "messages_prepare_draft": "准备信息草稿？", "shortcuts_run": "运行快捷指令？",
-            "chrome_activate_tab": "切换浏览器标签页？", "memory_save": "保存这条记忆？",
-            "memory_correct": "修改这条记忆？", "memory_forget": "删除这条记忆？"
-        ]
-        alert.messageText = request.title ?? NSLocalizedString(titles[request.tool] ?? "执行这项操作？", comment: "")
-        alert.informativeText = Self.message(for: request, remaining: queue.count - 1)
+        alert.messageText = Self.title(for: request)
+        alert.informativeText = Self.message(for: request, remaining: externalRemaining)
         let confirm = alert.addButton(withTitle: NSLocalizedString("确认执行", comment: ""))
         confirm.keyEquivalent = "\r"
-        if request.tool == "calendar_delete_event" || request.tool == "memory_forget" {
+        if Self.isDeleteTool(request.tool) {
             confirm.hasDestructiveAction = true
         }
         alert.addButton(withTitle: NSLocalizedString("不执行", comment: "")).keyEquivalent = "\u{1b}"
         self.alert = alert
+        self.activeAlertRequestID = pending.id
 
         // Schedule presentation after the continuation has been registered. AppKit owns
         // focus, layout, appearance, and keyboard handling, just like a system permission alert.
@@ -239,6 +345,7 @@ final class ConfirmationCenter {
             guard let self else { return }
             guard self.queue.contains(where: { $0.id == pending.id }) else {
                 self.alert = nil
+                self.activeAlertRequestID = nil
                 self.showNextAlert()
                 return
             }
@@ -246,6 +353,7 @@ final class ConfirmationCenter {
             let response = await AppDialog.present(alert)
             alert.window.orderOut(nil)
             self.alert = nil
+            self.activeAlertRequestID = nil
             if let index = self.queue.firstIndex(where: { $0.id == pending.id }) {
                 self.queue.remove(at: index).continuation.resume(
                     returning: response == .alertFirstButtonReturn ? .approved : .rejected)

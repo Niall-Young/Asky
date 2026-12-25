@@ -10,6 +10,8 @@ if [[ -z "${DEVELOPER_DIR:-}" ]]; then
 fi
 
 python3 "$ROOT/scripts/check-repo-rules.py"
+# Enforce strict subprocess/boundaries, SQLite/hotpath, and localization code-health ratchets.
+python3 "$ROOT/scripts/check-code-health.py" --category subprocess-and-boundaries --category sqlite-and-hotpaths --category localization --strict
 python3 "$ROOT/scripts/generate-plugin-icons.py" --check
 python3 "$ROOT/scripts/test-repo-rules.py"
 python3 "$ROOT/scripts/test-review-diff.py"

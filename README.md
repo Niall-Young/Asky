@@ -34,10 +34,10 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索、
 
 ### 核心功能
 
-- **快速搜索与 Quicklinks**：统一检索应用、本地文件、已授权的联系人、macOS 系统设置、应用窗口与前台菜单栏命令，支持拼音匹配、分类过滤、文件夹浏览、网页搜索、终端命令，以及带 `{query}`、`{clipboard}` 和时间占位符的自定义 Quicklinks。展开空态按置顶、常用推荐与最近文件组织动态列表，可在「更多（`⌘K`）」中置顶条目或重置排序权重；多版本同名文件综合修改时间与近期使用频次排序，新版本自动接力旧版本。文件搜索默认列出最近使用或最近修改的项目，选中即可在右侧预览；索引遵循 `.gitignore` 等忽略规则，并支持自定义通配符。
+- **快速搜索与 Quicklinks**：统一检索应用、本地文件、已授权的联系人、macOS 系统设置、应用窗口与前台菜单栏命令，支持拼音匹配、分类过滤、文件夹浏览、网页搜索、终端命令，以及带 `{query}`、`{clipboard}` 和时间占位符的自定义 Quicklinks。展开空态按置顶、常用推荐与最近文件组织动态列表（存在挂起确认请求时顶部自动呈现轻量「待处理」入口，无待办时不占位），可在「更多（`⌘K`）」中置顶条目或重置排序权重；多版本同名文件综合修改时间与近期使用频次排序，新版本自动接力旧版本。文件搜索默认列出最近使用或最近修改的项目，选中即可在右侧预览；索引遵循 `.gitignore` 等忽略规则，并支持自定义通配符。
 - **剪贴板历史与快速预览**：记录文本、图片与文件，支持图片 OCR 检索、内容类型筛选、自动粘贴与拖拽。有可粘贴的目标时，可在「更多」中将图片粘贴为 PNG 或 TIFF。选中图片、视频、PDF、DOCX、RTF、Markdown 或源码文件，按 `⌘Y` 即可快速预览。
 - **计算、换算与取色**：在同一输入框完成数学计算、单位、汇率与时区换算（如 `12+1`、`1美元 in 日元`、`UTC 8 in Tokyo`），并保留本机历史供搜索；也可拾取屏幕颜色，按 HEX、RGB、RGBA、HSL 或 HSLA 格式显示和复制。
-- **原生 AI 助手**：支持本机 AI 命令行工具（Codex、Claude Code、Cursor、OpenCode 2）与兼容 OpenAI 的模型服务，内置免 Key 联网检索和本地 Markdown 记忆。可拖入截图、PDF 等附件并支持 OCR，也能调用日历、提醒事项、备忘录、通讯录、地图与短信草稿等系统能力，并与文本片段、浏览器书签与标签页、Quicklinks、窗口场景、系统动作、系统设置、计算换算及剪贴板历史双向联动。
+- **原生 AI 助手**：支持本机 AI 命令行工具（Codex、Claude Code、Cursor、OpenCode 2）与兼容 OpenAI 的模型服务，内置免 Key 联网检索和本地 Markdown 记忆（支持跨语种召回与记忆健康状态诊断）。可拖入截图、PDF 等附件并支持 OCR，也能在快速预览与记事本中按行号引用片段、通过「链接应用」附带来源应用角标与窗口语义上下文；回复支持原生矢量 Mermaid 图表与宽表横向滚动、修改类工具改动对比、非抢焦内联结构化审批卡，以及生成期追问排队与 `⌘↵` 即时转向。助手回复菜单支持「保存为技能」与「移交编程助手」，并全面联动日历、提醒事项、备忘录、通讯录、地图、短信草稿、文本片段、浏览器书签与标签页、Quicklinks、窗口场景、系统动作、系统设置、计算换算及剪贴板历史。
 - **快速操作**：选中文字后按全局快捷键或搜索操作名，执行修正语法、改写、翻译、总结或自定义提示词，可选择预览确认后置入或自动替换。
 - 在**设置 › 高级 › 使用情况**查看启动器呼出次数、AI 提问次数和活跃天数。热力图每次展示 20 周，颜色越深表示当天使用次数越多。悬停在方格上可查看当天的总数、启动器呼出次数和 AI 提问次数。点击右上角的分享按钮即可复制、保存或分享当前统计图片。
 - **原生体验与隐私**：SwiftUI 与 AppKit 原生构建，适配系统外观、减少动态效果与 macOS 26+ 液态玻璃，支持 8 种界面语言与配置备份。数据不会上传到作者服务器，API Key 存于系统钥匙串（详见[隐私政策](PRIVACY.md)）。
@@ -253,10 +253,13 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 
 Debug 和 Release 均使用 Developer ID Application 签名，Release 分发前会完成公证。打包 DMG 时，请按[发布打包指南](docs/development.md#发布打包)安装 Python 依赖。`./scripts/open-debug.sh --verify` 只核对签名；未签名或临时签名的测试构建请使用独立的 DerivedData 目录。
 
-运行仓库规则检查与单元测试（加 `--app` 同时构建 Debug 应用并验证签名；若网络拉取依赖失败，可在 `xcodebuild` 后加 `-skipPackageUpdates`）：
+运行仓库规则检查（E1–E33）、代码健康棘轮与单元测试（加 `--app` 同时构建 Debug 应用并验证签名；若网络拉取依赖失败，可在 `xcodebuild` 后加 `-skipPackageUpdates`）：
 
 ```sh
 ./scripts/check.sh
+python3 App/Tests/check-localization.py
+python3 scripts/run-agent-eval.py --self-test
+python3 scripts/verify-release.py --dry-run
 ```
 
 完成 Debug 构建后，运行 `scripts/run-stress.sh --tier quick --suite all` 可压测剪贴板、启动器搜索、AI 对话与表情、文件索引、存储、截图、插件及多窗口内存与空闲唤醒。使用 `--suite p0` 可只跑前三项。报告保存在 `build/stress-reports/`。全量测试、预算和基线对比见[压测指南](App/Tests/Stress/README.md)。
@@ -291,10 +294,10 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search, clipboard
 
 ### Features
 
-- **Quick Search & Quicklinks**: Search apps, local files, contacts (with permission), macOS System Settings panes, open windows, and frontmost app menu commands — with Chinese Pinyin matching, category filters, folder browsing, web search, terminal commands, and custom Quicklinks supporting `{query}`, `{clipboard}`, and date/time placeholders. The expanded empty state organizes pinned items, frecency-ranked suggestions, and recent files, with Pin/Unpin and Reset Ranking actions in **More (`⌘K`)**; multi-version files rank by modification recency and short-horizon frecency so newly saved revisions supersede stale older ones. File Search opens with recently used or recently modified items, with a preview pane for the selection; indexing respects `.gitignore` and supports custom glob patterns.
+- **Quick Search & Quicklinks**: Search apps, local files, contacts (with permission), macOS System Settings panes, open windows, and frontmost app menu commands — with Chinese Pinyin matching, category filters, folder browsing, web search, terminal commands, and custom Quicklinks supporting `{query}`, `{clipboard}`, and date/time placeholders. The expanded empty state organizes pinned items, frecency-ranked suggestions, and recent files (showing a compact **Pending** section at the top only when approval requests await action), with Pin/Unpin and Reset Ranking actions in **More (`⌘K`)**; multi-version files rank by modification recency and short-horizon frecency so newly saved revisions supersede stale older ones. File Search opens with recently used or recently modified items, with a preview pane for the selection; indexing respects `.gitignore` and supports custom glob patterns.
 - **Clipboard History & Quick Preview**: Track plain text, images, and files with on-device OCR search, content type filters, auto-paste, and drag-out. When a paste target is available, open **More** to paste an image as PNG or TIFF. Press `⌘Y` to preview images, videos, PDFs, DOCX, RTF, Markdown, or source files.
 - **Calculations, Conversions & Color Picker**: Do math, unit, currency, and time-zone conversions in the same input bar (e.g. `12+1`, `1 USD in JPY`, `UTC 8 in Tokyo`), with searchable local history; or pick a screen color and display or copy it as HEX, RGB, RGBA, HSL, or HSLA.
-- **Native AI Assistant**: Connect locally installed AI command-line tools (Codex, Claude Code, Cursor, OpenCode 2) or OpenAI-compatible model services, with keyless web research and local Markdown memory built in. Attach screenshots, PDFs, and more (with OCR), and use Calendar, Reminders, Notes, Contacts, Maps, and Messages drafts — plus two-way integrations with Snippets, browser bookmarks and tabs, Quicklinks, Window Rooms, System Actions, Asky Settings, Calculator/Conversions, and Clipboard History.
+- **Native AI Assistant**: Connect locally installed AI command-line tools (Codex, Claude Code, Cursor, OpenCode 2) or OpenAI-compatible model services, with keyless web research and local Markdown memory (with cross-lingual recall and maintenance health diagnostics) built in. Attach screenshots, PDFs, and more (with OCR), quote line ranges directly from Quick Preview or Notepad, or use **Link App** to capture the previous window with a source app badge and accessibility outline. Replies render native vector Mermaid diagrams, scrollable wide tables, modification diffs, non-activating structured inline approval cards, and queued follow-ups with `⌘↵` live steering. Reply menus support **Save as Skill** and **Hand off to Coding Agent**, and built-in tools integrate with Calendar, Reminders, Notes, Contacts, Maps, Messages drafts, Snippets, browser bookmarks and tabs, Quicklinks, Window Rooms, System Actions, Asky Settings, Calculator/Conversions, and Clipboard History.
 - **Quick Actions**: Select text and press a global shortcut or search for an action to fix grammar, rewrite, translate, summarize, or run a custom prompt — preview before inserting, or replace automatically.
 - Open **Settings › Advanced › Usage** to see Launcher opens, AI prompts, and active days. Darker squares in the 20-week heatmap indicate higher daily totals. Hover over a square to see the day's total, Launcher opens, and AI prompts. Use the share button at the top right to copy, save, or share the current view as an image.
 - **Native Experience & Privacy**: Built with SwiftUI and AppKit, adapting to system appearance, Reduce Motion, and macOS 26+ Liquid Glass, with 8 interface languages and JSON config backups. User data never goes to author servers, and API keys stay in Keychain (see [Privacy Policy](PRIVACY.md)).
@@ -510,10 +513,13 @@ In Debug only, click the Asky menu bar icon and choose [Preview Welcome Tour](do
 
 Both Debug and Release use Developer ID Application signing; releases are notarized before distribution. To build a DMG, install the Python dependencies in the [release packaging guide](docs/development.md#release-packaging). `./scripts/open-debug.sh --verify` checks the signature without launching. Use a separate DerivedData directory for unsigned or ad-hoc test builds.
 
-Run repository rule checks and unit tests (pass `--app` to also build the Debug app and verify its signature; add `-skipPackageUpdates` to `xcodebuild` if package resolution fails):
+Run repository rule checks (E1–E33), strict code-health ratchets, and unit tests (pass `--app` to also build the Debug app and verify its signature; add `-skipPackageUpdates` to `xcodebuild` if package resolution fails):
 
 ```sh
 ./scripts/check.sh
+python3 App/Tests/check-localization.py
+python3 scripts/run-agent-eval.py --self-test
+python3 scripts/verify-release.py --dry-run
 ```
 
 After building Debug, run `scripts/run-stress.sh --tier quick --suite all` to benchmark clipboard, launcher search, AI chat and emoji, file indexing, storage, screenshots, plugins and multi-window memory and wakeups. Use `--suite p0` for the first three. Reports go to `build/stress-reports/`. See the [benchmark guide](App/Tests/Stress/README.md) for full runs, budgets and baseline comparisons.

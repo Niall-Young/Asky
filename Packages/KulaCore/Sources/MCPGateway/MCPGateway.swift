@@ -701,6 +701,7 @@ public final class MCPLinkServer: Sendable {
     private struct State {
         var listenFD: Int32 = -1
         var source: DispatchSourceRead?
+        var socketInode: ino_t?
         var connections: [Int32: Connection] = [:]
     }
     private let lifecycle = NSLock()
@@ -725,6 +726,9 @@ public final class MCPLinkServer: Sendable {
         if path == MCPLink.defaultSocketPath() {
             try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir)
         }
+        if Self.hasActiveListener(at: path) {
+            throw POSIXError(.EADDRINUSE)
+        }
         unlink(path)
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw POSIXError(.EMFILE) }
@@ -734,15 +738,34 @@ public final class MCPLinkServer: Sendable {
             close(fd)
             throw POSIXError(POSIXErrorCode(rawValue: e) ?? .EADDRINUSE)
         }
+        var createdStat = stat()
+        let inode: ino_t? = lstat(path, &createdStat) == 0 ? createdStat.st_ino : nil
         _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
         let src = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
         src.setEventHandler { [weak self] in self?.acceptPending(fd) }
         src.setCancelHandler { close(fd) }
-        state.withLock { $0 = State(listenFD: fd, source: src) }
+        state.withLock { $0 = State(listenFD: fd, source: src, socketInode: inode) }
         src.activate()
     }
 
-    /// Stops listening and removes the socket, so bridges report the app as unavailable.
+    /// Probes an existing Unix domain socket with a non-blocking `connect()` to distinguish
+    /// a live listening server from a stale socket file left behind after a crash.
+    static func hasActiveListener(at path: String) -> Bool {
+        var st = stat()
+        guard lstat(path, &st) == 0 else { return false }
+        let probe = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard probe >= 0 else { return false }
+        defer { close(probe) }
+        _ = fcntl(probe, F_SETNOSIGPIPE, 1)
+        let flags = fcntl(probe, F_GETFL)
+        if flags >= 0 { _ = fcntl(probe, F_SETFL, flags | O_NONBLOCK) }
+        let rc = withUnixAddress(path) { connect(probe, $0, $1) }
+        if rc == 0 { return true }
+        let err = errno
+        return err == EINPROGRESS || err == EAGAIN || err == EWOULDBLOCK || err == EISCONN
+    }
+
+    /// Stops listening and removes the socket only if its inode still matches the socket we created.
     public func stop() {
         lifecycle.withLock { stopLocked() }
     }
@@ -754,7 +777,12 @@ public final class MCPLinkServer: Sendable {
         }
         guard let source = old.source else { return }
         source.cancel()
-        unlink(path)
+        if let expectedInode = old.socketInode {
+            var currentStat = stat()
+            if lstat(path, &currentStat) == 0, currentStat.st_ino == expectedInode {
+                unlink(path)
+            }
+        }
         for connection in old.connections.values { connection.stop() }
     }
 

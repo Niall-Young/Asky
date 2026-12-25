@@ -195,6 +195,7 @@ public struct NotepadUpdateTool: ToolAdapter {
 
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
         let existing = try resolveNote(a)
+        let beforeContent = existing.content
         let content = try Args.string(a["content"], "content", required: false)
         let pinned = a["pinned"]?.boolValue
         guard content != nil || pinned != nil else {
@@ -213,10 +214,26 @@ public struct NotepadUpdateTool: ToolAdapter {
             updated.isPinned = pinned
         }
         config.onNotepadChanged?()
+        var outFields = notepadSummaryJSON(updated, includeContent: true).objectValue ?? [:]
+        outFields["before"] = .string(beforeContent)
+        outFields["after"] = .string(updated.content)
         return AdapterOutput(
-            output: notepadSummaryJSON(updated, includeContent: true),
+            output: .object(outFields),
             targets: [TargetRef(kind: "notepad", identifier: updated.id)]
         )
+    }
+
+    public func readback(_ a: JSONValue, output: AdapterOutput?) async -> JSONValue? {
+        guard let id = output?.targets.first?.identifier ?? a["id"]?.stringValue,
+              let saved = NotepadStore(config.store).notes().first(where: { $0.id.caseInsensitiveCompare(id) == .orderedSame }) else {
+            return nil
+        }
+        var fields = notepadSummaryJSON(saved, includeContent: true).objectValue ?? [:]
+        if let before = output?.output["before"] {
+            fields["before"] = before
+        }
+        fields["after"] = .string(saved.content)
+        return .object(fields)
     }
 }
 
@@ -263,6 +280,7 @@ public struct NotepadAppendTool: ToolAdapter {
 
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
         let existing = try resolveNote(a)
+        let beforeContent = existing.content
         let addition = try Args.requiredString(a, "content")
         let separator = a["separator"]?.stringValue ?? "\n\n"
         let merged = existing.content.isEmpty ? addition : existing.content + separator + addition
@@ -270,10 +288,26 @@ public struct NotepadAppendTool: ToolAdapter {
             throw ToolError(.targetNotFound, CoreLocalization.text("未找到指定的记事本笔记"))
         }
         config.onNotepadChanged?()
+        var outFields = notepadSummaryJSON(saved, includeContent: true).objectValue ?? [:]
+        outFields["before"] = .string(beforeContent)
+        outFields["after"] = .string(saved.content)
         return AdapterOutput(
-            output: notepadSummaryJSON(saved, includeContent: true),
+            output: .object(outFields),
             targets: [TargetRef(kind: "notepad", identifier: saved.id)]
         )
+    }
+
+    public func readback(_ a: JSONValue, output: AdapterOutput?) async -> JSONValue? {
+        guard let id = output?.targets.first?.identifier ?? a["id"]?.stringValue,
+              let saved = NotepadStore(config.store).notes().first(where: { $0.id.caseInsensitiveCompare(id) == .orderedSame }) else {
+            return nil
+        }
+        var fields = notepadSummaryJSON(saved, includeContent: true).objectValue ?? [:]
+        if let before = output?.output["before"] {
+            fields["before"] = before
+        }
+        fields["after"] = .string(saved.content)
+        return .object(fields)
     }
 }
 

@@ -43,7 +43,7 @@ public struct MemorySearchTool: ToolAdapter {
     public var definition: ToolDefinition {
         ToolDefinition(name: "memory_search", summary: CoreLocalization.text("按关键词搜索记忆索引与全部主题文件中的相关片段"),
                        inputSchema: Args.schema([
-                        "query": ["type": "string", "description": .string(CoreLocalization.text("要检索的关键词或短语"))],
+                        "query": ["type": "string", "description": "要检索的关键词或短语；记忆正文归一化为英文，检索时请在 query 中同时包含中英文关键词"],
                         "limit": ["type": "integer", "description": .string(CoreLocalization.text("最多返回条数，默认 8"))]
                        ], required: ["query"]),
                        source: .memory, effect: .read, confirmation: .never, externallyExposable: true)
@@ -231,17 +231,38 @@ public struct MemoryCorrectTool: ToolAdapter {
     }
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
         let name: String
+        let before: String
+        let after: String
         do {
             name = try MemoryFolder.fileName(a["file"]?.stringValue)
+            before = memory.read(name)
             try memory.replace(try Args.requiredString(a, "old"), with: try Args.requiredString(a, "content"), file: name)
+            after = memory.read(name)
         } catch { throw memoryError(error) }
         onMutation?()
-        return AdapterOutput(output: ["corrected": true], targets: [TargetRef(kind: "memory", identifier: name)])
+        return AdapterOutput(
+            output: [
+                "corrected": true,
+                "file": .string(name),
+                "before": .string(before),
+                "after": .string(after),
+            ],
+            targets: [TargetRef(kind: "memory", identifier: name)]
+        )
     }
     public func readback(_ a: JSONValue, output: AdapterOutput?) async -> JSONValue? {
-        guard let name = output?.targets.first?.identifier, let content = a["content"]?.stringValue,
-              memory.read(name).contains(MemoryFolder.oneLine(content)) else { return nil }
-        return ["corrected": true]
+        guard let name = output?.targets.first?.identifier, let content = a["content"]?.stringValue else { return nil }
+        let current = memory.read(name)
+        guard current.contains(MemoryFolder.oneLine(content)) else { return nil }
+        var fields: [String: JSONValue] = [
+            "corrected": true,
+            "file": .string(name),
+            "after": .string(current),
+        ]
+        if let before = output?.output["before"] {
+            fields["before"] = before
+        }
+        return .object(fields)
     }
 }
 
@@ -321,6 +342,7 @@ public struct NativeTools: Sendable {
             ChromeListTabsTool(chrome), ChromeActivateTabTool(chrome),
             ChromeSearchBookmarksTool(loadBookmarks: bookmarksLoader), ChromeOpenURLTool(),
             ShortcutsListTool(), ShortcutsRunTool(), WebSearchTool(), WebReadPageTool(), MapsSearchPlacesTool(), MapsRoutesTool(),
+            ApplicationMenuSearchTool(), ApplicationMenuClickTool(),
         ]
         if let builtin {
             all += builtin.adapters()

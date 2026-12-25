@@ -68,7 +68,16 @@ package final class LocalAIProcess {
         finishInput()
         try? output?.close()
         output = nil
-        process?.waitUntilExit()
+        // `PluginProcessTree.terminate(..., wait: true)` already escalates to SIGKILL and waits
+        // for exit. Avoid calling `Process.waitUntilExit()` here because on macOS
+        // `-[NSConcreteTask waitUntilExit]` runs a CFRunLoop on the calling GCD thread and can
+        // hang forever in `mach_msg2_trap` when racing with an already-exited child.
+        if let process, process.isRunning {
+            let waitDeadline = ProcessInfo.processInfo.systemUptime + 1.0
+            while process.isRunning && ProcessInfo.processInfo.systemUptime < waitDeadline {
+                usleep(10_000)
+            }
+        }
         process = nil
         launched = nil
         buffer.removeAll()

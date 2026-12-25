@@ -8,153 +8,6 @@ import ToolService
 import Scheduler
 import os
 
-extension String {
-    func limitedPaste(maxBytes: Int) -> String {
-        guard utf8.count > maxBytes else { return self }
-        var end = utf8.index(startIndex, offsetBy: maxBytes)
-        while end.samePosition(in: unicodeScalars) == nil { end = utf8.index(before: end) }
-        if let boundary = String.Index(end, within: self) { return String(self[..<boundary]) }
-        // Remove the incomplete grapheme once, even for a long combining sequence.
-        return String(String(decoding: utf8[..<end], as: UTF8.self).dropLast())
-    }
-}
-
-struct ChatItem: Identifiable, Hashable {
-    enum Kind: Hashable { case user, assistant, tool(ExecutionStatus?), toolNarration, notice, error }
-    let id: String
-    var kind: Kind
-    var text: String
-    var isStreaming = false
-    var needsPermissionSettings = false
-    var toolName: String? = nil
-    var toolError: String? = nil
-    var workSeconds: Int? = nil
-    var createdAt: Date? = nil
-    var completedAt: Date? = nil
-    var responseID: String? = nil
-    var attachments: [AttachmentRef] = []
-    var conversationID: String? = nil
-    var submittedFormValues: [String: [String]]? = nil
-    var quotes: [MessageQuote] = []
-    var pastedTexts: [MessagePastedText] = []
-    var segments: [MessageSegment]? = nil
-    var agentReaction: String? = nil
-    var userReaction: String? = nil
-    var cardReactions: [String: String] = [:]
-    var resultCard: ToolResultCard? = nil
-    var generatedFiles: [GeneratedFileCard] = []
-    var capabilityTags: [MessageCapabilityTag] = []
-
-    fileprivate mutating func applyToolResult(_ result: ExecutionResult, request: ActionRequest?) {
-        let tool = request?.tool ?? toolName ?? ""
-        kind = .tool(result.status)
-        text = text.replacingOccurrences(of: "…", with: "")
-        needsPermissionSettings = result.error?.code == .permissionDenied || result.error?.code == .sourceDisabled
-        toolError = result.error?.message
-        resultCard = ToolResultCard.from(tool: tool, arguments: request?.arguments, result: result,
-                                         intent: request?.intent ?? .aiSuggested)
-        generatedFiles = GeneratedFileCard.from(tool: tool, result: result)
-        let managedAttachments = generatedFiles.filter(\.managed).map(\.attachmentRef)
-        if !managedAttachments.isEmpty { attachments = managedAttachments }
-    }
-
-    var canAnswerForm: Bool {
-        kind == .assistant && conversationID != nil && submittedFormValues == nil
-    }
-
-    var isLiveCalendarResult: Bool {
-        kind == .tool(.completed) && resultCard?.kind == .calendarEvent
-            && (toolName == "calendar_create_event" || toolName == "calendar_update_event")
-    }
-
-    var isToolCard: Bool {
-        if case .tool = kind {
-            return resultCard != nil || !generatedFiles.isEmpty
-        }
-        return false
-    }
-
-    var isReplyRevealable: Bool {
-        switch kind {
-        case .user, .assistant, .toolNarration: true
-        case .tool: resultCard != nil || !generatedFiles.isEmpty
-        case .notice, .error: false
-        }
-    }
-
-    func reaction(forCard cardID: String) -> String? {
-        cardReactions[cardID]
-    }
-
-    var storedRole: String {
-        switch kind {
-        case .user: "user"
-        case .assistant: "assistant"
-        case .tool: "tool"
-        case .toolNarration: "tool_narration"
-        case .notice: "notice"
-        case .error: "error"
-        }
-    }
-
-    var copyableText: String {
-        let plain = MessagePresentation.copyableText(
-            fallback: text, segments: segments,
-            quotes: quotes, attachments: attachments,
-            pastedTexts: pastedTexts
-        )
-        return SentCapabilityText.inserting(capabilityTags, into: plain) { "@" + $0.badgeText }
-    }
-
-    var presentation: MessagePresentation {
-        let status: ExecutionStatus?
-        if case .tool(let value) = kind { status = value } else { status = nil }
-        return MessagePresentation(responseID: responseID, toolName: toolName, toolStatus: status,
-            toolError: toolError, needsPermissionSettings: needsPermissionSettings,
-            workSeconds: workSeconds, completedAt: completedAt, submittedFormValues: submittedFormValues,
-            quotes: quotes.isEmpty ? nil : quotes,
-            pastedTexts: pastedTexts.isEmpty ? nil : pastedTexts,
-            segments: segments,
-            agentReaction: agentReaction,
-            userReaction: userReaction,
-            cardReactions: cardReactions.isEmpty ? nil : cardReactions,
-            resultCard: resultCard,
-            generatedFiles: generatedFiles.isEmpty ? nil : generatedFiles,
-            capabilityTags: capabilityTags.isEmpty ? nil : capabilityTags)
-    }
-
-    var pluginID: String? {
-        guard let name = toolName, name.hasPrefix("plugin_"),
-              let end = name.range(of: "__") else { return nil }
-        return String(name[name.index(name.startIndex, offsetBy: 7)..<end.lowerBound])
-    }
-
-    var toolSymbol: String {
-        let name = toolName ?? ""
-        switch name {
-        case let n where n.hasPrefix("calendar_"): return "calendar"
-        case let n where n.hasPrefix("reminders_"): return "checklist"
-        case let n where n.hasPrefix("notes_"): return "note.text"
-        case let n where n.hasPrefix("contacts_"): return "person.crop.circle"
-        case let n where n.hasPrefix("messages_"): return "message"
-        case let n where n.hasPrefix("chrome_"): return "globe"
-        case let n where n.hasPrefix("shortcuts_"): return "square.stack.3d.up"
-        case let n where n.hasPrefix("snippets_"): return "doc.text"
-        case let n where n.hasPrefix("clipboard_"): return "doc.on.clipboard"
-        case let n where n.hasPrefix("quicklinks_"): return "link"
-        case let n where n.hasPrefix("window_"): return "layout_4_line"
-        case let n where n.hasPrefix("system_actions_"): return "bolt"
-        case let n where n.hasPrefix("calculator_"): return "equal.square"
-        case "asky_inspect_settings": return "gearshape"
-        case let n where n.hasPrefix("plugin_"): return "tool"
-        case "web_search": return "magnifyingglass"
-        case FileCreateTool.toolName: return "text.document"
-        case "memory_read", "memory_search", "memory_save", "memory_correct", "memory_forget": return "brain"
-        default: return "gearshape"
-        }
-    }
-}
-
 @MainActor @Observable
 final class AgentModel {
     private static let logger = Logger(subsystem: "app.kulahere.KulaHere", category: "AgentModel")
@@ -247,9 +100,9 @@ final class AgentModel {
     private(set) var conversationID: String?
     private(set) var items: [ChatItem] = []
     let replyStream = ReplyBubbleStream()
-    @ObservationIgnored private var pendingReply: String?
+    @ObservationIgnored var pendingReply: String?
     @ObservationIgnored var onReplyCompleted: ((String) -> Void)?
-    @ObservationIgnored private(set) var streaming = ""
+    @ObservationIgnored var streaming = ""
     private(set) var taskID: String?
     private(set) var taskStartedAt: Date?
     private(set) var longWaitStatus: AgentLongWaitNarration.Status?
@@ -262,20 +115,25 @@ final class AgentModel {
     @ObservationIgnored private var longWaitLastActivity: AgentLongWaitNarration.Activity?
     @ObservationIgnored private var lastBackendActivityAt: Date?
     @ObservationIgnored private var longWaitRotationStep = 0
-    private struct PendingFollowUp {
-        let id: String
-        let conversationID: String
-        let text: String
-        let attachments: [AttachmentRef]
-        let quotes: [MessageQuote]
-        let pastedTexts: [MessagePastedText]
-        let capabilityTags: [MessageCapabilityTag]
-        var submittedAfterStop: Bool = false
+    var reactionTarget: (id: String, conversationID: String)?
+    @ObservationIgnored var ledger = TranscriptLedger()
+    var queuedFollowUps: [QueuedFollowUpItem] = []
+    var resolveLinkableExternalApp: (() -> NSRunningApplication?)?
+    var onLinkExternalAppWindow: ((NSRunningApplication) -> Void)?
+    @ObservationIgnored private var pendingToolRequests: [String: ActionRequest] = [:]
+    @ObservationIgnored var linkedWindowMetadataByFileName: [String: LinkedWindowMetadata] = [:]
+    @ObservationIgnored var linkedAttachmentContexts: [String: ContextSnippet] = [:]
+    @ObservationIgnored var linkedOCRFallbackTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored nonisolated(unsafe) private var notificationObservers: [NSObjectProtocol] = []
+    var linkedAttachmentSources: [String: LinkedAttachmentSource] = [:]
+
+    var pendingAgentConfirmations: [ConfirmationCenter.Pending] {
+        app.confirmations.pendingAgentConfirmations(for: conversationID)
     }
 
-    private var reactionTarget: (id: String, conversationID: String)?
-    @ObservationIgnored private var pendingFollowUps: [PendingFollowUp] = []
-    @ObservationIgnored private var pendingToolRequests: [String: ActionRequest] = [:]
+    func resolveConfirmation(_ id: String, decision: ConfirmationDecision) {
+        app.confirmations.resolve(id, decision: decision)
+    }
     private(set) var state: AgentTaskState?
     private(set) var hasNewer = false
     private(set) var hasOlder = false
@@ -314,7 +172,7 @@ final class AgentModel {
     var capabilityTags: [MessageCapabilityTag] = []
     var pendingTextInsertions: [ComposerPlainTextInsertion] = []
     private(set) var composerResetRevision = 0
-    private(set) var quoteFocusRevision = 0
+    var quoteFocusRevision = 0
 
     static let pastedTextCollapseCharacterThreshold = 300
     static let pastedTextCollapseNewlineThreshold = 5
@@ -428,11 +286,31 @@ final class AgentModel {
         quoteFocusRevision += 1
     }
 
+    func addLineQuote(_ request: AskyLineQuoteRequest) {
+        let quote = MessageQuote.lineQuote(from: request)
+        guard !quote.text.isEmpty else { return }
+        if !quotes.contains(where: {
+            $0.filePath == quote.filePath
+                && $0.lineQuoteDisplayName == quote.lineQuoteDisplayName
+                && $0.lineRange == quote.lineRange
+                && $0.text == quote.text
+        }) {
+            quotes.append(quote)
+        }
+        quoteFocusRevision += 1
+    }
+
     func removeQuote(_ id: String) {
         quotes.removeAll { $0.id == id }
     }
 
     func quoteBannerTitle(for quote: MessageQuote, index: Int) -> String {
+        if let displayName = quote.lineQuoteDisplayName {
+            if let lineLabel = quote.lineRangeLabel {
+                return "\(displayName) · \(lineLabel)"
+            }
+            return displayName
+        }
         if quote.kind == .reply {
             if let source = items.first(where: { $0.id == quote.sourceMessageID }) {
                 return source.kind == .user
@@ -441,9 +319,9 @@ final class AgentModel {
             }
             return NSLocalizedString("正在回复", comment: "")
         }
-        let selectionCount = quotes.filter { $0.kind == .selection }.count
+        let selectionCount = quotes.filter { $0.kind == .selection && !$0.isFileLineQuote }.count
         if selectionCount > 1 {
-            let selectionIndex = quotes.prefix(index + 1).filter { $0.kind == .selection }.count
+            let selectionIndex = quotes.prefix(index + 1).filter { $0.kind == .selection && !$0.isFileLineQuote }.count
             return String(format: NSLocalizedString("引用内容 · %d", comment: ""), selectionIndex)
         }
         return NSLocalizedString("引用内容", comment: "")
@@ -555,18 +433,22 @@ final class AgentModel {
         )
     }
 
-    private let app: AppModel
+    let app: AppModel
     private var timelineMode = false
-    private var streamTask: Task<Void, Never>?
+    var streamTask: Task<Void, Never>?
     private var linkPrefetchTask: Task<Void, Never>?
     /// Turn the user explicitly stopped; it must never be submitted after the fact.
-    private var stoppedTaskID: String?
+    var stoppedTaskID: String?
 
     init(app: AppModel) {
         self.app = app
         app.conversationDraftPaths = { [weak self] in
             guard let self else { return [] }
-            return Set(self.attachments.map(\.path))
+            var paths = Set(self.attachments.map(\.path))
+            for item in self.queuedFollowUps {
+                paths.formUnion(item.attachments.map(\.path))
+            }
+            return paths
         }
         app.onConversationHistoryDeleted = { [weak self] ids in
             guard let self, !ids.isEmpty else { return }
@@ -583,9 +465,40 @@ final class AgentModel {
             self.formValues = answers
             self.pruneFormValues()
         }
+        let linkedObserver = NotificationCenter.default.addObserver(
+            forName: ScreenshotCoordinator.didCaptureLinkedWindowMetadataNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let metadata = notification.userInfo?[ScreenshotCoordinator.linkedWindowMetadataUserInfoKey] as? LinkedWindowMetadata else {
+                return
+            }
+            MainActor.assumeIsolated {
+                self?.handleLinkedWindowMetadata(metadata)
+            }
+        }
+        let lineQuoteObserver = NotificationCenter.default.addObserver(
+            forName: AskyLineQuoteDispatcher.didRequestLineQuoteNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let request = notification.userInfo?[AskyLineQuoteDispatcher.requestUserInfoKey] as? AskyLineQuoteRequest else {
+                return
+            }
+            MainActor.assumeIsolated {
+                self?.addLineQuote(request)
+            }
+        }
+        notificationObservers = [linkedObserver, lineQuoteObserver]
     }
 
-    private var store: ConversationStore { ConversationStore(app.store) }
+    deinit {
+        for observer in notificationObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
+    var store: ConversationStore { ConversationStore(app.store) }
 
     var isRunning: Bool { taskID != nil }
     var isGenerating: Bool {
@@ -687,7 +600,8 @@ final class AgentModel {
         hasNewer = false
         let page = store.timeline(limit: Self.firstPage)
         seedSourcePreviews(for: page)
-        let loaded = page.map(Self.item)
+        var loaded = page.map(Self.item)
+        hydrateToolDiffs(in: &loaded)
         items = loaded
         hasOlder = page.count == Self.firstPage
         conversationID = nil
@@ -712,7 +626,8 @@ final class AgentModel {
         guard let id else { return }
         let page = store.messages(conversationID: id, limit: Self.firstPage)
         seedSourcePreviews(for: page)
-        let loaded = page.map(Self.item)
+        var loaded = page.map(Self.item)
+        hydrateToolDiffs(in: &loaded)
         items = loaded
         hasOlder = page.count == Self.firstPage
         prefetchLinkCards(for: loaded, newestFirst: true, olderCursor: hasOlder ? page.first : nil)
@@ -727,9 +642,10 @@ final class AgentModel {
         guard !startingNewConversation else { return }
         startingNewConversation = true
         defer { startingNewConversation = false }
-        pendingFollowUps.removeAll()
+        clearAllQueuedFollowUps(removeDraftFiles: true)
         if let id = taskID, let agent = app.agent {
             stoppedTaskID = id
+            _ = ledger.stop(taskID: id, currentComposerDraft: "")
             clearLongWaitStatus()
             let previousStream = streamTask
             await agent.cancel(taskID: id)
@@ -737,6 +653,7 @@ final class AgentModel {
         }
         guard !isRunning else { return }
         open(nil)
+        ledger.mergeHistorySnapshot([], mode: .replaceConversation(conversationID: nil))
         draft = ""
         quotes = []
         pastedTexts = []
@@ -744,6 +661,9 @@ final class AgentModel {
         pendingTextInsertions = []
         for attachment in attachments { removeAttachment(attachment) }
         attachmentThumbnails = [:]
+        linkedAttachmentSources = [:]
+        linkedAttachmentContexts = [:]
+        cancelAllLinkedOCRFallbacks()
         composerResetRevision += 1
         pendingReply = nil
         streaming = ""
@@ -765,7 +685,8 @@ final class AgentModel {
             ? store.timeline(limit: pageSize, before: cursor)
             : store.messages(conversationID: cursor.conversationID, limit: pageSize, beforeSeq: cursor.seq)
         seedSourcePreviews(for: page)
-        let loaded = page.map(Self.item)
+        var loaded = page.map(Self.item)
+        hydrateToolDiffs(in: &loaded)
         items.insert(contentsOf: loaded, at: 0)
         hasOlder = page.count == pageSize
         if items.count > Self.window {
@@ -783,7 +704,8 @@ final class AgentModel {
             ? store.newerTimeline(after: cursor, limit: pageSize)
             : store.newerMessages(conversationID: cursor.conversationID, afterSeq: cursor.seq, limit: pageSize)
         seedSourcePreviews(for: page)
-        let loaded = page.map(Self.item)
+        var loaded = page.map(Self.item)
+        hydrateToolDiffs(in: &loaded)
         items.append(contentsOf: loaded)
         hasNewer = page.count == pageSize
         if items.count > Self.window {
@@ -821,7 +743,7 @@ final class AgentModel {
         return result
     }
 
-    private static func item(_ m: StoredMessage) -> ChatItem {
+    static func item(_ m: StoredMessage) -> ChatItem {
         let p = m.presentation
         let kind: ChatItem.Kind
         switch m.role {
@@ -967,7 +889,7 @@ final class AgentModel {
         formValues = values
     }
 
-    private func appendTrimmed(_ item: ChatItem) {
+    func appendTrimmed(_ item: ChatItem) {
         var item = item
         if item.kind == .error {
             item.text = Self.sanitizedErrorText(item.text)
@@ -1033,7 +955,7 @@ final class AgentModel {
 
     func submitPrompt(_ text: String) { _ = sendInput(text, fromComposer: false) }
 
-    private func clearComposerAfterSend() {
+    func clearComposerAfterSend(retainingLinkedAttachments: Bool = false) {
         draft = ""
         quotes = []
         pastedTexts = []
@@ -1041,6 +963,11 @@ final class AgentModel {
         pendingTextInsertions = []
         attachments = []
         attachmentThumbnails = [:]
+        linkedAttachmentSources = [:]
+        linkedAttachmentContexts = [:]
+        if !retainingLinkedAttachments {
+            cancelAllLinkedOCRFallbacks()
+        }
         composerResetRevision += 1
     }
 
@@ -1081,7 +1008,8 @@ final class AgentModel {
         excludingMessageIDs: Set<String> = [],
         quotes submittedQuotes: [MessageQuote],
         pastedTexts submittedPastedTexts: [MessagePastedText],
-        capabilityTags submittedCapabilityTags: [MessageCapabilityTag] = []
+        capabilityTags submittedCapabilityTags: [MessageCapabilityTag] = [],
+        linkedContexts submittedLinkedContexts: [ContextSnippet] = []
     ) -> (snippets: [ContextSnippet], pendingRelevantHistory: PendingRelevantHistory?) {
         var context: [ContextSnippet] = []
         var excludedForSearch = excludingMessageIDs
@@ -1124,6 +1052,9 @@ final class AgentModel {
         if !submittedPastedTexts.isEmpty {
             context.append(ContextSnippet(sourceID: "pasted-texts", text:
                 "用户粘贴的完整文本片段，按编号对应本轮消息中的 [粘贴文本 N]：\n" + MessagePastedText.contextText(submittedPastedTexts)))
+        }
+        if !submittedLinkedContexts.isEmpty {
+            context.append(contentsOf: submittedLinkedContexts)
         }
         if !submittedCapabilityTags.isEmpty {
             var activeSources = app.preferences.activeSources(in: app.settings.enabledSources)
@@ -1190,6 +1121,10 @@ final class AgentModel {
         let submittedPastedTexts = fromComposer ? pastedTexts : []
         let input = submittedText.trimmingCharacters(in: .whitespacesAndNewlines)
         let submittedCapabilityTags = fromComposer ? capabilityTags.filter { $0.source != .plugins } : []
+        let submittedAttachmentIDs = Set(submittedAttachments.map(\.id))
+        let submittedThumbnails = fromComposer ? attachmentThumbnails.filter { submittedAttachmentIDs.contains($0.key) } : [:]
+        let submittedLinkedContextsMap = fromComposer ? linkedAttachmentContexts.filter { submittedAttachmentIDs.contains($0.key) } : [:]
+        let submittedLinkedSourcesMap = fromComposer ? linkedAttachmentSources.filter { submittedAttachmentIDs.contains($0.key) } : [:]
         guard (!input.isEmpty || !submittedAttachments.isEmpty || !submittedQuotes.isEmpty || !submittedPastedTexts.isEmpty),
               !app.isCleaningConversationHistory else { return false }
         if formSubmission != nil, isRunning { return false }
@@ -1223,28 +1158,29 @@ final class AgentModel {
                 capabilityTags: submittedCapabilityTags.isEmpty ? nil : submittedCapabilityTags
             )
         if isRunning {
-            guard let activeCID = conversationID else { return false }
-            let message: StoredMessage
-            do {
-                message = try store.append(conversationID: activeCID, role: "user", text: storedText,
-                                           attachments: submittedAttachments, presentation: presentation)
-                appendTrimmed(Self.item(message))
-            } catch {
-                appendTrimmed(ChatItem(id: UUID().uuidString, kind: .error, text: NSLocalizedString("保存消息失败，请稍后重试", comment: "")))
-                return false
-            }
-            if fromComposer { clearComposerAfterSend() }
-            NotificationCenter.default.post(name: .usageDidChange, object: nil)
-            pendingFollowUps.append(PendingFollowUp(
-                id: message.id,
-                conversationID: activeCID,
+            // Keep queued follow-ups out of persisted history until they actually start or steer.
+            let queued = QueuedFollowUpItem(
+                id: UUID().uuidString,
                 text: text,
+                storedText: storedText,
                 attachments: submittedAttachments,
                 quotes: submittedQuotes,
                 pastedTexts: submittedPastedTexts,
                 capabilityTags: submittedCapabilityTags,
+                attachmentThumbnails: submittedThumbnails,
+                linkedContexts: submittedLinkedContextsMap,
+                linkedSources: submittedLinkedSourcesMap,
+                enqueuedAt: Date(),
                 submittedAfterStop: taskID != nil && stoppedTaskID == taskID
+            )
+            _ = ledger.enqueueFollowUp(TranscriptLedger.QueuedFollowUp(
+                id: queued.id,
+                text: queued.text,
+                attachments: queued.attachments,
+                enqueuedAt: queued.enqueuedAt
             ))
+            queuedFollowUps.append(queued)
+            if fromComposer { clearComposerAfterSend(retainingLinkedAttachments: true) }
             return true
         }
 
@@ -1262,7 +1198,8 @@ final class AgentModel {
             excludingConversationID: cid,
             quotes: submittedQuotes,
             pastedTexts: submittedPastedTexts,
-            capabilityTags: submittedCapabilityTags
+            capabilityTags: submittedCapabilityTags,
+            linkedContexts: linkedSnippets(for: submittedAttachments, from: submittedLinkedContextsMap)
         )
         do {
             let message: StoredMessage
@@ -1291,7 +1228,7 @@ final class AgentModel {
         return true
     }
 
-    private func startFollowUpTurn(_ followUps: [PendingFollowUp], afterStop: Bool = false) {
+    func dispatchQueuedFollowUps(_ followUps: [QueuedFollowUpItem], asMidRunFollowUp: Bool) {
         guard !followUps.isEmpty, let agent = app.agent, app.modelConfiguration != nil,
               !app.isCleaningConversationHistory else {
             Task { await app.maintainConversationHistory() }
@@ -1302,6 +1239,13 @@ final class AgentModel {
         let combinedQuotes = followUps.flatMap(\.quotes)
         let combinedPastedTexts = followUps.flatMap(\.pastedTexts)
         let combinedCapabilityTags = followUps.flatMap(\.capabilityTags)
+        var combinedLinkedContexts: [ContextSnippet] = []
+        for followUp in followUps {
+            combinedLinkedContexts.append(contentsOf: linkedSnippets(for: followUp.attachments, from: followUp.linkedContexts))
+        }
+        if !asMidRunFollowUp {
+            resumeTimeline()
+        }
         let cid: String
         do {
             cid = try store.create(title: String(combinedText.prefix(40)))
@@ -1311,16 +1255,34 @@ final class AgentModel {
             return
         }
         conversationID = cid
+        var persistedIDs: [String] = []
+        for followUp in followUps {
+            do {
+                let message = try store.append(
+                    conversationID: cid,
+                    role: "user",
+                    text: followUp.storedText,
+                    attachments: followUp.attachments,
+                    presentation: presentation(for: followUp)
+                )
+                persistedIDs.append(message.id)
+                appendTrimmed(Self.item(message))
+            } catch {
+                appendTrimmed(ChatItem(id: UUID().uuidString, kind: .error, text: NSLocalizedString("保存消息失败，请稍后重试", comment: "")))
+            }
+        }
+        NotificationCenter.default.post(name: .usageDidChange, object: nil)
         let built = buildContext(
             text: combinedText,
             excludingConversationID: cid,
-            excludingMessageIDs: Set(followUps.map(\.id)),
+            excludingMessageIDs: Set(persistedIDs),
             quotes: combinedQuotes,
             pastedTexts: combinedPastedTexts,
-            capabilityTags: combinedCapabilityTags
+            capabilityTags: combinedCapabilityTags,
+            linkedContexts: combinedLinkedContexts
         )
         var context = built.snippets
-        if !afterStop {
+        if asMidRunFollowUp {
             let targetHint = followUps.count > 1 ? "这 \(followUps.count) 条新消息" : "下面这条新消息"
             context.append(ContextSnippet(
                 sourceID: "mid-run-followup",
@@ -1329,7 +1291,7 @@ final class AgentModel {
         }
         let baseRequest = AgentRequest(sessionID: cid, text: combinedText, attachments: combinedAttachments, context: context)
         launchStreamTask(baseRequest, agent: agent, pendingRelevantHistory: built.pendingRelevantHistory,
-                         reactionTarget: followUps.last.map { ($0.id, $0.conversationID) })
+                         reactionTarget: persistedIDs.last.map { ($0, cid) })
     }
 
     private func launchStreamTask(_ baseRequest: AgentRequest, agent: AgentHost,
@@ -1360,10 +1322,21 @@ final class AgentModel {
     }
 
     func stop() {
-        pendingFollowUps.removeAll()
-        guard let id = taskID, let agent = app.agent else { return }
+        let activeID = taskID
+        if let activeID {
+            stoppedTaskID = activeID
+            _ = ledger.stop(taskID: activeID, currentComposerDraft: draft)
+        }
+        if queuedFollowUps.count == 1 && isComposerEmpty, let only = queuedFollowUps.first {
+            queuedFollowUps.removeAll()
+            _ = ledger.dequeueAllFollowUps()
+            restoreQueuedFollowUpToComposer(only, mergeWithExistingDraft: false)
+        } else {
+            // Preserve queued follow-ups in the visible bar instead of discarding them.
+            syncLedgerFollowUps()
+        }
+        guard let id = activeID, let agent = app.agent else { return }
         // An explicit Stop must also win while keyword recall is still running, before the request is submitted.
-        stoppedTaskID = id
         replyStream.reset()
         clearLongWaitStatus()
         Task { await agent.cancel(taskID: id) }
@@ -1379,6 +1352,7 @@ final class AgentModel {
     func beginResponse(taskID: String, now: Date = Date(), reactionTarget overrideTarget: (id: String, conversationID: String)? = nil) {
         replyStream.reset()
         self.taskID = taskID
+        _ = ledger.beginTask(taskID, conversationID: conversationID)
         if let conversationID { app.activeConversationIDs.insert(conversationID) }
         taskStartedAt = now
         if let overrideTarget {
@@ -1399,7 +1373,7 @@ final class AgentModel {
         startLongWaitStatusLoop(for: taskID, initialDelay: longWaitInitialDelay)
     }
 
-    private func clearLongWaitStatus() {
+    func clearLongWaitStatus() {
         longWaitStatusTask?.cancel()
         longWaitStatusTask = nil
         longWaitLastActivity = nil
@@ -1571,7 +1545,9 @@ final class AgentModel {
 
     func handle(_ event: AgentEvent, conversationID cid: String) {
         switch event {
-        case .taskState(_, let s):
+        case .taskState(let id, let s):
+            guard !ledger.isTerminal(taskID: id) else { return }
+            _ = ledger.updateTaskState(taskID: id, state: s)
             let previousState = state
             state = s
             switch s {
@@ -1590,19 +1566,23 @@ final class AgentModel {
                 clearLongWaitStatus()
             }
         case .heartbeat(let id):
+            guard !ledger.isTerminal(taskID: id) else { return }
             recordBackendActivity(for: id)
         case .textDelta(let id, let text):
-            guard id == taskID, stoppedTaskID != id else { return }
+            guard id == taskID, stoppedTaskID != id, !ledger.isTerminal(taskID: id) else { return }
             streaming += text
+            _ = ledger.applyStreamingSnapshot(taskID: id, fullText: streaming)
             replyStream.receive(streaming, responseID: id)
             recordBackendActivity(for: id)
         case .message(let id, let text):
-            guard id == taskID, stoppedTaskID != id else { return }
+            guard id == taskID, stoppedTaskID != id, !ledger.isTerminal(taskID: id) else { return }
+            _ = ledger.applyStreamingSnapshot(taskID: id, fullText: text)
             replyStream.receive(text, responseID: id)
             pendingReply = text
             streaming = text
             clearLongWaitStatus()
-        case .toolCall(_, let req):
+        case .toolCall(let id, let req):
+            guard !ledger.isTerminal(taskID: id) else { return }
             // Retain text already shown to the user as a visible pre-tool bubble, streaming it smoothly.
             let narration = AgentMessageSplit.strippingMarkers(streaming)
             let emittedNarration = !narration.isEmpty
@@ -1618,6 +1598,7 @@ final class AgentModel {
             pendingReply = nil
             streaming = ""
             pendingToolRequests[req.requestID] = req
+            _ = ledger.recordToolCall(taskID: id, callID: req.requestID, toolName: req.tool)
             appendTrimmed(ChatItem(id: req.requestID, kind: .tool(nil), text: String(format: NSLocalizedString("调用 %@…", comment: ""), req.tool), toolName: req.tool))
             if let activeTaskID = taskID {
                 recordBackendActivity(for: activeTaskID)
@@ -1629,8 +1610,9 @@ final class AgentModel {
                     refreshLongWaitStatusIfActivityChanged(for: activeTaskID)
                 }
             }
-        case .toolResult(_, let r):
+        case .toolResult(let id, let r):
             let request = pendingToolRequests.removeValue(forKey: r.requestID)
+            _ = ledger.applyToolResult(taskID: id, callID: r.requestID, status: r.status, toolError: r.error?.message)
             if let i = items.lastIndex(where: { $0.id == r.requestID }) {
                 items[i].applyToolResult(r, request: request)
                 savePresentation(items[i], conversationID: cid)
@@ -1744,6 +1726,11 @@ final class AgentModel {
         } else {
             replyStream.reset()
         }
+        let finishingTaskID = taskID
+        let wasStopped = finishingTaskID != nil && stoppedTaskID == finishingTaskID
+        if let finishingTaskID {
+            _ = ledger.updateTaskState(taskID: finishingTaskID, state: finishedState ?? .completed)
+        }
         app.activeConversationIDs.remove(cid)
         pendingToolRequests.removeAll()
         reactionTarget = nil
@@ -1752,21 +1739,33 @@ final class AgentModel {
         taskID = nil
         stoppedTaskID = nil
         streamTask = nil
-        let queuedFollowUps = pendingFollowUps
-        pendingFollowUps.removeAll()
         recordForMemory(cid)
         reloadConversations()
         let postStopSubmissions = queuedFollowUps.filter(\.submittedAfterStop)
-        if (finishedState == .completed || finishedState == .awaitingInput), !queuedFollowUps.isEmpty {
-            startFollowUpTurn(queuedFollowUps, afterStop: false)
+        if (finishedState == .completed || finishedState == .awaitingInput), !wasStopped, !queuedFollowUps.isEmpty {
+            let drained = queuedFollowUps
+            queuedFollowUps.removeAll()
+            _ = ledger.dequeueAllFollowUps()
+            dispatchQueuedFollowUps(drained, asMidRunFollowUp: true)
         } else if finishedState == .cancelled, !postStopSubmissions.isEmpty {
-            startFollowUpTurn(postStopSubmissions, afterStop: true)
+            queuedFollowUps.removeAll { $0.submittedAfterStop }
+            syncLedgerFollowUps()
+            dispatchQueuedFollowUps(postStopSubmissions, asMidRunFollowUp: false)
         } else {
             if completed, let replyID, app.settings.agentReplyNotifications == true {
                 onReplyCompleted?(replyID)
             }
-            if !queuedFollowUps.isEmpty, finishedState != .cancelled {
-                showToast(NSLocalizedString("上一条回复中断，待发追问未自动发送", comment: ""), kind: .warning)
+            if !queuedFollowUps.isEmpty {
+                if queuedFollowUps.count == 1 && isComposerEmpty, let only = queuedFollowUps.first {
+                    queuedFollowUps.removeAll()
+                    _ = ledger.dequeueAllFollowUps()
+                    restoreQueuedFollowUpToComposer(only, mergeWithExistingDraft: false)
+                } else {
+                    syncLedgerFollowUps()
+                    if finishedState != .cancelled {
+                        showToast(NSLocalizedString("上一条回复中断，待发追问未自动发送", comment: ""), kind: .warning)
+                    }
+                }
             }
             Task { await app.maintainConversationHistory() }
         }
@@ -1805,148 +1804,4 @@ final class AgentModel {
         app.runMemoryMaintenance()
     }
 
-    // MARK: Attachments (passed by file reference)
-
-    var resolveLinkableExternalApp: (() -> NSRunningApplication?)?
-    var onLinkExternalAppWindow: ((NSRunningApplication) -> Void)?
-
-    var isScreenshotEnabled: Bool { app.preferences.screenshotEnabled }
-
-    var linkableExternalApp: NSRunningApplication? {
-        _ = windowPresentationRevision
-        return resolveLinkableExternalApp?()
-    }
-
-    func linkExternalAppWindow(_ application: NSRunningApplication) {
-        onLinkExternalAppWindow?(application)
-    }
-
-    func attach(fileURL url: URL) {
-        do { addAttachment(try ComposerAttachmentService.importFile(url, into: app.store.attachmentsDirectory)) }
-        catch { reportAttachmentError(error) }
-    }
-
-    private func addAttachment(_ preview: ComposerAttachmentService.Preview) {
-        attachments.append(preview.reference)
-        attachmentThumbnails[preview.reference.id] = preview.thumbnail
-        quoteFocusRevision += 1
-    }
-
-    func removeAttachment(_ attachment: AttachmentRef) {
-        attachments.removeAll { $0.id == attachment.id }
-        attachmentThumbnails.removeValue(forKey: attachment.id)
-        ComposerAttachmentService.removeDraft(attachment, from: app.store.attachmentsDirectory)
-    }
-
-    /// Return false for plain text so NSTextView preserves normal paste and undo.
-    func pasteAttachments(from pasteboard: NSPasteboard) -> Bool {
-        let files = ComposerAttachmentService.pastedFiles(from: pasteboard)
-        if !files.isEmpty { files.forEach { attach(fileURL: $0) }; return true }
-        guard let image = ComposerAttachmentService.pastedImage(from: pasteboard) else { return false }
-        do { addAttachment(try ComposerAttachmentService.importImage(image, into: app.store.attachmentsDirectory)) }
-        catch { reportAttachmentError(error) }
-        return true
-    }
-
-    func reportAttachmentError(_ error: Error) {
-        appendTrimmed(ChatItem(id: UUID().uuidString, kind: .error, text: String(format: NSLocalizedString("添加附件失败：%@", comment: ""), error.localizedDescription)))
-    }
-
-    // MARK: Generated File Card Actions
-
-    static func requiresFinderReveal(_ url: URL) -> Bool {
-        GeneratedFileService.isDangerousToAutoOpen(url)
-    }
-
-    func previewGeneratedFile(_ card: GeneratedFileCard) {
-        let url = URL(filePath: card.path)
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            showToast(NSLocalizedString("文件已移除", comment: ""), kind: .warning)
-            return
-        }
-        if let preview = PreviewFile(url: url), preview.isAvailable {
-            ContentPreviewWindow.shared.show(file: preview, label: card.fileName)
-        } else if Self.requiresFinderReveal(url) || !GeneratedFileService.openWithDefaultApp(url) {
-            ToolService.revealInFinder(url)
-        }
-    }
-
-    func saveGeneratedFile(_ card: GeneratedFileCard) {
-        let url = URL(filePath: card.path)
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            showToast(NSLocalizedString("文件已移除", comment: ""), kind: .warning)
-            return
-        }
-        let hostWindow = NSApp.keyWindow
-        Task { @MainActor [weak self] in
-            do {
-                if try await GeneratedFileService.saveCopy(of: url, suggestedName: card.fileName, for: hostWindow) != nil {
-                    self?.showToast(NSLocalizedString("已保存", comment: ""), kind: .success)
-                }
-            } catch {
-                self?.showToast(NSLocalizedString("保存失败", comment: ""), kind: .error)
-            }
-        }
-    }
-
-    func copyGeneratedFileContent(_ card: GeneratedFileCard) {
-        let url = URL(filePath: card.path)
-        if GeneratedFileService.copyTextContent(of: url) {
-            showToast(NSLocalizedString("已复制", comment: ""), kind: .success)
-        } else {
-            showToast(NSLocalizedString("无法复制此文件内容", comment: ""), kind: .error)
-        }
-    }
-
-    /// Copies text content for text-extractable files, the file itself for binary files on disk,
-    /// or the file name when the file has already been removed.
-    func copyGeneratedFileForCardAction(_ card: GeneratedFileCard) {
-        let url = URL(filePath: card.path)
-        if GeneratedFileService.copyTextContent(of: url) {
-            showToast(NSLocalizedString("已复制", comment: ""), kind: .success)
-            return
-        }
-        if FileManager.default.fileExists(atPath: url.path) {
-            let pasteboard = NSPasteboard.general
-            pasteboard.clearContents()
-            if pasteboard.writeObjects([url as NSURL]) {
-                showToast(NSLocalizedString("已复制", comment: ""), kind: .success)
-                return
-            }
-        }
-        if MessageClipboard.copy(card.replyDisplayText) {
-            showToast(NSLocalizedString("已复制", comment: ""), kind: .success)
-        }
-    }
-
-    func shareTextForGeneratedFile(_ card: GeneratedFileCard) -> String {
-        let url = URL(filePath: card.path)
-        if let extracted = GeneratedFileService.extractCopyableText(of: url)?
-            .trimmingCharacters(in: .whitespacesAndNewlines),
-           !extracted.isEmpty {
-            if extracted.count > 20_000 {
-                return String(extracted.prefix(20_000))
-            }
-            return extracted
-        }
-        return card.replyDisplayText
-    }
-
-    func openGeneratedFileExternally(_ card: GeneratedFileCard) {
-        let url = URL(filePath: card.path)
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            showToast(NSLocalizedString("文件已移除", comment: ""), kind: .warning)
-            return
-        }
-        _ = GeneratedFileService.openWithDefaultApp(url)
-    }
-
-    func revealGeneratedFileInFinder(_ card: GeneratedFileCard) {
-        let url = URL(filePath: card.path)
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            showToast(NSLocalizedString("文件已移除", comment: ""), kind: .warning)
-            return
-        }
-        ToolService.revealInFinder(url)
-    }
 }

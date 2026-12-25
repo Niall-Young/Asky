@@ -27,9 +27,16 @@ enum ChatBubblePopoverPayload {
     case userMore(timestamp: Date?, canDelete: Bool, onReply: () -> Void, onDelete: () -> Void)
 
     var moreMenuHeight: CGFloat {
+        moreMenuHeight(extraAssistantRows: 0)
+    }
+
+    func moreMenuHeight(extraAssistantRows: Int) -> CGFloat {
         switch self {
         case .assistantMore(let timestamp, _, let copyFullTurn, _):
-            ChatBubbleMoreMenuLayout.menuHeight(hasTimestamp: timestamp != nil, rowCount: copyFullTurn == nil ? 2 : 3)
+            ChatBubbleMoreMenuLayout.menuHeight(
+                hasTimestamp: timestamp != nil,
+                rowCount: (copyFullTurn == nil ? 2 : 3) + max(0, extraAssistantRows)
+            )
         case .userMore(let timestamp, _, _, _):
             ChatBubbleMoreMenuLayout.menuHeight(hasTimestamp: timestamp != nil, rowCount: 2)
         case .emojiPicker: 0
@@ -117,6 +124,7 @@ struct ChatBubbleAnchorReader: NSViewRepresentable {
 struct ChatBubblePopoverPresentation: ViewModifier {
     var controller: ChatBubblePopoverController
     var headerHeight: CGFloat
+    var model: AgentModel? = nil
     @State private var dismissMonitor = LocalPopoverDismissMonitor()
     @State private var menuView = AppDialogWeakViewBox()
     @State private var expandedPanelView = AppDialogWeakViewBox()
@@ -327,7 +335,7 @@ struct ChatBubblePopoverPresentation: ViewModifier {
                         .overlay(alignment: placement.alignment) {
                             ZStack(alignment: placement.alignment) {
                                 if isMorphExpanded {
-                                    morphMoreMenuContent(for: payload, size: placement.menuRect.size)
+                                    morphMoreMenuContent(for: target, payload: payload, size: placement.menuRect.size)
                                         .transition(.opacity)
                                 } else {
                                     collapsedMoreTrigger(size: trigger.size)
@@ -343,7 +351,7 @@ struct ChatBubblePopoverPresentation: ViewModifier {
             } else {
                 ZStack(alignment: placement.alignment) {
                     if isMorphExpanded {
-                        morphMoreMenuContent(for: payload, size: placement.menuRect.size)
+                        morphMoreMenuContent(for: target, payload: payload, size: placement.menuRect.size)
                             .transition(.opacity)
                     } else {
                         collapsedMoreTrigger(size: trigger.size)
@@ -369,10 +377,25 @@ struct ChatBubblePopoverPresentation: ViewModifier {
             .frame(width: size.width, height: size.height)
     }
 
+    private func extraAssistantRowCount(for target: ChatBubblePopoverTarget) -> Int {
+        guard case .assistantMore(let messageID) = target,
+              let model,
+              AgentWorkflowActions.canRunWorkflowActions(forMessageID: messageID, in: model) else {
+            return 0
+        }
+        return 2
+    }
+
     @ViewBuilder
-    private func morphMoreMenuContent(for payload: ChatBubblePopoverPayload, size: CGSize) -> some View {
+    private func morphMoreMenuContent(
+        for target: ChatBubblePopoverTarget,
+        payload: ChatBubblePopoverPayload,
+        size: CGSize
+    ) -> some View {
         switch payload {
         case .assistantMore(let timestamp, let onCopy, let onCopyFullTurn, let onShare):
+            let messageID = target.messageID
+            let showsWorkflowActions = extraAssistantRowCount(for: target) > 0
             ChatBubbleMoreMenuView(timestamp: timestamp) {
                 ChatBubbleMoreRow(title: NSLocalizedString("复制", comment: "")) {
                     dismissMorphMenu(animated: true)
@@ -401,6 +424,28 @@ struct ChatBubblePopoverPresentation: ViewModifier {
                         .frame(width: AgentMenuLayout.iconSize, height: AgentMenuLayout.iconSize)
                 }
                 .accessibilityIdentifier("bubble-more-share")
+
+                if showsWorkflowActions, let model {
+                    ChatBubbleMoreRow(title: NSLocalizedString("保存为技能", comment: "")) {
+                        dismissMorphMenu(animated: true)
+                        DispatchQueue.main.async {
+                            AgentWorkflowActions.saveAsSkill(messageID: messageID, in: model)
+                        }
+                    } icon: {
+                        Image(mingCute: "book", size: AgentMenuLayout.iconSize)
+                    }
+                    .accessibilityIdentifier("bubble-more-save-skill")
+
+                    ChatBubbleMoreRow(title: NSLocalizedString("移交编程助手", comment: "")) {
+                        dismissMorphMenu(animated: true)
+                        DispatchQueue.main.async {
+                            AgentWorkflowActions.handoffToCodingAssistant(messageID: messageID, in: model)
+                        }
+                    } icon: {
+                        Image(mingCute: "terminal", size: AgentMenuLayout.iconSize)
+                    }
+                    .accessibilityIdentifier("bubble-more-handoff-coding")
+                }
             }
             .frame(width: size.width, height: size.height)
         case .userMore(let timestamp, let canDelete, let onReply, let onDelete):
@@ -475,7 +520,8 @@ struct ChatBubblePopoverPresentation: ViewModifier {
     ) -> (menuRect: CGRect, alignment: Alignment) {
         let margin = SettingsChoiceLayout.edgeMargin
         let menuWidth = max(AgentMenuLayout.width, trigger.width)
-        let menuHeight = max(trigger.height, payload.moreMenuHeight)
+        let extraRows = extraAssistantRowCount(for: target)
+        let menuHeight = max(trigger.height, payload.moreMenuHeight(extraAssistantRows: extraRows))
 
         let horizontal: HorizontalAlignment
         let originX: CGFloat

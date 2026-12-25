@@ -233,15 +233,18 @@ struct LauncherResultListView: View {
     private var singleColumnBody: some View {
         let rows = self.rows
         let lastRowID = rows.last?.id
-        let topPadding: CGFloat = switch rows.first {
-        case .header: 0
-        default: LauncherLayout.listTopPadding
-        }
+        let isRootEmptyQuery = !model.hasScope && model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let showsPendingHeader = isRootEmptyQuery && !model.app.confirmations.queue.isEmpty
+        let startsWithHeader: Bool = if case .header = rows.first { true } else { false }
+        let topPadding: CGFloat = (showsPendingHeader || startsWithHeader) ? 0 : LauncherLayout.listTopPadding
         ScrollViewReader { proxy in
             LauncherScrollView(footerHeight: footerHeight,
                                fadeEnd: model.isMenuSearch || model.hasAnswerCard ? 0.8 : LauncherScrollDefaults.fadeEnd,
                                origin: "launcher-results-origin") {
                 LazyVStack(spacing: 0) {
+                    if isRootEmptyQuery {
+                        LauncherPendingConfirmationsSection(model: model)
+                    }
                     if let nowPlaying = model.visibleNowPlaying {
                         NowPlayingLauncherCard(model: model, snapshot: nowPlaying)
                             .padding(.top, topPadding == 0 ? LauncherLayout.listTopPadding : 0)

@@ -7,7 +7,6 @@ import Theme
 import ToolService
 import WebKit
 
-/// An item in a multi-image gallery presented by `ContentPreviewWindow`.
 struct PreviewGalleryItem: Identifiable {
     let id: String
     let label: String
@@ -93,6 +92,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         chromeState.title = title
         chromeState.counter = nil
         chromeState.file = nil
+        chromeState.customCopyText = nil
         chromeState.canCopy = false
         chromeState.copiedFeedback = false
         chromeState.supportsHTMLRender = false
@@ -100,6 +100,40 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         window.title = title
         zoomState.reset()
         install(PreviewImage(image: image, label: label, zoomState: zoomState), title: title, in: window)
+        presentation.show(window, level: level)
+    }
+
+    /// Presents a wide Markdown table in a full-width sticky-header scrollable grid (`AskyScrollView` on both axes).
+    func showTable(
+        headers: [String],
+        alignments: [HorizontalAlignment],
+        rows: [[String]],
+        tsv: String,
+        label: String
+    ) {
+        let level = NSApp.keyWindow?.level ?? .normal
+        let window = self.window ?? makeWindow()
+        if !window.isVisible {
+            chromeState.isExpanded = false
+            restoredFrame = nil
+        }
+        galleryState.clear()
+        let title = label.isEmpty ? CaptureMermaidCopy.tablePreviewTitle : label
+        chromeState.title = title
+        chromeState.counter = "\(headers.count) × \(rows.count)"
+        chromeState.file = nil
+        chromeState.customCopyText = tsv
+        chromeState.canCopy = !tsv.isEmpty
+        chromeState.copiedFeedback = false
+        chromeState.supportsHTMLRender = false
+        chromeState.showingHTMLSource = false
+        window.title = title
+        zoomState.reset()
+        install(
+            PreviewExpandedTableView(headers: headers, alignments: alignments, rows: rows),
+            title: title,
+            in: window
+        )
         presentation.show(window, level: level)
     }
 
@@ -136,12 +170,14 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         }
         galleryState.clear()
         let title = label.isEmpty ? (file.url?.lastPathComponent ?? NSLocalizedString("预览", comment: "")) : label
+        let isSVG = Self.isSVGFile(file.url)
         chromeState.title = title
         chromeState.counter = nil
         chromeState.file = file
-        chromeState.canCopy = file.url.map(GeneratedFileService.canCopyTextContent(of:)) ?? false
+        chromeState.customCopyText = nil
+        chromeState.canCopy = (file.url.map(GeneratedFileService.canCopyTextContent(of:)) ?? false) || isSVG
         chromeState.copiedFeedback = false
-        chromeState.supportsHTMLRender = Self.isHTMLFile(file.url)
+        chromeState.supportsHTMLRender = Self.isHTMLFile(file.url) || isSVG
         chromeState.showingHTMLSource = false
         window.title = title
         zoomState.reset()
@@ -155,14 +191,16 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         let panel = (window as? PreviewPanel) ?? makePanel()
         originPanel = owner
         self.onBlur = onBlur
+        let isSVG = Self.isSVGFile(file.url)
         chromeState.isExpanded = false
         galleryState.clear()
         chromeState.title = label
         chromeState.counter = nil
         chromeState.file = file
-        chromeState.canCopy = file.url.map(GeneratedFileService.canCopyTextContent(of:)) ?? false
+        chromeState.customCopyText = nil
+        chromeState.canCopy = (file.url.map(GeneratedFileService.canCopyTextContent(of:)) ?? false) || isSVG
         chromeState.copiedFeedback = false
-        chromeState.supportsHTMLRender = Self.isHTMLFile(file.url)
+        chromeState.supportsHTMLRender = Self.isHTMLFile(file.url) || isSVG
         chromeState.showingHTMLSource = false
         restoredFrame = nil
         zoomState.reset()
@@ -287,6 +325,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         chromeState.isAppMenuPresented = false
         chromeState.counter = nil
         chromeState.file = nil
+        chromeState.customCopyText = nil
         chromeState.canCopy = false
         chromeState.copiedFeedback = false
         chromeState.supportsHTMLRender = false
@@ -341,6 +380,10 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     private static func isHTMLFile(_ url: URL?) -> Bool {
         guard let ext = url?.pathExtension.lowercased() else { return false }
         return ext == "html" || ext == "htm"
+    }
+
+    static func isSVGFile(_ url: URL?) -> Bool {
+        url?.pathExtension.lowercased() == "svg"
     }
 
     private static let frame = NSRect(x: 0, y: 0, width: WindowMetrics.glassWindowWidth, height: 560)
@@ -466,13 +509,26 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     }
 
     private func copyCurrentFileContent() {
+        if let customText = chromeState.customCopyText, !customText.isEmpty {
+            if MessageClipboard.copy(customText) {
+                flashCopiedFeedback()
+            }
+            return
+        }
         guard let url = chromeState.file?.url else { return }
         if GeneratedFileService.copyTextContent(of: url) {
-            chromeState.copiedFeedback = true
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .seconds(1.5))
-                self?.chromeState.copiedFeedback = false
-            }
+            flashCopiedFeedback()
+        } else if Self.isSVGFile(url), let raw = try? String(contentsOf: url, encoding: .utf8),
+                  MessageClipboard.copy(raw) {
+            flashCopiedFeedback()
+        }
+    }
+
+    private func flashCopiedFeedback() {
+        chromeState.copiedFeedback = true
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1.5))
+            self?.chromeState.copiedFeedback = false
         }
     }
 
@@ -520,6 +576,7 @@ final class PreviewChromeState {
         }
     }
     var canCopy = false
+    var customCopyText: String?
     var copiedFeedback = false
     var supportsHTMLRender = false
     var showingHTMLSource = false
@@ -1008,13 +1065,19 @@ private struct PreviewFileView: View {
     var body: some View {
         Group {
             if let chromeState, chromeState.supportsHTMLRender, !chromeState.showingHTMLSource, let url = file.url {
-                NativeHTMLPreview(url: url)
-                    .id(url)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.horizontal, GlassWindowLayout.contentInset)
-                    .padding(.top, 4)
-                    .padding(.bottom, GlassWindowLayout.contentInset)
+                if ContentPreviewWindow.isSVGFile(url) {
+                    PreviewSVGView(url: url, label: label, zoomState: zoomState)
+                        .id(url)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    NativeHTMLPreview(url: url)
+                        .id(url)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.horizontal, GlassWindowLayout.contentInset)
+                        .padding(.top, 4)
+                        .padding(.bottom, GlassWindowLayout.contentInset)
+                }
             } else {
                 switch result {
                 case .success(.image(let image)):
@@ -1040,11 +1103,11 @@ private struct PreviewFileView: View {
                         .id(url)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 case .success(.markdown(let text, let directory)):
-                    PreviewMarkdown(text: text, directory: directory)
+                    PreviewMarkdown(text: text, directory: directory, fileURL: file.url, label: label)
                 case .success(.plainText(let text, let highlights)):
-                    PreviewPlainText(text: text, highlights: highlights)
+                    PreviewPlainText(text: text, highlights: highlights, fileURL: file.url, label: label)
                 case .success(.wrappedText(let text)):
-                    PreviewWrappedText(text: text)
+                    PreviewWrappedText(text: text, fileURL: file.url, label: label)
                 case .failure:
                     Text(NSLocalizedString("无法预览此文件", comment: ""))
                 case nil:
@@ -1055,12 +1118,30 @@ private struct PreviewFileView: View {
         .task {
             guard result == nil else { return }
             do {
-                let content = try await file.load()
-                if !Task.isCancelled { result = .success(content) }
+                if let url = file.url, ContentPreviewWindow.isSVGFile(url) {
+                    let source = try await Self.loadSVGSource(at: url)
+                    if !Task.isCancelled { result = .success(source) }
+                } else {
+                    let content = try await file.load()
+                    if !Task.isCancelled { result = .success(content) }
+                }
             } catch {
                 if !Task.isCancelled { result = .failure(error) }
             }
         }
+    }
+
+    private static func loadSVGSource(at url: URL) async throws -> PreviewFile.Content {
+        try await Task.detached(priority: .userInitiated) {
+            let resolved = url.resolvingSymlinksInPath()
+            let data = try Data(contentsOf: resolved, options: .mappedIfSafe)
+            guard var text = String(data: data, encoding: .utf8) else {
+                throw CocoaError(.fileReadInapplicableStringEncoding)
+            }
+            if text.hasPrefix("\u{FEFF}") { text.removeFirst() }
+            let language = SyntaxLanguage(url: resolved, text: text)
+            return .plainText(text, highlights: language.map { SyntaxHighlighter.highlight(text, as: $0) } ?? [])
+        }.value
     }
 }
 
@@ -1147,7 +1228,7 @@ private final class PreviewPanel: NSPanel {
     }
 }
 
-private struct PreviewImage: View {
+struct PreviewImage: View {
     let image: NSImage
     let label: String
     let zoomState: PreviewZoomState
@@ -1233,8 +1314,12 @@ private struct PreviewImage: View {
     }
 }
 
-/// Guards covered preview text against leaking an I-beam cursor onto the floating More menu or chrome.
-private final class PreviewCursorGuardedTextView: NSTextView {
+/// Guards covered preview text against leaking an I-beam cursor onto the floating More menu or chrome,
+/// and enables line-numbered selection quoting ("引用到 Asky 对话") via context menu and `⇧⌘J`.
+final class PreviewCursorGuardedTextView: NSTextView {
+    var sourceFilePath: String?
+    var sourceDisplayName: String = ""
+
     override func cursorUpdate(with event: NSEvent) {
         guard !ActionArrowCursor.applyIfCovered(event, in: window) else { return }
         super.cursorUpdate(with: event)
@@ -1244,11 +1329,76 @@ private final class PreviewCursorGuardedTextView: NSTextView {
         guard !ActionArrowCursor.applyIfCovered(event, in: window) else { return }
         super.mouseMoved(with: event)
     }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let baseMenu = super.menu(for: event) ?? NSMenu()
+        guard hasQuotableSelection else { return baseMenu }
+        let quoteItem = NSMenuItem(
+            title: CaptureMermaidCopy.quoteToAskyChat,
+            action: #selector(quoteSelectionToAskyChat(_:)),
+            keyEquivalent: "J"
+        )
+        quoteItem.keyEquivalentModifierMask = [.command, .shift]
+        quoteItem.target = self
+        baseMenu.insertItem(.separator(), at: 0)
+        baseMenu.insertItem(quoteItem, at: 0)
+        return baseMenu
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard !hasMarkedText() else {
+            super.keyDown(with: event)
+            return
+        }
+        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        if flags == [.command, .shift],
+           event.charactersIgnoringModifiers?.lowercased() == "j",
+           hasQuotableSelection {
+            quoteSelectionToAskyChat(self)
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    private var hasQuotableSelection: Bool {
+        let range = selectedRange()
+        guard range.length > 0, let storage = textStorage, NSMaxRange(range) <= storage.length else { return false }
+        let text = (storage.string as NSString).substring(with: range)
+        return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    @objc private func quoteSelectionToAskyChat(_ sender: Any?) {
+        let range = selectedRange()
+        guard range.length > 0, let storage = textStorage, NSMaxRange(range) <= storage.length else { return }
+        let fullText = storage.string
+        let selected = (fullText as NSString).substring(with: range)
+        guard !selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let lineRange = AskyLineRangeCalculator.lineRange(for: range, in: fullText)
+        let displayName = sourceDisplayName.isEmpty
+            ? (sourceFilePath.map { URL(filePath: $0).lastPathComponent } ?? NSLocalizedString("文本预览", comment: ""))
+            : sourceDisplayName
+        let reference = AskyLineRangeCalculator.middleTruncatedReference(
+            filePath: sourceFilePath,
+            displayName: displayName,
+            lineRange: lineRange
+        )
+        AskyLineQuoteDispatcher.post(AskyLineQuoteRequest(
+            source: .filePreview,
+            filePath: sourceFilePath,
+            displayName: displayName,
+            displayReference: reference,
+            startLine: lineRange.lowerBound,
+            endLine: lineRange.upperBound,
+            selectedText: selected
+        ))
+    }
 }
 
-private struct PreviewPlainText: NSViewRepresentable {
+struct PreviewPlainText: NSViewRepresentable {
     let text: String
     let highlights: [SyntaxHighlight]
+    var fileURL: URL? = nil
+    var label: String = ""
 
     private static let font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
     private static let boldFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .semibold)
@@ -1260,7 +1410,9 @@ private struct PreviewPlainText: NSViewRepresentable {
         scroll.hasHorizontalScroller = false
         scroll.autohidesScrollers = true
         scroll.installAskyScrollIndicator(axes: [.vertical, .horizontal])
-        let view = scroll.documentView as! NSTextView
+        let view = scroll.documentView as! PreviewCursorGuardedTextView
+        view.sourceFilePath = fileURL?.path
+        view.sourceDisplayName = label
         view.drawsBackground = false
         view.isEditable = false
         view.isSelectable = true
@@ -1277,6 +1429,10 @@ private struct PreviewPlainText: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
+        if let guarded = scroll.documentView as? PreviewCursorGuardedTextView {
+            guarded.sourceFilePath = fileURL?.path
+            guarded.sourceDisplayName = label
+        }
         guard let view = scroll.documentView as? NSTextView,
               view.string != text || context.coordinator.highlights != highlights else { return }
         context.coordinator.highlights = highlights
@@ -1322,411 +1478,5 @@ private struct PreviewPlainText: NSViewRepresentable {
             return NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
                            blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
         }
-    }
-}
-
-private struct PreviewMarkdown: View {
-    let text: String
-    let directory: URL
-
-    var body: some View {
-        // Same Markdown styling as AI chat replies; the directory scopes relative images.
-        AskyScrollView {
-            ChatMarkdownView(text: text, fileDirectory: directory)
-                .environment(\.chatMarkdownSurface, .glass)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, GlassWindowLayout.contentInset)
-                .padding(.vertical, 12)
-        }
-        .environment(\.openURL, OpenURLAction { url in
-            guard ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") else { return .discarded }
-            return ToolService.openLauncherURL(url) ? .handled : .discarded
-        })
-    }
-}
-
-/// Block image inside a previewed Markdown file; reads stay inside the file's directory.
-struct PreviewMarkdownBlockImage: View {
-    let url: URL?
-    let directory: URL
-    @State private var image: CGImage?
-
-    nonisolated init(url: URL?, directory: URL) {
-        self.url = url
-        self.directory = directory
-    }
-
-    var body: some View {
-        ZStack(alignment: .leading) {
-            if let image {
-                Image(decorative: image, scale: 1).resizable().scaledToFit()
-                    .frame(maxWidth: CGFloat(image.width))
-            }
-        }
-        .task(id: url) {
-            guard let url else { return }
-            image = await PreviewFile.loadMarkdownImage(at: url, in: directory, maxPixelSize: 1600)
-        }
-    }
-}
-
-struct PreviewWrappedText: NSViewRepresentable {
-    let text: String
-    var clipboardID: String?
-
-    private static let font = NSFont.systemFont(ofSize: 14, weight: .regular)
-    private static let paragraphStyle: NSParagraphStyle = {
-        let style = NSMutableParagraphStyle()
-        style.lineSpacing = 4
-        return style
-    }()
-
-    func makeNSView(context: Context) -> NSScrollView {
-        let scroll = PreviewCursorGuardedTextView.scrollableTextView()
-        scroll.drawsBackground = false
-        scroll.hasVerticalScroller = false
-        scroll.hasHorizontalScroller = false
-        scroll.autohidesScrollers = true
-        scroll.installAskyScrollIndicator(axes: .vertical)
-        let view = scroll.documentView as! NSTextView
-        if clipboardID != nil {
-            view.layoutManager?.allowsNonContiguousLayout = true
-            view.layoutManager?.backgroundLayoutEnabled = false
-        }
-        view.drawsBackground = false
-        view.isEditable = false
-        view.isSelectable = true
-        view.isRichText = false
-        view.font = Self.font
-        view.textColor = .labelColor
-        view.textContainer?.lineFragmentPadding = 0
-        view.textContainerInset = NSSize(width: GlassWindowLayout.contentInset, height: 14)
-        view.isHorizontallyResizable = false
-        view.isVerticallyResizable = true
-        view.autoresizingMask = [.width]
-        view.textContainer?.widthTracksTextView = true
-        view.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
-        return scroll
-    }
-
-    func updateNSView(_ scroll: NSScrollView, context: Context) {
-        guard let view = scroll.documentView as? NSTextView else { return }
-        let id = clipboardID.map { NSUserInterfaceItemIdentifier($0) }
-        guard view.identifier != id || view.string != text else { return }
-        view.identifier = id
-        var style = Self.paragraphStyle
-        // A long unbroken token has no word boundaries. Let TextKit wrap it
-        // directly at characters instead of scanning the paragraph for breaks.
-        if clipboardID != nil, text.utf8.count > 4096,
-           text.rangeOfCharacter(from: .whitespacesAndNewlines) == nil {
-            let wrapped = NSMutableParagraphStyle()
-            wrapped.lineSpacing = style.lineSpacing
-            wrapped.lineBreakMode = .byCharWrapping
-            style = wrapped
-        }
-        let styled = NSAttributedString(string: text, attributes: [
-            .font: Self.font,
-            .foregroundColor: NSColor.labelColor,
-            .paragraphStyle: style
-        ])
-        if clipboardID != nil {
-            view.setSelectedRange(NSRange(location: 0, length: 0))
-            view.textContainer?.lineBreakMode = style.lineBreakMode
-        }
-        view.textStorage?.setAttributedString(styled)
-        view.scrollToBeginningOfDocument(nil)
-    }
-}
-
-/// AVKit leaves extra space below its movable floating controls by default.
-/// Locate the native glass surface using public AppKit types, and align its
-/// bottom gap with its horizontal gap without replacing the playback controls.
-private final class AlignedPlayerView: AVPlayerView {
-    private var controlsBottom: NSLayoutConstraint?
-    nonisolated(unsafe) private var controlsLayoutObserver: CFRunLoopObserver?
-
-    deinit {
-        if let controlsLayoutObserver {
-            CFRunLoopObserverInvalidate(controlsLayoutObserver)
-        }
-    }
-
-    private func stopControlsObserver() {
-        if let controlsLayoutObserver {
-            CFRunLoopObserverInvalidate(controlsLayoutObserver)
-            self.controlsLayoutObserver = nil
-        }
-    }
-
-    private func armControlsObserverIfNeeded() {
-        guard window != nil, controlsLayoutObserver == nil else { return }
-        guard #available(macOS 26.0, *), SurfaceCompatibility.supportsLiquidGlass else { return }
-        // AVKit creates its pane asynchronously. Resolve its position at the
-        // end of the event cycle, then disarm the observer once aligned so idle
-        // main-runloop turns never traverse the view tree.
-        let observer = CFRunLoopObserverCreateWithHandler(nil,
-            CFRunLoopActivity.beforeWaiting.rawValue, true, 0) { [weak self] _, _ in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    if self.alignFloatingControls() {
-                        self.stopControlsObserver()
-                    }
-                }
-            }
-        controlsLayoutObserver = observer
-        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
-    }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        stopControlsObserver()
-        guard window != nil else { return }
-        if !alignFloatingControls() {
-            armControlsObserverIfNeeded()
-        }
-    }
-
-    override func layout() {
-        super.layout()
-        // AVKit lays out the floating pane below this view in its hierarchy.
-        // Resolve that layout before locating and positioning its glass surface.
-        subviews.forEach { $0.layoutSubtreeIfNeeded() }
-        if !alignFloatingControls() {
-            armControlsObserverIfNeeded()
-        }
-    }
-
-    @discardableResult
-    private func alignFloatingControls() -> Bool {
-        guard controlsStyle == .floating,
-              let glass = glassSurface(in: self) else { return false }
-        var controls: NSView = glass
-        while let parent = controls.superview, parent !== self,
-              abs(parent.bounds.height - controls.frame.height) < 0.5 {
-            controls = parent
-        }
-        guard let container = controls.superview, container !== self,
-              controls.bounds.height > 0, controls.bounds.height < container.bounds.height else { return false }
-        let frame = convert(controls.bounds, from: controls)
-        let inset = max(8, (bounds.width - frame.width) / 2)
-        if controlsBottom?.firstItem as? NSView !== controls {
-            controlsBottom?.isActive = false
-            let constraint = controls.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -inset)
-            // Override AVKit's low-priority movable position, preserving its
-            // required minimum margins and compact-height fallback.
-            constraint.priority = .defaultHigh
-            constraint.isActive = true
-            controlsBottom = constraint
-        } else if abs((controlsBottom?.constant ?? 0) + inset) > 0.5 {
-            controlsBottom?.constant = -inset
-        }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0
-            context.allowsImplicitAnimation = false
-            container.layoutSubtreeIfNeeded()
-        }
-        return true
-    }
-
-    private func glassSurface(in view: NSView) -> NSView? {
-        if #available(macOS 26.0, *), view is NSGlassEffectView,
-           view.bounds.width > 100, view.bounds.height >= 40 { return view }
-        return view.subviews.lazy.compactMap { self.glassSurface(in: $0) }.first
-    }
-}
-
-/// Keep playback local to the visible preview and release its asset when removed.
-struct NativeVideoPreview: NSViewRepresentable {
-    let url: URL
-    var autoPlay = false
-
-    func makeNSView(context: Context) -> AVPlayerView {
-        let view = AlignedPlayerView()
-        view.controlsStyle = .floating
-        view.videoGravity = .resizeAspect
-        view.player = AVPlayer()
-        return view
-    }
-
-    // The native player's intrinsic height changes when floating controls appear.
-    // Always accept the preview's proposed size so controls cannot shrink the video.
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: AVPlayerView, context: Context) -> CGSize? {
-        guard let width = proposal.width, let height = proposal.height,
-              width.isFinite, height.isFinite else { return nil }
-        return CGSize(width: width, height: height)
-    }
-
-    @MainActor
-    final class Coordinator {
-        private(set) var loadedURL: URL?
-
-        func load(_ url: URL, into player: AVPlayer, autoPlay: Bool) {
-            guard loadedURL != url else { return }
-            loadedURL = url
-            player.pause()
-            player.replaceCurrentItem(with: AVPlayerItem(url: url))
-            if autoPlay { player.play() }
-        }
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func updateNSView(_ view: AVPlayerView, context: Context) {
-        guard let player = view.player else { return }
-        context.coordinator.load(url, into: player, autoPlay: autoPlay)
-    }
-
-    static func dismantleNSView(_ view: AVPlayerView, coordinator: Coordinator) {
-        view.player?.pause()
-        view.player?.replaceCurrentItem(with: nil)
-        view.player = nil
-    }
-}
-
-/// Sandboxed local WebKit viewer for `.html` / `.htm` files.
-private struct NativeHTMLPreview: NSViewRepresentable {
-    let url: URL
-
-    func makeNSView(context: Context) -> WKWebView {
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
-        config.defaultWebpagePreferences.allowsContentJavaScript = false
-        let view = WKWebView(frame: .zero, configuration: config)
-        view.navigationDelegate = context.coordinator
-        view.setValue(true, forKey: "drawsBackground")
-        return view
-    }
-
-    func updateNSView(_ view: WKWebView, context: Context) {
-        let resolved = url.resolvingSymlinksInPath().standardizedFileURL
-        guard context.coordinator.loadedURL != resolved else { return }
-        let coordinator = context.coordinator
-        coordinator.loadedURL = resolved
-        view.stopLoading()
-        Task { [weak view, weak coordinator] in
-            guard let rules = await HTMLPreviewPolicy.rules.value, let view, let coordinator,
-                  coordinator.loadedURL == resolved, resolved.isFileURL else { return }
-            if !coordinator.installedRules {
-                view.configuration.userContentController.add(rules)
-                coordinator.installedRules = true
-            }
-            view.loadFileURL(resolved, allowingReadAccessTo: resolved)
-        }
-    }
-
-    static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) {
-        view.stopLoading()
-        view.navigationDelegate = nil
-        coordinator.loadedURL = nil
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    final class Coordinator: NSObject, WKNavigationDelegate {
-        var loadedURL: URL?
-        var installedRules = false
-
-        func webView(
-            _ webView: WKWebView,
-            decidePolicyFor navigationAction: WKNavigationAction,
-            decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
-        ) {
-            guard let targetURL = navigationAction.request.url else {
-                decisionHandler(.cancel)
-                return
-            }
-            let scheme = targetURL.scheme?.lowercased() ?? ""
-            if HTMLPreviewPolicy.allows(targetURL, file: loadedURL) {
-                decisionHandler(.allow)
-            } else if navigationAction.navigationType == .linkActivated,
-                      ["http", "https", "mailto"].contains(scheme) {
-                _ = ToolService.openLauncherURL(targetURL)
-                decisionHandler(.cancel)
-            } else {
-                decisionHandler(.cancel)
-            }
-        }
-    }
-}
-
-/// Native PDFKit viewer for generated and attached PDF documents.
-private struct NativePDFPreview: NSViewRepresentable {
-    let url: URL
-
-    func makeNSView(context: Context) -> PDFView {
-        let view = PDFView()
-        view.autoScales = true
-        view.displayMode = .singlePageContinuous
-        view.displayDirection = .vertical
-        view.displaysPageBreaks = true
-        view.backgroundColor = .clear
-        view.document = PDFDocument(url: url)
-        return view
-    }
-
-    func updateNSView(_ view: PDFView, context: Context) {
-        if view.document?.documentURL != url {
-            view.document = PDFDocument(url: url)
-        }
-    }
-}
-
-/// Read-only rich document preview for DOCX and RTF files, adapting text color to Light/Dark appearance.
-private struct PreviewRichDocument: NSViewRepresentable {
-    let url: URL
-
-    func makeNSView(context: Context) -> NSScrollView {
-        let scroll = PreviewCursorGuardedTextView.scrollableTextView()
-        scroll.drawsBackground = false
-        scroll.hasVerticalScroller = false
-        scroll.hasHorizontalScroller = false
-        scroll.autohidesScrollers = true
-        scroll.installAskyScrollIndicator(axes: .vertical)
-        let view = scroll.documentView as! NSTextView
-        view.drawsBackground = false
-        view.isEditable = false
-        view.isSelectable = true
-        view.isRichText = true
-        view.textContainer?.lineFragmentPadding = 0
-        view.textContainerInset = NSSize(width: GlassWindowLayout.contentInset, height: 14)
-        view.isHorizontallyResizable = false
-        view.isVerticallyResizable = true
-        view.autoresizingMask = [.width]
-        view.textContainer?.widthTracksTextView = true
-        view.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
-        load(url, into: view)
-        return scroll
-    }
-
-    func updateNSView(_ scroll: NSScrollView, context: Context) {
-        guard context.coordinator.loadedURL != url,
-              let view = scroll.documentView as? NSTextView else { return }
-        context.coordinator.loadedURL = url
-        load(url, into: view)
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator(loadedURL: url) }
-
-    final class Coordinator {
-        var loadedURL: URL
-        init(loadedURL: URL) { self.loadedURL = loadedURL }
-    }
-
-    private func load(_ url: URL, into view: NSTextView) {
-        guard let loaded = try? NSMutableAttributedString(url: url, options: [:], documentAttributes: nil) else {
-            view.string = NSLocalizedString("无法预览此文件", comment: "")
-            return
-        }
-        let fullRange = NSRange(location: 0, length: loaded.length)
-        loaded.beginEditing()
-        loaded.enumerateAttribute(.link, in: fullRange) { link, range, _ in
-            if link == nil {
-                loaded.addAttribute(.foregroundColor, value: NSColor.labelColor, range: range)
-            }
-        }
-        loaded.removeAttribute(.backgroundColor, range: fullRange)
-        loaded.endEditing()
-        view.textStorage?.setAttributedString(loaded)
-        view.scrollToBeginningOfDocument(nil)
     }
 }

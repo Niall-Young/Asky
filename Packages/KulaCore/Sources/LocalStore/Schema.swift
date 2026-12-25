@@ -212,6 +212,75 @@ public enum Schema {
             updated_at REAL NOT NULL
         );
         """,
+        // v19: step-boundary turn/step execution traces (strictly metadata-only, no prompt text or API keys),
+        // background memory maintenance health telemetry, and adaptive per-(endpoint, model) context watermarks.
+        """
+        CREATE TABLE IF NOT EXISTS agent_turn_traces (
+            turn_id TEXT PRIMARY KEY NOT NULL,
+            conversation_id TEXT NOT NULL,
+            model TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'running',
+            turn_end_reason TEXT NOT NULL DEFAULT 'unrecorded',
+            step_count INTEGER NOT NULL DEFAULT 0,
+            total_prompt_tokens INTEGER NOT NULL DEFAULT 0,
+            total_cached_tokens INTEGER NOT NULL DEFAULT 0,
+            total_output_tokens INTEGER NOT NULL DEFAULT 0,
+            total_duration_ms INTEGER NOT NULL DEFAULT 0,
+            error_category TEXT,
+            started_at REAL NOT NULL,
+            updated_at REAL NOT NULL,
+            completed_at REAL
+        );
+        CREATE INDEX IF NOT EXISTS agent_turn_traces_conversation ON agent_turn_traces(conversation_id, started_at DESC);
+        CREATE INDEX IF NOT EXISTS agent_turn_traces_status ON agent_turn_traces(status, updated_at DESC);
+
+        CREATE TABLE IF NOT EXISTS agent_step_traces (
+            id TEXT PRIMARY KEY NOT NULL,
+            turn_id TEXT NOT NULL REFERENCES agent_turn_traces(turn_id) ON DELETE CASCADE,
+            step_index INTEGER NOT NULL,
+            phase TEXT NOT NULL,
+            status TEXT NOT NULL,
+            duration_ms INTEGER NOT NULL DEFAULT 0,
+            raw_finish_reason TEXT,
+            prompt_tokens INTEGER NOT NULL DEFAULT 0,
+            cached_tokens INTEGER NOT NULL DEFAULT 0,
+            output_tokens INTEGER NOT NULL DEFAULT 0,
+            cumulative_prompt_tokens INTEGER NOT NULL DEFAULT 0,
+            cumulative_cached_tokens INTEGER NOT NULL DEFAULT 0,
+            cumulative_output_tokens INTEGER NOT NULL DEFAULT 0,
+            tool_names_json TEXT NOT NULL DEFAULT '[]',
+            created_at REAL NOT NULL,
+            UNIQUE (turn_id, step_index)
+        );
+        CREATE INDEX IF NOT EXISTS agent_step_traces_turn ON agent_step_traces(turn_id, step_index ASC);
+
+        CREATE TRIGGER IF NOT EXISTS agent_turn_traces_cleanup_conversation
+        AFTER DELETE ON conversations
+        BEGIN
+            DELETE FROM agent_turn_traces WHERE conversation_id = OLD.id;
+        END;
+
+        CREATE TABLE IF NOT EXISTS memory_maintenance_health (
+            singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
+            last_succeeded_at REAL,
+            consecutive_failures INTEGER NOT NULL DEFAULT 0,
+            status_kind TEXT NOT NULL DEFAULT 'healthy',
+            status_detail TEXT,
+            updated_at REAL NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS model_context_watermarks (
+            endpoint_key TEXT NOT NULL,
+            model_key TEXT NOT NULL,
+            min_rejected_tokens INTEGER,
+            max_accepted_tokens INTEGER,
+            effective_threshold INTEGER,
+            rejection_count INTEGER NOT NULL DEFAULT 0,
+            acceptance_count INTEGER NOT NULL DEFAULT 0,
+            updated_at REAL NOT NULL,
+            PRIMARY KEY (endpoint_key, model_key)
+        );
+        """,
     ]
 
     public static func migrate(_ db: Database) throws {
@@ -232,6 +301,9 @@ public enum Schema {
     public static func ensureRequiredTables(_ db: Database) throws {
         let ftsExisted = (try? db.scalarInt(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'notepad_notes_fts')"
+        )) == 1
+        let conversationsExisted = (try? db.scalarInt(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'conversations')"
         )) == 1
 
         try db.transaction {
@@ -285,7 +357,77 @@ public enum Schema {
                     data BLOB NOT NULL,
                     updated_at REAL NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS agent_turn_traces (
+                    turn_id TEXT PRIMARY KEY NOT NULL,
+                    conversation_id TEXT NOT NULL,
+                    model TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'running',
+                    turn_end_reason TEXT NOT NULL DEFAULT 'unrecorded',
+                    step_count INTEGER NOT NULL DEFAULT 0,
+                    total_prompt_tokens INTEGER NOT NULL DEFAULT 0,
+                    total_cached_tokens INTEGER NOT NULL DEFAULT 0,
+                    total_output_tokens INTEGER NOT NULL DEFAULT 0,
+                    total_duration_ms INTEGER NOT NULL DEFAULT 0,
+                    error_category TEXT,
+                    started_at REAL NOT NULL,
+                    updated_at REAL NOT NULL,
+                    completed_at REAL
+                );
+                CREATE INDEX IF NOT EXISTS agent_turn_traces_conversation ON agent_turn_traces(conversation_id, started_at DESC);
+                CREATE INDEX IF NOT EXISTS agent_turn_traces_status ON agent_turn_traces(status, updated_at DESC);
+
+                CREATE TABLE IF NOT EXISTS agent_step_traces (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    turn_id TEXT NOT NULL REFERENCES agent_turn_traces(turn_id) ON DELETE CASCADE,
+                    step_index INTEGER NOT NULL,
+                    phase TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    duration_ms INTEGER NOT NULL DEFAULT 0,
+                    raw_finish_reason TEXT,
+                    prompt_tokens INTEGER NOT NULL DEFAULT 0,
+                    cached_tokens INTEGER NOT NULL DEFAULT 0,
+                    output_tokens INTEGER NOT NULL DEFAULT 0,
+                    cumulative_prompt_tokens INTEGER NOT NULL DEFAULT 0,
+                    cumulative_cached_tokens INTEGER NOT NULL DEFAULT 0,
+                    cumulative_output_tokens INTEGER NOT NULL DEFAULT 0,
+                    tool_names_json TEXT NOT NULL DEFAULT '[]',
+                    created_at REAL NOT NULL,
+                    UNIQUE (turn_id, step_index)
+                );
+                CREATE INDEX IF NOT EXISTS agent_step_traces_turn ON agent_step_traces(turn_id, step_index ASC);
+
+                CREATE TABLE IF NOT EXISTS memory_maintenance_health (
+                    singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
+                    last_succeeded_at REAL,
+                    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+                    status_kind TEXT NOT NULL DEFAULT 'healthy',
+                    status_detail TEXT,
+                    updated_at REAL NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS model_context_watermarks (
+                    endpoint_key TEXT NOT NULL,
+                    model_key TEXT NOT NULL,
+                    min_rejected_tokens INTEGER,
+                    max_accepted_tokens INTEGER,
+                    effective_threshold INTEGER,
+                    rejection_count INTEGER NOT NULL DEFAULT 0,
+                    acceptance_count INTEGER NOT NULL DEFAULT 0,
+                    updated_at REAL NOT NULL,
+                    PRIMARY KEY (endpoint_key, model_key)
+                );
                 """)
+
+            if conversationsExisted {
+                try db.execute("""
+                    CREATE TRIGGER IF NOT EXISTS agent_turn_traces_cleanup_conversation
+                    AFTER DELETE ON conversations
+                    BEGIN
+                        DELETE FROM agent_turn_traces WHERE conversation_id = OLD.id;
+                    END;
+                    """)
+            }
 
             if !ftsExisted {
                 try db.execute("""

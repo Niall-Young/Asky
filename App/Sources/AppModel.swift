@@ -15,185 +15,21 @@ import MCPLink
 import DirectActions
 import Router
 
-/// Persisted user settings (non-secret). Secrets stay in Keychain.
-struct AppSettings: Codable, Equatable, Sendable {
-    static let defaultBuiltinAISources: Set<DataSourceID> = [
-        .snippets, .quicklinks, .windowManagement, .systemActions, .askySettings,
-        .notepad, .conversations, .launcher
-    ]
-    static let defaultSafeMCPCapabilities: Set<DataSourceID> = [
-        .notepad, .snippets, .quicklinks, .windowManagement, .systemActions, .launcher, .askySettings
-    ]
-    var mcpEnabled: Bool?
-    var mcpCapabilities: Set<DataSourceID>?
-
-    var isMCPEnabled: Bool { mcpEnabled ?? false }
-    var resolvedMCPCapabilities: Set<DataSourceID> { mcpCapabilities ?? Self.defaultSafeMCPCapabilities }
-
-    var enabledSources: Set<DataSourceID> = [
-        .calendar, .reminders, .notes, .contacts, .chrome, .shortcuts, .messages, .memory,
-        .snippets, .quicklinks, .windowManagement, .systemActions, .askySettings,
-        .notepad, .conversations, .launcher
-    ]
-    var fileScopes: [String] = [FileManager.default.homeDirectoryForCurrentUser.path]
-    static let legacyDefaultExcludedDirectories = ["Library", ".Trash", "node_modules", ".git"]
-    static let v2DefaultExcludedDirectories = [
-        "Library", ".Trash", "node_modules", ".git",
-        "build", "DerivedData", "dist", "target", "Pods"
-    ]
-    static let defaultExcludedDirectories = [
-        "Library", ".Trash", "node_modules", ".git",
-        "build", "DerivedData", "dist", "target", "Pods", "__pycache__",
-        "*.tmp", "*.temp",
-        "**/tmp/**", "**/temp/**",
-        "**/[Cc]ache/**", "**/[Cc]aches/**",
-        "**/conductor/workspaces/**"
-    ]
-    var excludedDirectories: [String] = Self.defaultExcludedDirectories
-    /// Excludes files and folders matched by `.gitignore`, `.ignore`, and `.git/info/exclude`; nil (settings saved before this option) means true.
-    var respectGitignore: Bool?
-    var respectsGitignore: Bool {
-        get { respectGitignore ?? true }
-        set { respectGitignore = newValue }
-    }
-    var notesFolders: [NotesFolder] = []
-    var chromeBookmarkFolderAccess: Data?
-    var clipboardEnabled = true
-    var conversationRetentionDays: Int?
-    var conversationRetention: ConversationRetention {
-        get { conversationRetentionDays.flatMap(ConversationRetention.init(rawValue:)) ?? .thirtyDays }
-        set { conversationRetentionDays = newValue.rawValue }
-    }
-    var calculatorHistoryRetentionDays: Int?
-    var calculatorHistoryRetention: CalculatorHistoryRetention {
-        get { calculatorHistoryRetentionDays.flatMap(CalculatorHistoryRetention.init(rawValue:)) ?? .unlimited }
-        set { calculatorHistoryRetentionDays = newValue.rawValue }
-    }
-    var clipboardRetentionHours: Int?
-    var clipboardRetention: ClipboardRetention {
-        get { clipboardRetentionHours.flatMap(ClipboardRetention.init(rawValue:)) ?? .threeDays }
-        set { clipboardRetentionHours = newValue.rawValue }
-    }
-    var clipboardExcludedApps: [String] = ["com.1password.1password", "com.agilebits.onepassword7", "com.bitwarden.desktop",
-                                            "com.apple.keychainaccess", "com.apple.Passwords"]
-    /// Optional so settings written before terminal selection still decode without resetting.
-    var terminalApplicationID: String?
-    var terminalWorkingDirectory: String = FileManager.default.homeDirectoryForCurrentUser.path
-    /// Token that enters terminal mode; nil (settings saved before this option) means `>`.
-    var terminalKeyword: String?
-    var memoryExtractionPaused = false
-    var backgroundAI = false
-    /// Older settings enable public web search without resetting other source choices.
-    var webSearchEnabled: Bool?
-    var proactiveReminders = false
-    /// Missing in older settings. Only an explicit opt-in enables reply alerts.
-    var agentReplyNotifications: Bool?
-    /// Lets background AI read recent SMS/iMessage; nil (settings saved before this option) means off.
-    /// Optional so older settings still decode. Also needs Full Disk Access.
-    var advisorReadsMessages: Bool?
-    /// How many recent days of messages AI may read (3, 7 or 30); nil means the 3-day default.
-    var messagesLookbackDays: Int?
-    /// Global AI-conversation approval mode; nil (settings saved before this option) means auto review.
-    var approvalMode: ApprovalMode?
-    /// Stored raw value of `AgentPromptStyle`; nil or unrecognized values default to `.friendly`.
-    var agentPromptStyleID: String?
-    /// Optional user-written custom instructions layered on top of the selected style.
-    var agentCustomInstructions: String?
-    /// Preserved v0.3.9 custom system prompt for read-only viewing/copying; never auto-applied.
-    var agentSystemPrompt: String?
-    /// Custom folder where AI-generated files are saved; nil defaults to `~/Documents/Asky`.
-    var generatedFilesDirectory: String?
-
-    static let key = "app.settings"
-    static let messagesLookbackChoices = [3, 7, 30]
-
-    var messagesLookback: Int {
-        messagesLookbackDays.flatMap { Self.messagesLookbackChoices.contains($0) ? $0 : nil } ?? 3
-    }
-
-    var terminalCommandKeyword: String {
-        terminalKeyword.flatMap { LauncherInputState.isValidTerminalKeyword($0) ? $0 : nil }
-            ?? LauncherInputState.defaultTerminalKeyword
-    }
-
-    var agentPromptStyle: AgentPromptStyle {
-        get { agentPromptStyleID.flatMap(AgentPromptStyle.init(rawValue:)) ?? .friendly }
-        set { agentPromptStyleID = newValue.rawValue }
-    }
-
-    var agentPromptConfiguration: AgentPromptConfiguration {
-        AgentPromptConfiguration(style: agentPromptStyle, customInstructions: agentCustomInstructions)
-    }
-
-    var hasCustomAgentInstructions: Bool {
-        agentPromptConfiguration.hasCustomInstructions
-    }
-
-    /// Non-empty legacy v0.3.9 system prompt retained across setting edits for manual copy only.
-    var preservedLegacySystemPrompt: String? {
-        guard let raw = agentSystemPrompt,
-              !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        return raw
-    }
-
-    var resolvedGeneratedFilesDirectory: URL {
-        guard let raw = generatedFilesDirectory?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !raw.isEmpty else {
-            return FileCreateTool.defaultOutputDirectory
-        }
-        return URL(filePath: (raw as NSString).expandingTildeInPath, directoryHint: .isDirectory).standardizedFileURL
-    }
-
-    var hasCustomGeneratedFilesDirectory: Bool {
-        guard let raw = generatedFilesDirectory?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !raw.isEmpty else { return false }
-        return resolvedGeneratedFilesDirectory.path != FileCreateTool.defaultOutputDirectory.standardizedFileURL.path
-    }
-}
-
-/// Reads settings with a lock-protected revision cache so `@Sendable` policy closures need no main-actor hop or repeated SQLite/JSON work.
-struct SettingsReader: Sendable {
-    // Allocator reuse can give a newly opened store the address of a closed one.
-    private struct Entry: Sendable {
-        weak var store: LocalStore?
-        let revision: UInt64
-        let value: AppSettings
-    }
-    private static let cache = OSAllocatedUnfairLock<[ObjectIdentifier: Entry]>(initialState: [:])
-    let store: LocalStore
-    func load() -> AppSettings {
-        let key = ObjectIdentifier(store)
-        let revision = store.settingsRevision
-        if let hit = Self.cache.withLock({ $0[key] }), hit.store === store, hit.revision == revision {
-            return hit.value
-        }
-        let decoded = store.codableSetting(AppSettings.key, as: AppSettings.self) ?? AppSettings()
-        Self.cache.withLock {
-            if $0.count >= 16 { $0.removeAll() }
-            $0[key] = Entry(store: store, revision: revision, value: decoded)
-        }
-        return decoded
-    }
-}
-
-enum ModelSettings {
-    static let configKey = "model.config"
-    static let profilesKey = "model.profiles"
-    static let keyAccount = "model-api-key"
-
-    static func keyAccount(forProfileID id: String) -> String {
-        "\(keyAccount).\(id)"
-    }
-}
-
 @MainActor @Observable
 final class AppModel {
+    weak static var active: AppModel?
+
     let commandLinkGrants = CommandLinkGrants()
     let store: LocalStore
     let colorHistory: ColorHistory
     let notepadModel: NotepadModel
     let avatarLibrary: AgentAvatarLibrary
     let tools: ToolService
+    var traceStore: AgentTraceStore { AgentTraceStore(store) }
+    var memoryHealthStore: MemoryMaintenanceHealthStore { MemoryMaintenanceHealthStore(store) }
+    var watermarkStore: ModelContextWatermarkStore { ModelContextWatermarkStore(store) }
+    private(set) var memoryMaintenanceHealth: MemoryMaintenanceHealth
+    private(set) var isRunningMemoryMaintenance = false
 
     // Share decoded images (including missing artwork) across settings and launcher rows.
     // Local reinstallations can change the commit without bumping the manifest version.
@@ -766,6 +602,9 @@ final class AppModel {
                 try? memory.syncSoulFromSettings(style: settings.agentPromptStyle.rawValue,
                                                  customInstructions: settings.agentCustomInstructions)
             }
+            if settings.memoryExtractionPaused != oldValue.memoryExtractionPaused {
+                refreshMemoryMaintenanceHealth()
+            }
             if !isApplyingImportedConfiguration, settings.clipboardExcludedApps != oldValue.clipboardExcludedApps {
                 onSnippetsConfigChange?()
             }
@@ -919,6 +758,7 @@ final class AppModel {
         }
         do {
             let result = try await conversationHistory.clear(draftPaths: conversationDraftPaths?() ?? [])
+            _ = try? traceStore.deleteAllTraces()
             await historyDidDelete(result)
             if let error = conversationCleanupError {
                 return .failed(error)
@@ -934,8 +774,12 @@ final class AppModel {
     private func historyDidDelete(_ result: ConversationHistoryService.CleanupResult) async {
         conversationCleanupError = result.pendingFiles > 0
             ? NSLocalizedString("部分对话文件未能清理，将自动重试。", comment: "") : nil
+        for id in result.deletedIDs {
+            _ = try? traceStore.deleteTraces(conversationID: id)
+        }
         await agent?.forgetSessions(result.deletedIDs)
         onConversationHistoryDeleted?(result.deletedIDs)
+        refreshMemoryMaintenanceHealth()
     }
 
     var clipboardStore: ClipboardStore { ClipboardStore(store, retention: settings.clipboardRetention) }
@@ -1085,6 +929,7 @@ final class AppModel {
         let store = try LocalStore(root: root)
         try SettingsPreferences.migrateBuiltInFeatures(in: store)
         self.store = store
+        self.memoryMaintenanceHealth = MemoryMaintenanceHealthStore(store).snapshot()
         if let saved = store.codableSetting(BrowserSearchSettings.key, as: BrowserSearchSettings.self) {
             self.browserSearch = saved
         } else {
@@ -1154,7 +999,12 @@ final class AppModel {
             return PolicySnapshot(enabledSources: activeSources,
                                   mcpInstances: Dictionary(uniqueKeysWithValues: instances.all().map { ($0.id, $0) }),
                                   approvalMode: s.approvalMode ?? .autoReview)
-        }, presenter: { request in await confirmations.present(request) },
+        }, presenter: { request in
+            await MainActor.run {
+                AgentReplyNotifications.current?.postPendingConfirmation(request: request)
+            }
+            return await confirmations.present(request)
+        },
            pluginRuntime: .legacyCompatibility(bundleResources: Bundle.main.resourceURL),
            authorize: { source, origin in try await SystemPermissions.require(source, origin: origin) })
         tools.capabilities.seedDefaultsIfNeeded()
@@ -1218,6 +1068,7 @@ final class AppModel {
             }
         }
         registerLocalFaviconProvider()
+        Self.active = self
     }
 
     func start() async {
@@ -1296,22 +1147,63 @@ final class AppModel {
         if !Task.isCancelled { updater.installOnQuit() }
     }
 
+    func refreshMemoryMaintenanceHealth() {
+        memoryMaintenanceHealth = memoryHealthStore.snapshot()
+    }
+
+    func openPendingConfirmation(_ request: ConfirmationRequest) {
+        if case .agent(let sessionID) = request.origin {
+            _ = onOpenChatFromTool?(nil, sessionID, false)
+            return
+        }
+        if let modal = NSApp.windows.first(where: {
+            $0.isVisible && ($0.level.rawValue >= NSWindow.Level.modalPanel.rawValue || $0 is NSPanel)
+        }) {
+            modal.makeKeyAndOrderFront(nil)
+            return
+        }
+        _ = onOpenChatFromTool?(nil, nil, false)
+    }
+
     /// Drains pending history rollover summaries, idle conversations in `ExtractionQueue`, and consolidates
     /// the memory folder when due. Shared by turn-end hooks and the periodic idle loop so concurrent runs never overlap.
-    func runMemoryMaintenance() {
+    func runMemoryMaintenance(force: Bool = false) {
         let shouldRunMemory = !settings.memoryExtractionPaused && settings.enabledSources.contains(.memory)
         guard !shuttingDown, activeMaintenance == nil else { return }
+        isRunningMemoryMaintenance = true
         activeMaintenance = Task { [weak self, store, memory, memoryMaintenance] in
-            defer { self?.activeMaintenance = nil }
+            defer {
+                self?.activeMaintenance = nil
+                self?.isRunningMemoryMaintenance = false
+                self?.refreshMemoryMaintenanceHealth()
+            }
             guard !Task.isCancelled else { return }
-            await memoryMaintenance.run(store: store, memory: memory, memoryEnabled: shouldRunMemory) { @MainActor [weak self] in
-                guard let self, let cfg = self.modelConfiguration else { return nil }
-                return await self.backgroundCompletion(for: cfg)
+            await memoryMaintenance.run(
+                store: store,
+                memory: memory,
+                memoryEnabled: shouldRunMemory,
+                force: force
+            ) { @MainActor [weak self] in
+                guard let self, let cfg = self.modelConfiguration else {
+                    return .missingModelConfig
+                }
+                return await self.resolveBackgroundCompletion(for: cfg)
             }
         }
     }
 
+    func retryMemoryMaintenanceNow() {
+        runMemoryMaintenance(force: true)
+    }
+
     typealias BackgroundCompletion = @Sendable (String, String, Int) async throws -> String
+
+    enum BackgroundCompletionResolution: Sendable {
+        case ready(BackgroundCompletion)
+        case missingModelConfig
+        case keychainInteractionBlocked
+        case requestFailed(String)
+    }
 
     // File-based login Keychain ACLs can still prompt despite a noninteractive LAContext.
     // Check the running process, since a rebuild can replace the bundle on disk.
@@ -1330,20 +1222,78 @@ final class AppModel {
         return SecCodeCheckValidity(code, [], requirement) == errSecSuccess
     }()
 
-    func backgroundCompletion(for cfg: ModelConfiguration) async -> BackgroundCompletion? {
+    func resolveBackgroundCompletion(for cfg: ModelConfiguration) async -> BackgroundCompletionResolution {
         if cfg.localProvider != nil {
-            guard let config = try? await launchConfiguration(for: cfg) else { return nil }
-            return { system, user, _ in
-                try await NativeModelClient().backgroundReply(config: config, system: system, user: user)
+            do {
+                let config = try await launchConfiguration(for: cfg)
+                return .ready { system, user, _ in
+                    try await NativeModelClient().backgroundReply(config: config, system: system, user: user)
+                }
+            } catch {
+                return .requestFailed(error.localizedDescription)
             }
         }
         let keychain = keychain
-        guard let key = await Task.detached(operation: { () -> String? in
-            guard Self.canReadBackgroundCredential else { return nil }
-            return try? keychain.read(account: cfg.credentialRef, allowInteraction: false)
-        }).value, !key.isEmpty else { return nil }
-        let client = ChatCompletionClient(baseURL: cfg.baseURL, model: cfg.modelName, apiKey: key)
-        return { system, user, limit in try await client.complete(system: system, user: user, maxTokens: limit) }
+        enum KeyReadOutcome: Sendable {
+            case found(String)
+            case missing
+            case interactionBlocked
+            case failed(String)
+        }
+        let outcome = await Task.detached(operation: { () -> KeyReadOutcome in
+            guard Self.canReadBackgroundCredential else { return .interactionBlocked }
+            do {
+                guard let key = try keychain.read(account: cfg.credentialRef, allowInteraction: false),
+                      !key.isEmpty else {
+                    return .missing
+                }
+                return .found(key)
+            } catch let error as Keychain.KeychainError where error.requiresAuthentication {
+                return .interactionBlocked
+            } catch {
+                return .failed(error.localizedDescription)
+            }
+        }).value
+        switch outcome {
+        case .found(let key):
+            let client = ChatCompletionClient(baseURL: cfg.baseURL, model: cfg.modelName, apiKey: key)
+            return .ready { system, user, limit in
+                try await client.complete(system: system, user: user, maxTokens: limit)
+            }
+        case .missing:
+            return .missingModelConfig
+        case .interactionBlocked:
+            return .keychainInteractionBlocked
+        case .failed(let message):
+            return .requestFailed(message)
+        }
+    }
+
+    func backgroundCompletion(for cfg: ModelConfiguration) async -> BackgroundCompletion? {
+        let shouldRecord = !settings.memoryExtractionPaused && settings.enabledSources.contains(.memory)
+        let resolution = await resolveBackgroundCompletion(for: cfg)
+        switch resolution {
+        case .ready(let completion):
+            return completion
+        case .keychainInteractionBlocked:
+            if shouldRecord {
+                try? memoryHealthStore.recordStatus(.keychainInteractionBlocked)
+                refreshMemoryMaintenanceHealth()
+            }
+            return nil
+        case .missingModelConfig:
+            if shouldRecord {
+                try? memoryHealthStore.recordStatus(.missingModelConfig)
+                refreshMemoryMaintenanceHealth()
+            }
+            return nil
+        case .requestFailed(let message):
+            if shouldRecord {
+                try? memoryHealthStore.recordStatus(.requestFailed(message))
+                refreshMemoryMaintenanceHealth()
+            }
+            return nil
+        }
     }
 
     // MARK: Agent runtime
@@ -1351,7 +1301,29 @@ final class AppModel {
     private func makeAgentHost() -> AgentHost? {
         let storage = AgentSessionStorage(root: store.root.appending(path: "runtime"), executions: ExecutionStore(store))
         let store = store, tools = tools
-        return AgentHost(launcher: { NativeRuntime(storage: storage) }, configProvider: { [weak self] in
+        let traces = AgentTraceStore(store)
+        let watermarks = ModelContextWatermarkStore(store)
+        let watermarkLookup: AgentHost.WatermarkLookup = { endpoint, model, defaultThreshold in
+            watermarks.effectiveCompactionThreshold(
+                endpoint: endpoint,
+                model: model,
+                defaultThreshold: defaultThreshold
+            )
+        }
+        let watermarkPersist: AgentHost.WatermarkAdjustmentHandler = { adjustment in
+            try? watermarks.recordRejection(
+                endpoint: adjustment.baseURL,
+                model: adjustment.model,
+                promptTokens: adjustment.rejectedTokens
+            )
+        }
+        return AgentHost(launcher: {
+            NativeRuntime(
+                storage: storage,
+                onWatermarkAdjustment: watermarkPersist,
+                watermarkLookup: watermarkLookup
+            )
+        }, configProvider: { [weak self] in
             guard let cfg = store.codableSetting(ModelSettings.configKey, as: ModelConfiguration.self) else { return nil }
             guard let self else { return nil }
             return try await self.launchConfiguration(for: cfg)
@@ -1364,7 +1336,69 @@ final class AppModel {
             var cfg = SettingsReader(store: store).load().agentPromptConfiguration
             cfg.soulContent = memory.soulContext()
             return cfg
-        }, tracksWriteStart: true, toolHandler: { request in
+        }, tracksWriteStart: true, mcpToolActivator: { name in
+            await tools.externalMCP.activateToolIfEnabled(name)
+        }, onStepMetric: { metric in
+            let stepStatus: AgentStepTraceStatus = switch metric.status {
+            case "cancelled": .cancelled
+            case "failed", "error": .failed
+            case "loop_aborted", "interrupted": .interrupted
+            default: .succeeded
+            }
+            _ = try? traces.recordStep(
+                turnID: metric.taskID,
+                conversationID: metric.sessionID,
+                stepIndex: metric.stepIndex,
+                phase: .init(rawValue: metric.phase.rawValue) ?? .initial,
+                durationMs: metric.durationMs,
+                rawFinishReason: metric.rawFinishReason,
+                promptTokens: metric.promptTokens ?? 0,
+                cachedTokens: metric.cachedTokens ?? 0,
+                outputTokens: metric.outputTokens ?? 0,
+                cumulativePromptTokens: metric.cumulativePromptTokens,
+                cumulativeCachedTokens: metric.cumulativeCachedTokens,
+                cumulativeOutputTokens: metric.cumulativeOutputTokens,
+                toolNames: metric.toolNames,
+                status: stepStatus
+            )
+            if let promptTokens = metric.promptTokens, promptTokens > 0,
+               metric.status == "completed" || metric.status == "tool_calls",
+               let cfg = store.codableSetting(ModelSettings.configKey, as: ModelConfiguration.self) {
+                try? watermarks.recordAcceptance(
+                    endpoint: cfg.baseURL,
+                    model: cfg.modelName,
+                    promptTokens: promptTokens
+                )
+            }
+        }, onTurnLifecycle: { event in
+            switch event {
+            case .started(let taskID, let sessionID, let model):
+                let resolvedModel = model.isEmpty
+                    ? (store.codableSetting(ModelSettings.configKey, as: ModelConfiguration.self)?.modelName ?? "")
+                    : model
+                _ = try? traces.startTurn(turnID: taskID, conversationID: sessionID, model: resolvedModel)
+            case .finished(let taskID, let sessionID, let state, let errorCategory):
+                let traceStatus: AgentTurnTraceStatus = switch state {
+                case .completed, .awaitingInput, .awaitingConfirmation: .completed
+                case .cancelled: .cancelled
+                default: .failed
+                }
+                _ = try? traces.finalizeTurn(
+                    turnID: taskID,
+                    status: traceStatus,
+                    endReason: state.rawValue,
+                    errorCategory: errorCategory
+                )
+                if state == .awaitingInput || state == .awaitingConfirmation {
+                    await MainActor.run {
+                        AgentReplyNotifications.current?.postAwaitingInput(
+                            taskID: taskID,
+                            conversationID: sessionID
+                        )
+                    }
+                }
+            }
+        }, watermarkLookup: watermarkLookup, onWatermarkAdjustment: watermarkPersist, toolHandler: { request in
             await tools.submit(request)
         })
     }
@@ -1818,66 +1852,4 @@ private final class BuiltinToolHostBox: @unchecked Sendable {
 
     func setIsMCPListening(_ f: (@MainActor @Sendable () -> Bool)?) { lock.withLock { _isMCPListening = f } }
     func isMCPListening() -> (@MainActor @Sendable () -> Bool)? { lock.withLock { _isMCPListening } }
-}
-
-extension Notification.Name {
-    static let askySnippetsDidChangeFromTool = Notification.Name("asky.snippetsDidChangeFromTool")
-}
-
-/// Keep database and file probes off the main actor. The completion provider may access Keychain.
-actor MemoryMaintenance {
-    private var checkedIndex: (url: URL, modified: Date, bytes: Int)?
-
-    func run(store: LocalStore, memory: MemoryFolder, memoryEnabled: Bool, now: Date = .now,
-             completion: @MainActor @Sendable () async -> AppModel.BackgroundCompletion?) async {
-        // These probes use the same idle interval and due checks as the corresponding workers.
-        let probe: MemoryExtractor.Complete = { _, _ in throw CancellationError() }
-        let rollover = RollingContextSummarizer(store: store, complete: probe).isDue
-        let idle = MemoryExtractor(store: store, memory: memory, complete: probe).minIdle
-        let extract = memoryEnabled && hasEligibleExtraction(store, before: now.addingTimeInterval(-idle))
-        let consolidate = memoryEnabled && !extract && consolidationDue(store, memory: memory, now: now, probe: probe)
-        guard rollover || extract || consolidate, let complete = await completion() else { return }
-
-        if rollover {
-            await RollingContextSummarizer(store: store) { try await complete($0, $1, 1024) }.run()
-        }
-        if extract {
-            await MemoryExtractor(store: store, memory: memory) { try await complete($0, $1, 2048) }.run()
-        }
-        // Extraction can mark the folder dirty in this same pass.
-        if extract || consolidate {
-            await MemoryConsolidator(store: store, memory: memory) { try await complete($0, $1, 4096) }.run()
-        }
-    }
-
-    private func hasEligibleExtraction(_ store: LocalStore, before: Date) -> Bool {
-        // ExtractionQueue.takeBatch is destructive. Leave the queue intact until credentials are available.
-        (try? store.db.scalarInt("""
-            SELECT EXISTS(
-                SELECT 1 FROM extraction_queue q JOIN sources s ON s.id = q.source_id
-                WHERE q.enqueued_at <= ? AND (s.permissions & ?) != 0
-                  AND NOT EXISTS(SELECT 1 FROM deletion_markers WHERE source_id = q.source_id)
-            )
-            """, [before, SourcePermissions.extraction.rawValue])) == 1
-    }
-
-    private func consolidationDue(_ store: LocalStore, memory: MemoryFolder, now: Date,
-                                  probe: @escaping MemoryExtractor.Complete) -> Bool {
-        let consolidator = MemoryConsolidator(store: store, memory: memory, complete: probe)
-        if store.setting("memory.consolidate.dirty") == "1" { return consolidator.isDue(now: now) }
-
-        // A clean index can still grow through external edits. UTF-8 byte size is an upper bound
-        // on character count. Remember unchanged multibyte files that fit the character limit.
-        let url = memory.indexURL
-        guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
-              let bytes = values.fileSize, bytes > MemoryFolder.maxIndexCharacters else { return false }
-        if let modified = values.contentModificationDate, let checkedIndex,
-           checkedIndex == (url, modified, bytes) { return false }
-        // Only cache a negative size check once the time gate is open.
-        if let last = store.setting("memory.consolidate.last").flatMap(Double.init),
-           now.timeIntervalSince1970 - last < consolidator.minInterval { return false }
-        if consolidator.isDue(now: now) { return true }
-        if let modified = values.contentModificationDate { checkedIndex = (url, modified, bytes) }
-        return false
-    }
 }

@@ -279,20 +279,47 @@ enum NativeReplyLinks {
 
         recordBareURLs(in: userText, into: &primary)
 
-        for message in messages where message["role"] == "tool" {
-            guard let raw = message["content"]?.stringValue,
-                  let result = try? JSONDecoder().decode(JSONValue.self, from: Data(raw.utf8)),
-                  result["status"] == "completed",
-                  let output = result["output"] else { continue }
-            record(output["url"]?.stringValue, into: &primary)
-            record(output["finalURL"]?.stringValue, into: &primary)
-            record(output["finalUrl"]?.stringValue, into: &primary)
-            if let rows = output["results"]?.arrayValue {
-                for row in rows {
-                    record(row["url"]?.stringValue, into: &primary)
+        for message in messages {
+            let role = message["role"]?.stringValue ?? ""
+            if role == "tool" {
+                guard let raw = message["content"]?.stringValue,
+                      let result = try? JSONDecoder().decode(JSONValue.self, from: Data(raw.utf8)),
+                      result["status"] == "completed",
+                      let output = result["output"] else { continue }
+                record(output["url"]?.stringValue, into: &primary)
+                record(output["finalURL"]?.stringValue, into: &primary)
+                record(output["finalUrl"]?.stringValue, into: &primary)
+                if let rows = output["results"]?.arrayValue {
+                    for row in rows {
+                        record(row["url"]?.stringValue, into: &primary)
+                    }
                 }
+                recordBareURLs(in: output["text"]?.stringValue, into: &secondary)
+            } else if role == "user" {
+                // Include URLs preserved in compaction handoffs (`此前会话摘要`/`此前执行进度摘要`,
+                // especially `## 关键标识与硬约束补遗`) and earlier user turns.
+                if let text = message["content"]?.stringValue {
+                    let isHandoff = text.hasPrefix(NativeContextCompactor.historyPrefix)
+                        || text.hasPrefix(NativeContextCompactor.progressPrefix)
+                        || text.contains(CompactionFactGuard.addendumHeading)
+                    if isHandoff {
+                        recordBareURLs(in: text, into: &primary)
+                    } else {
+                        recordBareURLs(in: text, into: &secondary)
+                    }
+                } else if let parts = message["content"]?.arrayValue {
+                    for part in parts where part["type"] == "text" {
+                        recordBareURLs(in: part["text"]?.stringValue, into: &secondary)
+                    }
+                }
+            } else if role == "assistant",
+                      let text = message["content"]?.stringValue,
+                      (text.hasPrefix(NativeContextCompactor.progressPrefix)
+                       || text.contains(CompactionFactGuard.addendumHeading)) {
+                // Runtime-generated progress handoff summaries & CompactionFactGuard addenda carry
+                // verified parameterized URLs across multi-round compactions.
+                recordBareURLs(in: text, into: &primary)
             }
-            recordBareURLs(in: output["text"]?.stringValue, into: &secondary)
         }
 
         return (primary, secondary)
