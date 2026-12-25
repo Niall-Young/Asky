@@ -1046,7 +1046,7 @@ public struct ClipboardStore: Sendable {
             """ + boundary + " ORDER BY created_at DESC, id DESC LIMIT ?"
         return (try? db.mapRows(sql, arguments) { stmt in
             func string(_ index: Int32) -> String? {
-                sqlite3_column_text(stmt, index).map { String(cString: $0) }
+                Database.columnText(stmt, index)
             }
             return ClipboardItem(id: string(0) ?? "", kind: ClipboardKind(rawValue: string(1) ?? "") ?? .text,
                                  text: string(2), ocrText: string(3), filePath: string(4), thumbPath: string(5),

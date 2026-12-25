@@ -143,7 +143,7 @@ public final class Database: @unchecked Sendable {
                 switch sqlite3_column_type(stmt, i) {
                 case SQLITE_INTEGER: values[name] = .int(sqlite3_column_int64(stmt, i))
                 case SQLITE_FLOAT: values[name] = .double(sqlite3_column_double(stmt, i))
-                case SQLITE_TEXT: values[name] = .text(String(cString: sqlite3_column_text(stmt, i)))
+                case SQLITE_TEXT: values[name] = .text(Self.columnText(stmt, i) ?? "")
                 case SQLITE_BLOB:
                     let n = Int(sqlite3_column_bytes(stmt, i))
                     values[name] = .blob(n > 0 ? Data(bytes: sqlite3_column_blob(stmt, i), count: n) : Data())
@@ -153,6 +153,15 @@ public final class Database: @unchecked Sendable {
             rows.append(Row(values: values))
         }
         return rows
+    }
+
+    /// Reads a TEXT column using its exact UTF-8 byte length so embedded NULs are preserved.
+    static func columnText(_ stmt: OpaquePointer?, _ index: Int32) -> String? {
+        guard sqlite3_column_type(stmt, index) != SQLITE_NULL else { return nil }
+        guard let ptr = sqlite3_column_text(stmt, index) else { return "" }
+        let len = Int(sqlite3_column_bytes(stmt, index))
+        guard len > 0 else { return "" }
+        return String(decoding: UnsafeBufferPointer(start: ptr, count: len), as: UTF8.self)
     }
 
     /// Decode a fixed projection while stepping the statement, without a dictionary per row.
@@ -211,7 +220,17 @@ public final class Database: @unchecked Sendable {
             case .null: sqlite3_bind_null(stmt, idx)
             case .int(let v): sqlite3_bind_int64(stmt, idx, v)
             case .double(let v): sqlite3_bind_double(stmt, idx, v)
-            case .text(let v): sqlite3_bind_text(stmt, idx, v, -1, SQLITE_TRANSIENT)
+            case .text(let v):
+                var copy = v
+                copy.withUTF8 { buf in
+                    if buf.isEmpty {
+                        _ = sqlite3_bind_text(stmt, idx, "", 0, SQLITE_TRANSIENT)
+                    } else if let base = buf.baseAddress {
+                        base.withMemoryRebound(to: CChar.self, capacity: buf.count) { ptr in
+                            _ = sqlite3_bind_text(stmt, idx, ptr, Int32(buf.count), SQLITE_TRANSIENT)
+                        }
+                    }
+                }
             case .blob(let v): _ = v.withUnsafeBytes { sqlite3_bind_blob(stmt, idx, $0.baseAddress, Int32(v.count), SQLITE_TRANSIENT) }
             }
         }

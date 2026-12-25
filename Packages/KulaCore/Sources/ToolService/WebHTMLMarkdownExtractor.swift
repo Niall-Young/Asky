@@ -969,8 +969,13 @@ public enum WebHTMLMarkdownExtractor {
             var width = 0
             if parts.count >= 2 {
                 let desc = String(parts[1]).lowercased()
-                if desc.hasSuffix("w"), let w = Int(desc.dropLast()) { width = w }
-                else if desc.hasSuffix("x"), let x = Double(desc.dropLast()) { width = Int(x * 1000) }
+                if desc.hasSuffix("w"), let w = Int(desc.dropLast()), w > 0 {
+                    width = w
+                } else if desc.hasSuffix("x"),
+                          let x = Double(desc.dropLast()),
+                          x.isFinite, x > 0, x <= 10_000 {
+                    width = Int((x * 1000).rounded())
+                }
             }
             if bestURL == nil || width > bestWidth {
                 bestURL = urlStr

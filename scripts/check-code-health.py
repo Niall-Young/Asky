@@ -5,7 +5,8 @@ Usage:
   python3 scripts/check-code-health.py
   python3 scripts/check-code-health.py --category dead-assets --category localization
   python3 scripts/check-code-health.py --json
-  python3 scripts/check-code-health.py --strict   # exits non-zero when issues exist
+  python3 scripts/check-code-health.py --fail-on-high   # exits non-zero when HIGH issues exist
+  python3 scripts/check-code-health.py --strict         # exits non-zero when HIGH/MEDIUM issues exist
 """
 from __future__ import annotations
 
@@ -130,6 +131,30 @@ def check_dead_assets(root: Path) -> list[Finding]:
     return findings
 
 
+def load_app_strings_tables(root: Path) -> dict[str, str]:
+    """Load AppStringsTable case-to-table mappings from App/Sources/AppLocalization.swift."""
+    table_case_map = {
+        "localizable": "Localizable",
+        "launcher": "Launcher",
+        "clipboard": "Clipboard",
+        "plugins": "Plugins",
+        "systemActions": "SystemActions",
+        "systemSettings": "SystemSettings",
+        "windowManagement": "WindowManagement",
+        "snippets": "Snippets",
+        "notepad": "Notepad",
+        "quickActions": "QuickActions",
+        "commands": "Commands",
+        "onboarding": "Onboarding",
+    }
+    app_l10n = root / "App/Sources/AppLocalization.swift"
+    if app_l10n.exists():
+        src = strip_swift_comments(app_l10n.read_text(encoding="utf-8"))
+        for case_name, raw_value in re.findall(r'\bcase\s+([A-Za-z0-9_]+)\s*=\s*"([^"]+)"', src):
+            table_case_map[case_name] = raw_value
+    return table_case_map
+
+
 def check_localization(root: Path) -> list[Finding]:
     """H2: Detect orphaned keys, cross-table duplicate keys, and untranslated UI calls."""
     findings: list[Finding] = []
@@ -192,18 +217,7 @@ def check_localization(root: Path) -> list[Finding]:
         )
 
     # Check static L10n / NSLocalizedString / SwiftUI CJK calls missing from en.lproj target table
-    table_case_map = {
-        "localizable": "Localizable",
-        "launcher": "Launcher",
-        "clipboard": "Clipboard",
-        "plugins": "Plugins",
-        "systemActions": "SystemActions",
-        "systemSettings": "SystemSettings",
-        "windowManagement": "WindowManagement",
-        "snippets": "Snippets",
-        "quickActions": "QuickActions",
-        "commands": "Commands",
-    }
+    table_case_map = load_app_strings_tables(root)
     l10n_re = re.compile(r'\bL10n\.(?:text|format)\(\s*"((?:[^"\\]|\\.)*)"(?:\s*,\s*table:\s*\.([A-Za-z0-9_]+))?')
     nsloc_re = re.compile(r'NSLocalizedString\(\s*"((?:[^"\\]|\\.)*)"(?:\s*,\s*tableName:\s*"([^"]+)")?')
     swiftui_re = re.compile(
@@ -518,6 +532,7 @@ def main() -> int:
         help="Run only selected check group(s); defaults to all",
     )
     parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
+    parser.add_argument("--fail-on-high", action="store_true", help="Exit with code 1 if any HIGH findings exist")
     parser.add_argument("--strict", action="store_true", help="Exit with code 1 if any HIGH/MEDIUM findings exist")
     args = parser.parse_args()
 
@@ -543,6 +558,8 @@ def main() -> int:
             print(f"[{f.severity:6s}] [{f.category}] {f.location}: {f.message}")
 
     if args.strict and any(f.severity in {"HIGH", "MEDIUM"} for f in findings):
+        return 1
+    if args.fail_on_high and any(f.severity == "HIGH" for f in findings):
         return 1
     return 0
 

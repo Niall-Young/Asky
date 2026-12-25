@@ -574,8 +574,10 @@ public actor WebLocalPageFetcher {
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
         let durationSeconds: Int? = {
-            if let v = episode["duration"] as? Int, v > 0 { return v }
-            if let v = episode["duration"] as? Double, v > 0 { return Int(v) }
+            if let v = episode["duration"] as? Int, v > 0, v <= Int(Int32.max) { return v }
+            if let v = episode["duration"] as? Double, v.isFinite, v > 0, v <= Double(Int32.max) {
+                return Int(v.rounded(.towardZero))
+            }
             return nil
         }()
 

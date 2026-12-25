@@ -311,19 +311,21 @@ public enum SystemCommandBuilder {
 private final class CommandProcess: Sendable {
     enum Stop { case cancelled, timedOut }
     let process = Process()
-    private let state = OSAllocatedUnfairLock(initialState: (launched: false, stop: Optional<Stop>.none))
+    private let state = OSAllocatedUnfairLock(
+        initialState: (launched: false, identity: Optional<PluginProcessTree.Entry>.none, stop: Optional<Stop>.none)
+    )
 
     func stop(_ reason: Stop) {
-        let running = state.withLock {
-            guard $0.stop == nil else { return false }
+        let target: (running: Bool, identity: PluginProcessTree.Entry?) = state.withLock {
+            guard $0.stop == nil else { return (false, nil) }
             $0.stop = reason
-            return $0.launched
+            return ($0.launched, $0.identity)
         }
-        if running { terminate() }
+        if target.running { terminate(launched: target.identity) }
     }
 
-    private func terminate() {
-        PluginProcessTree.terminate(process)
+    private func terminate(launched: PluginProcessTree.Entry?) {
+        PluginProcessTree.terminate(process, launched: launched)
     }
 
     func run(_ spec: SystemCommandSpec) throws -> SystemCommandOutput {
@@ -336,11 +338,19 @@ private final class CommandProcess: Sendable {
         process.standardError = error.pipe
         guard state.withLock({ $0.stop == nil }) else { throw CancellationError() }
         try process.run()
-        if state.withLock({ $0.launched = true; return $0.stop != nil }) { terminate() }
-        let timeout = DispatchWorkItem { [weak self] in self?.stop(.timedOut) }
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + min(spec.timeout, 60), execute: timeout)
+        let identity = PluginProcessTree.identity(of: process.processIdentifier)
+        let alreadyStopped = state.withLock {
+            $0.launched = true
+            $0.identity = identity
+            return $0.stop != nil
+        }
+        if alreadyStopped { terminate(launched: identity) }
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
+        timer.schedule(deadline: .now() + min(spec.timeout, 60))
+        timer.setEventHandler { [weak self] in self?.stop(.timedOut) }
+        timer.resume()
+        defer { timer.cancel() }
         process.waitUntilExit()
-        timeout.cancel()
         let stdout = output.finish(), stderr = error.finish()
         switch state.withLock({ $0.stop }) {
         case .cancelled: throw CancellationError()

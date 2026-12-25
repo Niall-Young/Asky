@@ -56,9 +56,55 @@ class SigningTests(unittest.TestCase):
                     self.assertRaisesRegex(SystemExit, error):
                 signing.verify_release_entitlements(self.app)
 
+    @staticmethod
+    def _project_entitlements_bytes(repo_root: Path, rel_path: str) -> bytes:
+        path = repo_root / rel_path
+        if path.is_file():
+            return path.read_bytes()
+        project_yml = (repo_root / 'project.yml').read_text(encoding='utf-8')
+        props: dict[str, object] = {}
+        in_entitlements = False
+        matched_path = False
+        in_properties = False
+        props_indent = -1
+        for line in project_yml.splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith('#'):
+                continue
+            indent = len(line) - len(line.lstrip(' '))
+            if stripped == 'entitlements:':
+                in_entitlements = True
+                matched_path = False
+                in_properties = False
+                continue
+            if in_entitlements and not in_properties:
+                if stripped == f'path: {rel_path}':
+                    matched_path = True
+                    continue
+                if matched_path and stripped == 'properties:':
+                    in_properties = True
+                    props_indent = indent
+                    continue
+            elif in_properties:
+                if indent <= props_indent:
+                    break
+                if ':' in stripped:
+                    key, raw_value = stripped.split(':', 1)
+                    key = key.strip().strip('"\'')
+                    raw_value = raw_value.strip().strip('"\'')
+                    if raw_value.lower() == 'true':
+                        props[key] = True
+                    elif raw_value.lower() == 'false':
+                        props[key] = False
+                    else:
+                        props[key] = raw_value
+        if not matched_path:
+            raise FileNotFoundError(f'Missing {rel_path} and no matching entitlements block in project.yml')
+        return plistlib.dumps(props)
+
     def test_release_accepts_project_entitlements(self):
         with patch.object(signing.subprocess, 'check_output', side_effect=[
-            (SCRIPTS_DIR.parent / path).read_bytes()
+            self._project_entitlements_bytes(SCRIPTS_DIR.parent, path)
             for path in ('PluginService/Runtime.entitlements', 'App/Asky.entitlements')
         ]) as read:
             signing.verify_release_entitlements(self.app)

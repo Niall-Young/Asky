@@ -73,6 +73,11 @@ package enum PluginProcessTree {
         return found
     }
 
+    private static func isAlive(_ snapshot: Entry) -> Bool {
+        guard let now = entry(for: snapshot.pid) else { return false }
+        return now.startSeconds == snapshot.startSeconds && now.startMicroseconds == snapshot.startMicroseconds
+    }
+
     /// Snapshot before closing stdin or signalling the parent. A shell may exit immediately,
     /// leaving a child that ignores TERM and retains the pipe descriptors.
     package static func terminate(_ process: Process, launched: Entry? = nil, wait: Bool = false) {
@@ -85,16 +90,35 @@ package enum PluginProcessTree {
         else if process.isRunning { process.terminate() }
         signal(children, SIGTERM)
         let escalate: @Sendable () -> Void = {
-            signal(children, SIGKILL)
+            // Rescan with the same launch identity before SIGKILL so grandchildren spawned
+            // inside a TERM trap cannot escape; recycled pids are still excluded.
+            let refreshed = leader.map { members(ofGroup: pid, startedAfter: $0) } ?? []
+            var mergedByPID: [pid_t: Entry] = [:]
+            for child in children { mergedByPID[child.pid] = child }
+            for child in refreshed { mergedByPID[child.pid] = child }
+            signal(Array(mergedByPID.values), SIGKILL)
             if let leader { signal([leader], SIGKILL) }
             else if process.isRunning { kill(pid, SIGKILL) }
         }
         if wait {
+            var signalledPIDs = Set(children.map(\.pid))
             for _ in 0..<30 {
-                if !process.isRunning && children.allSatisfy({ entry(for: $0.pid) == nil }) { return }
+                let currentMembers = leader.map { members(ofGroup: pid, startedAfter: $0) } ?? []
+                let newlySpawned = currentMembers.filter { signalledPIDs.insert($0.pid).inserted }
+                if !newlySpawned.isEmpty { signal(newlySpawned, SIGTERM) }
+                if !process.isRunning
+                    && children.allSatisfy({ !isAlive($0) })
+                    && currentMembers.isEmpty {
+                    return
+                }
                 usleep(10_000)
             }
             escalate()
+            for _ in 0..<10 {
+                let remaining = leader.map { members(ofGroup: pid, startedAfter: $0) } ?? []
+                if !process.isRunning && remaining.isEmpty { return }
+                usleep(10_000)
+            }
         } else {
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.3, execute: escalate)
         }

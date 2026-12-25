@@ -121,12 +121,29 @@ public final class NotepadStore: Sendable {
     }
 
     // Recheck under BEGIN IMMEDIATE in case another connection finished the import.
-    // Decode errors and interrupted writes leave the original payload intact for retry.
+    // Corrupt legacy JSON is quarantined into `notepad.v1.corrupt.<unix_ms>` and removed from
+    // `notepad.v1` in the same transaction so `notepad_notes` is never permanently deadlocked.
     private func migrateIfNeeded() throws {
         guard try store.db.scalarInt("SELECT EXISTS(SELECT 1 FROM settings WHERE key = ?)", [Self.storageKey]) != 0 else { return }
         try store.db.transaction {
             guard let json = store.setting(Self.storageKey) else { return }
-            try importState(JSONDecoder().decode(NotepadState.self, from: Data(json.utf8)))
+            let decoded: NotepadState
+            do {
+                decoded = try JSONDecoder().decode(NotepadState.self, from: Data(json.utf8))
+            } catch {
+                let unixMs = Int64((Date().timeIntervalSince1970 * 1000).rounded(.towardZero))
+                let baseKey = "\(Self.storageKey).corrupt.\(unixMs)"
+                var backupKey = baseKey
+                var suffix = 1
+                while store.setting(backupKey) != nil {
+                    backupKey = "\(baseKey).\(suffix)"
+                    suffix += 1
+                }
+                NSLog("Notepad legacy payload corrupt; backing up to %@: %@", backupKey, error.localizedDescription)
+                try store.replaceSettings([(backupKey, json), (Self.storageKey, nil)])
+                return
+            }
+            try importState(decoded)
         }
     }
 

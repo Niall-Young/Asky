@@ -403,4 +403,51 @@ func tempRoot() -> URL {
         #expect(a.count() == 1)
         #expect(!SourceStore(s).isDeleted("s1"))
     }
+
+    @Test func embeddedNULBytesSurviveRoundTripAcrossSQLiteStores() throws {
+        let root = tempRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LocalStore(root: root)
+        let payload = "prefix\0middle\0suffix😀"
+        let expectedBytes = Array(payload.utf8)
+
+        // 1. settings
+        store.setSetting("nul.test.key", payload)
+        let readSetting = try #require(store.setting("nul.test.key"))
+        #expect(Array(readSetting.utf8) == expectedBytes)
+
+        // 2. messages (ConversationStore)
+        let conversations = ConversationStore(store)
+        let cid = try conversations.create(title: payload)
+        let msg = try conversations.append(conversationID: cid, role: "user", text: payload)
+        let readMsg = try #require(conversations.message(msg.id, conversationID: cid))
+        #expect(Array(readMsg.text.utf8) == expectedBytes)
+        let listedMsg = try #require(conversations.messages(conversationID: cid, limit: 10).first)
+        #expect(Array(listedMsg.text.utf8) == expectedBytes)
+
+        // 3. clipboard (ClipboardStore via both Database.query and mapRows)
+        let clipboard = ClipboardStore(store)
+        let clip = ClipboardItem(
+            kind: .text,
+            text: payload,
+            byteSize: expectedBytes.count,
+            sourceApp: payload,
+            contentHash: "nul-hash-\(UUID().uuidString)"
+        )
+        _ = try clipboard.insert(clip)
+        let pagedClip = try #require(clipboard.page(limit: 10).first)
+        #expect(Array((pagedClip.text ?? "").utf8) == expectedBytes)
+        #expect(Array((pagedClip.sourceApp ?? "").utf8) == expectedBytes)
+        let textClip = try #require(clipboard.textClip(at: 0))
+        #expect(Array(textClip.utf8) == expectedBytes)
+
+        // 4. snippets (SnippetStore)
+        let snippets = SnippetStore(store)
+        let snippet = Snippet(name: payload, content: payload, keyword: "kw\0nul")
+        snippets.upsert(snippet)
+        let readSnippet = try #require(snippets.snippet(id: snippet.id))
+        #expect(Array(readSnippet.name.utf8) == expectedBytes)
+        #expect(Array(readSnippet.content.utf8) == expectedBytes)
+        #expect(Array(readSnippet.keyword.utf8) == Array("kw\0nul".utf8))
+    }
 }

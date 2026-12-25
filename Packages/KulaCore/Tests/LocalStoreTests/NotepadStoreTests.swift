@@ -615,4 +615,31 @@ struct NotepadStoreTests {
         let codeTrailing = NotepadMarkdownFormatter.apply(.inlineCode, to: "`foo`", selectedRange: NSRange(location: 1, length: 4))
         #expect(codeTrailing == NotepadMarkdownEdit(text: "foo", selectedRange: NSRange(location: 0, length: 3)))
     }
+
+    @Test
+    func corruptLegacyNotepadV1BacksUpWithoutHidingOrDeadlockingExistingNotes() throws {
+        let (root, store, notepad) = try Self.makeTempStore()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let existing = try notepad.createNote(content: "# Existing Note\nPreserved body", now: Self.date(offsetSeconds: 10))
+        store.setSetting(NotepadStore.storageKey, "{corrupt")
+
+        let loaded = notepad.loadState()
+        #expect(loaded.notes.map(\.id) == [existing.id])
+        #expect(loaded.notes.first?.content == existing.content)
+        #expect(store.setting(NotepadStore.storageKey) == nil)
+
+        let backupRows = try store.db.query("SELECT key, value FROM settings WHERE key LIKE 'notepad.v1.corrupt.%'")
+        #expect(backupRows.count == 1)
+        #expect(backupRows.first?.string("value") == "{corrupt")
+
+        // All subsequent mutations must succeed without deadlock.
+        let created = try notepad.createNote(content: "Second note", now: Self.date(offsetSeconds: 20))
+        let updated = try notepad.updateNote(id: created.id, content: "Second note updated", now: Self.date(offsetSeconds: 30))
+        #expect(updated?.content == "Second note updated")
+        let deleted = try notepad.deleteNote(id: created.id)
+        #expect(deleted.remaining.map(\.id) == [existing.id])
+        try notepad.clearAllNotes()
+        #expect(notepad.notes().isEmpty)
+    }
 }
