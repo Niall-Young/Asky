@@ -294,6 +294,9 @@ final class ScreenshotCoordinator {
                 axCaptureTask.cancel()
                 return
             }
+            guard snapshot.image.width > 0, snapshot.image.height > 0 else {
+                throw ScreenshotCaptureError.captureFailed
+            }
             let stagedURL = try await ScreenshotOutputStore.shared.stage(snapshot.image, label: snapshot.appName)
             let supportsImages = app.modelConfiguration?.capabilities.image != .unavailable
             if presentAgent && !supportsImages {
