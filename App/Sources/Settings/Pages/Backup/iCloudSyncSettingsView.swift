@@ -155,6 +155,7 @@ struct iCloudSyncSettingsView: View {
         Toggle(isOn: isOn) {
             HStack(spacing: SettingsMetrics.listIconSpacing) {
                 SettingsSidebarIcon(tab: tab, size: SettingsMetrics.listIconSize)
+                    .offset(y: 0.5)
                 Text(title)
             }
         }
