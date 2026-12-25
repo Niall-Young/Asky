@@ -50,6 +50,7 @@ public struct MemoryExtractor: Sendable {
     /// without advancing their extraction cursor.
     @discardableResult
     public func run(now: Date = Date()) async -> [String] {
+        _ = try? memory.flushPendingSoulIfQuiet(in: store, now: now)
         let queue = ExtractionQueue(store)
         guard let batch = try? queue.takeBatch(max: batchSize, enqueuedBefore: now.addingTimeInterval(-minIdle)),
               !batch.isEmpty else { return [] }
@@ -75,16 +76,26 @@ public struct MemoryExtractor: Sendable {
 
         guard !pending.isEmpty else { return [] }
         let groups = groupSessions(pending)
+        let health = MemoryMaintenanceHealthStore(store)
         var written: [String] = []
+        var succeededGroups = 0
+        var lastErrorDescription: String?
         for group in groups {
             do {
                 written += try await extractGroup(group, now: now)
+                succeededGroups += 1
             } catch {
-                // Re-enqueue failed sources slightly in the past? Keep `now` so backoff prevents hot-looping.
+                // Keep `now` so backoff prevents hot-looping while preserving failed sources for retry.
                 for item in group { _ = try? queue.enqueue(item.sourceID, now: now) }
+                lastErrorDescription = error.localizedDescription
             }
         }
-        store.setSetting(Self.lastRunKey, String(now.timeIntervalSince1970))
+        if succeededGroups > 0 {
+            store.setSetting(Self.lastRunKey, String(now.timeIntervalSince1970))
+            try? health.recordSuccess(now: now)
+        } else if let lastErrorDescription {
+            try? health.recordStatus(.requestFailed(lastErrorDescription), now: now)
+        }
         return written
     }
 
@@ -136,7 +147,7 @@ public struct MemoryExtractor: Sendable {
         for r in result.replace.prefix(limit) where (try? memory.replace(r.old, with: r.new, file: r.file)) != nil {
             out.append(r.new)
         }
-        for r in result.remove.prefix(limit) where (try? memory.remove(r.old, file: r.file)) != nil {
+        for r in result.remove.prefix(limit) where (try? memory.remove(r.old, file: r.file, now: now)) != nil {
             removed = true
         }
         for a in result.add.prefix(limit)
@@ -183,7 +194,9 @@ public struct MemoryExtractor: Sendable {
         Memory structure (index MEMORY.md + topic files; never modify SOUL.md):
         - MEMORY.md is loaded in every conversation, so keep only the most essential, frequently used concise facts: section "About Me" for stable facts, "Preferences" for recurring preferences and working style.
         - Put detailed or structured topics into topic files: use short lowercase English filenames such as projects.md, family.md, work.md, travel.md, habits.md.
-          When creating a new topic file, provide description (one concise English sentence explaining what it stores), type (user/feedback/project/reference), and keywords (2-5 search keywords; include English terms plus original proper nouns or key user terms if non-English). Prefer adding to an existing topic file when one fits.
+          When creating or adding to a topic file, provide description (one concise English sentence explaining what it stores), type (user/feedback/project/reference), and bilingual frontmatter `keywords` MUST include BOTH core English terms AND 4–8 high-frequency colloquial Chinese synonyms/trigger words so natural Chinese questions reliably recall English-normalized memories.
+          Example: if the entry is "User is lactose intolerant and prefers oat milk", `keywords` MUST include both English core terms and 4–8 colloquial Chinese triggers such as ["coffee", "oat milk", "lactose", "咖啡", "燕麦奶", "乳糖不耐", "忌口", "牛奶"].
+          Prefer adding to an existing topic file when one fits.
 
         Reconciling with existing memory:
         - If an existing entry changed or is wrong (moved cities, changed jobs, updated preference, project status changed), put it in replace: file is the target file, old is exact text currently in that file, new is the updated complete statement.
@@ -194,7 +207,7 @@ public struct MemoryExtractor: Sendable {
         Output ONLY a single JSON object with no extra text; output {"add":[],"replace":[],"remove":[]} when nothing needs updating.
         Example:
         {"add":[{"file":"MEMORY.md","section":"Preferences","content":"When discussing technical proposals, the user prefers a brief conclusion and key trade-offs first rather than a long walkthrough"},
-                {"file":"projects.md","description":"Ongoing work and personal projects","type":"project","keywords":["Asky","memory","macOS"],"content":"Since 2026-12, the user has been improving long-term memory in the personal assistant Asky"}],
+                {"file":"projects.md","description":"Ongoing work and personal projects","type":"project","keywords":["Asky","memory","macOS","记忆","长期记忆","个人助理","项目","开发"],"content":"Since 2026-12, the user has been improving long-term memory in the personal assistant Asky"}],
          "replace":[{"file":"MEMORY.md","old":"User lives in Shanghai","new":"User lives in Hangzhou"}],
          "remove":[{"file":"projects.md","old":"User is working on Project Orion"}]}
         At most 5 items per array.

@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Contracts
 import ToolService
 
@@ -278,27 +279,89 @@ struct StableHasher {
     var hex: String { String(value, radix: 16) }
 }
 
+/// Errors surfaced by `ChatCompletionClient` with HTTP status + redacted body summary or stream timeout details.
+public enum ChatCompletionError: LocalizedError, Sendable, Equatable {
+    case httpStatus(code: Int, bodySummary: String)
+    case idleTimeout(seconds: TimeInterval)
+    case streamError(String)
+    case malformedResponse(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .httpStatus(let code, let summary):
+            return summary.isEmpty
+                ? "Chat completion failed with HTTP \(code)"
+                : "Chat completion failed with HTTP \(code): \(summary)"
+        case .idleTimeout(let seconds):
+            return "Chat completion stream stalled for \(Int(seconds.rounded()))s without model output"
+        case .streamError(let message):
+            return "Chat completion stream error: \(message)"
+        case .malformedResponse(let detail):
+            return "Chat completion returned malformed response: \(detail)"
+        }
+    }
+}
+
 /// OpenAI-compatible chat completions call, the same protocol the configured runtime uses.
+/// Defaults to SSE streaming (`"stream": true`) with a 120s idle-frame deadline renewed on every
+/// content or reasoning delta, falls back transparently to non-streaming `application/json` responses,
+/// performs a single exponential-backoff retry on HTTP 429/502/503/504, and preserves redacted error summaries.
 public struct ChatCompletionClient: Sendable {
+    public static let defaultIdleTimeout: TimeInterval = ModelHTTPConnection.Timeouts.streaming.stall
+    public static let retryableStatusCodes: Set<Int> = [429, 502, 503, 504]
+    private static let maxResponseBytes = 2 * 1024 * 1024
+    private static let maxErrorBodyBytes = 4096
+
     public var baseURL: URL
     public var model: String
     public var apiKey: String
+    /// Idle deadline between meaningful model frames (content/reasoning deltas). Default is 120s.
+    public var idleTimeout: TimeInterval
+    /// Maximum number of retries for transient HTTP 429/502/503/504 responses. Default is 1 (single retry).
+    public var maxRetries: Int
+    /// Base delay (in seconds) for exponential backoff (`retryBaseDelay * 2^attempt`). Default is 1.0s.
+    public var retryBaseDelay: TimeInterval
+
     public init(baseURL: URL, model: String, apiKey: String) {
         self.baseURL = baseURL
         self.model = model
         self.apiKey = apiKey
+        self.idleTimeout = Self.defaultIdleTimeout
+        self.maxRetries = 1
+        self.retryBaseDelay = 1.0
+    }
+
+    public init(
+        baseURL: URL,
+        model: String,
+        apiKey: String,
+        idleTimeout: TimeInterval,
+        maxRetries: Int = 1,
+        retryBaseDelay: TimeInterval = 1.0
+    ) {
+        self.baseURL = baseURL
+        self.model = model
+        self.apiKey = apiKey
+        self.idleTimeout = max(0.05, idleTimeout)
+        self.maxRetries = max(0, maxRetries)
+        self.retryBaseDelay = max(0, retryBaseDelay)
     }
 
     public func complete(system: String, user: String, maxTokens: Int = 2048) async throws -> String {
         let endpoint = try ModelHTTPConnection.endpoint(baseURL.absoluteString)
-        var req = URLRequest(url: endpoint, timeoutInterval: 90)
+        let stall = max(0.05, idleTimeout)
+        var req = URLRequest(url: endpoint, timeoutInterval: stall)
         req.httpMethod = "POST"
         req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("text/event-stream, application/json", forHTTPHeaderField: "Accept")
         let tokenKey = ModelHTTPConnection.usesMaxCompletionTokens(endpoint: endpoint, model: model)
             ? "max_completion_tokens" : "max_tokens"
         var body: [String: Any] = [
-            "model": model, "temperature": 0.2, tokenKey: maxTokens,
+            "model": model,
+            "temperature": 0.2,
+            tokenKey: maxTokens,
+            "stream": true,
             "messages": [["role": "system", "content": system], ["role": "user", "content": user]],
         ]
         if ModelHTTPConnection.usesOpenAIReasoningEffortNone(endpoint: endpoint, model: model) {
@@ -316,16 +379,334 @@ public struct ChatCompletionClient: Sendable {
             }
         }
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, resp) = try await ModelHTTPConnection.data(for: req)
-        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw URLError(.badServerResponse)
+
+        let connection = ModelHTTPConnection(timeouts: .init(stall: stall, total: nil))
+        defer { connection.session.invalidateAndCancel() }
+
+        let totalAttempts = max(0, maxRetries)
+        for attempt in 0...totalAttempts {
+            try Task.checkCancellation()
+            let (stream, resp) = try await connection.session.bytes(for: req)
+            let taskHandle = ChatStreamTaskHandle(stream.task)
+            defer { taskHandle.cancel() }
+
+            guard let http = resp as? HTTPURLResponse else {
+                throw ChatCompletionError.malformedResponse("non-HTTP response")
+            }
+
+            if !(200..<300).contains(http.statusCode) {
+                let errorData = try await Self.readErrorBody(stream: stream, taskHandle: taskHandle, stall: stall)
+                let summary = Self.summarizeErrorBody(errorData, apiKey: apiKey)
+                if attempt < totalAttempts, Self.retryableStatusCodes.contains(http.statusCode) {
+                    let delay = Self.retryDelay(attempt: attempt, baseDelay: retryBaseDelay)
+                    if delay > 0 {
+                        try await Task.sleep(nanoseconds: UInt64((delay * 1_000_000_000).rounded()))
+                    }
+                    continue
+                }
+                throw ChatCompletionError.httpStatus(code: http.statusCode, bodySummary: summary)
+            }
+
+            let raw = try await withTaskCancellationHandler {
+                let deadline = ChatIdleFrameDeadline(stall: stall)
+                let watchdog = Task { await deadline.watch(taskHandle) }
+                defer { watchdog.cancel() }
+                do {
+                    let text = try await Self.consumeResponse(
+                        stream: stream,
+                        http: http,
+                        taskHandle: taskHandle,
+                        deadline: deadline,
+                        apiKey: apiKey
+                    )
+                    if deadline.expired {
+                        throw ChatCompletionError.idleTimeout(seconds: stall)
+                    }
+                    return text
+                } catch {
+                    try Task.checkCancellation()
+                    if deadline.expired {
+                        throw ChatCompletionError.idleTimeout(seconds: stall)
+                    }
+                    if let urlError = error as? URLError, urlError.code == .timedOut {
+                        throw ChatCompletionError.idleTimeout(seconds: stall)
+                    }
+                    throw error
+                }
+            } onCancel: {
+                taskHandle.cancel()
+            }
+
+            return Self.stripThinking(raw)
         }
-        struct Body: Decodable {
-            struct Choice: Decodable { struct Message: Decodable { var content: String? }; var message: Message }
-            var choices: [Choice]
+
+        throw ChatCompletionError.malformedResponse("exhausted retry attempts")
+    }
+
+    /// Exponential backoff delay for retry attempt `0, 1, ...` (`baseDelay * 2^attempt`).
+    static func retryDelay(attempt: Int, baseDelay: TimeInterval) -> TimeInterval {
+        max(0, baseDelay) * pow(2.0, Double(max(0, attempt)))
+    }
+
+    private static func readErrorBody(
+        stream: URLSession.AsyncBytes,
+        taskHandle: ChatStreamTaskHandle,
+        stall: TimeInterval
+    ) async throws -> Data {
+        let deadline = ChatIdleFrameDeadline(stall: min(stall, 15))
+        let watchdog = Task { await deadline.watch(taskHandle) }
+        defer { watchdog.cancel() }
+        var data = Data()
+        do {
+            for try await byte in stream {
+                data.append(byte)
+                if data.count >= maxErrorBodyBytes {
+                    taskHandle.cancel()
+                    break
+                }
+            }
+        } catch {
+            // If we already captured partial error body before cancel/EOF, preserve it.
+            if data.isEmpty, !(error is CancellationError) {
+                return data
+            }
         }
-        let raw = try JSONDecoder().decode(Body.self, from: data).choices.first?.message.content ?? ""
-        return Self.stripThinking(raw)
+        return data
+    }
+
+    private static func consumeResponse(
+        stream: URLSession.AsyncBytes,
+        http: HTTPURLResponse,
+        taskHandle: ChatStreamTaskHandle,
+        deadline: ChatIdleFrameDeadline,
+        apiKey: String
+    ) async throws -> String {
+        let contentType = http.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
+        if contentType.contains("application/json") {
+            var jsonData = Data()
+            for try await byte in stream {
+                try Task.checkCancellation()
+                jsonData.append(byte)
+                guard jsonData.count <= maxResponseBytes else {
+                    throw ChatCompletionError.malformedResponse("JSON payload exceeded size limit")
+                }
+            }
+            return try Self.decodeNonStreamingJSON(jsonData, apiKey: apiKey)
+        }
+
+        var accumulated = ""
+        var lineBytes = Data()
+        var pendingEventLines: [String] = []
+        var rawFallbackLines: [String] = []
+        var sawSSEData = false
+        var totalBytes = 0
+
+        func flushPendingEvent() throws {
+            guard !pendingEventLines.isEmpty else { return }
+            let joined = pendingEventLines.joined(separator: "\n")
+            pendingEventLines.removeAll(keepingCapacity: true)
+            let result = try Self.processSSEPayload(joined, apiKey: apiKey)
+            if !result.content.isEmpty {
+                accumulated += result.content
+            }
+            if result.renewDeadline {
+                deadline.advance()
+            }
+        }
+
+        func handleLine(_ rawLine: String) throws -> Bool {
+            if rawLine.isEmpty {
+                try flushPendingEvent()
+                return false
+            }
+            // SSE comment / heartbeat (`: keep-alive`) must NOT renew the model idle deadline.
+            if rawLine.hasPrefix(":") {
+                return false
+            }
+            if rawLine.hasPrefix("data:") {
+                sawSSEData = true
+                let payload = String(rawLine.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+                if payload == "[DONE]" {
+                    try flushPendingEvent()
+                    deadline.advance()
+                    taskHandle.cancel()
+                    return true
+                }
+                guard !payload.isEmpty else { return false }
+                if pendingEventLines.isEmpty,
+                   let json = try? JSONDecoder().decode(JSONValue.self, from: Data(payload.utf8)) {
+                    let result = try Self.extractChunk(from: json, apiKey: apiKey)
+                    if !result.content.isEmpty {
+                        accumulated += result.content
+                    }
+                    if result.renewDeadline {
+                        deadline.advance()
+                    }
+                } else {
+                    pendingEventLines.append(payload)
+                }
+                return false
+            }
+            if rawLine.hasPrefix("event:") || rawLine.hasPrefix("id:") || rawLine.hasPrefix("retry:") {
+                return false
+            }
+            if !sawSSEData {
+                rawFallbackLines.append(rawLine)
+            }
+            return false
+        }
+
+        for try await byte in stream {
+            try Task.checkCancellation()
+            totalBytes += 1
+            guard totalBytes <= maxResponseBytes else {
+                throw ChatCompletionError.malformedResponse("stream exceeded size limit")
+            }
+            if byte == 0x0A { // '\n'
+                if lineBytes.last == 0x0D { lineBytes.removeLast() }
+                let line = String(decoding: lineBytes, as: UTF8.self)
+                lineBytes.removeAll(keepingCapacity: true)
+                if try handleLine(line) {
+                    break
+                }
+            } else {
+                lineBytes.append(byte)
+            }
+        }
+
+        if !lineBytes.isEmpty {
+            if lineBytes.last == 0x0D { lineBytes.removeLast() }
+            let trailing = String(decoding: lineBytes, as: UTF8.self)
+            _ = try handleLine(trailing)
+        }
+        try flushPendingEvent()
+
+        if !sawSSEData, !rawFallbackLines.isEmpty {
+            let fallbackText = rawFallbackLines.joined(separator: "\n")
+            return try Self.decodeNonStreamingJSON(Data(fallbackText.utf8), apiKey: apiKey)
+        }
+        return accumulated
+    }
+
+    private struct SSEChunkResult {
+        var content: String
+        var renewDeadline: Bool
+    }
+
+    private static func processSSEPayload(_ payload: String, apiKey: String) throws -> SSEChunkResult {
+        guard let data = payload.data(using: .utf8),
+              let json = try? JSONDecoder().decode(JSONValue.self, from: data) else {
+            return SSEChunkResult(content: "", renewDeadline: false)
+        }
+        return try extractChunk(from: json, apiKey: apiKey)
+    }
+
+    private static func extractChunk(from json: JSONValue, apiKey: String) throws -> SSEChunkResult {
+        if let err = json["error"] {
+            throw ChatCompletionError.streamError(summarizeErrorValue(err, apiKey: apiKey))
+        }
+        guard let choices = json["choices"]?.arrayValue, let first = choices.first else {
+            return SSEChunkResult(content: "", renewDeadline: false)
+        }
+        let delta = first["delta"] ?? first["message"]
+        var content = ""
+        var hasActivity = false
+
+        if let text = extractTextContent(delta?["content"]) {
+            content += text
+            if !text.isEmpty { hasActivity = true }
+        }
+        if let reasoning = delta?["reasoning_content"]?.stringValue ?? delta?["reasoning"]?.stringValue,
+           !reasoning.isEmpty {
+            hasActivity = true
+        }
+        if delta?["role"]?.stringValue != nil || first["finish_reason"]?.stringValue != nil {
+            hasActivity = true
+        }
+        return SSEChunkResult(content: content, renewDeadline: hasActivity)
+    }
+
+    private static func decodeNonStreamingJSON(_ data: Data, apiKey: String) throws -> String {
+        guard let json = try? JSONDecoder().decode(JSONValue.self, from: data) else {
+            let snippet = summarizeErrorBody(data, apiKey: apiKey)
+            throw ChatCompletionError.malformedResponse(snippet.isEmpty ? "invalid JSON body" : snippet)
+        }
+        if let err = json["error"] {
+            throw ChatCompletionError.streamError(summarizeErrorValue(err, apiKey: apiKey))
+        }
+        guard let first = json["choices"]?.arrayValue?.first else {
+            return ""
+        }
+        if let text = extractTextContent(first["message"]?["content"]) {
+            return text
+        }
+        if let text = extractTextContent(first["delta"]?["content"]) {
+            return text
+        }
+        return ""
+    }
+
+    private static func extractTextContent(_ value: JSONValue?) -> String? {
+        guard let value else { return nil }
+        if let str = value.stringValue {
+            return str
+        }
+        if let parts = value.arrayValue {
+            let joined = parts.compactMap { part -> String? in
+                part["text"]?.stringValue ?? part["content"]?.stringValue
+            }.joined()
+            return joined
+        }
+        return nil
+    }
+
+    static func summarizeErrorBody(_ data: Data, apiKey: String) -> String {
+        guard !data.isEmpty else { return "" }
+        if let json = try? JSONDecoder().decode(JSONValue.self, from: data) {
+            if let err = json["error"] {
+                let summarized = summarizeErrorValue(err, apiKey: apiKey)
+                if !summarized.isEmpty { return summarized }
+            }
+            let direct = summarizeErrorValue(json, apiKey: apiKey)
+            if !direct.isEmpty { return direct }
+        }
+        let raw = String(decoding: data.prefix(1024), as: UTF8.self)
+        return sanitizeSummary(raw, apiKey: apiKey)
+    }
+
+    private static func summarizeErrorValue(_ value: JSONValue, apiKey: String) -> String {
+        if let str = value.stringValue {
+            return sanitizeSummary(str, apiKey: apiKey)
+        }
+        if let obj = value.objectValue {
+            let orderedKeys = ["message", "detail", "type", "code", "status"]
+            var parts: [String] = []
+            for key in orderedKeys {
+                if let text = obj[key]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !text.isEmpty, !parts.contains(text) {
+                    parts.append(text)
+                }
+            }
+            if !parts.isEmpty {
+                return sanitizeSummary(parts.joined(separator: " | "), apiKey: apiKey)
+            }
+        }
+        return ""
+    }
+
+    private static func sanitizeSummary(_ raw: String, apiKey: String) -> String {
+        var text = raw
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        if !apiKey.isEmpty {
+            text = text.replacingOccurrences(of: apiKey, with: "[redacted]")
+        }
+        if let regex = try? NSRegularExpression(pattern: #"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+|\bsk-[A-Za-z0-9_-]{8,}\b"#) {
+            let range = NSRange(location: 0, length: text.utf16.count)
+            text = regex.stringByReplacingMatches(in: text, range: range, withTemplate: "[redacted]")
+        }
+        return text.count <= 320 ? text : String(text.prefix(320))
     }
 
     /// Removes `<think>...</think>` blocks emitted by reasoning models before downstream JSON parsing.
@@ -337,4 +718,52 @@ public struct ChatCompletionClient: Sendable {
         }
         return out.trimmingCharacters(in: .whitespacesAndNewlines)
     }
+}
+
+/// Application-level idle deadline renewed only when model content or reasoning deltas arrive.
+private final class ChatIdleFrameDeadline: Sendable {
+    private let stall: Duration
+    private let deadline: OSAllocatedUnfairLock<ContinuousClock.Instant?>
+
+    init(stall seconds: TimeInterval) {
+        self.stall = .seconds(seconds)
+        self.deadline = OSAllocatedUnfairLock(initialState: .now + .seconds(seconds))
+    }
+
+    var expired: Bool {
+        deadline.withLock { $0 == nil }
+    }
+
+    func advance() {
+        deadline.withLock {
+            if $0 != nil {
+                $0 = .now + stall
+            }
+        }
+    }
+
+    func watch(_ handle: ChatStreamTaskHandle) async {
+        while let next = deadline.withLock({ $0 }) {
+            do {
+                try await Task.sleep(until: next, clock: .continuous)
+            } catch {
+                return
+            }
+            let didExpire = deadline.withLock { current in
+                guard current == next else { return false }
+                current = nil
+                return true
+            }
+            if didExpire {
+                handle.cancel()
+                return
+            }
+        }
+    }
+}
+
+private final class ChatStreamTaskHandle: @unchecked Sendable {
+    private let task: URLSessionTask
+    init(_ task: URLSessionTask) { self.task = task }
+    func cancel() { task.cancel() }
 }

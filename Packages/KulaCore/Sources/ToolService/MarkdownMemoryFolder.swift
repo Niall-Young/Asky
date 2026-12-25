@@ -1,4 +1,6 @@
 import Foundation
+import NaturalLanguage
+import os
 import Contracts
 import LocalStore
 
@@ -10,6 +12,15 @@ public struct MarkdownMemoryFolder: Sendable {
     public static let directoryName = "Memory"
     public static let indexName = "MEMORY.md"
     public static let soulName = "SOUL.md"
+    public static let archiveDirectoryName = ".archive"
+    /// Soft-archived memory entries and retired topic files are retained for 30 days before auto-purge.
+    public static let archiveRetention: TimeInterval = 30 * 24 * 3600
+    /// Minimum session idle duration (30 minutes) before background automatic updates may write `SOUL.md`,
+    /// preventing mid-conversation System Prompt mutations from busting prompt prefix KV cache.
+    public static let soulQuietPeriod: TimeInterval = 30 * 60
+    public static let pendingSoulContentKey = "memory.soul.pendingContent"
+    public static let pendingSoulBaseHashKey = "memory.soul.pendingBaseHash"
+    public static let lastActiveConversationAtKey = "memory.soul.lastActiveConversationAt"
     public static let sections = ["About Me", "Preferences"]
     public static let topicsSection = "Topic Files"
     static let legacySectionAliases: [String: String] = [
@@ -66,6 +77,45 @@ public struct MarkdownMemoryFolder: Sendable {
         }
     }
 
+    public struct ArchivedMemoryItem: Equatable, Sendable, Identifiable {
+        public enum Kind: String, Codable, Sendable {
+            case topicFile = "topic"
+            case entry = "entry"
+        }
+
+        public var id: String
+        public var archiveFile: String
+        public var originalFile: String
+        public var section: String?
+        public var kind: Kind
+        public var archivedAt: Date
+        public var content: String
+
+        public init(
+            id: String,
+            archiveFile: String,
+            originalFile: String,
+            section: String? = nil,
+            kind: Kind,
+            archivedAt: Date,
+            content: String
+        ) {
+            self.id = id
+            self.archiveFile = archiveFile
+            self.originalFile = originalFile
+            self.section = section
+            self.kind = kind
+            self.archivedAt = archivedAt
+            self.content = content
+        }
+    }
+
+    public enum SoulBackgroundWriteOutcome: Sendable, Equatable {
+        case applied
+        case deferredUntilQuiet(lastActiveAt: Date)
+        case unchanged
+    }
+
     public let root: URL
     private static let lock = NSLock()
 
@@ -74,6 +124,7 @@ public struct MarkdownMemoryFolder: Sendable {
 
     public var indexURL: URL { root.appendingPathComponent(Self.indexName) }
     public var soulURL: URL { root.appendingPathComponent(Self.soulName) }
+    public var archiveDirectoryURL: URL { root.appendingPathComponent(Self.archiveDirectoryName, isDirectory: true) }
 
     public static let template = """
         # Asky Memory
@@ -149,13 +200,93 @@ public struct MarkdownMemoryFolder: Sendable {
         (try? String(contentsOf: soulURL, encoding: .utf8)) ?? ""
     }
 
-    /// Writes `SOUL.md` atomically. Only user/settings actions should call this.
+    /// Writes `SOUL.md` atomically. Foreground user/settings actions should call this directly.
+    /// Background automatic updates MUST go through `writeSoulAutomatically(_:in:quietPeriod:now:)` so they
+    /// respect the 30-minute conversation quiet gate and never bust KV cache mid-conversation.
     public func writeSoul(_ content: String) throws {
         try Self.lock.withLock {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             let normalized = content.hasSuffix("\n") ? content : content + "\n"
             try normalized.write(to: soulURL, atomically: true, encoding: .utf8)
         }
+    }
+
+    /// Returns the most recent conversation activity timestamp recorded in `store`, if any.
+    public static func latestConversationActivity(in store: LocalStore) -> Date? {
+        let msgDate = (try? store.db.query(
+            "SELECT MAX(created_at) AS latest FROM messages WHERE role IN ('user', 'assistant', 'tool')"
+        ))?.first?.date("latest")
+        let convDate = (try? store.db.query(
+            "SELECT MAX(updated_at) AS latest FROM conversations"
+        ))?.first?.date("latest")
+        let explicitDate = store.setting(lastActiveConversationAtKey)
+            .flatMap(Double.init)
+            .map(Date.init(timeIntervalSince1970:))
+        return [msgDate, convDate, explicitDate].compactMap { $0 }.max()
+    }
+
+    /// Returns true when at least `quietPeriod` (default 30 minutes) has elapsed since the most recent active conversation,
+    /// or when no conversation activity has been recorded yet.
+    public static func isSoulQuietPeriodSatisfied(
+        in store: LocalStore,
+        quietPeriod: TimeInterval = soulQuietPeriod,
+        now: Date = Date()
+    ) -> Bool {
+        guard let lastActive = latestConversationActivity(in: store) else { return true }
+        return now.timeIntervalSince(lastActive) >= quietPeriod
+    }
+
+    /// Background automatic write gate for `SOUL.md`: writes to disk only when the user has been idle from
+    /// active dialogue for at least `quietPeriod` (default 30 minutes). Otherwise stages the update in `store`
+    /// without mutating `SOUL.md` on disk, preserving System Prompt prefix KV cache during active chats.
+    @discardableResult
+    public func writeSoulAutomatically(
+        _ content: String,
+        in store: LocalStore,
+        quietPeriod: TimeInterval = soulQuietPeriod,
+        now: Date = Date()
+    ) throws -> SoulBackgroundWriteOutcome {
+        let normalized = content.hasSuffix("\n") ? content : content + "\n"
+        let current = readSoul()
+        if current == normalized {
+            store.setSetting(Self.pendingSoulContentKey, nil)
+            store.setSetting(Self.pendingSoulBaseHashKey, nil)
+            return .unchanged
+        }
+        if let lastActive = Self.latestConversationActivity(in: store),
+           now.timeIntervalSince(lastActive) < quietPeriod {
+            store.setSetting(Self.pendingSoulContentKey, normalized)
+            store.setSetting(Self.pendingSoulBaseHashKey, Self.contentDigest(current))
+            return .deferredUntilQuiet(lastActiveAt: lastActive)
+        }
+        try writeSoul(normalized)
+        store.setSetting(Self.pendingSoulContentKey, nil)
+        store.setSetting(Self.pendingSoulBaseHashKey, nil)
+        return .applied
+    }
+
+    /// Flushes any staged background `SOUL.md` update once the 30-minute conversation quiet period has elapsed.
+    /// Drops the staged update without clobbering if the user manually edited `SOUL.md` in the meantime.
+    @discardableResult
+    public func flushPendingSoulIfQuiet(
+        in store: LocalStore,
+        quietPeriod: TimeInterval = soulQuietPeriod,
+        now: Date = Date()
+    ) throws -> Bool {
+        guard let pending = store.setting(Self.pendingSoulContentKey), !pending.isEmpty else { return false }
+        guard Self.isSoulQuietPeriodSatisfied(in: store, quietPeriod: quietPeriod, now: now) else { return false }
+        let current = readSoul()
+        if let expectedBaseHash = store.setting(Self.pendingSoulBaseHashKey),
+           Self.contentDigest(current) != expectedBaseHash {
+            // User manually edited SOUL.md while the background update was deferred; keep user's edit.
+            store.setSetting(Self.pendingSoulContentKey, nil)
+            store.setSetting(Self.pendingSoulBaseHashKey, nil)
+            return false
+        }
+        try writeSoul(pending)
+        store.setSetting(Self.pendingSoulContentKey, nil)
+        store.setSetting(Self.pendingSoulBaseHashKey, nil)
+        return true
     }
 
     /// Creates `SOUL.md` from `defaultContent` when missing.
@@ -190,12 +321,13 @@ public struct MarkdownMemoryFolder: Sendable {
         return (try? String(contentsOf: root.appendingPathComponent(name), encoding: .utf8)) ?? ""
     }
 
-    /// Topic files in the folder, newest first. Excludes `MEMORY.md` and `SOUL.md`.
+    /// Topic files in the folder, newest first. Excludes `MEMORY.md`, `SOUL.md`, and hidden entries (`.archive`, `.previous`).
     public func topicFiles() -> [String] {
         let keys: [URLResourceKey] = [.contentModificationDateKey]
         let urls = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: keys)) ?? []
         return urls.filter {
-            $0.pathExtension == "md"
+            !$0.lastPathComponent.hasPrefix(".")
+                && $0.pathExtension == "md"
                 && $0.lastPathComponent != Self.indexName
                 && $0.lastPathComponent.caseInsensitiveCompare(Self.soulName) != .orderedSame
         }
@@ -234,7 +366,7 @@ public struct MarkdownMemoryFolder: Sendable {
         guard !line.isEmpty else { throw EditError.empty }
         let name = try Self.fileName(file)
         try ensureExists()
-        return try Self.lock.withLock {
+        let added = try Self.lock.withLock {
             if name == Self.indexName {
                 let heading = Self.canonicalSection(section)
                 return try update(Self.indexName) { Self.append("- " + line, under: heading, in: &$0) }
@@ -242,7 +374,7 @@ public struct MarkdownMemoryFolder: Sendable {
             let summary = Self.oneLine(description ?? "")
             let cleanKeywords = keywords.map { Self.oneLine($0) }.filter { !$0.isEmpty }
             let stamp = Self.isoDay(now)
-            let added = try update(name) { text in
+            let wrote = try update(name) { text in
                 guard !text.contains(line) else { return false }
                 if text.isEmpty {
                     if type != nil || !cleanKeywords.isEmpty {
@@ -268,8 +400,12 @@ public struct MarkdownMemoryFolder: Sendable {
                 let entry = "- [\(name)](\(name))" + (summary.isEmpty ? "" : " — \(summary)")
                 return Self.append(entry, under: Self.topicsSection, in: &index)
             }
-            return added
+            return wrote
         }
+        if added {
+            MemorySemanticEngine.shared.invalidate(rootPath: root.path, file: name)
+        }
+        return added
     }
 
     private static func frontmatter(in text: String) -> (block: Substring, rest: Substring)? {
@@ -314,26 +450,107 @@ public struct MarkdownMemoryFolder: Sendable {
         return meta
     }
 
-    /// Keyword search across `MEMORY.md` and all topic files (never searches `SOUL.md`).
+    /// Hybrid cross-lingual search across `MEMORY.md` and all topic files (never searches `SOUL.md` or `.archive/`).
+    /// Combines bilingual lexical matching, cross-lingual stem/concept expansion, and cached macOS `NaturalLanguage`
+    /// (`NLEmbedding`) cosine similarity without ever blocking the main thread or Swift's cooperative pool (E27/E30).
+    /// Cold embeddings are warmed asynchronously on a GCD utility queue; use `searchAsync(_:limit:)` to await fresh
+    /// `NLEmbedding` scoring off the cooperative pool.
     public func search(_ query: String, limit: Int = 8) -> [SearchHit] {
-        let tokens = Self.queryTokens(query)
-        guard !tokens.isEmpty, limit > 0 else { return [] }
+        performSearch(query, limit: limit, allowSynchronousEmbedding: false)
+    }
+
+    /// Labeled `query:` convenience overload for `search(_:limit:)`.
+    public func search(query: String, limit: Int = 8) -> [SearchHit] {
+        search(query, limit: limit)
+    }
+
+    /// Offloads filesystem reads and batched `NaturalLanguage` embedding similarity to a GCD utility queue (E27).
+    public func searchAsync(_ query: String, limit: Int = 8) async -> [SearchHit] {
+        (try? await blockingWork {
+            self.performSearch(query, limit: limit, allowSynchronousEmbedding: true)
+        }) ?? []
+    }
+
+    private func performSearch(_ query: String, limit: Int, allowSynchronousEmbedding: Bool) -> [SearchHit] {
+        let profile = MemoryCrossLingualQuery(query: query)
+        guard !profile.isEmpty, limit > 0 else { return [] }
         let files = [Self.indexName] + topicFiles()
-        var hits: [SearchHit] = []
+        var snapshots: [(file: String, text: String, meta: TopicMetadata)] = []
         for file in files {
             let text = read(file)
             guard !text.isEmpty else { continue }
-            let lines = text.components(separatedBy: "\n")
+            snapshots.append((file, text, topicMetadata(file)))
+        }
+        guard !snapshots.isEmpty else { return [] }
+
+        if !allowSynchronousEmbedding {
+            MemorySemanticEngine.shared.scheduleWarmUp(
+                rootPath: root.path,
+                files: snapshots.map { ($0.file, $0.text, $0.meta) },
+                query: profile
+            )
+        }
+
+        var hits: [SearchHit] = []
+        for snap in snapshots {
+            let lines = snap.text.components(separatedBy: "\n")
+            let metaText = ([snap.file.hasSuffix(".md") ? String(snap.file.dropLast(3)) : snap.file,
+                             snap.meta.description] + snap.meta.keywords).joined(separator: " ").lowercased()
+
+            var bodyLines: [(index: Int, trimmed: String)] = []
+            var inFrontmatter = false
             for (idx, line) in lines.enumerated() {
                 let trimmed = line.trimmingCharacters(in: .whitespaces)
+                if idx == 0 && trimmed == "---" {
+                    inFrontmatter = true
+                    continue
+                }
+                if inFrontmatter {
+                    if trimmed == "---" { inFrontmatter = false }
+                    continue
+                }
                 guard !trimmed.isEmpty, trimmed != "---" else { continue }
+                bodyLines.append((idx, trimmed))
+            }
+
+            // Prepare topic + all body-line vectors in at most ONE batched `queue.sync` per file (only when
+            // `allowSynchronousEmbedding == true` inside GCD `blockingWork`; pure lock-read otherwise).
+            let batch = MemorySemanticEngine.shared.prepareFileSearchBatch(
+                rootPath: root.path,
+                file: snap.file,
+                text: snap.text,
+                description: metaText,
+                keywords: snap.meta.keywords,
+                bodyLines: bodyLines,
+                query: profile,
+                allowSynchronousEmbedding: allowSynchronousEmbedding
+            )
+            let fileMetaBoost = MemorySemanticEngine.fileTopicBoost(
+                metaText: metaText,
+                query: profile,
+                fileCache: batch.fileCache,
+                queryCache: batch.queryCache
+            )
+
+            for (idx, trimmed) in bodyLines {
                 let lower = trimmed.lowercased()
-                let score = Self.matchScore(lower: lower, tokens: tokens)
+                let lexical = Self.hybridLexicalScore(lower: lower, query: profile)
+                let semantic = MemorySemanticEngine.lineSemanticBonus(
+                    lineIndex: idx,
+                    fileCache: batch.fileCache,
+                    queryCache: batch.queryCache
+                )
+                // When the file's bilingual frontmatter strongly matches the query (e.g. Chinese keywords
+                // pointing to an English topic file), surface its bullet lines even if the line itself is English-only.
+                let bulletMetaBonus = (trimmed.hasPrefix("- ") && fileMetaBoost >= 4 && (lexical > 0 || semantic > 0 || lines.count <= 25))
+                    ? min(3, fileMetaBoost / 2)
+                    : 0
+                let score = lexical + semantic + bulletMetaBonus
                 guard score > 0 else { continue }
                 let prev = idx > 0 ? lines[idx - 1].trimmingCharacters(in: .whitespaces) : ""
                 let next = idx + 1 < lines.count ? lines[idx + 1].trimmingCharacters(in: .whitespaces) : ""
                 let snippet = [prev, trimmed, next].filter { !$0.isEmpty && $0 != "---" }.joined(separator: "\n")
-                hits.append(SearchHit(file: file, lineNumber: idx + 1, snippet: snippet, score: score))
+                hits.append(SearchHit(file: snap.file, lineNumber: idx + 1, snippet: snippet, score: score))
             }
         }
         return hits.sorted { lhs, rhs in
@@ -343,28 +560,72 @@ public struct MarkdownMemoryFolder: Sendable {
         }.prefix(limit).map { $0 }
     }
 
-    /// Lightweight per-turn pre-recall of relevant topic files based on filename, frontmatter description/keywords, and body matches.
+    /// Lightweight per-turn pre-recall of relevant topic files based on bilingual frontmatter description/keywords,
+    /// cross-lingual stem/concept expansion, body matches, and cached `NaturalLanguage` (`NLEmbedding`) similarity.
+    /// Never blocks the main thread or Swift's cooperative pool (E27/E30); cold embeddings warm asynchronously on GCD.
     public func relevantTopics(for query: String, limit: Int = 2, maxCharacters: Int = 3000) -> [(file: String, text: String)] {
-        let tokens = Self.queryTokens(query)
-        guard !tokens.isEmpty, limit > 0, maxCharacters > 0 else { return [] }
+        performRelevantTopics(for: query, limit: limit, maxCharacters: maxCharacters, allowSynchronousEmbedding: false)
+    }
+
+    /// Offloads topic pre-recall and `NaturalLanguage` semantic scoring to a GCD utility queue (E27).
+    public func relevantTopicsAsync(for query: String, limit: Int = 2, maxCharacters: Int = 3000) async -> [(file: String, text: String)] {
+        (try? await blockingWork {
+            self.performRelevantTopics(for: query, limit: limit, maxCharacters: maxCharacters, allowSynchronousEmbedding: true)
+        }) ?? []
+    }
+
+    private func performRelevantTopics(
+        for query: String,
+        limit: Int,
+        maxCharacters: Int,
+        allowSynchronousEmbedding: Bool
+    ) -> [(file: String, text: String)] {
+        let profile = MemoryCrossLingualQuery(query: query)
+        guard !profile.isEmpty, limit > 0, maxCharacters > 0 else { return [] }
         let topics = topicFiles()
         guard !topics.isEmpty else { return [] }
-        var scored: [(file: String, text: String, score: Int)] = []
+
+        var snapshots: [(file: String, text: String, meta: TopicMetadata)] = []
         for file in topics {
             let text = read(file)
             guard !text.isEmpty else { continue }
-            let meta = topicMetadata(file)
-            let stem = file.hasSuffix(".md") ? String(file.dropLast(3)) : file
-            let metaText = ([stem, meta.description] + meta.keywords).joined(separator: " ").lowercased()
-            let metaScore = Self.matchScore(lower: metaText, tokens: tokens) * 3
-            let bodyScore = Self.matchScore(lower: text.lowercased(), tokens: tokens)
-            let total = metaScore + bodyScore
+            snapshots.append((file, text, topicMetadata(file)))
+        }
+        guard !snapshots.isEmpty else { return [] }
+
+        if !allowSynchronousEmbedding {
+            MemorySemanticEngine.shared.scheduleWarmUp(
+                rootPath: root.path,
+                files: snapshots.map { ($0.file, $0.text, $0.meta) },
+                query: profile
+            )
+        }
+
+        var scored: [(file: String, text: String, score: Int)] = []
+        for snap in snapshots {
+            let stem = snap.file.hasSuffix(".md") ? String(snap.file.dropLast(3)) : snap.file
+            let metaText = ([stem, snap.meta.description] + snap.meta.keywords).joined(separator: " ").lowercased()
+            let metaLexical = Self.hybridLexicalScore(lower: metaText, query: profile) * 3
+            let bodyLexical = Self.hybridLexicalScore(lower: snap.text.lowercased(), query: profile)
+            let semanticScore = MemorySemanticEngine.shared.topicSemanticScore(
+                rootPath: root.path,
+                file: snap.file,
+                text: snap.text,
+                description: snap.meta.description,
+                keywords: snap.meta.keywords,
+                query: profile,
+                allowSynchronousEmbedding: allowSynchronousEmbedding
+            )
+            let total = metaLexical + bodyLexical + semanticScore
             guard total >= 2 else { continue }
-            scored.append((file, text, total))
+            scored.append((snap.file, snap.text, total))
         }
         var budget = maxCharacters
         var out: [(file: String, text: String)] = []
-        for item in scored.sorted(by: { $0.score > $1.score }).prefix(limit) {
+        for item in scored.sorted(by: {
+            if $0.score != $1.score { return $0.score > $1.score }
+            return $0.file < $1.file
+        }).prefix(limit) {
             guard budget > 200 else { break }
             let slice = item.text.count <= budget ? item.text : String(item.text.prefix(budget))
             budget -= slice.count
@@ -373,8 +634,9 @@ public struct MarkdownMemoryFolder: Sendable {
         return out
     }
 
-    /// Replaces one memory file atomically (with `.previous/` backup when `ifMatching` is supplied). Used by incremental consolidation.
-    public func replaceFile(_ file: String, content: String, ifMatching previous: String? = nil) throws {
+    /// Replaces one memory file atomically (with `.previous/` backup and `.archive/YYYY-MM.md` soft-archiving
+    /// of removed entries when `ifMatching` is supplied). Used by incremental consolidation.
+    public func replaceFile(_ file: String, content: String, ifMatching previous: String? = nil, now: Date = Date()) throws {
         let name = try Self.fileName(file)
         let normalized = content.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalized.isEmpty else { throw EditError.empty }
@@ -387,29 +649,54 @@ public struct MarkdownMemoryFolder: Sendable {
                 if !previous.isEmpty {
                     try previous.write(to: backup.appendingPathComponent(name), atomically: true, encoding: .utf8)
                 }
+                let removedEntries = Self.diffRemovedBulletEntries(from: previous, to: normalized + "\n", file: name)
+                for entry in removedEntries {
+                    try archiveRecordLocked(
+                        kind: .entry,
+                        originalFile: name,
+                        section: entry.section,
+                        content: entry.line,
+                        now: now
+                    )
+                }
             }
             try (normalized + "\n").write(to: root.appendingPathComponent(name), atomically: true, encoding: .utf8)
+            _ = try? purgeExpiredArchivesLocked(now: now)
         }
+        MemorySemanticEngine.shared.invalidate(rootPath: root.path, file: name)
     }
 
-    /// Deletes one topic file (and backs it up to `.previous/`). Never deletes `MEMORY.md` or `SOUL.md`.
-    public func deleteTopicFile(_ file: String, ifMatching previous: String? = nil) throws {
+    /// Deletes one topic file, backing it up to `.previous/` and soft-archiving its full contents to
+    /// `Memory/.archive/YYYY-MM.md` (retained 30 days). Never deletes `MEMORY.md` or `SOUL.md`.
+    public func deleteTopicFile(_ file: String, ifMatching previous: String? = nil, now: Date = Date()) throws {
         let name = try Self.fileName(file)
         guard name != Self.indexName else { throw EditError.invalidFileName }
         try Self.lock.withLock {
             let url = root.appendingPathComponent(name)
+            let existingContent = read(name)
             if let previous {
-                guard read(name) == previous else { throw EditError.ambiguous }
+                guard existingContent == previous else { throw EditError.ambiguous }
                 let backup = root.appendingPathComponent(".previous", isDirectory: true)
                 try FileManager.default.createDirectory(at: backup, withIntermediateDirectories: true)
                 if !previous.isEmpty {
                     try previous.write(to: backup.appendingPathComponent(name), atomically: true, encoding: .utf8)
                 }
             }
+            if !existingContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                try archiveRecordLocked(
+                    kind: .topicFile,
+                    originalFile: name,
+                    section: nil,
+                    content: existingContent,
+                    now: now
+                )
+            }
             if FileManager.default.fileExists(atPath: url.path) {
                 try FileManager.default.removeItem(at: url)
             }
+            _ = try? purgeExpiredArchivesLocked(now: now)
         }
+        MemorySemanticEngine.shared.invalidate(rootPath: root.path, file: name)
     }
 
     /// Updates the `## Custom Instructions` section in `SOUL.md` (creating `SOUL.md` if needed) so Settings UI and `SOUL.md` stay in sync.
@@ -477,19 +764,30 @@ public struct MarkdownMemoryFolder: Sendable {
         text = "---\n" + lines.joined(separator: "\n") + "\n---\n" + rest
     }
 
-    /// Extracts meaningful ASCII words (>=2 chars) and CJK bigrams/chunks for lightweight local matching.
+    /// Extracts meaningful ASCII words (>=2 chars), NLTokenizer segmented words, and CJK bigrams/chunks for local matching.
     static func queryTokens(_ query: String) -> [String] {
         let stopWords: Set<String> = [
             "the", "and", "for", "with", "that", "this", "from", "have", "what", "when", "where", "how", "about",
-            "一下", "什么", "怎么", "可以", "帮我", "请问", "今天", "明天", "现在", "我们", "你们", "他们", "这个", "那个", "有没有"
+            "一下", "什么", "怎么", "怎么样", "可以", "帮我", "请问", "今天", "明天", "现在", "我们", "你们", "他们",
+            "这个", "那个", "有没有", "能不能", "行不行", "是不是", "需要注意", "注意"
         ]
         var result: [String] = []
         var seen: Set<String> = []
         func push(_ token: String) {
-            let t = token.lowercased()
+            let t = token.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
             guard t.count >= 2, !stopWords.contains(t), seen.insert(t).inserted else { return }
             result.append(t)
         }
+
+        // First collect linguistic word segments via macOS NaturalLanguage tokenizer so multi-char CJK words
+        // (e.g. "燕麦奶", "乳糖不耐", "饮食", "禁忌") stay intact alongside bigrams.
+        let tokenizer = NLTokenizer(unit: .word)
+        tokenizer.string = query
+        tokenizer.enumerateTokens(in: query.startIndex..<query.endIndex) { range, _ in
+            push(String(query[range]))
+            return true
+        }
+
         var asciiBuf = ""
         var cjkBuf: [Character] = []
         func flushASCII() {
@@ -521,7 +819,7 @@ public struct MarkdownMemoryFolder: Sendable {
         }
         flushASCII()
         flushCJK()
-        return Array(result.prefix(24))
+        return Array(result.prefix(36))
     }
 
     private static func matchScore(lower: String, tokens: [String]) -> Int {
@@ -532,38 +830,82 @@ public struct MarkdownMemoryFolder: Sendable {
         return score
     }
 
+    private static func hybridLexicalScore(lower: String, query: MemoryCrossLingualQuery) -> Int {
+        var score = matchScore(lower: lower, tokens: query.directTokens)
+        if !query.englishStems.isEmpty {
+            for stem in query.englishStems where lower.contains(stem) {
+                score += 1
+            }
+        }
+        if !query.bridgedTokens.isEmpty {
+            var bridgedHits = 0
+            for bridged in query.bridgedTokens where lower.contains(bridged) {
+                bridgedHits += 1
+            }
+            if bridgedHits > 0 {
+                score += min(6, bridgedHits * 2)
+            }
+        }
+        return score
+    }
+
     /// Replaces exact text that occurs once in a file.
     public func replace(_ old: String, with new: String, file: String? = nil) throws {
         let replacement = Self.oneLine(new)
         guard !replacement.isEmpty else { throw EditError.empty }
         let name = try Self.fileName(file)
-        try Self.lock.withLock {
+        _ = try Self.lock.withLock {
             try update(name) { text in
                 text.replaceSubrange(try Self.uniqueRange(of: old, in: text), with: replacement)
                 return true
             }
         }
+        MemorySemanticEngine.shared.invalidate(rootPath: root.path, file: name)
     }
 
-    /// Removes the line containing exact text that occurs once in a file.
-    public func remove(_ old: String, file: String? = nil) throws {
+    /// Removes the line containing exact text that occurs once in a file, soft-archiving the removed line to
+    /// `Memory/.archive/YYYY-MM.md` (retained 30 days).
+    public func remove(_ old: String, file: String? = nil, now: Date = Date()) throws {
         let name = try Self.fileName(file)
         try Self.lock.withLock {
+            var removedLine: String?
+            var removedSection: String?
             try update(name) { text in
-                text.removeSubrange(text.lineRange(for: try Self.uniqueRange(of: old, in: text)))
+                let range = try Self.uniqueRange(of: old, in: text)
+                let lineRange = text.lineRange(for: range)
+                removedLine = String(text[lineRange]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if name == Self.indexName {
+                    removedSection = Self.enclosingSectionHeading(before: lineRange.lowerBound, in: text)
+                }
+                text.removeSubrange(lineRange)
                 return true
             }
+            if let removedLine, !removedLine.isEmpty {
+                try? archiveRecordLocked(
+                    kind: .entry,
+                    originalFile: name,
+                    section: removedSection,
+                    content: removedLine,
+                    now: now
+                )
+                _ = try? purgeExpiredArchivesLocked(now: now)
+            }
         }
+        MemorySemanticEngine.shared.invalidate(rootPath: root.path, file: name)
     }
 
     /// Writes a complete new version of the folder: the given files replace their old content and topic files not
-    /// given are deleted. Used by consolidation.
-    public func replaceAll(_ files: [String: String], ifMatching previous: [String: String]? = nil) throws {
+    /// given are retired into `Memory/.archive/YYYY-MM.md` (30-day retention) before removal. Used by consolidation.
+    public func replaceAll(_ files: [String: String], ifMatching previous: [String: String]? = nil, now: Date = Date()) throws {
         try Self.lock.withLock {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            let currentTopicNames = topicFiles()
+            let existingByName: [String: String] = Dictionary(
+                uniqueKeysWithValues: ([Self.indexName] + currentTopicNames).map { ($0, read($0)) }
+            )
             if let previous {
-                let names = [Self.indexName] + topicFiles()
-                guard Set(names) == Set(previous.keys), names.allSatisfy({ read($0) == previous[$0] }) else {
+                let names = [Self.indexName] + currentTopicNames
+                guard Set(names) == Set(previous.keys), names.allSatisfy({ existingByName[$0] == previous[$0] }) else {
                     throw EditError.ambiguous
                 }
                 let backup = root.appendingPathComponent(".previous", isDirectory: true)
@@ -573,13 +915,388 @@ public struct MarkdownMemoryFolder: Sendable {
                     try text.write(to: backup.appendingPathComponent(name), atomically: true, encoding: .utf8)
                 }
             }
-            for name in topicFiles() where files[name] == nil {
+            for name in currentTopicNames where files[name] == nil {
+                if let retiringContent = existingByName[name],
+                   !retiringContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    try archiveRecordLocked(
+                        kind: .topicFile,
+                        originalFile: name,
+                        section: nil,
+                        content: retiringContent,
+                        now: now
+                    )
+                }
                 try FileManager.default.removeItem(at: root.appendingPathComponent(name))
             }
             for (name, text) in files {
-                try text.write(to: root.appendingPathComponent(try Self.fileName(name)), atomically: true, encoding: .utf8)
+                let canonical = try Self.fileName(name)
+                if let before = existingByName[canonical], !before.isEmpty {
+                    let removedEntries = Self.diffRemovedBulletEntries(from: before, to: text, file: canonical)
+                    for entry in removedEntries {
+                        try archiveRecordLocked(
+                            kind: .entry,
+                            originalFile: canonical,
+                            section: entry.section,
+                            content: entry.line,
+                            now: now
+                        )
+                    }
+                }
+                try text.write(to: root.appendingPathComponent(canonical), atomically: true, encoding: .utf8)
+            }
+            _ = try? purgeExpiredArchivesLocked(now: now)
+        }
+        MemorySemanticEngine.shared.invalidateAll(rootPath: root.path)
+    }
+
+    // MARK: - 30-day .archive/YYYY-MM.md soft archiving
+
+    /// Lists all non-expired soft-archived topic files and entries, newest first, auto-purging records older than 30 days.
+    public func listArchived(now: Date = Date()) -> [ArchivedMemoryItem] {
+        Self.lock.withLock {
+            _ = try? purgeExpiredArchivesLocked(now: now)
+            return loadArchivedItemsLocked().sorted { lhs, rhs in
+                if lhs.archivedAt != rhs.archivedAt { return lhs.archivedAt > rhs.archivedAt }
+                return lhs.id < rhs.id
             }
         }
+    }
+
+    /// Removes archived records older than `archiveRetention` (30 days) and deletes empty monthly archive files.
+    @discardableResult
+    public func purgeExpiredArchives(now: Date = Date()) throws -> Int {
+        try Self.lock.withLock {
+            try purgeExpiredArchivesLocked(now: now)
+        }
+    }
+
+    /// Restores a soft-archived topic file or entry by `id` back into active memory and removes it from `.archive/`.
+    @discardableResult
+    public func restoreArchived(id: String, now: Date = Date()) throws -> ArchivedMemoryItem {
+        let target: ArchivedMemoryItem = try Self.lock.withLock {
+            _ = try? purgeExpiredArchivesLocked(now: now)
+            guard let found = loadArchivedItemsLocked().first(where: { $0.id == id }) else {
+                throw EditError.notFound
+            }
+            return found
+        }
+        return try restoreArchived(target, now: now)
+    }
+
+    /// Restores a soft-archived `ArchivedMemoryItem` back into active memory and removes it from `.archive/`.
+    @discardableResult
+    public func restoreArchived(_ item: ArchivedMemoryItem, now: Date = Date()) throws -> ArchivedMemoryItem {
+        try ensureExists()
+        try Self.lock.withLock {
+            let items = loadArchivedItemsLocked()
+            guard items.contains(where: { $0.id == item.id }) else {
+                throw EditError.notFound
+            }
+            let targetName = try Self.fileName(item.originalFile)
+            switch item.kind {
+            case .topicFile:
+                guard targetName != Self.indexName else { throw EditError.invalidFileName }
+                let existing = read(targetName)
+                if existing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    let normalized = item.content.hasSuffix("\n") ? item.content : item.content + "\n"
+                    try normalized.write(to: root.appendingPathComponent(targetName), atomically: true, encoding: .utf8)
+                } else {
+                    // Merge non-duplicate bullet lines from the archived file into the existing topic file.
+                    var merged = existing
+                    if !merged.hasSuffix("\n") { merged += "\n" }
+                    for rawLine in item.content.components(separatedBy: "\n") {
+                        let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+                        guard trimmed.hasPrefix("- "), !merged.contains(trimmed) else { continue }
+                        merged += trimmed + "\n"
+                    }
+                    try merged.write(to: root.appendingPathComponent(targetName), atomically: true, encoding: .utf8)
+                }
+                let restoredMeta = Self.parseFrontmatter(from: item.content)
+                try update(Self.indexName) { index in
+                    guard !index.contains("(\(targetName))") else { return false }
+                    let summary = Self.oneLine(restoredMeta.description)
+                    let entry = "- [\(targetName)](\(targetName))" + (summary.isEmpty ? "" : " — \(summary)")
+                    return Self.append(entry, under: Self.topicsSection, in: &index)
+                }
+            case .entry:
+                let bullet = Self.oneLine(item.content)
+                guard !bullet.isEmpty else { throw EditError.empty }
+                if targetName == Self.indexName {
+                    let heading = Self.canonicalSection(item.section)
+                    try update(Self.indexName) { Self.append("- " + bullet, under: heading, in: &$0) }
+                } else {
+                    try update(targetName) { text in
+                        guard !text.contains(bullet) else { return false }
+                        if text.isEmpty {
+                            text = "# \(targetName.dropLast(3))\n\n"
+                        }
+                        if !text.hasSuffix("\n") { text += "\n" }
+                        text += "- \(bullet)\n"
+                        return true
+                    }
+                    try update(Self.indexName) { index in
+                        guard !index.contains("(\(targetName))") else { return false }
+                        return Self.append("- [\(targetName)](\(targetName))", under: Self.topicsSection, in: &index)
+                    }
+                }
+            }
+            try removeArchiveItemLocked(id: item.id, from: item.archiveFile)
+        }
+        MemorySemanticEngine.shared.invalidateAll(rootPath: root.path)
+        return item
+    }
+
+    private func archiveRecordLocked(
+        kind: ArchivedMemoryItem.Kind,
+        originalFile: String,
+        section: String?,
+        content: String,
+        now: Date
+    ) throws {
+        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        try FileManager.default.createDirectory(at: archiveDirectoryURL, withIntermediateDirectories: true)
+        let monthFile = Self.archiveMonthFileName(for: now)
+        let item = ArchivedMemoryItem(
+            id: "arch_" + UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "").prefix(12),
+            archiveFile: monthFile,
+            originalFile: originalFile,
+            section: section,
+            kind: kind,
+            archivedAt: now,
+            content: trimmed
+        )
+        let url = archiveDirectoryURL.appendingPathComponent(monthFile)
+        var existing = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        if !existing.isEmpty && !existing.hasSuffix("\n\n") {
+            existing += existing.hasSuffix("\n") ? "\n" : "\n\n"
+        }
+        existing += Self.serializeArchiveItem(item)
+        try existing.write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    private func purgeExpiredArchivesLocked(now: Date) throws -> Int {
+        guard FileManager.default.fileExists(atPath: archiveDirectoryURL.path) else { return 0 }
+        let urls = (try? FileManager.default.contentsOfDirectory(
+            at: archiveDirectoryURL,
+            includingPropertiesForKeys: [.contentModificationDateKey]
+        )) ?? []
+        let cutoff = now.addingTimeInterval(-Self.archiveRetention)
+        var purgedCount = 0
+        for url in urls where url.pathExtension == "md" {
+            guard let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
+            let parsed = Self.parseArchiveFile(text, archiveFile: url.lastPathComponent)
+            if parsed.isEmpty {
+                let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                if mtime < cutoff {
+                    try? FileManager.default.removeItem(at: url)
+                    purgedCount += 1
+                }
+                continue
+            }
+            let kept = parsed.filter { $0.archivedAt >= cutoff }
+            let removed = parsed.count - kept.count
+            guard removed > 0 else { continue }
+            purgedCount += removed
+            if kept.isEmpty {
+                try? FileManager.default.removeItem(at: url)
+            } else {
+                let rewritten = kept.map(Self.serializeArchiveItem).joined(separator: "\n")
+                try rewritten.write(to: url, atomically: true, encoding: .utf8)
+            }
+        }
+        return purgedCount
+    }
+
+    private func loadArchivedItemsLocked() -> [ArchivedMemoryItem] {
+        guard FileManager.default.fileExists(atPath: archiveDirectoryURL.path) else { return [] }
+        let urls = (try? FileManager.default.contentsOfDirectory(at: archiveDirectoryURL, includingPropertiesForKeys: nil)) ?? []
+        var all: [ArchivedMemoryItem] = []
+        for url in urls where url.pathExtension == "md" {
+            guard let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
+            all.append(contentsOf: Self.parseArchiveFile(text, archiveFile: url.lastPathComponent))
+        }
+        return all
+    }
+
+    private func removeArchiveItemLocked(id: String, from archiveFile: String) throws {
+        let url = archiveDirectoryURL.appendingPathComponent(archiveFile)
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return }
+        let kept = Self.parseArchiveFile(text, archiveFile: archiveFile).filter { $0.id != id }
+        if kept.isEmpty {
+            try? FileManager.default.removeItem(at: url)
+        } else {
+            let rewritten = kept.map(Self.serializeArchiveItem).joined(separator: "\n")
+            try rewritten.write(to: url, atomically: true, encoding: .utf8)
+        }
+    }
+
+    private static let archiveHeaderPrefix = "<!-- asky-archive "
+
+    private static func serializeArchiveItem(_ item: ArchivedMemoryItem) -> String {
+        let iso = Self.isoTimestamp(item.archivedAt)
+        var header = "\(archiveHeaderPrefix)id=\(item.id) kind=\(item.kind.rawValue) file=\(item.originalFile) archived_at=\(iso)"
+        if let section = item.section, !section.isEmpty {
+            let encodedSection = section.replacingOccurrences(of: " ", with: "%20")
+            header += " section=\(encodedSection)"
+        }
+        header += " -->\n"
+        return header + "## [\(iso)] \(item.originalFile) (\(item.kind.rawValue))\n" + item.content + "\n"
+    }
+
+    private static func parseArchiveFile(_ text: String, archiveFile: String) -> [ArchivedMemoryItem] {
+        let lines = text.components(separatedBy: "\n")
+        var items: [ArchivedMemoryItem] = []
+        var currentMeta: (id: String, kind: ArchivedMemoryItem.Kind, file: String, section: String?, date: Date)?
+        var currentBody: [String] = []
+
+        func flush() {
+            guard let meta = currentMeta else { return }
+            // Drop the human-readable `## [iso] file (kind)` display line right below the marker if present.
+            var bodyLines = currentBody
+            if let first = bodyLines.first, first.hasPrefix("## [") {
+                bodyLines.removeFirst()
+            }
+            let body = bodyLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !body.isEmpty {
+                items.append(ArchivedMemoryItem(
+                    id: meta.id,
+                    archiveFile: archiveFile,
+                    originalFile: meta.file,
+                    section: meta.section,
+                    kind: meta.kind,
+                    archivedAt: meta.date,
+                    content: body
+                ))
+            }
+            currentMeta = nil
+            currentBody.removeAll(keepingCapacity: true)
+        }
+
+        for line in lines {
+            if line.hasPrefix(archiveHeaderPrefix), line.hasSuffix(" -->") {
+                flush()
+                let inner = line.dropFirst(archiveHeaderPrefix.count).dropLast(4)
+                var attrs: [String: String] = [:]
+                for pair in inner.split(separator: " ") {
+                    guard let eq = pair.firstIndex(of: "=") else { continue }
+                    let k = String(pair[..<eq])
+                    let v = String(pair[pair.index(after: eq)...])
+                    attrs[k] = v
+                }
+                if let id = attrs["id"],
+                   let kindRaw = attrs["kind"],
+                   let kind = ArchivedMemoryItem.Kind(rawValue: kindRaw),
+                   let file = attrs["file"],
+                   let dateRaw = attrs["archived_at"],
+                   let date = Self.parseISOTimestamp(dateRaw) {
+                    let section = attrs["section"]?.replacingOccurrences(of: "%20", with: " ")
+                    currentMeta = (id, kind, file, section, date)
+                }
+            } else if currentMeta != nil {
+                currentBody.append(line)
+            }
+        }
+        flush()
+        return items
+    }
+
+    private static func diffRemovedBulletEntries(from oldText: String, to newText: String, file: String) -> [(line: String, section: String?)] {
+        let newLines = Set(
+            newText.components(separatedBy: "\n")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { $0.hasPrefix("- ") }
+        )
+        var removed: [(line: String, section: String?)] = []
+        var currentSection: String?
+        var inFrontmatter = false
+        for (idx, rawLine) in oldText.components(separatedBy: "\n").enumerated() {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+            if idx == 0 && trimmed == "---" { inFrontmatter = true; continue }
+            if inFrontmatter {
+                if trimmed == "---" { inFrontmatter = false }
+                continue
+            }
+            if trimmed.hasPrefix("## ") {
+                currentSection = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+                continue
+            }
+            guard trimmed.hasPrefix("- ") else { continue }
+            // Skip topic file index links under `## Topic Files` (those are structural links, not user memory bullets).
+            if file == Self.indexName,
+               let sec = currentSection,
+               sec == Self.topicsSection || sec == Self.legacyHeadingsByCanonical[Self.topicsSection] {
+                continue
+            }
+            if !newLines.contains(trimmed) {
+                removed.append((trimmed, file == Self.indexName ? currentSection : nil))
+            }
+        }
+        return removed
+    }
+
+    private static func enclosingSectionHeading(before position: String.Index, in text: String) -> String? {
+        let prefix = text[..<position]
+        for line in prefix.components(separatedBy: "\n").reversed() {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("## ") {
+                return String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+            }
+        }
+        return nil
+    }
+
+    private static func parseFrontmatter(from text: String) -> (description: String, keywords: [String]) {
+        guard let (block, _) = frontmatter(in: text) else { return ("", []) }
+        var desc = ""
+        var kws: [String] = []
+        for rawLine in block.components(separatedBy: "\n") {
+            guard let colon = rawLine.firstIndex(of: ":") else { continue }
+            let key = rawLine[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+            let value = rawLine[rawLine.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            if key == "description" { desc = value }
+            if key == "keywords" {
+                kws = value.split(whereSeparator: { $0 == "," || $0 == "、" || $0 == ";" })
+                    .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            }
+        }
+        return (desc, kws)
+    }
+
+    private static func archiveMonthFileName(for date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM"
+        return formatter.string(from: date) + ".md"
+    }
+
+    private static func isoTimestamp(_ date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        return formatter.string(from: date)
+    }
+
+    private static func parseISOTimestamp(_ raw: String) -> Date? {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        if let d = formatter.date(from: raw) { return d }
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.date(from: raw)
+    }
+
+    private static func fnv1a64(_ text: String) -> UInt64 {
+        var h: UInt64 = 0xcbf2_9ce4_8422_2325
+        for b in text.utf8 {
+            h = (h ^ UInt64(b)) &* 0x100_0000_01b3
+        }
+        return h
+    }
+
+    private static func contentDigest(_ text: String) -> String {
+        String(fnv1a64(text), radix: 16)
     }
 
     @discardableResult
@@ -649,6 +1366,26 @@ public struct MarkdownMemoryFolder: Sendable {
         }
     }
 
+    /// Background-safe migration that respects the 30-minute conversation quiet gate before writing `SOUL.md`.
+    @discardableResult
+    public func migrateLegacyChineseTemplatesIfNeeded(
+        in store: LocalStore,
+        quietPeriod: TimeInterval = soulQuietPeriod,
+        now: Date = Date()
+    ) -> Bool {
+        var changed = false
+        if let migratedSoul = Self.lock.withLock({ proposedLegacySoulMigrationLocked() }) {
+            if let outcome = try? writeSoulAutomatically(migratedSoul, in: store, quietPeriod: quietPeriod, now: now),
+               outcome == .applied {
+                changed = true
+            }
+        }
+        if Self.lock.withLock({ migrateLegacyIndexBoilerplateLocked() }) {
+            changed = true
+        }
+        return changed
+    }
+
     /// Returns true when `MEMORY.md` or any topic file contains CJK ideographs outside YAML frontmatter `keywords:` lines.
     public func hasCJKMemoryContent() -> Bool {
         for file in [Self.indexName] + topicFiles() {
@@ -676,13 +1413,13 @@ public struct MarkdownMemoryFolder: Sendable {
         return false
     }
 
-    private func migrateLegacySoulLocked() -> Bool {
+    private func proposedLegacySoulMigrationLocked() -> String? {
         guard FileManager.default.fileExists(atPath: soulURL.path),
-              let raw = try? String(contentsOf: soulURL, encoding: .utf8) else { return false }
+              let raw = try? String(contentsOf: soulURL, encoding: .utf8) else { return nil }
         let normalized = raw.replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "# Asky 灵魂设定 (SOUL)", with: "# Asky 灵魂设定（SOUL）")
         let marker = "\n## \(Self.legacySoulCustomSection)"
-        guard let markerRange = normalized.range(of: marker) else { return false }
+        guard let markerRange = normalized.range(of: marker) else { return nil }
         let prefix = String(normalized[..<markerRange.upperBound]).trimmingCharacters(in: .whitespacesAndNewlines)
         let matchedStyle: String
         if prefix == Self.legacyChineseSoulPrefix(style: "friendly") {
@@ -690,14 +1427,18 @@ public struct MarkdownMemoryFolder: Sendable {
         } else if prefix == Self.legacyChineseSoulPrefix(style: "rigorous") {
             matchedStyle = "rigorous"
         } else {
-            return false
+            return nil
         }
         let rawCustom = String(normalized[markerRange.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
         let halfWidthPlaceholder = Self.legacySoulCustomPlaceholder
             .replacingOccurrences(of: "（", with: "(")
             .replacingOccurrences(of: "）", with: ")")
         let custom: String? = (rawCustom.isEmpty || rawCustom == Self.legacySoulCustomPlaceholder || rawCustom == halfWidthPlaceholder) ? nil : rawCustom
-        let migrated = Self.defaultSoulTemplate(style: matchedStyle, customInstructions: custom) + "\n"
+        return Self.defaultSoulTemplate(style: matchedStyle, customInstructions: custom) + "\n"
+    }
+
+    private func migrateLegacySoulLocked() -> Bool {
+        guard let migrated = proposedLegacySoulMigrationLocked() else { return false }
         guard (try? migrated.write(to: soulURL, atomically: true, encoding: .utf8)) != nil else { return false }
         return true
     }
@@ -785,5 +1526,571 @@ public struct MarkdownMemoryFolder: Sendable {
             default: _ = try? add(content, section: Self.sections[0])
             }
         }
+    }
+}
+
+// MARK: - Hybrid Cross-Lingual & Native NaturalLanguage Semantic Recall
+
+private struct MemoryCrossLingualQuery: Sendable {
+    let raw: String
+    let directTokens: [String]
+    let englishStems: [String]
+    let bridgedTokens: [String]
+    let chineseTokens: [String]
+    let englishTokens: [String]
+
+    var isEmpty: Bool {
+        directTokens.isEmpty && bridgedTokens.isEmpty
+    }
+
+    init(query: String) {
+        self.raw = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tokens = MarkdownMemoryFolder.queryTokens(query)
+        self.directTokens = tokens
+
+        var zh: [String] = []
+        var en: [String] = []
+        var stems: [String] = []
+        var seenStems: Set<String> = []
+
+        for token in tokens {
+            if Self.containsCJK(token) {
+                zh.append(token)
+            } else {
+                en.append(token)
+                let stemmed = Self.englishStem(token)
+                if stemmed.count >= 4, stemmed != token, seenStems.insert(stemmed).inserted {
+                    stems.append(stemmed)
+                }
+            }
+        }
+
+        let bridged = Self.expandCrossLingual(raw: self.raw.lowercased(), tokens: tokens)
+        var seenEN = Set(en)
+        var seenZH = Set(zh)
+        for term in bridged {
+            if Self.containsCJK(term) {
+                if seenZH.insert(term).inserted { zh.append(term) }
+            } else {
+                if seenEN.insert(term).inserted { en.append(term) }
+            }
+        }
+
+        self.englishStems = stems
+        self.bridgedTokens = bridged
+        self.chineseTokens = Array(zh.prefix(24))
+        self.englishTokens = Array(en.prefix(24))
+    }
+
+    static func containsCJK(_ s: String) -> Bool {
+        s.unicodeScalars.contains {
+            (0x4E00...0x9FFF).contains($0.value) || (0x3400...0x4DBF).contains($0.value)
+        }
+    }
+
+    /// Lightweight morphological English stemmer so inflected forms (`prefers`, `flights`, `allergic`) match cleanly.
+    static func englishStem(_ word: String) -> String {
+        let w = word.lowercased()
+        guard w.count >= 5, w.unicodeScalars.allSatisfy({ $0.isASCII && $0.properties.isAlphabetic }) else { return w }
+        if w.hasSuffix("ies"), w.count > 5 { return String(w.dropLast(3)) + "y" }
+        if w.hasSuffix("ing"), w.count > 6 { return String(w.dropLast(3)) }
+        if w.hasSuffix("ied"), w.count > 5 { return String(w.dropLast(3)) + "y" }
+        if w.hasSuffix("ed"), w.count > 5 { return String(w.dropLast(2)) }
+        if w.hasSuffix("es"), w.count > 5 { return String(w.dropLast(2)) }
+        if w.hasSuffix("s"), !w.hasSuffix("ss"), w.count > 4 { return String(w.dropLast()) }
+        if w.hasSuffix("ly"), w.count > 5 { return String(w.dropLast(2)) }
+        return w
+    }
+
+    /// High-precision bidirectional ZH ↔ EN concept bridge for graceful fallback when system embeddings are absent
+    /// and for bridging pure Chinese colloquial queries into English-only memory files.
+    private static let conceptGroups: [(zh: [String], en: [String])] = [
+        (["咖啡", "拿铁", "美式", "意式", "冷萃", "饮品", "饮料", "奶茶", "喝茶"],
+         ["coffee", "latte", "espresso", "americano", "tea", "drink", "beverage", "oat milk", "milk"]),
+        (["牛奶", "燕麦奶", "燕麦", "豆浆", "奶制品", "乳糖", "乳糖不耐", "鲜奶"],
+         ["milk", "oat", "oat milk", "lactose", "dairy", "intolerant", "soy"]),
+        (["忌口", "过敏", "不吃", "饮食", "口味", "素食", "香菜", "吃辣", "海鲜", "坚果", "花生"],
+         ["diet", "dietary", "allergy", "allergic", "intolerant", "lactose", "food", "avoid", "vegetarian", "vegan", "spicy", "peanut", "seafood"]),
+        (["出差", "旅行", "旅游", "出行", "行程", "机票", "飞机", "航班", "机场", "航司"],
+         ["travel", "trip", "flight", "airline", "airport", "plane", "seat", "aisle", "window"]),
+        (["高铁", "火车", "动车", "车票", "座位", "靠窗", "过道", "早班", "晚班"],
+         ["train", "rail", "high-speed", "ticket", "seat", "window", "aisle", "morning", "commute"]),
+        (["酒店", "住宿", "房间", "宾馆", "民宿"],
+         ["hotel", "stay", "room", "quiet", "booking", "accommodation"]),
+        (["工作", "职业", "职位", "公司", "上班", "团队", "同事", "老板", "职业规划"],
+         ["work", "job", "role", "career", "company", "team", "manager", "engineer", "architect"]),
+        (["代码", "编程", "开发", "技术", "项目", "架构", "重构", "调试", "仓库", "前端", "后端"],
+         ["code", "coding", "programming", "developer", "software", "project", "architecture", "refactor", "swift", "debug", "repo"]),
+        (["回复", "回答", "总结", "周报", "汇报", "篇幅", "简洁", "精简", "结论", "风格", "语气", "格式", "语言"],
+         ["reply", "response", "summary", "report", "weekly", "concise", "brief", "conclusion", "style", "tone", "format", "language"]),
+        (["偏好", "习惯", "喜欢", "不喜欢", "要求", "原则"],
+         ["prefer", "preference", "habit", "like", "dislike", "style", "rule"]),
+        (["住在", "居住", "城市", "搬家", "老家", "定居", "地址"],
+         ["live", "lives", "city", "home", "location", "moved", "reside"]),
+        (["上海"], ["shanghai"]),
+        (["北京"], ["beijing"]),
+        (["杭州"], ["hangzhou"]),
+        (["深圳"], ["shenzhen"]),
+        (["广州"], ["guangzhou"]),
+        (["成都"], ["chengdu"]),
+        (["东京"], ["tokyo"]),
+        (["新加坡"], ["singapore"]),
+        (["纽约"], ["new york"]),
+        (["家人", "家庭", "父母", "老婆", "妻子", "老公", "丈夫", "孩子", "女儿", "儿子", "伴侣", "朋友"],
+         ["family", "parents", "wife", "husband", "partner", "child", "kids", "daughter", "son", "friend"]),
+        (["宠物", "养猫", "养狗", "猫咪", "小狗"],
+         ["pet", "cat", "dog"]),
+        (["日程", "会议", "作息", "早起", "熬夜", "睡眠", "健身", "运动", "跑步", "健康", "生日"],
+         ["schedule", "meeting", "routine", "morning", "night", "sleep", "fitness", "workout", "exercise", "health", "birthday"]),
+        (["设备", "电脑", "手机", "浏览器", "编辑器", "工具", "键盘", "快捷键"],
+         ["device", "mac", "macos", "iphone", "browser", "editor", "tool", "keyboard", "shortcut"]),
+        (["记忆", "笔记", "备忘", "文档", "资料"],
+         ["memory", "note", "notes", "document", "reference"]),
+    ]
+
+    private static func expandCrossLingual(raw: String, tokens: [String]) -> [String] {
+        var expanded: [String] = []
+        var seen = Set(tokens)
+        let tokenSet = Set(tokens)
+        for group in conceptGroups {
+            let hitZH = group.zh.contains { term in
+                tokenSet.contains(term) || raw.contains(term)
+            }
+            let hitEN = group.en.contains { term in
+                tokenSet.contains(term) || (term.count >= 4 && raw.contains(term))
+            }
+            if hitZH {
+                for en in group.en where seen.insert(en).inserted {
+                    expanded.append(en)
+                }
+            }
+            if hitEN {
+                for zh in group.zh where seen.insert(zh).inserted {
+                    expanded.append(zh)
+                }
+            }
+        }
+        return Array(expanded.prefix(32))
+    }
+}
+
+/// Thread-safe, non-blocking `NaturalLanguage` (`NLEmbedding`) semantic scoring & vector cache.
+/// - All `NLEmbedding` loading and vector extraction runs strictly on a dedicated serial GCD queue (`.utility`),
+///   ensuring zero Swift 6 data races and zero main-thread / cooperative-pool blocking (E27 / E30).
+/// - All cached entries store pure `[Float]` unit vectors inside `OSAllocatedUnfairLock`.
+/// - Gracefully degrades to 0 semantic bonus when an OS language embedding asset is unavailable.
+private final class MemorySemanticEngine: @unchecked Sendable {
+    static let shared = MemorySemanticEngine()
+
+    struct FileVectorCache: Sendable {
+        var contentHash: UInt64
+        var enKeywordVectors: [[Float]]
+        var zhKeywordVectors: [[Float]]
+        var enSentenceVector: [Float]?
+        var lineWordVectorsEN: [Int: [[Float]]]
+        var lineWordVectorsZH: [Int: [[Float]]]
+        var lineVectorsPopulated: Bool
+    }
+
+    struct QueryVectorCache: Sendable {
+        var enWordVectors: [[Float]]
+        var zhWordVectors: [[Float]]
+        var enSentenceVector: [Float]?
+    }
+
+    private struct CacheState: Sendable {
+        var files: [String: FileVectorCache] = [:]
+        var queries: [String: QueryVectorCache] = [:]
+        var warmUpInFlight: Set<String> = []
+    }
+
+    private let cache = OSAllocatedUnfairLock(initialState: CacheState())
+    private let queue = DispatchQueue(label: "app.asky.memory.nl-embedding", qos: .utility)
+
+    // Accessed ONLY on `queue`.
+    // Note: macOS `NLEmbedding.sentenceEmbedding(for: .simplifiedChinese)` is strongly anisotropic
+    // on short phrases (unrelated pairs score ~0.88–0.92), whereas `.english` sentence embeddings and
+    // both `.english` and `.simplifiedChinese` word embeddings have clean cosine separation and sub-ms lookup.
+    private var embeddingsLoaded = false
+    private var enWord: NLEmbedding?
+    private var zhWord: NLEmbedding?
+    private var enSentence: NLEmbedding?
+
+    private static let maxCachedFiles = 128
+    private static let maxCachedQueries = 128
+
+    private init() {}
+
+    func invalidate(rootPath: String, file: String) {
+        let key = "\(rootPath)/\(file)"
+        cache.withLock { state in
+            _ = state.files.removeValue(forKey: key)
+        }
+    }
+
+    func invalidateAll(rootPath: String) {
+        let prefix = rootPath + "/"
+        cache.withLock { state in
+            state.files = state.files.filter { !$0.key.hasPrefix(prefix) }
+        }
+    }
+
+    func scheduleWarmUp(
+        rootPath: String,
+        files: [(String, String, MarkdownMemoryFolder.TopicMetadata)],
+        query: MemoryCrossLingualQuery? = nil
+    ) {
+        let shouldLaunch = cache.withLock { state -> Bool in
+            let needsQuery = query.map { state.queries[$0.raw.lowercased()] == nil } ?? false
+            let needsAnyFile = files.contains { file, text, _ in
+                let key = "\(rootPath)/\(file)"
+                guard let entry = state.files[key] else { return true }
+                return entry.contentHash != Self.fnv1a64(text) || !entry.lineVectorsPopulated
+            }
+            guard needsQuery || needsAnyFile else { return false }
+            guard state.warmUpInFlight.insert(rootPath).inserted else { return false }
+            return true
+        }
+        guard shouldLaunch else { return }
+        queue.async { [weak self] in
+            guard let self else { return }
+            defer {
+                self.cache.withLock { _ = $0.warmUpInFlight.remove(rootPath) }
+            }
+            self.loadEmbeddingsOnQueueIfNeeded()
+            if let query {
+                _ = self.computeAndStoreQueryCacheOnQueue(query)
+            }
+            for (file, text, meta) in files {
+                let bodyLines = Self.extractBodyLines(from: text)
+                _ = self.computeAndStoreFileCacheOnQueue(
+                    rootPath: rootPath,
+                    file: file,
+                    text: text,
+                    description: meta.description,
+                    keywords: meta.keywords,
+                    bodyLines: bodyLines
+                )
+            }
+        }
+    }
+
+    /// Prepares file + batched line vectors and query vectors for `performSearch`.
+    /// - When `allowSynchronousEmbedding == false`: reads strictly from `OSAllocatedUnfairLock` (0 blocking).
+    /// - When `allowSynchronousEmbedding == true` (only inside GCD `blockingWork`): computes all missing
+    ///   file, line, and query vectors in a SINGLE `queue.sync` batch per file (never per line).
+    func prepareFileSearchBatch(
+        rootPath: String,
+        file: String,
+        text: String,
+        description: String,
+        keywords: [String],
+        bodyLines: [(index: Int, trimmed: String)],
+        query: MemoryCrossLingualQuery,
+        allowSynchronousEmbedding: Bool
+    ) -> (fileCache: FileVectorCache?, queryCache: QueryVectorCache?) {
+        let fileKey = "\(rootPath)/\(file)"
+        let queryKey = query.raw.lowercased()
+        let hash = Self.fnv1a64(text)
+
+        let cached = cache.withLock { state -> (FileVectorCache?, QueryVectorCache?) in
+            let f = state.files[fileKey].flatMap { $0.contentHash == hash ? $0 : nil }
+            let q = state.queries[queryKey]
+            return (f, q)
+        }
+        let hasCompleteFile = cached.0?.lineVectorsPopulated == true
+        if hasCompleteFile, cached.1 != nil {
+            return cached
+        }
+        guard allowSynchronousEmbedding else {
+            return cached
+        }
+        return queue.sync {
+            self.loadEmbeddingsOnQueueIfNeeded()
+            let resolvedQuery = cached.1 ?? self.computeAndStoreQueryCacheOnQueue(query)
+            let resolvedFile: FileVectorCache
+            if let existing = cached.0, existing.lineVectorsPopulated {
+                resolvedFile = existing
+            } else {
+                resolvedFile = self.computeAndStoreFileCacheOnQueue(
+                    rootPath: rootPath,
+                    file: file,
+                    text: text,
+                    description: description,
+                    keywords: keywords,
+                    bodyLines: bodyLines
+                )
+            }
+            return (resolvedFile, resolvedQuery)
+        }
+    }
+
+    static func fileTopicBoost(
+        metaText: String,
+        query: MemoryCrossLingualQuery,
+        fileCache: FileVectorCache?,
+        queryCache: QueryVectorCache?
+    ) -> Int {
+        var score = 0
+        for token in query.directTokens where metaText.contains(token) {
+            score += token.count >= 3 ? 2 : 1
+        }
+        for bridged in query.bridgedTokens where metaText.contains(bridged) {
+            score += 2
+        }
+        score += topicSemanticScore(fileCache: fileCache, queryCache: queryCache)
+        return score
+    }
+
+    func topicSemanticScore(
+        rootPath: String,
+        file: String,
+        text: String,
+        description: String,
+        keywords: [String],
+        query: MemoryCrossLingualQuery,
+        allowSynchronousEmbedding: Bool
+    ) -> Int {
+        let fileKey = "\(rootPath)/\(file)"
+        let queryKey = query.raw.lowercased()
+        let hash = Self.fnv1a64(text)
+        let cached = cache.withLock { state -> (FileVectorCache?, QueryVectorCache?) in
+            let f = state.files[fileKey].flatMap { $0.contentHash == hash ? $0 : nil }
+            let q = state.queries[queryKey]
+            return (f, q)
+        }
+        let resolved: (FileVectorCache?, QueryVectorCache?)
+        if cached.0 != nil && cached.1 != nil {
+            resolved = cached
+        } else if allowSynchronousEmbedding {
+            resolved = queue.sync {
+                self.loadEmbeddingsOnQueueIfNeeded()
+                let q = cached.1 ?? self.computeAndStoreQueryCacheOnQueue(query)
+                let f = cached.0 ?? self.computeAndStoreFileCacheOnQueue(
+                    rootPath: rootPath,
+                    file: file,
+                    text: text,
+                    description: description,
+                    keywords: keywords,
+                    bodyLines: nil
+                )
+                return (f, q)
+            }
+        } else {
+            return 0
+        }
+        return Self.topicSemanticScore(fileCache: resolved.0, queryCache: resolved.1)
+    }
+
+    static func topicSemanticScore(fileCache: FileVectorCache?, queryCache: QueryVectorCache?) -> Int {
+        guard let fileCache, let queryCache else { return 0 }
+        var bestWordSim: Float = 0
+        for qv in queryCache.zhWordVectors {
+            for fv in fileCache.zhKeywordVectors {
+                bestWordSim = max(bestWordSim, Self.dot(qv, fv))
+            }
+        }
+        for qv in queryCache.enWordVectors {
+            for fv in fileCache.enKeywordVectors {
+                bestWordSim = max(bestWordSim, Self.dot(qv, fv))
+            }
+        }
+
+        var bestSentenceSim: Float = 0
+        if let qSent = queryCache.enSentenceVector, let fSent = fileCache.enSentenceVector {
+            bestSentenceSim = max(bestSentenceSim, Self.dot(qSent, fSent))
+        }
+
+        var bonus = 0
+        if bestWordSim >= 0.70 { bonus += 4 }
+        else if bestWordSim >= 0.58 { bonus += 3 }
+        else if bestWordSim >= 0.52 { bonus += 2 }
+
+        if bestSentenceSim >= 0.58 { bonus += 3 }
+        else if bestSentenceSim >= 0.48 { bonus += 2 }
+        return bonus
+    }
+
+    /// Pure lock-free cosine similarity over pre-fetched line & query `[Float]` vectors (zero `queue.sync` per line).
+    static func lineSemanticBonus(
+        lineIndex: Int,
+        fileCache: FileVectorCache?,
+        queryCache: QueryVectorCache?
+    ) -> Int {
+        guard let fileCache, let queryCache else { return 0 }
+        let lineEN = fileCache.lineWordVectorsEN[lineIndex] ?? []
+        let lineZH = fileCache.lineWordVectorsZH[lineIndex] ?? []
+        guard !lineEN.isEmpty || !lineZH.isEmpty else { return 0 }
+
+        var bestSim: Float = 0
+        for qv in queryCache.enWordVectors {
+            for lv in lineEN {
+                bestSim = max(bestSim, Self.dot(qv, lv))
+            }
+        }
+        for qv in queryCache.zhWordVectors {
+            for lv in lineZH {
+                bestSim = max(bestSim, Self.dot(qv, lv))
+            }
+        }
+        if bestSim >= 0.70 { return 4 }
+        if bestSim >= 0.58 { return 3 }
+        if bestSim >= 0.52 { return 2 }
+        return 0
+    }
+
+    private func loadEmbeddingsOnQueueIfNeeded() {
+        guard !embeddingsLoaded else { return }
+        embeddingsLoaded = true
+        enWord = NLEmbedding.wordEmbedding(for: .english)
+        zhWord = NLEmbedding.wordEmbedding(for: .simplifiedChinese)
+        enSentence = NLEmbedding.sentenceEmbedding(for: .english)
+    }
+
+    private func computeAndStoreQueryCacheOnQueue(_ query: MemoryCrossLingualQuery) -> QueryVectorCache {
+        let key = query.raw.lowercased()
+        let enWords = query.englishTokens.prefix(12).compactMap { self.wordVectorOnQueue($0, embedding: self.enWord) }
+        let zhWords = query.chineseTokens.prefix(12).compactMap { self.wordVectorOnQueue($0, embedding: self.zhWord) }
+        let enQueryText = query.englishTokens.prefix(10).joined(separator: " ")
+        let enSent = enQueryText.isEmpty ? nil : self.sentenceVectorOnQueue(enQueryText, embedding: self.enSentence)
+        let built = QueryVectorCache(
+            enWordVectors: enWords,
+            zhWordVectors: zhWords,
+            enSentenceVector: enSent
+        )
+        cache.withLock { state in
+            if state.queries.count >= Self.maxCachedQueries {
+                state.queries.removeAll(keepingCapacity: true)
+            }
+            state.queries[key] = built
+        }
+        return built
+    }
+
+    private func computeAndStoreFileCacheOnQueue(
+        rootPath: String,
+        file: String,
+        text: String,
+        description: String,
+        keywords: [String],
+        bodyLines: [(index: Int, trimmed: String)]?
+    ) -> FileVectorCache {
+        let key = "\(rootPath)/\(file)"
+        let hash = Self.fnv1a64(text)
+
+        var enTerms: [String] = []
+        var zhTerms: [String] = []
+        for kw in keywords {
+            if MemoryCrossLingualQuery.containsCJK(kw) {
+                zhTerms.append(kw)
+            } else {
+                enTerms.append(contentsOf: kw.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init))
+            }
+        }
+        // Also extract top body words so English-only files without Chinese keywords get semantic vectors.
+        let bodyTokens = MarkdownMemoryFolder.queryTokens(description + " " + String(text.prefix(1200)))
+        for token in bodyTokens.prefix(20) {
+            if MemoryCrossLingualQuery.containsCJK(token) {
+                if !zhTerms.contains(token) { zhTerms.append(token) }
+            } else {
+                if !enTerms.contains(token) { enTerms.append(token) }
+            }
+        }
+
+        let enWordVecs = Array(enTerms.prefix(16)).compactMap { wordVectorOnQueue($0, embedding: enWord) }
+        let zhWordVecs = Array(zhTerms.prefix(16)).compactMap { wordVectorOnQueue($0, embedding: zhWord) }
+
+        let enSummary = ([description] + enTerms.prefix(12)).filter { !$0.isEmpty }.joined(separator: " ")
+        let enSentVec = enSummary.isEmpty ? nil : sentenceVectorOnQueue(enSummary, embedding: enSentence)
+
+        var lineWordEN: [Int: [[Float]]] = [:]
+        var lineWordZH: [Int: [[Float]]] = [:]
+        if let bodyLines {
+            for (idx, trimmed) in bodyLines {
+                let tokens = MarkdownMemoryFolder.queryTokens(trimmed)
+                var enVecs: [[Float]] = []
+                var zhVecs: [[Float]] = []
+                for token in tokens.prefix(12) {
+                    if MemoryCrossLingualQuery.containsCJK(token) {
+                        if let v = wordVectorOnQueue(token, embedding: zhWord) { zhVecs.append(v) }
+                    } else {
+                        if let v = wordVectorOnQueue(token, embedding: enWord) { enVecs.append(v) }
+                    }
+                }
+                if !enVecs.isEmpty { lineWordEN[idx] = enVecs }
+                if !zhVecs.isEmpty { lineWordZH[idx] = zhVecs }
+            }
+        }
+
+        let entry = FileVectorCache(
+            contentHash: hash,
+            enKeywordVectors: enWordVecs,
+            zhKeywordVectors: zhWordVecs,
+            enSentenceVector: enSentVec,
+            lineWordVectorsEN: lineWordEN,
+            lineWordVectorsZH: lineWordZH,
+            lineVectorsPopulated: bodyLines != nil
+        )
+        cache.withLock { state in
+            if state.files.count >= Self.maxCachedFiles {
+                state.files.removeAll(keepingCapacity: true)
+            }
+            state.files[key] = entry
+        }
+        return entry
+    }
+
+    private static func extractBodyLines(from text: String) -> [(index: Int, trimmed: String)] {
+        let lines = text.components(separatedBy: "\n")
+        var out: [(index: Int, trimmed: String)] = []
+        var inFrontmatter = false
+        for (idx, line) in lines.enumerated() {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if idx == 0 && trimmed == "---" {
+                inFrontmatter = true
+                continue
+            }
+            if inFrontmatter {
+                if trimmed == "---" { inFrontmatter = false }
+                continue
+            }
+            guard !trimmed.isEmpty, trimmed != "---" else { continue }
+            out.append((idx, trimmed))
+        }
+        return out
+    }
+
+    private func wordVectorOnQueue(_ word: String, embedding: NLEmbedding?) -> [Float]? {
+        guard let embedding, !word.isEmpty, let raw = embedding.vector(for: word) else { return nil }
+        return Self.normalize(raw)
+    }
+
+    private func sentenceVectorOnQueue(_ text: String, embedding: NLEmbedding?) -> [Float]? {
+        guard let embedding, !text.isEmpty, let raw = embedding.vector(for: text) else { return nil }
+        return Self.normalize(raw)
+    }
+
+    private static func normalize(_ raw: [Double]) -> [Float]? {
+        guard !raw.isEmpty else { return nil }
+        var sumSq: Double = 0
+        for v in raw { sumSq += v * v }
+        let norm = sqrt(sumSq)
+        guard norm > 1e-9 else { return nil }
+        return raw.map { Float($0 / norm) }
+    }
+
+    private static func dot(_ a: [Float], _ b: [Float]) -> Float {
+        guard a.count == b.count, !a.isEmpty else { return 0 }
+        var sum: Float = 0
+        for i in 0..<a.count { sum += a[i] * b[i] }
+        return sum
+    }
+
+    private static func fnv1a64(_ text: String) -> UInt64 {
+        var h: UInt64 = 0xcbf2_9ce4_8422_2325
+        for b in text.utf8 {
+            h = (h ^ UInt64(b)) &* 0x100_0000_01b3
+        }
+        return h
     }
 }
