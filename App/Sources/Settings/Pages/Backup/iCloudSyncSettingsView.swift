@@ -213,17 +213,22 @@ struct iCloudSyncSettingsView: View {
 
     private var syncActions: some View {
         let syncTitle = isSyncing ? L10n.text("正在同步") : L10n.text("立即同步")
-        return HStack(spacing: 4) {
+        return Group {
             if state.backendKind == .iCloudDrive {
-                SettingsIconButton(systemImage: "folder", action: actions.revealSyncFolderInFinder)
-                    .help(L10n.text("打开目录"))
-                    .accessibilityLabel(L10n.text("打开目录"))
-                    .accessibilityIdentifier("icloud-sync-reveal-finder")
+                SettingsRowActions(
+                    items: [
+                        .action(L10n.text("打开目录"), icon: "folder", actions.revealSyncFolderInFinder),
+                        .action(syncTitle, icon: "arrow.clockwise", disabled: isSyncing, actions.syncNow)
+                    ],
+                    rowTitle: L10n.text("iCloud 同步"),
+                    alwaysUseMenu: true
+                )
+            } else {
+                SettingsIconButton(systemImage: "arrow.clockwise", isLoading: isSyncing, action: actions.syncNow)
+                    .help(syncTitle)
+                    .accessibilityLabel(syncTitle)
+                    .accessibilityIdentifier("icloud-sync-now")
             }
-            SettingsIconButton(systemImage: "arrow.clockwise", isLoading: isSyncing, action: actions.syncNow)
-                .help(syncTitle)
-                .accessibilityLabel(syncTitle)
-                .accessibilityIdentifier("icloud-sync-now")
         }
         .settingsTrailingIcon()
     }

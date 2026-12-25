@@ -166,6 +166,8 @@ brew install --cask niall-young/asky/asky
 
 在「设置 › 通用 › iCloud 同步」中可按需开启基于 CloudKit（`CKSyncEngine`）的记录级增量双向同步，支持记事本与本地配图（并发冲突自动保留冲突副本）、文本片段、AI 长期记忆与人设（覆盖前自动归档至 `.previous/`，绝不上传 `.previous/`）以及跨设备白名单通用偏好与无密钥模型端点；终端工作目录、本地索引路径、窗口位置、系统权限、剪贴板历史与钥匙串 API 密钥仅留在本机，未具备 CloudKit 签名权限的本地构建会自动静默停留在纯本地模式。
 
+使用 iCloud 云盘同步时，点击同步状态右侧的「更多操作」（⋮），可选择「打开目录」或「立即同步」。
+
 ### 常用快捷键
 
 `⌃` Control · `⌥` Option · `⇧` Shift · `⌘` Command
@@ -425,6 +427,8 @@ Local AI uses each command-line tool’s account and billing settings; sign in o
 In **Settings › Advanced › Backup**, export 12 categories to a single JSON file, then preview and merge or replace categories on import. Clipboard history, calculation and conversion history, chats and memories, installed plugins, Local AI connections, permissions, and Keychain secrets stay on the Mac.
 
 In **Settings › General › iCloud Sync**, opt in to CloudKit (`CKSyncEngine`) record-level incremental sync across Notepad & local images (with zero-data-loss conflict copies), Snippets, AI long-term memory & persona (`SOUL.md`, `MEMORY.md`, and topic files, archiving overwritten local versions to `.previous/` while excluding `.previous/` from upload), and strictly whitelisted general preferences & secret-free model provider endpoints. Machine-local paths, window frames, system permissions, clipboard history, and Keychain API keys stay on the Mac, and unsigned or unentitled builds degrade silently to local-only mode.
+
+When syncing via iCloud Drive, choose **Open Folder** or **Sync Now** from **More Actions** (⋮) next to the sync status.
 
 ### Shortcuts
 
