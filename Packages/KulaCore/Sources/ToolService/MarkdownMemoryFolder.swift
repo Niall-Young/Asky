@@ -451,10 +451,12 @@ public struct MarkdownMemoryFolder: Sendable {
     }
 
     /// Hybrid cross-lingual search across `MEMORY.md` and all topic files (never searches `SOUL.md` or `.archive/`).
-    /// Combines bilingual lexical matching, cross-lingual stem/concept expansion, and macOS native `NaturalLanguage`
-    /// (`NLEmbedding`) cosine similarity without ever blocking the main thread.
+    /// Combines bilingual lexical matching, cross-lingual stem/concept expansion, and cached macOS `NaturalLanguage`
+    /// (`NLEmbedding`) cosine similarity without ever blocking the main thread or Swift's cooperative pool (E27/E30).
+    /// Cold embeddings are warmed asynchronously on a GCD utility queue; use `searchAsync(_:limit:)` to await fresh
+    /// `NLEmbedding` scoring off the cooperative pool.
     public func search(_ query: String, limit: Int = 8) -> [SearchHit] {
-        performSearch(query, limit: limit, allowSynchronousEmbedding: !Thread.isMainThread)
+        performSearch(query, limit: limit, allowSynchronousEmbedding: false)
     }
 
     /// Labeled `query:` convenience overload for `search(_:limit:)`.
@@ -462,7 +464,7 @@ public struct MarkdownMemoryFolder: Sendable {
         search(query, limit: limit)
     }
 
-    /// Offloads filesystem reads and `NaturalLanguage` embedding similarity to a GCD utility queue (E27).
+    /// Offloads filesystem reads and batched `NaturalLanguage` embedding similarity to a GCD utility queue (E27).
     public func searchAsync(_ query: String, limit: Int = 8) async -> [SearchHit] {
         (try? await blockingWork {
             self.performSearch(query, limit: limit, allowSynchronousEmbedding: true)
@@ -482,7 +484,11 @@ public struct MarkdownMemoryFolder: Sendable {
         guard !snapshots.isEmpty else { return [] }
 
         if !allowSynchronousEmbedding {
-            MemorySemanticEngine.shared.scheduleWarmUp(rootPath: root.path, files: snapshots.map { ($0.file, $0.text, $0.meta) })
+            MemorySemanticEngine.shared.scheduleWarmUp(
+                rootPath: root.path,
+                files: snapshots.map { ($0.file, $0.text, $0.meta) },
+                query: profile
+            )
         }
 
         var hits: [SearchHit] = []
@@ -490,15 +496,8 @@ public struct MarkdownMemoryFolder: Sendable {
             let lines = snap.text.components(separatedBy: "\n")
             let metaText = ([snap.file.hasSuffix(".md") ? String(snap.file.dropLast(3)) : snap.file,
                              snap.meta.description] + snap.meta.keywords).joined(separator: " ").lowercased()
-            let fileMetaBoost = MemorySemanticEngine.shared.fileTopicBoost(
-                rootPath: root.path,
-                file: snap.file,
-                text: snap.text,
-                metaText: metaText,
-                keywords: snap.meta.keywords,
-                query: profile,
-                allowSynchronousEmbedding: allowSynchronousEmbedding
-            )
+
+            var bodyLines: [(index: Int, trimmed: String)] = []
             var inFrontmatter = false
             for (idx, line) in lines.enumerated() {
                 let trimmed = line.trimmingCharacters(in: .whitespaces)
@@ -511,16 +510,35 @@ public struct MarkdownMemoryFolder: Sendable {
                     continue
                 }
                 guard !trimmed.isEmpty, trimmed != "---" else { continue }
+                bodyLines.append((idx, trimmed))
+            }
+
+            // Prepare topic + all body-line vectors in at most ONE batched `queue.sync` per file (only when
+            // `allowSynchronousEmbedding == true` inside GCD `blockingWork`; pure lock-read otherwise).
+            let batch = MemorySemanticEngine.shared.prepareFileSearchBatch(
+                rootPath: root.path,
+                file: snap.file,
+                text: snap.text,
+                description: metaText,
+                keywords: snap.meta.keywords,
+                bodyLines: bodyLines,
+                query: profile,
+                allowSynchronousEmbedding: allowSynchronousEmbedding
+            )
+            let fileMetaBoost = MemorySemanticEngine.fileTopicBoost(
+                metaText: metaText,
+                query: profile,
+                fileCache: batch.fileCache,
+                queryCache: batch.queryCache
+            )
+
+            for (idx, trimmed) in bodyLines {
                 let lower = trimmed.lowercased()
                 let lexical = Self.hybridLexicalScore(lower: lower, query: profile)
-                let semantic = MemorySemanticEngine.shared.lineSemanticBonus(
-                    rootPath: root.path,
-                    file: snap.file,
-                    contentHash: Self.fnv1a64(snap.text),
+                let semantic = MemorySemanticEngine.lineSemanticBonus(
                     lineIndex: idx,
-                    lineText: trimmed,
-                    query: profile,
-                    allowSynchronousEmbedding: allowSynchronousEmbedding
+                    fileCache: batch.fileCache,
+                    queryCache: batch.queryCache
                 )
                 // When the file's bilingual frontmatter strongly matches the query (e.g. Chinese keywords
                 // pointing to an English topic file), surface its bullet lines even if the line itself is English-only.
@@ -544,9 +562,9 @@ public struct MarkdownMemoryFolder: Sendable {
 
     /// Lightweight per-turn pre-recall of relevant topic files based on bilingual frontmatter description/keywords,
     /// cross-lingual stem/concept expansion, body matches, and cached `NaturalLanguage` (`NLEmbedding`) similarity.
-    /// Never blocks the main thread; heavy embedding warmup runs asynchronously on a GCD utility queue.
+    /// Never blocks the main thread or Swift's cooperative pool (E27/E30); cold embeddings warm asynchronously on GCD.
     public func relevantTopics(for query: String, limit: Int = 2, maxCharacters: Int = 3000) -> [(file: String, text: String)] {
-        performRelevantTopics(for: query, limit: limit, maxCharacters: maxCharacters, allowSynchronousEmbedding: !Thread.isMainThread)
+        performRelevantTopics(for: query, limit: limit, maxCharacters: maxCharacters, allowSynchronousEmbedding: false)
     }
 
     /// Offloads topic pre-recall and `NaturalLanguage` semantic scoring to a GCD utility queue (E27).
@@ -576,7 +594,11 @@ public struct MarkdownMemoryFolder: Sendable {
         guard !snapshots.isEmpty else { return [] }
 
         if !allowSynchronousEmbedding {
-            MemorySemanticEngine.shared.scheduleWarmUp(rootPath: root.path, files: snapshots.map { ($0.file, $0.text, $0.meta) })
+            MemorySemanticEngine.shared.scheduleWarmUp(
+                rootPath: root.path,
+                files: snapshots.map { ($0.file, $0.text, $0.meta) },
+                query: profile
+            )
         }
 
         var scored: [(file: String, text: String, score: Int)] = []
@@ -1660,16 +1682,17 @@ private struct MemoryCrossLingualQuery: Sendable {
 private final class MemorySemanticEngine: @unchecked Sendable {
     static let shared = MemorySemanticEngine()
 
-    private struct FileVectorCache: Sendable {
+    struct FileVectorCache: Sendable {
         var contentHash: UInt64
         var enKeywordVectors: [[Float]]
         var zhKeywordVectors: [[Float]]
         var enSentenceVector: [Float]?
         var lineWordVectorsEN: [Int: [[Float]]]
         var lineWordVectorsZH: [Int: [[Float]]]
+        var lineVectorsPopulated: Bool
     }
 
-    private struct QueryVectorCache: Sendable {
+    struct QueryVectorCache: Sendable {
         var enWordVectors: [[Float]]
         var zhWordVectors: [[Float]]
         var enSentenceVector: [Float]?
@@ -1712,8 +1735,19 @@ private final class MemorySemanticEngine: @unchecked Sendable {
         }
     }
 
-    func scheduleWarmUp(rootPath: String, files: [(String, String, MarkdownMemoryFolder.TopicMetadata)]) {
+    func scheduleWarmUp(
+        rootPath: String,
+        files: [(String, String, MarkdownMemoryFolder.TopicMetadata)],
+        query: MemoryCrossLingualQuery? = nil
+    ) {
         let shouldLaunch = cache.withLock { state -> Bool in
+            let needsQuery = query.map { state.queries[$0.raw.lowercased()] == nil } ?? false
+            let needsAnyFile = files.contains { file, text, _ in
+                let key = "\(rootPath)/\(file)"
+                guard let entry = state.files[key] else { return true }
+                return entry.contentHash != Self.fnv1a64(text) || !entry.lineVectorsPopulated
+            }
+            guard needsQuery || needsAnyFile else { return false }
             guard state.warmUpInFlight.insert(rootPath).inserted else { return false }
             return true
         }
@@ -1724,26 +1758,78 @@ private final class MemorySemanticEngine: @unchecked Sendable {
                 self.cache.withLock { _ = $0.warmUpInFlight.remove(rootPath) }
             }
             self.loadEmbeddingsOnQueueIfNeeded()
+            if let query {
+                _ = self.computeAndStoreQueryCacheOnQueue(query)
+            }
             for (file, text, meta) in files {
+                let bodyLines = Self.extractBodyLines(from: text)
                 _ = self.computeAndStoreFileCacheOnQueue(
                     rootPath: rootPath,
                     file: file,
                     text: text,
                     description: meta.description,
-                    keywords: meta.keywords
+                    keywords: meta.keywords,
+                    bodyLines: bodyLines
                 )
             }
         }
     }
 
-    func fileTopicBoost(
+    /// Prepares file + batched line vectors and query vectors for `performSearch`.
+    /// - When `allowSynchronousEmbedding == false`: reads strictly from `OSAllocatedUnfairLock` (0 blocking).
+    /// - When `allowSynchronousEmbedding == true` (only inside GCD `blockingWork`): computes all missing
+    ///   file, line, and query vectors in a SINGLE `queue.sync` batch per file (never per line).
+    func prepareFileSearchBatch(
         rootPath: String,
         file: String,
         text: String,
-        metaText: String,
+        description: String,
         keywords: [String],
+        bodyLines: [(index: Int, trimmed: String)],
         query: MemoryCrossLingualQuery,
         allowSynchronousEmbedding: Bool
+    ) -> (fileCache: FileVectorCache?, queryCache: QueryVectorCache?) {
+        let fileKey = "\(rootPath)/\(file)"
+        let queryKey = query.raw.lowercased()
+        let hash = Self.fnv1a64(text)
+
+        let cached = cache.withLock { state -> (FileVectorCache?, QueryVectorCache?) in
+            let f = state.files[fileKey].flatMap { $0.contentHash == hash ? $0 : nil }
+            let q = state.queries[queryKey]
+            return (f, q)
+        }
+        let hasCompleteFile = cached.0?.lineVectorsPopulated == true
+        if hasCompleteFile, cached.1 != nil {
+            return cached
+        }
+        guard allowSynchronousEmbedding else {
+            return cached
+        }
+        return queue.sync {
+            self.loadEmbeddingsOnQueueIfNeeded()
+            let resolvedQuery = cached.1 ?? self.computeAndStoreQueryCacheOnQueue(query)
+            let resolvedFile: FileVectorCache
+            if let existing = cached.0, existing.lineVectorsPopulated {
+                resolvedFile = existing
+            } else {
+                resolvedFile = self.computeAndStoreFileCacheOnQueue(
+                    rootPath: rootPath,
+                    file: file,
+                    text: text,
+                    description: description,
+                    keywords: keywords,
+                    bodyLines: bodyLines
+                )
+            }
+            return (resolvedFile, resolvedQuery)
+        }
+    }
+
+    static func fileTopicBoost(
+        metaText: String,
+        query: MemoryCrossLingualQuery,
+        fileCache: FileVectorCache?,
+        queryCache: QueryVectorCache?
     ) -> Int {
         var score = 0
         for token in query.directTokens where metaText.contains(token) {
@@ -1752,15 +1838,7 @@ private final class MemorySemanticEngine: @unchecked Sendable {
         for bridged in query.bridgedTokens where metaText.contains(bridged) {
             score += 2
         }
-        score += topicSemanticScore(
-            rootPath: rootPath,
-            file: file,
-            text: text,
-            description: metaText,
-            keywords: keywords,
-            query: query,
-            allowSynchronousEmbedding: allowSynchronousEmbedding
-        )
+        score += topicSemanticScore(fileCache: fileCache, queryCache: queryCache)
         return score
     }
 
@@ -1773,21 +1851,39 @@ private final class MemorySemanticEngine: @unchecked Sendable {
         query: MemoryCrossLingualQuery,
         allowSynchronousEmbedding: Bool
     ) -> Int {
-        guard let fileCache = cachedOrComputedFile(
-            rootPath: rootPath,
-            file: file,
-            text: text,
-            description: description,
-            keywords: keywords,
-            allowSynchronousEmbedding: allowSynchronousEmbedding
-        ),
-        let queryCache = cachedOrComputedQuery(
-            query: query,
-            allowSynchronousEmbedding: allowSynchronousEmbedding
-        ) else {
+        let fileKey = "\(rootPath)/\(file)"
+        let queryKey = query.raw.lowercased()
+        let hash = Self.fnv1a64(text)
+        let cached = cache.withLock { state -> (FileVectorCache?, QueryVectorCache?) in
+            let f = state.files[fileKey].flatMap { $0.contentHash == hash ? $0 : nil }
+            let q = state.queries[queryKey]
+            return (f, q)
+        }
+        let resolved: (FileVectorCache?, QueryVectorCache?)
+        if cached.0 != nil && cached.1 != nil {
+            resolved = cached
+        } else if allowSynchronousEmbedding {
+            resolved = queue.sync {
+                self.loadEmbeddingsOnQueueIfNeeded()
+                let q = cached.1 ?? self.computeAndStoreQueryCacheOnQueue(query)
+                let f = cached.0 ?? self.computeAndStoreFileCacheOnQueue(
+                    rootPath: rootPath,
+                    file: file,
+                    text: text,
+                    description: description,
+                    keywords: keywords,
+                    bodyLines: nil
+                )
+                return (f, q)
+            }
+        } else {
             return 0
         }
+        return Self.topicSemanticScore(fileCache: resolved.0, queryCache: resolved.1)
+    }
 
+    static func topicSemanticScore(fileCache: FileVectorCache?, queryCache: QueryVectorCache?) -> Int {
+        guard let fileCache, let queryCache else { return 0 }
         var bestWordSim: Float = 0
         for qv in queryCache.zhWordVectors {
             for fv in fileCache.zhKeywordVectors {
@@ -1815,58 +1911,16 @@ private final class MemorySemanticEngine: @unchecked Sendable {
         return bonus
     }
 
-    func lineSemanticBonus(
-        rootPath: String,
-        file: String,
-        contentHash: UInt64,
+    /// Pure lock-free cosine similarity over pre-fetched line & query `[Float]` vectors (zero `queue.sync` per line).
+    static func lineSemanticBonus(
         lineIndex: Int,
-        lineText: String,
-        query: MemoryCrossLingualQuery,
-        allowSynchronousEmbedding: Bool
+        fileCache: FileVectorCache?,
+        queryCache: QueryVectorCache?
     ) -> Int {
-        guard let queryCache = cachedOrComputedQuery(
-            query: query,
-            allowSynchronousEmbedding: allowSynchronousEmbedding
-        ) else {
-            return 0
-        }
-        let key = "\(rootPath)/\(file)"
-        let existing = cache.withLock { state -> ([[Float]]?, [[Float]]?) in
-            guard let entry = state.files[key], entry.contentHash == contentHash else { return (nil, nil) }
-            return (entry.lineWordVectorsEN[lineIndex], entry.lineWordVectorsZH[lineIndex])
-        }
-        let lineEN: [[Float]]
-        let lineZH: [[Float]]
-        if let e = existing.0, let z = existing.1 {
-            lineEN = e
-            lineZH = z
-        } else if allowSynchronousEmbedding {
-            let computed = queue.sync { () -> ([[Float]], [[Float]]) in
-                self.loadEmbeddingsOnQueueIfNeeded()
-                let tokens = MarkdownMemoryFolder.queryTokens(lineText)
-                var enVecs: [[Float]] = []
-                var zhVecs: [[Float]] = []
-                for token in tokens.prefix(12) {
-                    if MemoryCrossLingualQuery.containsCJK(token) {
-                        if let v = self.wordVectorOnQueue(token, embedding: self.zhWord) { zhVecs.append(v) }
-                    } else {
-                        if let v = self.wordVectorOnQueue(token, embedding: self.enWord) { enVecs.append(v) }
-                    }
-                }
-                return (enVecs, zhVecs)
-            }
-            lineEN = computed.0
-            lineZH = computed.1
-            cache.withLock { state in
-                if var entry = state.files[key], entry.contentHash == contentHash {
-                    entry.lineWordVectorsEN[lineIndex] = computed.0
-                    entry.lineWordVectorsZH[lineIndex] = computed.1
-                    state.files[key] = entry
-                }
-            }
-        } else {
-            return 0
-        }
+        guard let fileCache, let queryCache else { return 0 }
+        let lineEN = fileCache.lineWordVectorsEN[lineIndex] ?? []
+        let lineZH = fileCache.lineWordVectorsZH[lineIndex] ?? []
+        guard !lineEN.isEmpty || !lineZH.isEmpty else { return 0 }
 
         var bestSim: Float = 0
         for qv in queryCache.enWordVectors {
@@ -1885,65 +1939,6 @@ private final class MemorySemanticEngine: @unchecked Sendable {
         return 0
     }
 
-    private func cachedOrComputedFile(
-        rootPath: String,
-        file: String,
-        text: String,
-        description: String,
-        keywords: [String],
-        allowSynchronousEmbedding: Bool
-    ) -> FileVectorCache? {
-        let key = "\(rootPath)/\(file)"
-        let hash = Self.fnv1a64(text)
-        if let hit = cache.withLock({ state -> FileVectorCache? in
-            guard let entry = state.files[key], entry.contentHash == hash else { return nil }
-            return entry
-        }) {
-            return hit
-        }
-        guard allowSynchronousEmbedding else { return nil }
-        return queue.sync {
-            self.loadEmbeddingsOnQueueIfNeeded()
-            return self.computeAndStoreFileCacheOnQueue(
-                rootPath: rootPath,
-                file: file,
-                text: text,
-                description: description,
-                keywords: keywords
-            )
-        }
-    }
-
-    private func cachedOrComputedQuery(
-        query: MemoryCrossLingualQuery,
-        allowSynchronousEmbedding: Bool
-    ) -> QueryVectorCache? {
-        let key = query.raw.lowercased()
-        if let hit = cache.withLock({ $0.queries[key] }) {
-            return hit
-        }
-        guard allowSynchronousEmbedding else { return nil }
-        return queue.sync {
-            self.loadEmbeddingsOnQueueIfNeeded()
-            let enWords = query.englishTokens.prefix(12).compactMap { self.wordVectorOnQueue($0, embedding: self.enWord) }
-            let zhWords = query.chineseTokens.prefix(12).compactMap { self.wordVectorOnQueue($0, embedding: self.zhWord) }
-            let enQueryText = query.englishTokens.prefix(10).joined(separator: " ")
-            let enSent = enQueryText.isEmpty ? nil : self.sentenceVectorOnQueue(enQueryText, embedding: self.enSentence)
-            let built = QueryVectorCache(
-                enWordVectors: enWords,
-                zhWordVectors: zhWords,
-                enSentenceVector: enSent
-            )
-            self.cache.withLock { state in
-                if state.queries.count >= Self.maxCachedQueries {
-                    state.queries.removeAll(keepingCapacity: true)
-                }
-                state.queries[key] = built
-            }
-            return built
-        }
-    }
-
     private func loadEmbeddingsOnQueueIfNeeded() {
         guard !embeddingsLoaded else { return }
         embeddingsLoaded = true
@@ -1952,12 +1947,33 @@ private final class MemorySemanticEngine: @unchecked Sendable {
         enSentence = NLEmbedding.sentenceEmbedding(for: .english)
     }
 
+    private func computeAndStoreQueryCacheOnQueue(_ query: MemoryCrossLingualQuery) -> QueryVectorCache {
+        let key = query.raw.lowercased()
+        let enWords = query.englishTokens.prefix(12).compactMap { self.wordVectorOnQueue($0, embedding: self.enWord) }
+        let zhWords = query.chineseTokens.prefix(12).compactMap { self.wordVectorOnQueue($0, embedding: self.zhWord) }
+        let enQueryText = query.englishTokens.prefix(10).joined(separator: " ")
+        let enSent = enQueryText.isEmpty ? nil : self.sentenceVectorOnQueue(enQueryText, embedding: self.enSentence)
+        let built = QueryVectorCache(
+            enWordVectors: enWords,
+            zhWordVectors: zhWords,
+            enSentenceVector: enSent
+        )
+        cache.withLock { state in
+            if state.queries.count >= Self.maxCachedQueries {
+                state.queries.removeAll(keepingCapacity: true)
+            }
+            state.queries[key] = built
+        }
+        return built
+    }
+
     private func computeAndStoreFileCacheOnQueue(
         rootPath: String,
         file: String,
         text: String,
         description: String,
-        keywords: [String]
+        keywords: [String],
+        bodyLines: [(index: Int, trimmed: String)]?
     ) -> FileVectorCache {
         let key = "\(rootPath)/\(file)"
         let hash = Self.fnv1a64(text)
@@ -1987,13 +2003,33 @@ private final class MemorySemanticEngine: @unchecked Sendable {
         let enSummary = ([description] + enTerms.prefix(12)).filter { !$0.isEmpty }.joined(separator: " ")
         let enSentVec = enSummary.isEmpty ? nil : sentenceVectorOnQueue(enSummary, embedding: enSentence)
 
+        var lineWordEN: [Int: [[Float]]] = [:]
+        var lineWordZH: [Int: [[Float]]] = [:]
+        if let bodyLines {
+            for (idx, trimmed) in bodyLines {
+                let tokens = MarkdownMemoryFolder.queryTokens(trimmed)
+                var enVecs: [[Float]] = []
+                var zhVecs: [[Float]] = []
+                for token in tokens.prefix(12) {
+                    if MemoryCrossLingualQuery.containsCJK(token) {
+                        if let v = wordVectorOnQueue(token, embedding: zhWord) { zhVecs.append(v) }
+                    } else {
+                        if let v = wordVectorOnQueue(token, embedding: enWord) { enVecs.append(v) }
+                    }
+                }
+                if !enVecs.isEmpty { lineWordEN[idx] = enVecs }
+                if !zhVecs.isEmpty { lineWordZH[idx] = zhVecs }
+            }
+        }
+
         let entry = FileVectorCache(
             contentHash: hash,
             enKeywordVectors: enWordVecs,
             zhKeywordVectors: zhWordVecs,
             enSentenceVector: enSentVec,
-            lineWordVectorsEN: [:],
-            lineWordVectorsZH: [:]
+            lineWordVectorsEN: lineWordEN,
+            lineWordVectorsZH: lineWordZH,
+            lineVectorsPopulated: bodyLines != nil
         )
         cache.withLock { state in
             if state.files.count >= Self.maxCachedFiles {
@@ -2002,6 +2038,26 @@ private final class MemorySemanticEngine: @unchecked Sendable {
             state.files[key] = entry
         }
         return entry
+    }
+
+    private static func extractBodyLines(from text: String) -> [(index: Int, trimmed: String)] {
+        let lines = text.components(separatedBy: "\n")
+        var out: [(index: Int, trimmed: String)] = []
+        var inFrontmatter = false
+        for (idx, line) in lines.enumerated() {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if idx == 0 && trimmed == "---" {
+                inFrontmatter = true
+                continue
+            }
+            if inFrontmatter {
+                if trimmed == "---" { inFrontmatter = false }
+                continue
+            }
+            guard !trimmed.isEmpty, trimmed != "---" else { continue }
+            out.append((idx, trimmed))
+        }
+        return out
     }
 
     private func wordVectorOnQueue(_ word: String, embedding: NLEmbedding?) -> [Float]? {

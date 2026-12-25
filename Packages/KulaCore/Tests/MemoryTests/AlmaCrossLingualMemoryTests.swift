@@ -130,6 +130,35 @@ private func makeIsolatedMemoryEnv() throws -> (LocalStore, MemoryFolder, URL) {
         #expect(hits.contains { $0.file == "habits.md" })
     }
 
+    @Test func cooperativePoolSyncCallsNeverBlockAndAsyncBatchedSearchWarmsCache() async throws {
+        let (_, memory, root) = try makeIsolatedMemoryEnv()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        for i in 1...12 {
+            try memory.add("User preference item \(i) about daily routine", file: "habits.md")
+        }
+        try memory.add(
+            "User is lactose intolerant and prefers oat milk for coffee",
+            file: "habits.md",
+            description: "Dietary preferences",
+            type: .user,
+            keywords: ["coffee", "oat milk", "lactose", "咖啡", "燕麦奶", "乳糖不耐", "忌口", "牛奶"]
+        )
+
+        // Sync calls from Swift's cooperative pool never block on NLEmbedding disk load and still hit via
+        // lexical + cross-lingual bridge + cached vectors.
+        let syncHits = memory.search("帮我点杯拿铁有什么忌口")
+        #expect(syncHits.contains { $0.file == "habits.md" && $0.snippet.contains("oat milk") })
+
+        // Async GCD-offloaded call computes batched per-file NLEmbedding vectors and populates the cache.
+        let asyncHits = await memory.searchAsync("帮我点杯拿铁有什么忌口")
+        #expect(asyncHits.contains { $0.file == "habits.md" && $0.snippet.contains("oat milk") })
+
+        // Follow-up sync call immediately leverages the warmed cache without blocking.
+        let warmTopics = memory.relevantTopics(for: "帮我点杯拿铁有什么忌口")
+        #expect(warmTopics.first?.file == "habits.md")
+    }
+
     // MARK: - 3. 30-Day .archive/YYYY-MM.md Soft Archiving & Restore
 
     @Test func consolidationSoftArchivesRetiredTopicsAndEntriesAndRestoresThem() async throws {
