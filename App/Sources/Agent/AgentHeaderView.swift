@@ -246,38 +246,6 @@ struct AgentHeaderButtonStyle: ButtonStyle {
     }
 }
 
-/// Compact header glass pill button matching `AgentHeaderMenu` and `AgentToolbarControls`.
-struct AgentHeaderOutputsTrigger: View {
-    let count: Int
-    let isPresented: Bool
-    let action: () -> Void
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        let title = NSLocalizedString("产出与来源", comment: "")
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Image(mingCute: "tray.full", size: 17)
-                    .foregroundStyle(ThemeColor.kIcon.color(for: scheme))
-                Text("\(count)")
-                    .font(.system(size: 12.5, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(ThemeColor.kTextSubtle.color(for: scheme))
-            }
-            .padding(.horizontal, 11)
-            .frame(height: AgentLayout.headerControlSize)
-            .nativeGlassBackground(in: Capsule(), followsLiquidGlassSetting: true)
-            .contentShape(Capsule())
-            .glassHoverFeedback(in: Capsule(), illumination: !isPresented)
-        }
-        .buttonStyle(.pressless)
-        .focusable(false)
-        .help(title)
-        .accessibilityLabel(title)
-        .accessibilityIdentifier("agent-header-outputs")
-    }
-}
-
 struct AgentIconButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

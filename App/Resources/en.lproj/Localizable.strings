@@ -34,11 +34,6 @@
 "移除待发追问" = "Remove queued follow-up";
 "点击回填编辑" = "Click to edit in composer";
 "含 %d 个附件" = "%d attachments";
-"正在调用 %@" = "Running %@";
-"正在执行 %d 项工具调用" = "Running %d tool calls";
-"已完成 %d 项工具调用" = "Completed %d tool calls";
-"%d 项工具执行异常" = "%d tool errors";
-"工具调用记录" = "Tool activity";
 "查看改动" = "View Changes";
 "改动对比" = "Change Comparison";
 "复制新内容" = "Copy Updated";
@@ -1742,11 +1737,6 @@
 "立即重试" = "Retry Now";
 "查看模型设置" = "Model Settings";
 "待处理" = "Pending";
-"产出与来源" = "Outputs & Sources";
-"生成文件" = "Generated Files";
-"打开文件预览" = "Preview File";
-"引用来源" = "Referenced Sources";
-"定位到原消息" = "Jump to Message";
 "正在生成技能草稿" = "Drafting skill";
 "已保存为技能" = "Saved as skill";
 "保存技能失败" = "Failed to save skill";

@@ -828,10 +828,7 @@ struct ChatBubble: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                ChatActivityRailView(
-                    run: ChatActivityRun(id: item.id, items: [item], isGroupRunning: item.kind == .tool(nil)),
-                    onOpenPermissions: { model.openSettings(permissions: true) }
-                )
+                EmptyView()
             }
         case .notice, .error:
             ChatStatusBubble(text: item.text, isError: item.kind == .error, grouping: grouping)

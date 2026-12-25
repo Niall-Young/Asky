@@ -34,11 +34,6 @@
 "移除待发追问" = "Supprimer le suivi en attente";
 "点击回填编辑" = "Cliquer pour modifier";
 "含 %d 个附件" = "%d pièces jointes";
-"正在调用 %@" = "Exécution de %@";
-"正在执行 %d 项工具调用" = "%d appels d’outils en cours";
-"已完成 %d 项工具调用" = "%d appels d’outils terminés";
-"%d 项工具执行异常" = "%d erreurs d’outils";
-"工具调用记录" = "Activité des outils";
 "查看改动" = "Voir les modifications";
 "改动对比" = "Comparaison des modifications";
 "复制新内容" = "Copier le nouveau contenu";
@@ -1742,11 +1737,6 @@
 "立即重试" = "Réessayer";
 "查看模型设置" = "Réglages du modèle";
 "待处理" = "En attente";
-"产出与来源" = "Fichiers et sources";
-"生成文件" = "Fichiers générés";
-"打开文件预览" = "Aperçu du fichier";
-"引用来源" = "Sources citées";
-"定位到原消息" = "Aller au message";
 "正在生成技能草稿" = "Préparation de la compétence";
 "已保存为技能" = "Compétence enregistrée";
 "保存技能失败" = "Échec de l’enregistrement de la compétence";

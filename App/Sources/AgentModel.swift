@@ -118,7 +118,6 @@ struct ChatItem: Identifiable, Hashable {
     var needsPermissionSettings = false
     var toolName: String? = nil
     var toolError: String? = nil
-    var toolArgumentSummary: String? = nil
     var diffBefore: String? = nil
     var diffAfter: String? = nil
     var workSeconds: Int? = nil
@@ -143,30 +142,12 @@ struct ChatItem: Identifiable, Hashable {
         return ToolResultDiffContent(before: diffBefore, after: diffAfter)
     }
 
-    static func argumentSummary(for arguments: JSONValue?) -> String? {
-        guard case .object(let dict) = arguments else { return nil }
-        let preferredKeys = [
-            "path", "file", "filePath", "file_path", "url", "query",
-            "command", "cmd", "skill", "name", "title", "target", "id"
-        ]
-        for key in preferredKeys {
-            if let value = dict[key]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !value.isEmpty {
-                return String(value.prefix(160))
-            }
-        }
-        return nil
-    }
-
     fileprivate mutating func applyToolResult(_ result: ExecutionResult, request: ActionRequest?) {
         let tool = request?.tool ?? toolName ?? ""
         kind = .tool(result.status)
         text = text.replacingOccurrences(of: "…", with: "")
         needsPermissionSettings = result.error?.code == .permissionDenied || result.error?.code == .sourceDisabled
         toolError = result.error?.message
-        if toolArgumentSummary == nil {
-            toolArgumentSummary = Self.argumentSummary(for: request?.arguments)
-        }
         let before = result.readback?["before"]?.stringValue ?? result.output?["before"]?.stringValue
         let after = result.readback?["after"]?.stringValue ?? result.output?["after"]?.stringValue
         if let before, let after, before != after {
@@ -2101,13 +2082,7 @@ final class AgentModel {
             streaming = ""
             pendingToolRequests[req.requestID] = req
             _ = ledger.recordToolCall(taskID: id, callID: req.requestID, toolName: req.tool)
-            appendTrimmed(ChatItem(
-                id: req.requestID,
-                kind: .tool(nil),
-                text: String(format: NSLocalizedString("调用 %@…", comment: ""), req.tool),
-                toolName: req.tool,
-                toolArgumentSummary: ChatItem.argumentSummary(for: req.arguments)
-            ))
+            appendTrimmed(ChatItem(id: req.requestID, kind: .tool(nil), text: String(format: NSLocalizedString("调用 %@…", comment: ""), req.tool), toolName: req.tool))
             if let activeTaskID = taskID {
                 recordBackendActivity(for: activeTaskID)
                 if emittedNarration {
@@ -2131,13 +2106,8 @@ final class AgentModel {
                 savePresentation(item, conversationID: cid)
             } else {
                 let name = request?.tool ?? ""
-                var item = ChatItem(
-                    id: r.requestID,
-                    kind: .tool(nil),
-                    text: NSLocalizedString("工具调用", comment: ""),
-                    toolName: name.isEmpty ? nil : name,
-                    toolArgumentSummary: ChatItem.argumentSummary(for: request?.arguments)
-                )
+                var item = ChatItem(id: r.requestID, kind: .tool(nil), text: NSLocalizedString("工具调用", comment: ""),
+                                    toolName: name.isEmpty ? nil : name)
                 item.applyToolResult(r, request: request)
                 appendTrimmed(item)
             }

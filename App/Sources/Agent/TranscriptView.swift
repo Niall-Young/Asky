@@ -203,30 +203,15 @@ private struct TranscriptGroupRow: View, Equatable {
     }
 
     var body: some View {
-        let activityRuns = ChatActivityRun.extract(from: group.items, isGroupRunning: group.isRunning)
         TranscriptGroupWindow(pinned: pinned, estimatedHeight: estimatedHeight, selection: selection,
                               links: { group.content.compactMap(ChatLinkCardCandidate.firstLink(for:)) }) {
             let formStates = group.items.compactMap { item -> ResponseGroupView.FormSnapshot? in
                 guard item.kind == .assistant, ChatReplyContent.resolve(item.text).form != nil else { return nil }
                 return .init(id: item.id, answers: model.formAnswers(item.id), active: !isRunning && item.canAnswerForm)
             }
-            VStack(alignment: .leading, spacing: AgentLayout.groupInternalSpacing) {
-                if !activityRuns.isEmpty {
-                    VStack(alignment: .leading, spacing: AgentLayout.linkedBubbleSpacing) {
-                        ForEach(activityRuns) { run in
-                            ChatActivityRailView(
-                                run: run,
-                                onOpenPermissions: { model.openSettings(permissions: true) }
-                            )
-                        }
-                    }
-                }
-                if !group.content.isEmpty || group.showsThinkingIndicator {
-                    ResponseGroupView(group: group, layout: layout, model: model, bubblePopover: bubblePopover,
-                                      brandColor: brandColor, canDelete: canDelete, formStates: formStates,
-                                      arrivalTransition: arrivalTransition, selection: selection).equatable()
-                }
-            }
+            ResponseGroupView(group: group, layout: layout, model: model, bubblePopover: bubblePopover,
+                              brandColor: brandColor, canDelete: canDelete, formStates: formStates,
+                              arrivalTransition: arrivalTransition, selection: selection).equatable()
         }
     }
 }
@@ -495,11 +480,7 @@ struct Transcript: View {
                 result[last].streamingHiddenIDs = hiddenIDs
             }
         }
-        return result.filter {
-            $0.showsThinkingIndicator
-                || !$0.content.isEmpty
-                || !ChatActivityRun.extract(from: $0.items, isGroupRunning: $0.isRunning).isEmpty
-        }
+        return result.filter { $0.showsThinkingIndicator || !$0.content.isEmpty }
     }
 
     nonisolated static func label(_ s: AgentTaskState) -> String {

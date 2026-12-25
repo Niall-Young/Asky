@@ -15,8 +15,6 @@ struct AgentView: View {
     @State private var showingReasoningMenu = false
     @State private var reasoningOverlayMounted = false
     @State private var showingAvatarPicker = false
-    @State private var showingOutputsPopover = false
-    @State private var headerMenuDismissSignal = 0
     @State private var bubblePopover = ChatBubblePopoverController()
     @State private var formPickerOverlay = FormPickerOverlayController()
     @State private var pinned = false
@@ -129,34 +127,7 @@ struct AgentView: View {
             .padding(.top, AgentLayout.avatarTopInset)
         }
         .overlay(alignment: .topLeading) {
-            ChatOutputsOverlay(
-                model: model,
-                isPresented: $showingOutputsPopover,
-                onWillOpen: {
-                    headerMenuDismissSignal &+= 1
-                    showingReasoningMenu = false
-                    showingAvatarPicker = false
-                    bubblePopover.dismiss()
-                    formPickerOverlay.dismiss()
-                }
-            )
-            .padding(.leading, AgentLayout.headerControlInset + AgentLayout.headerControlSize + 8)
-            .padding(.top, AgentLayout.headerControlInset)
-        }
-        .overlay(alignment: .topLeading) {
-            AgentHeaderMenu(
-                items: headerMenuItems,
-                dismissSignal: headerMenuDismissSignal,
-                onShowingChanged: { shown in
-                    if shown {
-                        showingOutputsPopover = false
-                        showingReasoningMenu = false
-                        showingAvatarPicker = false
-                        bubblePopover.dismiss()
-                        formPickerOverlay.dismiss()
-                    }
-                }
-            )
+            AgentHeaderMenu(items: headerMenuItems)
                 .padding(.leading, AgentLayout.headerControlInset)
                 .padding(.top, AgentLayout.headerControlInset)
         }
@@ -174,7 +145,6 @@ struct AgentView: View {
             controller: formPickerOverlay,
             topInset: AgentLayout.headerHeight + 4,
             onWillOpen: {
-                if showingOutputsPopover { showingOutputsPopover = false }
                 if showingReasoningMenu { showingReasoningMenu = false }
                 if showingAvatarPicker { showingAvatarPicker = false }
                 if bubblePopover.target != nil { bubblePopover.dismiss() }
@@ -183,7 +153,6 @@ struct AgentView: View {
         .environment(\.formPickerOverlay, formPickerOverlay)
         .onChange(of: showingAvatarPicker) { _, shown in
             if shown {
-                showingOutputsPopover = false
                 showingReasoningMenu = false
                 bubblePopover.dismiss()
                 formPickerOverlay.dismiss()
@@ -191,7 +160,6 @@ struct AgentView: View {
         }
         .onChange(of: showingReasoningMenu) { _, shown in
             if shown {
-                showingOutputsPopover = false
                 showingAvatarPicker = false
                 bubblePopover.dismiss()
                 formPickerOverlay.dismiss()
@@ -200,12 +168,10 @@ struct AgentView: View {
         }
         .onChange(of: isEmptyConversation) { _, empty in
             if empty {
-                showingOutputsPopover = false
                 composerCompact.expand()
             }
         }
         .onChange(of: model.conversationID) { _, _ in
-            showingOutputsPopover = false
             composerCompact.expand()
         }
         .onChange(of: composerCompact.isCompact) { _, compact in
@@ -215,7 +181,6 @@ struct AgentView: View {
         }
         .onChange(of: bubblePopover.target) { _, target in
             if target != nil {
-                showingOutputsPopover = false
                 showingReasoningMenu = false
                 showingAvatarPicker = false
                 formPickerOverlay.dismiss()
@@ -253,7 +218,6 @@ struct AgentView: View {
         }
         .onChange(of: model.pendingDeleteMessage != nil) { _, presented in
             if presented {
-                showingOutputsPopover = false
                 showingReasoningMenu = false
                 showingAvatarPicker = false
                 bubblePopover.dismiss()
@@ -269,8 +233,6 @@ struct AgentView: View {
             Button("") {
                 if model.pendingDeleteMessage != nil {
                     model.cancelPendingDeleteMessage()
-                } else if showingOutputsPopover {
-                    showingOutputsPopover = false
                 } else if showingAvatarPicker {
                     showingAvatarPicker = false
                 } else {
