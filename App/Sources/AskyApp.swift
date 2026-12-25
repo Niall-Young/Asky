@@ -424,6 +424,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #endif
         Task {
             await model.start()
+            model.cloudSync.start()
             reminders.start()
         }
         let queuedURLs = pendingExternalURLs.markReadyAndDrain()
@@ -584,6 +585,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let model else { return .terminateNow }
         return termination.request(prepare: { [self] in
             pluginBackground.stop()
+            model.cloudSync.stop()
             model.stopForTermination()
             settingsWindow?.close()
             appearanceObserver?.stop()
@@ -610,6 +612,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidBecomeActive(_ notification: Notification) {
         snippetExpander?.refreshPermissionState()
+        model?.cloudSync.handleAppDidBecomeActive()
         Task { [weak self] in await self?.model?.refreshBrowserHistoryAccess() }
     }
 
@@ -718,6 +721,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         AppAppearance.apply(model.preferences.appearance)
         settingsWindow?.refreshAppearanceIfLoaded()
         reminders?.schedule()
+        model.cloudSync.notifyLocalChange(.snippets)
+        model.cloudSync.notifyLocalChange(.settings)
     }
 
     private func openPanel(_ panel: PanelCommand) {
@@ -1261,6 +1266,7 @@ private extension AskyURLSettingsTab {
     var settingsTab: SettingsTab {
         switch self {
         case .general: .general
+        case .iCloudSync: .iCloudSync
         case .search: .search
         case .commands: .commands
         case .apps: .apps

@@ -22,7 +22,7 @@ enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
 
     var tabs: [SettingsTab] {
         switch self {
-        case .core: [.general, .shortcuts, .permissions]
+        case .core: [.general, .shortcuts, .permissions, .iCloudSync]
         case .launcher: [.apps, .builtIn, .commands, .systemActions, .systemSettings, .settingsPages, .quicklinks, .shortcutAliases]
         case .features: [.clipboard, .screenshot, .snippets, .notepad, .calendar, .contacts, .colorPicker, .chrome, .search, .windows, .calculator, .terminal]
         case .intelligence: [.model, .quickActions, .agent, .aiCapabilities, .dataAndMCP, .mcp]
@@ -44,6 +44,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
     case agent = "data"
     case dataAndMCP = "sources"
     case permissions
+    case iCloudSync
     case about
 
     var id: String { rawValue }
@@ -82,6 +83,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .aiCapabilities: NSLocalizedString("AI 能力", comment: "")
         case .dataAndMCP: DataAndMCPSection.sources.title
         case .permissions: NSLocalizedString("系统权限", comment: "")
+        case .iCloudSync: L10n.text("iCloud 同步")
         case .about: NSLocalizedString("关于", comment: "")
         }
     }
@@ -91,6 +93,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .general: L10n.text("设置 Asky 的启动方式、外观和语言")
         case .shortcuts: L10n.text("自定义全局快捷键和 Asky 内的快捷键")
         case .permissions: L10n.text("查看和管理 Asky 使用的系统权限")
+        case .iCloudSync: L10n.text("通过 iCloud 在多台 Mac 之间自动同步所选数据")
         case .apps: L10n.text("用别名或快捷键打开常用应用")
         case .builtIn: L10n.text("用内置指令打开网站或在站内搜索")
         case .commands: L10n.text("为启动器中的搜索功能设置关键词和快捷键")
@@ -145,7 +148,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .quicklinks: "MingCute-link"
         case .shortcutAliases: "MingCute-layers"
         case .calculator: "Calculator"
-        case .usage, .notepad, .calendar, .contacts, .screenshot: sidebarIconAsset
+        case .usage, .notepad, .calendar, .contacts, .screenshot, .iCloudSync: sidebarIconAsset
         case .backup: "MingCute-transfer_vertical"
         case .settingsPages: "MingCute-settings_3"
         case .systemSettings: "MingCute-tool"

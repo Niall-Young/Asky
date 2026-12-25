@@ -3,6 +3,7 @@ import Foundation
 /// Settings sidebar tabs addressable via `asky://settings/<tab>`.
 public enum AskyURLSettingsTab: String, CaseIterable, Sendable, Equatable {
     case general
+    case iCloudSync
     case extensions
     case search, commands, clipboard, terminal
     case apps, builtIn, systemActions, systemSettings, quicklinks, shortcutAliases, snippets, calendar, contacts, windows, calculator, mcp, backup, usage
@@ -17,6 +18,8 @@ public enum AskyURLSettingsTab: String, CaseIterable, Sendable, Equatable {
         switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "general":
             self = .general
+        case "icloudsync", "icloud-sync", "icloud":
+            self = .iCloudSync
         case "search": self = .search
         case "commands": self = .commands
         case "clipboard": self = .clipboard

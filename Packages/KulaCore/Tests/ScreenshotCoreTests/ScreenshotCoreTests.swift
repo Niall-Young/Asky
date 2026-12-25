@@ -1,4 +1,6 @@
+import AppKit
 import CoreGraphics
+import CoreText
 import Foundation
 import ImageIO
 import ScreenshotCore
@@ -466,5 +468,67 @@ struct ScreenshotCoreTests {
             displayCrop: displayCrop, windowMask: windowMask, shadowedWindow: nil
         )
         #expect(try readRGBA(result, x: 20, y: 15) == (64, 64, 64, 128))
+    }
+
+    @Test func coreTextOverlayRendererDrawsLoupeAndBadgeOffscreenWithoutCrash() throws {
+        let width = 160
+        let height = 80
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            Issue.record("Failed to create offscreen CGContext")
+            return
+        }
+
+        ctx.setFillColor(CGColor(srgbRed: 0.1, green: 0.1, blue: 0.1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+
+        let colorFont = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .medium) as CTFont
+        let hintFont = NSFont.systemFont(ofSize: 10, weight: .regular) as CTFont
+        let badgeFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium) as CTFont
+
+        let measured = ScreenshotCoreTextRenderer.measureLine("1440 × 900", font: badgeFont)
+        #expect(measured.width > 0 && measured.height > 0)
+
+        ScreenshotCoreTextRenderer.drawLine(
+            "#1A2B3C",
+            font: colorFont,
+            color: CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1),
+            in: CGRect(x: 12, y: 44, width: 136, height: 16),
+            ctx: ctx
+        )
+        ScreenshotCoreTextRenderer.drawLine(
+            "(120, 240) · C 复制色值",
+            font: hintFont,
+            color: CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.65),
+            in: CGRect(x: 10, y: 14, width: 140, height: 16),
+            ctx: ctx
+        )
+        ScreenshotCoreTextRenderer.drawLine(
+            "1440 × 900",
+            font: badgeFont,
+            color: CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1),
+            at: CGPoint(x: 10, y: 62),
+            in: ctx
+        )
+
+        guard let rendered = ctx.makeImage(), let data = rendered.dataProvider?.data else {
+            Issue.record("Failed to extract offscreen rendered image")
+            return
+        }
+        let bytes = CFDataGetBytePtr(data)!
+        let totalBytes = CFDataGetLength(data)
+        var brightPixels = 0
+        for offset in stride(from: 0, to: totalBytes, by: 4) {
+            if bytes[offset] > 120 { brightPixels += 1 }
+        }
+        #expect(brightPixels > 20)
     }
 }

@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import CoreText
 import ScreenshotCore
 import SwiftUI
 import Theme
@@ -1151,12 +1152,10 @@ private final class ScreenshotOverlayCanvasView: NSView {
         case .standard: ""
         }
         let prefix = (windowName?.isEmpty == false) ? "\(windowName!) · " : ""
-        let text = "\(modeTag)\(prefix)\(pixelW) × \(pixelH)" as NSString
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium),
-            .foregroundColor: NSColor.white,
-        ]
-        let textSize = text.size(withAttributes: attrs)
+        let text = "\(modeTag)\(prefix)\(pixelW) × \(pixelH)"
+        let badgeFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium) as CTFont
+        let badgeColor = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+        let textSize = ScreenshotCoreTextRenderer.measureLine(text, font: badgeFont)
         let padH: CGFloat = 9
         let padV: CGFloat = 4
         let pillSize = CGSize(width: ceil(textSize.width) + padH * 2, height: ceil(textSize.height) + padV * 2)
@@ -1179,10 +1178,16 @@ private final class ScreenshotOverlayCanvasView: NSView {
         ctx.strokePath()
         ctx.restoreGState()
 
-        text.draw(at: CGPoint(x: pillRect.minX + padH, y: pillRect.minY + padV), withAttributes: attrs)
+        ScreenshotCoreTextRenderer.drawLine(
+            text,
+            font: badgeFont,
+            color: badgeColor,
+            at: CGPoint(x: pillRect.minX + padH, y: pillRect.minY + padV),
+            in: ctx
+        )
     }
 
-    private func drawLoupe(ctx: CGContext, pointer: CGPoint) {
+    func drawLoupe(ctx: CGContext, pointer: CGPoint) {
         let loupeSize = CGSize(width: 144, height: 158)
         let previewHeight: CGFloat = 104
         let origin = ScreenshotCropGeometry.loupeOrigin(for: pointer, loupeSize: loupeSize, within: bounds)
@@ -1251,21 +1256,26 @@ private final class ScreenshotOverlayCanvasView: NSView {
         ctx.setLineWidth(0.75)
         ctx.strokePath()
 
-        let colorAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedSystemFont(ofSize: 10.5, weight: .medium),
-            .foregroundColor: NSColor.white,
-        ]
-        (formattedColor as NSString).draw(
-            in: CGRect(x: swatchRect.maxX + 6, y: infoRect.maxY - 23, width: infoRect.width - 34, height: 16),
-            withAttributes: colorAttrs
+        let colorFont = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .medium) as CTFont
+        let colorTextColor = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+        ScreenshotCoreTextRenderer.drawLine(
+            formattedColor,
+            font: colorFont,
+            color: colorTextColor,
+            in: CGRect(x: swatchRect.maxX + 6, y: infoRect.maxY - 24, width: infoRect.width - 34, height: 16),
+            ctx: ctx
         )
 
-        let hintAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 10, weight: .regular),
-            .foregroundColor: NSColor.white.withAlphaComponent(0.65),
-        ]
-        let coordText = "(\(Int(pointer.x)), \(Int(bounds.height - pointer.y))) · C \(L10n.text("复制色值"))" as NSString
-        coordText.draw(at: CGPoint(x: infoRect.minX + 10, y: infoRect.minY + 10), withAttributes: hintAttrs)
+        let hintFont = NSFont.systemFont(ofSize: 10, weight: .regular) as CTFont
+        let hintTextColor = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.65)
+        let coordText = "(\(Int(pointer.x)), \(Int(bounds.height - pointer.y))) · C \(L10n.text("复制色值"))"
+        ScreenshotCoreTextRenderer.drawLine(
+            coordText,
+            font: hintFont,
+            color: hintTextColor,
+            in: CGRect(x: infoRect.minX + 10, y: infoRect.minY + 7, width: infoRect.width - 20, height: 16),
+            ctx: ctx
+        )
 
         ctx.restoreGState()
 

@@ -5,11 +5,14 @@ import Contracts
 /// legacy `settings('snippets.v1')` JSON payloads on first access without data loss.
 public final class SnippetStore: Sendable {
     public static let storageKey = "snippets.v1"
+    public static let cloudSyncEntityType = "snippets"
 
     private let store: LocalStore
+    private let syncMetadata: CloudSyncMetadataStore
 
     public init(_ store: LocalStore) {
         self.store = store
+        self.syncMetadata = CloudSyncMetadataStore(store: store)
     }
 
     public func all() -> [Snippet] {
@@ -42,9 +45,21 @@ public final class SnippetStore: Sendable {
     /// `settings('snippets.v1')` payload inside a single database transaction.
     public func replaceAll(_ snippets: [Snippet]) throws {
         try store.db.transaction {
+            let existingIDs = try store.db.query("SELECT id FROM snippets").compactMap { $0.string("id") }
+            let newIDs = Set(snippets.map(\.id))
             try store.db.run("DELETE FROM snippets")
             for (index, item) in snippets.enumerated() {
                 try insert(item, sortOrder: index)
+            }
+            for oldID in existingIDs where !newIDs.contains(oldID) {
+                try syncMetadata.recordDeletion(entityType: Self.cloudSyncEntityType, entityID: oldID)
+            }
+            for item in snippets {
+                try syncMetadata.markDirty(
+                    entityType: Self.cloudSyncEntityType,
+                    entityID: item.id,
+                    localUpdatedAt: item.updatedAt
+                )
             }
             try store.replaceSettings([(Self.storageKey, nil)])
         }
@@ -85,21 +100,88 @@ public final class SnippetStore: Sendable {
                 let nextOrder = minOrder.map { $0 - 1 } ?? 0
                 try insert(inserted, sortOrder: nextOrder)
             }
+            try syncMetadata.markDirty(
+                entityType: Self.cloudSyncEntityType,
+                entityID: snippet.id,
+                localUpdatedAt: now
+            )
         }
     }
 
     public func delete(id: String) {
         migrateIfNeeded()
-        _ = try? store.db.run("DELETE FROM snippets WHERE id = ?", [id])
+        try? store.db.transaction {
+            let deleted = try store.db.run("DELETE FROM snippets WHERE id = ?", [id])
+            if deleted > 0 {
+                try syncMetadata.recordDeletion(entityType: Self.cloudSyncEntityType, entityID: id)
+            }
+        }
     }
 
     public func setEnabled(id: String, enabled: Bool) {
         migrateIfNeeded()
         let now = Date()
-        _ = try? store.db.run(
-            "UPDATE snippets SET enabled = ?, updated_at = ? WHERE id = ? AND enabled != ?",
-            [enabled, now.timeIntervalSinceReferenceDate, id, enabled]
-        )
+        try? store.db.transaction {
+            let changed = try store.db.run(
+                "UPDATE snippets SET enabled = ?, updated_at = ? WHERE id = ? AND enabled != ?",
+                [enabled, now.timeIntervalSinceReferenceDate, id, enabled]
+            )
+            if changed > 0 {
+                try syncMetadata.markDirty(
+                    entityType: Self.cloudSyncEntityType,
+                    entityID: id,
+                    localUpdatedAt: now
+                )
+            }
+        }
+    }
+
+    /// Inserts or updates a snippet received from CloudSync without marking it dirty.
+    public func upsertSyncedSnippet(_ snippet: Snippet, sortOrder: Int? = nil) throws {
+        migrateIfNeeded()
+        try store.db.transaction {
+            let attributesJSON = snippet.attributes.map(JSONText.encode)
+            let textStylesJSON = snippet.textStyles.map(JSONText.encode)
+            if let existing = try store.db.query(
+                "SELECT sort_order FROM snippets WHERE id = ? LIMIT 1",
+                [snippet.id]
+            ).first {
+                let resolvedOrder = sortOrder ?? existing.int("sort_order") ?? 0
+                try store.db.run("""
+                    UPDATE snippets
+                    SET name = ?, content = ?, keyword = ?, enabled = ?, created_at = ?, updated_at = ?,
+                        sort_order = ?, attributes_json = ?, text_styles_json = ?
+                    WHERE id = ?
+                    """, [
+                        snippet.name,
+                        snippet.content,
+                        snippet.keyword,
+                        snippet.enabled,
+                        snippet.createdAt.timeIntervalSinceReferenceDate,
+                        snippet.updatedAt.timeIntervalSinceReferenceDate,
+                        resolvedOrder,
+                        attributesJSON,
+                        textStylesJSON,
+                        snippet.id
+                    ])
+            } else {
+                let resolvedOrder: Int
+                if let sortOrder {
+                    resolvedOrder = sortOrder
+                } else {
+                    let minOrder = try store.db.query("SELECT MIN(sort_order) AS min_order FROM snippets")
+                        .first?.int("min_order")
+                    resolvedOrder = minOrder.map { $0 - 1 } ?? 0
+                }
+                try insert(snippet, sortOrder: resolvedOrder)
+            }
+        }
+    }
+
+    /// Deletes a snippet received from CloudSync without recording a local deletion tombstone.
+    public func deleteSyncedSnippet(id: String) throws {
+        migrateIfNeeded()
+        try store.db.run("DELETE FROM snippets WHERE id = ?", [id])
     }
 
     private func migrateIfNeeded() {

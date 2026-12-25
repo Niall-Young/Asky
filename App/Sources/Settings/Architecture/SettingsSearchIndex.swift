@@ -130,6 +130,14 @@ enum SettingsSearchIndex {
                 keywords: [loc("保存"), loc("恢复"), "导出配置", "导入配置", "配置备份", "导出备份", "导入备份", "备份", "恢复", "迁移", "JSON", "export", "import", "backup", "restore"],
                 destination: .tab(.backup, highlightID: "general-backup")
             ),
+            SettingsSearchItem(
+                id: "icloud-sync",
+                title: SettingsTab.iCloudSync.title,
+                breadcrumb: SettingsSidebarGroup.core.title,
+                iconAsset: SettingsTab.iCloudSync.iconAsset,
+                keywords: ["iCloud", "icloud", "云同步", "同步", "sync", "多设备", "CloudKit"],
+                destination: .tab(.iCloudSync, highlightID: "icloud-sync")
+            ),
         ]
 
         for (id, key, terms) in [

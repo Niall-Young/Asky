@@ -24,6 +24,7 @@ final class NotepadModel {
     var isNoteListOpen: Bool { picker == .notes }
     @ObservationIgnored weak var editor: NotepadTextView?
     @ObservationIgnored var onAddToChat: ((String) -> Void)?
+    @ObservationIgnored var onLocalMutation: (() -> Void)?
     private(set) var backStack: [String] = []
     private(set) var forwardStack: [String] = []
     var searchQuery: String = "" {
@@ -161,6 +162,7 @@ final class NotepadModel {
 
     func reloadFromStore() async {
         guard let state = await loadAfterSaving() else { return }
+        images.purgePreviews()
         notes = state.notes
         if let selectedNoteID, let updated = notes.first(where: { $0.id == selectedNoteID }) {
             if draftText != updated.content {
@@ -189,6 +191,7 @@ final class NotepadModel {
         showingPostDeleteEmptyState = false
         editorDocumentNonce &+= 1
         editorFocusNonce &+= 1
+        onLocalMutation?()
     }
 
     func prepareForSearch() async {
@@ -235,6 +238,7 @@ final class NotepadModel {
                 // Older queued saves also select their note. Restore creation order.
                 saveQueue.async { [store] in try? store.setLastSelectedNoteID(created.id) }
                 notes.insert(created, at: notes.firstIndex(where: { !$0.isPinned }) ?? notes.endIndex)
+                onLocalMutation?()
             } catch {
                 NSLog("Notepad createNote failed: %@", error.localizedDescription)
             }
@@ -317,6 +321,9 @@ final class NotepadModel {
                 } else {
                     NSLog("Notepad preserving unsaved draft in memory after disk write failure")
                 }
+            }
+            if noteSaved || !succeededPins.isEmpty {
+                self.onLocalMutation?()
             }
         }
         if wait {
@@ -532,6 +539,7 @@ final class NotepadModel {
             if showFeedback {
                 showToast(L10n.text("已删除笔记", table: .notepad), kind: .success)
             }
+            onLocalMutation?()
             return true
         } catch {
             NSLog("Notepad deleteNote failed: %@", error.localizedDescription)
@@ -568,6 +576,7 @@ final class NotepadModel {
         showingPostDeleteEmptyState = false
         editorDocumentNonce &+= 1
         editorFocusNonce &+= 1
+        onLocalMutation?()
     }
 
     // MARK: - Window Frame Persistence
