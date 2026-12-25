@@ -97,27 +97,36 @@ struct SettingsIconButton: View {
                 }
             }
             .frame(width: SettingsMetrics.rowActionSize, height: SettingsMetrics.rowActionSize)
-            .contentShape(Rectangle())
             .foregroundStyle(ThemeColor.kIconSubtle)
+            .settingsRowHoverFill(hovered && enabled && !isLoading)
+            .contentShape(Capsule())
         }
         .disabled(isLoading)
-        .buttonStyle(.pressless)
+        .buttonStyle(.pressScale)
         .fixedSize()
-        .frame(width: SettingsMetrics.rowActionSize, height: SettingsMetrics.rowActionSize)
-        .contentShape(Capsule())
-        .settingsRowHoverFill(hovered && enabled && !isLoading)
         .onHover { hovered = $0 }
+    }
+}
+
+private struct SettingsRowHoverFillModifier: ViewModifier {
+    let visible: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                Capsule()
+                    .fill(ThemeColor.kInteractionHover)
+                    .opacity(visible ? 1 : 0)
+                    .allowsHitTesting(false)
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: visible)
     }
 }
 
 extension View {
     func settingsRowHoverFill(_ visible: Bool) -> some View {
-        background {
-            Capsule()
-                .fill(ThemeColor.kInteractionHover)
-                .opacity(visible ? 1 : 0)
-                .allowsHitTesting(false)
-        }
+        modifier(SettingsRowHoverFillModifier(visible: visible))
     }
 }
 

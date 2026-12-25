@@ -260,16 +260,15 @@ private struct ChatImageActionIcon: View {
         .frame(width: 16, height: 16)
         .foregroundStyle(ThemeColor.kIcon)
         .frame(width: 32, height: 32)
-        .nativeGlassBackground(in: Circle())
     }
 }
 
-/// Hover is the only pointer feedback: pressing never recolors or resizes the button.
+/// Interactive Liquid Glass circle button (legacy flat hover fallback) with centralized press-down scale.
 private struct ChatImageActionButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .contentShape(.interaction, Circle())
-            .glassHoverFeedback(in: Circle())
+            .interactiveGlassSurface(in: Circle())
+            .buttonPressScale(configuration.isPressed)
     }
 }
 

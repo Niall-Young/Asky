@@ -623,6 +623,7 @@ private struct BannerCloseButtonStyle: ButtonStyle {
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
             .onHover { hovered = $0 }
             .actionArrowCursor()
+            .buttonPressScale(configuration.isPressed)
     }
 }
 
@@ -653,5 +654,6 @@ private struct BannerButtonStyle: ButtonStyle {
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
             .onHover { hovered = $0 }
             .actionArrowCursor()
+            .buttonPressScale(configuration.isPressed)
     }
 }

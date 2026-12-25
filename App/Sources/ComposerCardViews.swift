@@ -895,6 +895,7 @@ private struct ComposerQuoteRow: View {
     let onRemove: () -> Void
     @State private var hoveringClose = false
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var codeBackground: NSColor {
         colorScheme == .dark ? NSColor.white.withAlphaComponent(0.11) : NSColor.black.withAlphaComponent(0.065)
@@ -919,8 +920,10 @@ private struct ComposerQuoteRow: View {
                                     : Color.black.opacity(hoveringClose ? 0.14 : 0.08)
                             )
                         )
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hoveringClose)
                 }
-                .buttonStyle(.pressless)
+                .buttonStyle(.pressScale)
+                .actionArrowCursor()
                 .onHover { hoveringClose = $0 }
                 .accessibilityLabel(NSLocalizedString("移除引用", comment: ""))
             }
@@ -1008,6 +1011,7 @@ private struct TileCloseBadge: View {
     let accessibilityLabel: String
     let action: () -> Void
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
@@ -1019,8 +1023,10 @@ private struct TileCloseBadge: View {
                         .fill(Color.black.opacity(hovering ? 0.72 : 0.52))
                         .overlay(Circle().strokeBorder(.white.opacity(0.2), lineWidth: 0.5))
                 )
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(.pressScale)
+        .actionArrowCursor()
         .onHover { hovering = $0 }
         .padding(5)
         .accessibilityLabel(accessibilityLabel)

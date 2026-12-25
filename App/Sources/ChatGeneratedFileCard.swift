@@ -292,7 +292,8 @@ struct ChatGeneratedFileCard: View {
                 .background(shape.fill(fill))
                 .contentShape(shape)
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(.pressScale)
+        .actionArrowCursor()
         .onHover { hovered.wrappedValue = $0 }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered.wrappedValue)
         .accessibilityLabel(title)

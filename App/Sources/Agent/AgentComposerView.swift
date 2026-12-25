@@ -549,7 +549,7 @@ struct Composer: View {
 }
 
 /// PlainButtonStyle dims/flashes its label while pressed on macOS; show unified hover fill
-/// without dimming, flashing, or scaling on click.
+/// and centralized press-down scale without dimming or recoloring on click.
 struct ComposerTriggerButtonStyle: ButtonStyle {
     var cornerRadius: CGFloat = 14
     @Environment(\.isEnabled) private var isEnabled
@@ -567,6 +567,7 @@ struct ComposerTriggerButtonStyle: ButtonStyle {
             .contentShape(.rect(cornerRadius: cornerRadius))
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: showsHover)
             .onHover { hovering = $0 }
+            .buttonPressScale(configuration.isPressed)
     }
 }
 
@@ -580,5 +581,6 @@ private struct ComposerSubmitButtonStyle: ButtonStyle {
             // Fade only the fill so the arrow keeps its contrast when disabled.
             .background(SolidWindowPalette.actionFill(scheme).opacity(isEnabled ? 1 : 0.35), in: .circle)
             .glassHoverFeedback(in: Circle())
+            .buttonPressScale(configuration.isPressed)
     }
 }

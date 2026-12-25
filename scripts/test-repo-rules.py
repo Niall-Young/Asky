@@ -181,7 +181,9 @@ class RepoRulesTests(unittest.TestCase):
             bad.write_text(
                 'struct S: ButtonStyle {\n'
                 '    func makeBody(configuration: Configuration) -> some View {\n'
-                '        configuration.label.opacity(configuration.isPressed ? 0.8 : 1)\n'
+                '        configuration.label\n'
+                '            .opacity(configuration.isPressed ? 0.8 : 1)\n'
+                '            .scaleEffect(configuration.isPressed ? 0.95 : 1)\n'
                 '    }\n'
                 '}\n'
                 'let a = view.buttonStyle(.plain)\n'
@@ -189,18 +191,33 @@ class RepoRulesTests(unittest.TestCase):
                 encoding='utf-8',
             )
             errs = rules.check_no_press_feedback(root)
-            self.assertEqual(len(errs), 3)
+            self.assertEqual(len(errs), 4)
 
-    def test_e9_allows_hover_only_feedback(self):
+    def test_e9_allows_hover_and_centralized_press_scale(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             good = root / 'App/Sources/Good.swift'
             good.parent.mkdir(parents=True)
             good.write_text(
-                '// pressing must stay static\n'
+                '// pressing may only use centralized press-down scale\n'
+                'struct SharedStyle: ButtonStyle {\n'
+                '    func makeBody(configuration: Configuration) -> some View {\n'
+                '        configuration.label.buttonPressScale(configuration.isPressed)\n'
+                '    }\n'
+                '}\n'
                 'let a = view.buttonStyle(.pressless)\n'
-                'let b = view.glassHoverFeedback(in: Circle())\n'
-                'let c = view.scaleEffect(hovered ? 1.14 : 1)\n',
+                'let b = view.buttonStyle(.pressScale)\n'
+                'let c = view.glassHoverFeedback(in: Circle())\n'
+                'let d = view.scaleEffect(hovered ? 1.14 : 1)\n',
+                encoding='utf-8',
+            )
+            primitive = root / 'App/Sources/GlassPointerFeedback.swift'
+            primitive.write_text(
+                'struct PressTrackingButtonStyle: ButtonStyle {\n'
+                '    func makeBody(configuration: Configuration) -> some View {\n'
+                '        configuration.label.onChange(of: configuration.isPressed) { _, _ in }\n'
+                '    }\n'
+                '}\n',
                 encoding='utf-8',
             )
             self.assertEqual(rules.check_no_press_feedback(root), [])

@@ -45,6 +45,7 @@ struct ScreenshotAnnotationInspector: View {
     let session: ScreenshotAnnotationSession
     @State private var hoveredColor: ScreenshotAnnotationColor?
     @State private var hoveredValue: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var style: ScreenshotAnnotationStyle { session.style }
 
     var body: some View {
@@ -61,9 +62,10 @@ struct ScreenshotAnnotationInspector: View {
                                 .frame(width: 16, height: 16)
                                 .frame(width: 21, height: 21)
                                 .overlay(Circle().stroke(ThemeColor.kText, lineWidth: 1.5).opacity(style.color == color ? 1 : (hoveredColor == color ? 0.45 : 0)))
+                                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hoveredColor == color)
                                 .contentShape(Circle())
                         }
-                        .buttonStyle(.pressless)
+                        .buttonStyle(.pressScale)
                         .onHover { over in hoveredColor = over ? color : nil }
                         .screenshotTooltip(color.title)
                     }
@@ -137,11 +139,12 @@ struct ScreenshotAnnotationInspector: View {
                     .background {
                         Circle()
                             .fill(selected ? ThemeColor.kBackgroundTagSelected : ThemeColor.kInteractionHover)
-                            .opacity(selected ? 1 : (hoveredValue == tooltip ? 0.55 : 0))
+                            .opacity(selected || hoveredValue == tooltip ? 1 : 0)
                     }
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hoveredValue == tooltip)
                     .contentShape(Circle())
                 }
-                .buttonStyle(.pressless)
+                .buttonStyle(.pressScale)
                 .onHover { over in hoveredValue = over ? tooltip : nil }
                 .accessibilityLabel(Text(verbatim: tooltip))
                 .screenshotTooltip(tooltip)
@@ -233,7 +236,11 @@ private struct ToolbarIconButton: View {
     let action: () -> Void
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
+
+    private var showHover: Bool { hovered && enabled }
 
     var body: some View {
         Button(action: action) {
@@ -244,9 +251,10 @@ private struct ToolbarIconButton: View {
                     Capsule()
                         .fill(backgroundStyle)
                 )
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: showHover)
                 .contentShape(Capsule())
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(.pressScale)
         .onHover { hovered = $0 }
         .screenshotTooltip(tooltip, shortcut: shortcut)
     }
@@ -254,9 +262,9 @@ private struct ToolbarIconButton: View {
     private var backgroundStyle: AnyShapeStyle {
         if isPrimary {
             let fill = SolidWindowPalette.actionFill(scheme)
-            return AnyShapeStyle(hovered ? fill.opacity(0.90) : fill)
+            return AnyShapeStyle(showHover ? fill.opacity(0.90) : fill)
         }
         if selected { return AnyShapeStyle(ThemeColor.kBackgroundTagSelected) }
-        return hovered ? AnyShapeStyle(ThemeColor.kInteractionHover) : AnyShapeStyle(Color.clear)
+        return showHover ? AnyShapeStyle(ThemeColor.kInteractionHover) : AnyShapeStyle(Color.clear)
     }
 }

@@ -81,9 +81,9 @@ struct QuickActionBubble: View {
                         .fontWeight(.medium)
                         .padding(.horizontal, 8).frame(height: 28)
                         .contentShape(Capsule())
+                        .glassHoverFeedback(in: Capsule())
                 }
-                .buttonStyle(.pressless)
-                .glassHoverFeedback(in: Capsule())
+                .buttonStyle(.pressScale)
                 .overlay { focusRing(command) }
                 .accessibilityValue(keyboard.preferences.shortcut(command).label)
             }
@@ -156,9 +156,9 @@ struct QuickActionBubble: View {
                 .frame(width: 26, height: 26)
                 .background(ThemeColor.kText.opacity(selected ? 0.12 : 0), in: Capsule())
                 .contentShape(Capsule())
+                .glassHoverFeedback(in: Capsule())
         }
-        .buttonStyle(.pressless)
-        .glassHoverFeedback(in: Capsule())
+        .buttonStyle(.pressScale)
         .overlay { focusRing(command) }
         .accessibilityLabel(label).accessibilityValue(shortcut)
         .accessibilityAddTraits(selected ? .isSelected : [])

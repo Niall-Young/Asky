@@ -271,11 +271,7 @@ struct AgentView: View {
                     }
                 })
                 .fixedSize()
-                .nativeGlassBackground(in: Capsule())
-                .overlay {
-                    GlassCapsuleIllumination(hoveredIndex: toolbarHovered)
-                }
-                .glassHoverFeedback(in: Capsule(), illumination: false)
+                .modifier(GlassToolbarCapsule(hoveredIndex: toolbarHovered, itemCount: 2))
         }
         .padding(.horizontal, AgentLayout.headerControlInset)
         .padding(.top, AgentLayout.headerControlInset)

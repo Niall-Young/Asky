@@ -281,11 +281,11 @@ private struct ScreenshotPreviewCardView: View {
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 4)
-            .nativeGlassBackground(
+            .interactiveGlassSurface(
                 in: Capsule(),
-                interactive: true,
                 followsLiquidGlassSetting: true,
-                matchesActiveAppearance: true
+                matchesActiveAppearance: true,
+                illumination: false
             )
             .legacyFloatingShadow(radius: 10, y: 3)
             .padding(.bottom, 8)
@@ -312,22 +312,16 @@ private struct PreviewCardActionButton: View {
     let symbol: String
     let tooltip: String
     let action: () -> Void
-    @State private var hovered = false
 
     var body: some View {
         Button(action: action) {
             Image(mingCute: symbol, size: 16.5)
                 .foregroundStyle(ThemeColor.kText)
                 .frame(width: 27, height: 28)
-                .background(
-                    Capsule()
-                        .fill(hovered ? AnyShapeStyle(ThemeColor.kInteractionHover) : AnyShapeStyle(Color.clear))
-                )
                 .contentShape(Capsule())
+                .glassHoverFeedback(in: Capsule(), legacyOnly: true, followsLiquidGlassSetting: true)
         }
-        .buttonStyle(.pressless)
-        .actionArrowCursor()
-        .onHover { hovered = $0 }
+        .buttonStyle(.pressScale)
         .screenshotTooltip(tooltip)
     }
 }
@@ -336,28 +330,19 @@ private struct PreviewCardCircleButton: View {
     let symbol: String
     let tooltip: String
     let action: () -> Void
-    @State private var hovered = false
 
     var body: some View {
         Button(action: action) {
             Image(mingCute: symbol, size: 12)
                 .foregroundStyle(ThemeColor.kText)
                 .frame(width: 24, height: 24)
-                .background(
-                    Circle()
-                        .fill(hovered ? AnyShapeStyle(ThemeColor.kInteractionHover) : AnyShapeStyle(Color.clear))
-                )
-                .nativeGlassBackground(
+                .interactiveGlassSurface(
                     in: Circle(),
-                    interactive: true,
                     followsLiquidGlassSetting: true,
                     matchesActiveAppearance: true
                 )
-                .contentShape(Circle())
         }
-        .buttonStyle(.pressless)
-        .actionArrowCursor()
-        .onHover { hovered = $0 }
+        .buttonStyle(.pressScale)
         .screenshotTooltip(tooltip)
     }
 }

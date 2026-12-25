@@ -235,11 +235,31 @@ final class NotepadBlockControls {
             CATransaction.commit()
         }
 
-        override func mouseDown(with event: NSEvent) { trackingClick = true }
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            if newWindow !== window {
+                trackingClick = false
+                ButtonPressFeedback.applyLayerScale(to: self, pressed: false, animated: false)
+            }
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            guard isEnabled else { return }
+            trackingClick = true
+            ButtonPressFeedback.applyLayerScale(to: self, pressed: true)
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard trackingClick else { return }
+            let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+            ButtonPressFeedback.applyLayerScale(to: self, pressed: inside)
+        }
 
         override func mouseUp(with event: NSEvent) {
-            defer { trackingClick = false }
-            guard trackingClick, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+            let inside = trackingClick && bounds.contains(convert(event.locationInWindow, from: nil))
+            trackingClick = false
+            ButtonPressFeedback.applyLayerScale(to: self, pressed: false)
+            guard inside else { return }
             run()
         }
 

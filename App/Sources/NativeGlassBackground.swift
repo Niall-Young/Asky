@@ -38,6 +38,19 @@ enum SurfaceCompatibility {
     static var useLegacyMaterial: Bool {
         !supportsLiquidGlass || !state.liquidGlassEnabled
     }
+
+    /// Single source of truth for whether an in-window control renders native macOS 26
+    /// Liquid Glass (as opposed to legacy material or opaque accessibility fallback).
+    static func usesNativeGlassControl(
+        followsLiquidGlassSetting: Bool = false,
+        forceOpaque: Bool = false,
+        reduceTransparency: Bool,
+        contrast: ColorSchemeContrast
+    ) -> Bool {
+        guard #available(macOS 26, *) else { return false }
+        if forceOpaque || reduceTransparency || contrast == .increased { return false }
+        return followsLiquidGlassSetting ? !useLegacyMaterial : supportsLiquidGlass
+    }
 }
 
 private struct MatchesActiveGlassAppearanceKey: EnvironmentKey {
@@ -263,6 +276,39 @@ extension View {
     func legacyFloatingShadow(radius: CGFloat = 16, y: CGFloat = 6) -> some View {
         modifier(LegacyFloatingShadow(radius: radius, y: y))
     }
+
+    /// Unified interactive glass control surface:
+    /// - macOS 26+ native Liquid Glass: uses `.glassEffect(.interactive())` with no stacked flat hover wash.
+    /// - Legacy / opaque fallback: renders material or solid fallback + flat `kInteractionHover` overlay.
+    /// Always installs `ActionArrowCursor()`.
+    func interactiveGlassSurface<S: InsettableShape>(
+        in shape: S,
+        clear: Bool = false,
+        glassOpacity: Double = 1,
+        forceOpaque: Bool = false,
+        followsLiquidGlassSetting: Bool = false,
+        matchesActiveAppearance: Bool = false,
+        illumination: Bool = true
+    ) -> some View {
+        self
+            .nativeGlassBackground(
+                in: shape,
+                interactive: true,
+                clear: clear,
+                glassOpacity: glassOpacity,
+                forceOpaque: forceOpaque,
+                followsLiquidGlassSetting: followsLiquidGlassSetting,
+                matchesActiveAppearance: matchesActiveAppearance
+            )
+            .contentShape(.interaction, shape)
+            .glassHoverFeedback(
+                in: shape,
+                illumination: illumination,
+                legacyOnly: true,
+                followsLiquidGlassSetting: followsLiquidGlassSetting,
+                forceOpaque: forceOpaque
+            )
+    }
 }
 
 /// AppKit blurs the live content behind the window; its public API owns the radius.
@@ -331,6 +377,7 @@ struct SolidActionButtonStyle: ButtonStyle {
             .contentShape(shape)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: showHover)
             .onHover { hovered = $0 }
+            .buttonPressScale(configuration.isPressed)
     }
 }
 
@@ -415,6 +462,16 @@ final class LegacyCompatibleButton: NSButton {
             hovered = false
             needsDisplay = true
         }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard legacyRole != .none, isEnabled else {
+            super.mouseDown(with: event)
+            return
+        }
+        ButtonPressFeedback.applyLayerScale(to: self, pressed: true)
+        super.mouseDown(with: event)
+        ButtonPressFeedback.applyLayerScale(to: self, pressed: false)
     }
 
     // AppKit's default borderless button mask hugs the text instead of our painted bezel.
@@ -524,20 +581,37 @@ struct GlassToolbarCapsule: ViewModifier {
     var verticalPadding: CGFloat = 0
     var hoveredIndex: Int? = nil
     var itemCount: Int = 0
+    var followsLiquidGlassSetting: Bool = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var scheme
 
-    init(inset: CGFloat = 0, hoveredIndex: Int? = nil, itemCount: Int = 0) {
+    init(inset: CGFloat = 0, hoveredIndex: Int? = nil, itemCount: Int = 0,
+         followsLiquidGlassSetting: Bool = false) {
         self.horizontalPadding = inset
         self.verticalPadding = inset
         self.hoveredIndex = hoveredIndex
         self.itemCount = itemCount
+        self.followsLiquidGlassSetting = followsLiquidGlassSetting
     }
 
     init(horizontalPadding: CGFloat = 0, verticalPadding: CGFloat = 0,
-         hoveredIndex: Int? = nil, itemCount: Int = 0) {
+         hoveredIndex: Int? = nil, itemCount: Int = 0,
+         followsLiquidGlassSetting: Bool = false) {
         self.horizontalPadding = horizontalPadding
         self.verticalPadding = verticalPadding
         self.hoveredIndex = hoveredIndex
         self.itemCount = itemCount
+        self.followsLiquidGlassSetting = followsLiquidGlassSetting
+    }
+
+    private var usesNativeGlass: Bool {
+        SurfaceCompatibility.usesNativeGlassControl(
+            followsLiquidGlassSetting: followsLiquidGlassSetting,
+            reduceTransparency: reduceTransparency,
+            contrast: contrast
+        )
     }
 
     func body(content: Content) -> some View {
@@ -545,22 +619,74 @@ struct GlassToolbarCapsule: ViewModifier {
         content
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, verticalPadding)
-            .nativeGlassBackground(in: shape)
+            .interactiveGlassSurface(
+                in: shape,
+                followsLiquidGlassSetting: followsLiquidGlassSetting,
+                illumination: itemCount == 0
+            )
             .overlay {
-                if itemCount > 0 {
-                    GlassCapsuleIllumination(hoveredIndex: hoveredIndex, itemCount: itemCount)
+                if itemCount > 0, !usesNativeGlass {
+                    GeometryReader { geometry in
+                        let count = max(1, itemCount)
+                        let insetWidth = max(0, geometry.size.width - horizontalPadding * 2)
+                        let slotWidth = insetWidth / CGFloat(count)
+                        if let index = hoveredIndex, (0..<count).contains(index) {
+                            Capsule()
+                                .fill(InteractionHighlight.hoverFill(for: scheme))
+                                .frame(
+                                    width: slotWidth,
+                                    height: max(0, geometry.size.height - verticalPadding * 2)
+                                )
+                                .offset(x: horizontalPadding + CGFloat(index) * slotWidth, y: verticalPadding)
+                        }
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hoveredIndex)
                 }
             }
-            .glassHoverFeedback(in: shape, illumination: itemCount == 0)
+    }
+}
+
+/// Unified interactive glass button style for capsules, rounded rectangles, and custom shapes:
+/// native macOS 26 Liquid Glass `.interactive()` (no stacked flat hover wash), flat `kInteractionHover`
+/// on legacy/opaque fallbacks, and centralized `0.97` press-down scale.
+struct InteractiveGlassButtonStyle<S: InsettableShape>: ButtonStyle {
+    let shape: S
+    var clear: Bool = false
+    var glassOpacity: Double = 1
+    var forceOpaque: Bool = false
+    var followsLiquidGlassSetting: Bool = false
+    var matchesActiveAppearance: Bool = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .interactiveGlassSurface(
+                in: shape,
+                clear: clear,
+                glassOpacity: glassOpacity,
+                forceOpaque: forceOpaque,
+                followsLiquidGlassSetting: followsLiquidGlassSetting,
+                matchesActiveAppearance: matchesActiveAppearance
+            )
+            .buttonPressScale(configuration.isPressed)
     }
 }
 
 struct GlassCircleButtonStyle: ButtonStyle {
+    var clear: Bool = false
+    var followsLiquidGlassSetting: Bool = false
+    var matchesActiveAppearance: Bool = false
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .nativeGlassBackground(in: Circle())
-            .contentShape(.interaction, Circle())
-            .glassHoverFeedback(in: Circle())
+            .interactiveGlassSurface(
+                in: Circle(),
+                clear: clear,
+                followsLiquidGlassSetting: followsLiquidGlassSetting,
+                matchesActiveAppearance: matchesActiveAppearance
+            )
+            .buttonPressScale(configuration.isPressed)
     }
 }
 

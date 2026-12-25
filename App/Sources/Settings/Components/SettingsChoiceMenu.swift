@@ -449,6 +449,7 @@ struct SettingsChoiceTriggerButtonStyle: ButtonStyle {
             .opacity(enabled ? 1 : 0.55)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: showHover)
             .onHover { hovered = $0 }
+            .buttonPressScale(configuration.isPressed)
     }
 }
 

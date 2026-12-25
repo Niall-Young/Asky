@@ -236,26 +236,31 @@ struct AgentToolbarControls: NSViewRepresentable {
 struct AgentHeaderButtonStyle: ButtonStyle {
     let colorScheme: ColorScheme
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtle.color(for: colorScheme))
-            .nativeGlassBackground(in: Circle())
-            .contentShape(.interaction, Circle())
-            .glassHoverFeedback(in: Circle())
+        configuration.label
+            .font(.system(size: 14))
+            .foregroundStyle(ThemeColor.kTextSubtle.color(for: colorScheme))
+            .interactiveGlassSurface(in: Circle())
+            .buttonPressScale(configuration.isPressed)
     }
 }
 
 struct AgentIconButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
+        let showsHover = isEnabled && hovering
         configuration.label
             .contentShape(Circle())
             .background {
-                if isEnabled && hovering {
+                if showsHover {
                     Circle().fill(ThemeColor.kInteractionHover)
                 }
             }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: showsHover)
             .onHover { hovering = $0 }
             .glassHoverFeedback(in: Circle(), illumination: false)
+            .buttonPressScale(configuration.isPressed)
     }
 }

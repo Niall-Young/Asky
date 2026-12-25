@@ -80,6 +80,7 @@ struct WindowRoomEditorDialog: View {
                                 spacing: 6
                             ) {
                                 ForEach(WindowRoomIconCatalog.curatedSymbols, id: \.self) { symbol in
+                                    let tileShape = RoundedRectangle(cornerRadius: 8, style: .continuous)
                                     Button {
                                         iconSymbol = symbol
                                     } label: {
@@ -92,10 +93,12 @@ struct WindowRoomEditorDialog: View {
                                                 iconSymbol == symbol
                                                     ? SolidWindowPalette.actionFill(scheme)
                                                     : SolidWindowPalette.settingsButtonBackground(scheme),
-                                                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                in: tileShape
                                             )
+                                            .contentShape(tileShape)
+                                            .glassHoverFeedback(in: tileShape, illumination: iconSymbol != symbol)
                                     }
-                                    .buttonStyle(.pressless)
+                                    .buttonStyle(.pressScale)
                                     .accessibilityLabel(symbol)
                                 }
                             }

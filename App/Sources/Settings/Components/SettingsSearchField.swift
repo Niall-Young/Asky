@@ -57,6 +57,7 @@ struct SettingsSearchField: View {
                 .foregroundStyle(ThemeColor.kText)
                 .background {
                     if case .menu = surface { ActionArrowCursor(cursor: .iBeam) }
+                    else if case .page = surface { ActionArrowCursor(cursor: .iBeam) }
                 }
                 .focused(focus)
                 .accessibilityLabel(accessibilityLabel ?? placeholder)
@@ -68,10 +69,11 @@ struct SettingsSearchField: View {
                 } label: {
                     Image(mingCute: "xmark.circle.fill", size: clearIconSize)
                         .foregroundStyle(ThemeColor.kIconSubtle)
-                        .frame(width: 20, height: 24)
-                        .contentShape(Rectangle())
+                        .frame(width: 22, height: 22)
+                        .contentShape(Circle())
+                        .glassHoverFeedback(in: Circle())
                 }
-                .buttonStyle(.pressless)
+                .buttonStyle(.pressScale)
                 .accessibilityLabel(L10n.text("清除搜索"))
                 .accessibilityIdentifier(identifier + "-clear")
             }
@@ -92,9 +94,19 @@ struct SettingsPageSearch: View {
     let prompt: String
     let identifier: String
     @State private var expanded = false
+    @State private var isTriggerPressed = false
     @State private var owner = AppDialogWeakViewBox()
     @FocusState private var focused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var useNativeLiquidGlass: Bool {
+        SurfaceCompatibility.usesNativeGlassControl(
+            reduceTransparency: reduceTransparency,
+            contrast: contrast
+        )
+    }
 
     private var fieldWidth: CGFloat {
         let width = (prompt as NSString).size(withAttributes: [
@@ -107,6 +119,7 @@ struct SettingsPageSearch: View {
 
     private func setExpanded(_ value: Bool) {
         guard expanded != value else { return }
+        if value { isTriggerPressed = false }
         let animation: Animation? = reduceMotion ? nil : .snappy(duration: 0.25)
         withAnimation(animation) { expanded = value }
     }
@@ -122,13 +135,27 @@ struct SettingsPageSearch: View {
     }
 
     var body: some View {
+        let size = SettingsMetrics.controlHeight
+        let surfaceShape = Capsule()
         Group {
-            if #available(macOS 26, *), SurfaceCompatibility.supportsLiquidGlass {
+            if #available(macOS 26, *), useNativeLiquidGlass {
                 GlassEffectContainer {
-                    surface.glassEffect(.identity)
+                    surfaceContent(size: size)
+                        .frame(width: expanded ? fieldWidth : size, height: size, alignment: .leading)
+                        .clipShape(surfaceShape)
+                        .glassEffect(expanded ? .regular : .regular.interactive(), in: surfaceShape)
+                        .contentShape(.interaction, surfaceShape)
+                        .glassHoverFeedback(in: surfaceShape, illumination: !expanded, legacyOnly: true)
+                        .buttonPressScale(isTriggerPressed && !expanded)
                 }
             } else {
-                surface
+                surfaceContent(size: size)
+                    .frame(width: expanded ? fieldWidth : size, height: size, alignment: .leading)
+                    .clipShape(surfaceShape)
+                    .nativeGlassBackground(in: surfaceShape)
+                    .contentShape(.interaction, surfaceShape)
+                    .glassHoverFeedback(in: surfaceShape, illumination: !expanded, legacyOnly: true)
+                    .buttonPressScale(isTriggerPressed && !expanded)
             }
         }
         // A quick reopen can reuse the fading field without another onAppear.
@@ -145,48 +172,39 @@ struct SettingsPageSearch: View {
             } == true
             if idle && expanded && !dialogPresented { collapse() }
         }
+        .onDisappear { isTriggerPressed = false }
     }
 
     // Keep the same glass surface alive in both states. The trailing edge stays
     // beside Close while the leading edge carries the magnifier into the field.
-    private var surface: some View {
-        let size = SettingsMetrics.controlHeight
-        return Capsule()
-            .fill(.clear)
-            .frame(width: expanded ? fieldWidth : size, height: size)
-            .nativeGlassBackground(in: Capsule())
-            .overlay {
-                ZStack(alignment: .leading) {
-                    if expanded {
-                        SettingsSearchField(query: $query, focus: $focused, placeholder: prompt,
-                                            identifier: identifier, surface: .page)
-                            .frame(width: fieldWidth)
-                            .background(AppDialogViewReader(box: owner).allowsHitTesting(false))
-                            .onExitCommand(perform: collapse)
-                            // AppKit keeps the editor as first responder when its window resigns key.
-                            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { event in
-                                guard !ScreenshotSelectionOverlaySession.isOverlayVisible else { return }
-                                if let window = owner.view?.window, event.object as? NSWindow === window, !hasFilter {
-                                    collapse()
-                                }
-                            }
-                            .transition(.opacity)
-                    } else {
-                        trigger.frame(width: size, height: size)
+    private func surfaceContent(size: CGFloat) -> some View {
+        ZStack(alignment: .leading) {
+            if expanded {
+                SettingsSearchField(query: $query, focus: $focused, placeholder: prompt,
+                                    identifier: identifier, surface: .page)
+                    .frame(width: fieldWidth)
+                    .background(AppDialogViewReader(box: owner).allowsHitTesting(false))
+                    .onExitCommand(perform: collapse)
+                    // AppKit keeps the editor as first responder when its window resigns key.
+                    .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { event in
+                        guard !ScreenshotSelectionOverlaySession.isOverlayVisible else { return }
+                        if let window = owner.view?.window, event.object as? NSWindow === window, !hasFilter {
+                            collapse()
+                        }
                     }
-                    SettingsSearchField.magnifier.padding(.leading, expanded ? 12 : 8)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .clipShape(Capsule())
+                    .transition(.opacity)
+            } else {
+                trigger.frame(width: size, height: size)
             }
+            SettingsSearchField.magnifier.padding(.leading, expanded ? 12 : 8)
+        }
     }
 
     private var trigger: some View {
         Button(action: expand) {
             Color.clear.contentShape(Circle())
         }
-        .buttonStyle(.pressless)
-        .glassHoverFeedback(in: Circle())
+        .buttonStyle(PressTrackingButtonStyle(isPressed: $isTriggerPressed))
         .help(prompt)
         .accessibilityLabel(prompt)
         .accessibilityIdentifier(identifier + "-open")

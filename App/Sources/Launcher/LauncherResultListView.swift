@@ -444,6 +444,7 @@ private struct NowPlayingLauncherCard: View {
     @Bindable var model: LauncherModel
     let snapshot: NowPlayingSnapshot
     @State private var hoveredButton: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var subtitle: String {
         let stateLabel = snapshot.isPlaying
@@ -537,8 +538,10 @@ private struct NowPlayingLauncherCard: View {
                     hoveredButton == id ? AnyShapeStyle(ThemeColor.kInteractionHover) : AnyShapeStyle(.clear),
                     in: RoundedRectangle(cornerRadius: 6, style: .continuous)
                 )
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(.pressScale)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hoveredButton == id)
         .onHover { inside in
             if inside { hoveredButton = id }
             else if hoveredButton == id { hoveredButton = nil }

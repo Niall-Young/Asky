@@ -12,6 +12,7 @@ struct ToolResultCardView: View {
     var onAction: (ToolResultCard.Action) -> Void = { _ in }
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var actionHovered = false
 
     static let cardCornerRadius: CGFloat = 24
@@ -507,9 +508,10 @@ struct ToolResultCardView: View {
                 }
                 .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(.pressScale)
+        .actionArrowCursor()
         .onHover { actionHovered = $0 }
-        .animation(.easeOut(duration: 0.12), value: actionHovered)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: actionHovered)
     }
 
     private var buttonFill: Color {

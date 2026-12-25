@@ -301,13 +301,12 @@ def check_core_localization_parity(root: Path) -> list[str]:
 
 
 def check_no_press_feedback(root: Path) -> list[str]:
-    """Rule E9: Pressing a control must never change its color or size; only hover may."""
+    """Rule E9: Pressing must never change color/opacity; only centralized 0.97 press-down scale is allowed."""
     errors: list[str] = []
     app_sources = root / 'App/Sources'
     if not app_sources.exists():
         return errors
     forbidden = [
-        (re.compile(r'\bconfiguration\.isPressed\b'), 'pressed-state styling (configuration.isPressed)'),
         (re.compile(r'\bisHighlighted\b'), 'AppKit pressed-state styling (isHighlighted)'),
         (re.compile(r'\bpressFill\b'), 'press fill color'),
         (re.compile(r'\bglassPointerFeedback\b'), 'removed press feedback modifier'),
@@ -315,15 +314,28 @@ def check_no_press_feedback(root: Path) -> list[str]:
         (re.compile(r'\bpressedIndex\b'), 'press index tracking'),
         (re.compile(r'\bsetPressedIndex\b'), 'press index tracking'),
         (re.compile(r'\bGlassPressObserverStyle\b'), 'press observer style'),
-        (re.compile(r'\.buttonStyle\(\s*\.plain\s*\)'), '.plain dims its label while pressed (use .pressless)'),
+        (re.compile(r'\.buttonStyle\(\s*\.plain\s*\)'), '.plain dims its label while pressed (use .pressless or .pressScale)'),
     ]
+    is_pressed_pat = re.compile(r'\bconfiguration\.isPressed\b')
+    allowed_press_scale_pat = re.compile(r'\.buttonPressScale\(\s*configuration\.isPressed\s*\)')
     for path in sorted(app_sources.rglob('*.swift')):
+        rel = path.relative_to(root).as_posix()
         source = strip_swift_line_comments(path.read_text(encoding='utf-8'))
         for pattern, label in forbidden:
             for match in pattern.finditer(source):
                 line = source.count('\n', 0, match.start()) + 1
                 errors.append(
-                    f'{path.relative_to(root)}:{line}: {label} is forbidden; pressing must not change color or size'
+                    f'{rel}:{line}: {label} is forbidden; pressing must not change color or opacity'
+                )
+        if rel != 'App/Sources/GlassPointerFeedback.swift':
+            allowed_spans = [(m.start(), m.end()) for m in allowed_press_scale_pat.finditer(source)]
+            for match in is_pressed_pat.finditer(source):
+                if any(start <= match.start() and match.end() <= end for start, end in allowed_spans):
+                    continue
+                line = source.count('\n', 0, match.start()) + 1
+                errors.append(
+                    f'{rel}:{line}: ad-hoc pressed-state styling (configuration.isPressed) is forbidden; '
+                    'use .buttonPressScale(configuration.isPressed) or .buttonStyle(.pressScale)'
                 )
     return errors
 

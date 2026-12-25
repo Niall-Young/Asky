@@ -179,8 +179,6 @@ struct NotepadView: View {
                       identifier: "notepad-actions",
                       circular: true,
                       action: model.openActions)
-            .nativeGlassBackground(in: Circle())
-            .glassHoverFeedback(in: Circle())
             .anchorPreference(key: NotepadPickerAnchors.self, value: .bounds) { [.actions: $0] }
             .opacity(model.picker == .actions ? 0 : 1)
             .animation(pickerAnimation, value: model.picker)
@@ -368,12 +366,19 @@ private struct NotepadButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(mingCute: symbol, size: iconSize)
-                .foregroundStyle(tint)
-                .frame(width: buttonWidth, height: AgentLayout.headerControlSize)
-                .contentShape(circular ? AnyShape(Circle()) : AnyShape(Rectangle()))
+            if circular {
+                Image(mingCute: symbol, size: iconSize)
+                    .foregroundStyle(tint)
+                    .frame(width: buttonWidth, height: AgentLayout.headerControlSize)
+                    .interactiveGlassSurface(in: Circle())
+            } else {
+                Image(mingCute: symbol, size: iconSize)
+                    .foregroundStyle(tint)
+                    .frame(width: buttonWidth, height: AgentLayout.headerControlSize)
+                    .contentShape(Rectangle())
+            }
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(.pressScale)
         .onHover { inside in
             hovered = inside
             onHoverChanged(inside)
@@ -400,6 +405,7 @@ private struct NotepadPrimaryPillButton: View {
     let action: () -> Void
 
     @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
@@ -416,9 +422,10 @@ private struct NotepadPrimaryPillButton: View {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .strokeBorder(ThemeColor.kBorder, lineWidth: 1)
                 )
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
                 .contentShape(.rect)
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(.pressScale)
         .onHover { hovered = $0 }
         .accessibilityIdentifier(identifier)
     }
@@ -606,6 +613,7 @@ private struct NotepadRowButton: NSViewRepresentable {
     let tooltip: String
     let identifier: String
     let tint: ThemeColor
+    let hovered: Bool
     let action: () -> Void
 
     final class Control: NSButton {
@@ -615,11 +623,36 @@ private struct NotepadRowButton: NSViewRepresentable {
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override var acceptsFirstResponder: Bool { false }
 
-        override func mouseDown(with event: NSEvent) { trackingClick = true }
+        override func layout() {
+            super.layout()
+            layer?.cornerRadius = min(bounds.width, bounds.height) / 2
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            if newWindow !== window {
+                trackingClick = false
+                ButtonPressFeedback.applyLayerScale(to: self, pressed: false, animated: false)
+            }
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            guard isEnabled else { return }
+            trackingClick = true
+            ButtonPressFeedback.applyLayerScale(to: self, pressed: true)
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard trackingClick else { return }
+            let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+            ButtonPressFeedback.applyLayerScale(to: self, pressed: inside)
+        }
 
         override func mouseUp(with event: NSEvent) {
-            defer { trackingClick = false }
-            guard trackingClick, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+            let inside = trackingClick && bounds.contains(convert(event.locationInWindow, from: nil))
+            trackingClick = false
+            ButtonPressFeedback.applyLayerScale(to: self, pressed: false)
+            guard inside else { return }
             runAction()
         }
 
@@ -632,18 +665,22 @@ private struct NotepadRowButton: NSViewRepresentable {
         button.imagePosition = .imageOnly
         button.target = button
         button.action = #selector(Control.runAction)
+        button.wantsLayer = true
         (button.cell as? NSButtonCell)?.highlightsBy = []
         return button
     }
 
     func updateNSView(_ button: Control, context: Context) {
+        let scheme = context.environment.colorScheme
         button.invoke = action
         button.identifier = NSUserInterfaceItemIdentifier(identifier)
         button.setAccessibilityIdentifier(identifier)
         button.setAccessibilityLabel(tooltip)
         button.toolTip = tooltip
         button.image = MingCute.image(symbol, size: 16)
-        button.contentTintColor = NSColor(tint.color(for: context.environment.colorScheme))
+        button.contentTintColor = NSColor(tint.color(for: scheme))
+        button.layer?.cornerRadius = min(button.bounds.width, button.bounds.height) / 2
+        button.layer?.backgroundColor = hovered ? ThemeColor.kInteractionHover.nsColor(for: scheme).cgColor : nil
     }
 }
 
@@ -712,9 +749,10 @@ private struct NotepadListRow: View {
                 NotepadRowButton(symbol: note.isPinned ? "pin.fill" : "pin",
                               tooltip: note.isPinned ? L10n.text("取消置顶") : L10n.text("置顶笔记", table: .notepad),
                               identifier: "notepad-list-pin-\(note.id)",
-                              tint: note.isPinned || hoveringPin ? .kText : .kIconSubtle, action: onPin)
+                              tint: note.isPinned || hoveringPin ? .kText : .kIconSubtle,
+                              hovered: hoveringPin,
+                              action: onPin)
                     .frame(width: Self.buttonSize, height: Self.buttonSize)
-                    .background { if hoveringPin { Circle().fill(ThemeColor.kInteractionHover) } }
                     .onHover { hoveringPin = $0 }
                     // Keep the pin under the pointer when hovering reveals Delete.
                     .padding(.trailing, Self.buttonSpacing + (selected ? 0 : Self.buttonSize))
@@ -722,9 +760,10 @@ private struct NotepadListRow: View {
             if selected {
                 NotepadRowButton(symbol: "trash", tooltip: L10n.text("删除笔记", table: .notepad),
                               identifier: "notepad-list-delete-\(note.id)",
-                              tint: hoveringDelete ? .kText : .kIconSubtle, action: onDelete)
+                              tint: hoveringDelete ? .kText : .kIconSubtle,
+                              hovered: hoveringDelete,
+                              action: onDelete)
                     .frame(width: Self.buttonSize, height: Self.buttonSize)
-                    .background { if hoveringDelete { Circle().fill(ThemeColor.kInteractionHover) } }
                     .onHover { hoveringDelete = $0 }
             }
         }

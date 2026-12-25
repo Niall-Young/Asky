@@ -251,12 +251,13 @@ private struct SettingsRowActionButton: View {
                 )
                 .frame(width: SettingsMetrics.rowActionSize, height: SettingsMetrics.rowActionSize)
                 .foregroundStyle(destructive ? ThemeColor.kTextNegative : ThemeColor.kIconSubtle)
+                .settingsRowHoverFill(hovered && enabled)
+                .contentShape(Capsule())
             }
-            .buttonStyle(.pressless)
+            .buttonStyle(.pressScale)
             .help(title)
             .accessibilityLabel(title)
             .accessibilityIdentifier("settings-row-action-button")
-            .settingsRowHoverFill(hovered && enabled)
             .onHover { hovered = $0 }
         }
     }
@@ -296,17 +297,17 @@ struct SettingsMoreMenu: View {
                     .modifier(GlassToolbarCapsule())
                     .contentShape(Capsule())
             }
-            .buttonStyle(.pressless)
+            .buttonStyle(.pressScale)
         } else {
             Button(action: openMenu) {
                 triggerIcon
                     .renderingMode(.template)
                     .foregroundStyle(ThemeColor.kIconSubtle)
+                    .frame(width: SettingsMoreMenuLayout.triggerSize, height: SettingsMoreMenuLayout.triggerSize)
+                    .settingsRowHoverFill(hovered && enabled)
+                    .contentShape(Capsule())
             }
-            .buttonStyle(.pressless)
-            .frame(width: SettingsMoreMenuLayout.triggerSize, height: SettingsMoreMenuLayout.triggerSize)
-            .contentShape(Capsule())
-            .settingsRowHoverFill(hovered && enabled)
+            .buttonStyle(.pressScale)
         }
     }
 

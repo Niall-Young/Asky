@@ -59,21 +59,23 @@ struct LauncherEditorToolbarButton: View {
     let isActive: Bool
     let action: () -> Void
     @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
             Image(mingCute: icon, size: 16)
                 .frame(width: 28, height: 28)
                 .foregroundStyle(isActive ? ThemeColor.kText : ThemeColor.kIconSubtle)
+                .background {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(isActive ? ThemeColor.kBackgroundSelected : ThemeColor.kInteractionHover)
+                        .opacity(isActive || hovered ? 1 : 0)
+                        .allowsHitTesting(false)
+                }
                 .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
-        .buttonStyle(.pressless)
-        .background {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(isActive ? ThemeColor.kBackgroundSelected : ThemeColor.kInteractionHover)
-                .opacity(isActive || hovered ? 1 : 0)
-                .allowsHitTesting(false)
-        }
+        .buttonStyle(.pressScale)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
         .onHover { hovered = $0 }
         .modifier(LauncherEditorToolbarTooltip(title: title, shortcut: shortcut, alignment: .topLeading))
         .accessibilityLabel(title)

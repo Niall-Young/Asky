@@ -88,12 +88,16 @@ enum BrandColor: String, CaseIterable, Codable, Sendable {
 /// Row of brand swatches for Settings; the selected hue carries a ring and a checkmark.
 struct BrandColorPicker: View {
     @Binding var selection: BrandColor
+    @State private var hovered: BrandColor?
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 10) {
             ForEach(BrandColor.allCases, id: \.self) { item in
                 let selected = item == selection
+                let showHover = enabled && hovered == item && !selected
                 Button { selection = item } label: {
                     Circle()
                         .fill(item.color(for: scheme))
@@ -109,11 +113,22 @@ struct BrandColorPicker: View {
                         .frame(width: 18, height: 18)
                         .padding(3)
                         .overlay {
-                            Circle().strokeBorder(item.color(for: scheme).opacity(selected ? 0.9 : 0), lineWidth: 1.5)
+                            Circle().strokeBorder(
+                                item.color(for: scheme).opacity(selected ? 0.9 : (showHover ? 0.45 : 0)),
+                                lineWidth: 1.5
+                            )
                         }
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: showHover)
                         .contentShape(Circle())
                 }
-                .buttonStyle(.pressless)
+                .buttonStyle(.pressScale)
+                .onHover { over in
+                    if over {
+                        hovered = item
+                    } else if hovered == item {
+                        hovered = nil
+                    }
+                }
                 .focusable(false)
                 .help(NSLocalizedString(item.title, comment: ""))
                 .accessibilityLabel(NSLocalizedString(item.title, comment: ""))
@@ -121,6 +136,6 @@ struct BrandColorPicker: View {
                 .accessibilityIdentifier("brand-color-" + item.rawValue)
             }
         }
-        .animation(.easeOut(duration: 0.12), value: selection)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: selection)
     }
 }

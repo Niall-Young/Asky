@@ -351,71 +351,33 @@ final class ChatSelectionMenu {
 private struct ChatSelectionActions: View {
     let copy: () -> Void
     let quote: () -> Void
-    @State private var copyHovered = false
-    @State private var quoteHovered = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var scheme
-
-    private var leadingLight: Double { copyHovered ? 0.25 : 0 }
-    private var trailingLight: Double { quoteHovered ? 0.25 : 0 }
-
-    private var hoverWash: some View {
-        let tint = InteractionHighlight.tintColor(for: scheme)
-        let peak: Double = scheme == .light ? 0.24 : 0.32
-        let mid: Double = scheme == .light ? 0.10 : 0.14
-        let tail: Double = 0.02
-        return Capsule()
-            .fill(LinearGradient(stops: [
-                .init(color: tint.opacity(leadingLight * peak), location: 0),
-                .init(color: tint.opacity(leadingLight * mid + trailingLight * tail), location: 0.4),
-                .init(color: tint.opacity(trailingLight * mid + leadingLight * tail), location: 0.6),
-                .init(color: tint.opacity(trailingLight * peak), location: 1)
-            ], startPoint: .leading, endPoint: .trailing))
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
 
     var body: some View {
         HStack(spacing: 2) {
             Button(action: copy) {
                 Label { Text("复制") } icon: { Image("ChatCopy").resizable().frame(width: 14, height: 14) }
-                    .padding(.horizontal, 10).frame(height: 30).contentShape(.rect)
+                    .padding(.horizontal, 10).frame(height: 30)
             }
-            .buttonStyle(ChatSelectionActionStyle(hovered: $copyHovered))
+            .buttonStyle(ChatSelectionActionStyle())
             Button(action: quote) {
                 Label { Text("添加到对话") } icon: { Image(mingCute: "bubble.left", size: 14) }
-                    .padding(.horizontal, 10).frame(height: 30).contentShape(.rect)
+                    .padding(.horizontal, 10).frame(height: 30)
             }
-            .buttonStyle(ChatSelectionActionStyle(hovered: $quoteHovered))
+            .buttonStyle(ChatSelectionActionStyle())
         }
         .font(.system(size: 13)).foregroundStyle(ThemeColor.kText)
         .padding(4)
-        // Place hover wash above the legacy backdrop surface (on macOS 26+ windowSurfaceBackground
-        // is a no-op so placing wash before it preserves identical compositing over NSGlassEffectView).
-        .background {
-            if !WindowSurface.usesNativeGlass {
-                hoverWash
-            }
-        }
         .windowSurfaceBackground(in: Capsule())
-        .background {
-            if WindowSurface.usesNativeGlass {
-                hoverWash
-            }
-        }
         .glassHoverFeedback(in: Capsule(), illumination: false)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: leadingLight)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: trailingLight)
     }
 }
 
-/// Track each action independently while the parent owns the continuous glass light.
+/// Unified flat capsule hover and subtle press-down scale for selection pill actions.
 private struct ChatSelectionActionStyle: ButtonStyle {
-    @Binding var hovered: Bool
-
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .onHover { hovered = $0 }
-            .onDisappear { hovered = false }
+            .contentShape(Capsule())
+            .glassHoverFeedback(in: Capsule())
+            .buttonPressScale(configuration.isPressed)
     }
 }

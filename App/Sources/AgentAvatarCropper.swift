@@ -134,7 +134,7 @@ struct AgentAvatarCropper: View {
                 .contentShape(Rectangle())
                 .glassHoverFeedback(in: RoundedRectangle(cornerRadius: 7))
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(.pressScale)
         .focusable(false)
         .disabled(disabled && zoomInput == nil)
         .opacity(disabled && zoomInput == nil ? 0.4 : 1)

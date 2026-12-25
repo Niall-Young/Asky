@@ -182,12 +182,10 @@ struct AgentAvatarPicker: View {
             } label: {
                 Image(mingCute: "xmark", size: 15)
                     .frame(width: 32, height: 32)
-                    .nativeGlassBackground(in: Circle(), clear: true, matchesActiveAppearance: true)
+                    .interactiveGlassSurface(in: Circle(), clear: true, matchesActiveAppearance: true)
                     .shadow(color: .black.opacity(0.12), radius: 5, y: 2)
-                    .contentShape(Circle())
-                    .glassHoverFeedback(in: Circle())
             }
-            .buttonStyle(.pressless)
+            .buttonStyle(.pressScale)
             .keyboardShortcut(.cancelAction)
             .accessibilityIdentifier("agent-avatar-close")
             .accessibilityLabel(NSLocalizedString("关闭", comment: ""))
@@ -313,7 +311,7 @@ struct AgentAvatarPicker: View {
                 }
                 .contentShape(Circle())
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(.pressScale)
         .focused($focused, equals: id)
         .focusEffectDisabled()
         .onKeyPress(.return) { draft.pending = avatar; return .handled }
@@ -332,7 +330,7 @@ struct AgentAvatarPicker: View {
                         .frame(width: 22, height: 22)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.pressless)
+                .buttonStyle(.pressScale)
                 .focusable(false)
                 .help(NSLocalizedString("删除", comment: ""))
                 .accessibilityLabel(NSLocalizedString("删除", comment: "") + " " + label)

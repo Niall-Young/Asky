@@ -820,8 +820,10 @@ struct SystemActionsMenuBarView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
                     .background(ThemeColor.kInteractionHover.color(for: scheme), in: RoundedRectangle(cornerRadius: 8))
+                    .contentShape(RoundedRectangle(cornerRadius: 8))
+                    .glassHoverFeedback(in: RoundedRectangle(cornerRadius: 8))
             }
-            .buttonStyle(.pressless)
+            .buttonStyle(.pressScale)
         }
         .frame(maxWidth: .infinity)
         .frame(height: SystemActionsMenuBarController.emptyStateHeight)
@@ -967,6 +969,7 @@ private struct MenuBarPopoverFooterButton: View {
 
     @State private var isHovered = false
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let shape = RoundedRectangle(
@@ -986,7 +989,8 @@ private struct MenuBarPopoverFooterButton: View {
             .background(shape.fill(isHovered ? ThemeColor.kInteractionHover.color(for: scheme) : .clear))
             .contentShape(shape)
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(.pressScale)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isHovered)
         .onHover { isHovered = $0 }
         .help(tooltip)
         .accessibilityLabel(title)

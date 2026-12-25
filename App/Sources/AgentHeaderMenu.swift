@@ -36,6 +36,7 @@ struct AgentHeaderMenuItem: Identifiable {
 struct AgentHeaderMenu: View {
     let items: [AgentHeaderMenuItem]
     @State private var showing = false
+    @State private var isTriggerPressed = false
     @State private var focusedIndex: Int?
     @State private var menuAnchor = HeaderMenuAnchor()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -61,10 +62,10 @@ struct AgentHeaderMenu: View {
     }
 
     private var useNativeLiquidGlass: Bool {
-        if #available(macOS 26, *) {
-            return SurfaceCompatibility.supportsLiquidGlass && !reduceTransparency && contrast != .increased
-        }
-        return false
+        SurfaceCompatibility.usesNativeGlassControl(
+            reduceTransparency: reduceTransparency,
+            contrast: contrast
+        )
     }
 
     private func morphAnimation(isShowing: Bool) -> Animation? {
@@ -94,32 +95,28 @@ struct AgentHeaderMenu: View {
                 GlassEffectContainer {
                     // Keep a single live Liquid Glass surface whose bounds morph smoothly
                     // between the circular trigger button and the rounded header menu.
-                    surfaceShape
-                        .fill(.clear)
-                        .frame(width: targetWidth, height: targetHeight)
-                        .glassEffect(.regular, in: surfaceShape)
-                        .glassHoverFeedback(in: surfaceShape, illumination: !showing)
-                        .overlay(alignment: .topLeading) {
-                            ZStack(alignment: .topLeading) {
-                                if showing {
-                                    menu
-                                        .actionArrowCursor()
-                                        .transition(.opacity)
-                                } else {
-                                    trigger
-                                        .transition(.opacity)
-                                }
-                            }
-                            .frame(width: targetWidth, height: targetHeight, alignment: .topLeading)
-                            .clipShape(surfaceShape)
+                    ZStack(alignment: .topLeading) {
+                        if showing {
+                            menu
+                                .actionArrowCursor()
+                                .transition(.opacity)
+                        } else {
+                            trigger
+                                .transition(.opacity)
                         }
-                        .glassEffect(.identity)
+                    }
+                    .frame(width: targetWidth, height: targetHeight, alignment: .topLeading)
+                    .clipShape(surfaceShape)
+                    .glassEffect(showing ? .regular : .regular.interactive(), in: surfaceShape)
+                    .contentShape(.interaction, surfaceShape)
+                    .glassHoverFeedback(in: surfaceShape, illumination: !showing, legacyOnly: true)
+                    .buttonPressScale(isTriggerPressed && !showing)
                 }
             } else {
                 ZStack(alignment: .topLeading) {
                     trigger
-                        .nativeGlassBackground(in: triggerShape)
-                        .glassHoverFeedback(in: triggerShape, illumination: !showing)
+                        .interactiveGlassSurface(in: triggerShape, illumination: !showing)
+                        .buttonPressScale(isTriggerPressed && !showing)
                         .opacity(showing ? 0 : 1)
                         .allowsHitTesting(!showing)
                         .accessibilityHidden(showing)
@@ -157,11 +154,15 @@ struct AgentHeaderMenu: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { event in
             if let owner = menuAnchor.view?.window, event.object as? NSWindow === owner { setShowing(false) }
         }
-        .onDisappear { showing = false }
+        .onDisappear {
+            showing = false
+            isTriggerPressed = false
+        }
     }
 
     private func setShowing(_ value: Bool) {
         guard showing != value else { return }
+        if value { isTriggerPressed = false }
         withAnimation(morphAnimation(isShowing: value)) {
             showing = value
         }
@@ -177,7 +178,7 @@ struct AgentHeaderMenu: View {
                 .frame(width: Self.triggerSize, height: Self.triggerSize)
                 .contentShape(Circle())
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(PressTrackingButtonStyle(isPressed: $isTriggerPressed))
         .focusable(false)
         .help(NSLocalizedString("菜单", comment: ""))
         .accessibilityLabel(NSLocalizedString("菜单", comment: ""))

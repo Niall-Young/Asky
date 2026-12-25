@@ -169,11 +169,11 @@ struct LauncherTypeButton: View {
             .foregroundStyle(ThemeColor.kTextSubtle)
             .padding(.horizontal, 12)
             .frame(height: 32)
-            .contentShape(Rectangle())
+            .contentShape(RoundedRectangle(cornerRadius: 12))
+            .glassHoverFeedback(in: RoundedRectangle(cornerRadius: 12), illumination: !isPresented)
         }
         .fixedSize()
-        .buttonStyle(.pressless)
-        .glassHoverFeedback(in: RoundedRectangle(cornerRadius: 12), illumination: !isPresented)
+        .buttonStyle(.pressScale)
         .anchorPreference(key: LauncherTypeAnchorKey.self, value: .bounds) { $0 }
         .opacity(isPresented ? 0 : 1)
         .animation(reduceMotion ? nil : (isPresented ? SettingsChoiceLayout.openAnimation : SettingsChoiceLayout.closeAnimation),

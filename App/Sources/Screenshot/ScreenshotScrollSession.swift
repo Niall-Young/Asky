@@ -982,7 +982,11 @@ private struct ScrollToolbarButton: View {
     let action: () -> Void
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
+
+    private var showHover: Bool { hovered && enabled }
 
     var body: some View {
         Button(action: action) {
@@ -993,9 +997,10 @@ private struct ScrollToolbarButton: View {
                     Capsule()
                         .fill(backgroundStyle)
                 )
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: showHover)
                 .contentShape(Capsule())
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(.pressScale)
         .onHover { hovered = $0 }
         .screenshotTooltip(tooltip, shortcut: shortcut)
     }
@@ -1003,9 +1008,9 @@ private struct ScrollToolbarButton: View {
     private var backgroundStyle: AnyShapeStyle {
         if isPrimary {
             let fill = SolidWindowPalette.actionFill(scheme)
-            return AnyShapeStyle(hovered ? fill.opacity(0.90) : fill)
+            return AnyShapeStyle(showHover ? fill.opacity(0.90) : fill)
         }
         if selected { return AnyShapeStyle(ThemeColor.kBackgroundTagSelected) }
-        return hovered ? AnyShapeStyle(ThemeColor.kInteractionHover) : AnyShapeStyle(Color.clear)
+        return showHover ? AnyShapeStyle(ThemeColor.kInteractionHover) : AnyShapeStyle(Color.clear)
     }
 }
