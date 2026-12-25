@@ -3,6 +3,7 @@ import ScreenCaptureKit
 import ScreenshotCore
 import SwiftUI
 import TextRecognition
+import ToolService
 
 @main @MainActor
 private enum ScreenshotAnnotationRegression {
@@ -42,6 +43,7 @@ private enum ScreenshotAnnotationRegression {
         checkBeautifyTransition()
         checkPinEditing()
         try await checkOverlayConcurrencyAndCleanup()
+        try await checkScreenshotHUDSilence()
         try await checkBeautifyPreferences()
         try await checkWallpaperPreview()
         checkOCR()
@@ -1804,5 +1806,179 @@ private enum ScreenshotAnnotationRegression {
         precondition(createdPanels.allSatisfy { !$0.isOffscreenVisible && $0.closedCount == 1 && $0.contentView == nil })
         precondition(!ScreenshotSelectionOverlaySession.isOverlayVisible)
         print("PASS screenshot overlay concurrency, cancellation, re-trigger and deinit cleanup")
+    }
+
+    private static func checkScreenshotHUDSilence() async throws {
+        final class OffscreenPin: ScreenshotPinPanel {
+            var orderCount = 0
+            override var canBecomeKey: Bool { false }
+            override func orderFrontRegardless() { orderCount += 1 }
+            override func orderOut(_ sender: Any?) {}
+            override func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {}
+        }
+
+        let pasteboard = NSPasteboard.general
+        let savedPasteboardItems: [[(NSPasteboard.PasteboardType, Data)]] = (pasteboard.pasteboardItems ?? []).map { item in
+            item.types.compactMap { type in
+                item.data(forType: type).map { (type, $0) }
+            }
+        }
+        defer {
+            WindowRoomHUD.shared.dismiss()
+            pasteboard.clearContents()
+            let restored: [NSPasteboardItem] = savedPasteboardItems.compactMap { entries in
+                guard !entries.isEmpty else { return nil }
+                let item = NSPasteboardItem()
+                for (type, data) in entries {
+                    item.setData(data, forType: type)
+                }
+                return item
+            }
+            if !restored.isEmpty {
+                pasteboard.writeObjects(restored)
+            }
+        }
+
+        let root = FileManager.default.temporaryDirectory
+            .appending(path: "asky-screenshot-hud-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let saveDir = root.appending(path: "exports", directoryHint: .isDirectory)
+        let blockingFile = root.appending(path: "not-a-directory", directoryHint: .notDirectory)
+        try FileManager.default.createDirectory(at: saveDir, withIntermediateDirectories: true)
+        try Data("block".utf8).write(to: blockingFile)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let app = try AppModel(root: root)
+        app.preferences.screenshotPreviewPosition = .off
+        app.preferences.screenshotSaveDirectoryPath = saveDir.path
+        let agent = AgentWindowController(model: AgentModel(app: app), presentation: WindowPresentation())
+
+        var createdPins: [OffscreenPin] = []
+        var shouldFailCapture = false
+        let coordinator = ScreenshotCoordinator(
+            app: app,
+            agentWindow: agent,
+            checkScreenRecordingPermission: { true },
+            captureDisplays: { _, _ in
+                if shouldFailCapture {
+                    throw ScreenshotCaptureError.captureFailed
+                }
+                return []
+            },
+            makePinPanel: { rect in
+                let panel = OffscreenPin(contentRect: rect)
+                createdPins.append(panel)
+                return panel
+            },
+            hideLauncher: {}
+        )
+
+        let ctx = CGContext(data: nil, width: 64, height: 48, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.setFillColor(CGColor(red: 0.2, green: 0.5, blue: 0.8, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: 64, height: 48))
+        let sampleImage = ctx.makeImage()!
+
+        func savedFiles() throws -> [URL] {
+            try FileManager.default.contentsOfDirectory(at: saveDir, includingPropertiesForKeys: nil)
+        }
+
+        // 1. copyOnly, saveOnly, and copyAndSave outputs must succeed silently without showing a HUD.
+        WindowRoomHUD.shared.dismiss()
+        coordinator.output(sampleImage, label: "hud-copy", scaleFactor: 2, action: .copyOnly, preview: false)
+        await coordinator.waitForPendingOutput()
+        precondition(pasteboard.data(forType: .png) != nil, "copyOnly must place PNG on pasteboard")
+        precondition(WindowRoomHUD.shared.current == nil, "copyOnly screenshot must not show a HUD")
+
+        WindowRoomHUD.shared.dismiss()
+        coordinator.output(sampleImage, label: "hud-save", scaleFactor: 2, action: .saveOnly, preview: false)
+        await coordinator.waitForPendingOutput()
+        let savedAfterSaveOnly = try savedFiles().count
+        precondition(savedAfterSaveOnly == 1, "saveOnly must write a screenshot file")
+        precondition(WindowRoomHUD.shared.current == nil, "saveOnly screenshot must not show a HUD")
+
+        WindowRoomHUD.shared.dismiss()
+        pasteboard.clearContents()
+        coordinator.output(sampleImage, label: "hud-both", scaleFactor: 2, action: .copyAndSave, preview: false)
+        await coordinator.waitForPendingOutput()
+        let savedAfterCopyAndSave = try savedFiles().count
+        precondition(pasteboard.data(forType: .png) != nil && savedAfterCopyAndSave == 2,
+                     "copyAndSave must both copy PNG and save file")
+        precondition(WindowRoomHUD.shared.current == nil, "copyAndSave screenshot must not show a HUD")
+
+        // 2. Direct clipboard pin must pin offscreen silently without showing a HUD.
+        WindowRoomHUD.shared.dismiss()
+        coordinator.execute(.pin, afterHidingLauncher: false)
+        for _ in 0..<20 where createdPins.isEmpty {
+            await Task.yield()
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        precondition(createdPins.count == 1 && createdPins[0].orderCount == 1,
+                     "execute(.pin) with pasteboard image must create a pin window")
+        precondition(WindowRoomHUD.shared.current == nil, "clipboard pin must not show a HUD")
+
+        // 3. Overlay C-key color copy must copy the formatted color silently without showing a HUD.
+        WindowRoomHUD.shared.dismiss()
+        let sampled = SampledRGB(red: 18, green: 52, blue: 86)
+        let expectedColor = ScreenColor(red: sampled.red, green: sampled.green, blue: sampled.blue)
+            .formatted(app.preferences.screenColorFormat)
+        coordinator.handleOverlayOutcome(.copyColor(sampled), scaleFactor: 2)
+        precondition(pasteboard.string(forType: .string) == expectedColor,
+                     "copyColor must write formatted color to pasteboard")
+        precondition(WindowRoomHUD.shared.current == nil, "overlay color copy must not show a HUD")
+
+        // 4. OCR copySelection and copyAll must copy text silently without showing a HUD.
+        let ocr = ScreenshotOCRSession()
+        ocr.finish([
+            .init(text: "Alpha", x: 0.1, y: 0.7, width: 0.3, height: 0.1),
+            .init(text: "Beta", x: 0.1, y: 0.4, width: 0.3, height: 0.1),
+        ])
+        ocr.selectBlock(at: CGPoint(x: 0.2, y: 0.25))
+        WindowRoomHUD.shared.dismiss()
+        ocr.copySelection()
+        precondition(pasteboard.string(forType: .string) == "Alpha", "OCR copySelection must copy selected block")
+        precondition(WindowRoomHUD.shared.current == nil, "OCR copySelection must not show a HUD")
+
+        WindowRoomHUD.shared.dismiss()
+        ocr.copyAll()
+        precondition(pasteboard.string(forType: .string) == "Alpha\nBeta", "OCR copyAll must copy full OCR text")
+        precondition(WindowRoomHUD.shared.current == nil, "OCR copyAll must not show a HUD")
+
+        // 5. Scroll auto-stop at bottom must remain silent without showing a HUD.
+        let scrollSession = ScreenshotScrollSession(
+            displayID: CGMainDisplayID(),
+            selectionInScreen: CGRect(x: 0, y: 0, width: 200, height: 200),
+            screenFrame: CGRect(x: 0, y: 0, width: 1280, height: 800),
+            scaleFactor: 2,
+            targetPID: nil,
+            label: nil,
+            excludedWindowIDs: []
+        ) { _ in }
+        WindowRoomHUD.shared.dismiss()
+        scrollSession.handleAutoScrollReachedBottom()
+        precondition(WindowRoomHUD.shared.current == nil, "scroll bottom stop must not show a HUD")
+
+        // 6. Error paths must still display .error HUDs.
+        WindowRoomHUD.shared.dismiss()
+        app.preferences.screenshotSaveDirectoryPath = blockingFile.path
+        coordinator.output(sampleImage, label: "hud-save-fail", scaleFactor: 2, action: .saveOnly, preview: false)
+        await coordinator.waitForPendingOutput()
+        precondition(WindowRoomHUD.shared.current == StatusToast(message: L10n.text("保存截图失败"), kind: .error),
+                     "save failure must still present an error HUD")
+
+        WindowRoomHUD.shared.dismiss()
+        shouldFailCapture = true
+        coordinator.execute(.area, afterHidingLauncher: false)
+        for _ in 0..<20 where WindowRoomHUD.shared.current == nil {
+            await Task.yield()
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        precondition(
+            WindowRoomHUD.shared.current == StatusToast(
+                message: ScreenshotCaptureError.captureFailed.localizedDescription,
+                kind: .error
+            ),
+            "capture failure must still present an error HUD"
+        )
+        print("PASS screenshot HUD silence on routine actions and preserved error HUDs")
     }
 }

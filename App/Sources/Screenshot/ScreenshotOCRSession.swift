@@ -116,19 +116,17 @@ final class ScreenshotOCRSession {
 
     func copySelection() {
         guard let text = preferredSelectedCopyText else { return }
-        copy(text, message: L10n.text("已复制选中文字"))
+        copy(text)
     }
 
     func copyAll() {
-        copy(fullText, message: L10n.text("已复制全部文字"))
+        copy(fullText)
     }
 
-    private func copy(_ text: String, message: String) {
+    private func copy(_ text: String) {
         guard !text.isEmpty else { return }
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        if pasteboard.setString(text, forType: .string) {
-            WindowRoomHUD.shared.show(message, kind: .success)
-        }
+        pasteboard.setString(text, forType: .string)
     }
 }
