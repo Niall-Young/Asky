@@ -4362,12 +4362,42 @@ enum AgentReplyRegression {
         }
         precondition(model.replyStream.visible.isEmpty)
         precondition(ChatShareTurnText.merged(from: saved) == parts.joined(separator: "\n\n"))
-        // Small live deltas stay gentle. Large bursts and final text catch up in six frames.
+        // Bounded pacing prevents sudden multi-line jumps even on long replies or final catch-up.
         precondition(ReplyBubbleStream.stepSize(remainingSteps: 10) == 1)
+        precondition(ReplyBubbleStream.stepSize(remainingSteps: 40) == 1)
+        precondition(ReplyBubbleStream.stepSize(remainingSteps: 41) == 2)
         precondition(ReplyBubbleStream.stepSize(remainingSteps: 120) == 2)
-        precondition(ReplyBubbleStream.stepSize(remainingSteps: 300) == 50)
-        precondition(ReplyBubbleStream.stepSize(remainingSteps: 1000) == 167)
-        precondition(ReplyBubbleStream.stepSize(remainingSteps: 90, finished: true) == 15)
+        precondition(ReplyBubbleStream.stepSize(remainingSteps: 180) == 2)
+        precondition(ReplyBubbleStream.stepSize(remainingSteps: 181) == 3)
+        precondition(ReplyBubbleStream.stepSize(remainingSteps: 300) == 3)
+        precondition(ReplyBubbleStream.stepSize(remainingSteps: 420) == 3)
+        precondition(ReplyBubbleStream.stepSize(remainingSteps: 421) == 4)
+        precondition(ReplyBubbleStream.stepSize(remainingSteps: 1000) == 4)
+
+        // Long finished replies must stay smoothly paced instead of dumping in a few catch-up frames.
+        let longStream = ReplyBubbleStream()
+        let longReply = String(repeating: "平滑输出测试句子。", count: 25)
+        longStream.finish([ChatItem(id: "long-final", kind: .assistant, text: longReply)])
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            var previousCount = longStream.visible.first?.text.count ?? 0
+            precondition(previousCount > 0 && previousCount <= 4,
+                         "Long finished reply must start with a bounded step, got \(previousCount)")
+            var observedAdvances = 0
+            for _ in 0..<80 {
+                try await Task.sleep(for: .milliseconds(8))
+                guard let currentText = longStream.visible.first?.text else { break }
+                precondition(longReply.hasPrefix(currentText))
+                if currentText.count > previousCount {
+                    observedAdvances += 1
+                    previousCount = currentText.count
+                    if observedAdvances >= 4 { break }
+                }
+            }
+            precondition(observedAdvances >= 4, "Long finished reply must advance smoothly over multiple frames")
+            precondition(previousCount < longReply.count / 2,
+                         "Long finished reply must not dump in six catch-up frames, got \(previousCount)/\(longReply.count)")
+            longStream.reset()
+        }
 
         // Clarification replies (`awaitingInput`) must also stream smoothly instead of popping in.
         model.beginResponse(taskID: "clarify")
