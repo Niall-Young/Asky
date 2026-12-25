@@ -65,7 +65,7 @@ public final class NotepadStore: Sendable {
             guard let row = rows.first else { return nil }
             if let rowid = row.int("rowid") {
                 try store.db.run("DELETE FROM notepad_notes_fts WHERE rowid = ?", [rowid])
-                try store.db.run("INSERT INTO notepad_notes_fts(rowid, content) VALUES (?, ?)", [rowid, content])
+                try store.db.run("INSERT INTO notepad_notes_fts(rowid, content) VALUES (?, ?)", [rowid, Self.ftsIndexText(for: content)])
             }
             try select(id)
             return try Self.note(row, id: id, content: content, updatedAt: now)
@@ -185,8 +185,16 @@ public final class NotepadStore: Sendable {
             """, [note.id, Data(note.content.utf8), note.createdAt.timeIntervalSinceReferenceDate,
                   note.updatedAt.timeIntervalSinceReferenceDate, note.lastOpenedAt?.timeIntervalSinceReferenceDate, note.isPinned])
         if let rowid = rows.first?.int("rowid") {
-            try store.db.run("INSERT INTO notepad_notes_fts(rowid, content) VALUES (?, ?)", [rowid, note.content])
+            try store.db.run("INSERT INTO notepad_notes_fts(rowid, content) VALUES (?, ?)", [rowid, Self.ftsIndexText(for: note.content)])
         }
+    }
+
+    private static func ftsIndexText(for content: String) -> String {
+        let probe = NoteItem(id: "", content: content)
+        if let title = probe.derivedTitle, !content.contains(title) {
+            return content + "\n" + title
+        }
+        return content
     }
 
     private static func note(_ row: Row, id: String, content: String, updatedAt: Date) throws -> NoteItem {
@@ -221,7 +229,7 @@ public final class NotepadStore: Sendable {
         }
         let matcher = QueryMatcher(trimmed)
         let tokens = FTSQuery.tokens(trimmed)
-        if FTSQuery.canUseIndex(tokens),
+        if matcher.canUseTrigramFTS, FTSQuery.canUseIndex(tokens),
            let rows = try? reader.query("""
                SELECT n.* FROM notepad_notes n
                INNER JOIN notepad_notes_fts f ON f.rowid = n.rowid
@@ -252,6 +260,15 @@ public final class NotepadStore: Sendable {
         }
         let raw: String
         let mode: Mode
+
+        /// SQLite's built-in `trigram` tokenizer only folds ASCII case, so non-ASCII case-folding
+        /// or canonical-equivalence queries must fall back to full Unicode matching to avoid partial recall.
+        var canUseTrigramFTS: Bool {
+            switch mode {
+            case .asciiLower, .exactUTF8: return true
+            case .unicode: return false
+            }
+        }
 
         init(_ query: String) {
             self.raw = query

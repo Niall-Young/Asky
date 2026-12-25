@@ -712,4 +712,24 @@ struct NotepadStoreTests {
             }
         }
     }
+
+    @Test
+    func searchNotesMatchesInMemoryRecallForUnicodeCaseFoldingAndDerivedTitles() throws {
+        let (root, _, notepad) = try Self.makeTempStore()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let n1 = try notepad.createNote(content: "# äpfel kuchen\nBody 1", now: Self.date(offsetSeconds: 10))
+        let n2 = try notepad.createNote(content: "> ## Äpfel Strudel\nBody 2", now: Self.date(offsetSeconds: 20))
+        let n3 = try notepad.createNote(content: "- [x] CAFÉ Menu\nBody 3", now: Self.date(offsetSeconds: 30))
+        let n4 = try notepad.createNote(content: "1. café notes\nBody 4", now: Self.date(offsetSeconds: 40))
+
+        let all = notepad.notes()
+        for query in ["äpfel", "Äpfel", "café", "CAFÉ", "Strudel"] {
+            let expected = NotepadStore.search(query, in: all).map(\.id)
+            let actual = notepad.searchNotes(query).map(\.id)
+            #expect(actual == expected, "Recall mismatch for query '\(query)'")
+        }
+        #expect(notepad.searchNotes("äpfel").map(\.id) == [n2.id, n1.id])
+        #expect(notepad.searchNotes("café").map(\.id) == [n4.id, n3.id])
+    }
 }

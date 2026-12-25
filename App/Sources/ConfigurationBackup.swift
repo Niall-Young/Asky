@@ -1197,7 +1197,6 @@ enum ConfigurationBackupService {
         do {
             if !sections.settingsKeys.isEmpty { try write(target.settings, for: AppSettings.key) }
             if !sections.preferenceKeys.isEmpty { try write(target.preferences, for: SettingsPreferences.key) }
-            if sections.contains(.snippets) { try write(target.snippets, for: SnippetStore.storageKey) }
             if sections.contains(.models) {
                 try write(target.modelCatalog, for: ModelSettings.profilesKey)
                 if let config = target.modelCatalog.activeProfile?.configuration {
@@ -1213,7 +1212,12 @@ enum ConfigurationBackupService {
         let rollbackURL = writeRollbackSnapshotIfPossible(from: app)
 
         do {
-            try app.store.replaceSettings(updates, beforeCommit: beforeCommit)
+            try app.store.replaceSettings(updates, beforeCommit: {
+                if sections.contains(.snippets) {
+                    try app.snippetStore.replaceAll(target.snippets)
+                }
+                try beforeCommit?()
+            })
         } catch {
             throw ConfigurationBackupError.persistenceFailed(error.localizedDescription)
         }

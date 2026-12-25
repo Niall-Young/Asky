@@ -35,11 +35,18 @@ public final class SnippetStore: Sendable {
 
     public func saveAll(_ snippets: [Snippet]) {
         migrateIfNeeded()
-        try? store.db.transaction {
+        try? replaceAll(snippets)
+    }
+
+    /// Atomically replaces all rows in the `snippets` table and removes any legacy
+    /// `settings('snippets.v1')` payload inside a single database transaction.
+    public func replaceAll(_ snippets: [Snippet]) throws {
+        try store.db.transaction {
             try store.db.run("DELETE FROM snippets")
             for (index, item) in snippets.enumerated() {
                 try insert(item, sortOrder: index)
             }
+            try store.replaceSettings([(Self.storageKey, nil)])
         }
     }
 

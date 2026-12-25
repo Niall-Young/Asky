@@ -104,4 +104,35 @@ struct SnippetStoreTests {
         #expect(snippets.snippet(id: "legacy-a")?.textStyles == legacyA.textStyles)
         #expect(snippets.snippet(id: "legacy-a")?.attributes == legacyA.attributes)
     }
+
+    @Test
+    func replaceAllReplacesExistingRowsOverwritesSameIDAndClearsLegacyKey() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appending(path: "asky-snippet-replace-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let store = try LocalStore(root: root)
+        let snippets = SnippetStore(store)
+        let oldKeep = Snippet(id: "same-id", name: "Old Name", content: "Old Body", keyword: ";old", enabled: true)
+        let oldDrop = Snippet(id: "drop-id", name: "Dropped", content: "Should disappear", keyword: ";drop", enabled: true)
+        snippets.saveAll([oldKeep, oldDrop])
+        store.setCodableSetting(SnippetStore.storageKey, [oldDrop])
+
+        let updatedSame = Snippet(id: "same-id", name: "New Name", content: "New Body", keyword: ";new", enabled: false)
+        let importedNew = Snippet(id: "new-id", name: "Imported", content: "Fresh", keyword: ";fresh", enabled: true)
+        try snippets.replaceAll([importedNew, updatedSame])
+
+        let afterReplace = snippets.all()
+        #expect(afterReplace.map(\.id) == ["new-id", "same-id"])
+        #expect(afterReplace[1].name == "New Name")
+        #expect(afterReplace[1].content == "New Body")
+        #expect(afterReplace[1].keyword == ";new")
+        #expect(afterReplace[1].enabled == false)
+        #expect(snippets.snippet(id: "drop-id") == nil)
+        #expect(store.setting(SnippetStore.storageKey) == nil)
+
+        try snippets.replaceAll([])
+        #expect(snippets.all().isEmpty)
+        #expect(try store.db.scalarInt("SELECT COUNT(*) FROM snippets") == 0)
+    }
 }
