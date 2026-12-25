@@ -486,6 +486,16 @@ final class AgentModel {
         draft = text
     }
 
+    /// Queues OCR as new context at the end of the live editor, never as a draft reset.
+    @discardableResult
+    func appendScreenshotOCRText(_ text: String?) -> Bool {
+        guard let recognized = text?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !recognized.isEmpty else { return false }
+        pendingTextInsertions.append(ComposerPlainTextInsertion(text: recognized, appendToEnd: true))
+        quoteFocusRevision += 1
+        return true
+    }
+
     /// Replaces the composer draft text without submitting or triggering any model call.
     func prefillDraft(_ text: String) {
         draft = text
