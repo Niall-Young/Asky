@@ -538,7 +538,7 @@ struct ResultRow: View {
         switch commandID {
         case "clipboard": return L10n.text("剪贴板", table: .launcher)
         case "colorPicker", "colorHistory": return L10n.text("取色")
-        case "screenshotArea", "screenshotFullScreen", "screenshotScroll", "screenshotOCR", "screenshotPin": return L10n.text("截图")
+        case "screenshotArea", "screenshotFullScreen", "screenshotScroll", "screenshotOCR", "screenshotPin", "screenshotAskAI": return L10n.text("截图")
         case "windows", "windowManagement", "windowPreviousDisplay", "windowNextDisplay":
             return L10n.text("窗口", table: .launcher)
         case "tabs": return L10n.text("标签页", table: .launcher)

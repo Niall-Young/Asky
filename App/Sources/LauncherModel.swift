@@ -338,7 +338,7 @@ final class LauncherModel {
     var onOpenNewChat: (() -> Void)?
     var onOpenNotepad: ((NotepadCommand) -> Void)?
     var onOpenNotepadNote: ((String) -> Void)?
-    var onExecuteScreenshot: ((ScreenshotCommand, Bool) -> Void)?
+    var onExecuteScreenshot: ((ScreenshotCommand, Bool, pid_t?) -> Void)?
     var onAskAIHandoff: ((AgentDraftHandoff) -> Void)?
     var onEnterClipboard: (String) -> Void = { _ in }
     var onLeaveClipboard: () -> Void = {}

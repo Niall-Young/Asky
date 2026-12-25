@@ -43,6 +43,7 @@ private enum ScreenshotAnnotationRegression {
         checkBeautifyTransition()
         checkPinEditing()
         try await checkOverlayConcurrencyAndCleanup()
+        try await checkAskAICommandAndCaptureFlow()
         try await checkScreenshotHUDSilence()
         try await checkBeautifyPreferences()
         try await checkWallpaperPreview()
@@ -1806,6 +1807,83 @@ private enum ScreenshotAnnotationRegression {
         precondition(createdPanels.allSatisfy { !$0.isOffscreenVisible && $0.closedCount == 1 && $0.contentView == nil })
         precondition(!ScreenshotSelectionOverlaySession.isOverlayVisible)
         print("PASS screenshot overlay concurrency, cancellation, re-trigger and deinit cleanup")
+    }
+
+    private static func checkAskAICommandAndCaptureFlow() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appending(path: "asky-screenshot-ask-ai-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let app = try AppModel(root: root)
+        let askAIID = ScreenshotCommand.askAI.rawValue
+        precondition(AppModel.standaloneCommands.contains { $0.0 == askAIID && $0.1 == "截图问 AI" })
+        precondition(PanelCommand.standalone.contains { $0.id == askAIID })
+
+        // Global shortcut registration & conflict detection for screenshotAskAI.
+        let panel = PanelCommand.command(id: askAIID, titleKey: ScreenshotCommand.askAI.defaultTitleKey)
+        let sibling = PanelCommand.command(id: ScreenshotCommand.area.rawValue, titleKey: ScreenshotCommand.area.defaultTitleKey)
+        let shortcut = LauncherActionShortcut(code: 18, modifiers: 0x1800, label: "⌘⇧1")
+        var prefs = app.preferences
+        prefs.searchCommandHotKeys = [askAIID: shortcut]
+        let bindings = HotKeyManager.bindings(in: prefs)
+        precondition(bindings[.panel(panel)] == shortcut, "screenshotAskAI shortcut must register in HotKeyManager.bindings")
+
+        let coordinatorTool = ShortcutCoordinator(app: app)
+        precondition(
+            coordinatorTool.conflictMessage(for: .panel(sibling), code: shortcut.code, modifiers: shortcut.modifiers, in: prefs) != nil,
+            "Duplicate shortcut on another screenshot command must report a conflict"
+        )
+
+        // End-to-end capture -> attach to AgentModel -> present AI window -> publish LinkedWindowMetadata.
+        let agentModel = AgentModel(app: app)
+        let agentWindow = AgentWindowController(model: agentModel, presentation: WindowPresentation())
+        let ctx = CGContext(data: nil, width: 120, height: 80, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.setFillColor(CGColor(srgbRed: 0.2, green: 0.4, blue: 0.9, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: 120, height: 80))
+        let mockImage = ctx.makeImage()!
+
+        var presentedCount = 0
+        var receivedPreferredPID: pid_t?
+        var capturedMetadata: LinkedWindowMetadata?
+        let targetApp = NSRunningApplication.current
+
+        let screenshotCoordinator = ScreenshotCoordinator(
+            app: app,
+            agentWindow: agentWindow,
+            checkScreenRecordingPermission: { true },
+            resolveTargetExternalApp: { preferred in
+                receivedPreferredPID = preferred
+                return targetApp
+            },
+            captureFrontmostWindow: { pid, _ in
+                CapturedWindowSnapshot(
+                    image: mockImage,
+                    ownerPID: pid,
+                    appName: "MockApp",
+                    windowTitle: "Main Window"
+                )
+            },
+            presentAgentWindow: { presentedCount += 1 },
+            hideLauncher: {}
+        )
+        screenshotCoordinator.onLinkedWindowMetadata = { metadata in
+            capturedMetadata = metadata
+            agentModel.handleLinkedWindowMetadata(metadata)
+        }
+
+        screenshotCoordinator.execute(.askAI, afterHidingLauncher: false, preferredExternalPID: 4242)
+        for _ in 0..<40 {
+            if !agentModel.attachments.isEmpty && presentedCount > 0 { break }
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+
+        precondition(receivedPreferredPID == 4242, "preferredExternalPID must flow into target app resolution")
+        precondition(presentedCount == 1, "AI window must be presented once after capture")
+        precondition(agentModel.attachments.count == 1, "Captured window image must be attached to AgentModel draft")
+        precondition(capturedMetadata?.appName == "MockApp" && capturedMetadata?.windowTitle == "Main Window")
+        print("PASS screenshotAskAI command registration, shortcut conflict check and AI composer attachment flow")
     }
 
     private static func checkScreenshotHUDSilence() async throws {

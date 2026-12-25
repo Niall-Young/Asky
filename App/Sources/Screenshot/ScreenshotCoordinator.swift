@@ -38,6 +38,9 @@ final class ScreenshotCoordinator {
     private var pinManager: ScreenshotPinManager!
     private let checkScreenRecordingPermission: (@MainActor () async -> Bool)?
     private let captureDisplays: (@MainActor (Bool, Set<CGWindowID>) async throws -> [CapturedDisplayFrame])?
+    private let resolveTargetExternalApp: (@MainActor (pid_t?) -> NSRunningApplication?)?
+    private let captureFrontmostWindow: (@MainActor (pid_t, String?) async throws -> CapturedWindowSnapshot)?
+    private let presentAgentWindow: (@MainActor () -> Void)?
     private let makeOverlayPanel: @MainActor (CGRect) -> ScreenshotOverlayPanel
 
     private var previewGeneration: UInt64 = 0
@@ -55,6 +58,9 @@ final class ScreenshotCoordinator {
         agentWindow: AgentWindowController,
         checkScreenRecordingPermission: (@MainActor () async -> Bool)? = nil,
         captureDisplays: (@MainActor (Bool, Set<CGWindowID>) async throws -> [CapturedDisplayFrame])? = nil,
+        resolveTargetExternalApp: (@MainActor (pid_t?) -> NSRunningApplication?)? = nil,
+        captureFrontmostWindow: (@MainActor (pid_t, String?) async throws -> CapturedWindowSnapshot)? = nil,
+        presentAgentWindow: (@MainActor () -> Void)? = nil,
         makeOverlayPanel: @escaping @MainActor (CGRect) -> ScreenshotOverlayPanel = ScreenshotOverlayPanel.init(contentRect:),
         makePinPanel: @escaping @MainActor (CGRect) -> ScreenshotPinPanel = ScreenshotPinPanel.init(contentRect:),
         hideLauncher: @escaping () -> Void
@@ -63,6 +69,9 @@ final class ScreenshotCoordinator {
         self.agentWindow = agentWindow
         self.checkScreenRecordingPermission = checkScreenRecordingPermission
         self.captureDisplays = captureDisplays
+        self.resolveTargetExternalApp = resolveTargetExternalApp
+        self.captureFrontmostWindow = captureFrontmostWindow
+        self.presentAgentWindow = presentAgentWindow
         self.makeOverlayPanel = makeOverlayPanel
         self.hideLauncher = hideLauncher
         Task { await ScreenshotOutputStore.shared.purgeStaleFiles() }
@@ -183,7 +192,7 @@ final class ScreenshotCoordinator {
 
     // MARK: - Command Dispatch
 
-    func execute(_ command: ScreenshotCommand, afterHidingLauncher: Bool) {
+    func execute(_ command: ScreenshotCommand, afterHidingLauncher: Bool, preferredExternalPID: pid_t? = nil) {
         guard app.preferences.screenshotEnabled,
               app.isSearchCommandEnabled(command.rawValue) else { return }
 
@@ -196,6 +205,8 @@ final class ScreenshotCoordinator {
         if pendingCommandTask != nil, pendingLaunchCommand == command {
             return
         }
+
+        let capturedTargetApp = command == .askAI ? resolveTargetExternalApp?(preferredExternalPID) : nil
 
         cancelPendingLaunch()
         let generation = overlayLaunchGeneration
@@ -226,6 +237,13 @@ final class ScreenshotCoordinator {
                 await self.captureCurrentFullScreen(generation: generation)
             case .scroll:
                 await self.startSelectionOverlay(mode: .scrollOnly, generation: generation)
+            case .askAI:
+                let targetApp = capturedTargetApp ?? self.resolveTargetExternalApp?(preferredExternalPID)
+                guard let targetApp else {
+                    WindowRoomHUD.shared.show(ScreenshotCaptureError.windowNotFound.localizedDescription, kind: .warning)
+                    return
+                }
+                await self.captureAndAttachExternalWindow(targetApp, presentAgent: true, generation: generation)
             }
         }
     }
@@ -235,60 +253,102 @@ final class ScreenshotCoordinator {
     /// while concurrently collecting a bounded background Accessibility semantic snapshot.
     func linkExternalAppWindow(_ application: NSRunningApplication) {
         guard app.preferences.screenshotEnabled else { return }
-        let pid = application.processIdentifier
-        let bundleIdentifier = application.bundleIdentifier
-        let appName = application.localizedName ?? L10n.text("应用窗口")
 
         Task { @MainActor [weak self] in
             guard let self else { return }
             guard await self.ensureScreenRecordingPermission() else { return }
+            await self.captureAndAttachExternalWindow(application, presentAgent: false, generation: nil)
+        }
+    }
 
-            // Start bounded background AX capture immediately without blocking screenshot attachment.
-            let axCaptureTask = Task.detached(priority: .utility) {
-                await WindowAccessibilitySnapshot.capture(
-                    pid: pid,
-                    bundleIdentifier: bundleIdentifier,
-                    localizedName: appName
-                )
-            }
+    private func captureAndAttachExternalWindow(
+        _ application: NSRunningApplication,
+        presentAgent: Bool,
+        generation: UInt64?
+    ) async {
+        let pid = application.processIdentifier
+        let bundleIdentifier = application.bundleIdentifier
+        let appName = application.localizedName ?? L10n.text("应用窗口")
 
-            do {
-                let snapshot = try await ScreenshotCaptureEngine.captureFrontmostWindow(
+        // Start bounded background AX capture immediately without blocking screenshot attachment.
+        let axCaptureTask = Task.detached(priority: .utility) {
+            await WindowAccessibilitySnapshot.capture(
+                pid: pid,
+                bundleIdentifier: bundleIdentifier,
+                localizedName: appName
+            )
+        }
+
+        do {
+            let snapshot: CapturedWindowSnapshot
+            if let captureFrontmostWindow {
+                snapshot = try await captureFrontmostWindow(pid, appName)
+            } else {
+                snapshot = try await ScreenshotCaptureEngine.captureFrontmostWindow(
                     forPID: pid,
                     fallbackAppName: appName,
                     includeShadow: false
                 )
-                let stagedURL = try await ScreenshotOutputStore.shared.stage(snapshot.image, label: snapshot.appName)
-                let stagedFileName = stagedURL.lastPathComponent
-                let initialMetadata = LinkedWindowMetadata(
-                    ownerPID: pid,
-                    bundleIdentifier: bundleIdentifier,
-                    appName: snapshot.appName,
-                    windowTitle: snapshot.windowTitle,
-                    stagedFileName: stagedFileName,
-                    capturedAt: Date(),
-                    accessibilitySnapshot: nil
-                )
-                self.publishLinkedWindowMetadata(initialMetadata)
-                self.agentWindow.model.attach(fileURL: stagedURL)
-                await ScreenshotOutputStore.shared.remove(stagedURL)
-                if let axSnapshot = await axCaptureTask.value {
-                    let resolvedTitle = snapshot.windowTitle.isEmpty ? axSnapshot.windowTitle : snapshot.windowTitle
-                    let enriched = LinkedWindowMetadata(
-                        ownerPID: pid,
-                        bundleIdentifier: axSnapshot.bundleIdentifier ?? bundleIdentifier,
-                        appName: snapshot.appName,
-                        windowTitle: resolvedTitle,
-                        stagedFileName: stagedFileName,
-                        capturedAt: initialMetadata.capturedAt,
-                        accessibilitySnapshot: axSnapshot
-                    )
-                    self.publishLinkedWindowMetadata(enriched)
-                }
-            } catch {
-                axCaptureTask.cancel()
-                WindowRoomHUD.shared.show(error.localizedDescription, kind: .warning)
             }
+            if let generation, Task.isCancelled || self.overlayLaunchGeneration != generation {
+                axCaptureTask.cancel()
+                return
+            }
+            let stagedURL = try await ScreenshotOutputStore.shared.stage(snapshot.image, label: snapshot.appName)
+            let supportsImages = app.modelConfiguration?.capabilities.image != .unavailable
+            if presentAgent && !supportsImages {
+                axCaptureTask.cancel()
+                let text = await ScreenshotOutputStore.shared.recognizeText(at: stagedURL)
+                guard self.agentWindow.model.appendScreenshotOCRText(text) else {
+                    WindowRoomHUD.shared.show(L10n.text("未识别到文字"), kind: .warning)
+                    return
+                }
+                self.presentAgentWindowForCapture()
+                WindowRoomHUD.shared.show(L10n.text("当前模型暂不支持识图，已自动提取文字填入对话"), kind: .warning)
+                return
+            }
+
+            let stagedFileName = stagedURL.lastPathComponent
+            let initialMetadata = LinkedWindowMetadata(
+                ownerPID: pid,
+                bundleIdentifier: bundleIdentifier,
+                appName: snapshot.appName,
+                windowTitle: snapshot.windowTitle,
+                stagedFileName: stagedFileName,
+                capturedAt: Date(),
+                accessibilitySnapshot: nil
+            )
+            self.publishLinkedWindowMetadata(initialMetadata)
+            if presentAgent {
+                self.presentAgentWindowForCapture()
+            }
+            self.agentWindow.model.attach(fileURL: stagedURL)
+            await ScreenshotOutputStore.shared.remove(stagedURL)
+            if let axSnapshot = await axCaptureTask.value {
+                let resolvedTitle = snapshot.windowTitle.isEmpty ? axSnapshot.windowTitle : snapshot.windowTitle
+                let enriched = LinkedWindowMetadata(
+                    ownerPID: pid,
+                    bundleIdentifier: axSnapshot.bundleIdentifier ?? bundleIdentifier,
+                    appName: snapshot.appName,
+                    windowTitle: resolvedTitle,
+                    stagedFileName: stagedFileName,
+                    capturedAt: initialMetadata.capturedAt,
+                    accessibilitySnapshot: axSnapshot
+                )
+                self.publishLinkedWindowMetadata(enriched)
+            }
+        } catch {
+            axCaptureTask.cancel()
+            WindowRoomHUD.shared.show(error.localizedDescription, kind: .warning)
+        }
+    }
+
+    private func presentAgentWindowForCapture() {
+        hideLauncher()
+        if let presentAgentWindow {
+            presentAgentWindow()
+        } else {
+            agentWindow.show()
         }
     }
 
