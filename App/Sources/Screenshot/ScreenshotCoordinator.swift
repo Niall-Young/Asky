@@ -34,6 +34,7 @@ final class ScreenshotCoordinator {
         checkScreenRecordingPermission: (@MainActor () async -> Bool)? = nil,
         captureDisplays: (@MainActor (Bool, Set<CGWindowID>) async throws -> [CapturedDisplayFrame])? = nil,
         makeOverlayPanel: @escaping @MainActor (CGRect) -> ScreenshotOverlayPanel = ScreenshotOverlayPanel.init(contentRect:),
+        makePinPanel: @escaping @MainActor (CGRect) -> ScreenshotPinPanel = ScreenshotPinPanel.init(contentRect:),
         hideLauncher: @escaping () -> Void
     ) {
         self.app = app
@@ -44,7 +45,7 @@ final class ScreenshotCoordinator {
         self.hideLauncher = hideLauncher
         Task { await ScreenshotOutputStore.shared.purgeStaleFiles() }
 
-        self.pinManager = ScreenshotPinManager { [weak self] scale in
+        self.pinManager = ScreenshotPinManager(makePanel: makePinPanel) { [weak self] scale in
             ScreenshotPinCallbacks(
                 onEdit: { [weak self] image, label, artwork, mode, originScreenRect, finish in
                     self?.edit(image, label: label, artwork: artwork, initialPanel: mode, scaleFactor: scale,
@@ -149,7 +150,6 @@ final class ScreenshotCoordinator {
         if command == .pin, let pastedImage = readImageFromPasteboard() {
             cancelPendingLaunch()
             pinManager.pin(image: pastedImage.image, label: nil, scaleFactor: pastedImage.scale)
-            WindowRoomHUD.shared.show(L10n.text("已贴图置顶"), kind: .success)
             return
         }
 
@@ -209,7 +209,6 @@ final class ScreenshotCoordinator {
                 let stagedURL = try await ScreenshotOutputStore.shared.stage(snapshot.image, label: snapshot.appName)
                 self.agentWindow.model.attach(fileURL: stagedURL)
                 await ScreenshotOutputStore.shared.remove(stagedURL)
-                WindowRoomHUD.shared.show(L10n.format("已链接 %@", snapshot.appName), kind: .success)
             } catch {
                 WindowRoomHUD.shared.show(error.localizedDescription, kind: .warning)
             }
@@ -341,7 +340,7 @@ final class ScreenshotCoordinator {
         }
     }
 
-    private func handleOverlayOutcome(_ outcome: ScreenshotOverlayOutcome, scaleFactor: CGFloat) {
+    func handleOverlayOutcome(_ outcome: ScreenshotOverlayOutcome, scaleFactor: CGFloat) {
         switch outcome {
         case .cancel:
             break
@@ -371,7 +370,6 @@ final class ScreenshotCoordinator {
             pasteboard.clearContents()
             pasteboard.setString(formatted, forType: .string)
             try? app.colorHistory.record(color)
-            WindowRoomHUD.shared.show("\(L10n.text("已复制")) \(formatted)", kind: .success)
         }
     }
 
@@ -424,8 +422,8 @@ final class ScreenshotCoordinator {
     }
 
     // Serialize confirmations so a slow capture cannot overwrite a newer clipboard result.
-    private func output(_ image: CGImage, label: String?, scaleFactor: CGFloat,
-                        action: ScreenshotDefaultAction? = nil, artwork: ScreenshotArtwork? = nil, preview: Bool = true) {
+    func output(_ image: CGImage, label: String?, scaleFactor: CGFloat,
+                action: ScreenshotDefaultAction? = nil, artwork: ScreenshotArtwork? = nil, preview: Bool = true) {
         guard image.width > 0, image.height > 0 else { return }
         let scale = scaleFactor.isFinite && scaleFactor > 0 ? scaleFactor : 1
         let action = action ?? app.preferences.screenshotDefaultAction
@@ -445,12 +443,6 @@ final class ScreenshotCoordinator {
                 WindowRoomHUD.shared.show(L10n.text("复制截图失败"), kind: .error)
             } else if action != .copyOnly && result.savedURL == nil {
                 WindowRoomHUD.shared.show(L10n.text("保存截图失败"), kind: .error)
-            } else if action == .copyAndSave {
-                WindowRoomHUD.shared.show(L10n.text("已复制并保存截图"), kind: .success)
-            } else if let url = result.savedURL {
-                WindowRoomHUD.shared.show(L10n.format("已保存 %@", url.lastPathComponent), kind: .success)
-            } else {
-                WindowRoomHUD.shared.show(L10n.text("已复制截图"), kind: .success)
             }
             if let thumbnail = result.thumbnail, generation == self.previewGeneration {
                 self.presentPreviewTrayIfEnabled(image: image, thumbnail: thumbnail, scaleFactor: scale,
@@ -458,6 +450,10 @@ final class ScreenshotCoordinator {
                                                 artwork: artwork?.editableSource)
             }
         }
+    }
+
+    func waitForPendingOutput() async {
+        await outputTask?.value
     }
 
     private func presentPreviewTrayIfEnabled(image: CGImage, thumbnail: CGImage, scaleFactor: CGFloat,

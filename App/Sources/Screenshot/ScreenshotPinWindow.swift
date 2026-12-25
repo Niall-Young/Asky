@@ -18,9 +18,14 @@ struct ScreenshotPinCallbacks {
 @MainActor
 final class ScreenshotPinManager {
     private var controllers: [UUID: ScreenshotPinWindowController] = [:]
+    private let makePanel: @MainActor (CGRect) -> ScreenshotPinPanel
     private let makeCallbacks: (CGFloat) -> ScreenshotPinCallbacks
 
-    init(makeCallbacks: @escaping (CGFloat) -> ScreenshotPinCallbacks) {
+    init(
+        makePanel: @escaping @MainActor (CGRect) -> ScreenshotPinPanel = ScreenshotPinPanel.init(contentRect:),
+        makeCallbacks: @escaping (CGFloat) -> ScreenshotPinCallbacks
+    ) {
+        self.makePanel = makePanel
         self.makeCallbacks = makeCallbacks
     }
 
@@ -47,6 +52,7 @@ final class ScreenshotPinManager {
             initialScreenRect: initialScreenRect,
             scaleFactor: scaleFactor,
             callbacks: makeCallbacks(scaleFactor),
+            makePanel: makePanel,
             onClose: { [weak self] closedID in
                 self?.controllers.removeValue(forKey: closedID)
             },

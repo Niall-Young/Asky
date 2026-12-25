@@ -451,13 +451,16 @@ final class ScreenshotScrollSession {
                     stagnantTicks += 1
                     if stagnantTicks >= 16 {
                         // Reached the end of the scrollable container.
-                        self.stopAutoScroll()
-                        WindowRoomHUD.shared.show(L10n.text("已滚动到底部"), kind: .neutral)
+                        self.handleAutoScrollReachedBottom()
                         break
                     }
                 }
             }
         }
+    }
+
+    func handleAutoScrollReachedBottom() {
+        stopAutoScroll()
     }
 
     private func stopAutoScroll() {
