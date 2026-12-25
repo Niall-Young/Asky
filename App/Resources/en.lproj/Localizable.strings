@@ -1774,7 +1774,6 @@
 "打开目录" = "Open Folder";
 "同步内容" = "Sync Items";
 "AI 记忆" = "AI Memory";
-"API 密钥仅保存在本机，不会上传云端" = "API keys stay on this Mac and are never uploaded";
 "当前版本暂不支持 iCloud 同步" = "iCloud Sync is unavailable in this build";
 "需要 iCloud 云盘访问权限" = "iCloud Drive folder access required";
 "请先在系统设置中开启 iCloud 云盘" = "Enable iCloud Drive in System Settings first";

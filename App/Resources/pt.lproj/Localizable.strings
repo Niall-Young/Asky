@@ -1774,7 +1774,6 @@
 "打开目录" = "Abrir pasta";
 "同步内容" = "Itens sincronizados";
 "AI 记忆" = "Memória IA";
-"API 密钥仅保存在本机，不会上传云端" = "As chaves de API ficam apenas neste Mac e nunca são enviadas";
 "当前版本暂不支持 iCloud 同步" = "Sincronização do iCloud indisponível nesta compilação";
 "需要 iCloud 云盘访问权限" = "Acesso à pasta do iCloud Drive necessário";
 "请先在系统设置中开启 iCloud 云盘" = "Ative o iCloud Drive nos Ajustes do Sistema primeiro";

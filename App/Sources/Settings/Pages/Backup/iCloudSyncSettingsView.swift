@@ -71,17 +71,23 @@ struct iCloudSyncSettingsView: View {
 
     var body: some View {
         Section(L10n.text("iCloud 同步")) {
-            Toggle(isOn: enabledBinding) {
-                SettingsRowLabel(
-                    title: L10n.text("iCloud 同步"),
-                    subtitle: masterSubtitle,
-                    subtitleColor: masterSubtitleColor
-                )
+            Toggle(L10n.text("iCloud 同步"), isOn: enabledBinding)
+                .toggleStyle(.settingsSwitch)
+                .disabled(!state.canEnable)
+                .accessibilityIdentifier("icloud-sync-enabled")
+                .settingsHighlightTarget("icloud-sync", router: router)
+
+            if let statusText {
+                HStack(spacing: 12) {
+                    Text(statusText)
+                        .font(.system(size: 14))
+                        .foregroundStyle(statusColor)
+                    Spacer(minLength: 0)
+                    if state.canEnable && state.isEnabled && !isUnavailable {
+                        syncActions
+                    }
+                }
             }
-            .toggleStyle(.settingsSwitch)
-            .disabled(!state.canEnable)
-            .accessibilityIdentifier("icloud-sync-enabled")
-            .settingsHighlightTarget("icloud-sync", router: router)
 
             if case .permissionDenied = state.displayState {
                 HStack(spacing: 10) {
@@ -126,32 +132,6 @@ struct iCloudSyncSettingsView: View {
                     .accessibilityIdentifier("icloud-sync-open-icloud-settings")
                 }
             }
-
-            if state.canEnable && state.isEnabled {
-                HStack(spacing: 10) {
-                    Text(L10n.text("同步操作"))
-                        .font(.system(size: 14))
-                        .foregroundStyle(ThemeColor.kText)
-                    Spacer(minLength: 12)
-                    if state.backendKind == .iCloudDrive {
-                        SettingsButton(
-                            L10n.text("打开目录"),
-                            systemImage: "folder",
-                            action: actions.revealSyncFolderInFinder
-                        )
-                        .accessibilityIdentifier("icloud-sync-reveal-finder")
-                    }
-                    SettingsButton(
-                        L10n.text("立即同步"),
-                        systemImage: "arrow.clockwise",
-                        isLoading: isSyncing,
-                        loadingTitle: L10n.text("正在同步"),
-                        action: actions.syncNow
-                    )
-                    .disabled(!canTriggerManualSync)
-                    .accessibilityIdentifier("icloud-sync-now")
-                }
-            }
         }
 
         if state.canEnable && state.isEnabled {
@@ -169,12 +149,6 @@ struct iCloudSyncSettingsView: View {
                     .accessibilityIdentifier("icloud-sync-settings")
             }
         }
-
-        Text(L10n.text("API 密钥仅保存在本机，不会上传云端"))
-            .font(.system(size: 12))
-            .foregroundStyle(ThemeColor.kTextSubtlest)
-            .padding(.horizontal, 4)
-            .accessibilityIdentifier("icloud-sync-privacy-note")
     }
 
     private func syncToggle(_ title: String, tab: SettingsTab, isOn: Binding<Bool>) -> some View {
@@ -236,11 +210,24 @@ struct iCloudSyncSettingsView: View {
         }
     }
 
-    private var canTriggerManualSync: Bool {
-        state.canEnable && state.isEnabled && !isSyncing && !isUnavailable
+    private var syncActions: some View {
+        let syncTitle = isSyncing ? L10n.text("正在同步") : L10n.text("立即同步")
+        return HStack(spacing: 4) {
+            if state.backendKind == .iCloudDrive {
+                SettingsIconButton(systemImage: "folder", action: actions.revealSyncFolderInFinder)
+                    .help(L10n.text("打开目录"))
+                    .accessibilityLabel(L10n.text("打开目录"))
+                    .accessibilityIdentifier("icloud-sync-reveal-finder")
+            }
+            SettingsIconButton(systemImage: "arrow.clockwise", isLoading: isSyncing, action: actions.syncNow)
+                .help(syncTitle)
+                .accessibilityLabel(syncTitle)
+                .accessibilityIdentifier("icloud-sync-now")
+        }
+        .settingsTrailingIcon()
     }
 
-    private var masterSubtitle: String {
+    private var statusText: String? {
         switch state.displayState {
         case .entitlementUnavailable:
             return L10n.text("当前版本暂不支持 iCloud 同步")
@@ -249,19 +236,15 @@ struct iCloudSyncSettingsView: View {
         case .accountUnavailable:
             return L10n.text("请先在系统设置中开启 iCloud 云盘")
         case .disabled:
-            return L10n.text("跨 Mac 自动同步个人数据")
+            return state.canEnable && state.isEnabled ? L10n.text("等待首次同步") : nil
         case .syncing:
             return L10n.text("正在同步")
         case .idle(let lastSyncedAt, let pendingCount):
             if let lastSyncedAt {
+                let formatted = Self.lastSyncedFormatter.string(from: lastSyncedAt)
                 if pendingCount > 0 {
-                    let formatted = Self.lastSyncedFormatter.string(from: lastSyncedAt)
                     return L10n.format("上次同步：%@ · %d 项待上传", formatted, pendingCount)
                 }
-                if abs(Date().timeIntervalSince(lastSyncedAt)) < 60 {
-                    return L10n.text("上次同步：刚刚")
-                }
-                let formatted = Self.lastSyncedFormatter.string(from: lastSyncedAt)
                 return L10n.format("上次同步：%@", formatted)
             }
             if pendingCount > 0 {
@@ -273,14 +256,14 @@ struct iCloudSyncSettingsView: View {
         }
     }
 
-    private var masterSubtitleColor: ThemeColor {
+    private var statusColor: ThemeColor {
         switch state.displayState {
         case .error:
             return .kTextNegative
         case .accountUnavailable, .permissionDenied:
             return .kWarning
         case .disabled, .entitlementUnavailable, .idle, .syncing:
-            return .kTextSubtlest
+            return .kText
         }
     }
 }
