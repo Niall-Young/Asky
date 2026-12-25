@@ -1731,3 +1731,17 @@
 "仅同步跨设备通用偏好与模型端点，不含本机路径与 API 密钥" = "Synchronise uniquement les préférences partagées et les points de terminaison des modèles, sans chemins locaux ni clés API";
 "隐私与本机安全" = "Confidentialité et sécurité locale";
 "API 密钥与 MCP 凭据仅保存在本机钥匙串，终端目录、索引文件夹、窗口位置、系统权限与剪贴板历史绝不上传 iCloud" = "Les clés API et identifiants MCP restent dans votre trousseau local ; les dossiers de terminal, dossiers indexés, positions de fenêtres, autorisations système et l’historique du presse-papiers ne sont jamais envoyés vers iCloud";
+"需要文件夹访问权限" = "Accès au dossier requis";
+"请在系统设置 › 隐私与安全性 › 文件与文件夹中允许 Asky 访问 iCloud 云盘" = "Autorisez Asky à accéder à iCloud Drive dans Réglages Système › Confidentialité et sécurité › Fichiers et dossiers";
+"重新检测" = "Vérifier à nouveau";
+"打开系统权限设置" = "Ouvrir les réglages d’autorisation";
+"未检测到 iCloud 云盘" = "iCloud Drive introuvable";
+"请在系统设置中登录 Apple 账户并开启 iCloud 云盘后再试" = "Connectez-vous à votre compte Apple et activez iCloud Drive dans Réglages Système, puis réessayez";
+"前往系统 iCloud 设置" = "Ouvrir les réglages iCloud";
+"在访达中查看同步数据" = "Afficher dans le Finder";
+"需要授予 iCloud 云盘文件夹访问权限才能同步" = "Accordez l’accès au dossier iCloud Drive pour synchroniser";
+"请先在系统设置中登录 Apple 账户并开启 iCloud 云盘" = "Connectez-vous d’abord à votre compte Apple et activez iCloud Drive dans Réglages Système";
+"已通过 iCloud 云盘启用同步 · 上次同步：%@ · %d 项待上传" = "Synchronisation via iCloud Drive · Dernière synchro : %@ · %d en attente";
+"已通过 iCloud 云盘启用同步 · 刚刚同步" = "Synchronisation via iCloud Drive · Synchronisé à l’instant";
+"已通过 iCloud 云盘启用同步 · 上次同步：%@" = "Synchronisation via iCloud Drive · Dernière synchro : %@";
+"已通过 iCloud 云盘启用同步 · 等待首次同步" = "Synchronisation via iCloud Drive · En attente de la première synchro";

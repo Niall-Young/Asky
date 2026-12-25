@@ -239,6 +239,31 @@ public struct NotepadSyncAdapter: Sendable {
         return (applied, needsFollowUp)
     }
 
+    /// Preserves unresolved file-provider conflict versions (e.g. iCloud Drive `NSFileVersion`)
+    /// as standalone conflict copy notes so zero text is ever lost.
+    @discardableResult
+    public func preserveExternalConflictCopies(_ records: [CloudSyncRecord]) throws -> Bool {
+        var applied = false
+        for record in records where record.domain == .notepad {
+            guard let conflictPayload = try? JSONDecoder().decode(NotepadSyncPayload.self, from: record.payload) else {
+                continue
+            }
+            writeImageAssets(record.assets)
+            let conflictNote = conflictPayload.toNoteItem()
+            if let existing = notepadStore.note(id: conflictNote.id),
+               existing.content == conflictNote.content {
+                continue
+            }
+            let copyText = Self.conflictCopyContent(
+                originalContent: conflictNote.content,
+                originalTitle: conflictNote.derivedTitle
+            )
+            _ = try notepadStore.createNote(content: copyText)
+            applied = true
+        }
+        return applied
+    }
+
     public func handlePushResult(_ result: CloudSyncBatchPushResult) throws -> (applied: Bool, needsFollowUpPush: Bool) {
         var applied = false
         var needsFollowUp = false

@@ -1,4 +1,5 @@
 import AgentHost
+import AppKit
 import CloudSync
 import Contracts
 import Foundation
@@ -250,7 +251,8 @@ final class CloudSyncController {
         self.coordinator = CloudSyncCoordinator(
             store: app.store,
             settingsBridge: bridge,
-            entitlementChecker: checker
+            entitlementChecker: checker,
+            allowICloudDriveFallback: true
         )
         let loadedPrefs = app.store.codableSetting(
             CloudSyncPreferences.storageKey,
@@ -258,14 +260,26 @@ final class CloudSyncController {
         ) ?? CloudSyncPreferences()
         self.preferences = loadedPrefs
         let entitled = checker.checkCloudKitEntitlement(expectedContainerID: CloudSyncConstants.defaultContainerID)
-        let initialAvailability: CloudSyncAvailability = entitled ? .available : .entitlementUnavailable
+        let initialBackend: CloudSyncBackendKind = entitled ? .cloudKit : .iCloudDrive
+        let initialAvailability: CloudSyncAvailability = {
+            if entitled { return .available }
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(
+                atPath: ICloudDriveSyncBackend.defaultCloudDocsURL.path,
+                isDirectory: &isDir
+            ), isDir.boolValue {
+                return .available
+            }
+            return .accountUnavailable(reason: "iCloudDriveUnavailable")
+        }()
         let initialPhase: CloudSyncPhase = {
             if !loadedPrefs.isEnabled { return .disabled }
-            return entitled ? .idle : .unavailable(.entitlementUnavailable)
+            return initialAvailability.isAvailable ? .idle : .unavailable(initialAvailability)
         }()
         self.status = CloudSyncStatusSnapshot(
             phase: initialPhase,
-            availability: initialAvailability
+            availability: initialAvailability,
+            backendKind: initialBackend
         )
         bridge.attach(controller: self)
         app.notepadModel.onLocalMutation = { [weak self] in
@@ -281,7 +295,7 @@ final class CloudSyncController {
     }
 
     var viewState: iCloudSyncViewState {
-        let canEnable = status.availability != .entitlementUnavailable
+        let canEnable = status.availability.isAvailable
         return iCloudSyncViewState(
             isEnabled: preferences.isEnabled,
             syncNotepad: preferences.syncNotepad,
@@ -289,6 +303,7 @@ final class CloudSyncController {
             syncMemory: preferences.syncMemory,
             syncSettings: preferences.syncSettings,
             displayState: resolvedDisplayState,
+            backendKind: status.backendKind,
             canEnable: canEnable
         )
     }
@@ -312,6 +327,18 @@ final class CloudSyncController {
             },
             syncNow: { [weak self] in
                 self?.syncNow()
+            },
+            openSystemPermissionSettings: { [weak self] in
+                self?.openSystemPermissionSettings()
+            },
+            openSystemICloudSettings: { [weak self] in
+                self?.openSystemICloudSettings()
+            },
+            recheckAvailability: { [weak self] in
+                self?.recheckAvailabilityAndSync()
+            },
+            revealSyncFolderInFinder: { [weak self] in
+                self?.revealSyncFolderInFinder()
             }
         )
     }
@@ -342,10 +369,68 @@ final class CloudSyncController {
         }
     }
 
-    func refreshAvailability() async {
-        _ = await coordinator.refreshAvailability()
+    func refreshAvailability(probeAccess: Bool = false) async {
+        _ = await coordinator.refreshAvailability(probeAccess: probeAccess)
         preferences = await coordinator.loadPreferences()
         status = await coordinator.currentStatus()
+    }
+
+    func handleAppDidBecomeActive() {
+        Task { @MainActor [weak self, coordinator] in
+            guard let self else { return }
+            let checked = await coordinator.refreshAvailability(probeAccess: false)
+            self.status = await coordinator.currentStatus()
+            if self.preferences.isEnabled && checked.isAvailable {
+                await coordinator.syncNow()
+            }
+        }
+    }
+
+    func recheckAvailabilityAndSync() {
+        Task { @MainActor [weak self, coordinator] in
+            guard let self else { return }
+            let checked = await coordinator.refreshAvailability(probeAccess: true)
+            self.preferences = await coordinator.loadPreferences()
+            self.status = await coordinator.currentStatus()
+            if self.preferences.isEnabled && checked.isAvailable {
+                await coordinator.start()
+                await coordinator.syncNow()
+                self.status = await coordinator.currentStatus()
+            }
+        }
+    }
+
+    func openSystemPermissionSettings() {
+        let primary = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders")
+        let fallback = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")
+        if let primary, NSWorkspace.shared.open(primary) {
+            return
+        }
+        if let fallback {
+            _ = NSWorkspace.shared.open(fallback)
+        }
+    }
+
+    func openSystemICloudSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.systempreferences.AppleIDSettings") {
+            _ = NSWorkspace.shared.open(url)
+        }
+    }
+
+    func revealSyncFolderInFinder() {
+        Task { @MainActor [coordinator] in
+            let targetURL = await coordinator.iCloudDriveSyncDirectoryURL
+                ?? ICloudDriveSyncBackend.defaultSyncDirectoryURL
+            let fm = FileManager.default
+            if fm.fileExists(atPath: targetURL.path) {
+                NSWorkspace.shared.activateFileViewerSelecting([targetURL])
+            } else {
+                let parent = targetURL.deletingLastPathComponent()
+                if fm.fileExists(atPath: parent.path) {
+                    NSWorkspace.shared.open(parent)
+                }
+            }
+        }
     }
 
     func notifyLocalChange(_ domain: CloudSyncDomain) {
@@ -391,13 +476,17 @@ final class CloudSyncController {
     }
 
     private var resolvedDisplayState: iCloudSyncDisplayState {
-        if status.availability == .entitlementUnavailable {
+        switch status.availability {
+        case .entitlementUnavailable:
             return .entitlementUnavailable
+        case .permissionDenied(let reason):
+            return .permissionDenied(reason)
+        case .accountUnavailable(let reason):
+            return .accountUnavailable(normalizedAccountReason(reason))
+        case .available:
+            break
         }
         if !preferences.isEnabled {
-            if case .accountUnavailable(let reason) = status.availability {
-                return .accountUnavailable(normalizedAccountReason(reason))
-            }
             return .disabled
         }
         switch status.phase {
@@ -407,6 +496,8 @@ final class CloudSyncController {
             switch availability {
             case .entitlementUnavailable:
                 return .entitlementUnavailable
+            case .permissionDenied(let reason):
+                return .permissionDenied(reason)
             case .accountUnavailable(let reason):
                 return .accountUnavailable(normalizedAccountReason(reason))
             case .available:
@@ -423,7 +514,7 @@ final class CloudSyncController {
 
     private func normalizedAccountReason(_ reason: String) -> String {
         switch reason {
-        case "noAccount", "couldNotDetermine", "unknown":
+        case "noAccount", "couldNotDetermine", "unknown", "iCloudDriveUnavailable":
             return ""
         default:
             return reason

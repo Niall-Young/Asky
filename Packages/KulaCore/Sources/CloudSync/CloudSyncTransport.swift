@@ -11,6 +11,7 @@ public enum CloudSyncConstants {
 /// Errors surfaced by `CloudSyncTransport` implementations.
 public enum CloudSyncTransportError: Error, Equatable, LocalizedError, Sendable {
     case entitlementUnavailable
+    case permissionDenied(String)
     case accountUnavailable(String)
     case offline
     case transportFailure(String)
@@ -19,6 +20,8 @@ public enum CloudSyncTransportError: Error, Equatable, LocalizedError, Sendable 
         switch self {
         case .entitlementUnavailable:
             return "CloudKit entitlement unavailable"
+        case .permissionDenied(let reason):
+            return reason
         case .accountUnavailable(let reason):
             return reason
         case .offline:
@@ -29,11 +32,25 @@ public enum CloudSyncTransportError: Error, Equatable, LocalizedError, Sendable 
     }
 }
 
-/// Abstraction over CloudKit (`CKSyncEngineTransport`) and headless test doubles (`InMemoryCloudSyncTransport`).
+/// Abstraction over CloudKit (`CKSyncEngineTransport`), iCloud Drive (`ICloudDriveSyncBackend`),
+/// and headless test doubles (`InMemoryCloudSyncTransport`).
 public protocol CloudSyncTransport: Sendable {
+    var requiresCloudKitEntitlement: Bool { get }
+    var backendKind: CloudSyncBackendKind { get }
+
     func checkAccountAvailability() async -> CloudSyncAvailability
+    func checkAccountAvailability(probeAccess: Bool) async -> CloudSyncAvailability
     func fetchChanges(since token: Data?) async throws -> CloudSyncFetchResult
     func pushChanges(_ batch: CloudSyncBatchPush) async throws -> CloudSyncBatchPushResult
     func startEngineIfSupported(onRemoteChange: @escaping @Sendable () -> Void) async
     func stopEngine() async
+}
+
+public extension CloudSyncTransport {
+    var requiresCloudKitEntitlement: Bool { true }
+    var backendKind: CloudSyncBackendKind { .cloudKit }
+
+    func checkAccountAvailability(probeAccess: Bool) async -> CloudSyncAvailability {
+        await checkAccountAvailability()
+    }
 }

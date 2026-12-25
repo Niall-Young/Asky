@@ -67,10 +67,17 @@ public struct CloudSyncPreferences: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// Result of checking local CloudKit entitlement and iCloud account availability.
+/// Active transport backend used for iCloud sync.
+public enum CloudSyncBackendKind: String, Equatable, Hashable, Sendable {
+    case cloudKit
+    case iCloudDrive
+}
+
+/// Result of checking local CloudKit entitlement, iCloud Drive access, and account availability.
 public enum CloudSyncAvailability: Equatable, Hashable, Sendable {
     case available
     case entitlementUnavailable
+    case permissionDenied(reason: String)
     case accountUnavailable(reason: String)
 
     public var isAvailable: Bool {
@@ -92,6 +99,7 @@ public enum CloudSyncPhase: Equatable, Hashable, Sendable {
 public struct CloudSyncStatusSnapshot: Equatable, Sendable {
     public let phase: CloudSyncPhase
     public let availability: CloudSyncAvailability
+    public let backendKind: CloudSyncBackendKind
     public let lastSyncedAt: Date?
     public let pendingUploadCount: Int
     public let lastErrorMessage: String?
@@ -99,12 +107,14 @@ public struct CloudSyncStatusSnapshot: Equatable, Sendable {
     public init(
         phase: CloudSyncPhase = .disabled,
         availability: CloudSyncAvailability = .entitlementUnavailable,
+        backendKind: CloudSyncBackendKind = .cloudKit,
         lastSyncedAt: Date? = nil,
         pendingUploadCount: Int = 0,
         lastErrorMessage: String? = nil
     ) {
         self.phase = phase
         self.availability = availability
+        self.backendKind = backendKind
         self.lastSyncedAt = lastSyncedAt
         self.pendingUploadCount = pendingUploadCount
         self.lastErrorMessage = lastErrorMessage
@@ -216,17 +226,20 @@ public struct CloudSyncBatchPushResult: Equatable, Sendable {
 public struct CloudSyncFetchResult: Equatable, Sendable {
     public let changedRecords: [CloudSyncRecord]
     public let deletedRecords: [CloudSyncRecordDeletion]
+    public let conflictRecords: [CloudSyncRecord]
     public let serverChangeToken: Data?
     public let moreComing: Bool
 
     public init(
         changedRecords: [CloudSyncRecord] = [],
         deletedRecords: [CloudSyncRecordDeletion] = [],
+        conflictRecords: [CloudSyncRecord] = [],
         serverChangeToken: Data? = nil,
         moreComing: Bool = false
     ) {
         self.changedRecords = changedRecords
         self.deletedRecords = deletedRecords
+        self.conflictRecords = conflictRecords
         self.serverChangeToken = serverChangeToken
         self.moreComing = moreComing
     }

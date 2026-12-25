@@ -41,16 +41,33 @@ public actor CloudSyncCoordinator {
         settingsBridge: (any CloudSyncSettingsBridge)? = nil,
         entitlementChecker: any CloudSyncEntitlementChecking = SystemCloudSyncEntitlementChecker(),
         transport: (any CloudSyncTransport)? = nil,
+        allowICloudDriveFallback: Bool = false,
+        iCloudDriveRootURL: URL? = nil,
         containerID: String = CloudSyncConstants.defaultContainerID,
         debounceNanoseconds: UInt64 = 2_500_000_000
     ) {
         let resolvedMetadata = metadata ?? CloudSyncMetadataStore(store: store)
         let resolvedMemory = memoryFolder ?? MarkdownMemoryFolder(store)
-        let resolvedTransport = transport ?? CKSyncEngineTransport(
-            containerID: containerID,
-            metadata: resolvedMetadata,
-            entitlementChecker: entitlementChecker
-        )
+        let resolvedTransport: any CloudSyncTransport
+        if let transport {
+            resolvedTransport = transport
+        } else if entitlementChecker.checkCloudKitEntitlement(expectedContainerID: containerID) {
+            resolvedTransport = CKSyncEngineTransport(
+                containerID: containerID,
+                metadata: resolvedMetadata,
+                entitlementChecker: entitlementChecker
+            )
+        } else if allowICloudDriveFallback || iCloudDriveRootURL != nil {
+            resolvedTransport = ICloudDriveSyncBackend(
+                syncRootURL: iCloudDriveRootURL ?? ICloudDriveSyncBackend.defaultSyncDirectoryURL
+            )
+        } else {
+            resolvedTransport = CKSyncEngineTransport(
+                containerID: containerID,
+                metadata: resolvedMetadata,
+                entitlementChecker: entitlementChecker
+            )
+        }
         self.store = store
         self.metadata = resolvedMetadata
         self.memoryFolder = resolvedMemory
@@ -69,6 +86,14 @@ public actor CloudSyncCoordinator {
             ?? CloudSyncPreferences()
         self.preferences = loaded
         self.phase = loaded.isEnabled ? .idle : .disabled
+    }
+
+    public var activeBackendKind: CloudSyncBackendKind {
+        transport.backendKind
+    }
+
+    public var iCloudDriveSyncDirectoryURL: URL? {
+        (transport as? ICloudDriveSyncBackend)?.syncRootURL
     }
 
     public func loadPreferences() -> CloudSyncPreferences {
@@ -102,6 +127,7 @@ public actor CloudSyncCoordinator {
         return CloudSyncStatusSnapshot(
             phase: phase,
             availability: availability,
+            backendKind: transport.backendKind,
             lastSyncedAt: lastSyncedAt,
             pendingUploadCount: pending,
             lastErrorMessage: lastErrorMessage
@@ -109,8 +135,9 @@ public actor CloudSyncCoordinator {
     }
 
     @discardableResult
-    public func refreshAvailability() async -> CloudSyncAvailability {
-        guard entitlementChecker.checkCloudKitEntitlement(expectedContainerID: containerID) else {
+    public func refreshAvailability(probeAccess: Bool = false) async -> CloudSyncAvailability {
+        if transport.requiresCloudKitEntitlement,
+           !entitlementChecker.checkCloudKitEntitlement(expectedContainerID: containerID) {
             availability = .entitlementUnavailable
             if preferences.isEnabled {
                 phase = .unavailable(.entitlementUnavailable)
@@ -121,7 +148,7 @@ public actor CloudSyncCoordinator {
             return availability
         }
 
-        let checked = await transport.checkAccountAvailability()
+        let checked = await transport.checkAccountAvailability(probeAccess: probeAccess)
         availability = checked
         if !preferences.isEnabled {
             phase = .disabled
@@ -172,7 +199,8 @@ public actor CloudSyncCoordinator {
     public func scheduleSync(domains: Set<CloudSyncDomain> = Set(CloudSyncDomain.allCases)) {
         guard preferences.isEnabled else { return }
         guard !domains.intersection(preferences.enabledDomains).isEmpty else { return }
-        guard entitlementChecker.checkCloudKitEntitlement(expectedContainerID: containerID) else {
+        if transport.requiresCloudKitEntitlement,
+           !entitlementChecker.checkCloudKitEntitlement(expectedContainerID: containerID) {
             availability = .entitlementUnavailable
             phase = .unavailable(.entitlementUnavailable)
             emitStatus()
@@ -201,7 +229,8 @@ public actor CloudSyncCoordinator {
             return
         }
 
-        guard entitlementChecker.checkCloudKitEntitlement(expectedContainerID: containerID) else {
+        if transport.requiresCloudKitEntitlement,
+           !entitlementChecker.checkCloudKitEntitlement(expectedContainerID: containerID) {
             availability = .entitlementUnavailable
             phase = .unavailable(.entitlementUnavailable)
             emitStatus()
@@ -282,6 +311,16 @@ public actor CloudSyncCoordinator {
             if !appliedDomains.isEmpty {
                 remoteChangesAppliedHandler?(appliedDomains)
             }
+        } catch CloudSyncTransportError.permissionDenied(let reason) {
+            availability = .permissionDenied(reason: reason)
+            lastErrorMessage = nil
+            phase = .unavailable(.permissionDenied(reason: reason))
+            emitStatus()
+        } catch CloudSyncTransportError.accountUnavailable(let reason) {
+            availability = .accountUnavailable(reason: reason)
+            lastErrorMessage = nil
+            phase = .unavailable(.accountUnavailable(reason: reason))
+            emitStatus()
         } catch {
             lastErrorMessage = error.localizedDescription
             phase = .error(error.localizedDescription)
@@ -301,7 +340,8 @@ public actor CloudSyncCoordinator {
                     changed: fetched.changedRecords,
                     deleted: fetched.deletedRecords
                 )
-                if res.applied { appliedDomains.insert(.notepad) }
+                let preservedConflicts = try notepadAdapter.preserveExternalConflictCopies(fetched.conflictRecords)
+                if res.applied || preservedConflicts { appliedDomains.insert(.notepad) }
             }
             if enabledDomains.contains(.snippets) {
                 let res = try snippetAdapter.applyRemoteChanges(

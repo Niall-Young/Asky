@@ -612,6 +612,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidBecomeActive(_ notification: Notification) {
         snippetExpander?.refreshPermissionState()
+        model?.cloudSync.handleAppDidBecomeActive()
         Task { [weak self] in await self?.model?.refreshBrowserHistoryAccess() }
     }
 

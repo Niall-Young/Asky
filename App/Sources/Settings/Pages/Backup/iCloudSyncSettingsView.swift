@@ -1,3 +1,4 @@
+import CloudSync
 import Foundation
 import SwiftUI
 import Theme
@@ -5,6 +6,7 @@ import Theme
 enum iCloudSyncDisplayState: Equatable {
     case disabled
     case entitlementUnavailable
+    case permissionDenied(String)
     case accountUnavailable(String)
     case idle(lastSyncedAt: Date?, pendingCount: Int)
     case syncing
@@ -18,6 +20,7 @@ struct iCloudSyncViewState: Equatable {
     var syncMemory: Bool
     var syncSettings: Bool
     var displayState: iCloudSyncDisplayState
+    var backendKind: CloudSyncBackendKind
     var canEnable: Bool
 }
 
@@ -28,6 +31,10 @@ struct iCloudSyncViewActions {
     var setSyncMemory: (Bool) -> Void
     var setSyncSettings: (Bool) -> Void
     var syncNow: () -> Void
+    var openSystemPermissionSettings: () -> Void
+    var openSystemICloudSettings: () -> Void
+    var recheckAvailability: () -> Void
+    var revealSyncFolderInFinder: () -> Void
 }
 
 struct iCloudSyncSettingsPage: View {
@@ -76,14 +83,70 @@ struct iCloudSyncSettingsView: View {
             .accessibilityIdentifier("icloud-sync-enabled")
             .settingsHighlightTarget("icloud-sync", router: router)
 
+            if case .permissionDenied = state.displayState {
+                HStack(spacing: 12) {
+                    SettingsRowLabel(
+                        title: L10n.text("需要文件夹访问权限"),
+                        subtitle: L10n.text("请在系统设置 › 隐私与安全性 › 文件与文件夹中允许 Asky 访问 iCloud 云盘"),
+                        subtitleColor: .kWarning
+                    )
+                    Spacer(minLength: 12)
+                    SettingsButton(
+                        L10n.text("重新检测"),
+                        systemImage: "arrow.clockwise",
+                        action: actions.recheckAvailability
+                    )
+                    .accessibilityIdentifier("icloud-sync-recheck-permission")
+                    SettingsButton(
+                        L10n.text("打开系统权限设置"),
+                        systemImage: "lock.open",
+                        isProminent: true,
+                        action: actions.openSystemPermissionSettings
+                    )
+                    .accessibilityIdentifier("icloud-sync-open-permission-settings")
+                }
+            }
+
+            if case .accountUnavailable = state.displayState {
+                HStack(spacing: 12) {
+                    SettingsRowLabel(
+                        title: L10n.text("未检测到 iCloud 云盘"),
+                        subtitle: L10n.text("请在系统设置中登录 Apple 账户并开启 iCloud 云盘后再试"),
+                        subtitleColor: .kWarning
+                    )
+                    Spacer(minLength: 12)
+                    SettingsButton(
+                        L10n.text("重新检测"),
+                        systemImage: "arrow.clockwise",
+                        action: actions.recheckAvailability
+                    )
+                    .accessibilityIdentifier("icloud-sync-recheck-account")
+                    SettingsButton(
+                        L10n.text("前往系统 iCloud 设置"),
+                        systemImage: "icloud",
+                        isProminent: true,
+                        action: actions.openSystemICloudSettings
+                    )
+                    .accessibilityIdentifier("icloud-sync-open-icloud-settings")
+                }
+            }
+
             if state.canEnable && state.isEnabled {
-                HStack(spacing: 16) {
+                HStack(spacing: 12) {
                     SettingsRowLabel(
                         title: L10n.text("同步状态"),
                         subtitle: syncStatusSubtitle,
                         subtitleColor: syncStatusSubtitleColor
                     )
-                    Spacer(minLength: 16)
+                    Spacer(minLength: 12)
+                    if state.backendKind == .iCloudDrive {
+                        SettingsButton(
+                            L10n.text("在访达中查看同步数据"),
+                            systemImage: "folder",
+                            action: actions.revealSyncFolderInFinder
+                        )
+                        .accessibilityIdentifier("icloud-sync-reveal-finder")
+                    }
                     SettingsButton(
                         L10n.text("立即同步"),
                         systemImage: "arrow.clockwise",
@@ -180,31 +243,41 @@ struct iCloudSyncSettingsView: View {
         return false
     }
 
-    private var isAccountUnavailable: Bool {
-        if case .accountUnavailable = state.displayState { return true }
-        return false
+    private var isUnavailable: Bool {
+        switch state.displayState {
+        case .accountUnavailable, .permissionDenied, .entitlementUnavailable:
+            return true
+        case .disabled, .idle, .syncing, .error:
+            return false
+        }
     }
 
     private var canTriggerManualSync: Bool {
-        state.canEnable && state.isEnabled && !isSyncing && !isAccountUnavailable
+        state.canEnable && state.isEnabled && !isSyncing && !isUnavailable
     }
 
     private var masterSubtitle: String {
         switch state.displayState {
         case .entitlementUnavailable:
             return L10n.text("当前构建未启用 iCloud 权限，无法开启云同步")
+        case .permissionDenied:
+            return L10n.text("需要授予 iCloud 云盘文件夹访问权限才能同步")
         case .accountUnavailable(let reason):
-            return reason.isEmpty ? L10n.text("请先在系统设置中登录 iCloud 账号") : reason
+            return reason.isEmpty
+                ? L10n.text("请先在系统设置中登录 Apple 账户并开启 iCloud 云盘")
+                : reason
         case .disabled, .idle, .syncing, .error:
             return L10n.text("通过 iCloud 在多台 Mac 之间自动同步所选数据")
         }
     }
 
     private var masterSubtitleColor: ThemeColor {
-        if case .accountUnavailable = state.displayState {
+        switch state.displayState {
+        case .accountUnavailable, .permissionDenied:
             return .kWarning
+        case .disabled, .entitlementUnavailable, .idle, .syncing, .error:
+            return .kTextSubtlest
         }
-        return .kTextSubtlest
     }
 
     private var syncStatusSubtitle: String {
@@ -213,6 +286,18 @@ struct iCloudSyncSettingsView: View {
             return L10n.text("正在与 iCloud 同步")
         case .idle(let lastSyncedAt, let pendingCount):
             if let lastSyncedAt {
+                let isJustNow = abs(Date().timeIntervalSince(lastSyncedAt)) < 60
+                if state.backendKind == .iCloudDrive {
+                    if pendingCount > 0 {
+                        let formatted = Self.lastSyncedFormatter.string(from: lastSyncedAt)
+                        return L10n.format("已通过 iCloud 云盘启用同步 · 上次同步：%@ · %d 项待上传", formatted, pendingCount)
+                    }
+                    if isJustNow {
+                        return L10n.text("已通过 iCloud 云盘启用同步 · 刚刚同步")
+                    }
+                    let formatted = Self.lastSyncedFormatter.string(from: lastSyncedAt)
+                    return L10n.format("已通过 iCloud 云盘启用同步 · 上次同步：%@", formatted)
+                }
                 let formatted = Self.lastSyncedFormatter.string(from: lastSyncedAt)
                 if pendingCount > 0 {
                     return L10n.format("上次同步：%@ · %d 项待上传", formatted, pendingCount)
@@ -222,9 +307,15 @@ struct iCloudSyncSettingsView: View {
             if pendingCount > 0 {
                 return L10n.format("%d 项变更等待同步", pendingCount)
             }
-            return L10n.text("尚未同步")
+            return state.backendKind == .iCloudDrive
+                ? L10n.text("已通过 iCloud 云盘启用同步 · 等待首次同步")
+                : L10n.text("尚未同步")
+        case .permissionDenied:
+            return L10n.text("需要授予 iCloud 云盘文件夹访问权限才能同步")
         case .accountUnavailable(let reason):
-            return reason.isEmpty ? L10n.text("请先在系统设置中登录 iCloud 账号") : reason
+            return reason.isEmpty
+                ? L10n.text("请先在系统设置中登录 Apple 账户并开启 iCloud 云盘")
+                : reason
         case .error(let message):
             return message.isEmpty
                 ? L10n.text("同步遇到问题，请稍后重试")
@@ -240,7 +331,7 @@ struct iCloudSyncSettingsView: View {
         switch state.displayState {
         case .error:
             return .kTextNegative
-        case .accountUnavailable:
+        case .accountUnavailable, .permissionDenied:
             return .kWarning
         case .disabled, .entitlementUnavailable, .idle, .syncing:
             return .kTextSubtlest
