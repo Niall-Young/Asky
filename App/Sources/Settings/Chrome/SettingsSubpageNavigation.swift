@@ -238,9 +238,19 @@ struct SettingsModuleHeader: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            SettingsSidebarIcon(tab: tab, size: Self.iconSize)
-                // The full-size exports include the white canvas outside the tile.
-                .clipShape(RoundedRectangle(cornerRadius: Self.iconSize / 4, style: .circular))
+            if tab == .about {
+                Image("AskyLogo")
+                    .renderingMode(.original)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: Self.iconSize, height: Self.iconSize)
+                    .shadow(color: .black.opacity(0.12), radius: 5, y: 3)
+                    .accessibilityHidden(true)
+            } else {
+                SettingsSidebarIcon(tab: tab, size: Self.iconSize)
+                    // The full-size exports include the white canvas outside the tile.
+                    .clipShape(RoundedRectangle(cornerRadius: Self.iconSize / 4, style: .circular))
+            }
             VStack(spacing: 6) {
                 Text(title)
                     .font(.system(size: 20, weight: .medium))

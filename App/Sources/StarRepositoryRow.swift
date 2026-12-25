@@ -11,23 +11,22 @@ struct StarRepositoryRow: View {
     @State private var bounce = 0
 
     var body: some View {
-        HStack(spacing: 14) {
-            Image(mingCute: starred ? "star.fill" : "star", size: 20)
-                .foregroundStyle(starred ? AnyShapeStyle(BrandColor.yellow.tint) : AnyShapeStyle(ThemeColor.kIconSubtle))
-                .contentTransition(.symbolEffect(.replace))
-                .symbolEffect(.bounce, value: bounce)
-                .frame(width: 40, height: 40)
-                .background(ThemeColor.kBackgroundNeutral,
-                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .accessibilityHidden(true)
+        HStack(spacing: SettingsMetrics.rowSpacing) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(starred ? NSLocalizedString("已点亮 Star，感谢支持！", comment: "")
-                             : NSLocalizedString("喜欢 Asky？去 GitHub 点个 Star", comment: ""))
-                Text(starred ? NSLocalizedString("你的支持是持续更新的动力", comment: "")
-                             : NSLocalizedString("Star 能让更多人发现这个项目", comment: ""))
+                HStack(spacing: 6) {
+                    Text(NSLocalizedString("开源项目", comment: ""))
+                    if starred {
+                        Image(mingCute: "star.fill", size: 14)
+                            .foregroundStyle(BrandColor.yellow.tint)
+                            .symbolEffect(.bounce, value: bounce)
+                            .accessibilityLabel(NSLocalizedString("已点亮 Star，感谢支持！", comment: ""))
+                    }
+                }
+                Text(verbatim: ToolService.appRepositoryURL.pathComponents.dropFirst().joined(separator: "/"))
+                    .font(.system(size: SettingsMetrics.rowSubtitleSize))
                     .foregroundStyle(ThemeColor.kTextSubtlest)
             }
-            Spacer(minLength: 12)
+            Spacer(minLength: 0)
             SettingsButton(starred ? NSLocalizedString("查看仓库", comment: "")
                                    : NSLocalizedString("去点 Star", comment: ""),
                            assetImage: "GitHubMark") {
@@ -35,7 +34,6 @@ struct StarRepositoryRow: View {
                 _ = ToolService.openLauncherURL(ToolService.appRepositoryURL)
             }
         }
-        .padding(.vertical, 4)
         .task { await refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             if openedPage { Task { await refresh() } }

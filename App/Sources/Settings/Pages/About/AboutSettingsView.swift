@@ -11,11 +11,15 @@ struct AboutSettingsView: View {
     var body: some View {
         SettingsPageScaffold(tab: .about, title: "Asky") {
             SettingsForm {
-                Section(NSLocalizedString("软件更新", comment: "")) {
+                Section {
                     HStack(alignment: .center, spacing: 16) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(currentVersionText)
-                                .textSelection(.enabled)
+                            HStack(spacing: 8) {
+                                Text(NSLocalizedString("软件更新", comment: ""))
+                                SettingsStatusBadge(title: ToolService.currentAppVersion)
+                                    .textSelection(.enabled)
+                                    .accessibilityLabel(currentVersionText)
+                            }
                             statusText
                         }
                         Spacer(minLength: 16)
@@ -24,31 +28,10 @@ struct AboutSettingsView: View {
                     Toggle(NSLocalizedString("自动更新", comment: ""), isOn: $app.preferences.automaticUpdates)
                 }
 
-                Section(NSLocalizedString("开源项目", comment: "")) {
+                Section {
                     StarRepositoryRow()
-                }
-
-                Section(NSLocalizedString("关于作者", comment: "")) {
-                    LabeledContent(NSLocalizedString("作者", comment: "")) {
-                        Text(verbatim: "Niall Young").textSelection(.enabled)
-                    }
-                    .settingsHighlightTarget("about-author", router: app.settingsRouter)
-
-                    LabeledContent(NSLocalizedString("邮箱", comment: "")) {
-                        Link("niallyoung2002@gmail.com", destination: URL(string: "mailto:niallyoung2002@gmail.com")!)
-                            .foregroundStyle(ThemeColor.kText)
-                            .underline()
-                    }
-                    LabeledContent("GitHub") {
-                        Link("github.com/Niall-Young", destination: URL(string: "https://github.com/Niall-Young")!)
-                            .foregroundStyle(ThemeColor.kText)
-                            .underline()
-                    }
-                    LabeledContent("X") {
-                        Link("x.com/NiallxYoung", destination: URL(string: "https://x.com/NiallxYoung")!)
-                            .foregroundStyle(ThemeColor.kText)
-                            .underline()
-                    }
+                    authorRow
+                        .settingsHighlightTarget("about-author", router: app.settingsRouter)
                 }
             }
         }
@@ -64,6 +47,42 @@ struct AboutSettingsView: View {
                    buttons: [NSLocalizedString("重启并更新", comment: ""), NSLocalizedString("取消", comment: "")]) { response in
             if response == 0 { updater.restartToInstall() }
         }
+    }
+
+    private var authorRow: some View {
+        HStack(spacing: SettingsMetrics.rowSpacing) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Text(verbatim: "Niall Young").textSelection(.enabled)
+                    Text(NSLocalizedString("作者", comment: ""))
+                        .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                        .foregroundStyle(ThemeColor.kTextSubtlest)
+                }
+                Link("niallyoung2002@gmail.com", destination: URL(string: "mailto:niallyoung2002@gmail.com")!)
+                    .buttonStyle(.pressless)
+                    .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                    .foregroundStyle(ThemeColor.kTextSubtle)
+            }
+            Spacer(minLength: 0)
+            profileLink("GitHub", url: "https://github.com/Niall-Young")
+            profileLink("X", url: "https://x.com/NiallxYoung")
+        }
+    }
+
+    private func profileLink(_ title: String, url: String) -> some View {
+        Link(destination: URL(string: url)!) {
+            HStack(spacing: 4) {
+                Text(verbatim: title)
+                Image(mingCute: "arrow.up.right", size: 12)
+                    .foregroundStyle(ThemeColor.kIconSubtle)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: SettingsMetrics.controlHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressless)
+        .foregroundStyle(ThemeColor.kText)
+        .help(url)
     }
 
     private var currentVersionText: String {
