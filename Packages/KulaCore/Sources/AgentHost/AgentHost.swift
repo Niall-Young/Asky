@@ -64,13 +64,22 @@ public actor AgentHost {
     public typealias Launcher = @Sendable () throws -> any RuntimeProcess
     public typealias ToolHandler = @Sendable (ActionRequest) async -> ExecutionResult
 
+    public enum TurnLifecycleEvent: Sendable, Equatable {
+        case started(taskID: String, sessionID: String, model: String)
+        case finished(taskID: String, sessionID: String, state: AgentTaskState, errorCategory: String?)
+    }
+
     public typealias LateResultHandler = @Sendable (ActionRequest, ExecutionResult) async -> Void
     public typealias StepMetricHandler = @Sendable (AgentStepMetric) async -> Void
     public typealias MCPToolActivator = @Sendable (String) async -> ToolDefinition?
+    public typealias TurnLifecycleHandler = @Sendable (TurnLifecycleEvent) async -> Void
+    public typealias WatermarkLookup = @Sendable (String, String, Int) -> Int
+    public typealias WatermarkAdjustmentHandler = @Sendable (ContextWatermarkAdjustment) -> Void
     private let launcher: Launcher
     private let tracksWriteStart: Bool
     private var usesCodex = false
     private var usesClaude = false
+    private var activeModelName = ""
     private let toolHandler: ToolHandler
     private let configProvider: @Sendable () async throws -> RuntimeLaunchConfig?
     private let toolsProvider: @Sendable () async -> [ToolDefinition]
@@ -78,6 +87,9 @@ public actor AgentHost {
     private let promptConfigProvider: @Sendable () async -> AgentPromptConfiguration
     private var stepMetricHandler: StepMetricHandler?
     private var mcpToolActivator: MCPToolActivator?
+    private var turnLifecycleHandler: TurnLifecycleHandler?
+    private var watermarkLookup: WatermarkLookup?
+    private var watermarkAdjustmentHandler: WatermarkAdjustmentHandler?
     private var toolTasks: [String: Task<Void, Never>] = [:]
     private let config: AgentHostConfig
 
@@ -99,6 +111,7 @@ public actor AgentHost {
         var onLateResult: LateResultHandler?
         var state: AgentTaskState = .starting
         var dispatched = false
+        var lastErrorCategory: String?
     }
     private var tasks: [String: TaskContext] = [:]
     private var pendingSteers: [String: [AgentRequest]] = [:]
@@ -115,6 +128,9 @@ public actor AgentHost {
                 tracksWriteStart: Bool = false,
                 mcpToolActivator: MCPToolActivator? = nil,
                 onStepMetric: StepMetricHandler? = nil,
+                onTurnLifecycle: TurnLifecycleHandler? = nil,
+                watermarkLookup: WatermarkLookup? = nil,
+                onWatermarkAdjustment: WatermarkAdjustmentHandler? = nil,
                 toolHandler: @escaping ToolHandler) {
         self.config = config
         self.launcher = launcher
@@ -123,6 +139,9 @@ public actor AgentHost {
         self.tracksWriteStart = tracksWriteStart
         self.mcpToolActivator = mcpToolActivator
         self.stepMetricHandler = onStepMetric
+        self.turnLifecycleHandler = onTurnLifecycle
+        self.watermarkLookup = watermarkLookup
+        self.watermarkAdjustmentHandler = onWatermarkAdjustment
         self.toolHandler = toolHandler
         self.guidanceProvider = guidanceProvider
         self.promptConfigProvider = promptConfigProvider
@@ -139,6 +158,18 @@ public actor AgentHost {
         mcpToolActivator = activator
         if let native = process as? NativeRuntime {
             await native.setMCPToolActivator(activator)
+        }
+    }
+
+    public func setTurnLifecycleHandler(_ handler: TurnLifecycleHandler?) {
+        turnLifecycleHandler = handler
+    }
+
+    public func setWatermarkHooks(lookup: WatermarkLookup?, onAdjustment: WatermarkAdjustmentHandler?) async {
+        watermarkLookup = lookup
+        watermarkAdjustmentHandler = onAdjustment
+        if let native = process as? NativeRuntime {
+            await native.setWatermarkHooks(lookup: lookup, onAdjustment: onAdjustment)
         }
     }
 
@@ -212,6 +243,12 @@ public actor AgentHost {
         idleTask?.cancel()
         idleTask = nil
         tasks[request.taskID] = TaskContext(sessionID: request.sessionID, continuation: cont, onLateResult: onLateResult)
+        if let handler = turnLifecycleHandler {
+            let taskID = request.taskID
+            let sessionID = request.sessionID
+            let model = activeModelName
+            Task { await handler(.started(taskID: taskID, sessionID: sessionID, model: model)) }
+        }
         cont.yield(.taskState(taskID: request.taskID, .starting))
         Task { await self.dispatch(request) }
         return stream
@@ -252,6 +289,20 @@ public actor AgentHost {
             flushPendingSteers(for: request.taskID, to: p)
         } catch {
             let message: String
+            let errorCategory: String
+            if let hostError = error as? AgentHostError {
+                switch hostError {
+                case .notConfigured: errorCategory = "not_configured"
+                case .credentialMissing: errorCategory = "credential_missing"
+                case .sessionBusy: errorCategory = "session_busy"
+                case .handshakeFailed: errorCategory = "handshake_failed"
+                case .protocolMismatch: errorCategory = "protocol_mismatch"
+                case .launchFailed: errorCategory = "launch_failed"
+                }
+            } else {
+                errorCategory = String(describing: type(of: error))
+            }
+            tasks[request.taskID]?.lastErrorCategory = errorCategory
             if let localized = error as? LocalizedError, let description = localized.errorDescription, !description.isEmpty {
                 message = description
             } else {
@@ -283,6 +334,7 @@ public actor AgentHost {
         }
         usesCodex = cfg.localProvider == .codex
         usesClaude = cfg.localProvider == .claude
+        activeModelName = cfg.model
         launchCount += 1
         process = p
         readTask = Task { await self.readLoop(p) }
@@ -293,6 +345,9 @@ public actor AgentHost {
                 await native.setToolsProvider(toolsProvider)
                 if let mcpToolActivator { await native.setMCPToolActivator(mcpToolActivator) }
                 if let stepMetricHandler { await native.setStepMetricHandler(stepMetricHandler) }
+                if watermarkLookup != nil || watermarkAdjustmentHandler != nil {
+                    await native.setWatermarkHooks(lookup: watermarkLookup, onAdjustment: watermarkAdjustmentHandler)
+                }
             }
             let tools = await toolsProvider()
             try p.write(HostMessage.configure(baseURL: cfg.baseURL, model: cfg.model, apiKey: cfg.apiKey,
@@ -365,7 +420,14 @@ public actor AgentHost {
             emit(id, .clarification(taskID: id, question: q))
             finish(id, .awaitingInput)
         case .error(let id, let m):
-            if let id { emit(id, .error(taskID: id, m)) } else { emitAll(.error(taskID: nil, m)) }
+            if let id {
+                if tasks[id]?.lastErrorCategory == nil {
+                    tasks[id]?.lastErrorCategory = "runtime_error"
+                }
+                emit(id, .error(taskID: id, m))
+            } else {
+                emitAll(.error(taskID: nil, m))
+            }
         case .toolCall(let id, let callID, let tool, let args, let intent):
             await runTool(taskID: id, callID: callID, tool: tool, arguments: args, intent: intent, process: p)
         }
@@ -477,8 +539,14 @@ public actor AgentHost {
         }
         let uncertain = outcomes.contains { $0.status == .pendingVerification }
             || (ctx.hasUnverifiedWrite && (final == .cancelled || final == .failed))
-        ctx.continuation.yield(.taskState(taskID: taskID, uncertain ? .pendingVerification : final))
+        let finalState: AgentTaskState = uncertain ? .pendingVerification : final
+        ctx.continuation.yield(.taskState(taskID: taskID, finalState))
         ctx.continuation.finish()
+        if let handler = turnLifecycleHandler {
+            let sessionID = ctx.sessionID
+            let errorCategory = ctx.lastErrorCategory
+            Task { await handler(.finished(taskID: taskID, sessionID: sessionID, state: finalState, errorCategory: errorCategory)) }
+        }
         if tasks.isEmpty, process != nil, state != .stopping {
             state = .ready
             scheduleIdleExit()

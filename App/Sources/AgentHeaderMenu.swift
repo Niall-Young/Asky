@@ -35,6 +35,8 @@ struct AgentHeaderMenuItem: Identifiable {
 /// The menu trigger and its list share one top-leading anchor with unified smooth glass motion.
 struct AgentHeaderMenu: View {
     let items: [AgentHeaderMenuItem]
+    var dismissSignal: Int = 0
+    var onShowingChanged: ((Bool) -> Void)? = nil
     @State private var showing = false
     @State private var focusedIndex: Int?
     @State private var menuAnchor = HeaderMenuAnchor()
@@ -158,6 +160,7 @@ struct AgentHeaderMenu: View {
             if let owner = menuAnchor.view?.window, event.object as? NSWindow === owner { setShowing(false) }
         }
         .onDisappear { showing = false }
+        .onChange(of: dismissSignal) { _, _ in setShowing(false) }
     }
 
     private func setShowing(_ value: Bool) {
@@ -165,6 +168,7 @@ struct AgentHeaderMenu: View {
         withAnimation(morphAnimation(isShowing: value)) {
             showing = value
         }
+        onShowingChanged?(value)
     }
 
     private var trigger: some View {

@@ -105,10 +105,20 @@ public final class NativeRuntime: RuntimeProcess, Sendable {
     public static let researchSubtaskToolName = "research_subtask"
 
     public convenience init(storage: AgentSessionStorage, client: NativeModelClient = .init(),
+                onWatermarkAdjustment: (@Sendable (ContextWatermarkAdjustment) -> Void)? = nil,
+                watermarkLookup: (@Sendable (String, String, Int) -> Int)? = nil,
                 imageValidator: @escaping @Sendable ([URL]) async throws -> Set<URL> = {
                     try await ChatImageService.shared.availableImages($0)
                 }) {
-        self.init(storage: storage, client: client, codex: CodexChat(), claude: ClaudeChat(), imageValidator: imageValidator)
+        self.init(
+            storage: storage,
+            client: client,
+            codex: CodexChat(),
+            claude: ClaudeChat(),
+            onWatermarkAdjustment: onWatermarkAdjustment,
+            watermarkLookup: watermarkLookup,
+            imageValidator: imageValidator
+        )
     }
 
     init(storage: AgentSessionStorage, client: NativeModelClient = .init(), codex: CodexChat,
@@ -152,6 +162,12 @@ public final class NativeRuntime: RuntimeProcess, Sendable {
     }
     func setStepMetricHandler(_ handler: AgentHost.StepMetricHandler?) async {
         await engine.setStepMetricHandler(handler)
+    }
+    public func setWatermarkHooks(
+        lookup: (@Sendable (String, String, Int) -> Int)?,
+        onAdjustment: (@Sendable (ContextWatermarkAdjustment) -> Void)?
+    ) async {
+        await engine.setWatermarkHooks(lookup: lookup, onAdjustment: onAdjustment)
     }
     public func write(_ data: Data) throws { commands.yield(data) }
     public func closeInput() { commands.finish() }
@@ -258,6 +274,13 @@ private actor NativeAgentEngine {
     }
     func setStepMetricHandler(_ handler: AgentHost.StepMetricHandler?) {
         stepMetricHandler = handler
+    }
+    func setWatermarkHooks(
+        lookup: (@Sendable (String, String, Int) -> Int)?,
+        onAdjustment: (@Sendable (ContextWatermarkAdjustment) -> Void)?
+    ) {
+        watermarkLookup = lookup
+        onWatermarkAdjustment = onAdjustment
     }
 
     var guidance: [String] = []
