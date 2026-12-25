@@ -1703,3 +1703,7 @@
 "危险" = "Danger";
 "正在浏览器中等待完成授权" = "Finish signing in in your browser";
 "支持 OAuth 的远程服务在添加后会自动打开浏览器登录" = "Remote servers with OAuth open your browser to sign in after adding";
+"Asky 本地数据库可能已损坏" = "Asky’s local database may be corrupted";
+"为避免数据丢失，Asky 会将损坏的旧数据库完整备份到 CorruptedBackups 文件夹后再重建启动" = "To prevent data loss, Asky will back up the corrupted database files into the CorruptedBackups folder before rebuilding and starting fresh";
+"备份旧数据并重建启动" = "Back Up & Rebuild";
+"在访达中打开数据文件夹" = "Show Data Folder in Finder";

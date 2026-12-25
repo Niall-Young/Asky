@@ -222,4 +222,128 @@ import LocalStore
         #expect(store.messages(conversationID: cid, limit: 10).isEmpty)
         #expect(!FileManager.default.fileExists(atPath: sharedFile.path))
     }
+
+    @Test func cleanupDeletesExpiredDeliveredRemindersAndExpiredActivity() async throws {
+        let root = try root()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let local = try LocalStore(root: root)
+        let now = Date()
+        let old = now.addingTimeInterval(-40 * 86_400)
+        let recent = now.addingTimeInterval(-2 * 86_400)
+
+        let reminders = ReminderStore(local)
+        func makePlan(id: String, status: ReminderPlanStatus) -> ReminderPlan {
+            ReminderPlan(
+                id: id, eventID: "evt-\(id)", reason: .travel, title: "Title \(id)", body: "Body",
+                evidence: [], fireDate: now, status: status, eventFingerprint: "fp-\(id)",
+                userRequested: false
+            )
+        }
+        try reminders.upsert(makePlan(id: "old-delivered", status: .delivered), now: old)
+        try reminders.upsert(makePlan(id: "old-handled", status: .handled), now: old)
+        try reminders.upsert(makePlan(id: "old-cancelled", status: .cancelled), now: old)
+        try reminders.upsert(makePlan(id: "old-scheduled", status: .scheduled), now: old)
+        try reminders.upsert(makePlan(id: "recent-delivered", status: .delivered), now: recent)
+
+        let activity = ActivityStore(local)
+        try activity.append(kind: "search", sourceID: "expired-1", text: "old", now: old)
+        try activity.append(kind: "search", sourceID: "fresh-1", text: "fresh", now: recent)
+        #expect(activity.count() == 2)
+
+        let service = ConversationHistoryService(store: local)
+        _ = try await service.cleanup(retention: .forever, now: now)
+
+        let remainingIDs = Set(try local.db.query("SELECT id FROM reminder_plans").compactMap { $0.string("id") })
+        #expect(remainingIDs == ["old-scheduled", "recent-delivered"])
+        #expect(activity.count() == 1)
+    }
+
+    @Test func managedStorageSweeperReconcilesFourDirectoriesAndRespectsGracePeriods() async throws {
+        let root = try root()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let local = try LocalStore(root: root)
+        let fm = FileManager.default
+        let now = Date()
+        let oldDate = now.addingTimeInterval(-48 * 3600)
+        let freshDate = now.addingTimeInterval(-3600)
+        let tenDaysAgo = now.addingTimeInterval(-10 * 86_400)
+        let twoDaysAgo = now.addingTimeInterval(-2 * 86_400)
+
+        func touch(_ url: URL, content: String = "x", modified: Date) throws {
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(content.utf8).write(to: url)
+            try fm.setAttributes([.modificationDate: modified], ofItemAtPath: url.path)
+        }
+
+        // 1) Clipboard/
+        let clipReferenced = local.clipboardDirectory.appendingPathComponent("ref.png")
+        let clipOldOrphan = local.clipboardDirectory.appendingPathComponent("old-orphan.png")
+        let clipFreshOrphan = local.clipboardDirectory.appendingPathComponent("fresh-orphan.png")
+        try touch(clipReferenced, modified: oldDate)
+        try touch(clipOldOrphan, modified: oldDate)
+        try touch(clipFreshOrphan, modified: freshDate)
+        _ = try ClipboardStore(local).insert(ClipboardItem(
+            kind: .image, filePath: clipReferenced.path, byteSize: 1, contentHash: "h-ref", createdAt: now
+        ))
+
+        // 2) NotepadImages/
+        let noteImgDir = root.appendingPathComponent("NotepadImages", isDirectory: true)
+        let refUUID = UUID().uuidString.uppercased() + ".png"
+        let orphanOldUUID = UUID().uuidString.uppercased() + ".png"
+        let orphanFreshUUID = UUID().uuidString.uppercased() + ".png"
+        let noteReferenced = noteImgDir.appendingPathComponent(refUUID)
+        let noteOldOrphan = noteImgDir.appendingPathComponent(orphanOldUUID)
+        let noteFreshOrphan = noteImgDir.appendingPathComponent(orphanFreshUUID)
+        try touch(noteReferenced, modified: oldDate)
+        try touch(noteOldOrphan, modified: oldDate)
+        try touch(noteFreshOrphan, modified: freshDate)
+        _ = try NotepadStore(store: local).createNote(content: "![img](NotepadImages/\(refUUID))")
+
+        // 3) ScreenshotBackdrops/
+        let backdropsDir = root.appendingPathComponent("ScreenshotBackdrops", isDirectory: true)
+        let validBackdrop = backdropsDir.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let staleStaging = backdropsDir.appendingPathComponent("." + UUID().uuidString, isDirectory: true)
+        let freshStaging = backdropsDir.appendingPathComponent("." + UUID().uuidString, isDirectory: true)
+        try touch(validBackdrop.appendingPathComponent("original"), modified: oldDate)
+        try touch(staleStaging.appendingPathComponent("original"), modified: oldDate)
+        try fm.setAttributes([.modificationDate: oldDate], ofItemAtPath: staleStaging.path)
+        try touch(freshStaging.appendingPathComponent("original"), modified: freshDate)
+        try fm.setAttributes([.modificationDate: freshDate], ofItemAtPath: freshStaging.path)
+
+        // 4) Memory/.previous/
+        let memoryDir = root.appendingPathComponent("Memory", isDirectory: true)
+        let previousDir = memoryDir.appendingPathComponent(".previous", isDirectory: true)
+        let liveMemory = memoryDir.appendingPathComponent("MEMORY.md")
+        let liveBackup = previousDir.appendingPathComponent("MEMORY.md")
+        let staleOrphanBackup = previousDir.appendingPathComponent("deleted-old.md")
+        let recentOrphanBackup = previousDir.appendingPathComponent("deleted-recent.md")
+        try touch(liveMemory, content: "# Memory", modified: now)
+        try touch(liveBackup, content: "# Old Memory", modified: tenDaysAgo)
+        try touch(staleOrphanBackup, content: "# Deleted Old", modified: tenDaysAgo)
+        try touch(recentOrphanBackup, content: "# Deleted Recent", modified: twoDaysAgo)
+
+        let report = ManagedStorageSweeper.sweepAll(store: local, screenshotBackdropsRoot: backdropsDir, now: now)
+        #expect(report == ManagedStorageSweeper.SweepReport(
+            clipboardOrphans: 1,
+            notepadImageOrphans: 1,
+            screenshotBackdropStaging: 1,
+            memoryBackupOrphans: 1
+        ))
+
+        #expect(fm.fileExists(atPath: clipReferenced.path))
+        #expect(!fm.fileExists(atPath: clipOldOrphan.path))
+        #expect(fm.fileExists(atPath: clipFreshOrphan.path))
+
+        #expect(fm.fileExists(atPath: noteReferenced.path))
+        #expect(!fm.fileExists(atPath: noteOldOrphan.path))
+        #expect(fm.fileExists(atPath: noteFreshOrphan.path))
+
+        #expect(fm.fileExists(atPath: validBackdrop.path))
+        #expect(!fm.fileExists(atPath: staleStaging.path))
+        #expect(fm.fileExists(atPath: freshStaging.path))
+
+        #expect(fm.fileExists(atPath: liveBackup.path))
+        #expect(!fm.fileExists(atPath: staleOrphanBackup.path))
+        #expect(fm.fileExists(atPath: recentOrphanBackup.path))
+    }
 }

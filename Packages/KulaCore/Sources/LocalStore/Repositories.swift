@@ -1172,6 +1172,7 @@ public struct ClipboardStore: Sendable {
             guard !victims.isEmpty else { break }
             paths += try delete(ids: victims)
         }
+        _ = try db.reclaimFreePages()
         return paths
     }
 

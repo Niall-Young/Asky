@@ -450,4 +450,93 @@ func tempRoot() -> URL {
         #expect(Array(readSnippet.content.utf8) == expectedBytes)
         #expect(Array(readSnippet.keyword.utf8) == Array("kw\0nul".utf8))
     }
+
+    @Test func adaptiveIncrementalVacuumReclaimsFreelistPagesAfterCleanupAndMigratesLegacyDB() throws {
+        let root = tempRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LocalStore(root: root)
+        let clipboard = ClipboardStore(store)
+        let payload = String(repeating: "A", count: 8192)
+        let expiredAt = Date(timeIntervalSince1970: 1_000_000)
+        for index in 0..<320 {
+            _ = try clipboard.insert(ClipboardItem(
+                kind: .text,
+                text: "\(index)-\(payload)",
+                byteSize: payload.utf8.count,
+                contentHash: "vac-\(index)",
+                createdAt: expiredAt
+            ))
+        }
+        let pageCountBefore = try store.db.scalarInt("PRAGMA page_count")
+        #expect(pageCountBefore > 500)
+
+        _ = try clipboard.cleanup(now: Date(timeIntervalSince1970: 2_000_000))
+        let freelistAfter = try store.db.scalarInt("PRAGMA freelist_count")
+        let pageCountAfter = try store.db.scalarInt("PRAGMA page_count")
+        #expect(freelistAfter <= 256)
+        #expect(pageCountAfter < pageCountBefore)
+
+        // Legacy auto_vacuum = 0 database migrates to INCREMENTAL and reclaims freed pages.
+        let legacyURL = root.appendingPathComponent("legacy.sqlite")
+        let legacyDB = try Database(path: legacyURL.path)
+        try legacyDB.execute("PRAGMA auto_vacuum = NONE")
+        try legacyDB.execute("VACUUM")
+        #expect(try legacyDB.scalarInt("PRAGMA auto_vacuum") == 0)
+        try legacyDB.execute("CREATE TABLE blob_test(id INTEGER PRIMARY KEY, body TEXT)")
+        let big = String(repeating: "Z", count: 16_384)
+        try legacyDB.transaction {
+            for i in 0..<350 {
+                try legacyDB.run("INSERT INTO blob_test(id, body) VALUES(?, ?)", [i, big])
+            }
+        }
+        try legacyDB.run("DELETE FROM blob_test")
+        #expect(try legacyDB.scalarInt("PRAGMA freelist_count") > 1024)
+
+        let reclaimed = try legacyDB.reclaimFreePages(allowLegacyVacuumMigration: true)
+        #expect(reclaimed > 1024)
+        #expect(try legacyDB.scalarInt("PRAGMA auto_vacuum") == 2)
+        #expect(try legacyDB.scalarInt("PRAGMA freelist_count") == 0)
+    }
+
+    @Test func corruptedDatabaseQuarantinesBackupsAndRebuildsCleanStore() throws {
+        let root = tempRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        do {
+            let initial = try LocalStore(root: root)
+            initial.setSetting("before.corrupt", "ok")
+        }
+
+        let dbFile = root.appendingPathComponent("kulahere.sqlite")
+        let walFile = root.appendingPathComponent("kulahere.sqlite-wal")
+        let shmFile = root.appendingPathComponent("kulahere.sqlite-shm")
+        let corruptPayload = Data("corrupted-not-a-sqlite-database-header-payload".utf8)
+        let walPayload = Data("wal-bytes".utf8)
+        let shmPayload = Data("shm-bytes".utf8)
+        try corruptPayload.write(to: dbFile, options: .atomic)
+
+        var caughtError: Error?
+        do {
+            _ = try LocalStore(root: root)
+        } catch {
+            caughtError = error
+        }
+        let error = try #require(caughtError)
+        #expect(LocalStore.isCorruptionError(error))
+
+        // Write companion WAL/SHM files right before quarantine to verify all 3 files move intact.
+        try walPayload.write(to: walFile, options: .atomic)
+        try shmPayload.write(to: shmFile, options: .atomic)
+
+        let recovered = try LocalStore.quarantineAndRecreate(root: root)
+        #expect(recovered.backupDirectory.deletingLastPathComponent().lastPathComponent == "CorruptedBackups")
+        #expect(try Data(contentsOf: recovered.backupDirectory.appendingPathComponent("kulahere.sqlite")) == corruptPayload)
+        #expect(try Data(contentsOf: recovered.backupDirectory.appendingPathComponent("kulahere.sqlite-wal")) == walPayload)
+        #expect(try Data(contentsOf: recovered.backupDirectory.appendingPathComponent("kulahere.sqlite-shm")) == shmPayload)
+
+        // Fresh rebuilt database is immediately usable across stores.
+        recovered.store.setSetting("after.recover", "healthy")
+        #expect(recovered.store.setting("after.recover") == "healthy")
+        let note = try NotepadStore(store: recovered.store).createNote(content: "Recovered note")
+        #expect(NotepadStore(store: recovered.store).notes().map(\.id) == [note.id])
+    }
 }

@@ -27,6 +27,7 @@ final class ScreenshotCoordinator {
 
     private var previewGeneration: UInt64 = 0
     private var outputTask: Task<Void, Never>?
+    private var backdropPurgeTask: Task<Void, Never>?
 
     init(
         app: AppModel,
@@ -89,7 +90,20 @@ final class ScreenshotCoordinator {
     }
 
     isolated deinit {
+        backdropPurgeTask?.cancel()
+        backdropPurgeTask = nil
         dismissTransientUI()
+    }
+
+    private func scheduleBackdropPurge() {
+        backdropPurgeTask?.cancel()
+        backdropPurgeTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(60)) } catch { return }
+            guard let self, self.editors.isEmpty else { return }
+            ScreenshotBackdropStore.shared.purge()
+            PreviewGradients.purge()
+            self.backdropPurgeTask = nil
+        }
     }
 
     private func saveBeautifySettings(_ settings: ScreenshotBeautifySettings) {
@@ -105,6 +119,8 @@ final class ScreenshotCoordinator {
                       onPinEditorClose: (@MainActor (ScreenshotEditorWindow.CloseReason) -> Void)? = nil,
                       onReturnToSelection: (@MainActor (ScreenshotArtwork) -> Void)? = nil) {
         guard image.width > 0, image.height > 0 else { return }
+        backdropPurgeTask?.cancel()
+        backdropPurgeTask = nil
         // Editing an existing decorated preview restores its inspector. Explicit OCR always wins.
         let panel = initialPanel == .none && artwork?.beautify.isEnabled == true ? .beautify : initialPanel
         let source = onReturnToSelection != nil ? .selection : returnSource
@@ -129,6 +145,9 @@ final class ScreenshotCoordinator {
             onPinEditorClose?(reason)
             guard let self else { return }
             self.editors.removeValue(forKey: id)
+            if self.editors.isEmpty {
+                self.scheduleBackdropPurge()
+            }
             guard self.overlayEditor?.id == id else { return }
             self.overlayEditor = nil
             if reason != .returnToSelection {

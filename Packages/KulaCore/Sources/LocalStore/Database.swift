@@ -5,6 +5,12 @@ public struct SQLiteError: Error, CustomStringConvertible {
     public let code: Int32
     public let message: String
     public var description: String { "SQLite(\(code)): \(message)" }
+
+    /// True when SQLite reports a corrupted or non-database file (`SQLITE_CORRUPT` / `SQLITE_NOTADB`).
+    public var isDatabaseCorruption: Bool {
+        let primary = code & 0xFF
+        return primary == SQLITE_CORRUPT || primary == SQLITE_NOTADB
+    }
 }
 
 public enum SQLValue: Sendable, Equatable {
@@ -72,10 +78,11 @@ public final class Database: @unchecked Sendable {
                                                     withIntermediateDirectories: true)
         }
         let flags = (creating ? SQLITE_OPEN_CREATE : 0) | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX
-        guard sqlite3_open_v2(path, &handle, flags, nil) == SQLITE_OK else {
+        let openRC = sqlite3_open_v2(path, &handle, flags, nil)
+        guard openRC == SQLITE_OK else {
             let msg = handle.map { String(cString: sqlite3_errmsg($0)) } ?? "open failed"
             sqlite3_close(handle)
-            throw SQLiteError(code: -1, message: msg)
+            throw SQLiteError(code: openRC, message: msg)
         }
         if creating, try scalarInt("PRAGMA page_count") == 0 {
             try execute("PRAGMA auto_vacuum = INCREMENTAL")
@@ -85,6 +92,7 @@ public final class Database: @unchecked Sendable {
             if creating {
                 try execute("PRAGMA journal_mode = WAL")
                 try execute("PRAGMA synchronous = NORMAL")
+                _ = try scalarInt("SELECT COUNT(*) FROM sqlite_master")
             }
             try execute("PRAGMA busy_timeout = 5000")
         }
@@ -185,6 +193,35 @@ public final class Database: @unchecked Sendable {
             if case .int(let i) = v { return Int(i) }
             return nil
         } ?? 0
+    }
+
+    /// Adaptively reclaims freed SQLite pages without stalling the UI on huge full-database vacuums.
+    /// - When `auto_vacuum == 2` (INCREMENTAL) and `freelist_count > minFreelistPages`, reclaims up to `maxPagesPerPass` pages.
+    /// - When `auto_vacuum == 0` (legacy database) and `allowLegacyVacuumMigration` is true with
+    ///   `freelist_count > legacyMigrationThreshold`, performs a one-time migration to `INCREMENTAL` via `VACUUM`.
+    @discardableResult
+    public func reclaimFreePages(
+        minFreelistPages: Int = 256,
+        maxPagesPerPass: Int = 4096,
+        allowLegacyVacuumMigration: Bool = false,
+        legacyMigrationThreshold: Int = 1024
+    ) throws -> Int {
+        guard path != ":memory:" else { return 0 }
+        let freelistBefore = try scalarInt("PRAGMA freelist_count")
+        guard freelistBefore > minFreelistPages else { return 0 }
+        let autoVacuum = try scalarInt("PRAGMA auto_vacuum")
+        if autoVacuum == 0 {
+            guard allowLegacyVacuumMigration, freelistBefore > legacyMigrationThreshold else { return 0 }
+            try execute("PRAGMA auto_vacuum = INCREMENTAL")
+            try execute("VACUUM")
+        } else if autoVacuum == 2 {
+            let pages = min(freelistBefore, max(1, maxPagesPerPass))
+            try execute("PRAGMA incremental_vacuum(\(pages))")
+        } else {
+            return 0
+        }
+        let freelistAfter = try scalarInt("PRAGMA freelist_count")
+        return max(0, freelistBefore - freelistAfter)
     }
 
     /// Nestable: the outermost call uses BEGIN IMMEDIATE, inner calls use savepoints.

@@ -8,7 +8,8 @@ import Testing
         defer { try? FileManager.default.removeItem(at: root) }
         let db = try LocalStore(root: root).db
         try db.execute("DROP INDEX clipboard_thumb_path")
-        try db.execute("PRAGMA user_version = \(Schema.migrations.count - 1)")
+        // Migration v15 creates `clipboard_thumb_path`; rewind to v14 so re-running Schema.migrate exercises v15+.
+        try db.execute("PRAGMA user_version = 14")
         try Schema.migrate(db)
         let reader = try #require(db.isolatedReader())
         for connection in [db, reader] {

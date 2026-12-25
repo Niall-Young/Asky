@@ -161,6 +161,22 @@ public enum Schema {
         """,
         // v15: check shared thumbnail ownership during clipboard deletion.
         "CREATE INDEX IF NOT EXISTS clipboard_thumb_path ON clipboard(thumb_path);",
+        // v16: Dedicated snippets table (replaces whole-array JSON writes in settings('snippets.v1')).
+        """
+        CREATE TABLE IF NOT EXISTS snippets (
+            id TEXT PRIMARY KEY NOT NULL,
+            name TEXT NOT NULL,
+            content TEXT NOT NULL,
+            keyword TEXT NOT NULL DEFAULT '',
+            enabled INTEGER NOT NULL DEFAULT 1,
+            created_at REAL NOT NULL,
+            updated_at REAL NOT NULL,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            attributes_json TEXT,
+            text_styles_json TEXT
+        );
+        CREATE INDEX IF NOT EXISTS snippets_sort_order ON snippets(sort_order ASC, updated_at DESC);
+        """,
     ]
 
     public static func migrate(_ db: Database) throws {
@@ -232,6 +248,47 @@ public final class LocalStore: Sendable {
     public static var defaultRoot: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("KulaHere", isDirectory: true)
+    }
+
+    public static func isCorruptionError(_ error: Error) -> Bool {
+        if let sqlite = error as? SQLiteError {
+            return sqlite.isDatabaseCorruption
+        }
+        return false
+    }
+
+    /// Moves corrupted `kulahere.sqlite`, `-wal`, and `-shm` files into
+    /// `<root>/CorruptedBackups/<timestamp>/` without deleting user data, then creates a fresh store.
+    @discardableResult
+    public static func quarantineAndRecreate(
+        root: URL,
+        now: Date = Date()
+    ) throws -> (store: LocalStore, backupDirectory: URL) {
+        let fm = FileManager.default
+        let backupsRoot = root.appendingPathComponent("CorruptedBackups", isDirectory: true)
+        try fm.createDirectory(at: backupsRoot, withIntermediateDirectories: true)
+
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyyMMdd-HHmmss-SSS"
+        let baseName = formatter.string(from: now)
+        var backupDir = backupsRoot.appendingPathComponent(baseName, isDirectory: true)
+        var suffix = 1
+        while fm.fileExists(atPath: backupDir.path) {
+            backupDir = backupsRoot.appendingPathComponent("\(baseName)-\(suffix)", isDirectory: true)
+            suffix += 1
+        }
+        try fm.createDirectory(at: backupDir, withIntermediateDirectories: true)
+
+        for fileName in ["kulahere.sqlite", "kulahere.sqlite-wal", "kulahere.sqlite-shm"] {
+            let source = root.appendingPathComponent(fileName)
+            if fm.fileExists(atPath: source.path) {
+                try fm.moveItem(at: source, to: backupDir.appendingPathComponent(fileName))
+            }
+        }
+        let store = try LocalStore(root: root)
+        return (store, backupDir)
     }
 
     // MARK: settings

@@ -43,8 +43,13 @@ public actor ConversationHistoryService {
         let pending = try drainFiles(draftPaths: draftPaths, protecting: active)
         let cutoff = now.addingTimeInterval(-30 * 86400)
         try store.db.run("DELETE FROM executions WHERE updated_at < ? AND (origin = 'launcher' OR origin LIKE 'mcp:%')", [cutoff])
-        try store.db.run("DELETE FROM reminder_plans WHERE updated_at < ? AND status IN ('handled', 'cancelled', 'completed')", [cutoff])
-        try store.db.execute("PRAGMA incremental_vacuum(256)")
+        let terminalStatuses: [ReminderPlanStatus] = [.delivered, .handled, .cancelled]
+        let placeholders = terminalStatuses.map { _ in "?" }.joined(separator: ", ")
+        let reminderArgs: [SQLBindable?] = [cutoff] + terminalStatuses.map(\.rawValue)
+        try store.db.run("DELETE FROM reminder_plans WHERE updated_at < ? AND status IN (\(placeholders))", reminderArgs)
+        _ = try ActivityStore(store).purgeExpired(now: now)
+        _ = try store.db.reclaimFreePages(allowLegacyVacuumMigration: true)
+        _ = ManagedStorageSweeper.sweepStoreDirectories(store: store, now: now)
         return CleanupResult(deletedIDs: deleted, pendingFiles: pending)
     }
 

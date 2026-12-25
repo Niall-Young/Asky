@@ -46,4 +46,62 @@ struct SnippetStoreTests {
         reopened.delete(id: "s1")
         #expect(reopened.all().map(\.id) == ["s2"])
     }
+
+    @Test
+    func migratesLegacySettingsPayloadAndPerformsRowLevelUpdates() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appending(path: "asky-snippet-migration-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let store = try LocalStore(root: root)
+        var legacyA = Snippet(
+            id: "legacy-a",
+            name: "First",
+            content: "Hello\0World",
+            keyword: ";first",
+            enabled: true,
+            createdAt: Date(timeIntervalSinceReferenceDate: 1000),
+            updatedAt: Date(timeIntervalSinceReferenceDate: 1100),
+            textStyles: [SnippetTextStyleRun(location: 0, length: 5, style: SnippetTextStyle(bold: true))]
+        )
+        legacyA.attributes = ["category": "work"]
+        let legacyB = Snippet(
+            id: "legacy-b",
+            name: "Second",
+            content: "Body B",
+            keyword: ";second",
+            enabled: false,
+            createdAt: Date(timeIntervalSinceReferenceDate: 2000),
+            updatedAt: Date(timeIntervalSinceReferenceDate: 2100)
+        )
+        store.setCodableSetting(SnippetStore.storageKey, [legacyA, legacyB])
+
+        let snippets = SnippetStore(store)
+        let migrated = snippets.all()
+        #expect(migrated == [legacyA, legacyB])
+        #expect(store.setting(SnippetStore.storageKey) == nil)
+        #expect(try store.db.scalarInt("SELECT COUNT(*) FROM snippets") == 2)
+
+        // Track row-level writes to confirm upsert/setEnabled/delete never rewrite untouched rows.
+        try store.db.execute("""
+            CREATE TEMP TABLE snippet_writes (id TEXT);
+            CREATE TEMP TRIGGER sn_ins AFTER INSERT ON snippets BEGIN INSERT INTO snippet_writes VALUES(NEW.id); END;
+            CREATE TEMP TRIGGER sn_upd AFTER UPDATE ON snippets BEGIN INSERT INTO snippet_writes VALUES(NEW.id); END;
+            CREATE TEMP TRIGGER sn_del AFTER DELETE ON snippets BEGIN INSERT INTO snippet_writes VALUES(OLD.id); END;
+            """)
+
+        let added = Snippet(id: "s3", name: "Third", content: "Body 3", keyword: ";3", enabled: true)
+        snippets.upsert(added)
+        var modified = added
+        modified.content = "Body 3 Updated"
+        snippets.upsert(modified)
+        snippets.setEnabled(id: "s3", enabled: false)
+        snippets.delete(id: "s3")
+
+        let touchedIDs = try store.db.query("SELECT id FROM snippet_writes").compactMap { $0.string("id") }
+        #expect(touchedIDs == ["s3", "s3", "s3", "s3"])
+        #expect(snippets.all().map(\.id) == ["legacy-a", "legacy-b"])
+        #expect(snippets.snippet(id: "legacy-a")?.textStyles == legacyA.textStyles)
+        #expect(snippets.snippet(id: "legacy-a")?.attributes == legacyA.attributes)
+    }
 }

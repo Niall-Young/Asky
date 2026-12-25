@@ -475,3 +475,66 @@ struct WindowActivityObserver: NSViewRepresentable {
         }
     }
 }
+
+/// Observes whether the hosting AppKit window is actually visible on screen (including unfocused
+/// floating panels), pausing animations only when occluded, miniaturized, hidden, or closed.
+struct WindowVisibilityObserver: NSViewRepresentable {
+    @Binding var isVisible: Bool
+
+    func makeNSView(context: Context) -> ObserverNSView {
+        let view = ObserverNSView()
+        view.visibility = $isVisible
+        return view
+    }
+
+    func updateNSView(_ nsView: ObserverNSView, context: Context) {
+        nsView.visibility = $isVisible
+    }
+
+    final class ObserverNSView: NSView {
+        var visibility: Binding<Bool>?
+
+        deinit {
+            NotificationCenter.default.removeObserver(self)
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            let center = NotificationCenter.default
+            let windowNotifications: [Notification.Name] = [
+                NSWindow.didChangeOcclusionStateNotification,
+                NSWindow.willMiniaturizeNotification,
+                NSWindow.didDeminiaturizeNotification,
+                NSWindow.willCloseNotification,
+            ]
+            for name in windowNotifications {
+                if let window { center.removeObserver(self, name: name, object: window) }
+                if let newWindow { center.addObserver(self, selector: #selector(refresh(_:)), name: name, object: newWindow) }
+            }
+            for name in [NSApplication.didHideNotification, NSApplication.didUnhideNotification] {
+                center.removeObserver(self, name: name, object: NSApp)
+                if newWindow != nil { center.addObserver(self, selector: #selector(refresh(_:)), name: name, object: NSApp) }
+            }
+            super.viewWillMove(toWindow: newWindow)
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            Task { @MainActor [weak self] in self?.refresh(nil) }
+        }
+
+        @objc private func refresh(_ notification: Notification?) {
+            let forceHidden = notification?.name == NSWindow.willMiniaturizeNotification
+                || notification?.name == NSWindow.willCloseNotification
+                || notification?.name == NSApplication.didHideNotification
+            let visible: Bool
+            if forceHidden || NSApp.isHidden {
+                visible = false
+            } else if let window {
+                visible = window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)
+            } else {
+                visible = false
+            }
+            if visibility?.wrappedValue != visible { visibility?.wrappedValue = visible }
+        }
+    }
+}
