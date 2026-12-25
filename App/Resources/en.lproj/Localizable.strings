@@ -20,9 +20,13 @@
 "批准一次" = "Allow Once";
 "本次对话允许" = "Allow for Session";
 "拒绝" = "Reject";
-"拒绝并说明" = "Reject with Reason";
-"输入拒绝原因" = "Enter rejection reason";
-"发送拒绝" = "Send Rejection";
+"还有 %d 项" = "%d more";
+"范围" = "Scope";
+"追加" = "Append";
+"输入" = "Input";
+"页面地址" = "URL";
+"说明" = "Details";
+"收件人" = "Recipient";
 "删除文本片段？" = "Delete snippet?";
 "删除笔记？" = "Delete note?";
 "删除快速链接？" = "Delete quicklink?";

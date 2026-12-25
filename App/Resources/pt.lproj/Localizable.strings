@@ -20,9 +20,13 @@
 "批准一次" = "Permitir uma vez";
 "本次对话允许" = "Permitir nesta sessão";
 "拒绝" = "Recusar";
-"拒绝并说明" = "Recusar com motivo";
-"输入拒绝原因" = "Digite o motivo da recusa";
-"发送拒绝" = "Enviar recusa";
+"还有 %d 项" = "mais %d";
+"范围" = "Escopo";
+"追加" = "Anexar";
+"输入" = "Entrada";
+"页面地址" = "URL";
+"说明" = "Detalhes";
+"收件人" = "Destinatário";
 "删除文本片段？" = "Excluir trecho?";
 "删除笔记？" = "Excluir nota?";
 "删除快速链接？" = "Excluir link rápido?";

@@ -20,9 +20,13 @@
 "批准一次" = "Autoriser une fois";
 "本次对话允许" = "Autoriser pour cette session";
 "拒绝" = "Refuser";
-"拒绝并说明" = "Refuser avec un motif";
-"输入拒绝原因" = "Saisissez le motif du refus";
-"发送拒绝" = "Envoyer le refus";
+"还有 %d 项" = "%d de plus";
+"范围" = "Portée";
+"追加" = "Ajouter";
+"输入" = "Entrée";
+"页面地址" = "URL";
+"说明" = "Détails";
+"收件人" = "Destinataire";
 "删除文本片段？" = "Supprimer l’extrait ?";
 "删除笔记？" = "Supprimer la note ?";
 "删除快速链接？" = "Supprimer le lien rapide ?";
