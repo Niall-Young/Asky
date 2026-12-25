@@ -31,6 +31,7 @@ public struct RuntimeLaunchConfig: Sendable {
 public struct AgentHostConfig: Sendable {
     public var idleTimeout: Duration = .seconds(60)
     public var codexIdleTimeout: Duration = .seconds(600)
+    public var claudeIdleTimeout: Duration = .seconds(300)
     public var handshakeTimeout: Duration = .seconds(15)
     public var shutdownGrace: Duration = .seconds(2)
     public var maxToolRounds = 50
@@ -64,14 +65,19 @@ public actor AgentHost {
     public typealias ToolHandler = @Sendable (ActionRequest) async -> ExecutionResult
 
     public typealias LateResultHandler = @Sendable (ActionRequest, ExecutionResult) async -> Void
+    public typealias StepMetricHandler = @Sendable (AgentStepMetric) async -> Void
+    public typealias MCPToolActivator = @Sendable (String) async -> ToolDefinition?
     private let launcher: Launcher
     private let tracksWriteStart: Bool
     private var usesCodex = false
+    private var usesClaude = false
     private let toolHandler: ToolHandler
     private let configProvider: @Sendable () async throws -> RuntimeLaunchConfig?
     private let toolsProvider: @Sendable () async -> [ToolDefinition]
     private let guidanceProvider: @Sendable () async -> [String]
     private let promptConfigProvider: @Sendable () async -> AgentPromptConfiguration
+    private var stepMetricHandler: StepMetricHandler?
+    private var mcpToolActivator: MCPToolActivator?
     private var toolTasks: [String: Task<Void, Never>] = [:]
     private let config: AgentHostConfig
 
@@ -86,13 +92,16 @@ public actor AgentHost {
         var sessionID: String
         var continuation: AsyncStream<AgentEvent>.Continuation
         var toolRounds = 0
+        var subtaskToolRounds = 0
         var effects: [String: ToolEffect] = [:]
         var pending: [String: ToolExecutionProgress] = [:]
         var hasUnverifiedWrite = false
         var onLateResult: LateResultHandler?
         var state: AgentTaskState = .starting
+        var dispatched = false
     }
     private var tasks: [String: TaskContext] = [:]
+    private var pendingSteers: [String: [AgentRequest]] = [:]
     private var sessionFiles: [String: String] = [:]
 
     public private(set) var state: RuntimeState = .notRunning
@@ -103,15 +112,34 @@ public actor AgentHost {
                 toolsProvider: @escaping @Sendable () async -> [ToolDefinition],
                 guidanceProvider: @escaping @Sendable () async -> [String] = { [] },
                 promptConfigProvider: @escaping @Sendable () async -> AgentPromptConfiguration = { .default },
-                tracksWriteStart: Bool = false, toolHandler: @escaping ToolHandler) {
+                tracksWriteStart: Bool = false,
+                mcpToolActivator: MCPToolActivator? = nil,
+                onStepMetric: StepMetricHandler? = nil,
+                toolHandler: @escaping ToolHandler) {
         self.config = config
         self.launcher = launcher
         self.configProvider = configProvider
         self.toolsProvider = toolsProvider
         self.tracksWriteStart = tracksWriteStart
+        self.mcpToolActivator = mcpToolActivator
+        self.stepMetricHandler = onStepMetric
         self.toolHandler = toolHandler
         self.guidanceProvider = guidanceProvider
         self.promptConfigProvider = promptConfigProvider
+    }
+
+    public func setStepMetricHandler(_ handler: StepMetricHandler?) async {
+        stepMetricHandler = handler
+        if let native = process as? NativeRuntime {
+            await native.setStepMetricHandler(handler)
+        }
+    }
+
+    public func setMCPToolActivator(_ activator: MCPToolActivator?) async {
+        mcpToolActivator = activator
+        if let native = process as? NativeRuntime {
+            await native.setMCPToolActivator(activator)
+        }
     }
 
     public var runningPID: Int32? { process.flatMap { $0.pid > 0 ? $0.pid : nil } }
@@ -125,16 +153,54 @@ public actor AgentHost {
 
     public func invalidateCodexThreads() {
         (process as? NativeRuntime)?.codex.forget()
+        (process as? NativeRuntime)?.claude.forget()
     }
 
     public func forgetSessions(_ ids: Set<String>) {
         (process as? NativeRuntime)?.codex.forget(ids)
+        (process as? NativeRuntime)?.claude.forget(ids)
         for id in ids where !tasks.values.contains(where: { $0.sessionID == id }) {
-            sessionFiles.removeValue(forKey: id)
+            if let file = sessionFiles.removeValue(forKey: id) {
+                AgentSessionStorage.cleanupToolOverflows(sessionID: id, sessionFile: file)
+            }
         }
     }
 
-    // MARK: submit / cancel
+    // MARK: submit / steer / cancel
+
+    /// Injects a live mid-turn steering request into the active task (`taskID`) or the active task
+    /// currently running for `request.sessionID`.
+    @discardableResult
+    public func steer(taskID explicitTaskID: String? = nil, request: AgentRequest) -> Bool {
+        let targetID: String?
+        if let explicitTaskID {
+            targetID = tasks[explicitTaskID] != nil ? explicitTaskID : nil
+        } else {
+            targetID = tasks.first(where: { $0.value.sessionID == request.sessionID })?.key
+        }
+        guard let taskID = targetID, let ctx = tasks[taskID], !ctx.state.isTerminal else {
+            return false
+        }
+        pendingSteers[taskID, default: []].append(request)
+        if ctx.dispatched, let p = process, state != .stopping {
+            flushPendingSteers(for: taskID, to: p)
+        }
+        return true
+    }
+
+    /// Returns any queued steers not yet flushed to the runtime (primarily for diagnostics/testing).
+    public func queuedSteers(for taskID: String) -> [AgentRequest] {
+        pendingSteers[taskID] ?? []
+    }
+
+    private func flushPendingSteers(for taskID: String, to p: any RuntimeProcess) {
+        guard let queued = pendingSteers.removeValue(forKey: taskID), !queued.isEmpty else { return }
+        for request in queued {
+            if let frame = try? HostMessage.steer(taskID: taskID, request: request).encoded() {
+                try? p.write(frame)
+            }
+        }
+    }
 
     public func submit(_ request: AgentRequest, onLateResult: LateResultHandler? = nil) -> AsyncStream<AgentEvent> {
         let (stream, cont) = AsyncStream<AgentEvent>.makeStream(bufferingPolicy: .bufferingNewest(512))
@@ -182,6 +248,8 @@ public actor AgentHost {
             state = .busy
             try p.write(resources.encoded())
             try p.write(HostMessage.prompt(request, sessionFile: sessionFiles[request.sessionID]).encoded())
+            tasks[request.taskID]?.dispatched = true
+            flushPendingSteers(for: request.taskID, to: p)
         } catch {
             let message: String
             if let localized = error as? LocalizedError, let description = localized.errorDescription, !description.isEmpty {
@@ -214,13 +282,18 @@ public actor AgentHost {
             throw AgentHostError.launchFailed(String(describing: error))
         }
         usesCodex = cfg.localProvider == .codex
+        usesClaude = cfg.localProvider == .claude
         launchCount += 1
         process = p
         readTask = Task { await self.readLoop(p) }
         do {
             try p.write(HostMessage.hello(protocolVersion: WireProtocol.version).encoded())
             try await waitForReady()
-            if let native = p as? NativeRuntime { await native.setToolsProvider(toolsProvider) }
+            if let native = p as? NativeRuntime {
+                await native.setToolsProvider(toolsProvider)
+                if let mcpToolActivator { await native.setMCPToolActivator(mcpToolActivator) }
+                if let stepMetricHandler { await native.setStepMetricHandler(stepMetricHandler) }
+            }
             let tools = await toolsProvider()
             try p.write(HostMessage.configure(baseURL: cfg.baseURL, model: cfg.model, apiKey: cfg.apiKey,
                                               reasoningEffort: cfg.reasoningEffort, localProvider: cfg.localProvider,
@@ -304,13 +377,30 @@ public actor AgentHost {
             try? p.write(HostMessage.toolResult(callID: callID, .failure(callID, .cancelled, CoreLocalization.text("任务已结束"))).encoded())
             return
         }
-        ctx.toolRounds += 1
-        if ctx.toolRounds > config.maxToolRounds {
-            tasks[taskID] = ctx
-            try? p.write(HostMessage.toolResult(callID: callID, .failure(callID, .cancelled,
-                CoreLocalization.text("已达到自动工具轮数上限，请用户确认后继续"), status: .cancelled)).encoded())
-            emit(taskID, .error(taskID: taskID, String(format: CoreLocalization.text("已达到 %d 轮自动工具上限"), config.maxToolRounds)))
-            return
+        if ctx.effects[tool] == nil {
+            let refreshed = await toolsProvider()
+            for def in refreshed where ctx.effects[def.name] == nil {
+                ctx.effects[def.name] = def.effect
+            }
+        }
+        let isReadSubtaskCall = callID.contains(":sub") && ctx.effects[tool] == .read
+        if isReadSubtaskCall {
+            ctx.subtaskToolRounds += 1
+            if ctx.subtaskToolRounds > 24 {
+                tasks[taskID] = ctx
+                try? p.write(HostMessage.toolResult(callID: callID, .failure(callID, .cancelled,
+                    CoreLocalization.text("已达到自动工具轮数上限，请用户确认后继续"), status: .cancelled)).encoded())
+                return
+            }
+        } else {
+            ctx.toolRounds += 1
+            if ctx.toolRounds > config.maxToolRounds {
+                tasks[taskID] = ctx
+                try? p.write(HostMessage.toolResult(callID: callID, .failure(callID, .cancelled,
+                    CoreLocalization.text("已达到自动工具轮数上限，请用户确认后继续"), status: .cancelled)).encoded())
+                emit(taskID, .error(taskID: taskID, String(format: CoreLocalization.text("已达到 %d 轮自动工具上限"), config.maxToolRounds)))
+                return
+            }
         }
         // Custom handlers that cannot report the write boundary remain conservative.
         let progress = ToolExecutionProgress(assumeWriting: !tracksWriteStart && ctx.effects[tool] != .read)
@@ -369,6 +459,7 @@ public actor AgentHost {
     }
 
     private func finish(_ taskID: String, _ final: AgentTaskState, interrupt: Bool = false) {
+        pendingSteers.removeValue(forKey: taskID)
         guard let ctx = tasks.removeValue(forKey: taskID) else { return }
         let outcomes = ctx.pending.map { callID, progress in
             let result = progress.stop(requestID: callID)
@@ -396,7 +487,10 @@ public actor AgentHost {
 
     private func scheduleIdleExit() {
         idleTask?.cancel()
-        let delay = usesCodex ? config.codexIdleTimeout : config.idleTimeout
+        let delay: Duration
+        if usesCodex { delay = config.codexIdleTimeout }
+        else if usesClaude { delay = config.claudeIdleTimeout }
+        else { delay = config.idleTimeout }
         idleTask = Task {
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }

@@ -4,11 +4,11 @@ import os
 import Contracts
 import ToolService
 
-struct PromptCacheUsage: Equatable, Sendable {
-    let hit: Int
-    let miss: Int
+public struct PromptCacheUsage: Equatable, Sendable {
+    public let hit: Int
+    public let miss: Int
 
-    init(hit: Int, miss: Int) {
+    public init(hit: Int, miss: Int) {
         self.hit = hit
         self.miss = miss
     }
@@ -52,18 +52,107 @@ struct PromptCacheUsage: Equatable, Sendable {
     }
 }
 
+public enum AgentStepPhase: String, Sendable, Equatable, Codable {
+    case initial, continuation, compaction, correction, finalSummary
+}
+
+/// Per-step telemetry emitted after each model completion for host trace persistence.
+public struct AgentStepMetric: Sendable, Equatable, Codable {
+    public var taskID: String
+    public var sessionID: String
+    public var stepIndex: Int
+    public var phase: AgentStepPhase
+    public var durationMs: Int
+    public var rawFinishReason: String?
+    public var promptTokens: Int?
+    public var cachedTokens: Int?
+    public var outputTokens: Int?
+    public var cumulativePromptTokens: Int
+    public var cumulativeCachedTokens: Int
+    public var cumulativeOutputTokens: Int
+    public var toolNames: [String]
+    public var status: String
+
+    public init(
+        taskID: String,
+        sessionID: String,
+        stepIndex: Int,
+        phase: AgentStepPhase,
+        durationMs: Int,
+        rawFinishReason: String? = nil,
+        promptTokens: Int? = nil,
+        cachedTokens: Int? = nil,
+        outputTokens: Int? = nil,
+        cumulativePromptTokens: Int = 0,
+        cumulativeCachedTokens: Int = 0,
+        cumulativeOutputTokens: Int = 0,
+        toolNames: [String] = [],
+        status: String = "completed"
+    ) {
+        self.taskID = taskID
+        self.sessionID = sessionID
+        self.stepIndex = stepIndex
+        self.phase = phase
+        self.durationMs = durationMs
+        self.rawFinishReason = rawFinishReason
+        self.promptTokens = promptTokens
+        self.cachedTokens = cachedTokens
+        self.outputTokens = outputTokens
+        self.cumulativePromptTokens = cumulativePromptTokens
+        self.cumulativeCachedTokens = cumulativeCachedTokens
+        self.cumulativeOutputTokens = cumulativeOutputTokens
+        self.toolNames = toolNames
+        self.status = status
+    }
+}
+
+public enum StreamLoopAbortReason: Sendable, Equatable {
+    case argumentsRepetition(period: Int)
+    case reasoningRepetition(period: Int)
+}
+
 enum ModelRequestPhase: String {
-    case initial, continuation, compaction
+    case initial, continuation, compaction, correction, finalSummary
+
+    var stepPhase: AgentStepPhase {
+        switch self {
+        case .initial: .initial
+        case .continuation: .continuation
+        case .compaction: .compaction
+        case .correction: .correction
+        case .finalSummary: .finalSummary
+        }
+    }
 }
 
 public struct NativeCompletion: Sendable {
     public var text: String
     public var calls: [JSONValue]
-    var cacheUsage: PromptCacheUsage?
+    public var cacheUsage: PromptCacheUsage?
     public var promptTokens: Int?
+    public var outputTokens: Int?
+    public var rawFinishReason: String?
     public var reasoningContent: String?
-    public init(text: String = "", calls: [JSONValue] = [], promptTokens: Int? = nil, reasoningContent: String? = nil) {
-        self.text = text; self.calls = calls; self.promptTokens = promptTokens; self.reasoningContent = reasoningContent
+    public var loopAborted: StreamLoopAbortReason?
+
+    public init(
+        text: String = "",
+        calls: [JSONValue] = [],
+        promptTokens: Int? = nil,
+        reasoningContent: String? = nil,
+        outputTokens: Int? = nil,
+        cacheUsage: PromptCacheUsage? = nil,
+        rawFinishReason: String? = nil,
+        loopAborted: StreamLoopAbortReason? = nil
+    ) {
+        self.text = text
+        self.calls = calls
+        self.promptTokens = promptTokens
+        self.reasoningContent = reasoningContent
+        self.outputTokens = outputTokens
+        self.cacheUsage = cacheUsage
+        self.rawFinishReason = rawFinishReason
+        self.loopAborted = loopAborted
     }
     var message: JSONValue {
         var value: [String: JSONValue] = ["role": "assistant", "content": .string(text)]
@@ -341,7 +430,14 @@ public enum NativeModelError: LocalizedError, Equatable {
 }
 
 /// Incremental Chat Completions decoder. Fragmented tool arguments are validated only at completion.
+/// Also performs streaming repetition loop detection on `arguments` (16 KB tail, period <= 256 B)
+/// and `reasoning` (4 KB tail, >= 4 consecutive repetitions).
 struct NativeCompletionDecoder {
+    static let argumentsLoopWindowBytes = 16 * 1024
+    static let argumentsLoopMaxPeriod = 256
+    static let reasoningLoopWindowBytes = 4 * 1024
+    static let reasoningLoopMinRepeats = 4
+
     var text = ""
     var calls: [Int: [String: String]] = [:]
     var lastCallIndex = 0
@@ -350,19 +446,35 @@ struct NativeCompletionDecoder {
     var reasoning = ""
     var cacheUsage: PromptCacheUsage?
     var promptTokens: Int?
+    var outputTokens: Int?
+    var loopAbortReason: StreamLoopAbortReason?
+
+    private var lastCheckedReasoningBytes = 0
+    private var lastCheckedArgumentBytes: [Int: Int] = [:]
+
     mutating func consume(_ value: JSONValue) throws -> String? {
         if let err = value["error"] { throw NativeModelError.failure(NativeModelError.classifyProviderError(err)) }
         if let usage = value["usage"] {
             if let cache = PromptCacheUsage(usage) { cacheUsage = cache }
             if let parsed = Self.parsePromptTokens(usage) { promptTokens = parsed }
+            if let parsedOut = Self.parseOutputTokens(usage) { outputTokens = parsedOut }
         }
         guard let choice = value["choices"]?.arrayValue?.first else { return nil } // usage / heartbeat
-        if let reason = choice["finish_reason"]?.stringValue { finish = reason }
+        if let reason = choice["finish_reason"]?.stringValue ?? choice["stop_reason"]?.stringValue {
+            finish = reason
+        }
         let delta = choice["delta"] ?? choice["message"] ?? [:]
         let content = delta["content"]?.stringValue
         if let content { text += content; bytes += content.utf8.count }
         if let fragment = delta["reasoning_content"]?.stringValue {
             reasoning += fragment; bytes += fragment.utf8.count
+            if loopAbortReason == nil,
+               reasoning.utf8.count - lastCheckedReasoningBytes >= 256 || reasoning.utf8.count >= Self.reasoningLoopWindowBytes {
+                lastCheckedReasoningBytes = reasoning.utf8.count
+                if let period = Self.detectReasoningRepetition(in: reasoning) {
+                    loopAbortReason = .reasoningRepetition(period: period)
+                }
+            }
         }
         for call in delta["tool_calls"]?.arrayValue ?? [] {
             let nextIndex = call["id"] == nil ? lastCallIndex : (calls.keys.max().map { $0 + 1 } ?? 0)
@@ -375,17 +487,40 @@ struct NativeCompletionDecoder {
                 if let fragment = fragment?.stringValue { current[key, default: ""] += fragment; bytes += fragment.utf8.count }
             }
             calls[index] = current
+            if loopAbortReason == nil,
+               let args = current["arguments"],
+               args.utf8.count >= Self.argumentsLoopWindowBytes,
+               args.utf8.count - (lastCheckedArgumentBytes[index] ?? 0) >= 512 {
+                lastCheckedArgumentBytes[index] = args.utf8.count
+                if let period = Self.detectArgumentsRepetition(in: args) {
+                    loopAbortReason = .argumentsRepetition(period: period)
+                }
+            }
         }
         guard bytes <= 1024 * 1024 else { throw NativeModelError.limit }
         return content
     }
 
-    func result() throws -> NativeCompletion {
+    func result(allowRawToolArguments: Bool = false, allowLengthTruncation: Bool = false) throws -> NativeCompletion {
+        if let abort = loopAbortReason {
+            return NativeCompletion(
+                text: text,
+                calls: [],
+                promptTokens: promptTokens,
+                reasoningContent: reasoning.isEmpty ? nil : reasoning,
+                outputTokens: outputTokens,
+                cacheUsage: cacheUsage,
+                rawFinishReason: "repetition_loop",
+                loopAborted: abort
+            )
+        }
         switch finish {
         case "stop", "tool_calls":
             break
         case "length":
-            throw NativeModelError.failure(.outputLengthLimit)
+            if !allowLengthTruncation {
+                throw NativeModelError.failure(.outputLengthLimit)
+            }
         case "content_filter":
             throw NativeModelError.failure(.contentFiltered)
         default:
@@ -396,17 +531,104 @@ struct NativeCompletionDecoder {
             let call = calls[index]!
             let arguments = call["arguments"] ?? ""
             let raw = arguments.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "{}" : arguments
-            guard let id = call["id"], !id.isEmpty, ids.insert(id).inserted,
-                  let name = call["name"], !name.isEmpty,
-                  let data = raw.data(using: .utf8),
-                  let args = try? JSONDecoder().decode(JSONValue.self, from: data), args.objectValue != nil else {
+            let resolvedID: String
+            if let id = call["id"], !id.isEmpty, ids.insert(id).inserted {
+                resolvedID = id
+            } else if allowRawToolArguments {
+                let synthetic = "call_\(index)_\(UUID().uuidString.prefix(8))"
+                ids.insert(synthetic)
+                resolvedID = synthetic
+            } else {
                 throw NativeModelError.failure(.invalidToolCall)
             }
-            return ["id": .string(id), "type": "function", "function": ["name": .string(name), "arguments": .string(raw)]]
+            guard let name = call["name"], !name.isEmpty else {
+                throw NativeModelError.failure(.invalidToolCall)
+            }
+            if !allowRawToolArguments {
+                guard let data = raw.data(using: .utf8),
+                      let args = try? JSONDecoder().decode(JSONValue.self, from: data), args.objectValue != nil else {
+                    throw NativeModelError.failure(.invalidToolCall)
+                }
+            }
+            return ["id": .string(resolvedID), "type": "function", "function": ["name": .string(name), "arguments": .string(raw)]]
         }
-        var reply = NativeCompletion(text: text, calls: tools, promptTokens: promptTokens, reasoningContent: reasoning.isEmpty ? nil : reasoning)
-        reply.cacheUsage = cacheUsage
-        return reply
+        return NativeCompletion(
+            text: text,
+            calls: tools,
+            promptTokens: promptTokens,
+            reasoningContent: reasoning.isEmpty ? nil : reasoning,
+            outputTokens: outputTokens,
+            cacheUsage: cacheUsage,
+            rawFinishReason: finish
+        )
+    }
+
+    /// Detects a repeating period `p` in `1...256` across the trailing 16 KB of tool call arguments.
+    static func detectArgumentsRepetition(in text: String) -> Int? {
+        let utf8 = Array(text.utf8)
+        guard utf8.count >= argumentsLoopWindowBytes else { return nil }
+        let start = utf8.count - argumentsLoopWindowBytes
+        let len = argumentsLoopWindowBytes
+        for period in 1...argumentsLoopMaxPeriod {
+            var matches = true
+            // Compare backwards from the tail so mismatches fail on the first byte.
+            var idx = len - 1
+            while idx >= period {
+                if utf8[start + idx] != utf8[start + idx - period] {
+                    matches = false
+                    break
+                }
+                idx -= 1
+            }
+            if matches { return period }
+        }
+        return nil
+    }
+
+    /// Detects `>= 4` consecutive periodic repetitions within the trailing 4 KB of reasoning content.
+    static func detectReasoningRepetition(in text: String) -> Int? {
+        let utf8 = Array(text.utf8)
+        let windowLen = min(utf8.count, reasoningLoopWindowBytes)
+        let maxPeriod = windowLen / reasoningLoopMinRepeats
+        guard maxPeriod >= 1 else { return nil }
+        let end = utf8.count
+
+        // 1. Full 4 KB periodic tail (period 1...1024 repeating >= 4 times across full 4 KB).
+        if utf8.count >= reasoningLoopWindowBytes {
+            let start = utf8.count - reasoningLoopWindowBytes
+            for period in 1...min(1024, maxPeriod) {
+                var matches = true
+                var idx = reasoningLoopWindowBytes - 1
+                while idx >= period {
+                    if utf8[start + idx] != utf8[start + idx - period] {
+                        matches = false
+                        break
+                    }
+                    idx -= 1
+                }
+                if matches { return period }
+            }
+        }
+
+        // 2. Non-trivial block (period >= 32 bytes) repeated >= 4 consecutive times right at the tail
+        // within the 4 KB window (catches repeated multi-word reasoning sentences immediately).
+        if maxPeriod >= 32 {
+            for period in 32...min(1024, maxPeriod) {
+                let span = period * reasoningLoopMinRepeats
+                let spanStart = end - span
+                var matches = true
+                var idx = span - 1
+                while idx >= period {
+                    if utf8[spanStart + idx] != utf8[spanStart + idx - period] {
+                        matches = false
+                        break
+                    }
+                    idx -= 1
+                }
+                if matches { return period }
+            }
+        }
+        return nil
     }
 
     private static func parsePromptTokens(_ usage: JSONValue) -> Int? {
@@ -429,16 +651,24 @@ struct NativeCompletionDecoder {
         }
         return nil
     }
+
+    private static func parseOutputTokens(_ usage: JSONValue) -> Int? {
+        func nonNegativeInt(_ value: JSONValue?) -> Int? {
+            guard let int = value?.numberValue.flatMap(Int.init(exactly:)), int >= 0 else { return nil }
+            return int
+        }
+        return nonNegativeInt(usage["completion_tokens"]) ?? nonNegativeInt(usage["output_tokens"])
+    }
 }
 
 public struct NativeModelClient: Sendable {
     public typealias Transport = @Sendable (URLRequest, @escaping @Sendable (String) -> Void) async throws -> NativeCompletion
-    private typealias ActivityTransport = @Sendable (URLRequest, @escaping @Sendable (String) -> Void, (@Sendable () -> Void)?) async throws -> NativeCompletion
+    private typealias ActivityTransport = @Sendable (URLRequest, Bool, @escaping @Sendable (String) -> Void, (@Sendable () -> Void)?) async throws -> NativeCompletion
     private static let cacheLog = Logger(subsystem: "app.kulahere.KulaHere", category: "ModelCache")
     private let transport: ActivityTransport
     public init(transport: Transport? = nil) {
         if let transport {
-            self.transport = { request, delta, onActivity in
+            self.transport = { request, _, delta, onActivity in
                 try await transport(request, { text in
                     onActivity?()
                     delta(text)
@@ -448,8 +678,14 @@ public struct NativeModelClient: Sendable {
             // Streaming replies run without a fixed total cap; only the stall timer and explicit
             // cancellation end them early.
             let connection = ModelHTTPConnection(timeouts: .streaming)
-            self.transport = { request, delta, onActivity in
-                try await Self.send(request, session: connection.session, delta: delta, onActivity: onActivity)
+            self.transport = { request, allowRecoverable, delta, onActivity in
+                try await Self.send(
+                    request,
+                    session: connection.session,
+                    allowRecoverableCompletion: allowRecoverable,
+                    delta: delta,
+                    onActivity: onActivity
+                )
             }
         }
     }
@@ -524,6 +760,7 @@ public struct NativeModelClient: Sendable {
     }
 
     func complete(config: RuntimeLaunchConfig, messages: [JSONValue], tools: [JSONValue], phase: ModelRequestPhase,
+                  allowRecoverableCompletion: Bool = false,
                   delta: @escaping @Sendable (String) -> Void,
                   onActivity: (@Sendable () -> Void)? = nil) async throws -> NativeCompletion {
         if let provider = config.localProvider {
@@ -573,7 +810,7 @@ public struct NativeModelClient: Sendable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         request.httpBody = try encoder.encode(JSONValue.object(body))
-        let reply = try await transport(request, delta, onActivity)
+        let reply = try await transport(request, allowRecoverableCompletion, delta, onActivity)
         if let usage = reply.cacheUsage {
             Self.cacheLog.notice("phase=\(phase.rawValue, privacy: .public) hit=\(usage.hit) miss=\(usage.miss)")
         }
@@ -584,7 +821,8 @@ public struct NativeModelClient: Sendable {
     ///
     /// The session owns the timeouts: a streaming session keeps the stall timer and carries no fixed
     /// total cap, so a reply that keeps producing data is never cut off by a wall-clock limit.
-    static func send(_ request: URLRequest, session: URLSession, delta: @escaping @Sendable (String) -> Void,
+    static func send(_ request: URLRequest, session: URLSession, allowRecoverableCompletion: Bool = false,
+                     delta: @escaping @Sendable (String) -> Void,
                      onActivity: (@Sendable () -> Void)? = nil) async throws -> NativeCompletion {
         let progress = StreamProgress()
         for attempt in 0...1 {
@@ -608,7 +846,9 @@ public struct NativeModelClient: Sendable {
                     defer { watchdog?.cancel() }
                     do {
                         let reply = try await Self.consume(stream: stream, http: http, progress: progress,
-                                                           deadline: deadline, delta: delta, onActivity: onActivity)
+                                                           deadline: deadline,
+                                                           allowRecoverableCompletion: allowRecoverableCompletion,
+                                                           delta: delta, onActivity: onActivity)
                         if deadline?.expired == true { throw NativeModelError.failure(.timeout) }
                         return reply
                     } catch {
@@ -626,7 +866,8 @@ public struct NativeModelClient: Sendable {
     }
 
     private static func consume(stream: URLSession.AsyncBytes, http: HTTPURLResponse, progress: StreamProgress,
-                                deadline: StreamDeadline?, delta: @escaping @Sendable (String) -> Void,
+                                deadline: StreamDeadline?, allowRecoverableCompletion: Bool = false,
+                                delta: @escaping @Sendable (String) -> Void,
                                 onActivity: (@Sendable () -> Void)? = nil) async throws -> NativeCompletion {
         guard (200..<300).contains(http.statusCode) else {
             var errorBody = Data()
@@ -650,6 +891,10 @@ public struct NativeModelClient: Sendable {
             let value = try JSONDecoder().decode(JSONValue.self, from: Data(payload.utf8))
             onActivity?()
             if let content = try decoder.consume(value), !content.isEmpty { progress.markEmitted(); delta(content) }
+            if decoder.loopAbortReason != nil {
+                stream.task.cancel()
+                return true
+            }
             return false
         }
         for try await byte in stream {
@@ -677,8 +922,13 @@ public struct NativeModelClient: Sendable {
             let value = try JSONDecoder().decode(JSONValue.self, from: json)
             onActivity?()
             if let content = try decoder.consume(value) { progress.markEmitted(); delta(content) }
-        } else { _ = try consumeEvent() }
-        return try decoder.result()
+        } else if decoder.loopAbortReason == nil {
+            _ = try consumeEvent()
+        }
+        return try decoder.result(
+            allowRawToolArguments: allowRecoverableCompletion,
+            allowLengthTruncation: allowRecoverableCompletion
+        )
     }
 }
 

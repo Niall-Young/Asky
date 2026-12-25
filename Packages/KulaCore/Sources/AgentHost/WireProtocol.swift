@@ -17,6 +17,7 @@ public enum HostMessage: Sendable, Equatable {
     case reasoningEffort(ReasoningEffort?)
     case resources(tools: [ToolDefinition], capabilityGuidance: [String], promptConfig: AgentPromptConfiguration = .default)
     case prompt(AgentRequest, sessionFile: String?)
+    case steer(taskID: String, request: AgentRequest)
     case cancel(taskID: String, outcomes: [ExecutionResult] = [])
     case toolResult(callID: String, ExecutionResult)
     case shutdown
@@ -45,6 +46,8 @@ public enum HostMessage: Sendable, Equatable {
         case .prompt(let r, let sessionFile):
             o = ["type": "prompt", "request": try Self.json(r)]
             if let sessionFile { o["sessionFile"] = .string(sessionFile) }
+        case .steer(let taskID, let request):
+            o = ["type": "steer", "taskID": .string(taskID), "request": try Self.json(request)]
         case .cancel(let id, let outcomes):
             o = ["type": "cancel", "taskID": .string(id), "outcomes": try Self.json(outcomes)]
         case .toolResult(let callID, let result):

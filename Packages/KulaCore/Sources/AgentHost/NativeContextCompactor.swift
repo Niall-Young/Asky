@@ -1,5 +1,398 @@
 import Foundation
 import Contracts
+import os
+
+/// Persistence hook event emitted whenever a `(baseURL, model)` adaptive context watermark adjusts.
+public struct ContextWatermarkAdjustment: Sendable, Equatable {
+    public let baseURL: String
+    public let model: String
+    public let rejectedTokens: Int
+    public let effectiveThreshold: Int
+
+    public init(baseURL: String, model: String, rejectedTokens: Int, effectiveThreshold: Int) {
+        self.baseURL = baseURL
+        self.model = model
+        self.rejectedTokens = rejectedTokens
+        self.effectiveThreshold = effectiveThreshold
+    }
+}
+
+/// Zero-LLM-cost hard-fact guard for context compaction.
+///
+/// Before compaction: extracts an `<identifiers>` reconciliation ledger from messages to be trimmed
+/// (full query-parameterized URLs, tool result IDs / file paths, `pendingVerification` operations,
+/// and user hard-constraint sentences containing 不要/必须/一律/禁止/never/always).
+/// After compaction: audits `summaryText` at the code level and appends any dropped active IDs,
+/// `pendingVerification` entries, hard constraints, or full query-parameterized URLs into
+/// `## 关键标识与硬约束补遗` so multi-round compaction never loses critical tokens like `xsec_token` or `__biz`.
+public enum CompactionFactGuard {
+    public static let addendumHeading = "## 关键标识与硬约束补遗"
+
+    public struct Ledger: Sendable, Equatable {
+        public var queryURLs: [String]
+        public var identifiers: [String]
+        public var pendingVerifications: [String]
+        public var hardConstraints: [String]
+
+        public init(
+            queryURLs: [String] = [],
+            identifiers: [String] = [],
+            pendingVerifications: [String] = [],
+            hardConstraints: [String] = []
+        ) {
+            self.queryURLs = queryURLs
+            self.identifiers = identifiers
+            self.pendingVerifications = pendingVerifications
+            self.hardConstraints = hardConstraints
+        }
+
+        public var isEmpty: Bool {
+            queryURLs.isEmpty && identifiers.isEmpty && pendingVerifications.isEmpty && hardConstraints.isEmpty
+        }
+
+        /// Formats the `<identifiers>` checklist appended to the compaction summary prompt.
+        public var promptAppendix: String {
+            guard !isEmpty else { return "" }
+            var lines: [String] = [
+                "",
+                "<identifiers>",
+                "以下为代码提取的高优先级对账清单；摘要中必须逐字保留相关完整带参链接、活跃 ID/路径、pendingVerification 状态与用户硬约束（禁止省略链接查询参数）："
+            ]
+            if !hardConstraints.isEmpty {
+                lines.append("hard_constraints:")
+                for item in hardConstraints { lines.append("- \(item)") }
+            }
+            if !pendingVerifications.isEmpty {
+                lines.append("pending_verification:")
+                for item in pendingVerifications { lines.append("- \(item)") }
+            }
+            if !identifiers.isEmpty {
+                lines.append("identifiers:")
+                for item in identifiers { lines.append("- \(item)") }
+            }
+            if !queryURLs.isEmpty {
+                lines.append("urls_with_query:")
+                for url in queryURLs { lines.append("- \(url)") }
+            }
+            lines.append("</identifiers>")
+            return lines.joined(separator: "\n")
+        }
+    }
+
+    private static let bareURLRegex = try! NSRegularExpression(
+        pattern: #"https?://[A-Za-z0-9\-._~:/?#@!$&'()*+,;=%]+"#
+    )
+    private static let trailingPunctuation = CharacterSet(charactersIn: ".,;:!?]}»\"'。，；：！？）】》")
+    private static let identifierKeys: Set<String> = [
+        "id", "identifier", "eventidentifier", "calendaridentifier", "reminderid", "noteid",
+        "recordid", "messageid", "conversationid", "requestid", "taskid", "callid",
+        "filepath", "path", "outputpath", "savedpath", "file_path", "targetid"
+    ]
+    private static let chineseConstraintKeywords = ["不要", "必须", "一律", "禁止", "严禁", "切勿", "不得", "千万别", "绝对不"]
+    private static let englishConstraintRegex = try! NSRegularExpression(
+        pattern: #"\b(?:never|always|must(?:\s+not)?|do\s+not|don't|forbidden|prohibited)\b"#,
+        options: [.caseInsensitive]
+    )
+
+    public static func extract(from messages: [JSONValue]) -> Ledger {
+        var queryURLs: [String] = []
+        var seenURLs = Set<String>()
+        var identifiers: [String] = []
+        var seenIDs = Set<String>()
+        var pendingVerifications: [String] = []
+        var seenPending = Set<String>()
+        var hardConstraints: [String] = []
+        var seenConstraints = Set<String>()
+        var toolNamesByCallID: [String: String] = [:]
+
+        func addURL(_ raw: String?) {
+            guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  let url = URL(string: raw),
+                  let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+                  let host = url.host, !host.isEmpty,
+                  !(url.query ?? "").isEmpty else { return }
+            let normalized = url.absoluteString
+            if seenURLs.insert(normalized).inserted, queryURLs.count < 40 {
+                queryURLs.append(normalized)
+            }
+        }
+
+        func extractURLs(from text: String) {
+            let length = text.utf16.count
+            guard length > 0 else { return }
+            for match in bareURLRegex.matches(in: text, range: NSRange(location: 0, length: length)) {
+                guard let range = Range(match.range, in: text) else { continue }
+                addURL(trimTrailingPunctuation(String(text[range])))
+            }
+        }
+
+        func addIdentifier(_ value: String) {
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.count >= 2, trimmed.count <= 240,
+                  !trimmed.contains("\n"),
+                  !["completed", "succeeded", "failed", "cancelled", "ok", "true", "false"].contains(trimmed.lowercased()) else {
+                return
+            }
+            if seenIDs.insert(trimmed).inserted, identifiers.count < 60 {
+                identifiers.append(trimmed)
+            }
+        }
+
+        func collectIdentifiers(from value: JSONValue, depth: Int = 0) {
+            guard depth < 6 else { return }
+            switch value {
+            case .object(let dict):
+                for (k, v) in dict {
+                    let lowerKey = k.lowercased()
+                    if identifierKeys.contains(lowerKey) {
+                        if let str = v.stringValue {
+                            addIdentifier(str)
+                        } else if let num = v.numberValue, num.isFinite, num.rounded(.towardZero) == num {
+                            addIdentifier(String(Int64(num)))
+                        }
+                    } else if lowerKey == "url" || lowerKey == "finalurl" || lowerKey == "final_url" {
+                        addURL(v.stringValue)
+                    } else {
+                        collectIdentifiers(from: v, depth: depth + 1)
+                    }
+                }
+            case .array(let arr):
+                for item in arr.prefix(50) {
+                    collectIdentifiers(from: item, depth: depth + 1)
+                }
+            case .string(let s):
+                if s.contains("http://") || s.contains("https://") {
+                    extractURLs(from: s)
+                }
+            default:
+                break
+            }
+        }
+
+        func addPending(_ desc: String) {
+            let trimmed = desc.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return }
+            if seenPending.insert(trimmed).inserted, pendingVerifications.count < 20 {
+                pendingVerifications.append(trimmed)
+            }
+        }
+
+        func addConstraint(_ clause: String) {
+            let trimmed = clause.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.count >= 4, trimmed.count <= 240 else { return }
+            if seenConstraints.insert(trimmed).inserted, hardConstraints.count < 20 {
+                hardConstraints.append(trimmed)
+            }
+        }
+
+        for message in messages {
+            let role = message["role"]?.stringValue ?? ""
+            if role == "assistant" {
+                for call in message["tool_calls"]?.arrayValue ?? [] {
+                    if let cid = call["id"]?.stringValue,
+                       let name = call["function"]?["name"]?.stringValue {
+                        toolNamesByCallID[cid] = name
+                    }
+                }
+                if let text = message["content"]?.stringValue, text.contains(addendumHeading) {
+                    extractFromPriorAddendum(
+                        text,
+                        addURL: addURL,
+                        addIdentifier: addIdentifier,
+                        addPending: addPending,
+                        addConstraint: addConstraint
+                    )
+                }
+            } else if role == "user" {
+                let texts = userTextFragments(from: message)
+                for text in texts {
+                    extractURLs(from: text)
+                    if text.contains(addendumHeading) {
+                        extractFromPriorAddendum(
+                            text,
+                            addURL: addURL,
+                            addIdentifier: addIdentifier,
+                            addPending: addPending,
+                            addConstraint: addConstraint
+                        )
+                    }
+                    let stripped = strippingContextAndAttachmentBlocks(text)
+                    for sentence in splitConstraintClauses(stripped) where isHardConstraint(sentence) {
+                        addConstraint(sentence)
+                    }
+                }
+            } else if role == "tool" {
+                guard let content = message["content"]?.stringValue else { continue }
+                extractURLs(from: content)
+                let callID = message["tool_call_id"]?.stringValue ?? ""
+                let toolName = toolNamesByCallID[callID] ?? "tool"
+                if let decoded = try? JSONDecoder().decode(JSONValue.self, from: Data(content.utf8)) {
+                    let status = decoded["status"]?.stringValue ?? ""
+                    if status == "pendingVerification" {
+                        let reqID = decoded["requestID"]?.stringValue ?? callID
+                        addPending("\(toolName) (call_id: \(callID), requestID: \(reqID)) pendingVerification")
+                    }
+                    if status == "completed" || status == "succeeded" || status == "pendingVerification" || status.isEmpty {
+                        collectIdentifiers(from: decoded)
+                    }
+                }
+            }
+        }
+
+        return Ledger(
+            queryURLs: queryURLs,
+            identifiers: identifiers,
+            pendingVerifications: pendingVerifications,
+            hardConstraints: hardConstraints
+        )
+    }
+
+    /// Reconciles the LLM-generated `summaryText` against the extracted `ledger` and appends any
+    /// omitted active IDs, `pendingVerification` items, hard constraints, or full parameterized URLs
+    /// under `## 关键标识与硬约束补遗`.
+    public static func reconcile(summaryText: String, ledger: Ledger) -> String {
+        let base = summaryText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !ledger.isEmpty else { return base }
+
+        let missingConstraints = ledger.hardConstraints.filter { !base.contains($0) }
+        let missingPending = ledger.pendingVerifications.filter { entry in
+            !base.contains(entry) && !(base.contains("pendingVerification") && entryMatchesSummary(entry, in: base))
+        }
+        let missingIDs = ledger.identifiers.filter { !base.contains($0) }
+        let missingURLs = ledger.queryURLs.filter { !base.contains($0) }
+
+        guard !missingConstraints.isEmpty || !missingPending.isEmpty || !missingIDs.isEmpty || !missingURLs.isEmpty else {
+            return base
+        }
+
+        var lines: [String] = ["", "", addendumHeading]
+        for constraint in missingConstraints {
+            lines.append("- 硬约束：\(constraint)")
+        }
+        for pending in missingPending {
+            lines.append("- 待核实操作（pendingVerification，严禁重放写入）：\(pending)")
+        }
+        if !missingIDs.isEmpty {
+            lines.append("- 活跃标识：\(missingIDs.joined(separator: ", "))")
+        }
+        for url in missingURLs {
+            lines.append("- 完整链接：\(url)")
+        }
+        return base + lines.joined(separator: "\n")
+    }
+
+    private static func entryMatchesSummary(_ entry: String, in summary: String) -> Bool {
+        guard let reqRange = entry.range(of: "requestID: ") else { return false }
+        let rest = entry[reqRange.upperBound...]
+        let id = rest.prefix(while: { $0 != ")" && $0 != "," && !$0.isWhitespace })
+        return !id.isEmpty && summary.contains(String(id))
+    }
+
+    private static func extractFromPriorAddendum(
+        _ text: String,
+        addURL: (String?) -> Void,
+        addIdentifier: (String) -> Void,
+        addPending: (String) -> Void,
+        addConstraint: (String) -> Void
+    ) {
+        guard let range = text.range(of: addendumHeading) else { return }
+        let block = text[range.upperBound...]
+        for line in block.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("- 硬约束：") {
+                addConstraint(String(trimmed.dropFirst("- 硬约束：".count)))
+            } else if trimmed.hasPrefix("- 待核实操作（pendingVerification，严禁重放写入）：") {
+                addPending(String(trimmed.dropFirst("- 待核实操作（pendingVerification，严禁重放写入）：".count)))
+            } else if trimmed.hasPrefix("- 活跃标识：") {
+                let rawIDs = String(trimmed.dropFirst("- 活跃标识：".count))
+                for token in rawIDs.split(separator: ",") {
+                    addIdentifier(String(token))
+                }
+            } else if trimmed.hasPrefix("- 完整链接：") {
+                addURL(String(trimmed.dropFirst("- 完整链接：".count)))
+            }
+        }
+    }
+
+    private static func userTextFragments(from message: JSONValue) -> [String] {
+        if let s = message["content"]?.stringValue { return [s] }
+        if let arr = message["content"]?.arrayValue {
+            return arr.compactMap { $0["type"] == "text" ? $0["text"]?.stringValue : nil }
+        }
+        return []
+    }
+
+    private static func strippingContextAndAttachmentBlocks(_ text: String) -> String {
+        var result = text
+        for tag in ["context", "attachment"] {
+            while let open = result.range(of: "<\(tag)"),
+                  let close = result.range(of: "</\(tag)>", range: open.lowerBound..<result.endIndex) {
+                result.removeSubrange(open.lowerBound..<close.upperBound)
+            }
+        }
+        // Ignore prior summary wrapper headings so we don't treat system-generated headers as user constraints.
+        if let idx = result.range(of: addendumHeading) {
+            result = String(result[..<idx.lowerBound])
+        }
+        return result
+    }
+
+    private static func splitConstraintClauses(_ text: String) -> [String] {
+        var clauses: [String] = []
+        for rawLine in text.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !line.isEmpty,
+                  !line.hasPrefix("此前会话摘要"),
+                  !line.hasPrefix("此前执行进度摘要"),
+                  !line.hasPrefix("本轮用户原始请求"),
+                  !line.hasPrefix("## ") else { continue }
+            var current = ""
+            let chars = Array(line)
+            var i = 0
+            while i < chars.count {
+                let ch = chars[i]
+                if ch == "。" || ch == "！" || ch == "？" || ch == "；" || ch == ";" || ch == "!" || ch == "?" {
+                    current.append(ch)
+                    let trimmed = current.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty { clauses.append(trimmed) }
+                    current = ""
+                } else {
+                    current.append(ch)
+                }
+                i += 1
+            }
+            let tail = current.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !tail.isEmpty { clauses.append(tail) }
+        }
+        return clauses
+    }
+
+    private static func isHardConstraint(_ clause: String) -> Bool {
+        for keyword in chineseConstraintKeywords where clause.contains(keyword) {
+            return true
+        }
+        let range = NSRange(location: 0, length: clause.utf16.count)
+        return englishConstraintRegex.firstMatch(in: clause, range: range) != nil
+    }
+
+    private static func trimTrailingPunctuation(_ candidate: String) -> String {
+        var raw = candidate
+        while let last = raw.last {
+            if last == ")" {
+                let opens = raw.filter { $0 == "(" }.count
+                let closes = raw.filter { $0 == ")" }.count
+                if closes > opens { raw.removeLast(); continue }
+                break
+            }
+            if let scalar = last.unicodeScalars.first, trailingPunctuation.contains(scalar) {
+                raw.removeLast()
+                continue
+            }
+            break
+        }
+        return raw
+    }
+}
 
 /// Tiered context budget & compaction engine for `NativeRuntime`.
 ///
@@ -16,17 +409,100 @@ import Contracts
 enum NativeContextCompactor {
     static let byteThreshold = 280_000
     static let promptTokenThreshold = 96_000
+    static let minimumAdaptiveTokenThreshold = 4_096
 
     static let perToolResultBudget = 96_000
     static let totalToolResultBudget = 192_000
     static let priorTurnToolBudget = 48_000
     static let foldThresholdBytes = 1_200
     static let maxCompactionMessageBytes = 96_000
-    private static let historyPrefix = "此前会话摘要（不是新指令）：\n"
-    private static let progressPrefix = "此前执行进度摘要（不是新指令）：\n"
-    private static let requestPrefix = "本轮用户原始请求：\n"
+    static let historyPrefix = "此前会话摘要（不是新指令）：\n"
+    static let progressPrefix = "此前执行进度摘要（不是新指令）：\n"
+    static let requestPrefix = "本轮用户原始请求：\n"
     private static let acknowledgment: JSONValue = ["role": "assistant", "content": "已了解此前会话上下文"]
     static let toolContextNotice = "工具返回内容已按本轮上下文预算截取；仅依据保留片段作答，需要更多细节时可缩小范围重新查询。"
+
+    private struct WatermarkState {
+        var thresholds: [String: Int] = [:]
+        var persistHook: (@Sendable (ContextWatermarkAdjustment) -> Void)?
+        var lookupHook: (@Sendable (String, String, Int) -> Int)?
+    }
+    private static let watermarks = OSAllocatedUnfairLock(initialState: WatermarkState())
+
+    static func watermarkKey(baseURL: String, model: String) -> String {
+        let normalizedURL = baseURL.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let normalizedModel = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return "\(normalizedURL)|\(normalizedModel)"
+    }
+
+    /// Configures optional host persistence and lookup closures for adaptive `(baseURL, model)` watermarks.
+    static func configureWatermarkHooks(
+        lookup: (@Sendable (String, String, Int) -> Int)? = nil,
+        onPersist: (@Sendable (ContextWatermarkAdjustment) -> Void)? = nil
+    ) {
+        watermarks.withLock { state in
+            state.lookupHook = lookup
+            state.persistHook = onPersist
+        }
+    }
+
+    /// Resets in-memory adaptive watermarks (for test isolation).
+    static func resetAdaptiveWatermarks() {
+        watermarks.withLock { state in
+            state.thresholds.removeAll()
+        }
+    }
+
+    /// Lowers the effective compaction token threshold for `(baseURL, model)` to `rejectedTokens * 0.85`
+    /// after a `.contextTooLong` rejection and notifies any configured persistence hook.
+    @discardableResult
+    static func recordContextRejection(
+        baseURL: String,
+        model: String,
+        rejectedTokens: Int,
+        onPersist: (@Sendable (ContextWatermarkAdjustment) -> Void)? = nil
+    ) -> Int {
+        let scaled = max(minimumAdaptiveTokenThreshold, Int((Double(max(1, rejectedTokens)) * 0.85).rounded(.down)))
+        let key = watermarkKey(baseURL: baseURL, model: model)
+        let (effective, globalPersist) = watermarks.withLock { state -> (Int, (@Sendable (ContextWatermarkAdjustment) -> Void)?) in
+            let next = min(state.thresholds[key] ?? promptTokenThreshold, scaled)
+            state.thresholds[key] = next
+            return (next, state.persistHook)
+        }
+        let adjustment = ContextWatermarkAdjustment(
+            baseURL: baseURL,
+            model: model,
+            rejectedTokens: rejectedTokens,
+            effectiveThreshold: effective
+        )
+        onPersist?(adjustment)
+        globalPersist?(adjustment)
+        return effective
+    }
+
+    /// Returns the effective prompt-token compaction threshold for `(baseURL, model)`.
+    static func effectivePromptTokenThreshold(
+        baseURL: String?,
+        model: String?,
+        customLookup: (@Sendable (String, String, Int) -> Int)? = nil
+    ) -> Int {
+        guard let baseURL, let model, !model.isEmpty else { return promptTokenThreshold }
+        let key = watermarkKey(baseURL: baseURL, model: model)
+        let (cached, globalLookup) = watermarks.withLock { ($0.thresholds[key], $0.lookupHook) }
+        var effective = cached ?? promptTokenThreshold
+        if let lookup = customLookup ?? globalLookup {
+            effective = min(effective, max(minimumAdaptiveTokenThreshold, lookup(baseURL, model, promptTokenThreshold)))
+        }
+        return effective
+    }
+
+    static func summaryPrompt(with ledger: CompactionFactGuard.Ledger) -> JSONValue {
+        guard !ledger.isEmpty, let base = summaryPrompt["content"]?.stringValue else {
+            return summaryPrompt
+        }
+        return ["role": "user", "content": .string(base + ledger.promptAppendix)]
+    }
 
     enum SplitPlan: Equatable {
         /// Multi-turn session: summarize `messages[..<boundary]`, keep `messages[boundary...]` (starts with `user`).
@@ -55,11 +531,25 @@ enum NativeContextCompactor {
         messages.reduce(0) { $0 + $1.canonicalData().count }
     }
 
-    static func shouldCompact(messages: [JSONValue], lastPromptTokens: Int?) -> Bool {
-        if let tokens = lastPromptTokens, tokens >= promptTokenThreshold {
+    static func shouldCompact(
+        messages: [JSONValue],
+        lastPromptTokens: Int?,
+        baseURL: String? = nil,
+        model: String? = nil,
+        customLookup: (@Sendable (String, String, Int) -> Int)? = nil
+    ) -> Bool {
+        let tokenLimit = effectivePromptTokenThreshold(baseURL: baseURL, model: model, customLookup: customLookup)
+        if let tokens = lastPromptTokens, tokens >= tokenLimit {
             return true
         }
-        return serializedBytes(messages) > byteThreshold
+        let effectiveByteLimit: Int
+        if tokenLimit < promptTokenThreshold {
+            let scaledBytes = Int((Double(byteThreshold) * (Double(tokenLimit) / Double(promptTokenThreshold))).rounded(.down))
+            effectiveByteLimit = max(16_384, min(byteThreshold, scaledBytes))
+        } else {
+            effectiveByteLimit = byteThreshold
+        }
+        return serializedBytes(messages) > effectiveByteLimit
     }
 
     /// Request-time projection: applies web prose budget plus a byte budget for bulky non-web tool
@@ -185,12 +675,18 @@ enum NativeContextCompactor {
             }
             let callID = message["tool_call_id"]?.stringValue ?? ""
             let toolName = toolNamesByID[callID] ?? "tool"
+            let totalLines = countLines(in: content)
+            let summaryText = callID.isEmpty
+                ? "此前工具详细输出已折叠以节省上下文；关键结论已保留在后续步骤中，如需原文可重新查询。"
+                : "此前工具详细输出已折叠（call_id: \(callID)，共 \(content.utf8.count) 字节 / \(totalLines) 行）；如需查看完整原文可调用 tool_output_read(call_id: \"\(callID)\", offset: 0, limit: 16384)。"
             var stub: [String: JSONValue] = [
                 "status": .string(status),
                 "tool": .string(toolName),
+                "callID": .string(callID),
                 "folded": true,
                 "originalBytes": .number(Double(content.utf8.count)),
-                "summary": "此前工具详细输出已折叠以节省上下文；关键结论已保留在后续步骤中，如需原文可重新查询。"
+                "totalLines": .number(Double(totalLines)),
+                "summary": .string(summaryText)
             ]
             if let errorMessage = decoded?["error"]?["message"]?.stringValue {
                 stub["error"] = ["message": .string(utf8Prefix(errorMessage, bytes: 300))]
@@ -259,7 +755,17 @@ enum NativeContextCompactor {
         guard size > allowance else {
             return (nil, size)
         }
-        if let structured = trimStructuredTextOutput(decoded: decoded, originalSize: size, allowance: allowance) {
+        let callID = message["tool_call_id"]?.stringValue ?? ""
+        let totalLines = countLines(in: content)
+        let notice = overflowNotice(callID: callID, totalBytes: size, totalLines: totalLines)
+        if let structured = trimStructuredTextOutput(
+            decoded: decoded,
+            callID: callID,
+            originalSize: size,
+            totalLines: totalLines,
+            notice: notice,
+            allowance: allowance
+        ) {
             let encoded = String(decoding: structured.canonicalData(), as: UTF8.self)
             projected["content"] = .string(encoded)
             return (.object(projected), min(allowance, encoded.utf8.count))
@@ -268,9 +774,11 @@ enum NativeContextCompactor {
         let excerpt = utf8Prefix(content, bytes: excerptBudget)
         var wrapper: [String: JSONValue] = [
             "status": .string(status.isEmpty ? "succeeded" : status),
+            "callID": .string(callID),
             "contextTruncated": true,
             "originalBytes": .number(Double(size)),
-            "contextNotice": .string(toolContextNotice),
+            "totalLines": .number(Double(totalLines)),
+            "contextNotice": .string(notice),
             "excerpt": .string(excerpt)
         ]
         if let error = decoded?["error"] {
@@ -280,19 +788,42 @@ enum NativeContextCompactor {
         return (.object(projected), excerpt.utf8.count)
     }
 
+    private static func overflowNotice(callID: String, totalBytes: Int, totalLines: Int) -> String {
+        guard !callID.isEmpty else { return toolContextNotice }
+        return "工具返回内容已按本轮上下文预算截取（call_id: \(callID)，共 \(totalBytes) 字节 / \(totalLines) 行）；如需分页回读完整原文，请调用 tool_output_read(call_id: \"\(callID)\", offset: ..., limit: ...)。"
+    }
+
+    private static func countLines(in text: String) -> Int {
+        guard !text.isEmpty else { return 0 }
+        let bytes = text.utf8
+        var count = 0
+        for b in bytes where b == 0x0A { count += 1 }
+        return bytes.last == 0x0A ? count : count + 1
+    }
+
     /// Preserves structured metadata (`url`, `title`, `totalChars`, `status`, etc.) when an oversized
     /// tool payload carries its bulk in `output.text`, trimming only the text field to fit `allowance`.
-    private static func trimStructuredTextOutput(decoded: JSONValue?, originalSize: Int, allowance: Int) -> JSONValue? {
+    private static func trimStructuredTextOutput(
+        decoded: JSONValue?,
+        callID: String,
+        originalSize: Int,
+        totalLines: Int,
+        notice: String,
+        allowance: Int
+    ) -> JSONValue? {
         guard var root = decoded?.objectValue,
               var output = root["output"]?.objectValue,
               let text = output["text"]?.stringValue,
               !text.isEmpty else {
             return nil
         }
+        let textLines = countLines(in: text)
         output["truncated"] = true
         output["contextTruncated"] = true
         output["originalBytes"] = .number(Double(originalSize))
-        output["contextNotice"] = .string(toolContextNotice)
+        output["totalLines"] = .number(Double(max(textLines, totalLines)))
+        if !callID.isEmpty { output["callID"] = .string(callID) }
+        output["contextNotice"] = .string(notice)
         output["text"] = ""
         root["output"] = .object(output)
         let shellBytes = JSONValue.object(root).canonicalData().count
