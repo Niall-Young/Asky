@@ -5,6 +5,7 @@ import Contracts
 import Foundation
 import LocalStore
 import Observation
+import os
 import ToolService
 
 /// Bridges AppModel's in-memory settings/preferences/model catalog with CloudSync's strict whitelist.
@@ -234,6 +235,7 @@ final class AppSettingsSyncBridge: CloudSyncSettingsBridge {
 /// Main-actor controller connecting `CloudSyncCoordinator` to AppModel and Settings UI.
 @MainActor @Observable
 final class CloudSyncController {
+    @ObservationIgnored private static let logger = Logger(subsystem: "app.asky", category: "CloudSync")
     @ObservationIgnored private weak var app: AppModel?
     @ObservationIgnored private let coordinator: CloudSyncCoordinator
     @ObservationIgnored private let settingsBridge: AppSettingsSyncBridge
@@ -508,8 +510,16 @@ final class CloudSyncController {
         case .syncing:
             return .syncing
         case .error(let message):
-            return .error(message)
+            return .error(sanitizedErrorMessage(message))
         }
+    }
+
+    private func sanitizedErrorMessage(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            Self.logger.error("CloudSync error: \(trimmed, privacy: .public)")
+        }
+        return ""
     }
 
     private func normalizedAccountReason(_ reason: String) -> String {

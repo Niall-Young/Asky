@@ -216,11 +216,83 @@ public enum Schema {
 
     public static func migrate(_ db: Database) throws {
         let current = try db.scalarInt("PRAGMA user_version")
-        guard current < migrations.count else { return }
-        for v in current..<migrations.count {
-            try db.transaction {
-                try db.execute(migrations[v])
-                try db.execute("PRAGMA user_version = \(v + 1)")
+        if current < migrations.count {
+            for v in current..<migrations.count {
+                try db.transaction {
+                    try db.execute(migrations[v])
+                    try db.execute("PRAGMA user_version = \(v + 1)")
+                }
+            }
+        }
+        try ensureRequiredTables(db)
+    }
+
+    /// Idempotently guarantees required tables and indexes exist even if an existing database
+    /// has a higher or conflicting `PRAGMA user_version` written by another branch.
+    public static func ensureRequiredTables(_ db: Database) throws {
+        let ftsExisted = (try? db.scalarInt(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'notepad_notes_fts')"
+        )) == 1
+
+        try db.transaction {
+            try db.execute("""
+                CREATE TABLE IF NOT EXISTS notepad_notes (
+                    id TEXT PRIMARY KEY NOT NULL, content BLOB NOT NULL,
+                    created_at REAL NOT NULL, updated_at REAL NOT NULL, last_opened_at REAL,
+                    pinned INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE INDEX IF NOT EXISTS notepad_notes_order ON notepad_notes(pinned DESC, updated_at DESC, created_at DESC, id);
+                CREATE VIRTUAL TABLE IF NOT EXISTS notepad_notes_fts USING fts5(content, tokenize='trigram');
+
+                CREATE TABLE IF NOT EXISTS snippets (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    name TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    keyword TEXT NOT NULL DEFAULT '',
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL,
+                    sort_order INTEGER NOT NULL DEFAULT 0,
+                    attributes_json TEXT,
+                    text_styles_json TEXT
+                );
+                CREATE INDEX IF NOT EXISTS snippets_sort_order ON snippets(sort_order ASC, updated_at DESC);
+
+                CREATE TABLE IF NOT EXISTS cloud_sync_records (
+                    entity_type TEXT NOT NULL,
+                    entity_id TEXT NOT NULL,
+                    record_name TEXT NOT NULL UNIQUE,
+                    system_fields BLOB,
+                    content_hash TEXT NOT NULL DEFAULT '',
+                    local_updated_at REAL NOT NULL DEFAULT 0,
+                    dirty INTEGER NOT NULL DEFAULT 1,
+                    PRIMARY KEY (entity_type, entity_id)
+                );
+                CREATE INDEX IF NOT EXISTS cloud_sync_records_dirty ON cloud_sync_records(dirty, entity_type);
+
+                CREATE TABLE IF NOT EXISTS cloud_sync_tombstones (
+                    entity_type TEXT NOT NULL,
+                    entity_id TEXT NOT NULL,
+                    record_name TEXT NOT NULL,
+                    deleted_at REAL NOT NULL,
+                    synced INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (entity_type, entity_id)
+                );
+                CREATE INDEX IF NOT EXISTS cloud_sync_tombstones_synced ON cloud_sync_tombstones(synced, entity_type);
+
+                CREATE TABLE IF NOT EXISTS cloud_sync_engine_state (
+                    key TEXT PRIMARY KEY NOT NULL,
+                    data BLOB NOT NULL,
+                    updated_at REAL NOT NULL
+                );
+                """)
+
+            if !ftsExisted {
+                try db.execute("""
+                    INSERT INTO notepad_notes_fts(rowid, content)
+                    SELECT rowid, CAST(content AS TEXT) FROM notepad_notes
+                    WHERE rowid NOT IN (SELECT rowid FROM notepad_notes_fts);
+                    """)
             }
         }
     }

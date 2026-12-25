@@ -287,4 +287,60 @@ struct ICloudDriveSyncBackendTests {
         let recovered = await coordB.refreshAvailability(probeAccess: true)
         #expect(recovered == .available)
     }
+
+    @Test("Database with PRAGMA user_version = 99 missing snippets and cloud_sync tables self-heals and syncs with zero errors")
+    func highUserVersionMissingTablesSelfHealsAndSyncs() async throws {
+        let base = FileManager.default.temporaryDirectory
+            .appendingPathComponent("icloud-drive-uv99-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let storeDir = base.appendingPathComponent("MacLegacy", isDirectory: true)
+        let cloudDocs = base.appendingPathComponent("CloudDocs", isDirectory: true)
+        let syncRoot = cloudDocs.appendingPathComponent("AskySync", isDirectory: true)
+        try FileManager.default.createDirectory(at: storeDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: cloudDocs, withIntermediateDirectories: true)
+
+        // Simulate a database touched by another branch: PRAGMA user_version = 99,
+        // has `settings` (with legacy snippets.v1 payload) and `notepad_notes`,
+        // but is missing `snippets`, `notepad_notes_fts`, and all `cloud_sync_*` tables.
+        let dbPath = storeDir.appendingPathComponent("kulahere.sqlite").path
+        do {
+            let rawDB = try Database(path: dbPath)
+            try rawDB.execute("""
+                CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                CREATE TABLE notepad_notes (
+                    id TEXT PRIMARY KEY NOT NULL, content BLOB NOT NULL,
+                    created_at REAL NOT NULL, updated_at REAL NOT NULL, last_opened_at REAL,
+                    pinned INTEGER NOT NULL DEFAULT 0
+                );
+                PRAGMA user_version = 99;
+                """)
+            let legacySnippet = Snippet(id: "legacy-1", name: "Sig", content: "Best regards", keyword: ";sig", enabled: true)
+            let rawJSON = String(decoding: try JSONEncoder().encode([legacySnippet]), as: UTF8.self)
+            try rawDB.run("INSERT INTO settings(key, value) VALUES(?, ?)", [SnippetStore.storageKey, rawJSON])
+        }
+
+        // Opening LocalStore must idempotently create all missing tables regardless of user_version = 99.
+        let store = try LocalStore(root: storeDir)
+        let snippets = SnippetStore(store)
+        let migrated = snippets.all()
+        #expect(migrated.count == 1)
+        #expect(migrated.first?.id == "legacy-1")
+        #expect(store.setting(SnippetStore.storageKey) == nil)
+
+        // Running CloudSyncCoordinator against this store must succeed with zero SQLite errors.
+        let coord = CloudSyncCoordinator(
+            store: store,
+            entitlementChecker: StubCloudSyncEntitlementChecker(isEntitled: false),
+            transport: ICloudDriveSyncBackend(cloudDocsURL: cloudDocs, syncRootURL: syncRoot, deviceID: "MacLegacy", reconciliationIntervalNanoseconds: 0),
+            debounceNanoseconds: 20_000_000
+        )
+        await coord.updatePreferences(CloudSyncPreferences(isEnabled: true, syncNotepad: true, syncSnippets: true, syncMemory: true, syncSettings: false))
+
+        let status = await coord.currentStatus()
+        #expect(status.availability == .available)
+        #expect(status.phase == .idle)
+        #expect(status.lastErrorMessage == nil)
+        #expect(status.lastSyncedAt != nil)
+    }
 }
