@@ -1,3 +1,4 @@
+import Contracts
 import SwiftUI
 import Theme
 
@@ -160,5 +161,116 @@ struct LauncherIllustration: View {
             .union(tab(29, 19.5))
             .subtracting(tab(-3, 19.5))
             .subtracting(tab(10.5, 33))
+    }
+}
+
+/// Lightweight pending-confirmation section shown above the Launcher's pinned area.
+/// Renders nothing (zero footprint) when `app.confirmations.queue` is empty.
+struct LauncherPendingConfirmationsSection: View {
+    @Bindable var model: LauncherModel
+
+    var body: some View {
+        let pending = model.app.confirmations.queue
+        if !pending.isEmpty {
+            VStack(spacing: 0) {
+                Text(NSLocalizedString("待处理", comment: ""))
+                    .font(LauncherTypography.sectionHeader)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .accessibilityAddTraits(.isHeader)
+                    .foregroundStyle(ThemeColor.kTextSubtle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
+                    .padding(.top, 6)
+                    .padding(.bottom, 4)
+                    .frame(height: LauncherLayout.sectionHeaderHeight, alignment: .bottom)
+
+                ForEach(pending) { entry in
+                    LauncherPendingConfirmationRow(request: entry.request) {
+                        model.onHide()
+                        DispatchQueue.main.async {
+                            model.app.openPendingConfirmation(entry.request)
+                        }
+                    }
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("launcher-pending-confirmations")
+        }
+    }
+}
+
+private struct LauncherPendingConfirmationRow: View {
+    let request: ConfirmationRequest
+    let action: () -> Void
+    @State private var hovered = false
+
+    private var titleText: String {
+        if let title = request.title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return title
+        }
+        return NSLocalizedString("等待确认", comment: "")
+    }
+
+    private var subtitleText: String {
+        let target = request.target.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !target.isEmpty {
+            return target
+        }
+        return ConfirmationCenter.message(for: request, remaining: 0)
+    }
+
+    private var originLabel: String {
+        switch request.origin {
+        case .agent: "Asky AI"
+        case .mcp: "Asky MCP"
+        case .launcher: "Asky"
+        }
+    }
+
+    private var iconKind: LauncherFunctionIcon.Kind {
+        switch request.origin {
+        case .agent: .ai
+        case .mcp: .searchCommand("plugins")
+        case .launcher: .ai
+        }
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius)
+        Button(action: action) {
+            HStack(spacing: LauncherLayout.iconSpacing) {
+                LauncherFunctionIcon(kind: iconKind)
+                    .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
+                    .accessibilityHidden(true)
+
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(titleText)
+                        .font(LauncherTypography.rowTitle)
+                        .foregroundStyle(ThemeColor.kText)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .layoutPriority(1)
+                    if !subtitleText.isEmpty {
+                        Text(subtitleText)
+                            .font(LauncherTypography.rowSubtitle)
+                            .foregroundStyle(ThemeColor.kTextSubtlest)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+                Spacer(minLength: 12)
+                LauncherCommandTag(text: originLabel)
+            }
+            .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
+            .frame(height: LauncherLayout.rowHeight)
+            .background(hovered ? AnyShapeStyle(ThemeColor.kBackgroundHover) : AnyShapeStyle(.clear), in: shape)
+            .contentShape(shape)
+        }
+        .buttonStyle(.pressless)
+        .focusable(false)
+        .onHover { hovered = $0 }
+        .accessibilityLabel("\(titleText) \(subtitleText)")
+        .accessibilityIdentifier("launcher-pending-row-" + request.id)
     }
 }

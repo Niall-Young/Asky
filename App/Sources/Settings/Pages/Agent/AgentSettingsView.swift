@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import Contracts
+import LocalStore
 import Memory
 import Theme
 import ToolService
@@ -101,6 +102,7 @@ struct AgentSettingsView: View {
         }
         .onAppear {
             refreshCardMetadata()
+            app.refreshMemoryMaintenanceHealth()
             consumePendingRoute()
         }
         .onChange(of: app.settingsRouter.selectedTab) { _, _ in
@@ -164,6 +166,9 @@ struct AgentSettingsView: View {
                     set: { app.settings.memoryExtractionPaused = !$0 }
                 ))
                 .settingsHighlightTarget("agent-memory-enabled", router: app.settingsRouter)
+                if shouldShowMemoryHealthRow {
+                    AgentMemoryHealthRow(app: app, health: app.memoryMaintenanceHealth)
+                }
                 LabeledContent(NSLocalizedString("保留时间", comment: "")) {
                     HStack(spacing: 12) {
                         SettingsChoice(selection: $app.settings.conversationRetention, options: [
@@ -202,6 +207,17 @@ struct AgentSettingsView: View {
             }
             }
         }
+    }
+
+    private var shouldShowMemoryHealthRow: Bool {
+        guard !app.settings.memoryExtractionPaused,
+              app.settings.enabledSources.contains(.memory) else {
+            return false
+        }
+        let health = app.memoryMaintenanceHealth
+        return health.lastReason != .healthy
+            || health.consecutiveFailures > 0
+            || health.pendingQueueCount >= 10
     }
 
     private func refreshCardMetadata() {
@@ -252,6 +268,83 @@ struct AgentSettingsView: View {
                 app.settingsToast.showSuccess(NSLocalizedString("已保存", comment: ""))
             }
         }
+    }
+}
+
+private struct AgentMemoryHealthRow: View {
+    @Bindable var app: AppModel
+    let health: MemoryMaintenanceHealth
+
+    private var badge: (title: String, tone: SettingsStatusBadge.Tone) {
+        switch health.lastReason {
+        case .keychainInteractionBlocked, .missingModelConfig:
+            return (NSLocalizedString("已受阻", comment: ""), .warning)
+        case .requestFailed:
+            return (NSLocalizedString("请求失败", comment: ""), .negative)
+        case .healthy:
+            if health.consecutiveFailures > 0 {
+                return (NSLocalizedString("请求失败", comment: ""), .negative)
+            }
+            return (NSLocalizedString("待整理积压", comment: ""), .warning)
+        }
+    }
+
+    private var detailText: String {
+        switch health.lastReason {
+        case .keychainInteractionBlocked:
+            return NSLocalizedString("后台静默读取模型密钥受限，记忆整理暂时无法自动运行", comment: "")
+        case .missingModelConfig:
+            return NSLocalizedString("未配置有效模型，记忆整理已暂停", comment: "")
+        case .requestFailed:
+            return String(
+                format: NSLocalizedString("后台记忆整理连续失败 %d 次，请检查模型配置或网络", comment: ""),
+                max(1, health.consecutiveFailures)
+            )
+        case .healthy:
+            if health.consecutiveFailures > 0 {
+                return String(
+                    format: NSLocalizedString("后台记忆整理连续失败 %d 次，请检查模型配置或网络", comment: ""),
+                    health.consecutiveFailures
+                )
+            }
+            return String(
+                format: NSLocalizedString("当前有 %d 段对话等待后台整理", comment: ""),
+                health.pendingQueueCount
+            )
+        }
+    }
+
+    var body: some View {
+        let status = badge
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
+                HStack(spacing: 8) {
+                    Text(NSLocalizedString("记忆维护状态", comment: ""))
+                        .font(.system(size: SettingsMetrics.rowTitleSize))
+                        .foregroundStyle(ThemeColor.kText)
+                    SettingsStatusBadge(title: status.title, tone: status.tone)
+                }
+                Text(detailText)
+                    .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                    .foregroundStyle(ThemeColor.kTextSubtle)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            HStack(spacing: SettingsMetrics.rowSpacing) {
+                SettingsButton(
+                    NSLocalizedString("立即重试", comment: ""),
+                    isLoading: app.isRunningMemoryMaintenance
+                ) {
+                    app.retryMemoryMaintenanceNow()
+                }
+                SettingsButton(NSLocalizedString("查看模型设置", comment: "")) {
+                    app.openSettings(.model)
+                }
+            }
+            .fixedSize()
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("agent-memory-health-row")
     }
 }
 
