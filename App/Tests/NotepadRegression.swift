@@ -525,10 +525,15 @@ enum NotepadRegression {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         model.perform(.copyMarkdown, pasteboard: board)
+        try require(model.toast == StatusToast(message: L10n.text("复制成功"), kind: .success), "Missing Markdown copy toast")
+        model.clearToast()
         try require(board.string(forType: .string) == source, "Markdown copy changed the source")
         model.perform(.copyText, pasteboard: board)
+        try require(model.toast?.message == L10n.text("复制成功"), "Missing text copy toast")
+        model.clearToast()
         try require(board.string(forType: .string)?.contains("Hello Asky") == true, "Plain copy kept the link markup")
         model.perform(.copyLink, pasteboard: board)
+        try require(model.toast?.message == L10n.text("复制成功"), "Missing note link copy toast")
         try require(board.string(forType: .string) == "asky://note/" + (original ?? ""), "Link must point at the active note")
         model.perform(.duplicate)
         let copy = model.selectedNoteID
@@ -827,6 +832,18 @@ enum NotepadRegression {
         model.userDidEditText("# 下个月的读书清单\n- 设计心理学\n- 看不见的城市")
         model.selectNote(id: model.notes.last!.id)
 
+        var previews: [String] = []
+        controller.presentPreview = { note, directory in
+            precondition(directory == app.store.root)
+            previews.append(note.content)
+        }
+        for repeated in [false, true] {
+            let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                timestamp: 0, windowNumber: panel.windowNumber, context: nil, characters: "y",
+                charactersIgnoringModifiers: "y", isARepeat: repeated, keyCode: UInt16(kVK_ANSI_Y))!
+            try require(panel.handleKey(key), "Notepad should handle its preview shortcut")
+        }
+        try require(previews == [model.draftText], "Preview the current draft once, including unsaved edits")
         model.openNoteList()
         model.listSelectionIndex = 0
         func sendPickerKey(_ key: Int) -> Bool {
@@ -1302,6 +1319,7 @@ enum NotepadRegression {
                             if type == .leftMouseDown { copyButton.mouseDown(with: ev) } else { copyButton.mouseUp(with: ev) }
                         }
                         view.layoutSubtreeIfNeeded()
+                        try require(model.toast?.message == L10n.text("复制成功"), "Code copy must also show a toast")
                         try require(copyButton.isShowingCopied && copyButton.symbol == "checkmark",
                                     "Clicking copy must immediately switch to checkmark feedback and survive relayout")
                     }
@@ -2419,6 +2437,10 @@ enum NotepadRegression {
                     "Typing 'ns ' must enter .notepadSearch Launcher subpage directly")
         try require(launcher.notepadSearchRows.count == 3 && launcher.selectedNotepadNote?.id == pinnedNote.id,
                     "Search Notes subpage must list all notes with pinned note first")
+        guard case .markdown(let text, let directory, _, let copy) = launcher.quickPreviewPayload else {
+            preconditionFailure("Search Notes should route to a rendered Markdown preview")
+        }
+        try require(text == pinnedNote.content && text == copy && directory == app.store.root, "Incorrect note preview")
         try require(launcher.primaryLauncherAction?.title == "打开笔记",
                     "Primary action in Search Notes must be 打开笔记")
 

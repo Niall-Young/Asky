@@ -74,7 +74,10 @@ if "--quick-actions" in sys.argv:
     test_source = "QuickActionsRegression.swift"
 if "--menu-search" in sys.argv:
     test_source = "MenuSearchRegression.swift"
-_, link_args = built_app_link_args(root, derived_data, products, sources, [root / "App/Tests" / test_source])
+test_files = [root / "App/Tests" / test_source]
+if test_source == "LauncherWindowRegression.swift":
+    test_files.append(root / "App/Tests/GlobalPreviewRegression.swift")
+_, link_args = built_app_link_args(root, derived_data, products, sources, test_files)
 command += link_args
 artifacts = derived_data / "LauncherRegression" if "ASKY_DERIVED_DATA" in os.environ else root / "build"
 artifacts.mkdir(parents=True, exist_ok=True)
@@ -93,7 +96,7 @@ executable = bundle / "MacOS/LauncherWindowRegression"
 executable.unlink(missing_ok=True)
 shutil.copy2(binary, executable)
 shutil.copy2(products / "Asky.app/Contents/Resources/Assets.car", bundle / "Resources/Assets.car")
-if "--calendar" in sys.argv or "--color-picker" in sys.argv or "--plugin-ui" in sys.argv or "--forms" in sys.argv or "--empty-search" in sys.argv or "--plugins" in sys.argv or "--snippets" in sys.argv or "--quick-actions" in sys.argv:
+if "--file-preview" in sys.argv or "--calendar" in sys.argv or "--color-picker" in sys.argv or "--plugin-ui" in sys.argv or "--forms" in sys.argv or "--empty-search" in sys.argv or "--plugins" in sys.argv or "--snippets" in sys.argv or "--quick-actions" in sys.argv:
     for language in ("en", "zh-Hans"):
         source = root / "App/Resources" / (language + ".lproj")
         shutil.copytree(source, bundle / "Resources" / source.name, dirs_exist_ok=True)

@@ -54,28 +54,8 @@ enum CaptureMermaidCopy {
         localized(zhHans: "复制 PNG", zhHant: "複製 PNG", en: "Copy PNG", ja: "PNGをコピー", ko: "PNG 복사", es: "Copiar PNG", fr: "Copier PNG", pt: "Copiar PNG")
     }
 
-    nonisolated static var copiedPNG: String {
-        localized(zhHans: "已复制 PNG", zhHant: "已複製 PNG", en: "PNG Copied", ja: "PNGをコピーしました", ko: "PNG 복사됨", es: "PNG copiado", fr: "PNG copié", pt: "PNG copiado")
-    }
-
-    nonisolated static var exportPNG: String {
-        localized(zhHans: "导出 PNG", zhHant: "匯出 PNG", en: "Export PNG", ja: "PNGを書き出す", ko: "PNG 내보내기", es: "Exportar PNG", fr: "Exporter PNG", pt: "Exportar PNG")
-    }
-
     nonisolated static var zoomPreview: String {
         localized(zhHans: "放大查看", zhHant: "放大檢視", en: "Zoom Preview", ja: "拡大表示", ko: "크게 보기", es: "Ampliar", fr: "Agrandir", pt: "Ampliar")
-    }
-
-    nonisolated static var expandTable: String {
-        localized(zhHans: "展开查看", zhHant: "展開檢視", en: "Expand", ja: "拡大表示", ko: "펼쳐 보기", es: "Expandir", fr: "Développer", pt: "Expandir")
-    }
-
-    nonisolated static var copyTSV: String {
-        localized(zhHans: "复制 TSV", zhHant: "複製 TSV", en: "Copy TSV", ja: "TSVをコピー", ko: "TSV 복사", es: "Copiar TSV", fr: "Copier TSV", pt: "Copiar TSV")
-    }
-
-    nonisolated static var tablePreviewTitle: String {
-        localized(zhHans: "表格预览", zhHant: "表格預覽", en: "Table Preview", ja: "テーブルプレビュー", ko: "표 미리보기", es: "Vista previa de tabla", fr: "Aperçu du tableau", pt: "Prévia da tabela")
     }
 
     nonisolated static var quoteToAskyChat: String {
@@ -955,6 +935,7 @@ struct ChatMermaidCanvasView: View {
     let diagram: MermaidDiagram
     let onCopyPNG: () -> Void
     let onExportPNG: () -> Void
+    @Environment(\.chatIsInsidePreviewModal) private var insidePreview
     let onZoomPreview: () -> Void
     let onToggleSource: () -> Void
 
@@ -989,9 +970,9 @@ struct ChatMermaidCanvasView: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { containerWidth = $0 }
         .contextMenu {
-            Button(CaptureMermaidCopy.zoomPreview, action: onZoomPreview)
+            if !insidePreview { Button(CaptureMermaidCopy.zoomPreview, action: onZoomPreview) }
             Button(CaptureMermaidCopy.copyPNG, action: onCopyPNG)
-            Button(CaptureMermaidCopy.exportPNG, action: onExportPNG)
+            Button(L10n.text("导出 PNG"), action: onExportPNG)
             Divider()
             Button(CaptureMermaidCopy.sourceTab, action: onToggleSource)
         }
@@ -1043,8 +1024,12 @@ enum ChatMermaidActions {
         guard let rendered = MermaidCGRenderer.renderImage(scene: scene, scheme: scheme, contrast: contrast, scale: 2.0) else {
             return
         }
-        let title = scene.title.flatMap { $0.isEmpty ? nil : $0 } ?? "Mermaid · \(diagram.kind.rawValue)"
-        ContentPreviewWindow.shared.show(image: rendered.image, label: title)
+        let title = scene.title.flatMap { $0.isEmpty ? nil : $0 } ?? L10n.text("图表预览")
+        let png = try? ScreenshotImageEncoder.encode(rendered.cgImage, format: .png, dpi: 144)
+        ContentPreviewWindow.shared.show(image: rendered.image, label: title, save: png.map {
+            PreviewCustomSavePayload(suggestedFileName: "mermaid-\(diagram.kind.rawValue).png",
+                                     contentType: .png, data: $0, menuTitleKey: "导出 PNG")
+        })
     }
 
     static func exportPNG(

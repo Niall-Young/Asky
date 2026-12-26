@@ -154,18 +154,14 @@ private struct ChatTableScrollFadeMask: View {
     }
 }
 
-/// Parsed GFM table model enabling lossless TSV copy (Numbers / Excel) and sticky-header expansion.
+/// Parsed GFM table model enabling CSV copy (Numbers / Excel) and sticky-header expansion.
 struct ChatMarkdownTableData: Equatable {
     let headers: [String]
     let alignments: [HorizontalAlignment]
     let rows: [[String]]
 
-    var tsvString: String {
-        let allRows = [headers] + rows
-        return allRows.map { row in
-            row.map(Self.sanitizeTSVCell).joined(separator: "\t")
-        }.joined(separator: "\n")
-    }
+    var csvString: String { CSVTableFormatter.serialize(headers: headers, rows: rows) }
+    var csvExportData: Data { CSVTableFormatter.exportData(headers: headers, rows: rows) }
 
     static func parse(_ markdown: String) -> ChatMarkdownTableData? {
         let rawLines = markdown
@@ -245,9 +241,9 @@ struct ChatMarkdownTableData: Equatable {
 
     private static func plainCellText(_ raw: String) -> String {
         let normalized = raw
-            .replacingOccurrences(of: "<br/>", with: " ", options: .caseInsensitive)
-            .replacingOccurrences(of: "<br />", with: " ", options: .caseInsensitive)
-            .replacingOccurrences(of: "<br>", with: " ", options: .caseInsensitive)
+            .replacingOccurrences(of: "<br/>", with: "\n", options: .caseInsensitive)
+            .replacingOccurrences(of: "<br />", with: "\n", options: .caseInsensitive)
+            .replacingOccurrences(of: "<br>", with: "\n", options: .caseInsensitive)
         if let parsed = try? AttributedString(
             markdown: normalized,
             options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
@@ -257,26 +253,12 @@ struct ChatMarkdownTableData: Equatable {
         return normalized.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    static func sanitizeTSVCell(_ cell: String) -> String {
-        cell
-            .replacingOccurrences(of: "\r\n", with: " ")
-            .replacingOccurrences(of: "\n", with: " ")
-            .replacingOccurrences(of: "\r", with: " ")
-            .replacingOccurrences(of: "\t", with: " ")
-            .trimmingCharacters(in: .whitespaces)
-    }
 }
 
-/// Lightweight table wrapper reusing `ChatCodeBlock`'s existing header typography and `.pressless`
-/// action styling (zero custom card borders or invented colors) to offer Expand & Copy TSV.
 struct ChatMarkdownTableBlock<Content: View>: View {
     let tableData: ChatMarkdownTableData?
     var nonInteractive = false
     @ViewBuilder let content: () -> Content
-
-    @State private var copiedTSV = false
-    @State private var copyHovered = false
-    @State private var expandHovered = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -285,7 +267,7 @@ struct ChatMarkdownTableBlock<Content: View>: View {
                     HStack(spacing: 5) {
                         Image(mingCute: "rectangle.split.3x1", size: 12)
                             .foregroundStyle(ThemeColor.kTextSubtlest)
-                        Text("\(tableData.headers.count) × \(tableData.rows.count)")
+                        Text(L10n.text("表格"))
                             .font(.system(size: 11.5, weight: .medium))
                             .monospacedDigit()
                             .foregroundStyle(ThemeColor.kTextSubtlest)
@@ -294,67 +276,12 @@ struct ChatMarkdownTableBlock<Content: View>: View {
 
                     Spacer(minLength: 12)
 
-                    HStack(spacing: 4) {
-                        Button {
-                            copiedTSV = MessageClipboard.copy(tableData.tsvString)
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(mingCute: copiedTSV ? "checkmark" : "copy", size: 12)
-                                Text(copiedTSV ? L10n.text("已复制") : CaptureMermaidCopy.copyTSV)
-                                    .font(.system(size: 11.5, weight: .medium))
-                                    .lineLimit(1)
-                            }
-                            .foregroundStyle(copyHovered || copiedTSV ? ThemeColor.kText : ThemeColor.kTextSubtle)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background {
-                                if copyHovered {
-                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .fill(ThemeColor.kInteractionHover)
-                                }
-                            }
-                            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        }
-                        .buttonStyle(.pressless)
-                        .onHover { copyHovered = $0 }
-                        .help(CaptureMermaidCopy.copyTSV)
-
-                        Button {
-                            let label = tableData.headers.prefix(2).filter { !$0.isEmpty }.joined(separator: " · ")
-                            ContentPreviewWindow.shared.showTable(
-                                headers: tableData.headers,
-                                alignments: tableData.alignments,
-                                rows: tableData.rows,
-                                tsv: tableData.tsvString,
-                                label: label.isEmpty ? CaptureMermaidCopy.tablePreviewTitle : label
-                            )
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(mingCute: "arrow.up.left.and.arrow.down.right", size: 12)
-                                Text(CaptureMermaidCopy.expandTable)
-                                    .font(.system(size: 11.5, weight: .medium))
-                                    .lineLimit(1)
-                            }
-                            .foregroundStyle(expandHovered ? ThemeColor.kText : ThemeColor.kTextSubtle)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background {
-                                if expandHovered {
-                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .fill(ThemeColor.kInteractionHover)
-                                }
-                            }
-                            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        }
-                        .buttonStyle(.pressless)
-                        .onHover { expandHovered = $0 }
-                        .help(CaptureMermaidCopy.expandTable)
-                    }
-                }
-                .task(id: copiedTSV) {
-                    guard copiedTSV else { return }
-                    try? await Task.sleep(for: .milliseconds(800))
-                    copiedTSV = false
+                    ChatRichBlockActionBar(onPreview: {
+                        ContentPreviewWindow.shared.showTable(
+                            headers: tableData.headers, alignments: tableData.alignments, rows: tableData.rows,
+                            csvText: tableData.csvString, csvFileData: tableData.csvExportData
+                        )
+                    }, onCopy: { MessageClipboard.copy(tableData.csvString) })
                 }
             }
 

@@ -67,6 +67,7 @@ struct QuicklinksLauncherDomain: LauncherDomainHandler {
             ),
         ]
         if item.targetKind == .localPath, (!item.supportsQuery || result.target.kind == "quicklink-expanded") {
+            if let preview = model.previewLauncherAction { actions.insert(preview, at: 0) }
             actions.append(LauncherAction(
                 title: "在访达中显示",
                 icon: "folder",

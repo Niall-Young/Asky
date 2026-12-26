@@ -2,11 +2,11 @@ import Contracts
 import AppKit
 import DirectActions
 
-extension NSOpenPanel {
+extension NSSavePanel {
     @MainActor
-    func presentSheetOrModal() async -> NSApplication.ModalResponse {
+    public func presentSheetOrModal(for host: NSWindow? = nil) async -> NSApplication.ModalResponse {
         await withCheckedContinuation { continuation in
-            if let window = NSApp.keyWindow {
+            if let window = host ?? NSApp.keyWindow {
                 beginSheetModal(for: window) { continuation.resume(returning: $0) }
             } else {
                 begin { continuation.resume(returning: $0) }
