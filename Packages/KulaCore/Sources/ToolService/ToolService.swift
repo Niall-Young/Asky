@@ -396,9 +396,9 @@ public actor ToolService {
             }
             try Task.checkCancellation()
             let result = ExecutionResult(requestID: request.requestID, status: .completed, targets: out.targets, output: out.output)
-            if !request.isSubagentRequest, request.tool == "web_search" || request.tool == "web_read_page" {
+            if request.tool == "web_search" || request.tool == "web_read_page" {
                 ChatLinkService.shared.seed(fromTool: request.tool, output: out.output)
-                if let compactOutput = Self.compactWebPreviewOutput(tool: request.tool, output: out.output) {
+                if !request.isSubagentRequest, let compactOutput = Self.compactWebPreviewOutput(tool: request.tool, output: out.output) {
                     let storedResult = ExecutionResult(requestID: request.requestID, status: .completed, output: compactOutput)
                     persist(request, status: .completed, result: storedResult)
                 }

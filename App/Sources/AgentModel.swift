@@ -647,7 +647,7 @@ final class AgentModel {
         defer { startingNewConversation = false }
         clearAllQueuedFollowUps(removeDraftFiles: true)
         let lanes = Array(activeLanes.values)
-        for lane in lanes { stop(taskID: lane.taskID) }
+        stopAll()
         for lane in lanes { await lane.streamTask?.value }
         guard !isRunning else { return }
         open(nil)
@@ -922,7 +922,7 @@ final class AgentModel {
     // MARK: Submit (explicit only)
 
     func formIsActive(_ messageID: String) -> Bool {
-        guard !app.isCleaningConversationHistory, !resumingFormMessageIDs.contains(messageID),
+        guard !resumingFormMessageIDs.contains(messageID),
               let item = items.first(where: { $0.id == messageID }), item.canAnswerForm,
               item.text.contains("asky-form") else { return false }
         return ChatReplyContent.resolve(item.text).form != nil

@@ -1187,6 +1187,16 @@ def _swift_code(source: str) -> str:
     return _SWIFT_NONCODE.sub(mask, source)
 
 
+def _swift_strip_comments(source: str) -> str:
+    """Mask line and block comments while preserving string literals and exact character offsets."""
+    def mask(match: re.Match[str]) -> str:
+        text = match.group()
+        if text.startswith('//') or text.startswith('/*'):
+            return re.sub(r'[^\n]', ' ', text)
+        return text
+    return _SWIFT_NONCODE.sub(mask, source)
+
+
 def _ime_errors(root: Path, rel: Path, source: str) -> list[str]:
     """E21: Guard each editable text override, even if another method already checks IME."""
     errors = []
@@ -1960,6 +1970,161 @@ def check_gui_drawing_and_recursion_safety(root: Path) -> list[str]:
     return errors
 
 
+def check_subagent_and_parallel_invariants(root: Path) -> list[str]:
+    """Rule E35: Guard subagent 1-level read-only boundary, bounded ConcurrencyLimiter TaskGroups, and zero-residency forms."""
+    errors: list[str] = []
+
+    runner_rel = Path('Packages/KulaCore/Sources/AgentHost/NativeSubagentRunner.swift')
+    runner_path = root / runner_rel
+    if runner_path.is_file():
+        raw = runner_path.read_text(encoding='utf-8')
+        code = _swift_code(raw)
+        uncommented = _swift_strip_comments(raw)
+        forbidden_decl = re.search(r'\bforbiddenSubagentToolNames\b[^=\n]*=\s*\[', code)
+        if not forbidden_decl:
+            errors.append(f'{runner_rel}:1: [E35] NativeSubagentRunner must declare forbiddenSubagentToolNames')
+        else:
+            open_bracket = forbidden_decl.end() - 1
+            close_bracket = _skip_balanced(code, open_bracket, '[', ']')
+            list_slice = uncommented[open_bracket:close_bracket]
+            has_subtask = ('researchSubtaskToolName' in list_slice) or ('"research_subtask"' in list_slice)
+            required_literals = ('"soul_update"', '"ask_user"', '"file_create"', '"memory_save"', '"memory_correct"', '"memory_forget"')
+            missing = [item for item in required_literals if item not in list_slice]
+            if not has_subtask:
+                missing.insert(0, 'researchSubtaskToolName')
+            if missing:
+                errors.append(_runtime_error(
+                    runner_rel, code, forbidden_decl.start(),
+                    f'[E35] forbiddenSubagentToolNames must exclude {", ".join(missing)} to prevent recursion and subagent writes.'
+                ))
+
+        eligible_fns = _find_type_body(code, re.compile(r'\bfunc\s+eligibleTools\b[^{]*\{'))
+        if not eligible_fns:
+            errors.append(f'{runner_rel}:1: [E35] NativeSubagentRunner.eligibleTools filter function is missing')
+        else:
+            for _, body, start in eligible_fns:
+                if (not re.search(r'\.agentExposable\b', body)
+                        or not re.search(r'\.effect\s*==\s*\.read\b', body)
+                        or not re.search(r'\.confirmation\s*==\s*\.never\b', body)
+                        or not re.search(r'!\s*(?:Self\.)?forbiddenSubagentToolNames\.contains\s*\(', body)):
+                    errors.append(_runtime_error(
+                        runner_rel, code, start,
+                        '[E35] NativeSubagentRunner.eligibleTools must enforce agentExposable, .effect == .read, '
+                        '.confirmation == .never, and !forbiddenSubagentToolNames.contains(...).'
+                    ))
+
+        for def_call in re.finditer(r'\bdefinitions\s*\(', code):
+            open_paren = def_call.end() - 1
+            close_paren = _skip_balanced(code, open_paren, '(', ')')
+            args = code[open_paren + 1 : max(open_paren + 1, close_paren - 1)]
+            if not re.search(r'\bincludeBuiltins\s*:\s*false\b', args):
+                errors.append(_runtime_error(
+                    runner_rel, code, def_call.start(),
+                    '[E35] Subagent tool schema construction must pass includeBuiltins: false to strip built-in recursion/ask tools.'
+                ))
+
+    soul_rel = Path('Packages/KulaCore/Sources/Adapters/SoulUpdateTool.swift')
+    soul_path = root / soul_rel
+    if soul_path.is_file():
+        code = _swift_code(soul_path.read_text(encoding='utf-8'))
+        if not re.search(r'\bexternallyExposable\s*:\s*false\b', code):
+            errors.append(f'{soul_rel}:1: [E35] SoulUpdateTool must keep externallyExposable: false')
+
+    agent_host_dir = root / 'Packages/KulaCore/Sources/AgentHost'
+    if agent_host_dir.is_dir():
+        group_re = re.compile(r'\bwith(?:Throwing)?TaskGroup\b')
+        for path in sorted(agent_host_dir.rglob('*.swift')):
+            rel = path.relative_to(root)
+            code = _swift_code(path.read_text(encoding='utf-8'))
+            for match in group_re.finditer(code):
+                func_name, _ = _enclosing_func_body(code, match.start())
+                if func_name == 'withTimeout':
+                    continue
+                cursor = match.end()
+                while cursor < len(code) and code[cursor].isspace():
+                    cursor += 1
+                if cursor < len(code) and code[cursor] == '(':
+                    cursor = _skip_balanced(code, cursor, '(', ')')
+                open_brace = code.find('{', cursor)
+                span = _extract_brace_block(code, open_brace) if open_brace != -1 else None
+                group_body = code[span[0]:span[1]] if span else ''
+                if not (re.search(r'\bConcurrencyLimiter\b', group_body)
+                        and re.search(r'\bwith(?:Cancellable)?Permit\b', group_body)):
+                    errors.append(_runtime_error(
+                        rel, code, match.start(),
+                        '[E35] TaskGroup fan-out in AgentHost must gate concurrent work through ConcurrencyLimiter.'
+                    ))
+
+    schema_rel = Path('Packages/KulaCore/Sources/LocalStore/Schema.swift')
+    schema_path = root / schema_rel
+    if schema_path.is_file():
+        raw = schema_path.read_text(encoding='utf-8')
+        code = _swift_code(raw)
+        uncommented = _swift_strip_comments(raw)
+        if 'CREATE TABLE IF NOT EXISTS suspended_agent_tasks' not in uncommented:
+            errors.append(f'{schema_rel}:1: [E35] Schema must define suspended_agent_tasks table DDL')
+        else:
+            ddl_tokens = {'suspended_agent_tasks'}
+            for const_match in re.finditer(r'\blet\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"""', uncommented):
+                end_quote = uncommented.find('"""', const_match.end())
+                if end_quote != -1 and 'suspended_agent_tasks' in uncommented[const_match.end():end_quote]:
+                    ddl_tokens.add(const_match.group(1))
+            mig_match = re.search(r'\bmigrations\s*:\s*\[\s*String\s*\]\s*=\s*\[', code)
+            mig_slice = ''
+            if mig_match:
+                open_b = mig_match.end() - 1
+                close_b = _skip_balanced(code, open_b, '[', ']')
+                mig_slice = uncommented[open_b:close_b]
+            ensure_fns = _find_type_body(code, re.compile(r'\bfunc\s+ensureRequiredTables\b[^{]*\{'))
+            ensure_slice = ''
+            if ensure_fns:
+                _, _, start = ensure_fns[0]
+                open_brace = code.find('{', start)
+                span = _extract_brace_block(code, open_brace) if open_brace != -1 else None
+                if span:
+                    ensure_slice = uncommented[span[0]:span[1]]
+            if not any(tok in mig_slice for tok in ddl_tokens):
+                errors.append(f'{schema_rel}:1: [E35] suspended_agent_tasks must be registered in Schema.migrations')
+            if not any(tok in ensure_slice for tok in ddl_tokens):
+                errors.append(f'{schema_rel}:1: [E35] suspended_agent_tasks must be self-healed in Schema.ensureRequiredTables')
+
+    sweeper_rel = Path('Packages/KulaCore/Sources/ToolService/ManagedStorageSweeper.swift')
+    sweeper_path = root / sweeper_rel
+    if sweeper_path.is_file():
+        code = _swift_code(sweeper_path.read_text(encoding='utf-8'))
+        if not (re.search(r'\bSuspendedTaskStore\s*\(', code) and re.search(r'\.purgeExpired\s*\(', code)):
+            errors.append(f'{sweeper_rel}:1: [E35] ManagedStorageSweeper must invoke SuspendedTaskStore(...).purgeExpired(...)')
+
+    for rel_str in ('App/Sources/Agent/TranscriptView.swift', 'App/Sources/Agent/ChatBubbleView.swift'):
+        rel = Path(rel_str)
+        path = root / rel
+        if not path.is_file():
+            continue
+        code = _swift_code(path.read_text(encoding='utf-8'))
+        for match in re.finditer(r'\bactive\s*:', code):
+            cursor = match.end()
+            depth = 0
+            while cursor < len(code):
+                ch = code[cursor]
+                if ch in '([':
+                    depth += 1
+                elif ch in ')]':
+                    if depth == 0:
+                        break
+                    depth -= 1
+                elif ch == ',' and depth == 0:
+                    break
+                cursor += 1
+            expr = code[match.end():cursor]
+            if re.search(r'\bisRunning\b', expr) or 'formIsActive(' not in expr:
+                errors.append(_runtime_error(
+                    rel, code, match.start(),
+                    '[E35] Inline form active state must use model.formIsActive(...) without gating on global isRunning.'
+                ))
+
+    return errors
+
+
 def run_all_checks(root: Path) -> list[str]:
     checks = [
         check_toolservice_boundary,
@@ -1992,6 +2157,7 @@ def run_all_checks(root: Path) -> list[str]:
         check_menu_navigation_and_settings_bindings,
         check_resource_and_timer_leak_guards,
         check_gui_drawing_and_recursion_safety,
+        check_subagent_and_parallel_invariants,
     ]
     errors: list[str] = []
     for check in checks:
@@ -2007,7 +2173,7 @@ def main() -> int:
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
-    print('PASS: all repository rule checks passed (E1-E34)')
+    print('PASS: all repository rule checks passed (E1-E35)')
     return 0
 
 

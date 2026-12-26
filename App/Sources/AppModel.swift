@@ -643,6 +643,7 @@ final class AppModel {
     @ObservationIgnored private var activeMaintenance: Task<Void, Never>?
     @ObservationIgnored private var shuttingDown = false
     private var historyOperations = 0
+    @ObservationIgnored private var activeHistoryMaintenance: Task<Void, Never>?
     @ObservationIgnored var activeConversationIDs: Set<String> = []
     @ObservationIgnored var conversationDraftPaths: (() -> Set<String>)?
     @ObservationIgnored var onConversationHistoryDeleted: ((Set<String>) -> Void)?
@@ -667,20 +668,34 @@ final class AppModel {
         calculatorHistoryRevision &+= 1
     }
 
-    func maintainConversationHistory(now: Date = Date()) async {
-        historyOperations += 1
-        defer { historyOperations -= 1 }
-        do {
-            let protected = activeConversationIDs.union(await tools.activeAgentSessionIDs)
-            guard protected.isEmpty else { return }
-            let snapshots = SuspendedTaskStore(store)
-            _ = try await Task.detached(priority: .utility) { try snapshots.purgeExpired(now: now) }.value
-            let result = try await conversationHistory.cleanup(retention: settings.conversationRetention,
-                protecting: protected, draftPaths: conversationDraftPaths?() ?? [], now: now)
-            await historyDidDelete(result)
-        } catch {
-            conversationCleanupError = NSLocalizedString("对话历史清理失败，将自动重试。", comment: "")
+    func maintainConversationHistory(now: Date? = nil) async {
+        if now == nil, let active = activeHistoryMaintenance {
+            await active.value
+            return
         }
+        let targetNow = now ?? Date()
+        let previous = activeHistoryMaintenance
+        var box: Task<Void, Never>?
+        let task = Task { @MainActor in
+            await previous?.value
+            historyOperations += 1
+            defer {
+                historyOperations -= 1
+                if activeHistoryMaintenance == box { activeHistoryMaintenance = nil }
+            }
+            do {
+                let protected = activeConversationIDs.union(await tools.activeAgentSessionIDs)
+                guard protected.isEmpty else { return }
+                let result = try await conversationHistory.cleanup(retention: settings.conversationRetention,
+                    protecting: protected, draftPaths: conversationDraftPaths?() ?? [], now: targetNow)
+                await historyDidDelete(result)
+            } catch {
+                conversationCleanupError = NSLocalizedString("对话历史清理失败，将自动重试。", comment: "")
+            }
+        }
+        box = task
+        activeHistoryMaintenance = task
+        await task.value
     }
 
     @discardableResult func deleteConversationHistory(_ id: String) async -> Bool {

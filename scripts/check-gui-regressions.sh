@@ -52,6 +52,7 @@ run_suite "ReminderBannerRegression" python3 App/Tests/run-gui-crash-smoke.py --
 
 # 2. Agent / Chat / Markdown / Transcript / Composer suites
 run_suite "AgentReplyRegression (+Reaction/Approval)" python3 App/Tests/run-agent-reply-regression.py
+run_suite "ParallelLanesRegression" python3 App/Tests/run-agent-reply-regression.py --parallel-lanes
 run_suite "ChatFormParserRegression" python3 App/Tests/run-agent-reply-regression.py --chat-form-parser
 run_suite "ModelProviderRegression" python3 App/Tests/run-agent-reply-regression.py --model-provider
 run_suite "CalendarStreamRegression" python3 App/Tests/run-agent-reply-regression.py --calendar-stream

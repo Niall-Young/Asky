@@ -65,7 +65,8 @@ enum ParallelSubmissionDisposition: Equatable {
 extension AgentModel {
     static let maxParallelForegroundLanes = 3
     var hasAvailableParallelSlot: Bool { activeLaneOrder.count < Self.maxParallelForegroundLanes }
-    var taskID: String? { activeLaneOrder.last }
+    var runningLaneIDs: [String] { activeLaneOrder.filter { activeLanes[$0]?.isStopped == false } }
+    var taskID: String? { runningLaneIDs.last ?? activeLaneOrder.last }
     var latestLane: ActiveTaskLane? { taskID.flatMap { activeLanes[$0] } }
     var taskStartedAt: Date? { latestLane?.startedAt }
     var state: AgentTaskState? { latestLane?.state ?? lastState }
@@ -73,8 +74,9 @@ extension AgentModel {
     var longWaitStatus: AgentLongWaitNarration.Status? {
         guard let lane = latestLane else { return nil }
         if lane.longWaitStatus?.kind == .suspectedStall { return lane.longWaitStatus }
-        if activeLaneOrder.count > 1 {
-            return .init(text: String(format: NSLocalizedString("%d 项任务同步处理中…", comment: ""), activeLaneOrder.count), kind: .working)
+        let runningCount = runningLaneIDs.count
+        if runningCount > 1 {
+            return .init(text: String(format: NSLocalizedString("%d 项任务同步处理中…", comment: ""), runningCount), kind: .working)
         }
         if lane.overlappedWithParallelPeer, lane.longWaitStatus == nil {
             return .init(text: NSLocalizedString("另一项任务仍在后台处理…", comment: ""), kind: .working)
@@ -192,13 +194,19 @@ extension AgentModel {
     }
 
     func stop(taskID: String? = nil) {
-        guard let id = taskID ?? self.taskID, let lane = activeLanes[id] else { return }
+        guard let id = taskID ?? runningLaneIDs.last, let lane = activeLanes[id], !lane.isStopped else { return }
         lane.isStopped = true
         lane.state = .cancelled
         _ = lane.ledger.stop(taskID: id, currentComposerDraft: draft)
         lane.replyStream.reset()
         lane.clearLongWaitStatus()
         if let agent = app.agent, lane.submitted { Task { await agent.cancel(taskID: id) } }
+    }
+
+    func stopAll() {
+        for id in runningLaneIDs.reversed() {
+            stop(taskID: id)
+        }
     }
 
     func releaseLane(_ lane: ActiveTaskLane, completedReplyID: String?) {
@@ -213,12 +221,12 @@ extension AgentModel {
         }
         recordForMemory(cid)
         reloadConversations()
-        if let completedReplyID, app.settings.agentReplyNotifications == true { onReplyCompleted?(completedReplyID) }
         if !lane.restarting && !queuedFollowUps.isEmpty {
             let next = queuedFollowUps.removeFirst()
             syncLedgerFollowUps()
             dispatchQueuedFollowUp(next)
         } else if !isRunning && !lane.restarting {
+            if let completedReplyID, app.settings.agentReplyNotifications == true { onReplyCompleted?(completedReplyID) }
             Task { await app.maintainConversationHistory() }
         }
     }

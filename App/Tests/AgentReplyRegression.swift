@@ -6950,9 +6950,10 @@ enum AgentReplyRegression {
         model.submitPrompt("first")
         model.submitPrompt("second")
         model.submitPrompt("third")
+        model.submitPrompt("fourth")
         for _ in 0..<500 where model.isRunning { try await Task.sleep(for: .milliseconds(10)) }
         await host.shutdown()
-        precondition(!model.isRunning && model.items.filter { $0.text == "finished" }.count == 2)
+        precondition(!model.isRunning && model.items.filter { $0.text == "finished" }.count == 4)
         precondition(notified == [model.items.last!.id])
         print("AI reply notification regression passed")
     }
@@ -7003,6 +7004,8 @@ enum AgentReplyRegression {
         precondition(model.items.last?.kind == .user && model.items.last?.text == "queued follow-up")
         precondition(model.items.last?.workSeconds == nil)
         precondition(model.items.last(where: { $0.responseID == "failed" })?.workSeconds == 7)
+        model.stopAll()
+        for _ in 0..<100 where model.isRunning { try await Task.sleep(for: .milliseconds(10)) }
 
         let player = AVPlayer()
         let coordinator = NativeVideoPreview.Coordinator()

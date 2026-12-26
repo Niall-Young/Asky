@@ -62,7 +62,11 @@ extension MarkdownMemoryFolder {
             } else {
                 let target = Self.oneLine(old ?? "")
                 guard !target.isEmpty else { throw EditError.empty }
-                let positions = (start..<end).filter { Self.oneLine(lines[$0]) == target }
+                let exactPositions = (start..<end).filter { Self.oneLine(lines[$0]) == target }
+                let positions = !exactPositions.isEmpty ? exactPositions : (start..<end).filter {
+                    lines[$0].trimmingCharacters(in: .whitespaces).hasPrefix("- ")
+                        && Self.oneLine(lines[$0]).localizedCaseInsensitiveContains(target)
+                }
                 guard let i = positions.first else { throw EditError.notFound }
                 guard positions.count == 1 else { throw EditError.ambiguous }
                 if action == "remove" { lines.remove(at: i) }
@@ -98,15 +102,25 @@ public struct MemoryWriteContext: Sendable {
         userText.contains(MemoryLineKindParser.parse(MemoryExtractionSanitizer.unstamped(content)).body) ? nil : externalSource
     }
 
+    private static let genericSoulTokens: Set<String> = [
+        "以后", "以後", "今后", "今後", "每次", "始终", "始終", "一律", "永远", "永遠",
+        "回复", "回覆", "回答", "用户", "用戶", "助理", "说话", "說話", "习惯", "習慣",
+        "user", "assistant", "always", "never", "reply", "respond", "please", "from", "now"
+    ]
+
     public func authorizesSoul(_ arguments: JSONValue) -> Bool {
         let remove = arguments["action"]?.stringValue == "remove"
         let phrase = MarkdownMemoryFolder.oneLine(arguments[remove ? "old" : "content"]?.stringValue ?? "")
-        guard !phrase.isEmpty, userText.localizedCaseInsensitiveContains(phrase) else { return false }
+        guard !phrase.isEmpty else { return false }
         guard userText.range(of: #"不要修改|不要更新|不要记住|不要記住|不要改变|不要改變|不要保存|do not (?:change|update|save)|don['’]t (?:change|update|save)"#,
                              options: [.regularExpression, .caseInsensitive]) == nil else { return false }
         let cues = remove
-            ? #"删除|刪除|移除|取消|忘掉|去掉|不要再|别再|別再|remove|forget|stop|delete|削除|やめ|삭제|취소|entferne|lösche|supprime|oublie|elimina|quita|remova|apague"#
-            : #"以后|以後|今后|今後|叫我|称呼|稱呼|語氣|语气|说话|說話|人设|人設|性格|长期|長期|每次|始终|始終|一律|必须|必須|永远|永遠|回复时|回覆時|沟通风格|溝通風格|from now on|always|never|call me|address me|your (tone|style|personality)|これから|必ず|呼んで|話し方|앞으로|항상|불러|말투|ab jetzt|immer|nenne mich|désormais|toujours|appelle-moi|a partir de ahora|siempre|llámame|daqui para|sempre|me chame"#
-        return userText.range(of: cues, options: [.regularExpression, .caseInsensitive]) != nil
+            ? #"删除|刪除|移除|取消|忘掉|去掉|不要再|别再|別再|不用再|remove|forget|stop|delete|drop|削除|やめ|삭제|취소|entferne|lösche|supprime|oublie|elimina|quita|remova|apague"#
+            : #"以后|以後|今后|今後|叫我|称呼|稱呼|語氣|语气|说话|說話|人设|人設|性格|风格|風格|原则|原則|规矩|規矩|习惯|習慣|简洁|簡潔|严谨|嚴謹|长期|長期|每次|始终|始終|一律|必须|必須|永远|永遠|回复时|回覆時|沟通风格|溝通風格|from now on|always|never|call me|address me|your (?:tone|style|personality)|principle|principles|rule|habit|concise|これから|必ず|呼んで|話し方|앞으로|항상|불러|말투|ab jetzt|immer|nenne mich|désormais|toujours|appelle-moi|a partir de ahora|siempre|llámame|daqui para|sempre|me chame"#
+        guard userText.range(of: cues, options: [.regularExpression, .caseInsensitive]) != nil else { return false }
+        if userText.localizedCaseInsensitiveContains(phrase) { return true }
+        let lowerUser = userText.lowercased()
+        let meaningfulTokens = MarkdownMemoryFolder.queryTokens(phrase).filter { !Self.genericSoulTokens.contains($0) }
+        return !meaningfulTokens.isEmpty && meaningfulTokens.contains { lowerUser.contains($0) }
     }
 }
