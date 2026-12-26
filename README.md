@@ -1,90 +1,306 @@
-![Asky](docs/assets/icon-128.png)
+<a id="top"></a>
+
+<div align="center">
+
+<img src="docs/assets/icon.png" alt="Asky" width="128" height="128" />
 
 # Asky
 
-一个快捷键，搜索 Mac、找回剪贴板内容、向 AI 提问。\
-Search your Mac, reuse clipboard items, and ask AI from one native launcher.
+搜索、剪贴板与 AI，一个快捷键呼出。<br />
+Search, clipboard, and AI in one native macOS launcher.
+
+<a href="project.yml"><img src="docs/assets/badges/macos.svg" alt="macOS 14+ · Apple Silicon" height="20" /></a> <a href="Packages/KulaCore/Package.swift"><img src="docs/assets/badges/swift.svg" alt="Swift 6.2+" height="20" /></a> <a href="MCPBridge/"><img src="docs/assets/badges/mcp.svg" alt="MCP Bridge" height="20" /></a> <a href="LICENSE"><img src="docs/assets/badges/license.svg" alt="MIT License" height="20" /></a> <a href="https://github.com/Niall-Young/Asky/releases"><img src="docs/assets/badges/release.svg" alt="Downloads on GitHub Releases" height="20" /></a>
+
+[🌐 官网 / Website](https://asky.work/) · [📦 下载 / Download](https://github.com/Niall-Young/Asky/releases) · [🧩 插件文档 / Plugins](docs/plugins.md) · [📖 开发文档 / Docs](docs/development.md) · [💬 Issues](https://github.com/Niall-Young/Asky/issues)
 
 **[中文](#中文) · [English](#english)**
 
-[官网 / Website](https://asky.work/) · [下载 / Download](https://github.com/Niall-Young/Asky/releases) · [Homebrew](#homebrew) · [反馈 / Issues](https://github.com/Niall-Young/Asky/issues)
+<img src="docs/assets/launcher.png" alt="Asky 快速搜索" width="800" />
 
-`macOS 14+` · `Apple Silicon` · [MIT](LICENSE)
+</div>
 
-![Asky Launcher](docs/assets/launcher.png)
+---
 
+<a id="中文"></a>
 ## 中文
 
-从 [Releases](https://github.com/Niall-Young/Asky/releases) 下载 DMG，打开后将 Asky 拖入「应用程序」。启动后按 `⌥ Space`，输入应用或文件名，按 `Return` 打开。
+[核心功能](#核心功能) · [插件与生态](#插件skills-与双向-mcp) · [安装](#安装与快速配置) · [快捷键](#常用快捷键与指令) · [开发](#开发与项目结构)
 
 ### 核心功能
 
-- **快速搜索** — 按 `⌥ Space` 查找应用、文件和窗口，选中文件后按 `⌘ Y` 预览
-- **剪贴板历史** — 按 `⌃ ⇧ C` 找回文本、图片和文件，也能用图片里的文字搜索
-- **AI 助手** — 按 `⌃ ⇧ A` 并行提问，拖入截图或 PDF，或选中文字后用快速操作翻译、改写
-- **日常工具** — 在搜索框里输入算式、换算单位，或打开记事本、截图和窗口管理工具
-- **扩展** — 用[插件](docs/plugins.md)添加命令，通过 MCP 连接其他工具和 AI 客户端
+#### 快速搜索与 Quicklinks
 
-本地搜索和剪贴板历史离线可用。需要 AI 时，在「设置 › 智能 › 模型配置」连接兼容 OpenAI 的服务或本机命令行工具。
+按 `⌥Space`，用名称或拼音查找应用、文件、联系人、打开的窗口和前台应用的菜单命令。首页随使用习惯推荐常用项目，也可以按类别筛选，逐层浏览文件夹。
 
-按 `⌃ ⇧ Space` 语音提问，默认由 macOS 在本机转写。在「设置 › 智能 › 语音输入」可预览五款光效，也可复用已有 API 供应商或单独配置豆包语音等转写服务。选择外部服务后，录音会在停录时发给所选供应商，详见[隐私政策](PRIVACY.md)。
+本地索引遵循 `.gitignore`。同一文件有多个版本时，Asky 结合修改时间和近期使用频率，让新版排在常用旧版之前。用 `{query}` 和 `{clipboard}` 创建快速链接，就能把搜索词或剪贴板内容直接带到常用网站。
 
-### 开发与构建
+#### 剪贴板、快速预览与计算取色
 
-使用带 Swift 6.2 或更新版本的 Xcode 和 XcodeGen。[构建并启动 Debug 版](#build)需要项目指定的 Developer ID 证书。没有该证书也可以用 `./scripts/check.sh` 执行仓库检查和核心测试。
+- **剪贴板历史**在本机保存文本、图片和文件。离线 OCR 让你凭截图里的一句话找回原图，再以 PNG 或 TIFF 格式粘贴。
+- **快速预览**贯穿启动器、剪贴板、记事本和 AI 对话。按 `⌘Y` 查看文件、链接、片段或笔记。在对话中放大表格或图表后，按同一快捷键即可收起。
+- **计算与取色**直接在搜索框里完成。输入算式，或试试单位换算 `2 km to m`、汇率换算 `1 USD in JPY` 和时区换算 `UTC 8 in Tokyo`。屏幕取色器保留最近 200 种颜色，支持 HEX、RGB 和 HSL 等格式。
 
-[使用指南](https://asky.work/docs) · [开发与发布](docs/development.md) · [贡献指南](CONTRIBUTING.md) · [返回顶部](#asky)
+#### 原生 AI 助手
 
----
+连接本机的 Codex、Claude Code、Cursor、OpenCode 2 或兼容 OpenAI 的服务。拖入截图、PDF，或链接当前应用窗口，让 AI 结合画面和窗口内容回答。
 
-## English
+- **单窗并行**　最多 3 个任务在同一窗口独立流式回复，可随时对其中一路补充指令或叫停。内联表单等待填写时释放运行资源，上滚填完即可继续，其他任务照常进行。
+- **并行调研**　联网检索无需额外搜索密钥。一次调研可同时查证最多 4 个问题，子任务只读且不会再派生任务。
+- **长期记忆**　保留多种语言的原话，换一种语言提问也能找回上下文。在对话里提出新的偏好，助手就能更新 `SOUL.md` 中的人设。
+- **处理结果**　原生矢量 Mermaid 图表可放大查看、导出 PNG，表格可一键复制或导出 CSV。回复还可保存为 Skill 或移交编程助手。
+- **跨应用操作**　选中文字，用全局「快速操作」翻译、改写或总结。对话可联动 Apple 日历、提醒事项、备忘录、通讯录和地图，也能起草短信。
 
-Download the DMG from [Releases](https://github.com/Niall-Young/Asky/releases), open it, and drag Asky into Applications. Launch Asky, press `⌥ Space`, type an app or file name, and press `Return` to open it.
+#### 内置效率工具
 
-### Features
+- **[记事本](docs/notepad.md)**　用 `⌥N` 呼出实时 Markdown 浮窗，支持代码高亮、任务列表和插图。按 `⌘P` 检索标题或正文，或用 `ns` 在启动器中并排浏览笔记列表与预览。
+- **[文本片段](docs/snippets.md)**　在双栏编辑器中编写富文本、设置标签和动态占位符。按标签筛选常用回复，或在其他应用里输入关键词自动展开。
+- **截图与「截图问 AI」**　用 `capa` 直接截取当前外部应用窗口并带入 AI 对话。截图可冻结多屏、吸附窗口、放大像素，支持自动识别固定顶栏和底栏的长截图 `capl`、贴图置顶 `capp` 和离线取字 `capo`。用箭头、步骤编号或马赛克标注，再从 25 套渐变、内置壁纸和自选图片中挑选背景。
+- **日历**显示今天起的日程和下一场会议倒计时，也支持新建日程。用**窗口管理**的分屏命令排列窗口，保存为场景后即可一键恢复多个窗口的布局。
+- **系统动作**让你从原生液态玻璃菜单栏面板切换外观、调节音量和控制播放。**浏览器搜索**无需扩展，可在本机只读搜索 Chrome、Safari、Dia 和 ego(lite) 的标签页、书签与近 90 天历史。
 
-- **Search** — Press `⌥ Space` to find apps, files, and windows. Select a file and press `⌘ Y` to preview it.
-- **Clipboard history** — Press `⌃ ⇧ C` to find text, images, and files. Search by text inside images, too.
-- **AI assistant** — Press `⌃ ⇧ A` to ask questions in parallel or drop in a screenshot or PDF. Use Quick Actions to translate or rewrite selected text.
-- **Everyday tools** — Calculate and convert units in the search field, take screenshots, jot down notes, or arrange windows.
-- **Extensions** — Add commands with [plugins](docs/plugins.md) or connect tools and AI clients via MCP.
+#### iCloud 同步、备份与隐私
 
-Local search and clipboard history work offline. To use AI, connect an OpenAI-compatible service or a local CLI in **Settings › Intelligence › Model Configuration**.
+开启 iCloud 同步后，Asky 通过 CloudKit 或 iCloud 云盘在多台 Mac 间双向同步笔记与配图、文本片段、AI 记忆、人设及通用设置。每次只同步变更内容，笔记发生冲突时自动保留副本。另可将 12 类配置备份为 JSON，用 20 周热力图回顾启动器和 AI 使用情况。
 
-Press `⌃ ⇧ Space` to ask by voice. macOS transcribes on device by default. In **Settings › Intelligence › Voice Input**, preview five glow effects, reuse an existing API provider or set up a dedicated service such as Doubao Voice.
+Asky 使用 SwiftUI 和 AppKit 构建，支持 8 种界面语言与 macOS 26+ 液态玻璃。搜索和剪贴板历史离线可用，API Key 仅保存在本机钥匙串。Asky 不向作者服务器上传用户数据，AI 请求可能发往你配置的服务。详见[隐私政策](PRIVACY.md)。
 
-If you choose an external service, Asky sends the audio to that provider when recording stops. See the [privacy policy](PRIVACY.md) (Chinese).
+### 插件、Skills 与双向 MCP
 
-### Development
+- **插件**可从本地或 GitHub Release 安装和更新，发布包通过 SHA-256 校验。[API v4](docs/plugin-ui.md) 将 TSX 组件渲染为原生界面，[API v2](docs/plugins.md) 支持原生可执行插件。浏览[全部示例](examples/plugins/)，从[静态列表](examples/plugins/symbols/symbols.json)、[交互表单](examples/plugins/studio/src/index.tsx)或 [Swift 插件](examples/plugins/native-echo/asky-plugin.json)开始。
+- **本机 Skills 与 CLI**　Asky 自动发现 `~/.agents/skills`、`~/.codex/skills` 和 `~/.claude/skills` 下的技能，按需读取 `SKILL.md`。可分别授权 `gh`、`orca`、`lark-cli` 等命令。Asky 根据参数识别只读操作，直接调用程序，无需 Shell。
+- **接入外部 MCP**　内置 AI 可通过 stdio、Streamable HTTP 或 SSE 调用工具。远程服务支持 OAuth，令牌保存在钥匙串。启用超过 24 个工具时，Asky 按需检索加载。
+- **向外提供 Asky 能力**　通过 `asky-mcp` 一键连接 Claude Code、Claude Desktop、Cursor、Codex 或 OpenCode。按客户端管理五组权限，涵盖内容与效率、操控与状态、个人敏感数据、扩展与命令行，以及 Apple 与系统原生能力。所有外部写操作均需在 Asky 原生弹窗中确认。
 
-Use Xcode with Swift 6.2 or later and XcodeGen. The [build commands](#build) require the project's Developer ID signing certificate. Without it, you can still run `./scripts/check.sh` for repository checks and core tests.
+### 安装与快速配置
 
-[User guide](https://asky.work/docs) (Chinese) · [Development and releases](docs/development.md#english) · [Contributing](CONTRIBUTING.md#english) · [Back to top](#asky)
-
----
-
-## Homebrew
+适用于搭载 **Apple Silicon** 且运行 **macOS 14 Sonoma 或更高版本** 的 Mac。可通过 Homebrew 安装。
 
 ```sh
 brew tap niall-young/asky https://github.com/Niall-Young/Asky.git
 brew install --cask niall-young/asky/asky
 ```
 
-## Build
+也可从 [Releases](https://github.com/Niall-Young/Asky/releases) 下载 DMG，将 Asky 拖入「应用程序」。发行版经开发者签名和 Apple 公证，内置自动更新，安装更新前校验 SHA-256 和签名。
 
-在仓库根目录构建并启动 Debug 版。\
-Build and launch Asky Debug from the repository root.
+1. **唤起**　从菜单栏或按 `⌥Space` 打开搜索，输入应用名并按 `Return`。
+2. **授权**　按需为自动粘贴和窗口管理开启辅助功能，为截图开启屏幕录制权限。
+3. **快捷键**　在「设置 › 快捷键」录制组合键或双击修饰键，也可自定义指令词。
+4. **AI（可选）**　在「设置 › 智能 › 模型配置」连接已登录的本机 CLI 或模型服务。
+
+### 常用快捷键与指令
+
+| 功能 | 默认快捷键与指令 |
+| --- | --- |
+| 快速搜索 | `⌥Space` 唤起，`app` 应用，`file` 文件，`menu` 菜单 |
+| 剪贴板历史 | `⌃⇧C` 或 `cb` |
+| AI 对话 | `⌃⇧A` 打开，`⌘↵` 转向 |
+| 记事本 | `⌥N` 或 `note` 打开，`nc` 新建，`ns` 搜索 |
+| 快速预览 | `⌘Y` 预览，`⌘K` 更多操作 |
+| 截图 | `cap` 选区或窗口，`capl` 长图，`capf` 全屏 |
+| 截图处理 | `capo` 取字，`capp` 贴图，`capa` 截图问 AI |
+| 文本片段 | `sn` 搜索，`snc` 新建，`snm` 管理 |
+| 快速链接 | `ql` 搜索，`qlc` 新建 |
+| 日历 | `cal` 日程，`cals` 搜索，`caln` 新建 |
+| 联系人 | `contact` 搜索，`newcontact` 新建 |
+| 窗口 | `⌃⇧W` 或 `sw` 搜索，`wm` 分屏与场景 |
+| 系统 | `sa` 系统动作，`ss` 系统设置 |
+| 浏览器 | `bm` 书签，`st` 标签页，`hy` 历史 |
+| 计算与取色 | `calc` 计算历史，`co` 取色，`coh` 取色历史 |
+| 终端与网页 | `> pwd` 终端命令，`go Swift` 网页搜索 |
+
+<details><summary><b>URL Scheme（<code>asky://</code>）</b></summary>
+
+在启动器用 `⇧⌘C` 复制深层链接，供 Apple 快捷指令或终端 `open` 调用。`q` 可省略，最多 512 个字符。分享前请检查参数。
+
+| 链接 | 用途 |
+| --- | --- |
+| `asky://search?q=swift` | 快速搜索 |
+| `asky://clipboard?q=hello` | 搜索剪贴板 |
+| `asky://windows?q=Xcode` | 搜索打开的窗口 |
+| `asky://note/<UUID>` | 打开笔记 |
+| `asky://chat?prompt=Hello&new=1` | 新建对话并预填草稿，不自动发送 |
+| `asky://settings/<tab>` | 打开[设置页](Packages/KulaCore/Sources/Router/AskyURLRoute.swift)，如 `iCloudSync` 或 `mcp` |
+| `asky://color-picker` | 启动屏幕取色 |
+| `asky://command/files?q=PDF` 或 `asky://command/go?q=Swift` | 搜索文件或网页 |
+| `asky://contact/<id>` | 在 Asky 中定位联系人 |
+| `asky://window-command/left-half` | 将窗口移到左半屏 |
+| `asky://window-room/<UUID>` | 恢复窗口场景 |
+| `asky://system-action/lock-screen` | 锁定屏幕 |
+| `asky://system-setting/trackpad` | 打开触控板设置 |
+| `asky://quicklink/<UUID>?q=Asky` | 带参数打开快速链接 |
+| `asky://quick-action/<id>` | 对选中文字执行快速操作 |
+| `asky://snippet/<id>` | 展开文本片段 |
+| `asky://shortcut/<name>` | 按名称运行 Apple 快捷指令 |
+| `asky://plugin/<plugin-id>/<command>?q=swift` | 运行已启用的插件指令 |
+
+外部链接不能运行终端命令或退出 Asky。指令携带参数或涉及系统操作时，首次运行需确认。
+
+</details>
+
+### 开发与项目结构
+
+构建需要 **Xcode（Swift 6.2+）** 和 [XcodeGen](https://github.com/yonaskolb/XcodeGen)。默认 Debug 构建需要项目指定的 Developer ID 证书。
 
 ```sh
-brew install xcodegen
-xcodegen generate
+brew install xcodegen && xcodegen generate
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
 xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
   -derivedDataPath build/DerivedData build
 ./scripts/open-debug.sh
 ```
 
-- [App/](App/) — 原生界面与交互 / SwiftUI and AppKit interface
-- [Packages/KulaCore/](Packages/KulaCore/) — 核心逻辑与系统集成 / Core logic and system integrations
-- [MCPBridge/](MCPBridge/) — 连接外部 AI 客户端 / MCP bridge for AI clients
-- [examples/plugins/](examples/plugins/) — 插件示例 / Sample plugins
+运行 `./scripts/check.sh` 检查仓库规则、代码健康和变更，构建 MCPBridge 并运行 KulaCore 测试。Debug 构建后可用 `./scripts/run-stress.sh --tier quick --suite all` 进行[压测](App/Tests/Stress/README.md)。
+
+| 目录 | 职责 |
+| --- | --- |
+| [`App/`](App/) | SwiftUI 与 AppKit 界面及交互 |
+| [`Packages/KulaCore/`](Packages/KulaCore/) | 搜索、存储、AI 与系统集成 |
+| [`MCPBridge/`](MCPBridge/) | 本地 `asky-mcp` 桥接服务 |
+| [`PluginSupport/`](PluginSupport/) | API v1 JavaScript 插件兼容脚本 |
+| [`examples/plugins/`](examples/plugins/) | API v4 界面与 API v2 原生插件示例 |
+| [`docs/films/pulse/`](docs/films/pulse/) | 宣传片动画、原创配乐与渲染说明 |
+
+[使用指南](https://asky.work/docs) · [开发与发布](docs/development.md) · [参与贡献](CONTRIBUTING.md) · [MIT 许可证](LICENSE) · [返回顶部 ↑](#top)
+
+---
+
+<a id="english"></a>
+## English
+
+[Features](#core-features) · [Plugins](#plugins-skills--mcp) · [Install](#installation--setup) · [Shortcuts](#shortcuts--commands) · [Development](#development--project-structure)
+
+### Core Features
+
+#### Quick Search and Quicklinks
+
+Press `⌥Space` to find apps, files, contacts, open windows, and menu commands in the active app. Search by name or Pinyin, filter by category, or browse folders. Suggestions adapt to what you open most often.
+
+The local index respects `.gitignore`. When you save a new revision, Asky weighs modification dates and recent use so the latest file can take the old favorite’s place. Build Quicklinks with `{query}` and `{clipboard}` to send a search term or copied text straight to a website.
+
+#### Clipboard, Quick Preview, and calculations
+
+- **Clipboard history** keeps text, images, and files on your Mac. Find a screenshot by a phrase inside it with offline OCR, then paste it as PNG or TIFF.
+- **Quick Preview** works across the launcher, clipboard, Notepad, and AI chat. Press `⌘Y` to preview files, links, snippets, or notes. The same shortcut closes expanded tables and diagrams in chat.
+- **Calculator and color picker** work from the search field. Enter an expression or convert units, currencies, and time zones with `2 km to m`, `1 USD in JPY`, or `UTC 8 in Tokyo`. Pick a screen color in HEX, RGB, or HSL and revisit your last 200 colors.
+
+#### Native AI assistant
+
+Connect a local CLI such as Codex, Claude Code, Cursor, or OpenCode 2, or use an OpenAI-compatible service. Drop in a screenshot or PDF, or link the active app to share its window and context.
+
+- **Run up to three tasks in one window.** Each reply streams independently. Steer or stop one task without interrupting the others. An unanswered form frees up its task slot. Scroll back and fill it in to resume.
+- **Research in parallel.** Web search works without a separate API key. The assistant can investigate up to four questions at once with read-only tasks that cannot spawn further tasks.
+- **Keep your own words.** Long-term memory preserves the original phrasing across languages. Ask in another language to recall it, or update the assistant’s persona in `SOUL.md` as you chat.
+- **Reuse an answer.** Zoom into native vector Mermaid diagrams and export PNGs. Copy a table in one click or export CSV. Save a reply as a Skill or hand it off to a coding assistant.
+- **Work across apps.** Use global Quick Actions to translate, rewrite, or summarize selected text. Chat connects to Apple Calendar, Reminders, Notes, Contacts, and Maps, and can draft texts in Messages.
+
+#### Built-in tools
+
+- **[Notepad](docs/notepad.md)** opens a floating live Markdown editor with `⌥N`. Add highlighted code blocks, task lists, and images, then search with `⌘P` or use `ns` for a two-pane preview.
+- **[Snippets](docs/snippets.md)** combines a rich-text editor with tags and dynamic placeholders. Filter by tag or type a keyword to expand a snippet in another app.
+- **Screenshots and Ask AI** bring the active window into a chat draft with `capa`. Freeze all displays, snap to windows, magnify pixels, or capture a scrolling page with fixed header and footer detection (`capl`). Pin (`capp`), extract text offline (`capo`), or add arrows, numbered steps, and blur over a choice of 25 gradients, wallpapers, or custom backgrounds.
+- **Calendar** shows events from today onward, counts down to the next one, and lets you add events. Use **Window Management** to tile windows and save a layout as a Window Room to restore it in one action.
+- **System Actions** put appearance, volume, and playback controls in a native Liquid Glass menu bar panel. **Browser Search** finds tabs, bookmarks, and the last 90 days of history locally in Chrome, Safari, Dia, and ego(lite) with read-only access and no extensions.
+
+#### iCloud sync, backup, and privacy
+
+Opt in to incremental, two-way sync over CloudKit or iCloud Drive for notes and images, snippets, AI memory and persona, and shared settings. Conflicting notes get separate copies. Back up 12 categories of settings to JSON and review launcher and AI activity on a 20-week heatmap.
+
+Built with SwiftUI and AppKit, Asky supports eight interface languages and Liquid Glass on macOS 26+. Local search and clipboard history work offline. API keys are stored only in the local Keychain. Asky sends no user data to the developer’s servers. AI requests may reach your configured provider. See the [privacy policy](PRIVACY.md).
+
+### Plugins, Skills & MCP
+
+- **Plugins** install and update locally or from GitHub Releases with SHA-256 verification. [API v4](docs/plugin-ui.md) renders TSX components as native views. [API v2](docs/plugins.md) runs native executables. Explore [all examples](examples/plugins/), including a [static list](examples/plugins/symbols/symbols.json), [interactive forms](examples/plugins/studio/src/index.tsx), and a [Swift plugin](examples/plugins/native-echo/asky-plugin.json).
+- **Local Skills and CLIs** are available to the assistant. Asky scans `~/.agents/skills`, `~/.codex/skills`, and `~/.claude/skills`, reading each `SKILL.md` on demand. Authorize commands such as `gh`, `orca`, or `lark-cli` individually. Asky checks arguments for read-only operations and passes them directly to the executable without a shell.
+- **Connect external MCP servers** over stdio, Streamable HTTP, or SSE. Remote servers support OAuth with tokens stored in Keychain. When more than 24 tools are enabled, Asky looks them up on demand.
+- **Expose Asky to other clients** through `asky-mcp`. Connect Claude Code, Claude Desktop, Cursor, Codex, or OpenCode in one click. Grant each client access across five groups covering productivity, controls and status, sensitive data, extensions and CLI tools, and Apple apps and system services. Every external write requires confirmation in a native Asky dialog.
+
+### Installation & Setup
+
+Requires **macOS 14 Sonoma or later** on **Apple Silicon**. Install with Homebrew.
+
+```sh
+brew tap niall-young/asky https://github.com/Niall-Young/Asky.git
+brew install --cask niall-young/asky/asky
+```
+
+Or download the DMG from [Releases](https://github.com/Niall-Young/Asky/releases) and drag Asky into Applications. The developer signs each release and Apple notarizes it. The built-in updater verifies the SHA-256 checksum and developer signature before installation.
+
+1. **Launch** from the menu bar or press `⌥Space`, type an app name, and press `Return`.
+2. **Grant permissions** as needed. Accessibility enables auto-paste and window management. Screen Recording enables capture.
+3. **Set shortcuts** in Settings › Shortcuts. Record a key combination, double-tap a modifier, or customize command keywords.
+4. **Connect AI (optional)** in Settings › Intelligence › Model Configuration with a signed-in CLI or a model provider.
+
+### Shortcuts & Commands
+
+| Feature | Default shortcuts and keywords |
+| --- | --- |
+| Quick Search | `⌥Space` open, `app` apps, `file` files, `menu` menu commands |
+| Clipboard history | `⌃⇧C` or `cb` |
+| AI chat | `⌃⇧A` open, `⌘↵` steer |
+| Notepad | `⌥N` or `note` open, `nc` create, `ns` search |
+| Quick Preview | `⌘Y` preview, `⌘K` more actions |
+| Screenshots | `cap` region or window, `capl` scrolling, `capf` full screen |
+| Screenshot tools | `capo` OCR, `capp` pin, `capa` ask AI |
+| Snippets | `sn` search, `snc` create, `snm` manage |
+| Quicklinks | `ql` search, `qlc` create |
+| Calendar | `cal` agenda, `cals` search, `caln` create |
+| Contacts | `contact` search, `newcontact` create |
+| Windows | `⌃⇧W` or `sw` search, `wm` tiling and rooms |
+| System | `sa` actions, `ss` settings |
+| Browsers | `bm` bookmarks, `st` tabs, `hy` history |
+| Math and colors | `calc` calculation history, `co` pick color, `coh` color history |
+| Terminal and web | `> pwd` terminal command, `go Swift` web search |
+
+<details><summary><b>URL Scheme (<code>asky://</code>)</b></summary>
+
+Press `⇧⌘C` in the launcher to copy a deep link for Apple Shortcuts or `open` in Terminal. The optional `q` parameter accepts up to 512 characters. Review arguments before sharing.
+
+| Link | Action |
+| --- | --- |
+| `asky://search?q=swift` | Search the launcher |
+| `asky://clipboard?q=hello` | Search clipboard history |
+| `asky://windows?q=Xcode` | Find open windows |
+| `asky://note/<UUID>` | Open a note |
+| `asky://chat?prompt=Hello&new=1` | Start a new chat with an unsent draft |
+| `asky://settings/<tab>` | Open a [settings tab](Packages/KulaCore/Sources/Router/AskyURLRoute.swift) such as `iCloudSync` or `mcp` |
+| `asky://color-picker` | Pick a screen color |
+| `asky://command/files?q=PDF` or `asky://command/go?q=Swift` | Search files or the web |
+| `asky://contact/<id>` | Find a contact |
+| `asky://window-command/left-half` | Tile a window to the left |
+| `asky://window-room/<UUID>` | Restore a Window Room |
+| `asky://system-action/lock-screen` | Lock the screen |
+| `asky://system-setting/trackpad` | Open Trackpad settings |
+| `asky://quicklink/<UUID>?q=Asky` | Open a Quicklink with a query |
+| `asky://quick-action/<id>` | Run a Quick Action on selected text |
+| `asky://snippet/<id>` | Expand a snippet |
+| `asky://shortcut/<name>` | Run an Apple shortcut by name |
+| `asky://plugin/<plugin-id>/<command>?q=swift` | Run an enabled plugin command |
+
+External links cannot run terminal commands or quit Asky. Commands with arguments or system actions require consent on first use.
+
+</details>
+
+### Development & Project Structure
+
+Build with **Xcode (Swift 6.2+)** and [XcodeGen](https://github.com/yonaskolb/XcodeGen). The default Debug build requires the project’s Developer ID certificate.
+
+```sh
+brew install xcodegen && xcodegen generate
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
+  -derivedDataPath build/DerivedData build
+./scripts/open-debug.sh
+```
+
+Run `./scripts/check.sh` for repository rules, code health, diff review, the MCPBridge build, and KulaCore tests. After a Debug build, run `./scripts/run-stress.sh --tier quick --suite all` for [stress tests](App/Tests/Stress/README.md).
+
+| Directory | Responsibility |
+| --- | --- |
+| [`App/`](App/) | SwiftUI and AppKit interface and interactions |
+| [`Packages/KulaCore/`](Packages/KulaCore/) | Search, storage, AI, and system integrations |
+| [`MCPBridge/`](MCPBridge/) | Local `asky-mcp` bridge |
+| [`PluginSupport/`](PluginSupport/) | Compatibility scripts for API v1 JavaScript plugins |
+| [`examples/plugins/`](examples/plugins/) | API v4 UI and API v2 native plugin examples |
+| [`docs/films/pulse/`](docs/films/pulse/) | Product film animation, original score, and rendering guide |
+
+[User guide](https://asky.work/docs) · [Development and releases](docs/development.md#english) · [Contributing](CONTRIBUTING.md#english) · [MIT License](LICENSE) · [Back to top ↑](#top)

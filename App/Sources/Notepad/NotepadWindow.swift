@@ -70,6 +70,9 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
     private static let minimumSize = NSSize(width: 340, height: 320)
 
     private let app: AppModel
+    var presentPreview: (NoteItem, URL) -> Void = { note, directory in
+        ContentPreviewWindow.shared.showMarkdown(text: note.content, directory: directory, title: NotepadMarkdown.title(of: note))
+    }
     private var panel: NotepadPanel?
     private var presentationTask: Task<Void, Never>?
     private var isApplyingFrame = false
@@ -312,6 +315,19 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
     private func handleKeyEvent(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
         let keyCode = event.keyCode
+
+        if model.picker == nil, !model.showingPostDeleteEmptyState, app.preferences.shortcut(.launcherPreview).matches(event) {
+            guard !event.isARepeat else { return true }
+            let preview = ContentPreviewWindow.shared
+            if preview.isVisible {
+                preview.close()
+            } else {
+                model.editor?.flushPendingEdit(force: true)
+                let note = NoteItem(content: model.draftText)
+                presentPreview(note, app.store.root)
+            }
+            return true
+        }
 
         if flags == [.command, .shift], keyCode == UInt16(kVK_ANSI_K) {
             if model.picker == .actions { model.closePicker() } else { model.openActions() }

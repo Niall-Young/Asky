@@ -47,7 +47,8 @@ struct NotepadSearchBrowser: View {
                     if let note = model.selectedNotepadNote {
                         NotepadSearchDetailView(
                             note: note,
-                            fileDirectory: model.app.store.root
+                            fileDirectory: model.app.store.root,
+                            onCopyToast: { model.showToast(L10n.text("复制成功"), kind: .success) }
                         )
                         .id(note.id)
                     }
@@ -73,7 +74,7 @@ struct NotepadSearchBrowser: View {
             Divider()
             ForEach(model.notepadSearchOperations(for: row.note), id: \.self) { operation in
                 let action = operation.action(pinned: row.note.isPinned)
-                Button(role: action.isNegative ? .destructive : nil) {
+                Button {
                     if let position = model.notepadSearchRows.firstIndex(where: { $0.id == row.note.id }) {
                         model.selection = position
                     }
@@ -89,6 +90,7 @@ struct NotepadSearchBrowser: View {
 private struct NotepadSearchDetailView: View {
     let note: NoteItem
     let fileDirectory: URL
+    let onCopyToast: () -> Void
 
     private var hasContent: Bool {
         !note.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -116,6 +118,8 @@ private struct NotepadSearchDetailView: View {
             AskyScrollView {
                 ChatMarkdownView(text: note.content, fileDirectory: fileDirectory)
                     .environment(\.chatMarkdownSurface, .glass)
+                    .environment(\.chatIsInsidePreviewModal, true)
+                    .environment(\.chatRichCopyToastAction, onCopyToast)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, GlassWindowLayout.contentInset)
                     .padding(.vertical, GlassWindowLayout.contentInset)

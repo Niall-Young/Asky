@@ -31,7 +31,7 @@ struct SnippetBrowser: View {
                    rows: model.snippetRows, iconBox: { _ in Snippet.listGlyph }) { snippet in
             ForEach(model.snippetOperations, id: \.self) { operation in
                 let action = operation.action
-                Button(role: action.isNegative ? .destructive : nil) {
+                Button {
                     guard let position = model.snippetRows.firstIndex(where: { $0.id == snippet.id }) else { return }
                     model.selection = position
                     model.performSnippetOperation(operation)

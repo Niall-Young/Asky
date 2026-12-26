@@ -3,6 +3,23 @@ import Contracts
 import DirectActions
 import ToolService
 
+enum LauncherQuickPreview {
+    case file(PreviewFile, label: String)
+    case markdown(text: String, directory: URL, title: String, copyText: String)
+    case text(text: String, title: String, copyText: String, transient: Bool = false)
+    case color(ScreenColor, title: String, copyText: String)
+    case calculation(expression: String, answer: String, title: String)
+
+    static func plugin(page: PluginPage, item: PluginPage.Item?) -> Self? {
+        guard page.type != "form" else { return nil }
+        let text = page.type == "detail" ? page.text : item?.detail
+        guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        // Plugin previews have no document directory. Never resolve relative images against other temp files.
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        return .markdown(text: text, directory: directory, title: item?.title ?? page.title ?? L10n.text("预览"), copyText: text)
+    }
+}
+
 extension LauncherModel {
     static let fillAnswerShortcut = LauncherActionShortcut(code: 36, modifiers: 256, label: "⌘ ↵")
     static let copyCalculationShortcut = LauncherActionShortcut(code: 36, modifiers: 768, label: "⇧⌘ ↵")
@@ -252,8 +269,56 @@ extension LauncherModel {
     var finderLauncherAction: LauncherAction? { nil }
 
     var selectedPreviewFile: PreviewFile? {
-        guard let result = selectedActionResult, result.source == .file, result.target.kind != Self.fileSearchKind else { return nil }
-        return ToolService.launcherFileSelection(at: result.target.identifier).preview
+        guard let result = selectedActionResult else { return nil }
+        if result.source == .file, result.target.kind != Self.fileSearchKind {
+            return ToolService.launcherFileSelection(at: result.target.identifier).preview
+        }
+        guard let link = quicklink(for: result), link.targetKind == .localPath,
+              !link.supportsQuery || result.target.kind == "quicklink-expanded" else { return nil }
+        // Search already resolved clipboard/query substitutions. Preview exactly that target.
+        let path = result.subtitle.isEmpty ? (try? link.resolve().get().url.path) : result.subtitle
+        guard let path, !path.isEmpty else { return nil }
+        return ToolService.launcherFileSelection(at: path).preview
+    }
+
+    var quickPreviewPayload: LauncherQuickPreview? {
+        guard activeForm == nil, terminal == nil, calendarBrowser == nil else { return nil }
+        if let session = pluginUI {
+            guard let page = session.page else { return nil }
+            let item = session.rows.indices.contains(selection) ? session.rows[selection] : nil
+            return .plugin(page: page, item: item)
+        }
+        guard !hasStaleResults else { return nil }
+        if let note = selectedNotepadNote {
+            return .markdown(text: note.content, directory: app.store.root,
+                             title: NotepadMarkdown.title(of: note), copyText: note.content)
+        }
+        guard let result = selectedActionResult else { return nil }
+        if let file = selectedPreviewFile { return .file(file, label: file.url?.lastPathComponent ?? result.title) }
+        if let link = quicklink(for: result) {
+            guard link.targetKind != .localPath else { return nil }
+            let target = result.subtitle.isEmpty ? link.template : result.subtitle
+            return .text(text: target, title: result.title.isEmpty ? link.name : result.title, copyText: target)
+        }
+        if result.source == .bookmark || result.source == .browserHistory || result.source == .link {
+            let target = result.target.identifier
+            guard isPermitted(result), let url = URL(string: target), url.scheme != nil else { return nil }
+            return .text(text: target, title: result.title.isEmpty ? (url.host ?? target) : result.title,
+                         copyText: target, transient: result.source == .browserHistory)
+        }
+        if let snippet = selectedSnippet {
+            return .text(text: snippet.content, title: snippet.name, copyText: snippet.content)
+        }
+        if let entry = colorEntry(for: result) {
+            return .color(entry.color, title: L10n.text("颜色", table: .clipboard), copyText: result.title)
+        }
+        if result.target.kind == "calculator-history", case .copy(let value) = result.primaryAction {
+            return .calculation(expression: result.title, answer: value, title: L10n.text("计算结果"))
+        }
+        if let calculation = selectedCalculationAnswer {
+            return .calculation(expression: calculation.expression, answer: calculation.answer, title: L10n.text("计算结果"))
+        }
+        return nil
     }
 
     var previewLauncherAction: LauncherAction? {
@@ -570,7 +635,7 @@ extension LauncherModel {
             else { selection = min(previousSelection, max(0, results.count - 1)) }
         case .enterFolder: _ = enterSelectedFolder()
         case .previewFile:
-            if let file = selectedPreviewFile { onPreviewFile(file) }
+            if let file = selectedPreviewFile { onQuickPreview(.file(file, label: file.url?.lastPathComponent ?? "")) }
         case .copyFile: _ = copySelectedFile()
         case .copyPath: _ = copySelectedPath()
         case .copyFileName: _ = copySelectedFileName()

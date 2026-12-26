@@ -2449,10 +2449,8 @@ struct ChatCodeBlock: View {
     var standaloneInBubble = false
     var compactQuote = false
     var isStreaming = false
-    @State private var copied = false
-    @State private var copiedPNG = false
+    @Environment(\.chatRichCopyToastAction) private var richCopyToast
     @State private var showingMermaidSource = false
-    @State private var hoveredAction: String?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -2500,34 +2498,6 @@ struct ChatCodeBlock: View {
         useTranslucentSurface
             ? ThemeColor.kBorder.color(for: scheme)
             : SolidWindowPalette.cardBorder(scheme, contrast: contrast)
-    }
-
-    @ViewBuilder
-    private func headerIconButton(
-        id: String,
-        helpText: String,
-        action: @escaping () -> Void,
-        @ViewBuilder icon: () -> some View
-    ) -> some View {
-        let hovered = hoveredAction == id
-        Button(action: action) {
-            icon()
-                .frame(width: 16, height: 16)
-                .padding(4)
-                .foregroundStyle(hovered ? ThemeColor.kText : ThemeColor("iconSubtlest"))
-                .background {
-                    if hovered {
-                        Circle().fill(ThemeColor.kInteractionHover)
-                    }
-                }
-                .contentShape(Circle())
-        }
-        .buttonStyle(.pressless)
-        .onHover { inside in
-            if inside { hoveredAction = id } else if hoveredAction == id { hoveredAction = nil }
-        }
-        .help(helpText)
-        .accessibilityLabel(helpText)
     }
 
     private var mermaidModeToggle: some View {
@@ -2637,57 +2607,30 @@ struct ChatCodeBlock: View {
                     .lineLimit(1)
             }
             HStack(spacing: 4) {
-                if let mermaid {
-                    mermaidModeToggle
-                    if !showingMermaidSource {
-                        headerIconButton(
-                            id: "mermaid-copy-png",
-                            helpText: copiedPNG ? CaptureMermaidCopy.copiedPNG : CaptureMermaidCopy.copyPNG,
-                            action: {
-                                copiedPNG = ChatMermaidActions.copyPNG(diagram: mermaid, scheme: scheme, contrast: contrast)
-                            }
-                        ) {
-                            if copiedPNG { Image(mingCute: "checkmark", size: 14) }
-                            else { Image("ChatCopy").resizable().scaledToFit().frame(width: 14, height: 14) }
-                        }
-                        headerIconButton(
-                            id: "mermaid-export-png",
-                            helpText: CaptureMermaidCopy.exportPNG,
-                            action: {
-                                ChatMermaidActions.exportPNG(diagram: mermaid, scheme: scheme, contrast: contrast)
-                            }
-                        ) {
-                            Image(mingCute: "arrow.down.to.line", size: 14)
-                        }
-                        headerIconButton(
-                            id: "mermaid-zoom",
-                            helpText: CaptureMermaidCopy.zoomPreview,
-                            action: {
-                                ChatMermaidActions.zoomInPreview(diagram: mermaid, scheme: scheme, contrast: contrast)
-                            }
-                        ) {
-                            Image(mingCute: "arrow.up.left.and.arrow.down.right", size: 14)
-                        }
-                    }
-                }
-                if !showingDiagram {
-                    headerIconButton(
-                        id: "code-copy",
-                        helpText: copied ? L10n.text("已复制代码") : L10n.text("复制代码"),
-                        action: {
-                            copied = MessageClipboard.copy(codeContent)
-                        }
-                    ) {
-                        if copied { Image(mingCute: "checkmark", size: 14) }
-                        else { Image("ChatCopy").resizable().scaledToFit().frame(width: 14, height: 14) }
-                    }
+                if mermaid != nil { mermaidModeToggle }
+                if let mermaid, showingDiagram {
+                    ChatRichBlockActionBar(
+                        previewHelp: CaptureMermaidCopy.zoomPreview, copyHelp: CaptureMermaidCopy.copyPNG,
+                        onPreview: { ChatMermaidActions.zoomInPreview(diagram: mermaid, scheme: scheme, contrast: contrast) },
+                        onCopy: { ChatMermaidActions.copyPNG(diagram: mermaid, scheme: scheme, contrast: contrast) }
+                    )
+                } else {
+                    ChatRichBlockActionBar(
+                        copyHelp: L10n.text("复制代码"),
+                        onPreview: ChatRichBlockActionBar.needsCodePreview(codeContent) ? {
+                            ContentPreviewWindow.shared.showCode(text: codeContent, language: syntaxLanguage, title: languageLabel)
+                        } : nil,
+                        onCopy: { MessageClipboard.copy(codeContent) }
+                    )
                 }
             }
             if let mermaid, !showingMermaidSource {
                 ChatMermaidCanvasView(
                     diagram: mermaid,
                     onCopyPNG: {
-                        copiedPNG = ChatMermaidActions.copyPNG(diagram: mermaid, scheme: scheme, contrast: contrast)
+                        ChatRichBlockActionBar.copy({
+                            ChatMermaidActions.copyPNG(diagram: mermaid, scheme: scheme, contrast: contrast)
+                        }, toast: richCopyToast)
                     },
                     onExportPNG: {
                         ChatMermaidActions.exportPNG(diagram: mermaid, scheme: scheme, contrast: contrast)
@@ -2711,20 +2654,6 @@ struct ChatCodeBlock: View {
                     .fixedSize(horizontal: false, vertical: true)
                 }
             }
-        }
-        .task(id: copied) {
-            guard copied else { return }
-            do {
-                try await Task.sleep(for: .milliseconds(800))
-                copied = false
-            } catch {}
-        }
-        .task(id: copiedPNG) {
-            guard copiedPNG else { return }
-            do {
-                try await Task.sleep(for: .milliseconds(800))
-                copiedPNG = false
-            } catch {}
         }
 
         if standaloneInBubble {

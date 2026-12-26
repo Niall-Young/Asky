@@ -46,6 +46,8 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     private var zoomState: PreviewZoomState { chromeState.zoom }
     private let galleryState = PreviewGalleryState()
     private var restoredFrame: NSRect?
+    private var originFocus: PreviewFocus?
+    private var menuFocus: PreviewFocus?
     private weak var originPanel: NSPanel?
     private var onBlur: (() -> Void)?
     private weak var shortcutWindow: NSPanel?
@@ -80,136 +82,101 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     var isExpanded: Bool { chromeState.isExpanded }
     var isCapturingSystemShortcut: Bool { shortcutCapture != nil }
 
-    func show(image: NSImage, label: String) {
-        let level = NSApp.keyWindow?.level ?? .normal
+    private func showContent(_ content: some View) {
+        let owner = NSApp.keyWindow
         let window = self.window ?? makeWindow()
         if !window.isVisible {
+            if owner !== window { originFocus = PreviewFocus(owner) }
             chromeState.isExpanded = false
             restoredFrame = nil
         }
-        galleryState.clear()
-        let title = label.isEmpty ? NSLocalizedString("图片预览", comment: "") : label
-        chromeState.title = title
-        chromeState.counter = nil
-        chromeState.file = nil
-        chromeState.customCopyText = nil
-        chromeState.canCopy = false
-        chromeState.copiedFeedback = false
-        chromeState.supportsHTMLRender = false
-        chromeState.showingHTMLSource = false
-        window.title = title
         zoomState.reset()
-        install(PreviewImage(image: image, label: label, zoomState: zoomState), title: title, in: window)
-        presentation.show(window, level: level)
+        window.title = chromeState.title
+        install(content, title: chromeState.title, in: window)
+        presentation.show(window, level: owner?.level ?? .normal)
     }
 
-    /// Presents a wide Markdown table in a full-width sticky-header scrollable grid (`AskyScrollView` on both axes).
-    func showTable(
-        headers: [String],
-        alignments: [HorizontalAlignment],
-        rows: [[String]],
-        tsv: String,
-        label: String
-    ) {
-        let level = NSApp.keyWindow?.level ?? .normal
-        let window = self.window ?? makeWindow()
-        if !window.isVisible {
-            chromeState.isExpanded = false
-            restoredFrame = nil
-        }
+    func show(image: NSImage, label: String, save: PreviewCustomSavePayload? = nil) {
         galleryState.clear()
-        let title = label.isEmpty ? CaptureMermaidCopy.tablePreviewTitle : label
-        chromeState.title = title
-        chromeState.counter = "\(headers.count) × \(rows.count)"
-        chromeState.file = nil
-        chromeState.customCopyText = tsv
-        chromeState.canCopy = !tsv.isEmpty
-        chromeState.copiedFeedback = false
-        chromeState.supportsHTMLRender = false
-        chromeState.showingHTMLSource = false
-        window.title = title
-        zoomState.reset()
-        install(
-            PreviewExpandedTableView(headers: headers, alignments: alignments, rows: rows),
-            title: title,
-            in: window
-        )
-        presentation.show(window, level: level)
+        chromeState.configure(title: label.isEmpty ? L10n.text("图片预览") : label, image: image, save: save)
+        showContent(PreviewImage(image: image, label: label, zoomState: zoomState))
+    }
+
+    func showTable(headers: [String], alignments: [HorizontalAlignment], rows: [[String]],
+                   csvText: String, csvFileData: Data) {
+        galleryState.clear()
+        chromeState.configureTable(csvText: csvText, csvFileData: csvFileData)
+        showContent(PreviewExpandedTableView(headers: headers, alignments: alignments, rows: rows))
+    }
+
+    func showCode(text: String, language: SyntaxLanguage?, title: String) {
+        galleryState.clear()
+        chromeState.configure(title: title, text: text)
+        let highlights = language.map { SyntaxHighlighter.highlight(text, as: $0) } ?? []
+        showContent(PreviewPlainText(text: text, highlights: highlights, label: title))
+    }
+
+    func showMarkdown(text: String, directory: URL, title: String) {
+        galleryState.clear()
+        chromeState.configure(title: title, text: text)
+        showContent(PreviewMarkdown(text: text, directory: directory, label: title))
     }
 
     func show(gallery items: [PreviewGalleryItem], initialIndex: Int) {
         guard !items.isEmpty else { return }
-        let clampedIndex = min(max(0, initialIndex), items.count - 1)
-        let level = NSApp.keyWindow?.level ?? .normal
-        let window = self.window ?? makeWindow()
-        if !window.isVisible {
-            chromeState.isExpanded = false
-            restoredFrame = nil
-        }
-        galleryState.configure(items: items, index: clampedIndex)
-        syncGalleryChrome(in: window)
-        zoomState.reset()
-        install(
-            PreviewGalleryView(
-                galleryState: galleryState,
-                zoomState: zoomState,
-                onSelect: { [weak self] index in self?.selectGalleryIndex(index) }
-            ),
-            title: chromeState.title,
-            in: window
-        )
-        presentation.show(window, level: level)
+        galleryState.configure(items: items, index: min(max(0, initialIndex), items.count - 1))
+        syncGalleryChrome()
+        showContent(PreviewGalleryView(galleryState: galleryState, chromeState: chromeState, zoomState: zoomState,
+                                       onSelect: { [weak self] index in self?.selectGalleryIndex(index) }))
     }
 
     func show(file: PreviewFile, label: String) {
-        let level = NSApp.keyWindow?.level ?? .normal
-        let window = self.window ?? makeWindow()
-        if !window.isVisible {
-            chromeState.isExpanded = false
-            restoredFrame = nil
-        }
         galleryState.clear()
-        let title = label.isEmpty ? (file.url?.lastPathComponent ?? NSLocalizedString("预览", comment: "")) : label
-        let isSVG = Self.isSVGFile(file.url)
-        chromeState.title = title
-        chromeState.counter = nil
-        chromeState.file = file
-        chromeState.customCopyText = nil
-        chromeState.canCopy = (file.url.map(GeneratedFileService.canCopyTextContent(of:)) ?? false) || isSVG
-        chromeState.copiedFeedback = false
-        chromeState.supportsHTMLRender = Self.isHTMLFile(file.url) || isSVG
-        chromeState.showingHTMLSource = false
-        window.title = title
-        zoomState.reset()
-        install(PreviewFileView(file: file, label: title, zoomState: zoomState, chromeState: chromeState), title: title, in: window)
-        presentation.show(window, level: level)
+        let title = label.isEmpty ? (file.url?.lastPathComponent ?? L10n.text("预览")) : label
+        chromeState.configure(title: title, file: file)
+        showContent(PreviewFileView(file: file, label: title, zoomState: zoomState, chromeState: chromeState))
     }
 
     func show(file: PreviewFile, label: String, from owner: NSPanel, shortcut: LauncherActionShortcut,
               onBlur: @escaping () -> Void) {
+        show(.file(file, label: label), from: owner, shortcut: shortcut, onBlur: onBlur)
+    }
+
+    func show(_ payload: LauncherQuickPreview, from owner: NSPanel, shortcut: LauncherActionShortcut,
+              onBlur: @escaping () -> Void) {
         if let previous = originPanel { dismiss(from: previous) }
         let panel = (window as? PreviewPanel) ?? makePanel()
         originPanel = owner
+        originFocus = PreviewFocus(owner)
         self.onBlur = onBlur
-        let isSVG = Self.isSVGFile(file.url)
         chromeState.isExpanded = false
         galleryState.clear()
-        chromeState.title = label
-        chromeState.counter = nil
-        chromeState.file = file
-        chromeState.customCopyText = nil
-        chromeState.canCopy = (file.url.map(GeneratedFileService.canCopyTextContent(of:)) ?? false) || isSVG
-        chromeState.copiedFeedback = false
-        chromeState.supportsHTMLRender = Self.isHTMLFile(file.url) || isSVG
-        chromeState.showingHTMLSource = false
         restoredFrame = nil
         zoomState.reset()
         panel.shortcut = shortcut
-        panel.title = label
         panel.level = owner.level
         let frame = owner.screen.map { Self.quickPreviewFrame(over: owner.frame, in: $0.visibleFrame) } ?? owner.frame
         panel.setFrame(frame, display: false)
-        install(PreviewFileView(file: file, label: label, zoomState: zoomState, chromeState: chromeState), title: label, in: panel)
+        switch payload {
+        case .file(let file, let label):
+            chromeState.configure(title: label, file: file)
+            install(PreviewFileView(file: file, label: label, zoomState: zoomState, chromeState: chromeState),
+                    title: label, in: panel)
+        case .markdown(let text, let directory, let title, let copy):
+            chromeState.configure(title: title, text: copy)
+            install(PreviewMarkdown(text: text, directory: directory, label: title), title: title, in: panel)
+        case .text(let text, let title, let copy, let transient):
+            chromeState.configure(title: title, text: copy)
+            chromeState.transientCopy = transient
+            install(PreviewWrappedText(text: text, label: title, transientCopy: transient), title: title, in: panel)
+        case .color(let color, let title, let copy):
+            chromeState.configure(title: title, text: copy)
+            install(PreviewColorCardView(color: color), title: title, in: panel)
+        case .calculation(let expression, let answer, let title):
+            chromeState.configure(title: title, text: answer)
+            install(PreviewCalculationCardView(expression: expression, answer: answer), title: title, in: panel)
+        }
+        panel.title = chromeState.title
         owner.addChildWindow(panel, ordered: .above)
         panel.orderFrontRegardless()
         panel.makeKey()
@@ -219,24 +186,16 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         guard galleryState.items.indices.contains(index), index != galleryState.currentIndex else { return }
         galleryState.currentIndex = index
         zoomState.reset()
-        if let window {
-            syncGalleryChrome(in: window)
-        }
+        syncGalleryChrome()
+        window?.title = chromeState.title
     }
 
-    private func syncGalleryChrome(in window: NSWindow) {
+    private func syncGalleryChrome() {
         guard let item = galleryState.currentItem else { return }
-        let title = item.label.isEmpty ? NSLocalizedString("图片预览", comment: "") : item.label
-        chromeState.title = title
+        let title = item.label.isEmpty ? L10n.text("图片预览") : item.label
+        chromeState.configure(title: title, file: item.file, image: item.fallbackImage)
         chromeState.counter = galleryState.items.count > 1
-            ? "\(galleryState.currentIndex + 1) / \(galleryState.items.count)"
-            : nil
-        chromeState.file = item.file
-        chromeState.canCopy = false
-        chromeState.copiedFeedback = false
-        chromeState.supportsHTMLRender = false
-        chromeState.showingHTMLSource = false
-        window.title = title
+            ? "\(galleryState.currentIndex + 1) / \(galleryState.items.count)" : nil
     }
 
     private static let expandAnimationDuration: TimeInterval = 0.18
@@ -309,36 +268,40 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
 
     func dismiss(from owner: NSPanel) {
         guard isShowing(from: owner) else { return }
+        originFocus = nil
         clearOwner()
         window?.close()
     }
 
     func windowWillClose(_ notification: Notification) {
         if let panel = window as? PreviewPanel { releaseShortcut(in: panel) }
-        let previousOwner = originPanel
+        let focus = originFocus
+        originFocus = nil
+        menuFocus = nil
+        chromeState.menuChanged = nil
         clearOwner()
         if chromeState.isExpanded, let window {
             let target = restoredFrame ?? Self.centeredDefaultFrame(on: window.screen ?? NSScreen.main)
             window.setFrame(target.integral, display: false)
         }
         chromeState.isExpanded = false
-        chromeState.isAppMenuPresented = false
-        chromeState.counter = nil
-        chromeState.file = nil
-        chromeState.customCopyText = nil
-        chromeState.canCopy = false
-        chromeState.copiedFeedback = false
-        chromeState.supportsHTMLRender = false
-        chromeState.showingHTMLSource = false
+        chromeState.configure(title: "")
         galleryState.clear()
         restoredFrame = nil
         zoomState.deactivateAll()
         window?.contentView = nil
-        if let previousOwner {
-            // Restore the existing field editor after AppKit has finished closing the preview.
-            Task { @MainActor [weak previousOwner] in
-                guard let previousOwner, previousOwner.isVisible, self.originPanel == nil else { return }
-                previousOwner.makeKey()
+        if let focus {
+            Task { @MainActor [weak self] in
+                guard let self, !self.isVisible, self.originFocus == nil,
+                      let owner = focus.window, owner.isVisible,
+                      NSApp.keyWindow == nil || NSApp.keyWindow === owner || NSApp.keyWindow === self.window else { return }
+                if self.chromeState.origin == .launcher {
+                    owner.makeKey()
+                } else {
+                    guard NSApp.isActive else { return }
+                    owner.makeKeyAndOrderFront(nil)
+                }
+                focus.restoreResponder()
             }
         }
     }
@@ -364,7 +327,8 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         if let panel = window as? PreviewPanel { releaseShortcut(in: panel) }
         guard let owner = originPanel else { return }
         Task { @MainActor [weak self, weak owner] in
-            guard let self, let owner, self.isShowing(from: owner), self.window?.isKeyWindow == false else { return }
+            guard let self, let owner, self.isShowing(from: owner), self.window?.isKeyWindow == false,
+                  self.window?.attachedSheet == nil else { return }
             let onBlur = self.onBlur
             self.dismiss(from: owner)
             if !owner.isKeyWindow { onBlur?() }
@@ -377,7 +341,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         onBlur = nil
     }
 
-    private static func isHTMLFile(_ url: URL?) -> Bool {
+    static func isHTMLFile(_ url: URL?) -> Bool {
         guard let ext = url?.pathExtension.lowercased() else { return false }
         return ext == "html" || ext == "htm"
     }
@@ -434,15 +398,11 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     private func handlePreviewShortcut(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown, window?.attachedSheet == nil,
               (window?.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
-        if chromeState.isAppMenuPresented { return false }
-        if chromeState.handleMenuKey(event, perform: performToolbarAction) { return true }
         let flags = event.modifierFlags.intersection([.command, .control, .shift, .option])
-        if let action = chromeState.action(for: event) {
-            if !event.isARepeat || action == .previewZoomIn || action == .previewZoomOut {
-                performToolbarAction(action)
-            }
-            return true
-        }
+        let preview = (window as? PreviewPanel)?.shortcut ?? chromeState.shortcut(.launcherPreview)
+        if chromeState.handleShortcut(event, preview: preview, firstResponder: window?.firstResponder,
+                                      perform: performToolbarAction, close: { window?.close() }) { return true }
+        guard !chromeState.isAppMenuPresented else { return false }
         if !chromeState.isMenuPresented, flags.isEmpty, galleryState.items.count > 1 {
             if event.keyCode == 123 { // Left Arrow
                 if galleryState.canGoPrevious { selectGalleryIndex(galleryState.currentIndex - 1) }
@@ -473,6 +433,19 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     private func install(_ content: some View, title: String, in window: NSWindow) {
         // Match Launcher, Clipboard, and Agent windows: borderless Spotlight-style glass
         // with shared 26 pt circular corners and an in-window draggable header bar.
+        chromeState.menuChanged = { [weak self, weak window] open in
+            guard let self, let window else { return }
+            if open {
+                self.menuFocus = PreviewFocus(window)
+            } else if let focus = self.menuFocus {
+                self.menuFocus = nil
+                Task { @MainActor [weak self] in
+                    guard let self, !self.chromeState.isMenuPresented, !self.chromeState.isAppMenuPresented,
+                          self.window?.isKeyWindow == true else { return }
+                    focus.restoreResponder(fallbackToContent: true)
+                }
+            }
+        }
         let root = PreviewWindowChrome(
             title: title,
             chromeState: chromeState,
@@ -509,38 +482,39 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     }
 
     private func copyCurrentFileContent() {
-        if let customText = chromeState.customCopyText, !customText.isEmpty {
-            if MessageClipboard.copy(customText) {
-                flashCopiedFeedback()
+        if let text = chromeState.customCopyText {
+            let copied = chromeState.transientCopy ? ClipboardAccess.copyTransient(text) : MessageClipboard.copy(text)
+            if copied { chromeState.didCopy() }
+        } else if let image = chromeState.customCopyImage {
+            let board = NSPasteboard.general
+            if let payload = chromeState.customSavePayload, payload.contentType == .png {
+                board.clearContents()
+                if board.setData(payload.data, forType: .png) { chromeState.didCopy() }
+            } else if let bitmap = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+                      let png = NSBitmapImageRep(cgImage: bitmap).representation(using: .png, properties: [:]) {
+                board.clearContents()
+                if board.setData(png, forType: .png) { chromeState.didCopy() }
             }
-            return
-        }
-        guard let url = chromeState.file?.url else { return }
-        if GeneratedFileService.copyTextContent(of: url) {
-            flashCopiedFeedback()
-        } else if Self.isSVGFile(url), let raw = try? String(contentsOf: url, encoding: .utf8),
-                  MessageClipboard.copy(raw) {
-            flashCopiedFeedback()
-        }
-    }
-
-    private func flashCopiedFeedback() {
-        chromeState.copiedFeedback = true
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(1.5))
-            self?.chromeState.copiedFeedback = false
+        } else if let url = chromeState.file?.url, GeneratedFileService.copyTextContent(of: url) {
+            chromeState.didCopy()
         }
     }
 
     private func saveCurrentFileCopy() {
-        guard let file = chromeState.file, let url = file.url else { return }
+        guard let host = window else { return }
+        let payload = chromeState.customSavePayload
+        let file = chromeState.file
         let title = chromeState.title
-        let hostWindow = window
         Task { @MainActor in
             do {
-                let name = try file.suggestedSaveName(title)
-                try await GeneratedFileService.saveCopy(of: url, suggestedName: name, for: hostWindow)
-            } catch { NSSound.beep() }
+                if let payload {
+                    guard try await payload.save(in: host) else { return }
+                } else if let file, let url = file.url {
+                    let name = try file.suggestedSaveName(title)
+                    guard try await GeneratedFileService.saveCopy(of: url, suggestedName: name, for: host) != nil else { return }
+                } else { return }
+                chromeState.showToast(L10n.text("已保存"))
+            } catch { chromeState.showToast(error.localizedDescription, kind: .error) }
         }
     }
 
@@ -558,112 +532,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
 
 @MainActor
 @Observable
-final class PreviewChromeState {
-    enum Origin { case chat, launcher }
-    let origin: Origin
-
-    init(origin: Origin = .chat) {
-        self.origin = origin
-    }
-
-    var isExpanded = false
-    var title = ""
-    var counter: String?
-    var file: PreviewFile? {
-        didSet {
-            isMenuPresented = false
-            isAppMenuPresented = false
-        }
-    }
-    var canCopy = false
-    var customCopyText: String?
-    var copiedFeedback = false
-    var supportsHTMLRender = false
-    var showingHTMLSource = false
-    var shortcut: (LocalShortcutAction) -> LauncherActionShortcut = { $0.defaultShortcut }
-    var appMenuActions: LauncherAppMenuActions?
-
-    let zoom = PreviewZoomState()
-    var isAppMenuPresented = false
-    var isMenuPresented = false {
-        didSet {
-            if isMenuPresented != oldValue {
-                if isMenuPresented { isAppMenuPresented = false }
-                actionSearchQuery = ""
-                selection = 0
-            }
-        }
-    }
-    var selection = 0
-    /// Bumped only by keyboard navigation, so a row the pointer highlights never scrolls the menu.
-    var menuScrollRevision = 0
-    var actionSearchQuery = "" {
-        didSet { if actionSearchQuery != oldValue { selection = 0 } }
-    }
-
-    var filteredMenuActions: [LocalShortcutAction] {
-        guard origin == .launcher else { return menuActions }
-        let search = ActionMenuSearch(actionSearchQuery)
-        return menuActions.filter { search.matches(label(for: $0), $0.title) }
-    }
-
-    func label(for action: LocalShortcutAction) -> String {
-        switch action {
-        case .previewSource where showingHTMLSource: NSLocalizedString("切换网页预览", comment: "")
-        case .previewCopy where copiedFeedback: NSLocalizedString("已复制", comment: "")
-        case .previewZoomReset: NSLocalizedString("重置缩放", comment: "") + " (\(zoom.percentage))"
-        default: NSLocalizedString(action.title, comment: "")
-        }
-    }
-
-    var menuActions: [LocalShortcutAction] {
-        var items: [LocalShortcutAction] = []
-        if file?.url != nil { items += [.previewSave, .previewOpen] }
-        if canCopy { items.append(.previewCopy) }
-        if supportsHTMLRender { items.append(.previewSource) }
-        if zoom.isActive { items.append(.previewZoomReset) }
-        return items
-    }
-
-    func toggleMenu() {
-        guard !menuActions.isEmpty else { return }
-        isMenuPresented.toggle()
-    }
-
-    func handleMenuKey(_ event: NSEvent, perform: (LocalShortcutAction) -> Void) -> Bool {
-        guard isMenuPresented, event.type == .keyDown,
-              event.modifierFlags.intersection([.command, .control, .shift, .option]).isEmpty else { return false }
-        let items = filteredMenuActions
-        switch event.keyCode {
-        case 53: isMenuPresented = false
-        case 125:
-            selection = min(selection + 1, max(0, items.count - 1))
-            menuScrollRevision &+= 1
-        case 126:
-            selection = max(0, selection - 1)
-            menuScrollRevision &+= 1
-        case 36, 76:
-            if !event.isARepeat, items.indices.contains(selection) { perform(items[selection]) }
-        default: return false
-        }
-        return true
-    }
-
-    func action(for event: NSEvent) -> LocalShortcutAction? {
-        if shortcut(.previewExpand).matches(event) { return .previewExpand }
-        var items = menuActions
-        if !items.isEmpty, shortcut(.previewMore).matches(event) { return .previewMore }
-        if zoom.isActive { items += [.previewZoomIn, .previewZoomOut] }
-        return items.first { action in
-            let binding = shortcut(action)
-            return binding.matches(event) || action.shiftedZoomShortcut(for: binding)?.matches(event) == true
-        }
-    }
-}
-
-@MainActor
-@Observable
-private final class PreviewGalleryState {
+final class PreviewGalleryState {
     var items: [PreviewGalleryItem] = []
     var currentIndex = 0
 
@@ -770,7 +639,7 @@ private final class PreviewWindow: NSWindow {
     }
 }
 
-private struct PreviewWindowChrome<Content: View>: View {
+struct PreviewWindowChrome<Content: View>: View {
     let title: String
     let chromeState: PreviewChromeState
     let perform: (LocalShortcutAction) -> Void
@@ -837,6 +706,15 @@ private struct PreviewWindowChrome<Content: View>: View {
                     actions: actions,
                     onWillOpen: { chromeState.isMenuPresented = false }
                 )
+            }
+        }
+        .environment(\.chatRichCopyToastAction, { chromeState.didCopy() })
+        .environment(\.chatCopyFeedbackAction, { chromeState.didCopy() })
+        .overlay(alignment: .top) {
+            if let toast = chromeState.toast {
+                ClipboardStatusToast(message: toast.message, kind: toast.kind)
+                    .padding(.top, 14)
+                    .allowsHitTesting(false)
             }
         }
         .windowSurfaceBackground(
@@ -1045,7 +923,7 @@ struct PreviewActionBar: View {
     }
 }
 
-private struct PreviewFileView: View {
+struct PreviewFileView: View {
     let file: PreviewFile
     let label: String
     let zoomState: PreviewZoomState
@@ -1120,10 +998,17 @@ private struct PreviewFileView: View {
             do {
                 if let url = file.url, ContentPreviewWindow.isSVGFile(url) {
                     let source = try await Self.loadSVGSource(at: url)
-                    if !Task.isCancelled { result = .success(source) }
+                    guard !Task.isCancelled else { return }
+                    if case .plainText(let text, _) = source { chromeState?.customCopyText = text }
+                    result = .success(source)
                 } else {
                     let content = try await file.load()
-                    if !Task.isCancelled { result = .success(content) }
+                    guard !Task.isCancelled else { return }
+                    if case .image(let image) = content {
+                        chromeState?.customCopyImage = NSImage(cgImage: image, size: .zero)
+                        chromeState?.canCopy = true
+                    }
+                    result = .success(content)
                 }
             } catch {
                 if !Task.isCancelled { result = .failure(error) }
@@ -1145,64 +1030,6 @@ private struct PreviewFileView: View {
     }
 }
 
-private struct PreviewGalleryView: View {
-    let galleryState: PreviewGalleryState
-    let zoomState: PreviewZoomState
-    let onSelect: (Int) -> Void
-
-    var body: some View {
-        ZStack {
-            if let item = galleryState.currentItem {
-                Group {
-                    if let file = item.file, file.isAvailable {
-                        PreviewFileView(file: file, label: item.label, zoomState: zoomState)
-                    } else if let image = item.fallbackImage {
-                        PreviewImage(image: image, label: item.label, zoomState: zoomState)
-                    } else {
-                        Text(NSLocalizedString("无法预览此图片", comment: ""))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                    }
-                }
-                .id(item.id)
-            }
-
-            if galleryState.items.count > 1 {
-                HStack {
-                    if galleryState.canGoPrevious {
-                        Button {
-                            onSelect(galleryState.currentIndex - 1)
-                        } label: {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(ThemeColor.kIcon)
-                                .frame(width: 32, height: 32)
-                        }
-                        .buttonStyle(GlassCircleButtonStyle())
-                        .help(NSLocalizedString("上一张图片", comment: ""))
-                        .accessibilityLabel(NSLocalizedString("上一张图片", comment: ""))
-                    }
-                    Spacer(minLength: 0)
-                    if galleryState.canGoNext {
-                        Button {
-                            onSelect(galleryState.currentIndex + 1)
-                        } label: {
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(ThemeColor.kIcon)
-                                .frame(width: 32, height: 32)
-                        }
-                        .buttonStyle(GlassCircleButtonStyle())
-                        .help(NSLocalizedString("下一张图片", comment: ""))
-                        .accessibilityLabel(NSLocalizedString("下一张图片", comment: ""))
-                    }
-                }
-                .padding(.horizontal, 14)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
 private final class PreviewPanel: NSPanel {
     var shortcut = LocalShortcutAction.launcherPreview.defaultShortcut
     var onKeyShortcut: ((NSEvent) -> Bool)?
@@ -1210,113 +1037,34 @@ private final class PreviewPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if shortcut.matches(event) { return false } // sendEvent handles dismissal.
-        return onKeyShortcut?(event) == true || super.performKeyEquivalent(with: event)
+        onKeyShortcut?(event) == true || super.performKeyEquivalent(with: event)
     }
 
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown, (firstResponder as? NSTextView)?.hasMarkedText() == true {
-            super.sendEvent(event)
-            return
-        }
-        if !shortcut.matches(event), event.type == .keyDown, onKeyShortcut?(event) == true { return }
-        if shortcut.matches(event) || LocalShortcutAction.launcherEscape.defaultShortcut.matches(event) {
-            if !event.isARepeat { close() }
-            return
-        }
+        if event.type == .keyDown, onKeyShortcut?(event) == true { return }
         super.sendEvent(event)
-    }
-}
-
-struct PreviewImage: View {
-    let image: NSImage
-    let label: String
-    let zoomState: PreviewZoomState
-
-    @State private var activeToken = UUID()
-    @State private var pinchScale: CGFloat = 1.0
-    @State private var dragTranslation: CGSize = .zero
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var effectiveScale: CGFloat {
-        min(PreviewZoomState.maxScale, max(PreviewZoomState.minScale, zoomState.scale * pinchScale))
-    }
-
-    private func clampedOffset(_ raw: CGSize, in viewport: CGSize, scale: CGFloat) -> CGSize {
-        guard scale > 1.001 else { return .zero }
-        let maxX = max(0, (viewport.width * (scale - 1)) / 2)
-        let maxY = max(0, (viewport.height * (scale - 1)) / 2)
-        return CGSize(
-            width: min(maxX, max(-maxX, raw.width)),
-            height: min(maxY, max(-maxY, raw.height))
-        )
-    }
-
-    var body: some View {
-        GeometryReader { viewport in
-            let scale = effectiveScale
-            let rawOffset = CGSize(
-                width: zoomState.offset.width + dragTranslation.width,
-                height: zoomState.offset.height + dragTranslation.height
-            )
-            let offset = clampedOffset(rawOffset, in: viewport.size, scale: scale)
-
-            Image(nsImage: image)
-                .resizable()
-                .scaledToFit()
-                .accessibilityLabel(label)
-                .frame(width: max(1, viewport.size.width - 40), height: max(1, viewport.size.height - 24))
-                .scaleEffect(scale)
-                .offset(offset)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipped()
-                .contentShape(.rect)
-                .gesture(
-                    MagnifyGesture()
-                        .onChanged { value in
-                            pinchScale = value.magnification
-                        }
-                        .onEnded { value in
-                            let finalScale = min(PreviewZoomState.maxScale,
-                                                 max(PreviewZoomState.minScale, zoomState.scale * value.magnification))
-                            zoomState.scale = finalScale <= 1.02 ? PreviewZoomState.minScale : finalScale
-                            zoomState.offset = clampedOffset(zoomState.offset, in: viewport.size, scale: zoomState.scale)
-                            pinchScale = 1.0
-                        }
-                )
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 2)
-                        .onChanged { value in
-                            guard zoomState.scale > 1.001 else { return }
-                            dragTranslation = value.translation
-                        }
-                        .onEnded { value in
-                            guard zoomState.scale > 1.001 else {
-                                dragTranslation = .zero
-                                return
-                            }
-                            let combined = CGSize(
-                                width: zoomState.offset.width + value.translation.width,
-                                height: zoomState.offset.height + value.translation.height
-                            )
-                            zoomState.offset = clampedOffset(combined, in: viewport.size, scale: zoomState.scale)
-                            dragTranslation = .zero
-                        }
-                )
-                .onTapGesture(count: 2) {
-                    withAnimation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.86)) {
-                        zoomState.toggleDoubleTapZoom()
-                    }
-                }
-        }
-        .onAppear { zoomState.activate(activeToken) }
-        .onDisappear { zoomState.deactivate(activeToken) }
     }
 }
 
 /// Guards covered preview text against leaking an I-beam cursor onto the floating More menu or chrome,
 /// and enables line-numbered selection quoting ("引用到 Asky 对话") via context menu and `⇧⌘J`.
 final class PreviewCursorGuardedTextView: NSTextView {
+    var copyFeedback: (() -> Void)?
+    var transientCopy = false
+
+    override func copy(_ sender: Any?) {
+        if transientCopy {
+            let selection = selectedRange()
+            if selection.length > 0, ClipboardAccess.copyTransient((string as NSString).substring(with: selection)) {
+                copyFeedback?()
+            }
+            return
+        }
+        let before = NSPasteboard.general.changeCount
+        super.copy(sender)
+        if NSPasteboard.general.changeCount != before { copyFeedback?() }
+    }
+
     var sourceFilePath: String?
     var sourceDisplayName: String = ""
 
@@ -1395,6 +1143,18 @@ final class PreviewCursorGuardedTextView: NSTextView {
 }
 
 struct PreviewPlainText: NSViewRepresentable {
+    @Environment(\.chatCopyFeedbackAction) private var copyFeedback
+
+    static func needsWrapping(_ text: String) -> Bool {
+        guard text.utf8.count > 16_384 else { return false }
+        var length = 0
+        for byte in text.utf8 {
+            length = byte == 10 || byte == 13 ? 0 : length + 1
+            if length > 16_384 { return true }
+        }
+        return false
+    }
+
     let text: String
     let highlights: [SyntaxHighlight]
     var fileURL: URL? = nil
@@ -1430,12 +1190,23 @@ struct PreviewPlainText: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         if let guarded = scroll.documentView as? PreviewCursorGuardedTextView {
+            guarded.copyFeedback = copyFeedback
             guarded.sourceFilePath = fileURL?.path
             guarded.sourceDisplayName = label
         }
         guard let view = scroll.documentView as? NSTextView,
               view.string != text || context.coordinator.highlights != highlights else { return }
         context.coordinator.highlights = highlights
+        let wrap = Self.needsWrapping(text)
+        view.isHorizontallyResizable = !wrap
+        view.autoresizingMask = wrap ? [.width] : []
+        view.textContainer?.widthTracksTextView = wrap
+        view.textContainer?.lineBreakMode = wrap ? .byCharWrapping : .byWordWrapping
+        if wrap {
+            view.setFrameSize(NSSize(width: scroll.contentSize.width, height: view.frame.height))
+        } else {
+            view.textContainer?.containerSize = view.maxSize
+        }
         let styled = NSMutableAttributedString(string: text, attributes: [.font: Self.font, .foregroundColor: NSColor.labelColor])
         let length = styled.length
         styled.beginEditing()

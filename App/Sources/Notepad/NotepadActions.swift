@@ -120,7 +120,9 @@ extension NotepadModel {
             }
             let pasteboard = pasteboard ?? .general
             pasteboard.clearContents()
-            pasteboard.setString(value, forType: .string)
+            if pasteboard.setString(value, forType: .string) {
+                showToast(L10n.text("复制成功"), kind: .success)
+            }
         }
     }
 }

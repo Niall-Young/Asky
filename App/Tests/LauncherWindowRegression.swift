@@ -58,7 +58,8 @@ enum LauncherWindowRegression {
         let offscreenRouting = CommandLine.arguments.contains("--ai-routing") && CommandLine.arguments.contains("--offscreen")
         let historyOnly = CommandLine.arguments.contains("--browser-history")
         let offscreenBookmarks = CommandLine.arguments.contains("--bookmarks") && CommandLine.arguments.contains("--offscreen")
-        let offscreen = actionsLayoutOnly || secondaryActionsOnly || unifiedClipboardOnly || searchEdgeOnly
+        let offscreenPreview = CommandLine.arguments.contains("--file-preview") && CommandLine.arguments.contains("--offscreen")
+        let offscreen = offscreenPreview || actionsLayoutOnly || secondaryActionsOnly || unifiedClipboardOnly || searchEdgeOnly
             || lifecycleOnly || popToRootOnly || selectionOnly || offscreenRouting || offscreenBookmarks || historyOnly
         application.setActivationPolicy(offscreen ? .prohibited : .accessory)
         Task { @MainActor in
@@ -216,7 +217,7 @@ enum LauncherWindowRegression {
     }
 
     private static func checkFilePreview() async throws {
-        let systemKeys = CommandLine.arguments.contains("--system-keys")
+        let systemKeys = !CommandLine.arguments.contains("--offscreen") && CommandLine.arguments.contains("--system-keys")
         if systemKeys {
             try require(AXIsProcessTrusted() && CGPreflightPostEventAccess(),
                         "system shortcut checks require existing Accessibility permission")
@@ -269,6 +270,12 @@ enum LauncherWindowRegression {
         }
         let embedded = await PreviewFile.loadMarkdownImage(at: image, in: root, maxPixelSize: 320)
         try require(embedded?.width == 320, "resolve local images inside the Markdown directory")
+
+        if CommandLine.arguments.contains("--offscreen") {
+            try await GlobalPreviewRegression.run(app: app, files: [markdown, image, video, csv, json, source],
+                                                  unsupported: [other, folder], csv: csv, csvText: csvText)
+            return
+        }
 
         func key(_ code: UInt16, _ modifiers: NSEvent.ModifierFlags, in window: NSWindow, repeatKey: Bool = false) {
             let character = switch code {
@@ -2073,6 +2080,10 @@ enum LauncherWindowRegression {
               case .direct(let copy) = model.secondaryActionPresentation,
               case .result(.copy) = copy.kind else { throw CocoaError(.coderValueNotFound) }
         try require(copy.shortcut == "⌘ C", "History copy button must display Command-C")
+        guard case .text(let target, _, let copyText, true) = model.quickPreviewPayload else {
+            throw CocoaError(.coderValueNotFound)
+        }
+        try require(target == row.subtitle && copyText == target, "Preview the URL and keep history copies transient")
         try require(model.commandLink(for: row) == nil && model.currentAICapabilityTag(includingSelection: true) == nil,
                     "No command links or AI context for visits")
         let activityCount = ActivityStore(app.store).count()

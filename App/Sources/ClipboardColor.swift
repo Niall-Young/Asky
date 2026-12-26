@@ -15,7 +15,7 @@ struct ClipboardColor {
         let channels = [red, green, blue] + (alpha < 1 ? [alpha] : [])
         return "#" + channels.map { String(format: "%02X", Int(($0 * 255).rounded())) }.joined()
     }
-    private var screenColor: ScreenColor {
+    var screenColor: ScreenColor {
         func byte(_ value: Double) -> UInt8 { UInt8((Self.clamp(value) * 255).rounded()) }
         return ScreenColor(red: byte(red), green: byte(green), blue: byte(blue), alpha: byte(alpha))
     }

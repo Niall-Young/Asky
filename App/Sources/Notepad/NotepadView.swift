@@ -33,7 +33,12 @@ struct NotepadView: View {
                     images: model.images,
                     topInset: Self.headerInset,
                     bottomInset: Self.footerInset,
-                    onReady: { model.editor = $0 },
+                    onReady: { [weak model] editor in
+                        model?.editor = editor
+                        editor.blockControls.onCopied = {
+                            model?.showToast(L10n.text("复制成功"), kind: .success)
+                        }
+                    },
                     placeholder: L10n.text("开始书写", table: .notepad),
                     onTextChange: model.userDidEditText
                 )

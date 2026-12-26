@@ -300,7 +300,7 @@ struct LauncherActionBar: View {
     private func actionButton(_ action: LauncherAction) -> some View {
         Button { model.performLauncherAction(action) } label: {
             LauncherActionLabel(title: action.title, shortcut: action.shortcut,
-                                tableName: action.localizationTable.rawValue, isNegative: action.isNegative,
+                                tableName: action.localizationTable.rawValue,
                                 titleArgument: action.titleArgument)
         }
         .buttonStyle(LauncherActionButtonStyle())
@@ -311,7 +311,6 @@ struct LauncherActionLabel: View {
     let title: String
     let shortcut: String?
     var tableName = "Launcher"
-    var isNegative = false
     var titleArgument: String?
 
     var localizedTitle: String {
@@ -325,7 +324,7 @@ struct LauncherActionLabel: View {
             if let shortcut { LauncherActionKeyCap(value: shortcut) }
         }
         .font(LauncherTypography.actionBarTitle)
-        .foregroundStyle(isNegative ? ThemeColor.kTextNegative : ThemeColor.kText)
+        .foregroundStyle(ThemeColor.kText)
         .padding(.leading, 14)
         .padding(.trailing, shortcut == nil ? 14 : 8)
         .frame(height: 36)
@@ -545,9 +544,9 @@ struct LauncherActionsMenu: View {
                     Button { model.performLauncherAction(action) } label: {
                         MoreActionRowLabel(icon: Self.icon(for: action), title: action.localizedTitle,
                                            shortcut: action.shortcut, minimumGap: 0,
-                                           glyphColor: action.isNegative ? nil : .kIcon)
+                                           glyphColor: .kIcon)
                             .truncationMode(action.titleArgument == nil ? .tail : .middle)
-                            .foregroundStyle(action.isNegative ? ThemeColor.kTextNegative : ThemeColor.kText)
+                            .foregroundStyle(ThemeColor.kText)
                     }
                     .buttonStyle(.pressless)
                     .focusable(false)

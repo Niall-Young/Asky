@@ -291,9 +291,9 @@ final class LauncherController {
         }
         model.onWillHide = { [weak self] in self?.prepareForHide() }
         model.onHide = { [weak self] in self?.hide() }
-        model.onPreviewFile = { [weak self] file in
+        model.onQuickPreview = { [weak self] payload in
             guard let self else { return }
-            ContentPreviewWindow.quick.show(file: file, label: file.url?.lastPathComponent ?? "", from: self.panel,
+            ContentPreviewWindow.quick.show(payload, from: self.panel,
                 shortcut: self.model.actionPreferences.shortcut(.launcherPreview), onBlur: self.panel.onBlur)
         }
         resultReveal.onStep = { [weak self] height in
@@ -639,16 +639,20 @@ final class LauncherController {
         }
     }
 
-    private func previewAction(for event: NSEvent) -> LauncherAction? {
+    private func previewAction(for event: NSEvent) -> LauncherQuickPreview? {
         guard !model.typeMenu.isPresented, !model.tagMenu.isPresented,
               model.actionPreferences.shortcut(.launcherPreview).matches(event),
               (panel.firstResponder as? NSTextView)?.hasMarkedText() != true else { return nil }
-        return model.previewLauncherAction
+        if model.pluginUI?.actions.contains(where: { PluginShortcut.matches(event, $0.shortcut) }) == true { return nil }
+        return model.quickPreviewPayload
     }
 
-    private func handlePreviewKey(_ event: NSEvent) -> Bool {
-        guard let action = previewAction(for: event) else { return false }
-        if !event.isARepeat { model.performLauncherAction(action) }
+    func handlePreviewKey(_ event: NSEvent) -> Bool {
+        guard let payload = previewAction(for: event) else { return false }
+        if !event.isARepeat {
+            model.closeActionsMenu()
+            model.onQuickPreview(payload)
+        }
         return true
     }
 
