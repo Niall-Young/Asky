@@ -408,7 +408,12 @@ struct AlmaHarnessUpgradeTests {
         ])
         let capHost = AgentHost(
             config: smallCfg,
-            launcher: { NativeRuntime(storage: storage, client: NativeModelClient { req, delta in try await capScript.respond(req, delta: delta) }) },
+            launcher: { NativeRuntime(storage: storage, client: NativeModelClient { req, delta in
+                try await capScript.respond(req) { part in
+                    delta(String(part.prefix(3)))
+                    delta(String(part.dropFirst(3)))
+                }
+            }) },
             configProvider: { RuntimeLaunchConfig(baseURL: "https://example.test/v1", model: "mock", apiKey: "k") },
             toolsProvider: { [pollTool] },
             toolHandler: { req in ExecutionResult(requestID: req.requestID, status: .completed, output: ["ok": true]) }
@@ -418,6 +423,11 @@ struct AlmaHarnessUpgradeTests {
         #expect(capEvents.contains { if case .message(_, let txt) = $0 { txt.contains("阶段结论") } else { false } })
         #expect(capEvents.contains { if case .taskState(_, .completed) = $0 { true } else { false } })
         #expect(await capScript.requests.last?["tools"] == nil)
+        let summaryChunks = capEvents.compactMap { event -> String? in
+            if case .textDelta(_, let chunk) = event { return chunk }
+            return nil
+        }
+        #expect(summaryChunks == ["已汇总", "前 2 步查明的阶段结论"])
 
         // 3. Pure text hitting `finish == "length"` runs one `tools: []` convergence pass.
         let lenScript = HarnessScript([

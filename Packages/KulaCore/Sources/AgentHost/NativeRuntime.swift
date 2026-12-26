@@ -612,6 +612,8 @@ actor NativeAgentEngine {
 
                 let isInitialRound = (phase == .initial)
                 let requestTools: [JSONValue] = forceFinalSummary != nil ? [] : available
+                // An empty catalogue still advertises ask_user. Forced summaries disable even that builtin.
+                let streamProse = catalogue.isEmpty || requestTools.isEmpty
                 let requestPhase: ModelRequestPhase = forceFinalSummary != nil ? .finalSummary : phase
                 let preview = OSAllocatedUnfairLock(initialState: (text: "", held: false))
                 let response: NativeCompletion
@@ -716,8 +718,8 @@ actor NativeAgentEngine {
                                 config: config,
                                 messages: completionMessages,
                                 tools: requestTools,
-                                delta: { [self, toolFree = catalogue.isEmpty && forceFinalSummary == nil] part in
-                                    guard toolFree, !part.isEmpty, !Task.isCancelled else { return }
+                                delta: { [self] part in
+                                    guard streamProse, !part.isEmpty, !Task.isCancelled else { return }
                                     preview.withLock { state in
                                         guard !state.held else { return }
                                         let prefix = String(part.prefix { $0 != "[" && $0 != "!" })
@@ -749,8 +751,8 @@ actor NativeAgentEngine {
                             tools: requestTools,
                             phase: requestPhase,
                             allowRecoverableCompletion: true,
-                            delta: { [self, toolFree = catalogue.isEmpty && forceFinalSummary == nil] part in
-                                guard toolFree, !part.isEmpty, !Task.isCancelled else { return }
+                            delta: { [self] part in
+                                guard streamProse, !part.isEmpty, !Task.isCancelled else { return }
                                 preview.withLock { state in
                                     guard !state.held else { return }
                                     // Keep Markdown images and links behind validation/restoration,

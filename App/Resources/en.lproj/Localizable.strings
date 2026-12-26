@@ -1786,6 +1786,4 @@
 
 "已更新助理人设" = "Updated assistant persona";
 "自动整理时保留" = "Kept during automatic cleanup";
-"%d 项任务同步处理中…" = "%d tasks running in parallel";
-"另一项任务仍在后台处理…" = "Another task is still running";
 "当前同时运行的任务已达上限，请稍候再发" = "Maximum parallel tasks reached, please wait a moment";

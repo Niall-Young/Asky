@@ -104,7 +104,7 @@ final class AgentModel {
     var activeLaneOrder: [String] = []
     let parallelGroupID = UUID().uuidString
     var lastState: AgentTaskState?
-    var finishingStream = ReplyBubbleStream()
+    var finishingStreams: [String: ReplyBubbleStream] = [:]
     @ObservationIgnored var onReplyCompleted: ((String) -> Void)?
     @ObservationIgnored var draftSaveTasks: [String: Task<Void, Never>] = [:]
     var resumingFormMessageIDs: Set<String> = []
@@ -243,7 +243,9 @@ final class AgentModel {
             prefetchLinkCards(for: prioritized, newestFirst: false, olderCursor: hasOlder ? older.first : nil)
             pruneFormValues()
         }
-        if !isRunning { replyStream.reset() }
+        if let responseID = items.first(where: { $0.id == id })?.responseID {
+            finishingStreams[responseID]?.reset()
+        }
         replyNavigation = ReplyNavigation(messageID: id, targetID: Self.cardTargetID(messageID: id, cardID: cardID))
         return true
     }
@@ -594,7 +596,7 @@ final class AgentModel {
     }
 
     private func reloadTimelineTail() {
-        finishingStream.reset()
+        resetFinishingStreams()
         replyNavigation = nil
         pendingDeleteMessage = nil
         timelineMode = true
@@ -615,7 +617,7 @@ final class AgentModel {
 
     func open(_ id: String?) {
         guard !isRunning else { return }
-        replyStream.reset()
+        resetFinishingStreams()
         replyNavigation = nil
         cancelLinkPrefetch()
         pendingDeleteMessage = nil
@@ -1447,8 +1449,9 @@ final class AgentModel {
         }
         let shouldStreamFinalReply = (state == .completed || state == .awaitingInput)
             && !lane.isStopped && replyID != nil
-        if shouldStreamFinalReply, !suspended, !lane.overlappedWithParallelPeer, let taskID {
-            finishingStream = replyStream
+        if shouldStreamFinalReply, !suspended, let taskID {
+            finishingStreams[taskID] = replyStream
+            replyStream.onSettled = { [weak self] in self?.finishingStreams[taskID] = nil }
             let bubbles = items.filter { $0.responseID == taskID && $0.kind == .assistant }
             replyStream.finish(bubbles)
         } else {

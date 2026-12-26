@@ -88,12 +88,151 @@ enum ParallelLanesRegression {
     static func main() async {
         NSApplication.shared.setActivationPolicy(.prohibited)
         do {
+            try await streamingAndWaiting()
             try await run()
             print("PASS parallel lanes, targeted correction, cold form and clarification resume")
         } catch {
             print("FAIL parallel lanes", error)
             exit(1)
         }
+    }
+
+    static func streamingAndWaiting() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        app.settings.memoryExtractionPaused = true
+        app.modelConfiguration = ModelConfiguration(baseURL: URL(string: "https://example.test/v1")!, modelName: "mock", credentialRef: "mock")
+        let storage = AgentSessionStorage(root: root.appending(path: "runtime"))
+        let script = ParallelModelScript()
+        let first = "甲的第一条回复正在实时增长，每次只多几个字"
+        let second = "乙的第一条回复同样逐步呈现，两个回答各自独立"
+        let tail = "接下来是独立的第二条气泡，仍然应当平滑显示，直到最后一个字"
+        let client = NativeModelClient(transport: { request, delta in
+            let body = try JSONDecoder().decode(JSONValue.self, from: request.httpBody ?? Data())
+            let prompt = body["messages"]?.arrayValue?.last(where: { $0["role"] == "user" })?["content"]?.stringValue ?? ""
+            let name = prompt.hasSuffix("stream-A") ? "A" : "B"
+            let text = name == "A" ? first : second
+            // Neither transport can finish until both drafts have rendered each checkpoint.
+            for i in 0..<3 {
+                delta(String(text.dropFirst(i * 3).prefix(3)))
+                while !(await script.released.contains("frame-\(i)")) { try await Task.sleep(for: .milliseconds(5)) }
+            }
+            while !(await script.released.contains(name)) { try await Task.sleep(for: .milliseconds(5)) }
+            let rest = String(text.dropFirst(9)) + AgentMessageSplit.marker + name + tail
+            delta(rest)
+            return NativeCompletion(text: String(text.prefix(9)) + rest)
+        })
+        let host = AgentHost(launcher: { NativeRuntime(storage: storage, client: client) },
+            configProvider: { RuntimeLaunchConfig(baseURL: "https://example.test/v1", model: "mock", apiKey: "mock") },
+            toolsProvider: { [] }, toolHandler: { _ in preconditionFailure("Unexpected tool") })
+        app.replaceAgentForTesting(host)
+        let model = AgentModel(app: app)
+        func groups() -> [ChatResponseGroup] { Transcript.makeGroups(from: model.items, model: model) }
+        model.submitPrompt("stream-A")
+        guard let a = model.latestLane else { throw Failure(line: #line) }
+        model.submitPrompt("stream-B")
+        guard let b = model.latestLane else { throw Failure(line: #line) }
+        try check(groups().filter(\.showsThinkingIndicator).count == 1 && model.longWaitStatus == nil)
+        var liveIDs: [String] = []
+        for i in 0..<3 {
+            let prefixes = [first, second].map { String($0.prefix((i + 1) * 3)) }
+            try await until { groups().flatMap(\.content).filter(\.isStreaming).map(\.text) == prefixes }
+            let frame = groups()
+            try check(frame.map(\.id) == [a.userMessageID, a.taskID, b.userMessageID, b.taskID])
+            try check(frame.filter(\.isRunning).count == 2 && !frame.contains(where: \.showsThinkingIndicator))
+            let replies = frame.flatMap(\.content).filter(\.isStreaming)
+            try check(replies.compactMap(\.responseID) == [a.taskID, b.taskID])
+            if i == 0 { liveIDs = replies.map(\.id) }
+            try check(replies.map(\.id) == liveIDs && !model.items.contains { $0.kind == .assistant })
+            await script.release("frame-\(i)")
+        }
+
+        await script.release("B")
+        try await until { model.runningLaneIDs == [a.taskID] }
+        let animated = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if animated {
+            var lengths = Set<Int>()
+            try await until {
+                let bubble = groups().first { $0.id == b.taskID }?.content.first
+                if let bubble, bubble.isStreaming, second.hasPrefix(bubble.text), bubble.text.count < second.count {
+                    lengths.insert(bubble.text.count)
+                }
+                return lengths.count >= 3
+            }
+        }
+        await script.release("A")
+        try await until { !model.isRunning }
+        if animated {
+            try check(model.finishingStreams.count == 2)
+            let third = model.beginResponse(taskID: "third")
+            let frame = groups()
+            try check(frame.last?.showsThinkingIndicator == true && model.longWaitStatus == nil)
+            try check(frame.flatMap(\.content).filter(\.isStreaming).map(\.id) == Array(liveIDs.reversed()))
+            model.stop(taskID: third.taskID)
+            model.finishTask(conversationID: third.conversationID, taskID: third.taskID)
+            try await until {
+                groups().filter { $0.streamingReply.count == 2 && $0.content == $0.streamingReply }.count == 2
+            }
+        }
+        try await until { model.finishingStreams.isEmpty && !model.isCleaningHistory }
+        let saved = groups().flatMap(\.content).filter { $0.kind == .assistant }
+        try check(saved.map(\.text) == [second, "B" + tail, first, "A" + tail] && saved.allSatisfy { !$0.isStreaming })
+        await host.shutdown()
+
+        let cid = try model.store.create(title: "Parallel wait")
+        model.open(cid)
+        if animated {
+            // A tool narration and final answer can straddle a different lane's stored reply.
+            let narration = "我先找一下相关的网页资料，然后整理成要点"
+            model.beginResponse(taskID: "lookup")
+            model.handle(.textDelta(taskID: "lookup", narration), conversationID: cid)
+            model.handle(.toolCall(taskID: "lookup", ActionRequest(requestID: "lookup-call", tool: "web_search",
+                arguments: [:], origin: .agent(sessionID: cid), intent: .explicitRequest)), conversationID: cid)
+            model.beginResponse(taskID: "peer")
+            for id in ["peer", "lookup"] {
+                model.handle(.message(taskID: id, id + tail), conversationID: cid)
+                model.handle(.taskState(taskID: id, .completed), conversationID: cid)
+                model.finishTask(conversationID: cid, taskID: id)
+            }
+            let frame = groups()
+            try check(frame.map(\.id) == ["lookup", "peer"])
+            try check(frame.first?.content.count == 1 && frame.first?.content.first?.kind == .toolNarration)
+            try check(frame.first?.content.first?.text != narration && frame.flatMap(\.content).allSatisfy(\.isStreaming))
+            guard let peerID = frame.last?.content.first?.id else { throw Failure(line: #line) }
+            try check(model.revealReply(peerID))
+            try check(model.finishingStreams.count == 1 && model.finishingStreams["lookup"] != nil)
+            model.open(cid)
+            try check(model.finishingStreams.isEmpty)
+        }
+
+        model.longWaitInitialDelay = .milliseconds(60)
+        model.longWaitToolStallThreshold = 0.35
+        let web = model.beginResponse(taskID: "web")
+        model.handle(.toolCall(taskID: web.taskID, ActionRequest(requestID: "search", tool: "web_search",
+            arguments: [:], origin: .agent(sessionID: cid), intent: .explicitRequest)), conversationID: cid)
+        try await Task.sleep(for: .milliseconds(20))
+        let other = model.beginResponse(taskID: "other")
+        try check(model.longWaitStatus == nil && groups().last?.longWaitStatus == nil)
+        try await until { web.longWaitStatus != nil }
+        let expected = AgentLongWaitNarration.status(for: .webResearch, style: app.settings.agentPromptStyle)
+        try check(model.longWaitStatus == expected && groups().last?.longWaitStatus == expected)
+        try await until { other.longWaitStatus != nil }
+        try check(model.longWaitStatus == expected && groups().filter(\.showsThinkingIndicator).count == 1)
+        try await until {
+            model.handle(.heartbeat(taskID: other.taskID), conversationID: cid)
+            return model.longWaitStatus?.kind == .suspectedStall
+        }
+        try check(groups().last?.longWaitStatus == web.longWaitStatus && other.longWaitStatus?.kind == .working)
+        model.handle(.heartbeat(taskID: web.taskID), conversationID: cid)
+        try check(model.longWaitStatus?.kind == .working)
+        model.stop(taskID: web.taskID)
+        try check(model.longWaitStatus == other.longWaitStatus)
+        model.stop(taskID: other.taskID)
+        for lane in [web, other] { model.finishTask(conversationID: cid, taskID: lane.taskID) }
+        try check(model.longWaitStatus == nil && !groups().contains(where: \.showsThinkingIndicator))
+        try await until { !model.isCleaningHistory }
+        print("PASS parallel live deltas, split replies, overlapping finishes and long-wait narration")
     }
 
     static func run() async throws {
@@ -197,6 +336,8 @@ enum ParallelLanesRegression {
         }
         let baselineFDs = openFDCount()
         await script.resetGates()
+        // History maintenance may start while the main actor is yielded to the script.
+        try await until { !model.isCleaningHistory }
         model.submitPrompt("rapid-1")
         model.submitPrompt("rapid-2")
         model.submitPrompt("rapid-3")

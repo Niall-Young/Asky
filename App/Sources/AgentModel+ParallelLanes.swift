@@ -16,7 +16,6 @@ final class ActiveTaskLane {
     var state: AgentTaskState = .starting
     var isStopped = false
     var restarting = false
-    var overlappedWithParallelPeer = false
     var longWaitStatus: AgentLongWaitNarration.Status?
     let replyStream = ReplyBubbleStream()
     @ObservationIgnored var narrationIDs = Set<String>()
@@ -68,21 +67,46 @@ extension AgentModel {
     var runningLaneIDs: [String] { activeLaneOrder.filter { activeLanes[$0]?.isStopped == false } }
     var taskID: String? { runningLaneIDs.last ?? activeLaneOrder.last }
     var latestLane: ActiveTaskLane? { taskID.flatMap { activeLanes[$0] } }
-    var taskStartedAt: Date? { latestLane?.startedAt }
     var state: AgentTaskState? { latestLane?.state ?? lastState }
-    var replyStream: ReplyBubbleStream { latestLane?.replyStream ?? finishingStream }
-    var longWaitStatus: AgentLongWaitNarration.Status? {
-        guard let lane = latestLane else { return nil }
-        if lane.longWaitStatus?.kind == .suspectedStall { return lane.longWaitStatus }
-        let runningCount = runningLaneIDs.count
-        if runningCount > 1 {
-            return .init(text: String(format: NSLocalizedString("%d 项任务同步处理中…", comment: ""), runningCount), kind: .working)
+
+    var activeStreamsByResponseID: [String: ReplyBubbleStream] {
+        var streams = finishingStreams
+        for (id, lane) in activeLanes where lane.replyStream.isPresenting {
+            streams[id] = lane.replyStream
         }
-        if lane.overlappedWithParallelPeer, lane.longWaitStatus == nil {
-            return .init(text: NSLocalizedString("另一项任务仍在后台处理…", comment: ""), kind: .working)
-        }
-        return lane.longWaitStatus
+        return streams
     }
+
+    func resetFinishingStreams() {
+        // Each reset removes its own entry through onSettled.
+        for stream in finishingStreams.values { stream.reset() }
+    }
+
+    /// The single typing bubble belongs to the oldest stalled or waiting turn.
+    /// Before the first narration, keep it on the newest unanswered prompt.
+    var waitingLane: ActiveTaskLane? {
+        let waiting = runningLaneIDs.compactMap { activeLanes[$0] }.filter { !$0.replyStream.isPresenting }
+        return waiting.first { $0.longWaitStatus?.kind == .suspectedStall }
+            ?? waiting.first { $0.longWaitStatus != nil }
+            ?? waiting.last
+    }
+
+    var taskStartedAt: Date? { waitingLane?.startedAt ?? latestLane?.startedAt }
+    var longWaitStatus: AgentLongWaitNarration.Status? { waitingLane?.longWaitStatus }
+
+    #if DEBUG
+    // Single-turn regression fixtures. The transcript always consumes every stream.
+    var replyStream: ReplyBubbleStream {
+        if let stream = activeLaneOrder.reversed().compactMap({ activeLanes[$0]?.replyStream }).first(where: \.isPresenting) {
+            return stream
+        }
+        if let latestLane { return latestLane.replyStream }
+        for item in items.reversed() {
+            if let id = item.responseID, let stream = finishingStreams[id] { return stream }
+        }
+        return ReplyBubbleStream()
+    }
+    #endif
 
     private static let stops: Set<String> = [
         "算了", "不用查了", "别查了", "別查了", "停一下", "停止", "停", "取消", "取消刚才那个", "取消剛才那個",
@@ -141,16 +165,11 @@ extension AgentModel {
     @discardableResult
     func beginResponse(taskID: String, now: Date = Date(), reactionTarget overrideTarget: (id: String, conversationID: String)? = nil,
                        request: AgentRequest? = nil) -> ActiveTaskLane {
-        finishingStream.reset()
         let cid = request?.sessionID ?? conversationID ?? ""
         let user = items.last { $0.kind == .user && $0.conversationID == cid }
         let lane = ActiveTaskLane(model: self, request: request ?? AgentRequest(sessionID: cid, taskID: taskID, text: user?.text ?? ""),
                                   userMessageID: overrideTarget?.id ?? user?.id ?? "", now: now)
         lane.reactionTarget = overrideTarget ?? user.map { ($0.id, cid) }
-        if isRunning {
-            lane.overlappedWithParallelPeer = true
-            for peer in activeLanes.values { peer.overlappedWithParallelPeer = true }
-        }
         activeLanes[taskID] = lane
         activeLaneOrder.append(taskID)
         if !cid.isEmpty { app.activeConversationIDs.insert(cid) }

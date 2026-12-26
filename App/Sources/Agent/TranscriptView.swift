@@ -225,11 +225,7 @@ struct Transcript: View {
     // clears/replaces the active conversation. The live model still owns actions.
     private let items: [ChatItem]
     private let hasOlder: Bool
-    private let taskID: String?
-    private let taskStartedAt: Date?
     private let isRunning: Bool
-    private let state: AgentTaskState?
-    private let longWaitStatus: AgentLongWaitNarration.Status?
 
     @State private var layoutContext = TranscriptLayoutContext()
     private var viewport: TranscriptViewport { layoutContext.viewport }
@@ -251,11 +247,7 @@ struct Transcript: View {
         self.composerCompact = composerCompact
         items = model.items
         hasOlder = model.hasOlder
-        taskID = model.taskID
-        taskStartedAt = model.taskStartedAt
         isRunning = model.isRunning
-        state = model.state
-        longWaitStatus = model.longWaitStatus
     }
 
     private func triggerAutoLoadOlder() {
@@ -297,7 +289,7 @@ struct Transcript: View {
     var body: some View {
         GeometryReader { geometry in
             let displayedItems = pacer.visibleItems(from: items)
-            let allGroups = makeGroups(from: displayedItems)
+            let allGroups = Self.makeGroups(from: displayedItems, model: model)
             let groupLayouts = ChatTranscriptBubbleLayout.resolve(allGroups)
             let thinkingGroupIndex = allGroups.lastIndex(where: \.showsThinkingIndicator)
             let thinkingGroupID = thinkingGroupIndex.map { allGroups[$0].id }
@@ -308,7 +300,7 @@ struct Transcript: View {
                 typingStatus: thinkingGroupIndex.flatMap { allGroups[$0].longWaitStatus }
             )
             let pendingConfirmations = model.pendingAgentConfirmations
-            let isStreamingReply = !model.replyStream.visible.isEmpty || !model.replyStream.hiddenItemIDs.isEmpty
+            let isStreamingReply = allGroups.contains { !$0.streamingReply.isEmpty || !$0.streamingHiddenIDs.isEmpty }
             let latestCompletedReplyID = allGroups.last(where: { $0.content.contains { $0.kind == .assistant } })?
                 .content.first(where: { $0.kind == .assistant })?.id
             CompatibleTranscriptScroll(
@@ -433,7 +425,7 @@ struct Transcript: View {
         }
     }
 
-    private func makeGroups(from sourceItems: [ChatItem]) -> [ChatResponseGroup] {
+    static func makeGroups(from sourceItems: [ChatItem], model: AgentModel) -> [ChatResponseGroup] {
         var result: [ChatResponseGroup] = []
         var segmentCounts: [String: Int] = [:]
         var lastBaseID: String?
@@ -449,36 +441,49 @@ struct Transcript: View {
                 lastBaseID = baseID
             }
         }
-        if isRunning, let id = taskID {
-            for index in result.indices where result[index].items.first?.responseID.flatMap({ model.activeLanes[$0] }) != nil {
+        let streams = model.activeStreamsByResponseID
+        for id in model.runningLaneIDs {
+            guard let lane = model.activeLanes[id] else { continue }
+            if segmentCounts[id] == nil, streams[id] != nil, !model.hasNewer {
+                // A live draft has no stored assistant item yet. Anchor it to its own prompt.
+                let prompt = result.lastIndex { $0.items.contains { $0.id == lane.userMessageID } }
+                result.insert(ChatResponseGroup(id: id, items: []), at: prompt.map { $0 + 1 } ?? result.endIndex)
+            }
+        }
+
+        // Other turns can split a response into several timeline segments. Replace saved
+        // narrations in their original segment and attach unsaved drafts only to the last one.
+        var seen = Set<String>()
+        for index in result.indices.reversed() {
+            let id = result[index].items.first?.responseID ?? result[index].id
+            if let lane = model.activeLanes[id] {
                 result[index].isRunning = true
+                result[index].state = lane.state
+                result[index].startedAt = lane.startedAt
                 result[index].suppressThinkingIndicator = true
             }
-            if lastBaseID != id {
+            guard let stream = streams[id] else { continue }
+            let lastSegment = seen.insert(id).inserted
+            let savedIDs = Set(result[index].items.map(\.id))
+            result[index].streamingHiddenIDs = stream.hiddenItemIDs
+            result[index].streamingReply = stream.visible.filter {
+                savedIDs.contains($0.id) || (lastSegment && !stream.hiddenItemIDs.contains($0.id))
+            }
+        }
+
+        if let waiting = model.waitingLane {
+            let id = waiting.taskID
+            if result.last?.items.first?.responseID != id {
                 let occurrence = segmentCounts[id, default: 0]
-                segmentCounts[id] = occurrence + 1
                 let groupID = occurrence == 0 ? id : "\(id)#\(occurrence)"
                 result.append(ChatResponseGroup(id: groupID, items: []))
             }
-            result[result.count - 1].startedAt = taskStartedAt
-            result[result.count - 1].isRunning = true
-            result[result.count - 1].suppressThinkingIndicator = false
-            result[result.count - 1].state = state
-            result[result.count - 1].longWaitStatus = longWaitStatus
-        }
-        let preview = model.replyStream.visible
-        let hiddenIDs = model.replyStream.hiddenItemIDs
-        if (!preview.isEmpty || !hiddenIDs.isEmpty), let last = result.indices.last {
-            let streamResponseID = model.replyStream.activeResponseID ?? preview.first?.responseID
-            let matchesRunning = isRunning && streamResponseID != nil && taskID == streamResponseID
-            let matchesItems = result[last].items.contains {
-                hiddenIDs.contains($0.id) || preview.first?.id == $0.id
-                    || (streamResponseID != nil && $0.responseID == streamResponseID)
-            }
-            if matchesRunning || matchesItems {
-                result[last].streamingReply = preview
-                result[last].streamingHiddenIDs = hiddenIDs
-            }
+            let last = result.count - 1
+            result[last].startedAt = waiting.startedAt
+            result[last].isRunning = true
+            result[last].suppressThinkingIndicator = false
+            result[last].state = waiting.state
+            result[last].longWaitStatus = waiting.longWaitStatus
         }
         return result.filter { $0.showsThinkingIndicator || !$0.content.isEmpty }
     }
