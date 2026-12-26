@@ -13,6 +13,7 @@ protocol VoicePresentation: AnyObject {
 @MainActor @Observable
 final class VoiceInputController {
     enum Phase: Equatable { case idle, authorizing, starting, recording, finalizing }
+    var glowStyle: VoiceGlowStyle = .aurora
     private(set) var phase = Phase.idle
     private(set) var origin: VoiceInputOrigin?
     private(set) var transcript = ""

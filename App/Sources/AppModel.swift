@@ -360,6 +360,7 @@ final class AppModel {
                 || preferences.hiddenShortcutNames != oldValue.hiddenShortcutNames {
                 onLauncherVisibilityChange?()
             }
+            if preferences.voiceGlowStyle != oldValue.voiceGlowStyle { voiceInputController.glowStyle = preferences.voiceGlowStyle }
             let voiceChanged = preferences.voiceInputHotKey != oldValue.voiceInputHotKey
                 || preferences.voiceInputEnabled != oldValue.voiceInputEnabled
             if voiceChanged { voiceInputController.forceTeardown() }
@@ -1000,6 +1001,7 @@ final class AppModel {
         settings = loadedSettings
         let savedPreferences = store.codableSetting(SettingsPreferences.key, as: SettingsPreferences.self) ?? SettingsPreferences()
         preferences = savedPreferences
+        voiceInputController.glowStyle = savedPreferences.voiceGlowStyle
         SurfaceCompatibility.state.liquidGlassEnabled = savedPreferences.liquidGlass
         BrandTheme.shared.color = BrandColor(rawValue: savedPreferences.brandColor) ?? .purple
         launchLanguage = savedPreferences.language

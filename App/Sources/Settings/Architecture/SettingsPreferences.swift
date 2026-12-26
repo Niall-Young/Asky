@@ -98,6 +98,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var clipboardHotKeyCode: UInt32 = Self.defaultClipboardHotKey.code
     var clipboardHotKeyModifiers: UInt32 = Self.defaultClipboardHotKey.modifiers
     var clipboardHotKeyLabel = Self.defaultClipboardHotKey.label
+    var voiceGlowStyle: VoiceGlowStyle = .aurora
     var voiceInputEnabled = true
     var voiceInputHotKey = Self.defaultVoiceInputHotKey
     var agentHotKeyCode: UInt32 = Self.defaultAgentHotKey.code
@@ -406,7 +407,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         case hotKeyCode, hotKeyModifiers, hotKeyLabel
         case windowSearchHotKeyCode, windowSearchHotKeyModifiers, windowSearchHotKeyLabel
         case clipboardHotKeyCode, clipboardHotKeyModifiers, clipboardHotKeyLabel
-        case voiceInputEnabled, voiceInputHotKey
+        case voiceInputEnabled, voiceInputHotKey, voiceGlowStyle
         case agentHotKeyCode, agentHotKeyModifiers, agentHotKeyLabel
         case revealInFinderHotKey, copyPathHotKey, localShortcuts, aliases, applicationHotKeys
         case hiddenApplicationPaths, hiddenShortcutNames, quickActions, quicklinks, commandKeywords
@@ -487,6 +488,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         clipboardHotKeyCode = try c.decodeIfPresent(UInt32.self, forKey: .clipboardHotKeyCode) ?? d.clipboardHotKeyCode
         clipboardHotKeyModifiers = try c.decodeIfPresent(UInt32.self, forKey: .clipboardHotKeyModifiers) ?? d.clipboardHotKeyModifiers
         clipboardHotKeyLabel = try c.decodeIfPresent(String.self, forKey: .clipboardHotKeyLabel) ?? d.clipboardHotKeyLabel
+        voiceGlowStyle = try c.decodeIfPresent(String.self, forKey: .voiceGlowStyle).flatMap(VoiceGlowStyle.init(rawValue:)) ?? d.voiceGlowStyle
         voiceInputEnabled = try c.decodeIfPresent(Bool.self, forKey: .voiceInputEnabled) ?? d.voiceInputEnabled
         voiceInputHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .voiceInputHotKey) ?? d.voiceInputHotKey
         agentHotKeyCode = try c.decodeIfPresent(UInt32.self, forKey: .agentHotKeyCode) ?? d.agentHotKeyCode
@@ -619,6 +621,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         try c.encode(clipboardHotKeyCode, forKey: .clipboardHotKeyCode)
         try c.encode(clipboardHotKeyModifiers, forKey: .clipboardHotKeyModifiers)
         try c.encode(clipboardHotKeyLabel, forKey: .clipboardHotKeyLabel)
+        try c.encode(voiceGlowStyle, forKey: .voiceGlowStyle)
         try c.encode(voiceInputEnabled, forKey: .voiceInputEnabled)
         try c.encode(voiceInputHotKey, forKey: .voiceInputHotKey)
         try c.encode(agentHotKeyCode, forKey: .agentHotKeyCode)

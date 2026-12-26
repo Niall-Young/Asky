@@ -63,6 +63,7 @@ public struct SyncedGeneralSettingsPayload: Codable, Equatable, Sendable {
     // Appearance & language
     public var appearance: String?
     public var brandColor: String?
+    public var voiceGlowStyleRaw: String?
     public var liquidGlass: Bool?
     public var languageRaw: String?
     public var agentAvatar: String?
@@ -115,6 +116,7 @@ public struct SyncedGeneralSettingsPayload: Codable, Equatable, Sendable {
     public init(
         appearance: String? = nil,
         brandColor: String? = nil,
+        voiceGlowStyleRaw: String? = nil,
         liquidGlass: Bool? = nil,
         languageRaw: String? = nil,
         agentAvatar: String? = nil,
@@ -153,6 +155,7 @@ public struct SyncedGeneralSettingsPayload: Codable, Equatable, Sendable {
     ) {
         self.appearance = appearance
         self.brandColor = brandColor
+        self.voiceGlowStyleRaw = voiceGlowStyleRaw
         self.liquidGlass = liquidGlass
         self.languageRaw = languageRaw
         self.agentAvatar = agentAvatar

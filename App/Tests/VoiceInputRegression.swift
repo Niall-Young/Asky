@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import Contracts
+import CloudSync
 import LocalStore
 import Metal
 import SwiftUI
@@ -40,7 +41,7 @@ private final class AudioFixture: VoiceRecording, Sendable {
 enum VoiceInputRegression {
     static func main() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
-        try shortcuts()
+        try await shortcuts()
         try await permissions()
         gesturesAndEnvelope()
         dictation()
@@ -50,11 +51,32 @@ enum VoiceInputRegression {
         print("Voice shortcuts, envelope, dictation, authorization, teardown and offscreen rendering passed")
     }
 
-    static func shortcuts() throws {
+    static func shortcuts() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
         let legacy = try JSONDecoder().decode(SettingsPreferences.self, from: Data("{}".utf8))
+        precondition(legacy.voiceGlowStyle == .aurora && app.voiceInputController.glowStyle == .aurora)
+        let newer = Data(#"{"voiceGlowStyle":"future","voiceInputEnabled":false}"#.utf8)
+        let decoded = try JSONDecoder().decode(SettingsPreferences.self, from: newer)
+        precondition(decoded.voiceGlowStyle == .aurora && !decoded.voiceInputEnabled)
+        let bridge = AppSettingsSyncBridge(app: app)
+        for style in VoiceGlowStyle.allCases {
+            app.preferences.voiceGlowStyle = style
+            let stored = app.store.codableSetting(SettingsPreferences.key, as: SettingsPreferences.self)
+            precondition(stored?.voiceGlowStyle == style && app.voiceInputController.glowStyle == style)
+            let cloud = await bridge.exportWhitelistedSettings()
+            precondition(cloud?.sanitized.voiceGlowStyleRaw == style.rawValue)
+        }
+        let reopened = try AppModel(root: root)
+        precondition(reopened.voiceInputController.glowStyle == .mist)
+        reopened.stopForTermination()
+        var remote = await bridge.exportWhitelistedSettings()!
+        for raw in ["amber", nil, "future"] {
+            remote.voiceGlowStyleRaw = raw
+            try await bridge.applyWhitelistedSettings(remote)
+            precondition(app.voiceInputController.glowStyle == .amber)
+        }
         let key = legacy.voiceInputHotKey
         precondition(legacy.voiceInputEnabled && key.code == UInt32(kVK_Space) && key.modifierFlags == [.control, .shift])
         let coordinator = app.shortcutCoordinator
@@ -71,6 +93,13 @@ enum VoiceInputRegression {
         let data = try ConfigurationBackupService.exportData(from: app, sections: [.general])
         let restored = try ConfigurationBackupCodec.decodeAndValidate(data)
         precondition(!restored.preferences.voiceInputEnabled && restored.preferences.voiceInputHotKey.label == "⌥ ⌥")
+        precondition(restored.preferences.voiceGlowStyle == .amber)
+        var object = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        var preferences = object["preferences"] as! [String: Any]
+        for key in ["voiceGlowStyle", "voiceInputHotKey", "voiceInputEnabled"] { preferences.removeValue(forKey: key) }
+        object["preferences"] = preferences
+        let previous = try ConfigurationBackupCodec.decodeAndValidate(JSONSerialization.data(withJSONObject: object))
+        precondition(previous.preferences.voiceGlowStyle == .aurora)
         var invalid = restored.preferences
         invalid.voiceInputHotKey = .init(code: 2345, modifiers: 0, label: "")
         do {
@@ -280,10 +309,11 @@ enum VoiceInputRegression {
             panel.remove()
             precondition(panel.contentView == nil)
         }
-        let fallback = ImageRenderer(content: VoiceGlowFallback(sample: controller.liveEnvelope,
-                                                               color: BrandTheme.shared.color.tint)
-            .frame(width: 300, height: 120))
-        precondition(fallback.cgImage != nil)
+        for style in VoiceGlowStyle.allCases {
+            let fallback = ImageRenderer(content: VoiceGlowFallback(sample: controller.liveEnvelope, style: style)
+                .frame(width: 300, height: 120))
+            precondition(fallback.cgImage != nil)
+        }
         guard MTLCreateSystemDefaultDevice() != nil else { return }
         let pipeline = VoiceGlowMetalPipeline.shared
         try await waitFor { pipeline.state != nil }
@@ -294,13 +324,21 @@ enum VoiceInputRegression {
         _ = clock.advance(to: 0, sample: .zero)
         let slow = clock.advance(to: 0.05, sample: .zero)
         precondition(clock.advance(to: 0.1, sample: sample) - slow > slow)
-        let bottom = try await texture(mode: .screenBottom, sample: sample)
-        let inside = try await texture(mode: .inWindow, sample: sample)
-        _ = try await texture(mode: .screenBottom, sample: .zero)
-        try await renderStates(controller, bottom: bottom, inside: inside)
+        var images: [CGImage] = []
+        for style in VoiceGlowStyle.allCases {
+            controller.glowStyle = style
+            precondition(controller.phase == .recording)
+            images.append(try await texture(mode: .screenBottom, sample: sample, style: style))
+            _ = try await texture(mode: .inWindow, sample: sample, style: style)
+            _ = try await texture(mode: .screenBottom, sample: .zero, style: style)
+        }
+        precondition(Set(images.map { $0.dataProvider!.data! as Data }).count == VoiceGlowStyle.allCases.count)
+        controller.glowStyle = .aurora
+        let inside = try await texture(mode: .inWindow, sample: sample, style: .prism)
+        try await renderStates(controller, images: images, inside: inside)
     }
 
-    static func renderStates(_ controller: VoiceInputController, bottom: CGImage, inside: CGImage) async throws {
+    static func renderStates(_ controller: VoiceInputController, images: [CGImage], inside: CGImage) async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let audio = AudioFixture()
@@ -310,14 +348,50 @@ enum VoiceInputRegression {
         let active = AgentModel(app: try AppModel(root: root.appending(path: "active"), voiceInputController: voice))
         defer { empty.app.stopForTermination(); active.app.stopForTermination() }
 
+        // Capture the caption during a pause so the desktop is pure white / dark at the glyphs.
+        let quiet = try await texture(mode: .screenBottom, sample: .zero, style: .aurora)
         let width: CGFloat = 560
-        func desktop(_ background: Color) -> some View {
-            Image(decorative: bottom, scale: 2)
+        func desktop(_ scheme: ColorScheme) -> some View {
+            // Render the production glyph mask at 4x for a crisp 2x close-up.
+            let caption = ImageRenderer(content: VoiceLiveCaption(controller: controller)
+                .padding(38)
+                .environment(\.colorScheme, scheme))
+            caption.scale = 4
+            let glyphs = caption.cgImage!
+            let bitmap = NSBitmapImageRep(cgImage: glyphs)
+            var translucent = 0, readable = 0
+            for y in stride(from: 0, to: glyphs.height, by: 4) {
+                for x in stride(from: 0, to: glyphs.width, by: 4) {
+                    let color = bitmap.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!
+                    if (0.55...0.80).contains(color.alphaComponent) {
+                        translucent += 1
+                        if scheme == .light ? color.redComponent < 0.65 : color.blueComponent > 0.7 { readable += 1 }
+                    }
+                    if y < 120 || y > glyphs.height - 120 { precondition(color.alphaComponent < 0.04) }
+                }
+            }
+            if !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency &&
+                !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
+                precondition(translucent > 200 && readable * 10 > translucent * 9)
+            }
+            return Image(decorative: quiet, scale: 2)
                 .resizable().frame(width: width, height: 220)
                 .overlay(alignment: .bottom) {
-                    VoiceLiveCaption(controller: controller).padding(.bottom, 64)
+                    Image(decorative: glyphs, scale: 2).padding(.bottom, 8)
                 }
-                .background(background)
+                .background(scheme == .light ? Color.white : Color(red: 0.046, green: 0.056, blue: 0.11))
+                .environment(\.colorScheme, scheme)
+        }
+        func picker(_ scheme: ColorScheme, model: AgentModel) -> some View {
+            VoiceGlowPicker(selection: Binding(get: { model.app.preferences.voiceGlowStyle },
+                                               set: { model.app.preferences.voiceGlowStyle = $0 }))
+                .labeledContentStyle(SettingsLabelStyle())
+                .settingsCardRow()
+                .settingsCardSurface()
+                .padding(22)
+                .frame(width: width)
+                .background(scheme == .light ? Color(white: 0.956) : Color(white: 0.116))
+                .environment(\.colorScheme, scheme)
         }
         func chat(_ model: AgentModel) -> some View {
             ZStack(alignment: .bottom) {
@@ -332,17 +406,34 @@ enum VoiceInputRegression {
             .background(Color(white: 0.105))
             .clipShape(RoundedRectangle(cornerRadius: AgentLayout.radius, style: .circular))
         }
-        let preview = VStack(spacing: 18) {
-            HStack(spacing: 18) {
-                desktop(Color(red: 0.055, green: 0.052, blue: 0.10))
-                desktop(.white)
+        let preview = VStack(spacing: 14) {
+            HStack(spacing: 14) {
+                desktop(.dark)
+                desktop(.light)
             }
-            HStack(spacing: 18) {
+            HStack(spacing: 11) {
+                ForEach(VoiceGlowStyle.allCases.indices, id: \.self) { index in
+                    Image(decorative: images[index], scale: 2)
+                        .resizable().frame(width: 218, height: 128)
+                        .overlay(alignment: .top) {
+                            Text(verbatim: VoiceGlowStyle.allCases[index].title)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.88))
+                                .padding(.top, 15)
+                        }
+                        .background(Color(red: 0.056, green: 0.067, blue: 0.126))
+                }
+            }
+            HStack(spacing: 14) {
+                picker(.dark, model: empty)
+                picker(.light, model: active)
+            }
+            HStack(spacing: 14) {
                 chat(empty)
                 chat(active)
             }
         }
-        .padding(18)
+        .padding(14)
         .background(Color(white: 0.035))
         .environment(\.colorScheme, .dark)
         let host = NSHostingView(rootView: preview)
@@ -355,6 +446,8 @@ enum VoiceInputRegression {
         try await waitFor { active.composerCapabilityEditor.editor != nil }
         active.toggleWindowVoiceInput()
         try await waitFor { voice.phase == .recording }
+        active.app.preferences.voiceGlowStyle = .prism
+        precondition(voice.phase == .recording && voice.glowStyle == .prism && audio.state.withLock { $0.capturing })
         let draft = controller.transcript + "\n把上午的会议单独列出来"
         audio.emit(.transcript(draft, final: false))
         try await waitFor { active.draft == draft }
@@ -371,7 +464,7 @@ enum VoiceInputRegression {
         }
     }
 
-    static func texture(mode: VoiceGlowSurface.Mode, sample: VoiceEnvelopeSample) async throws -> CGImage {
+    static func texture(mode: VoiceGlowSurface.Mode, sample: VoiceEnvelopeSample, style: VoiceGlowStyle) async throws -> CGImage {
         let pipeline = VoiceGlowMetalPipeline.shared
         let state = pipeline.state!
         let width = 1120, height = mode == .screenBottom ? 440 : 272
@@ -381,7 +474,7 @@ enum VoiceInputRegression {
         spec.storageMode = .shared
         let texture = state.device.makeTexture(descriptor: spec)!
         let uniforms = VoiceGlowUniforms(time: 3.5, sample: sample, mode: mode,
-                                         color: BrandTheme.shared.color.color(for: .dark))
+                                         style: style)
         let command = pipeline.encode(uniforms, to: texture, using: state)!
         await withCheckedContinuation { continuation in
             command.addCompletedHandler { _ in continuation.resume() }
@@ -402,9 +495,9 @@ enum VoiceInputRegression {
                 alpha = current
             }
         }
-        precondition(maximumStep <= 5, "Glow must have no sharp ridges")
+        precondition(maximumStep <= 5, "Glow must have no sharp ridges \(style) \(mode) \(sample.rms) \(maximumStep)")
         precondition(opacity(height - 1, width / 2) > 100 && opacity(height - 1, 0) == 0)
-        precondition(sample.rms > 0 ? opacity(height / 2, width / 2) > 8 : opacity(height / 2, width / 2) == 0)
+        precondition(sample.rms > 0 ? opacity(height / 2, width / 2) > 8 : opacity(height / 2, width / 2) == 0, "Unexpected glow height \(style) \(mode) \(opacity(height / 2, width / 2))")
         let data = pixels.withUnsafeBytes { Data($0) }
         let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
         return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,

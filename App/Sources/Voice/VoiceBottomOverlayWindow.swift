@@ -1,21 +1,57 @@
 import AppKit
 import Carbon.HIToolbox
 import SwiftUI
+import Theme
 
 struct VoiceLiveCaption: View {
     let controller: VoiceInputController
 
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var bodyGradient: LinearGradient {
+        let icy = scheme == .dark
+        let top = RGBA(hex: icy ? 0xFCFFFF : 0x384A91, alpha: 1).color
+        let middle = RGBA(hex: icy ? 0xC9E8FF : 0x17245E, alpha: 1).color
+        let base = RGBA(hex: icy ? 0xE8DEFF : 0x382678, alpha: 1).color
+        let solid = reduceTransparency || contrast == .increased
+        return LinearGradient(stops: [
+            .init(color: top.opacity(solid ? 1 : 0.75), location: 0),
+            .init(color: middle.opacity(solid ? 1 : 0.66), location: 0.42),
+            .init(color: top.opacity(solid ? 1 : 0.59), location: 0.54),
+            .init(color: base.opacity(solid ? 1 : 0.75), location: 1)
+        ], startPoint: .top, endPoint: .bottom)
+    }
+
     var body: some View {
         let listening = controller.transcript.isEmpty
-        Text(verbatim: listening ? L10n.text("正在聆听…") : String(controller.transcript.suffix(240)))
-            .font(.system(size: listening ? 16 : 19, weight: .semibold))
+        let glyphs = Text(verbatim: listening ? L10n.text("正在聆听…") : String(controller.transcript.suffix(240)))
+            .font(.system(size: listening ? 16 : 20, weight: .semibold))
             .lineLimit(3)
             .truncationMode(.head)
             .multilineTextAlignment(.center)
-            .foregroundStyle(.linearGradient(colors: [.white, .white.opacity(0.94)],
-                                             startPoint: .top, endPoint: .bottom))
-            .shadow(color: .black.opacity(0.79), radius: 1.35, y: 0.7)
-            .shadow(color: Color.black.opacity(0.48), radius: 7.5, y: 1.6)
+        let profile = controller.glowStyle.profile
+        glyphs
+            .foregroundStyle(bodyGradient)
+            .overlay {
+                if !reduceTransparency && contrast != .increased {
+                    // Confine dispersion and the half-point bevel to the inside of each glyph.
+                    LinearGradient(colors: [VoiceGlowStyle.color(profile.left), .clear,
+                                            VoiceGlowStyle.color(profile.right)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                        .opacity(0.17)
+                        .overlay {
+                            Color.white.opacity(0.72)
+                                .mask { glyphs.overlay { glyphs.offset(y: 0.5).blendMode(.destinationOut) }
+                                        .compositingGroup() }
+                        }
+                        .mask { glyphs }
+                        .accessibilityHidden(true)
+                }
+            }
+            .compositingGroup()
+            .shadow(color: controller.glowStyle.tint.opacity(0.15), radius: 28, y: 6)
             .contentTransition(.interpolate)
             .animation(.easeOut(duration: 0.1), value: controller.transcript)
             .frame(maxWidth: 620)

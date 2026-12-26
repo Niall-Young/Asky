@@ -144,6 +144,7 @@ struct AgentSettingsView: View {
                 GlobalShortcutRow(app: app, slot: .agent)
                 GlobalShortcutRow(app: app, slot: .voiceInput)
                 if app.preferences.voiceInputEnabled {
+                    VoiceGlowPicker(selection: $app.preferences.voiceGlowStyle)
                     VoicePermissionRows(toast: app.settingsToast)
                 }
                 AgentReplyNotificationRow(app: app)

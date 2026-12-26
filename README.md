@@ -25,7 +25,7 @@ Search your Mac, reuse clipboard items, and ask AI from one native launcher.
 - **日常工具** — 在搜索框里输入算式、换算单位，或打开记事本、截图和窗口管理工具
 - **扩展** — 用[插件](docs/plugins.md)添加命令，通过 MCP 连接其他工具和 AI 客户端
 
-本地搜索和剪贴板历史离线可用。需要 AI 时，在「设置 › 智能 › 模型配置」连接兼容 OpenAI 的服务或本机命令行工具。请求可能发送到远程服务，详见[隐私政策](PRIVACY.md)。
+本地搜索和剪贴板历史离线可用。需要 AI 时，在「设置 › 智能 › 模型配置」连接兼容 OpenAI 的服务或本机命令行工具。按 `⌃ ⇧ Space` 语音提问，在「设置 › 智能体 › 语音光效」选择五款光效之一。请求可能发送到远程服务，详见[隐私政策](PRIVACY.md)。
 
 ### 开发与构建
 
@@ -47,7 +47,7 @@ Download the DMG from [Releases](https://github.com/Niall-Young/Asky/releases), 
 - **Everyday tools** — Calculate and convert units in the search field, take screenshots, jot down notes, or arrange windows.
 - **Extensions** — Add commands with [plugins](docs/plugins.md) or connect tools and AI clients via MCP.
 
-Local search and clipboard history work offline. To use AI, connect an OpenAI-compatible service or a local CLI in **Settings › Intelligence › Model Configuration**. Requests may go to a remote service. See the [privacy policy](PRIVACY.md) (Chinese).
+Local search and clipboard history work offline. To use AI, connect an OpenAI-compatible service or a local CLI in **Settings › Intelligence › Model Configuration**. Press `⌃ ⇧ Space` to ask by voice. Choose one of five effects in **Settings › Agent › Voice Glow**. Requests may go to a remote service. See the [privacy policy](PRIVACY.md) (Chinese).
 
 ### Development
 

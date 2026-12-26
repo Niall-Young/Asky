@@ -41,18 +41,17 @@ struct VoiceGlowSurface: View {
     let controller: VoiceInputController
     let mode: Mode
     @Environment(\.accessibilityReduceMotion) private var reduced
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VoiceFrame(controller: controller) { sample, time in
-            let color = BrandTheme.shared.color.color(for: scheme)
+            let style = controller.glowStyle
             let phase = reduced ? 0 : clock.advance(to: time, sample: sample)
             if !reduced, let pipeline = VoiceGlowMetalPipeline.shared.state {
                 VoiceMetalSurface(pipeline: pipeline, uniforms: VoiceGlowUniforms(
-                    time: phase, sample: sample, mode: mode, color: color
+                    time: phase, sample: sample, mode: mode, style: style
                 ))
             } else {
-                VoiceGlowFallback(sample: sample, color: color, phase: phase)
+                VoiceGlowFallback(sample: sample, style: style, phase: phase)
             }
         }
         .allowsHitTesting(false)
@@ -61,7 +60,7 @@ struct VoiceGlowSurface: View {
 
 struct VoiceGlowFallback: View {
     let sample: VoiceEnvelopeSample
-    let color: Color
+    let style: VoiceGlowStyle
 
     var phase: Float = 0
 
@@ -70,7 +69,8 @@ struct VoiceGlowFallback: View {
             func plume(_ x: Double, _ width: Double, _ height: Double, _ opacity: Double, _ tint: Color) {
                 var layer = context
                 layer.translateBy(x: x * size.width, y: size.height)
-                layer.scaleBy(x: width * size.width, y: height * size.height)
+                // End each radial fade inside the transparent panel, even for wide mist or tall plumes.
+                layer.scaleBy(x: min(width, x, 1 - x) * size.width, y: min(height, 1) * size.height)
                 let gradient = Gradient(stops: [
                     .init(color: tint.opacity(opacity), location: 0),
                     .init(color: tint.opacity(opacity * 0.52), location: 0.36),
@@ -81,15 +81,22 @@ struct VoiceGlowFallback: View {
                            with: .radialGradient(gradient, center: .zero, startRadius: 0, endRadius: 1))
             }
             let volume = Double(sample.rms)
-            plume(0.5, 0.5, 0.17 + 0.48 * volume, 0.38 + volume * 0.39, color)
-            for i in 0..<5 {
-                let energy = 0.48 * volume + 0.52 * Double(sample.bands[i])
-                let progress = (Double(phase) * 0.34 + Double(i) * 0.37).truncatingRemainder(dividingBy: 1)
+            let profile = style.profile
+            let center = style.tint
+            plume(0.5, 0.50, 0.17 + 0.39 * volume, 0.36 + volume * 0.3, center)
+            for i in 0..<profile.shafts {
+                let position = Double(i) / Double(profile.shafts - 1)
+                let energy = 0.4 * volume + 0.6 * Double(sample.bands[Int((position * 4).rounded())])
+                let progress = (Double(phase * profile.speed) * 0.34 + Double(i) * 0.37).truncatingRemainder(dividingBy: 1)
                 let lift = 4 * progress * (1 - progress)
-                plume(0.28 + 0.11 * Double(i), 0.16, 0.1 + energy * (0.58 + lift * 0.31),
-                      0.08 + energy * 0.5, i.isMultiple(of: 2) ? color : .cyan)
+                let rgb = position < 0.5 ? profile.left : profile.right
+                let amount = Float(abs(position - 0.5) * 2)
+                let tint = VoiceGlowStyle.color(profile.center + (rgb - profile.center) * amount)
+                let width = Double(profile.width) * (i.isMultiple(of: 2) ? 1.15 : 0.75)
+                let height = 0.08 + energy * Double(profile.rise) * (0.94 + lift * 0.91)
+                plume(0.20 + 0.6 * position, width, height, 0.1 + energy * 0.73, tint)
             }
-            plume(0.5, 0.39, 0.055 + 0.07 * volume, 0.28 + 0.34 * volume, .white)
+            plume(0.5, 0.42, 0.065 + 0.09 * volume, 0.29 + 0.38 * volume, .white)
         }
     }
 }
@@ -100,16 +107,24 @@ struct VoiceGlowUniforms {
     var high: Float
     var inWindow: Float
     var bands: SIMD4<Float>
-    var brand: SIMD4<Float>
+    var left, center, right: SIMD4<Float>
+    var geometry: SIMD4<Float>
+    var shape: SIMD4<Float>
 
-    init(time: Float, sample: VoiceEnvelopeSample, mode: VoiceGlowSurface.Mode, color: Color) {
+    init(time: Float, sample: VoiceEnvelopeSample, mode: VoiceGlowSurface.Mode, style: VoiceGlowStyle) {
         self.time = time
         rms = sample.rms
         high = sample.bands[4]
         inWindow = mode == .inWindow ? 1 : 0
         bands = sample.bands.lowHalf
-        let rgb = color.resolve(in: EnvironmentValues())
-        brand = SIMD4(rgb.red, rgb.green, rgb.blue, 1)
+        let profile = style.profile
+        left = profile.left
+        center = profile.center
+        right = profile.right
+        geometry = SIMD4(profile.width, profile.rise, profile.speed, Float(profile.shafts))
+        // Prism divergence, fine filaments, warm radial bloom, diffuse fog.
+        shape = SIMD4(style == .prism ? 1 : 0, style == .plume ? 1 : 0,
+                      style == .amber ? 1 : 0, style == .mist ? 1 : 0)
     }
 }
 
@@ -140,7 +155,7 @@ final class VoiceGlowMetalPipeline {
     using namespace metal;
     struct VoiceUniforms {
         float time, rms, high, inWindow;
-        float4 bands, brand;
+        float4 bands, left, center, right, geometry, shape;
     };
     struct Vertex { float4 pos [[position]]; float2 uv; };
     vertex Vertex voiceVertex(uint id [[vertex_id]]) {
@@ -159,27 +174,29 @@ final class VoiceGlowMetalPipeline {
         float x = in.uv.x * 2.0 - 1.0, y = in.uv.y;
         float v = u.rms;
         float edge = (1.0 - smoothstep(0.69, 1.0, abs(x))) * (1.0 - smoothstep(0.72, 1.0, y));
-        float core = bell(x * 1.9) * bell(y / (0.060 + 0.067*v));
-        float base = bell(x * 1.55) * bell(y / (0.115 + 0.18*v));
-        float light = base * (0.45 + 0.48*v) + core * 0.65;
-        float3 tint = mix(u.brand.rgb, float3(0.45,0.60,1.0), 0.27);
-        float3 radiance = tint * light;
+        float prism = u.shape.x, feather = u.shape.y, dawn = u.shape.z, fog = u.shape.w;
+        float core = bell(x * (1.9 + dawn - 0.5*fog)) * bell(y / (0.06 + (0.065 + 0.095*dawn)*v));
+        float base = bell(x * (1.55 - 0.32*fog)) * bell(y / (0.115 + (0.18 + 0.12*fog)*v));
+        float light = base * (0.45 + 0.48*v) * (1.0 - feather*0.55) + core * 0.65;
+        float3 radiance = u.center.rgb * light;
         float bands[5] = {u.bands.x, u.bands.y, u.bands.z, u.bands.w, u.high};
-        // Advect broad, overlapping shafts of light upwards. Every shaft is
-        // rooted at the bottom edge, with no line or moving contour at its tip.
-        for (int i=0; i<9; ++i) {
+        int count = int(u.geometry.w);
+        for (int i=0; i<count; ++i) {
+            float axis = float(i) / float(count - 1);
             float seed = float(i)*0.173 + 0.21;
-            float energy = 0.42*v + 0.58*mix(bands[i/2], bands[(i+1)/2], 0.5);
-            float flow = drift(u.time * (0.68 + seed*0.38) - y*2.1, seed);
-            float center = (float(i)-4.0)*0.127;
-            float spread = ((i%2 == 0) ? 0.094 : 0.045) + 0.072*y;
-            float rise = 0.077 + energy * (0.34 + 0.35*flow);
-            float shaft = bell((x-center)/spread) * bell(y/rise) * bell(center*1.48);
-            float strength = shaft * (0.085 + energy*(0.62 + 0.53*flow));
-            float3 hue = mix(float3(0.87,0.39,1.0), float3(0.11,0.88,1.0),
-                             smoothstep(-0.54,0.54,center));
-            float3 shaftColor = mix(tint, hue, 0.74);
-            radiance += mix(shaftColor, float3(1), 0.19 * flow * energy) * strength;
+            float energy = mix(v, bands[int(round(axis*4.0))], 0.58 + 0.25*feather);
+            float t = u.time * u.geometry.z;
+            float flow = drift(t * (0.68 + seed*0.38) - y*2.1, seed);
+            float c = (axis-0.5) * (1.12 + 0.4*fog);
+            float divergence = prism*(0.67 + y*1.13 + (flow-0.5)*0.26) + dawn*(0.65 + y*0.45);
+            float center = c * (1.0 - prism - dawn + divergence);
+            float spread = u.geometry.x * ((i%2 == 0) ? 1.0 : 0.59) + y*mix(0.055,0.008,feather);
+            float rise = 0.08 + energy * u.geometry.y * (0.57 + flow*0.69) * bell(c*dawn*1.7);
+            float shaft = bell((x-center)/spread) * bell(y/rise) * bell(c*(1.26 + dawn));
+            float strength = shaft * (0.09 + energy*(0.58 + 0.54*flow)) * (1.0 - 0.54*fog);
+            float chroma = saturate(abs(axis-0.5)*2.0 + prism*(flow-0.45)*0.74);
+            float3 hue = mix(u.center.rgb, axis < 0.5 ? u.left.rgb : u.right.rgb, chroma);
+            radiance += mix(hue, float3(1), 0.15 * flow * energy) * strength;
             light += strength;
         }
         float3 hue = radiance / max(light, 0.0001);

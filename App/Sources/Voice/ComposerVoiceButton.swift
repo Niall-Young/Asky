@@ -108,7 +108,7 @@ struct ComposerVoiceGlowOverlay: View {
 
     var body: some View {
         VoiceFrame(controller: controller) { sample, _ in
-            let tint = BrandTheme.shared.color.tint
+            let tint = controller.glowStyle.tint
             shape.fill(.linearGradient(colors: [tint.opacity(0.08 + Double(sample.rms) * 0.17), .clear],
                                        startPoint: .bottom, endPoint: .center))
         }
