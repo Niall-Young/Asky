@@ -475,7 +475,7 @@ private struct GeneratedFileCodePreview: View {
             let piece = Text(segment.text)
                 .foregroundColor(color)
                 .fontWeight(segment.isBold ? .semibold : .regular)
-            result = result + piece
+            result = Text("\(result)\(piece)")
         }
         return result
     }

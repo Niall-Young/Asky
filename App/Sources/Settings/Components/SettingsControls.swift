@@ -399,18 +399,3 @@ struct SettingsCheckboxStyle: ToggleStyle {
         .accessibilityRepresentation { Toggle(configuration).toggleStyle(.checkbox) }
     }
 }
-
-struct SettingsCheckbox: View {
-    let title: String
-    @Binding var isOn: Bool
-
-    var body: some View {
-        Toggle(isOn: $isOn) {
-            Text(title)
-                .font(.system(size: SettingsMetrics.rowTitleSize))
-                .foregroundStyle(ThemeColor.kText)
-        }
-        .toggleStyle(SettingsCheckboxStyle(showsLabel: true))
-        .background(ChatFormControlMarker(id: "settings-checkbox-" + title))
-    }
-}

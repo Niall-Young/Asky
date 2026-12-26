@@ -104,6 +104,15 @@ def check_dead_assets(root: Path) -> list[Finding]:
     # - Launcher-quick-action-\(preset) and Launcher-\(key) in LauncherFunctionIcon.swift
     dynamic_prefixes = ("ModelProvider-", "Settings-", "SettingsSidebar-", "SettingsHeader-", "Launcher-quick-action-", "Launcher-")
 
+    # SearchFeatureSettingsView and ScreenshotPreviewPositionCard compose exact
+    # names. Check the lookup expressions too so deleted call sites surface again.
+    if 'Image("Browser-" + browser.rawValue)' in non_mc_prod:
+        prod_literals.update(f"Browser-{browser}" for browser in ("chrome", "dia", "ego", "safari"))
+    if r'"ScreenshotPreview\(corner)\(scheme == .dark ? "Dark" : "Light")"' in non_mc_prod:
+        prod_literals.update(f"ScreenshotPreview{corner}{theme}"
+                             for corner in ("TopLeft", "TopRight", "BottomLeft", "BottomRight")
+                             for theme in ("Light", "Dark"))
+
     # Protected brand asset enforced by check-repo-rules.py (Rule E5).
     protected_assets = {"Agent"}
 

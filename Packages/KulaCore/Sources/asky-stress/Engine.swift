@@ -21,9 +21,13 @@ enum Engine {
         switch run.suite {
         case "clipboard": try await run.clipboard()
         case "launcher": try await run.launcher()
-        case "agent": try await run.agent()
+        case "agent":
+            try await run.agent()
+            try await run.concurrentAgent()
         case "files": try await run.files()
-        case "storage": try await run.storage()
+        case "storage":
+            try await run.storage()
+            try await run.syncStorage()
         case "screenshot": try await run.screenshot()
         case "plugins": try await run.plugins()
         default: throw StressFailure("Unknown suite")

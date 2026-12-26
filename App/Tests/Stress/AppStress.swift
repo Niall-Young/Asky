@@ -26,7 +26,7 @@ enum AppStress {
         let app = try AppModel(root: run.root)
         let full = run.full
         let db = app.store
-        if run.suite == "soak" {
+        if run.suite == "soak" || run.suite == "mixed" {
             try await run.soak(app)
             try run.export()
             return
@@ -38,6 +38,17 @@ enum AppStress {
             conversation = try await Task.detached { try StressFixtures.conversation(db, full: full) }.value
         }
         let providers = run.suite == "launcher" ? StressProvider.sources.map(StressProvider.init) : []
+        if ["voice", "parallel", "table", "ask"].contains(run.suite) {
+            switch run.suite {
+            case "voice": try await run.voice()
+            case "parallel": try await run.parallel(app, chunks: full ? 600 : 120, measure: true)
+            case "table": try await run.tablePreview()
+            default: try await run.screenshotAsk(app)
+            }
+            guard !NSApp.isActive, !NSApp.windows.contains(where: \.isVisible) else { throw StressFailure("Visible panel") }
+            try run.export()
+            return
+        }
         let lifetime = StressProbe(ping: true)
         let close: Double
         switch run.suite {
@@ -58,7 +69,7 @@ enum AppStress {
 
 // No window is ever ordered on screen. Draw the viewport into an in-memory bitmap.
 @MainActor
-private func draw(_ panel: NSPanel) throws {
+func draw(_ panel: NSPanel) throws {
     guard !panel.isVisible, let view = panel.contentView else { throw StressFailure("Invalid panel") }
     try autoreleasepool {
         view.layoutSubtreeIfNeeded()
@@ -70,7 +81,7 @@ private func draw(_ panel: NSPanel) throws {
 }
 
 @MainActor
-private func panel<V: View>(_ view: V, width: CGFloat = 760, height: CGFloat = 560) -> NSPanel {
+func panel<V: View>(_ view: V, width: CGFloat = 760, height: CGFloat = 560) -> NSPanel {
     let rect = NSRect(x: 0, y: 0, width: width, height: height)
     let panel = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],
                         backing: .buffered, defer: true)
@@ -83,7 +94,7 @@ private func panel<V: View>(_ view: V, width: CGFloat = 760, height: CGFloat = 5
 }
 
 @MainActor
-private func teardown(_ window: NSPanel) -> Double {
+func teardown(_ window: NSPanel) -> Double {
     let start = Tick.now
     window.contentView = nil
     window.close()
@@ -112,8 +123,8 @@ private func scroll(_ window: NSPanel, step: Int) throws {
 }
 
 extension StressRun {
-    private func sample(_ name: String, count: Int, interval: Int = 0,
-                        action: (Int) async throws -> Void) async throws {
+    func sample(_ name: String, count: Int, interval: Int = 0,
+                        settle: Bool = false, action: (Int) async throws -> Void) async throws {
         let probe = StressProbe(ping: true)
         var values: [Double] = []
         let epoch = Tick.now
@@ -141,6 +152,11 @@ extension StressRun {
         var details = ["wallMs": wall, "wallOpsPerSec": 1000 * Double(count) / wall,
                        "targetIntervalMs": Double(interval)]
         if interval > 0 { details["queueDelayP95Ms"] = StressMetrics(queueDelay).p95Ms }
+        if settle {
+            details["immediateMB"] = footprint()
+            details["settleMs"] = 500
+            try await Task.sleep(for: .milliseconds(500))
+        }
         rows.append(try await probe.finish(name, values, details))
     }
 
@@ -324,6 +340,21 @@ extension StressRun {
         for cycle in 1...(full ? 20 : 6) {
             let start = Tick.now
             try await cycleWindows(app, providers, conversation, cycle)
+            if suite == "mixed" {
+                try await parallel(app, chunks: 48, measure: false)
+                let path = root.appending(path: "forms-\(cycle)")
+                try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+                    DispatchQueue.global(qos: .userInitiated).async { @Sendable in
+                        done.resume(with: Result { _ = try formCycle(root: path, count: 3) })
+                    }
+                }
+                if cycle.isMultiple(of: 2) {
+                    try previewCycle()
+                } else {
+                    try await voiceSession(.dedicated, mode: cycle % 3)
+                    try await glow(cycle)
+                }
+            }
             times.append(elapsed(start))
             try await Task.sleep(for: .milliseconds(250))
             guard !NSApp.windows.contains(where: \.isVisible) else { throw StressFailure("Visible panel") }
@@ -335,6 +366,10 @@ extension StressRun {
         details["slopeMBPerCycle"] = zip(x, samples).map(*).reduce(0, +) / x.map { $0 * $0 }.reduce(0, +)
         rows.append(try await probe.finish("cycle", times, details))
 
+        try await idle()
+    }
+
+    func idle() async throws {
         // No sampling timer or scheduled pings during the idle measurement.
         try await Task.sleep(for: .milliseconds(500))
         let wakes = OSAllocatedUnfairLock(initialState: 0)
