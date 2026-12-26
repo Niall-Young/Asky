@@ -222,6 +222,16 @@ def check_launcher_icon_invariants(root: Path) -> list[str]:
         import json as _json
         manifest_symbols = set(_json.loads(mingcute_manifest.read_text(encoding='utf-8')).get('symbols', {}).keys())
         swift_symbols = set(re.findall(r'^\s*"([^"]+)"\s*:\s*"MingCute-[^"]+"', mingcute_swift.read_text(encoding='utf-8'), re.M))
+        # SettingsButton and SettingsIconButton resolve systemImage through MingCute.image,
+        # which traps on unknown keys even when the button only appears on an error path.
+        button_icon = re.compile(r'\bSettings(?:Icon)?Button\s*\([^{};]*?\bsystemImage:\s*"([^"\\]+)"')
+        for source in sorted((root / 'App/Sources/Settings').rglob('*.swift')):
+            text = strip_swift_line_comments(source.read_text(encoding='utf-8'))
+            for match in button_icon.finditer(text):
+                symbol = match.group(1)
+                if symbol not in swift_symbols or symbol not in manifest_symbols:
+                    line = text.count('\n', 0, match.start(1)) + 1
+                    errors.append(f'{source.relative_to(root)}:{line}: unregistered settings MingCute icon {symbol!r}')
         plugin_symbol_sources: list[tuple[str, list[str]]] = []
         wt_path = root / 'Packages/KulaCore/Sources/ToolService/WindowTilingCommand.swift'
         if wt_path.exists():

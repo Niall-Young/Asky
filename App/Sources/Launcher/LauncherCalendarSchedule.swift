@@ -142,7 +142,8 @@ struct LauncherCalendarSchedule: View {
             return Text(today ? L10n.text("全天") : event.start.formatted(.dateTime.weekday().day().month()))
         }
         if today && calendar.isDate(last, inSameDayAs: now) {
-            return Text(clock(event.start)) + Text(" – " + clock(last)).foregroundColor(ThemeColor.kTextSubtle.color(for: scheme))
+            let end = Text(" – " + clock(last)).foregroundColor(ThemeColor.kTextSubtle.color(for: scheme))
+            return Text("\(clock(event.start))\(end)")
         }
         return Text(shortDate(event.start) + " " + clock(event.start))
     }

@@ -354,6 +354,20 @@ class RepoRulesTests(unittest.TestCase):
             errs = rules.check_launcher_icon_invariants(root)
             self.assertTrue(any('ToolIconPalette.red' in e for e in errs))
 
+    def test_e5_validates_multiline_settings_buttons(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / 'App/Sources/Settings/Example.swift'
+            source.parent.mkdir(parents=True)
+            (root / 'scripts').mkdir()
+            (root / 'scripts/mingcute-icons.json').write_text('{"symbols":{"lock":"lock"}}')
+            (root / 'App/Sources/MingCute.swift').write_text('    "lock": "MingCute-lock",\n')
+            source.write_text('SettingsButton(\n    L10n.text("Open"),\n    systemImage: "missing") {}\n'
+                              'SettingsIconButton(systemImage: "lock") {}\n')
+            errors = rules.check_launcher_icon_invariants(root)
+            self.assertEqual(len(errors), 1)
+            self.assertIn("Example.swift:3: unregistered settings MingCute icon 'missing'", errors[0])
+
     def test_e5_plugin_icons_must_use_mingcute(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

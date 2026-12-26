@@ -714,6 +714,22 @@ struct NotepadStoreTests {
     }
 
     @Test
+    func repeatedLinesKeepExactSearchAndOriginalBody() throws {
+        let (root, _, notes) = try Self.makeTempStore()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repeated = String(repeating: "Alpha 中文\nBeta line\n", count: 6000)
+        let note = try notes.createNote(content: repeated)
+        _ = try notes.createNote(content: "Beta line\nAlpha 中文\nTail marker")
+        let edited = repeated + "Alpha 中文\nTail marker"
+        _ = try notes.updateNote(id: note.id, content: edited)
+        let all = notes.notes()
+        #expect(notes.note(id: note.id)?.content == edited)
+        for query in ["Alpha 中文", "Beta line\nAlpha", "中文\nTail", "Tail marker", "Beta line\nTail"] {
+            #expect(notes.searchNotes(query).map(\.id) == NotepadStore.search(query, in: all).map(\.id))
+        }
+    }
+
+    @Test
     func searchNotesMatchesInMemoryRecallForUnicodeCaseFoldingAndDerivedTitles() throws {
         let (root, _, notepad) = try Self.makeTempStore()
         defer { try? FileManager.default.removeItem(at: root) }

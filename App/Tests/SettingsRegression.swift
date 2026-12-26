@@ -5596,3 +5596,18 @@ enum SettingsRegression {
                      "Clicking the info icon again must dismiss the pinned bubble")
     }
 }
+
+private struct SettingsCheckbox: View {
+    let title: String
+    @Binding var isOn: Bool
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            Text(title)
+                .font(.system(size: SettingsMetrics.rowTitleSize))
+                .foregroundStyle(ThemeColor.kText)
+        }
+        .toggleStyle(SettingsCheckboxStyle(showsLabel: true))
+        .background(ChatFormControlMarker(id: "settings-checkbox-" + title))
+    }
+}

@@ -103,7 +103,7 @@ struct iCloudSyncSettingsView: View {
                     .accessibilityIdentifier("icloud-sync-recheck-permission")
                     SettingsButton(
                         L10n.text("打开权限设置"),
-                        systemImage: "lock.open",
+                        systemImage: "lock",
                         isProminent: true,
                         action: actions.openSystemPermissionSettings
                     )
@@ -125,7 +125,7 @@ struct iCloudSyncSettingsView: View {
                     .accessibilityIdentifier("icloud-sync-recheck-account")
                     SettingsButton(
                         L10n.text("打开 iCloud 设置"),
-                        systemImage: "icloud",
+                        systemImage: "gearshape",
                         isProminent: true,
                         action: actions.openSystemICloudSettings
                     )
