@@ -519,14 +519,15 @@ public struct ConversationStore: Sendable {
     /// A failed append leaves the form available; deleting the reply never unlocks the source.
     public func appendFormReply(sourceID: String, sourceConversationID: String,
                                 conversationID: String, text: String,
-                                values: [String: [String]]) throws -> StoredMessage {
+                                values: [String: [String]], quote: MessageQuote? = nil) throws -> StoredMessage {
         try db.transaction {
             guard let source = message(sourceID, conversationID: sourceConversationID),
                   source.role == "assistant" else { throw FormReplyError.unavailable }
             var presentation = source.presentation ?? MessagePresentation()
             guard presentation.submittedFormValues == nil else { throw FormReplyError.alreadySubmitted }
             presentation.submittedFormValues = values
-            let reply = try append(conversationID: conversationID, role: "user", text: text)
+            let reply = try append(conversationID: conversationID, role: "user", text: text,
+                                   presentation: quote.map { MessagePresentation(quotes: [$0]) })
             try db.run("UPDATE messages SET presentation_json = ? WHERE id = ? AND conversation_id = ?",
                        [JSONText.encode(presentation), sourceID, sourceConversationID])
             return reply
@@ -562,7 +563,7 @@ public struct ConversationStore: Sendable {
 
     public func responseMessages(conversationID: String, responseID: String) -> [StoredMessage] {
         let rows = (try? db.query("""
-            SELECT * FROM messages WHERE conversation_id = ? AND role IN ('tool','notice')
+            SELECT * FROM messages WHERE conversation_id = ? AND role IN ('tool','notice','assistant')
               AND json_extract(presentation_json, '$.responseID') = ? ORDER BY seq
             """, [conversationID, responseID])) ?? []
         return rows.map(Self.decode)

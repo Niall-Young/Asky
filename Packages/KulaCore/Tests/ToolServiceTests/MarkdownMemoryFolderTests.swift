@@ -18,12 +18,12 @@ import Testing
         formatter.dateFormat = "yyyy-MM-dd"
         let stamp = formatter.string(from: date)
         try folder.add("First entry", file: file, keywords: ["Swift"], now: date)
-        #expect(folder.read(file) == "---\nkeywords: Swift\nupdated_at: \(stamp)\n---\n" + body + "- First entry\n")
+        #expect(folder.read(file).hasSuffix("updated_at: \(stamp)\n---\n" + body + "- Fact: First entry\n"))
         let metadata = folder.topicMetadata(file)
         #expect(metadata.updatedAt == stamp)
-        #expect(metadata.keywords == ["Swift"])
+        #expect(metadata.keywords.first == "Swift" && metadata.keywords.contains("代码"))
         try folder.add("Second entry", file: file, keywords: ["swift", "UI"], now: date)
-        #expect(folder.topicMetadata(file).keywords == ["Swift", "UI"])
+        #expect(folder.topicMetadata(file).keywords.contains("UI") && !folder.topicMetadata(file).keywords.contains("swift"))
         #expect(folder.read(file).components(separatedBy: "updated_at:").count == 2)
     }
 

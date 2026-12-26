@@ -525,7 +525,7 @@ struct ChatBubble: View {
                         ChatReplyView(text: item.text, isStreaming: item.isStreaming,
                             values: hasForm ? Binding(get: { model.formAnswers(item.id) },
                                                       set: { model.setFormAnswers($0, for: item.id) }) : .constant([:]),
-                            active: hasForm && !model.isRunning && item.canAnswerForm, submit: { model.submitForm(item.id) })
+                            active: hasForm && model.formIsActive(item.id), submit: { model.submitForm(item.id) })
                             .environment(\.chatQuoteAction, item.isStreaming ? nil : { model.addQuote($0, sourceMessageID: item.id) })
                             .environment(\.chatCopyFeedbackAction, selectionCopyFeedbackAction)
                             .environment(\.chatBubbleContextActions, contextActions)

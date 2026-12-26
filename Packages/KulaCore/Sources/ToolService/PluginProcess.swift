@@ -218,8 +218,9 @@ enum PluginProcess {
         // Cancellation escalates to SIGKILL, so reaping stays bounded even when draining failed.
         p.waitUntilExit()
         timer.cancel()
-        if let identity,
-           !PluginProcessTree.members(ofGroup: p.processIdentifier, startedAfter: identity).isEmpty {
+        // The wrapper may have exited just as a descendant was being launched.
+        // Let the tree cleanup perform its own identity-bound rescan before returning.
+        if let identity {
             PluginProcessTree.terminate(p, launched: identity, wait: true)
         }
         control.unregister(p)

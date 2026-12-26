@@ -50,7 +50,9 @@ for path in sorted(maps.glob("*.modulemap")):
 for relative in ["swift-cmark/src/include", "swift-cmark/extensions/include"]:
     command += ["-I", str(derived_data / "SourcePackages/checkouts" / relative)]
 test_source = "AgentReplyRegression.swift"
-if "--calendar-stream" in sys.argv:
+if "--parallel-lanes" in sys.argv:
+    test_source = "ParallelLanesRegression.swift"
+elif "--calendar-stream" in sys.argv:
     test_source = "CalendarStreamRegression.swift"
 elif "--avatar" in sys.argv:
     test_source = "AgentAvatarRegression.swift"

@@ -18,6 +18,8 @@ Use medium weight (500) for Settings module titles. Align section headings with 
 
 Keep Settings list search and filter controls outside the list card. In a section header, place the title on the left and the controls on the right.
 
+In memory management, including archived topics, never use red for Delete. Match the neutral Show in Finder icon and keep the deletion confirmation free of destructive tint.
+
 Use `SettingsStatusBadge` for Settings status pills. Use the same neutral gray `LauncherCommandTag` for all external MCP tool permissions. Distinguish permissions by text alone.
 
 In Settings lists, use `SettingsListGlyph` for leading monochrome icons, including add actions. Apply `.settingsListIcon()` to command artwork. Use `SettingsMetrics.listIconSpacing` between the icon and title so add rows and items share the same alignment.

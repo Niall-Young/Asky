@@ -1783,3 +1783,6 @@
 "等待首次同步" = "Aguardando primeira sincronização";
 "同步失败，请稍后重试" = "Falha ao sincronizar. Tente novamente";
 "通用设置" = "Ajustes gerais";
+
+"已更新助理人设" = "Personalidade do assistente atualizada";
+"当前同时运行的任务已达上限，请稍候再发" = "Limite de tarefas paralelas atingido, aguarde um instante";

@@ -120,6 +120,14 @@ public actor AgentSessionStorage {
         return file
     }
 
+    public func sessionPath(_ sessionID: String) throws -> String { try file(sessionID).path }
+
+    public func removeLaneCheckpoint(_ id: String) {
+        guard id.contains("__lane_"), let url = try? file(id) else { return }
+        sessions[id] = nil
+        try? FileManager.default.removeItem(at: url)
+    }
+
     private func read(_ file: URL, limit: Int) throws -> Data {
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }

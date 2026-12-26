@@ -1783,3 +1783,6 @@
 "等待首次同步" = "Waiting for first sync";
 "同步失败，请稍后重试" = "Sync failed. Please try again";
 "通用设置" = "General Settings";
+
+"已更新助理人设" = "Updated assistant persona";
+"当前同时运行的任务已达上限，请稍候再发" = "Maximum parallel tasks reached, please wait a moment";

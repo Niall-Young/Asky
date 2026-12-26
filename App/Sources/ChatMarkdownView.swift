@@ -1,5 +1,6 @@
 import Contracts
 import Observation
+import os
 import SwiftUI
 import MarkdownUI
 import Theme
@@ -860,7 +861,7 @@ struct ChatMarkdownView: View, Equatable {
         return out
     }
 
-    private static func findClosingBackticks(in chars: [Character], from start: Int, length: Int) -> Int? {
+    nonisolated private static func findClosingBackticks(in chars: [Character], from start: Int, length: Int) -> Int? {
         var j = start
         while j < chars.count {
             if chars[j] == "`" {
@@ -1480,8 +1481,12 @@ class MarkdownLayoutManager: NSLayoutManager {
     }
 }
 
-private final class ChatInlineBaselineBox {
-    var firstBaseline: CGFloat = ceil(NSFont.systemFont(ofSize: 14).ascender)
+private final class ChatInlineBaselineBox: Sendable {
+    private let baseline = OSAllocatedUnfairLock(initialState: ceil(NSFont.systemFont(ofSize: 14).ascender))
+    var firstBaseline: CGFloat {
+        get { baseline.withLock { $0 } }
+        set { baseline.withLock { $0 = newValue } }
+    }
 }
 
 /// Bridges the measured AppKit first-line baseline into SwiftUI's `.firstTextBaseline`
@@ -2740,6 +2745,11 @@ struct ChatCodeBlock: View {
     }
 }
 
+private struct MarkdownGalleryImage: View {
+    let url: URL
+    var body: some View { ChatImageGallery(images: [ChatGalleryImage(url: url, label: "")]) }
+}
+
 struct ChatImageProvider: ImageProvider {
     var fileDirectory: URL? = nil
     var compactQuote: Bool = false
@@ -2763,7 +2773,7 @@ struct ChatImageProvider: ImageProvider {
             }
         } else if let snapshot {
             snapshot.singleImage(url, maxHeight: 320, cornerRadius: 10, placeholderHeight: 140)
-        } else if let url { ChatImageGallery(images: [ChatGalleryImage(url: url, label: "")]) }
+        } else if let url { MarkdownGalleryImage(url: url) }
     }
 }
 

@@ -6,6 +6,7 @@ import LocalStore
 /// deleting only unreferenced orphans older than a safety grace period (>= 24 hours).
 public enum ManagedStorageSweeper {
     public struct SweepReport: Sendable, Equatable {
+        public var expiredSuspendedTasks = 0
         public var clipboardOrphans = 0
         public var notepadImageOrphans = 0
         public var screenshotBackdropStaging = 0
@@ -15,8 +16,10 @@ public enum ManagedStorageSweeper {
             clipboardOrphans: Int = 0,
             notepadImageOrphans: Int = 0,
             screenshotBackdropStaging: Int = 0,
-            memoryBackupOrphans: Int = 0
+            memoryBackupOrphans: Int = 0,
+            expiredSuspendedTasks: Int = 0
         ) {
+            self.expiredSuspendedTasks = expiredSuspendedTasks
             self.clipboardOrphans = clipboardOrphans
             self.notepadImageOrphans = notepadImageOrphans
             self.screenshotBackdropStaging = screenshotBackdropStaging
@@ -51,7 +54,8 @@ public enum ManagedStorageSweeper {
             clipboardOrphans: clipboard,
             notepadImageOrphans: notepad,
             screenshotBackdropStaging: 0,
-            memoryBackupOrphans: memoryBackups
+            memoryBackupOrphans: memoryBackups,
+            expiredSuspendedTasks: (try? SuspendedTaskStore(store).purgeExpired(now: now)) ?? 0
         )
     }
 

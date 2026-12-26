@@ -74,8 +74,10 @@ struct AlmaAdaptersEnhancementTests {
         let folder = MemoryFolder(root: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
         let tool = MemorySearchTool(folder)
         let desc = tool.definition.inputSchema["properties"]?["query"]?["description"]?.stringValue ?? ""
-        #expect(desc.contains("英文"))
-        #expect(desc.contains("中英文"))
+        #expect(desc == CoreLocalization.text("memory.search.query"))
+        let hint = CoreLocalization.text("memory.search.query", language: "zh-Hans")
+        #expect(hint.contains("原语言") && hint.contains("英文"))
+        #expect(!hint.contains("归一化"))
     }
 
     // MARK: - 3. Calendar Midnight Boundary Overlap & Inclusive Local Day Span

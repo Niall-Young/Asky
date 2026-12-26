@@ -3,6 +3,28 @@ import os
 
 /// Ordered schema migrations, tracked with PRAGMA user_version.
 public enum Schema {
+    private static let suspendedTasksDDL = """
+        CREATE TABLE IF NOT EXISTS suspended_agent_tasks (
+            form_message_id TEXT PRIMARY KEY NOT NULL,
+            conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+            original_task_id TEXT NOT NULL, runtime_session_ref TEXT,
+            original_prompt TEXT NOT NULL DEFAULT '', form_markdown TEXT NOT NULL,
+            context_delta_json TEXT NOT NULL DEFAULT '[]', draft_answers_json TEXT,
+            status TEXT NOT NULL DEFAULT 'suspended', created_at REAL NOT NULL, expires_at REAL NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS suspended_agent_tasks_status_expiry
+            ON suspended_agent_tasks(status, expires_at);
+        CREATE INDEX IF NOT EXISTS suspended_agent_tasks_conversation
+            ON suspended_agent_tasks(conversation_id);
+        """
+    private static let suspendedTasksCleanup = """
+        CREATE TRIGGER IF NOT EXISTS suspended_agent_tasks_cleanup_conversation
+        AFTER DELETE ON conversations
+        BEGIN
+            DELETE FROM suspended_agent_tasks WHERE conversation_id = OLD.id;
+        END;
+        """
+
     public static let migrations: [String] = [
         // v1
         """
@@ -281,6 +303,8 @@ public enum Schema {
             PRIMARY KEY (endpoint_key, model_key)
         );
         """,
+        // v20: zero-residency suspended asky-form / clarification task snapshots.
+        suspendedTasksDDL + "\n" + suspendedTasksCleanup,
     ]
 
     public static func migrate(_ db: Database) throws {
@@ -419,7 +443,9 @@ public enum Schema {
                 );
                 """)
 
+            try db.execute(suspendedTasksDDL)
             if conversationsExisted {
+                try db.execute(suspendedTasksCleanup)
                 try db.execute("""
                     CREATE TRIGGER IF NOT EXISTS agent_turn_traces_cleanup_conversation
                     AFTER DELETE ON conversations

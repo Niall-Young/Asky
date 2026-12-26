@@ -21,7 +21,7 @@ Search your Mac, reuse clipboard items, and ask AI from one native launcher.
 
 - **快速搜索** — 按 `⌥ Space` 查找应用、文件和窗口，选中文件后按 `⌘ Y` 预览
 - **剪贴板历史** — 按 `⌃ ⇧ C` 找回文本、图片和文件，也能用图片里的文字搜索
-- **AI 助手** — 按 `⌃ ⇧ A` 提问，拖入截图或 PDF，或选中文字后用快速操作翻译、改写
+- **AI 助手** — 按 `⌃ ⇧ A` 并行提问，拖入截图或 PDF，或选中文字后用快速操作翻译、改写
 - **日常工具** — 在搜索框里输入算式、换算单位，或打开记事本、截图和窗口管理工具
 - **扩展** — 用[插件](docs/plugins.md)添加命令，通过 MCP 连接其他工具和 AI 客户端
 
@@ -43,7 +43,7 @@ Download the DMG from [Releases](https://github.com/Niall-Young/Asky/releases), 
 
 - **Search** — Press `⌥ Space` to find apps, files, and windows. Select a file and press `⌘ Y` to preview it.
 - **Clipboard history** — Press `⌃ ⇧ C` to find text, images, and files. Search by text inside images, too.
-- **AI assistant** — Press `⌃ ⇧ A` to ask a question or drop in a screenshot or PDF. Use Quick Actions to translate or rewrite selected text.
+- **AI assistant** — Press `⌃ ⇧ A` to ask questions in parallel or drop in a screenshot or PDF. Use Quick Actions to translate or rewrite selected text.
 - **Everyday tools** — Calculate and convert units in the search field, take screenshots, jot down notes, or arrange windows.
 - **Extensions** — Add commands with [plugins](docs/plugins.md) or connect tools and AI clients via MCP.
 

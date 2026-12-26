@@ -18,6 +18,13 @@ struct ModelProfile: Identifiable, Hashable, Codable, Sendable {
         self.selectedModels = selectedModels
     }
 
+    func fastModel(for parent: ModelConfiguration) -> String? {
+        guard parent.localProvider == nil, configuration.localProvider == nil,
+              configuration.baseURL == parent.baseURL, configuration.credentialRef == parent.credentialRef,
+              let selectedModels, selectedModels.contains(parent.modelName) else { return nil }
+        return SubagentModelRouter.fastModel(for: parent.modelName, selectedModels: selectedModels)
+    }
+
     var resolvedProviderID: String {
         if selectedModels?.contains(configuration.modelName) == true,
            let preset = ModelProviderPreset.find(provider),

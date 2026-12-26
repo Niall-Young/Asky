@@ -124,10 +124,13 @@ struct MemoryCrossLingualQuery: Sendable {
          ["memory", "note", "notes", "document", "reference"]),
     ]
 
-    private static func expandCrossLingual(raw: String, tokens: [String]) -> [String] {
+    static func expandCrossLingual(raw: String, tokens: [String]) -> [String] {
         var expanded: [String] = []
         var seen = Set(tokens)
         let tokenSet = Set(tokens)
+        for term in conceptTerms(in: raw, tokens: tokens, expand: true) where seen.insert(term).inserted {
+            expanded.append(term)
+        }
         for group in conceptGroups {
             let hitZH = group.zh.contains { term in
                 tokenSet.contains(term) || raw.contains(term)

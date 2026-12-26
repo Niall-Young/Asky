@@ -20,8 +20,10 @@ final class ReplyBubbleStream {
 
     private(set) var visible: [ChatItem] = []
     private(set) var hiddenItemIDs: Set<String> = []
-    private(set) var activeResponseID: String?
 
+    var isPresenting: Bool { !visible.isEmpty || !hiddenItemIDs.isEmpty }
+
+    @ObservationIgnored var onSettled: (@MainActor () -> Void)?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var pendingDraft: (source: String, responseID: String)?
     @ObservationIgnored private var entries: [Entry] = []
@@ -44,9 +46,11 @@ final class ReplyBubbleStream {
         pendingDraft = nil
         entries = []
         finished = false
-        activeResponseID = nil
         if !visible.isEmpty { visible = [] }
         if !hiddenItemIDs.isEmpty { hiddenItemIDs = [] }
+        let settled = onSettled
+        onSettled = nil
+        settled?()
     }
 
     /// Discards any unpersisted live draft without interrupting committed pre-tool narrations
@@ -63,7 +67,6 @@ final class ReplyBubbleStream {
 
     func receive(_ source: String, responseID: String) {
         // Coalesce provider callbacks while preserving any committed narration ahead of the draft.
-        activeResponseID = responseID
         pendingDraft = (source, responseID)
         if task == nil {
             schedule(after: visible.isEmpty && entries.isEmpty ? Self.initialDraftDelayMS : Self.textIntervalMS)
@@ -93,7 +96,6 @@ final class ReplyBubbleStream {
             discardDraft()
             return
         }
-        activeResponseID = item.responseID ?? activeResponseID
         pendingDraft = nil
         let priorDraftRevealed = draftRevealedPrefix(matching: item.text)
         entries.removeAll(where: \.isDraft)
@@ -134,7 +136,6 @@ final class ReplyBubbleStream {
         let committedNarrations = entries.filter { !$0.isDraft && $0.item.kind == .toolNarration && $0.revealed < $0.plan.count }
         entries = committedNarrations
         finished = true
-        activeResponseID = bubbles.first?.responseID ?? activeResponseID
 
         for (index, bubble) in bubbles.enumerated() {
             let plan = ReplyStreamMarkdown(bubble.text, streaming: false,

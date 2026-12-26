@@ -27,14 +27,14 @@ private func conversation(_ s: LocalStore, _ texts: [(String, String)]) throws -
         let calls = Calls()
         var extractor = MemoryExtractor(store: s, memory: m) { _, user in
             await calls.add(user)
-            return #"OK: {"add":[{"section":"Preferences","content":"User prefers replies in Chinese by default"},{"content":" "}]}"#
+            return #"OK: {"add":[{"section":"Preferences","content":"以后都用中文回复我"},{"content":" "}]}"#
         }
         // A conversation that is still active is not extracted yet.
         #expect(await extractor.run().isEmpty)
         #expect(await calls.prompts.isEmpty && ExtractionQueue(s).count == 1)
         extractor.minIdle = 0
-        #expect(await extractor.run() == ["User prefers replies in Chinese by default"])
-        #expect(m.read().contains("## Preferences\n- User prefers replies in Chinese by default"))
+        #expect(await extractor.run() == ["以后都用中文回复我"])
+        #expect(m.read().contains("## Preferences\n- Rule: 以后都用中文回复我"))
         #expect(ExtractionQueue(s).count == 0 && s.setting(MemoryConsolidator.dirtyKey) == "1")
 
         // Re-queue without new messages: no model call.
@@ -47,8 +47,8 @@ private func conversation(_ s: LocalStore, _ texts: [(String, String)]) throws -
         try ExtractionQueue(s).enqueue("conversation:\(cid)")
         #expect(await extractor.run().isEmpty)
         let second = try #require(await calls.prompts.last)
-        #expect(second.contains("Orion") && !second.contains("以后都用中文回复我") && second.contains("- User prefers replies in Chinese by default"))
-        #expect(m.read().components(separatedBy: "User prefers replies in Chinese by default").count == 2)
+        #expect(second.contains("Orion") && !second.contains("User: 以后都用中文回复我") && second.contains("- Rule: 以后都用中文回复我"))
+        #expect(m.read().components(separatedBy: "以后都用中文回复我").count == 2)
     }
 
     @Test func longConversationRequeuesRemainingMessages() async throws {
@@ -107,15 +107,15 @@ private func conversation(_ s: LocalStore, _ texts: [(String, String)]) throws -
         // Topic files are shown to the model so it can edit them.
         #expect(await calls.prompts.first?.contains("Memory file projects.md:") == true)
         let index = m.read()
-        #expect(index.contains("- 用户住在杭州") && !index.contains("上海") && index.contains("生日"))
+        #expect(index.contains("- Fact: 用户住在杭州") && !index.contains("上海") && index.contains("生日"))
         #expect(index.contains("- [family.md](family.md) — 家人与亲友"))
-        #expect(!m.read("projects.md").contains("Orion") && m.read("family.md").contains("- 用户的女儿今年上小学"))
+        #expect(m.read("projects.md").contains("Orion") && m.read("family.md").contains("- Fact: 用户的女儿今年上小学"))
     }
 
     @Test func promptExcludesVolatileSystemState() {
         #expect(MemoryExtractor.systemPrompt.contains("current calendar name list"))
         #expect(MemoryExtractor.systemPrompt.contains("system default calendar"))
-        #expect(MemoryExtractor.systemPrompt.contains("standalone English"))
+        #expect(MemoryExtractor.systemPrompt.contains("SAME language"))
     }
 
     @Test func groupsContinuousTimelineTurnsIntoOneSession() async throws {
