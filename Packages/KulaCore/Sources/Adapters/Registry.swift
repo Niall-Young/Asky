@@ -4,7 +4,7 @@ import Contracts
 import ToolService
 import Memory
 
-private func memoryError(_ e: Error) -> Error {
+func memoryError(_ e: Error) -> Error {
     switch e as? MemoryFolder.EditError {
     case .notFound?: ToolError(.targetNotFound, CoreLocalization.text("该记忆文件里没有这段文字，请按文件中的原文填写"))
     case .ambiguous?: ToolError(.ambiguousTarget, CoreLocalization.text("这段文字在记忆文件里出现了多次，请多带一些上下文"))
@@ -43,7 +43,7 @@ public struct MemorySearchTool: ToolAdapter {
     public var definition: ToolDefinition {
         ToolDefinition(name: "memory_search", summary: CoreLocalization.text("按关键词搜索记忆索引与全部主题文件中的相关片段"),
                        inputSchema: Args.schema([
-                        "query": ["type": "string", "description": "要检索的关键词或短语；记忆正文归一化为英文，检索时请在 query 中同时包含中英文关键词"],
+                        "query": ["type": "string", "description": .string(CoreLocalization.text("memory.search.query"))],
                         "limit": ["type": "integer", "description": .string(CoreLocalization.text("最多返回条数，默认 8"))]
                        ], required: ["query"]),
                        source: .memory, effect: .read, confirmation: .never, externallyExposable: true)
@@ -113,7 +113,8 @@ public struct MemorySaveTool: ToolAdapter {
     }
 
     private func parseEntry(_ item: JSONValue, fallback parent: JSONValue? = nil) throws -> Entry {
-        let content = try Args.requiredString(item, "content")
+        let content = MemoryExtractionSanitizer.unstamped(try Args.requiredString(item, "content"))
+        guard !MemoryLineKindParser.parse(content).body.isEmpty else { throw memoryError(MemoryFolder.EditError.empty) }
         guard content.count <= 500 else {
             throw ToolError(.invalidArguments, CoreLocalization.text("记忆内容过长，请精简为一句话"))
         }
@@ -160,6 +161,10 @@ public struct MemorySaveTool: ToolAdapter {
     }
 
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
+        try await execute(a, requestID: "", origin: .launcher)
+    }
+
+    public func execute(_ a: JSONValue, requestID: String, origin: CallerOrigin) async throws -> AdapterOutput {
         let entries = try parseEntries(a)
         var anyAdded = false
         for entry in entries {
@@ -170,7 +175,8 @@ public struct MemorySaveTool: ToolAdapter {
                     file: entry.file,
                     description: entry.description,
                     type: entry.type,
-                    keywords: entry.keywords
+                    keywords: entry.keywords, provenanceSource: origin.memorySource(for: entry.content),
+                    isExplicitUserRequest: MemoryWriteContext.userRequested
                 )
                 if added { anyAdded = true }
             } catch {
@@ -198,7 +204,7 @@ public struct MemorySaveTool: ToolAdapter {
     public func readback(_ a: JSONValue, output: AdapterOutput?) async -> JSONValue? {
         guard let entries = try? parseEntries(a), !entries.isEmpty else { return nil }
         for entry in entries {
-            guard memory.read(entry.file).contains(MemoryFolder.oneLine(entry.content)) else { return nil }
+            guard memory.read(entry.file).contains(MemoryLineKindParser.parse(MemoryExtractionSanitizer.unstamped(entry.content)).body) else { return nil }
         }
         return ["saved": true, "count": .number(Double(entries.count))]
     }
@@ -230,13 +236,18 @@ public struct MemoryCorrectTool: ToolAdapter {
                                    changes: ["改为：" + String(try Args.requiredString(a, "content").prefix(300))])
     }
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
+        try await execute(a, requestID: "", origin: .launcher)
+    }
+
+    public func execute(_ a: JSONValue, requestID: String, origin: CallerOrigin) async throws -> AdapterOutput {
         let name: String
         let before: String
         let after: String
         do {
             name = try MemoryFolder.fileName(a["file"]?.stringValue)
             before = memory.read(name)
-            try memory.replace(try Args.requiredString(a, "old"), with: try Args.requiredString(a, "content"), file: name)
+            let content = try Args.requiredString(a, "content")
+            try memory.replace(try Args.requiredString(a, "old"), with: content, file: name, provenanceSource: origin.memorySource(for: content))
             after = memory.read(name)
         } catch { throw memoryError(error) }
         onMutation?()
@@ -253,7 +264,7 @@ public struct MemoryCorrectTool: ToolAdapter {
     public func readback(_ a: JSONValue, output: AdapterOutput?) async -> JSONValue? {
         guard let name = output?.targets.first?.identifier, let content = a["content"]?.stringValue else { return nil }
         let current = memory.read(name)
-        guard current.contains(MemoryFolder.oneLine(content)) else { return nil }
+        guard current.contains(MemoryLineKindParser.parse(MemoryExtractionSanitizer.unstamped(content)).body) else { return nil }
         var fields: [String: JSONValue] = [
             "corrected": true,
             "file": .string(name),
@@ -330,7 +341,10 @@ public struct NativeTools: Sendable {
         notes = NotesBridge(allowed: notesFolders)
     }
 
-    public func adapters(memory: MemoryFolder?, onMemoryMutation: (@Sendable () -> Void)? = nil) -> [any ToolAdapter] {
+    public func adapters(memory: MemoryFolder?, onMemoryMutation: (@Sendable () -> Void)? = nil,
+                         defaultSoulStyle: @escaping @Sendable () -> String = { "friendly" },
+                         defaultCustomInstructions: @escaping @Sendable () -> String? = { nil },
+                         onSoulMutation: (@Sendable () -> Void)? = nil) -> [any ToolAdapter] {
         var all: [any ToolAdapter] = [
             CalendarListTool(eventKit), CalendarSearchTool(eventKit), CalendarCreateTool(eventKit), CalendarUpdateTool(eventKit), CalendarDeleteTool(eventKit),
             RemindersListTool(eventKit), RemindersCreateTool(eventKit),
@@ -349,6 +363,8 @@ public struct NativeTools: Sendable {
         }
         if let memory {
             all += [
+                SoulUpdateTool(memory, currentStyle: defaultSoulStyle,
+                               currentCustomInstructions: defaultCustomInstructions, onSoulMutation: onSoulMutation),
                 MemoryReadTool(memory),
                 MemorySearchTool(memory),
                 MemorySaveTool(memory, onMutation: onMemoryMutation),
@@ -359,7 +375,20 @@ public struct NativeTools: Sendable {
         return all
     }
 
-    public func register(into service: ToolService, memory: MemoryFolder?, onMemoryMutation: (@Sendable () -> Void)? = nil) async {
-        for a in adapters(memory: memory, onMemoryMutation: onMemoryMutation) { await service.register(a) }
+    public func register(into service: ToolService, memory: MemoryFolder?,
+                         defaultSoulStyle: @escaping @Sendable () -> String = { "friendly" },
+                         defaultCustomInstructions: @escaping @Sendable () -> String? = { nil },
+                         onMemoryMutation: (@Sendable () -> Void)? = nil, onSoulMutation: (@Sendable () -> Void)? = nil) async {
+        for a in adapters(memory: memory, onMemoryMutation: onMemoryMutation, defaultSoulStyle: defaultSoulStyle,
+                          defaultCustomInstructions: defaultCustomInstructions, onSoulMutation: onSoulMutation) {
+            await service.register(a)
+        }
+    }
+}
+
+private extension CallerOrigin {
+    func memorySource(for content: String) -> String? {
+        if case .mcp = self { return "mcp" }
+        return MemoryWriteContext.current?.provenance(for: content)
     }
 }

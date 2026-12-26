@@ -733,5 +733,16 @@
 "授权已完成，可以关闭此页面返回 Asky" = "Authorization complete. You can close this page and return to Asky.";
 "授权未完成，请返回 Asky 重试" = "Authorization incomplete. Return to Asky and try again.";
 "冲突副本" = "Conflict Copy";
+
+"memory.kind.rule" = "Rule";
+"memory.kind.prefers" = "Preference";
+"memory.kind.decided" = "Decision";
+"memory.kind.lesson" = "Lesson";
+"memory.kind.fact" = "Fact";
+"memory.search.query" = "Search with both original-language keywords and English concepts.";
+"memory.soul.update" = "Update SOUL.md for the next turn only when the user explicitly requests changes to personality, address, communication style or standing principles.";
+"agent.subtask.denied" = "Background tasks cannot write or perform actions that require approval. Ask the main assistant to confirm with the user.";
+"当前同时运行的任务已达上限，请稍候再发" = "Maximum parallel tasks reached, please wait a moment";
+
 "麦克风" = "Microphone";
 "语音识别" = "Speech Recognition";

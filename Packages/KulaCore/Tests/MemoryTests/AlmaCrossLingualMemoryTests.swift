@@ -1,4 +1,5 @@
 import Testing
+import ToolService
 import Foundation
 import Contracts
 import LocalStore
@@ -18,19 +19,12 @@ private func makeIsolatedMemoryEnv() throws -> (LocalStore, MemoryFolder, URL) {
     // MARK: - 1. Bilingual Frontmatter Prompt Enforcement
 
     @Test func extractorAndConsolidatorPromptsMandateBilingualKeywords() {
-        #expect(MemoryExtractor.systemPrompt.contains("4–8"))
-        #expect(MemoryExtractor.systemPrompt.contains("colloquial Chinese"))
-        #expect(MemoryExtractor.systemPrompt.contains("oat milk"))
-        #expect(MemoryExtractor.systemPrompt.contains("燕麦奶"))
-        #expect(MemoryExtractor.systemPrompt.contains("乳糖不耐"))
-        #expect(MemoryExtractor.systemPrompt.contains("忌口"))
-
-        #expect(MemoryConsolidator.systemPrompt.contains("4–8"))
-        #expect(MemoryConsolidator.systemPrompt.contains("colloquial Chinese"))
-        #expect(MemoryConsolidator.systemPrompt.contains("燕麦奶"))
-        #expect(MemoryConsolidator.systemPrompt.contains("乳糖不耐"))
-        #expect(MemoryConsolidator.singleTopicPrompt.contains("4–8"))
-        #expect(MemoryConsolidator.singleTopicPrompt.contains("忌口"))
+        for prompt in [MemoryExtractor.systemPrompt, MemoryConsolidator.systemPrompt] {
+            #expect(prompt.contains("4–6"))
+            #expect(prompt.contains("3–5"))
+            #expect(prompt.contains("燕麦奶"))
+            #expect(prompt.contains("oat milk"))
+        }
     }
 
     // MARK: - 2. Cross-Lingual Recall (Colloquial Chinese Query -> English Memory)
@@ -185,17 +179,15 @@ private func makeIsolatedMemoryEnv() throws -> (LocalStore, MemoryFolder, URL) {
             now: dec2026
         )
 
+        let address = try #require(MemoryLineAddress.entries(in: memory.read(), file: "MEMORY.md").first?.id)
         MemoryConsolidator.markDirty(store)
         var consolidator = MemoryConsolidator(store: store, memory: memory) { _, _ in
-            #"""
-            {"files":[
-              {"name":"MEMORY.md","content":"# Asky Memory\n\n## About Me\n- User lives in Hangzhou\n\n## Preferences\n- User drinks oat milk lattes\n\n## Topic Files\n- [projects.md](projects.md) — Active projects"},
-              {"name":"projects.md","content":"---\ntype: project\ndescription: Active projects\nkeywords: Asky, memory, 记忆, 项目\nupdated_at: 2026-12-25\n---\n\n# projects\n\n- User is building Asky memory"}]}
-            """#
+            #"{"ops":[{"op":"retire","file":"MEMORY.md","target":"\#(address)"}]}"#
         }
         consolidator.minInterval = 0
         #expect(await consolidator.run(now: dec2026))
 
+        try memory.deleteTopicFile("legacy.md", now: dec2026)
         // Retired topic file is removed from active topics, but preserved in Memory/.archive/2026-12.md.
         #expect(memory.topicFiles() == ["projects.md"])
         let archiveFile = memory.archiveDirectoryURL.appendingPathComponent("2026-12.md")
@@ -220,7 +212,7 @@ private func makeIsolatedMemoryEnv() throws -> (LocalStore, MemoryFolder, URL) {
 
         // Restore retired entry back into MEMORY.md under About Me.
         try memory.restoreArchived(retiredEntry, now: dec2026)
-        #expect(memory.read().contains("- User lives in Shanghai"))
+        #expect(memory.read().contains("- Fact: User lives in Shanghai"))
         #expect(memory.listArchived(now: dec2026).isEmpty)
         #expect(!FileManager.default.fileExists(atPath: archiveFile.path))
     }
@@ -281,11 +273,13 @@ private func makeIsolatedMemoryEnv() throws -> (LocalStore, MemoryFolder, URL) {
         #expect(try !memory.flushPendingSoulIfQuiet(in: store, now: at29m59s))
         #expect(memory.readSoul() == initialSoul)
 
-        // Exactly 30m00s after last active turn: MemoryConsolidator / flush applies the deferred SOUL.md update.
+        // Exactly 30m00s after last active turn: only the dedicated flush may apply the deferred SOUL.md update.
         let at30m = t0.addingTimeInterval(30 * 60)
         #expect(MemoryFolder.isSoulQuietPeriodSatisfied(in: store, now: at30m))
         let consolidator = MemoryConsolidator(store: store, memory: memory) { _, _ in "{}" }
         _ = await consolidator.run(now: at30m)
+        #expect(memory.readSoul() == initialSoul)
+        #expect(try memory.flushPendingSoulIfQuiet(in: store, now: at30m))
         #expect(memory.readSoul() == evolvedSoul)
         #expect(store.setting(MemoryFolder.pendingSoulContentKey) == nil)
     }

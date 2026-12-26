@@ -723,7 +723,7 @@ private struct TranscriptGroupCollapseObserver: View {
     }
 }
 
-private struct TranscriptGroupPlacement: Equatable {
+private struct TranscriptGroupPlacement: Equatable, Sendable {
     /// 0 loads content, 1 keeps nearby groups mounted, 2 allows idle eviction.
     var zone: Int
     var width: CGFloat

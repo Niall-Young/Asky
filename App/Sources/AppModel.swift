@@ -648,6 +648,7 @@ final class AppModel {
     @ObservationIgnored private var activeMaintenance: Task<Void, Never>?
     @ObservationIgnored private var shuttingDown = false
     private var historyOperations = 0
+    @ObservationIgnored private var activeHistoryMaintenance: Task<Void, Never>?
     @ObservationIgnored var activeConversationIDs: Set<String> = []
     @ObservationIgnored var conversationDraftPaths: (() -> Set<String>)?
     @ObservationIgnored var onConversationHistoryDeleted: ((Set<String>) -> Void)?
@@ -672,18 +673,34 @@ final class AppModel {
         calculatorHistoryRevision &+= 1
     }
 
-    func maintainConversationHistory(now: Date = Date()) async {
-        historyOperations += 1
-        defer { historyOperations -= 1 }
-        do {
-            let protected = activeConversationIDs.union(await tools.activeAgentSessionIDs)
-            guard protected.isEmpty else { return }
-            let result = try await conversationHistory.cleanup(retention: settings.conversationRetention,
-                protecting: protected, draftPaths: conversationDraftPaths?() ?? [], now: now)
-            await historyDidDelete(result)
-        } catch {
-            conversationCleanupError = NSLocalizedString("对话历史清理失败，将自动重试。", comment: "")
+    func maintainConversationHistory(now: Date? = nil) async {
+        if now == nil, let active = activeHistoryMaintenance {
+            await active.value
+            return
         }
+        let targetNow = now ?? Date()
+        let previous = activeHistoryMaintenance
+        var box: Task<Void, Never>?
+        let task = Task { @MainActor in
+            await previous?.value
+            historyOperations += 1
+            defer {
+                historyOperations -= 1
+                if activeHistoryMaintenance == box { activeHistoryMaintenance = nil }
+            }
+            do {
+                let protected = activeConversationIDs.union(await tools.activeAgentSessionIDs)
+                guard protected.isEmpty else { return }
+                let result = try await conversationHistory.cleanup(retention: settings.conversationRetention,
+                    protecting: protected, draftPaths: conversationDraftPaths?() ?? [], now: targetNow)
+                await historyDidDelete(result)
+            } catch {
+                conversationCleanupError = NSLocalizedString("对话历史清理失败，将自动重试。", comment: "")
+            }
+        }
+        box = task
+        activeHistoryMaintenance = task
+        await task.value
     }
 
     @discardableResult func deleteConversationHistory(_ id: String) async -> Bool {
@@ -993,7 +1010,6 @@ final class AppModel {
         let initialSettings = reader.load()
         try? memory.ensureSoulExists(style: initialSettings.agentPromptStyle.rawValue, customInstructions: initialSettings.agentCustomInstructions)
         memory.migrateLegacyChineseTemplatesIfNeeded()
-        MemoryConsolidator.scheduleEnglishMigrationIfNeeded(store: store, memory: memory)
         let instances = MCPInstanceStore(store)
         let disabledSources = OSAllocatedUnfairLock(initialState: savedPreferences.disabledFeatureSources)
         disabledFeatureSources = disabledSources
@@ -1079,10 +1095,17 @@ final class AppModel {
 
     func start() async {
         Task { [exchange] in await ToolService.prefetchLauncherCurrency(service: exchange) }
-        await native.register(into: tools, memory: memory, onMemoryMutation: { [store] in
-            MemoryConsolidator.markDirty(store)
-        })
         let settingsReader = SettingsReader(store: store)
+        let notifyMemorySync: @Sendable () -> Void = { [weak self] in
+            Task { @MainActor in self?.cloudSync.notifyLocalChange(.memory) }
+        }
+        await native.register(into: tools, memory: memory,
+                              defaultSoulStyle: { settingsReader.load().agentPromptStyle.rawValue },
+                              defaultCustomInstructions: { settingsReader.load().agentCustomInstructions },
+                              onMemoryMutation: { [store] in
+                                  MemoryConsolidator.markDirty(store)
+                                  notifyMemorySync()
+                              }, onSoulMutation: notifyMemorySync)
         await tools.register(HistoryTool(store: store))
         await tools.register(HistoryTool(store: store, reading: true))
         await tools.register(FileCreateTool(outputDirectory: {
@@ -1189,7 +1212,8 @@ final class AppModel {
                 store: store,
                 memory: memory,
                 memoryEnabled: shouldRunMemory,
-                force: force
+                force: force,
+                onMemoryChange: { [weak self] in self?.cloudSync.notifyLocalChange(.memory) }
             ) { @MainActor [weak self] in
                 guard let self, let cfg = self.modelConfiguration else {
                     return .missingModelConfig
@@ -1420,7 +1444,7 @@ final class AppModel {
         }
         return RuntimeLaunchConfig(baseURL: cfg.baseURL.absoluteString, model: cfg.modelName, apiKey: key,
             reasoningEffort: cfg.localProvider == nil ? effort ?? cfg.reasoningEffort : cfg.resolvedEffort(effort),
-            localProvider: cfg.localProvider)
+            localProvider: cfg.localProvider, fastModel: modelProfileCatalog.activeProfile?.fastModel(for: cfg))
     }
 
     func readModelCredential(account: String) async throws -> String? {

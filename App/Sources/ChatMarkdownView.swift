@@ -1482,10 +1482,10 @@ class MarkdownLayoutManager: NSLayoutManager {
 }
 
 private final class ChatInlineBaselineBox: Sendable {
-    private let value = OSAllocatedUnfairLock(initialState: ceil(NSFont.systemFont(ofSize: 14).ascender))
+    private let baseline = OSAllocatedUnfairLock(initialState: ceil(NSFont.systemFont(ofSize: 14).ascender))
     var firstBaseline: CGFloat {
-        get { value.withLock { $0 } }
-        set { value.withLock { $0 = newValue } }
+        get { baseline.withLock { $0 } }
+        set { baseline.withLock { $0 = newValue } }
     }
 }
 
@@ -2745,6 +2745,11 @@ struct ChatCodeBlock: View {
     }
 }
 
+private struct MarkdownGalleryImage: View {
+    let url: URL
+    var body: some View { ChatImageGallery(images: [ChatGalleryImage(url: url, label: "")]) }
+}
+
 struct ChatImageProvider: ImageProvider {
     var fileDirectory: URL? = nil
     var compactQuote: Bool = false
@@ -2768,14 +2773,8 @@ struct ChatImageProvider: ImageProvider {
             }
         } else if let snapshot {
             snapshot.singleImage(url, maxHeight: 320, cornerRadius: 10, placeholderHeight: 140)
-        } else if let url { ChatMarkdownGalleryImage(url: url) }
+        } else if let url { MarkdownGalleryImage(url: url) }
     }
-}
-
-/// MarkdownUI's provider is nonisolated. Build the AppKit-backed gallery in the view body.
-private struct ChatMarkdownGalleryImage: View {
-    let url: URL
-    var body: some View { ChatImageGallery(images: [ChatGalleryImage(url: url, label: "")]) }
 }
 
 struct ChatInlineImageProvider: InlineImageProvider {

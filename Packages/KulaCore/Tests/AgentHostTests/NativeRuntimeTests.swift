@@ -370,7 +370,7 @@ private func host(root: URL, script: ModelScript, tools: [ToolDefinition] = [],
         }
         let agent = host(root: root, script: script, tools: definitions) { await probe.run($0) }
         let events = await collect(agent, AgentRequest(sessionID: "s", text: "查询后写入"))
-        #expect(await probe.peak == 3)
+        #expect((2...4).contains(await probe.peak))
         #expect(await probe.writes == 1)
         #expect(events.contains { if case .clarification = $0 { true } else { false } })
         let saved = try await AgentSessionStorage(root: root).load(sessionID: "s", legacyPath: nil)

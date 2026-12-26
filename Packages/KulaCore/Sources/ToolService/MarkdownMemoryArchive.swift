@@ -258,35 +258,16 @@ extension MarkdownMemoryFolder {
         return items
     }
 
-    static func diffRemovedBulletEntries(from oldText: String, to newText: String, file: String) -> [(line: String, section: String?)] {
-        let newLines = Set(
-            newText.components(separatedBy: "\n")
-                .map { $0.trimmingCharacters(in: .whitespaces) }
-                .filter { $0.hasPrefix("- ") }
-        )
-        var removed: [(line: String, section: String?)] = []
-        var currentSection: String?
-        var inFrontmatter = false
-        for (idx, rawLine) in oldText.components(separatedBy: "\n").enumerated() {
-            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
-            if idx == 0 && trimmed == "---" { inFrontmatter = true; continue }
-            if inFrontmatter {
-                if trimmed == "---" { inFrontmatter = false }
-                continue
-            }
-            if trimmed.hasPrefix("## ") {
-                currentSection = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
-                continue
-            }
-            guard trimmed.hasPrefix("- ") else { continue }
-            // Skip topic file index links under `## Topic Files` (those are structural links, not user memory bullets).
-            if file == Self.indexName,
-               let sec = currentSection,
-               sec == Self.topicsSection || sec == Self.legacyHeadingsByCanonical[Self.topicsSection] {
-                continue
-            }
-            if !newLines.contains(trimmed) {
-                removed.append((trimmed, file == Self.indexName ? currentSection : nil))
+    static func diffRemovedBulletEntries(from oldText: String, to newText: String, file: String,
+                                         relocatedLines: Set<String> = []) -> [(line: String, section: String?)] {
+        var counts = Dictionary(grouping: MemoryLineAddress.entries(in: newText, file: file), by: \.raw).mapValues(\.count)
+        var removed: [(String, String?)] = []
+        for entry in MemoryLineAddress.entries(in: oldText, file: file) {
+            if relocatedLines.contains("\(file):\(entry.id)") || relocatedLines.contains(entry.raw) { continue }
+            if counts[entry.raw, default: 0] > 0 {
+                counts[entry.raw, default: 0] -= 1
+            } else {
+                removed.append((entry.raw, file == Self.indexName ? entry.section : nil))
             }
         }
         return removed

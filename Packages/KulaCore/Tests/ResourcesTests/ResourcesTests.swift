@@ -25,6 +25,29 @@ import Foundation
         #expect(Budgets.maxToolRounds == 50)
     }
 
+    @Test(.timeLimit(.minutes(1))) func cancelledWaitersLeaveWithoutWaitingForRelease() async throws {
+        let limiter = ConcurrencyLimiter(limit: 1)
+        await limiter.acquire()
+        let queued = (0..<12).map { _ in
+            Task { try await limiter.withCancellablePermit { _ = Issue.record("Cancelled operation ran") } }
+        }
+        while await limiter.waitingCount < queued.count { await Task.yield() }
+        let start = ContinuousClock.now
+        for task in queued { task.cancel() }
+        for task in queued {
+            do { try await task.value; Issue.record("Expected cancellation") }
+            catch is CancellationError {}
+        }
+        #expect(start.duration(to: .now) < .milliseconds(50))
+        #expect(await limiter.waitingCount == 0)
+        #expect(await limiter.activeCount == 1)
+        await limiter.release()
+        #expect(await limiter.activeCount == 0)
+        #expect(await limiter.peakActiveCount == 1)
+        await limiter.resetPeakActiveCount()
+        #expect(await limiter.peakActiveCount == 0)
+    }
+
     @Test func limiterCapsConcurrency() async {
         let lim = ConcurrencyLimiter(limit: 2)
         let peak = Peak()

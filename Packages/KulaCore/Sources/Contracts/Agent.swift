@@ -139,6 +139,7 @@ public struct AgentRequest: Sendable, Hashable, Codable {
     public var text: String
     public var attachments: [AttachmentRef]
     public var context: [ContextSnippet]
+    public var parallelGroupID: String?
     public init(sessionID: String, taskID: String = UUID().uuidString, text: String,
                 attachments: [AttachmentRef] = [], context: [ContextSnippet] = []) {
         self.sessionID = sessionID

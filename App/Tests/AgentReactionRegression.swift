@@ -23,7 +23,7 @@ extension AgentReplyRegression {
             model.handle(.message(taskID: task, sample.1), conversationID: cid)
             model.handle(.taskState(taskID: task, .completed), conversationID: cid)
             model.finishTask(conversationID: cid)
-            precondition(!model.isRunning && model.streaming.isEmpty)
+            precondition(!model.isRunning && model.activeLanes.isEmpty)
             precondition(model.items.first { $0.id == user.id }?.agentReaction == sample.2)
             let replies = model.items.filter { $0.responseID == task && $0.kind == .assistant }
             precondition(replies.map(\.text) == (sample.3.map { [$0] } ?? []), "Only textual replies create an assistant bubble")

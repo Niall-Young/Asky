@@ -1311,6 +1311,97 @@ class RuntimeSafetyTests(unittest.TestCase):
         self.assertTrue(any('ChatMarkdownView.swift' in e and 'maxNestingDepth' in e for e in errors))
         self.assertTrue(any('PluginFields.swift' in e and 'maxDepth' in e for e in errors))
 
+    def test_e35_guards_subagent_boundaries_bounded_taskgroups_and_suspended_forms(self):
+        self.swift('''actor NativeSubagentRunner {
+            static let forbiddenSubagentToolNames: Set<String> = ["ask_user"]
+            static func eligibleTools(from parent: [ToolDefinition]) -> [ToolDefinition] {
+                parent.filter { $0.agentExposable && $0.effect == .read }
+            }
+            func build() { _ = definitions(catalogue, includeBuiltins: true) }
+            func fanout() async {
+                await withTaskGroup(of: Void.self) { group in
+                    group.addTask { await doWork() }
+                }
+            }
+        }''', 'Packages/KulaCore/Sources/AgentHost/NativeSubagentRunner.swift')
+        self.swift('''public struct SoulUpdateTool {
+            let def = ToolDefinition(externallyExposable: true)
+        }''', 'Packages/KulaCore/Sources/Adapters/SoulUpdateTool.swift')
+        self.swift('''public enum Schema {
+            public static let migrations: [String] = ["CREATE TABLE IF NOT EXISTS suspended_agent_tasks (id TEXT);"]
+            public static func ensureRequiredTables(_ db: Database) throws {}
+        }''', 'Packages/KulaCore/Sources/LocalStore/Schema.swift')
+        self.swift('''public enum ManagedStorageSweeper {
+            public static func sweep() {}
+        }''', 'Packages/KulaCore/Sources/ToolService/ManagedStorageSweeper.swift')
+        self.swift('''struct Transcript {
+            func row() { _ = FormSnapshot(id: id, answers: [:], active: !isRunning && item.canAnswerForm) }
+        }''', 'App/Sources/Agent/TranscriptView.swift')
+        self.swift('''struct ChatBubble {
+            func row() { _ = ChatReplyView(active: hasForm && !model.isRunning, submit: {}) }
+        }''', 'App/Sources/Agent/ChatBubbleView.swift')
+
+        errors = rules.check_subagent_and_parallel_invariants(self.root)
+        self.assertEqual(len(errors), 9, errors)
+        self.assertTrue(any('forbiddenSubagentToolNames' in e for e in errors))
+        self.assertTrue(any('eligibleTools' in e for e in errors))
+        self.assertTrue(any('includeBuiltins: false' in e for e in errors))
+        self.assertTrue(any('ConcurrencyLimiter' in e for e in errors))
+        self.assertTrue(any('SoulUpdateTool' in e for e in errors))
+        self.assertTrue(any('ensureRequiredTables' in e for e in errors))
+        self.assertTrue(any('ManagedStorageSweeper' in e for e in errors))
+        self.assertTrue(any('TranscriptView.swift' in e for e in errors))
+        self.assertTrue(any('ChatBubbleView.swift' in e for e in errors))
+
+        self.swift('''actor NativeSubagentRunner {
+            static let forbiddenSubagentToolNames: Set<String> = [
+                NativeRuntime.researchSubtaskToolName, "soul_update", "ask_user",
+                "file_create", "memory_save", "memory_correct", "memory_forget"
+            ]
+            static func eligibleTools(from parent: [ToolDefinition]) -> [ToolDefinition] {
+                parent.filter {
+                    $0.agentExposable && $0.effect == .read && $0.confirmation == .never
+                        && !forbiddenSubagentToolNames.contains($0.name)
+                }
+            }
+            private static func withTimeout<T: Sendable>(_ d: Duration, op: @escaping @Sendable () async throws -> T) async throws -> T {
+                try await withThrowingTaskGroup(of: T.self) { group in
+                    group.addTask { try await op() }
+                    return try await group.next()!
+                }
+            }
+            func build() { _ = definitions(catalogue, includeBuiltins: false) }
+            func fanout() async throws {
+                try await withThrowingTaskGroup(of: Void.self) { group in
+                    group.addTask {
+                        try await ConcurrencyLimiter.globalLeafExecutionSlots.withCancellablePermit {
+                            await doWork()
+                        }
+                    }
+                }
+            }
+        }''', 'Packages/KulaCore/Sources/AgentHost/NativeSubagentRunner.swift')
+        self.swift('''public struct SoulUpdateTool {
+            let def = ToolDefinition(externallyExposable: false)
+        }''', 'Packages/KulaCore/Sources/Adapters/SoulUpdateTool.swift')
+        self.swift('''public enum Schema {
+            private static let suspendedDDL = """
+                CREATE TABLE IF NOT EXISTS suspended_agent_tasks (id TEXT);
+                """
+            public static let migrations: [String] = [suspendedDDL]
+            public static func ensureRequiredTables(_ db: Database) throws { try db.execute(suspendedDDL) }
+        }''', 'Packages/KulaCore/Sources/LocalStore/Schema.swift')
+        self.swift('''public enum ManagedStorageSweeper {
+            public static func sweep(_ store: LocalStore) { _ = try? SuspendedTaskStore(store).purgeExpired() }
+        }''', 'Packages/KulaCore/Sources/ToolService/ManagedStorageSweeper.swift')
+        self.swift('''struct Transcript {
+            func row() { _ = FormSnapshot(id: id, answers: [:], active: model.formIsActive(item.id)) }
+        }''', 'App/Sources/Agent/TranscriptView.swift')
+        self.swift('''struct ChatBubble {
+            func row() { _ = ChatReplyView(active: hasForm && model.formIsActive(item.id), submit: {}) }
+        }''', 'App/Sources/Agent/ChatBubbleView.swift')
+        self.assertEqual(rules.check_subagent_and_parallel_invariants(self.root), [])
+
 
 if __name__ == '__main__':
     unittest.main()

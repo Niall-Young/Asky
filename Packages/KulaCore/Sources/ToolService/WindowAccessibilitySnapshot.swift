@@ -148,12 +148,12 @@ public struct WindowAccessibilitySnapshot: Sendable, Equatable, Codable {
                     pending?.resume(returning: result)
                 }
 
-                // GCD permits cancellation concurrently with execution. All mutable state uses locks.
-                nonisolated(unsafe) let watchdog = DispatchWorkItem {
+                let watchdog = Task {
+                    do { try await Task.sleep(for: .seconds(limits.hardTimeoutSeconds)) }
+                    catch { return }
                     cancelFlag.withLock { $0 = true }
                     finish(nil)
                 }
-                workerQueue.asyncAfter(deadline: .now() + limits.hardTimeoutSeconds, execute: watchdog)
 
                 workerQueue.async {
                     let deadline = ContinuousClock.now + .milliseconds(Int((limits.hardTimeoutSeconds * 1000).rounded()))

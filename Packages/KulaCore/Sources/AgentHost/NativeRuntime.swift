@@ -2,6 +2,7 @@ import Foundation
 import CryptoKit
 import Contracts
 import ToolService
+import Resources
 import os
 
 final class HeartbeatThrottle: Sendable {
@@ -154,6 +155,12 @@ public final class NativeRuntime: RuntimeProcess, Sendable {
         }
     }
 
+    func detachSession(_ id: String) async -> [JSONValue] {
+        codex.forget([id])
+        claude.forget([id])
+        return (try? await engine.storage.load(sessionID: id, legacyPath: nil)) ?? []
+    }
+
     func setToolsProvider(_ provider: @escaping @Sendable () async -> [ToolDefinition]) async {
         await engine.setToolsProvider(provider)
     }
@@ -287,7 +294,10 @@ actor NativeAgentEngine {
     var promptConfig: AgentPromptConfiguration = .default
     var maxToolCalls = 50
     var jobs: [String: Task<Void, Never>] = [:]
-    private var sessionJobs: [String: String] = [:]
+    let laneCoordinator: NativeSessionLaneCoordinator
+    var runningGroups: [String: String] = [:]
+    var overlapped: Set<String> = []
+    private var sessionActiveTasks: [String: [String]] = [:]
     var pending: [String: CheckedContinuation<JSONValue, Never>] = [:]
     var pendingSteers: [String: [AgentRequest]] = [:]
     var exitWaiters: [CheckedContinuation<Int32, Never>] = []
@@ -308,6 +318,7 @@ actor NativeAgentEngine {
         imageValidator: @escaping @Sendable ([URL]) async throws -> Set<URL>
     ) {
         self.storage = storage
+        laneCoordinator = NativeSessionLaneCoordinator(storage: storage)
         self.client = client
         self.events = events
         self.codex = codex
@@ -357,7 +368,8 @@ actor NativeAgentEngine {
                       let key = value["apiKey"]?.stringValue else { throw AgentHostError.notConfigured }
                 let effort = value["reasoningEffort"]?.stringValue.flatMap(ReasoningEffort.init(rawValue:))
                 config = RuntimeLaunchConfig(baseURL: url, model: model, apiKey: key, reasoningEffort: effort,
-                    localProvider: value["localProvider"]?.stringValue.flatMap(LocalAIProvider.init(rawValue:)))
+                    localProvider: value["localProvider"]?.stringValue.flatMap(LocalAIProvider.init(rawValue:)),
+                    fastModel: value["fastModel"]?.stringValue)
                 maxToolCalls = value["maxToolRounds"]?.clampedInt(in: 1...Int.max) ?? 50
                 try resources(value)
             case "reasoningEffort":
@@ -374,16 +386,23 @@ actor NativeAgentEngine {
                 }
                 let catalogue = supportsTools ? tools : [], guidance = supportsTools ? guidance : []
                 let promptConfig = promptConfig, limit = maxToolCalls
-                // A stopped task may still be flushing its last tool pair.
-                let previous = sessionJobs[request.sessionID].flatMap { jobs[$0] }
-                sessionJobs[request.sessionID] = request.taskID
-                jobs[request.taskID] = Task {
-                    await previous?.value
+                let sid = request.sessionID, id = request.taskID
+                let group = request.parallelGroupID ?? sid
+                let peers = runningGroups.filter { $0.value == group }.keys
+                if !peers.isEmpty { overlapped.formUnion(peers); overlapped.insert(id) }
+                runningGroups[id] = group
+                jobs[id] = Task {
+                    while let active = sessionActiveTasks[sid], active.count >= 3,
+                          let oldest = active.first, let job = jobs[oldest] { await job.value }
+                    sessionActiveTasks[sid, default: []].append(id)
                     await run(request, legacy: value["sessionFile"]?.stringValue, config: config,
                               catalogue: catalogue, guidance: guidance, promptConfig: promptConfig, limit: limit)
                     jobs[request.taskID] = nil
                     pendingSteers[request.taskID] = nil
-                    if sessionJobs[request.sessionID] == request.taskID { sessionJobs[request.sessionID] = nil }
+                    sessionActiveTasks[sid]?.removeAll { $0 == id }
+                    if sessionActiveTasks[sid]?.isEmpty == true { sessionActiveTasks[sid] = nil }
+                    runningGroups[id] = nil
+                    overlapped.remove(id)
                 }
             case "steer":
                 guard let taskID = value["taskID"]?.stringValue else { throw NativeModelError.failure(.unknown) }
@@ -459,6 +478,7 @@ actor NativeAgentEngine {
         var messages: [JSONValue] = []
         var file: String?
         var ownsSessionFile = false
+        var cliSessionID = request.sessionID
         var persistentCodex = config.localProvider == .codex
         var continuingCodex = false
         let persistentClaude = config.localProvider == .claude
@@ -466,24 +486,30 @@ actor NativeAgentEngine {
         defer {
             if persistentCodex { codex.cancel(id) }
             if persistentClaude { claude.cancel(id) }
+            if cliSessionID != request.sessionID || overlapped.contains(id) {
+                codex.forget([cliSessionID])
+                claude.forget([cliSessionID])
+            }
         }
         do {
             let reads = Set(catalogue.filter { $0.effect == .read }.map(\.name))
-            messages = try await storage.load(sessionID: request.sessionID, legacyPath: legacy, readTools: reads)
+            (messages, cliSessionID) = try await laneCoordinator.beginLane(
+                sessionID: request.sessionID, taskID: id, legacyPath: legacy, readTools: reads)
+            ownsSessionFile = true
             let wasFreshSession = messages.isEmpty
             try Task.checkCancellation()
             messages.append(["role": "user", "content": try await storage.input(request)])
-            file = try await storage.save(sessionID: request.sessionID, messages: messages)
-            if wasFreshSession, let file {
+            file = try await laneCoordinator.checkpoint(id, messages: messages)
+            if wasFreshSession, cliSessionID == request.sessionID, let file {
                 AgentSessionStorage.cleanupToolOverflows(sessionID: request.sessionID, sessionFile: file)
             }
-            ownsSessionFile = true
             state(id, .running, file: file)
             let capabilities = NativePromptCapabilities.from(catalogue: catalogue)
             let system: JSONValue = ["role": "system", "content": .string(NativeAgentPrompt.system(promptConfig: promptConfig, guidance: guidance, capabilities: capabilities))]
             let compactionSystem: JSONValue = ["role": "system", "content": .string(NativeAgentPrompt.compactionSystemPrompt)]
             var catalogue = catalogue
             var available = definitions(catalogue)
+            let isParallelStart = request.context.contains { $0.sourceID == "parallel-lane-start" }
             let isMidRunFollowUp = request.context.contains { $0.sourceID == "mid-run-followup" }
             var combinedUserText = request.text
             var phase = ModelRequestPhase.initial
@@ -553,7 +579,7 @@ actor NativeAgentEngine {
                         topSteers,
                         to: &messages,
                         combinedUserText: &combinedUserText,
-                        sessionID: request.sessionID
+                        taskID: id
                     )
                     resetStateAfterSteer()
                 }
@@ -570,7 +596,7 @@ actor NativeAgentEngine {
                    let plan = NativeContextCompactor.splitPlan(for: messages) {
                     (messages, file) = try await performCompaction(
                         taskID: id,
-                        sessionID: request.sessionID,
+                        sessionID: request.sessionID, cliSessionID: cliSessionID,
                         messages: messages,
                         plan: plan,
                         config: config,
@@ -586,6 +612,8 @@ actor NativeAgentEngine {
 
                 let isInitialRound = (phase == .initial)
                 let requestTools: [JSONValue] = forceFinalSummary != nil ? [] : available
+                // An empty catalogue still advertises ask_user. Forced summaries disable even that builtin.
+                let streamProse = catalogue.isEmpty || requestTools.isEmpty
                 let requestPhase: ModelRequestPhase = forceFinalSummary != nil ? .finalSummary : phase
                 let preview = OSAllocatedUnfairLock(initialState: (text: "", held: false))
                 let response: NativeCompletion
@@ -595,8 +623,8 @@ actor NativeAgentEngine {
                     stepIndex += 1
                     let stepStarted = ContinuousClock.now
                     if continuingCodex && forceFinalSummary == nil {
-                        let completed = try await codex.complete(task: id, session: request.sessionID, config: config,
-                            messages: Array(messages.suffix(1)), tools: requestTools, continuing: true,
+                        let completed = try await codex.complete(task: id, session: cliSessionID, config: config,
+                            messages: Array(messages.suffix(1)) + [parallelGuidance(for: request)].compactMap { $0 }, tools: requestTools, continuing: true,
                             onActivity: { heartbeat.pulse() })
                         continuingCodex = !completed.calls.isEmpty
                         await emitMetric(
@@ -612,9 +640,9 @@ actor NativeAgentEngine {
                     if continuingClaude && forceFinalSummary == nil {
                         let completed = try await claude.complete(
                             task: id,
-                            session: request.sessionID,
+                            session: cliSessionID,
                             config: config,
-                            messages: Array(messages.suffix(1)),
+                            messages: Array(messages.suffix(1)) + [parallelGuidance(for: request)].compactMap { $0 },
                             tools: requestTools,
                             continuing: true,
                             delta: { _ in },
@@ -634,7 +662,11 @@ actor NativeAgentEngine {
 
                     let projected = NativeContextCompactor.projectForRequest(messages, aggressiveFold: aggressiveToolFold)
                     var completionMessages = [system] + (try await storage.materialize(projected))
-                    if isMidRunFollowUp && isInitialRound {
+                    if isParallelStart && isInitialRound {
+                        completionMessages.append(["role": "system", "content": .string(NativeAgentPrompt.parallelStartGuidance)])
+                    } else if let hint = parallelGuidance(for: request) {
+                        completionMessages.append(hint)
+                    } else if isMidRunFollowUp && isInitialRound {
                         completionMessages.append(["role": "system", "content": .string(NativeAgentPrompt.midRunFollowUpGuidance)])
                     }
                     if webCoolingDown {
@@ -662,7 +694,7 @@ actor NativeAgentEngine {
                     do {
                         if persistentCodex {
                             do {
-                                let completed = try await codex.complete(task: id, session: request.sessionID,
+                                let completed = try await codex.complete(task: id, session: cliSessionID,
                                     config: config, messages: completionMessages, tools: requestTools,
                                     onActivity: { heartbeat.pulse() })
                                 continuingCodex = !completed.calls.isEmpty
@@ -682,12 +714,12 @@ actor NativeAgentEngine {
                         if persistentClaude {
                             let completed = try await claude.complete(
                                 task: id,
-                                session: request.sessionID,
+                                session: cliSessionID,
                                 config: config,
                                 messages: completionMessages,
                                 tools: requestTools,
-                                delta: { [self, toolFree = catalogue.isEmpty && forceFinalSummary == nil] part in
-                                    guard toolFree, !part.isEmpty, !Task.isCancelled else { return }
+                                delta: { [self] part in
+                                    guard streamProse, !part.isEmpty, !Task.isCancelled else { return }
                                     preview.withLock { state in
                                         guard !state.held else { return }
                                         let prefix = String(part.prefix { $0 != "[" && $0 != "!" })
@@ -719,8 +751,8 @@ actor NativeAgentEngine {
                             tools: requestTools,
                             phase: requestPhase,
                             allowRecoverableCompletion: true,
-                            delta: { [self, toolFree = catalogue.isEmpty && forceFinalSummary == nil] part in
-                                guard toolFree, !part.isEmpty, !Task.isCancelled else { return }
+                            delta: { [self] part in
+                                guard streamProse, !part.isEmpty, !Task.isCancelled else { return }
                                 preview.withLock { state in
                                     guard !state.held else { return }
                                     // Keep Markdown images and links behind validation/restoration,
@@ -766,7 +798,7 @@ actor NativeAgentEngine {
                             reactiveCompacted = true
                             (messages, file) = try await performCompaction(
                                 taskID: id,
-                                sessionID: request.sessionID,
+                                sessionID: request.sessionID, cliSessionID: cliSessionID,
                                 messages: messages,
                                 plan: plan,
                                 config: config,
@@ -824,7 +856,7 @@ actor NativeAgentEngine {
                         postCompleteSteers,
                         to: &messages,
                         combinedUserText: &combinedUserText,
-                        sessionID: request.sessionID
+                        taskID: id
                     )
                     resetStateAfterSteer()
                     continue
@@ -841,6 +873,7 @@ actor NativeAgentEngine {
                         stepIndex += 1
                         let projected = NativeContextCompactor.projectForRequest(messages, aggressiveFold: aggressiveToolFold)
                         var convergenceMessages = [system] + (try await storage.materialize(projected))
+                        if let hint = parallelGuidance(for: request) { convergenceMessages.append(hint) }
                         if !partialText.isEmpty {
                             convergenceMessages.append(["role": "assistant", "content": .string(partialText)])
                         }
@@ -885,7 +918,7 @@ actor NativeAgentEngine {
                         let deltaFrame = try checkedFrame(["type": "textDelta", "taskID": .string(id), "text": .string(remaining)])
                         let messageFrame = try checkedFrame(["type": "message", "taskID": .string(id), "text": .string(cleaned)])
                         messages.append(NativeCompletion(text: cleaned).message)
-                        file = try await storage.save(sessionID: request.sessionID, messages: messages)
+                        file = try await laneCoordinator.commitLane(id, messages: messages)
                         if !remaining.isEmpty { events.yield(deltaFrame) }
                         events.yield(messageFrame)
                         state(id, .completed, file: file); return
@@ -944,7 +977,7 @@ actor NativeAgentEngine {
                     let delta = try checkedFrame(["type": "textDelta", "taskID": .string(id), "text": .string(remaining)])
                     let message = try checkedFrame(["type": "message", "taskID": .string(id), "text": .string(text)])
                     messages.append(NativeCompletion(text: text).message)
-                    file = try await storage.save(sessionID: request.sessionID, messages: messages)
+                    file = try await laneCoordinator.commitLane(id, messages: messages)
                     if !remaining.isEmpty { events.yield(delta) }
                     events.yield(message)
                     state(id, .completed, file: file); return
@@ -955,6 +988,15 @@ actor NativeAgentEngine {
                 enum PreparedCall {
                     case ready(modelID: String, name: String, arguments: JSONValue, canonicalJSON: String)
                     case validationFailed(modelID: String, name: String, reason: String)
+                }
+
+                func isParallelReadBatchEligible(_ item: PreparedCall) -> Bool {
+                    guard case .ready(_, let name, _, _) = item else { return false }
+                    if name == NativeRuntime.researchSubtaskToolName || name == NativeRuntime.toolOutputReadToolName { return true }
+                    guard name != "ask_user", let tool = catalogue.first(where: { $0.name == name }),
+                          tool.effect == .read, tool.confirmation == .never else { return false }
+                    return tool.source != .web || (!webCoolingDown && !illustrationsFinished
+                        && !(illustrationFallbackSearchUsed && name == "web_search"))
                 }
 
                 var preparedCalls: [PreparedCall] = []
@@ -1033,7 +1075,7 @@ actor NativeAgentEngine {
                     narration: narration,
                     calls: sanitizedToolCalls,
                     catalogue: catalogue,
-                    isMidRunFollowUp: isMidRunFollowUp,
+                    isMidRunFollowUp: isMidRunFollowUp || isParallelStart,
                     isInitialRound: isInitialRound,
                     alreadyEmitted: emittedPreToolNarration
                 )
@@ -1041,7 +1083,7 @@ actor NativeAgentEngine {
                 recordedResponse.calls = sanitizedToolCalls
                 recordedResponse.text = emitNarration ? narration : ""
                 messages.append(recordedResponse.message)
-                file = try await storage.save(sessionID: request.sessionID, messages: messages, checkpoint: true)
+                file = try await laneCoordinator.checkpoint(id, messages: messages)
                 if emitNarration {
                     emittedPreToolNarration = true
                     events.yield(try checkedFrame(["type": "textDelta", "taskID": .string(id), "text": .string(narration)]))
@@ -1064,6 +1106,7 @@ actor NativeAgentEngine {
                 var interruptedBySteer = false
                 var trippedConvergence: ConvergenceReason?
 
+                var batchResults: [Int: JSONValue] = [:]
                 callLoop: while index < preparedCalls.count {
                     // Check if we hit `maxToolRounds` (`limit`) before dispatching more tool calls.
                     if count >= limit {
@@ -1075,72 +1118,41 @@ actor NativeAgentEngine {
                         break callLoop
                     }
 
-                    // Adjacent, independent public-web reads may overlap (bounded by remaining `limit - count`).
-                    let remainingBudget = max(0, limit - count)
-                    let batch = Array(preparedCalls[index...].prefix(remainingBudget).prefix { item in
-                        guard case .ready(_, let name, _, _) = item else { return false }
-                        return !webCoolingDown && !illustrationsFinished
-                            && !(illustrationFallbackSearchUsed && name == "web_search")
-                            && ["web_search", "web_read_page"].contains(name)
-                            && catalogue.contains {
-                                $0.name == name && $0.source == .web && $0.effect == .read && $0.confirmation == .never
-                            }
-                    })
-                    if batch.count > 1 {
-                        try Task.checkCancellation()
+                    try Task.checkCancellation()
+                    // Consume completed batches through the same ordered path as serial tools,
+                    // including calendar state, MCP discovery, overflow and checkpoints.
+                    if batchResults.isEmpty {
+                        let batch = preparedCalls[index...].prefix(limit - count).prefix(while: isParallelReadBatchEligible)
                         let firstOrdinal = count + 1
-                        count += batch.count
-                        let batchInputs: [(modelID: String, name: String, arguments: JSONValue)] = batch.compactMap {
-                            guard case .ready(let mid, let n, let a, _) = $0 else { return nil }
-                            return (mid, n, a)
-                        }
-                        let results = try await withThrowingTaskGroup(of: (Int, JSONValue).self) { group in
-                            for (offset, item) in batchInputs.prefix(3).enumerated() {
-                                let cid = id + ":" + String(firstOrdinal + offset)
-                                group.addTask { (offset, try await self.readTool(name: item.name, arguments: item.arguments, taskID: id, callID: cid)) }
-                            }
-                            var next = min(3, batchInputs.count)
-                            var results: [(Int, JSONValue)] = []
-                            for try await result in group {
-                                results.append(result)
-                                if next < batchInputs.count {
-                                    let offset = next, item = batchInputs[next]
-                                    next += 1
-                                    let cid = id + ":" + String(firstOrdinal + offset)
-                                    group.addTask { (offset, try await self.readTool(name: item.name, arguments: item.arguments, taskID: id, callID: cid)) }
+                        let snapshot = messages, sessionFile = file, parentCatalogue = catalogue
+                        batchResults = try await withThrowingTaskGroup(of: (Int, JSONValue).self) { group in
+                            for (offset, call) in batch.enumerated() {
+                                guard case .ready(_, let name, let args, _) = call else { continue }
+                                let ordinal = firstOrdinal + offset, position = index + offset
+                                group.addTask {
+                                    if name == NativeRuntime.researchSubtaskToolName {
+                                        let result = try await ConcurrencyLimiter.globalSubagentSlots.withCancellablePermit {
+                                            try await self.runResearchSubtask(arguments: args, parentTaskID: id,
+                                                parentOrdinal: ordinal, config: config, catalogue: parentCatalogue, heartbeat: heartbeat)
+                                        }
+                                        return (position, result)
+                                    }
+                                    let result = try await ConcurrencyLimiter.globalLeafExecutionSlots.withCancellablePermit {
+                                        if name == NativeRuntime.toolOutputReadToolName {
+                                            return await self.executeToolOutputRead(arguments: args, sessionID: request.sessionID,
+                                                sessionFile: sessionFile, messages: snapshot)
+                                        }
+                                        return try await self.readTool(name: name, arguments: args, taskID: id,
+                                                                       callID: id + ":" + String(ordinal))
+                                    }
+                                    return (position, result)
                                 }
                             }
-                            return results.sorted { $0.0 < $1.0 }
+                            var results: [Int: JSONValue] = [:]
+                            for try await (position, result) in group { results[position] = result }
+                            return results
                         }
-                        for (offset, result) in results {
-                            let item = batchInputs[offset]
-                            webCoolingDown = webCoolingDown || NativeWebContext.allSourcesCoolingDown(result)
-                            messages.append(["role": "tool", "tool_call_id": .string(item.modelID),
-                                "content": .string(String(decoding: result.canonicalData(), as: UTF8.self))])
-                            if repeatGuard.record(tool: item.name, arguments: item.arguments, result: result) {
-                                trippedConvergence = .repeatedToolCall
-                            }
-                        }
-                        index += batch.count
-                        if trippedConvergence != nil {
-                            let receipt = budgetCancellationReceipt()
-                            for remainingCall in sanitizedToolCalls.dropFirst(index) {
-                                messages.append(["role": "tool", "tool_call_id": remainingCall["id"] ?? "", "content": .string(receipt)])
-                            }
-                            break
-                        }
-                        if index < preparedCalls.count && hasPendingSteers(for: id) {
-                            let receipt = steerCancellationReceipt()
-                            for remainingCall in sanitizedToolCalls.dropFirst(index) {
-                                messages.append(["role": "tool", "tool_call_id": remainingCall["id"] ?? "", "content": .string(receipt)])
-                            }
-                            interruptedBySteer = true
-                            break
-                        }
-                        continue
                     }
-
-                    try Task.checkCancellation()
                     let item = preparedCalls[index]
                     switch item {
                     case .validationFailed(let modelID, _, let reason):
@@ -1166,7 +1178,9 @@ actor NativeAgentEngine {
                         var result: JSONValue
                         var question: String?
 
-                        if (webCoolingDown || illustrationsFinished) && ["web_search", "web_read_page"].contains(name) {
+                        if let completed = batchResults.removeValue(forKey: index) {
+                            result = completed
+                        } else if (webCoolingDown || illustrationsFinished) && definition?.source == .web {
                             result = ["status": "failed", "error": ["message": "本轮网页查询已结束；请使用已取得资料完成回答，不再追加搜索。"]]
                         } else if illustrationFallbackSearchUsed && name == "web_search" {
                             result = ["status": "failed", "error": ["message": "本轮补搜次数已用完；请直接调用 web_read_page 读取已找到的页面或基于已有资料作答。"]]
@@ -1174,47 +1188,38 @@ actor NativeAgentEngine {
                             if let q = arguments["question"]?.stringValue, !q.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, q.count <= 500 {
                                 question = q; result = ["status": "awaitingInput", "question": .string(q)]
                             } else { result = ["status": "failed", "error": ["message": "问题须为 1–500 字"]] }
-                        } else if name == NativeRuntime.toolOutputReadToolName {
-                            result = executeToolOutputRead(arguments: arguments, sessionID: request.sessionID, sessionFile: file, messages: messages)
-                        } else if name == NativeRuntime.researchSubtaskToolName {
-                            result = try await runResearchSubtask(
-                                arguments: arguments,
-                                parentTaskID: id,
-                                parentOrdinal: count,
-                                config: config,
-                                catalogue: catalogue,
-                                heartbeat: heartbeat
-                            )
                         } else if let definition {
                             let callID = id + ":" + String(count)
                             var params = arguments.objectValue ?? [:]
                             let explicit = definition.effect == .write && (definition.confirmation == .never || params.removeValue(forKey: "userRequested") == true)
                             params.removeValue(forKey: "userRequested")
-                            result = try await callTool([
+                            let frame: JSONValue = [
                                 "type": "toolCall", "taskID": .string(id), "callID": .string(callID),
                                 "tool": .string(name), "arguments": .object(params),
                                 "intent": .string(explicit ? "explicitRequest" : "aiSuggested")
-                            ], id: callID)
-                            if name == ExternalMCPManager.searchToolName, result["status"] == "completed", let toolsProvider {
-                                // Monotonically append newly discovered MCP tools at the tail to keep prefix order stable.
-                                let refreshed = await toolsProvider()
-                                if monotonicallyAppendMCPTools(refreshed, into: &catalogue) {
-                                    let updated = definitions(catalogue)
-                                    if continuingCodex && updated != available {
-                                        codex.cancel(id)
-                                        continuingCodex = false
-                                    }
-                                    if continuingClaude && updated != available {
-                                        claude.cancel(id)
-                                        continuingClaude = false
-                                    }
-                                    available = updated
-                                }
+                            ]
+                            result = try await ConcurrencyLimiter.globalLeafExecutionSlots.withCancellablePermit {
+                                try await self.callTool(frame, id: callID)
                             }
                         } else {
                             result = ["status": "failed", "error": ["message": "工具未启用或不存在"]]
                         }
-
+                        if name == ExternalMCPManager.searchToolName, result["status"] == "completed", let toolsProvider {
+                            // Monotonically append newly discovered MCP tools at the tail to keep prefix order stable.
+                            let refreshed = await toolsProvider()
+                            if monotonicallyAppendMCPTools(refreshed, into: &catalogue) {
+                                let updated = definitions(catalogue)
+                                if continuingCodex && updated != available {
+                                    codex.cancel(id)
+                                    continuingCodex = false
+                                }
+                                if continuingClaude && updated != available {
+                                    claude.cancel(id)
+                                    continuingClaude = false
+                                }
+                                available = updated
+                            }
+                        }
                         if ["web_search", "web_read_page"].contains(name) {
                             webCoolingDown = webCoolingDown || NativeWebContext.allSourcesCoolingDown(result)
                         }
@@ -1238,26 +1243,28 @@ actor NativeAgentEngine {
                             "content": .string(String(decoding: result.canonicalData(), as: UTF8.self))
                         ])
                         if definition?.effect == .write || Self.needsDurableCheckpoint(result) {
-                            file = try await storage.save(sessionID: request.sessionID, messages: messages, checkpoint: true)
+                            file = try await laneCoordinator.checkpoint(id, messages: messages)
                         }
                         if let question {
                             for skipped in sanitizedToolCalls.dropFirst(index + 1) {
                                 messages.append(["role": "tool", "tool_call_id": skipped["id"] ?? "", "content": "{\"status\":\"cancelled\",\"message\":\"等待用户补充，未执行\"}"])
                             }
-                            file = try await storage.save(sessionID: request.sessionID, messages: messages)
+                            file = try await laneCoordinator.commitLane(id, messages: messages)
                             send(["type": "clarification", "taskID": .string(id), "question": .string(question)])
                             state(id, .awaitingInput, file: file); return
                         }
                         if repeatGuard.record(tool: name, arguments: arguments, result: result) {
+                            trippedConvergence = .repeatedToolCall
+                        }
+                        if batchResults.isEmpty && trippedConvergence != nil {
                             let receipt = budgetCancellationReceipt()
                             for remainingCall in sanitizedToolCalls.dropFirst(index + 1) {
                                 messages.append(["role": "tool", "tool_call_id": remainingCall["id"] ?? "", "content": .string(receipt)])
                             }
-                            trippedConvergence = .repeatedToolCall
                             break callLoop
                         }
                         index += 1
-                        if index < preparedCalls.count && hasPendingSteers(for: id) {
+                        if batchResults.isEmpty && index < preparedCalls.count && hasPendingSteers(for: id) {
                             let receipt = steerCancellationReceipt()
                             for remainingCall in sanitizedToolCalls.dropFirst(index) {
                                 messages.append(["role": "tool", "tool_call_id": remainingCall["id"] ?? "", "content": .string(receipt)])
@@ -1269,7 +1276,7 @@ actor NativeAgentEngine {
                 }
 
                 // Persist read results once at the round boundary.
-                file = try await storage.save(sessionID: request.sessionID, messages: messages, checkpoint: true)
+                file = try await laneCoordinator.checkpoint(id, messages: messages)
 
                 if interruptedBySteer {
                     let midSteers = drainPendingSteers(for: id)
@@ -1278,7 +1285,7 @@ actor NativeAgentEngine {
                             midSteers,
                             to: &messages,
                             combinedUserText: &combinedUserText,
-                            sessionID: request.sessionID
+                            taskID: id
                         )
                         resetStateAfterSteer()
                     }
@@ -1326,8 +1333,8 @@ actor NativeAgentEngine {
                 }
             }
         } catch {
-            if Task.isCancelled { messages = AgentSessionStorage.repair(messages, skipped: true) }
-            if ownsSessionFile, let flushed = try? await storage.save(sessionID: request.sessionID, messages: messages) {
+            messages = AgentSessionStorage.repair(messages, skipped: Task.isCancelled)
+            if ownsSessionFile, let flushed = try? await laneCoordinator.commitLane(id, messages: messages) {
                 file = flushed
             }
             if Task.isCancelled { state(id, .cancelled, file: file) }
