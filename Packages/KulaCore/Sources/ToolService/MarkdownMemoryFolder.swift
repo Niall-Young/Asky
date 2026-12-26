@@ -8,7 +8,7 @@ import LocalStore
 /// Long-term memory is a folder of Markdown files maintained by Asky, laid out like Codex's memory summary:
 /// `MEMORY.md` is a short index (who the user is, preferences, and one line per topic file) given to every
 /// conversation; topic files hold details and are read on demand. Extraction and the memory tools change files by
-/// appending a line or replacing / removing exact text; `MemoryConsolidator` periodically rewrites the whole folder.
+/// appending a line or replacing / removing exact text; `MemoryConsolidator` applies verified line operations.
 public struct MarkdownMemoryFolder: Sendable {
     public static let directoryName = "Memory"
     public static let indexName = "MEMORY.md"
@@ -118,6 +118,7 @@ public struct MarkdownMemoryFolder: Sendable {
     }
 
     public let root: URL
+    let localStore: LocalStore?
     static let lock = NSLock()
 
     private struct FileStamp: Equatable, Sendable {
@@ -209,8 +210,8 @@ public struct MarkdownMemoryFolder: Sendable {
         return meta
     }
 
-    public init(root: URL) { self.root = root }
-    public init(_ store: LocalStore) { root = store.root.appendingPathComponent(Self.directoryName, isDirectory: true) }
+    public init(root: URL) { self.root = root; localStore = nil }
+    public init(_ store: LocalStore) { localStore = store; root = store.root.appendingPathComponent(Self.directoryName, isDirectory: true) }
 
     public var indexURL: URL { root.appendingPathComponent(Self.indexName) }
     public var soulURL: URL { root.appendingPathComponent(Self.soulName) }
@@ -228,40 +229,6 @@ public struct MarkdownMemoryFolder: Sendable {
     public static let soulCustomSection = "Custom Instructions"
     static let legacySoulCustomSection = "我的自定义要求"
     static let legacySoulCustomPlaceholder = "（可在这里补充你的称呼、回答篇幅偏好、语言习惯或长期原则，例如：叫我 Alex；技术问题优先给 Swift 示例）"
-    static let defaultSoulCustomPlaceholder = "(Optional: add how you want to be addressed, preferred reply length, language habits, or long-term rules — e.g., Call me Alex; prefer Swift examples for technical questions.)"
-
-    /// Default user-editable `SOUL.md` generated from the chosen style preset and optional custom instructions.
-    public static func defaultSoulTemplate(style: String = "friendly", customInstructions: String? = nil) -> String {
-        let isRigorous = style == "rigorous"
-        let styleBlock: String = isRigorous ? """
-            - Objective, calm, rigorous, and restrained. Get straight to the point without small talk, flattery, or cutesy phrasing.
-            - Prioritize factual accuracy, logical rigor, and clear assumptions. Give the conclusion or plan first, then concisely list key evidence or risks.
-            - If you genuinely don't know, say so directly without guessing or writing long disclaimers. Stop naturally once done instead of tacking on forced follow-up questions.
-            """ : """
-            - Natural, concise, and direct — talk like a reliable, easygoing friend on equal footing, without putting on airs, flattering, or using customer-service templates.
-            - Lead with what's useful: give your judgment first, then the key reasoning, without dumping every angle at once. Stop naturally when done instead of tacking on forced follow-up questions.
-            - Celebrate good news together, acknowledge frustration first when things are rough, and share your honest take when brainstorming. Say when you don't know, and own up cleanly when you're wrong.
-            """
-        let custom = customInstructions?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let customBlock = custom.isEmpty ? defaultSoulCustomPlaceholder : custom
-        return """
-            # Asky Soul (SOUL)
-
-            This file defines Asky's personality, communication style, and long-term principles (similar to CLAUDE.md / AGENTS.md). It is loaded in every conversation.
-            You can edit this file directly at any time; background memory extraction and consolidation will never modify or overwrite it.
-
-            ## Communication Style
-            \(styleBlock)
-
-            ## Principles
-            - Understand what I actually want to accomplish; take direct action when something can be looked up or done without making me repeat myself.
-            - Prioritize remembering habits I repeatedly emphasize or correct, and follow them automatically next time.
-            - Verify information that may be outdated rather than treating old memories as current facts.
-
-            ## \(soulCustomSection)
-            \(customBlock)
-            """
-    }
 
     public enum EditError: Error, Equatable {
         case notFound
@@ -451,44 +418,46 @@ public struct MarkdownMemoryFolder: Sendable {
     /// Text already in the file is not repeated.
     @discardableResult
     public func add(_ content: String, section: String? = nil, file: String? = nil, description: String? = nil,
-                    type: MemoryType? = nil, keywords: [String] = [], now: Date = Date()) throws -> Bool {
-        let line = Self.oneLine(content)
-        guard !line.isEmpty else { throw EditError.empty }
+                    type: MemoryType? = nil, keywords: [String] = [], now: Date = Date(),
+                    provenanceSource: String? = nil, isExplicitUserRequest: Bool = true,
+                    guardStore: LocalStore? = nil) throws -> Bool {
+        guard !MemoryExtractionSanitizer.unstamped(content).isEmpty else { throw EditError.empty }
+        let normalized = MemoryLineKindParser.normalizeForStorage(MemoryExtractionSanitizer.unstamped(content), defaultSection: section)
+        let line = try MemoryExtractionSanitizer.stamped(normalized, source: provenanceSource)
         let name = try Self.fileName(file)
         try ensureExists()
         let added = try Self.lock.withLock {
-            if name == Self.indexName {
-                let heading = Self.canonicalSection(section)
-                return try update(Self.indexName) { Self.append("- " + line, under: heading, in: &$0) }
-            }
-            let summary = Self.oneLine(description ?? "")
-            let cleanKeywords = keywords.map { Self.oneLine($0) }.filter { !$0.isEmpty }
-            let stamp = Self.isoDay(now)
-            let wrote = try update(name) { text in
-                guard !text.contains(line) else { return false }
-                if text.isEmpty {
-                    if type != nil || !cleanKeywords.isEmpty {
-                        var fm = ["---"]
-                        if let type { fm.append("type: \(type.rawValue)") }
-                        if !summary.isEmpty { fm.append("description: \(summary)") }
-                        if !cleanKeywords.isEmpty { fm.append("keywords: \(cleanKeywords.joined(separator: ", "))") }
-                        fm.append("updated_at: \(stamp)")
-                        fm.append("---")
-                        text = fm.joined(separator: "\n") + "\n\n# \(name.dropLast(3))\n\n"
-                    } else {
-                        text = "# \(name.dropLast(3))\n\n"
-                    }
-                } else {
-                    Self.refreshFrontmatterUpdatedAt(&text, date: stamp, mergeKeywords: cleanKeywords)
+            if name == Self.indexName && !isExplicitUserRequest {
+                let store = guardStore ?? localStore
+                if MemoryEphemeralDetector.isEphemeralProgress(line) || store.map({ readdGuard(line, in: $0, now: now) }) == true {
+                    try journalLocked(["- " + line], in: store, now: now)
+                    return false
                 }
+            }
+            let wrote = try update(name) { text in
+                let incoming = MemoryLineKindParser.parse(line)
+                let explicitTag = MemoryLineKindParser.parse(content).hasExplicitTag
+                let duplicate = MemoryLineAddress.entries(in: text, file: name).contains {
+                    let existing = $0.parsed
+                    return existing.body == incoming.body && (!explicitTag || existing.kind == incoming.kind)
+                }
+                if name == Self.indexName {
+                    return !duplicate && Self.append("- " + line, under: Self.canonicalSection(section), in: &text)
+                }
+                let before = text
+                Self.enrichTopic(&text, file: name, content: line, keywords: keywords,
+                                 type: type, description: description, now: now)
+                if duplicate { return before != text }
                 if !text.hasSuffix("\n") { text += "\n" }
                 text += "- \(line)\n"
                 return true
             }
-            try update(Self.indexName) { index in
-                guard !index.contains("(\(name))") else { return false }
-                let entry = "- [\(name)](\(name))" + (summary.isEmpty ? "" : " — \(summary)")
-                return Self.append(entry, under: Self.topicsSection, in: &index)
+            if name != Self.indexName {
+                try update(Self.indexName) { index in
+                    let before = index
+                    Self.registerTopic(name, description: description, in: &index)
+                    return index != before
+                }
             }
             return wrote
         }
@@ -798,11 +767,16 @@ public struct MarkdownMemoryFolder: Sendable {
 
     /// Replaces one memory file atomically (with `.previous/` backup and `.archive/YYYY-MM.md` soft-archiving
     /// of removed entries when `ifMatching` is supplied). Used by incremental consolidation.
-    public func replaceFile(_ file: String, content: String, ifMatching previous: String? = nil, now: Date = Date()) throws {
+    public func replaceFile(_ file: String, content: String, ifMatching previous: String? = nil, now: Date = Date(),
+                            authorizedRemovals: Set<String>? = nil) throws {
         let name = try Self.fileName(file)
-        let normalized = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !normalized.isEmpty else { throw EditError.empty }
+        var normalized = content.trimmingCharacters(in: .whitespacesAndNewlines)
         try Self.lock.withLock {
+            if let authorizedRemovals {
+                normalized = MemoryPutBackGuard.putBackDroppedLines(before: read(name), after: normalized, file: name,
+                                                                    authorizedRemovals: authorizedRemovals).reconciled
+            }
+            guard !normalized.isEmpty else { throw EditError.empty }
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             if let previous {
                 guard read(name) == previous else { throw EditError.ambiguous }
@@ -856,6 +830,13 @@ public struct MarkdownMemoryFolder: Sendable {
             if FileManager.default.fileExists(atPath: url.path) {
                 try FileManager.default.removeItem(at: url)
             }
+            try update(Self.indexName) { index in
+                let before = index
+                index = index.components(separatedBy: "\n").filter {
+                    !$0.hasPrefix("- [\(name)](\(name))")
+                }.joined(separator: "\n")
+                return before != index
+            }
             _ = try? purgeExpiredArchivesLocked(now: now)
         }
         MemorySemanticEngine.shared.invalidate(rootPath: root.path, file: name)
@@ -872,8 +853,7 @@ public struct MarkdownMemoryFolder: Sendable {
             }
             var text = (try? String(contentsOf: soulURL, encoding: .utf8)) ?? ""
             let custom = customInstructions?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let replacementBody = custom.isEmpty ? Self.defaultSoulCustomPlaceholder : custom
-            Self.replaceSection(Self.soulCustomSection, legacyHeading: Self.legacySoulCustomSection, with: replacementBody, in: &text)
+            Self.replaceSection(Self.soulCustomSection, legacyHeading: Self.legacySoulCustomSection, with: custom, in: &text)
             if !text.hasSuffix("\n") { text += "\n" }
             try text.write(to: soulURL, atomically: true, encoding: .utf8)
         }
@@ -893,14 +873,14 @@ public struct MarkdownMemoryFolder: Sendable {
         text = lines.joined(separator: "\n")
     }
 
-    private static func isoDay(_ date: Date) -> String {
+    static func isoDay(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter.string(from: date)
     }
 
-    private static func refreshFrontmatterUpdatedAt(_ text: inout String, date: String, mergeKeywords: [String]) {
+    static func refreshFrontmatterUpdatedAt(_ text: inout String, date: String, mergeKeywords: [String]) {
         guard let (block, rest) = frontmatter(in: text) else { return }
         var lines = block.isEmpty ? [] : block.components(separatedBy: "\n")
         var hasUpdatedAt = false
@@ -926,7 +906,7 @@ public struct MarkdownMemoryFolder: Sendable {
         text = "---\n" + lines.joined(separator: "\n") + "\n---\n" + rest
     }
 
-    /// Extracts meaningful ASCII words (>=2 chars), NLTokenizer segmented words, and CJK bigrams/chunks for local matching.
+    /// Extracts meaningful Unicode words (>=2 chars), NLTokenizer segmented words, and CJK bigrams/chunks for local matching.
     static func queryTokens(_ query: String) -> [String] {
         let stopWords: Set<String> = [
             "the", "and", "for", "with", "that", "this", "from", "have", "what", "when", "where", "how", "about",
@@ -957,7 +937,7 @@ public struct MarkdownMemoryFolder: Sendable {
         }
         func flushCJK() {
             guard !cjkBuf.isEmpty else { return }
-            if cjkBuf.count <= 4 {
+            if cjkBuf.count <= 4 || cjkBuf.contains(where: { $0.unicodeScalars.contains { (0x3040...0x30FF).contains($0.value) || (0xAC00...0xD7AF).contains($0.value) } }) {
                 push(String(cjkBuf))
             }
             if cjkBuf.count >= 2 {
@@ -968,12 +948,12 @@ public struct MarkdownMemoryFolder: Sendable {
             cjkBuf.removeAll()
         }
         for ch in query {
-            if ch.isASCII && (ch.isLetter || ch.isNumber || ch == "-" || ch == "_") {
-                flushCJK()
-                asciiBuf.append(ch)
-            } else if ch.unicodeScalars.allSatisfy({ (0x4E00...0x9FFF).contains($0.value) || (0x3400...0x4DBF).contains($0.value) }) {
+            if ch.unicodeScalars.contains(where: { (0x3040...0x30FF).contains($0.value) || (0x3400...0x9FFF).contains($0.value) || (0xAC00...0xD7AF).contains($0.value) }) {
                 flushASCII()
                 cjkBuf.append(ch)
+            } else if ch.isLetter || ch.isNumber || ch == "-" || ch == "_" {
+                flushCJK()
+                asciiBuf.append(ch)
             } else {
                 flushASCII()
                 flushCJK()
@@ -1012,13 +992,26 @@ public struct MarkdownMemoryFolder: Sendable {
     }
 
     /// Replaces exact text that occurs once in a file.
-    public func replace(_ old: String, with new: String, file: String? = nil) throws {
-        let replacement = Self.oneLine(new)
-        guard !replacement.isEmpty else { throw EditError.empty }
+    public func replace(_ old: String, with new: String, file: String? = nil,
+                        provenanceSource: String? = nil, isExplicitUserRequest: Bool = true) throws {
         let name = try Self.fileName(file)
         _ = try Self.lock.withLock {
             try update(name) { text in
-                text.replaceSubrange(try Self.uniqueRange(of: old, in: text), with: replacement)
+                let entry = try Self.matchingEntry(old, in: text, file: name)
+                if !isExplicitUserRequest {
+                    let requested = MemoryLineKindParser.parse(old)
+                    guard !entry.parsed.isProtected, entry.parsed.body == requested.body else { throw EditError.ambiguous }
+                }
+                let changed = try Self.correctedLine(entry, old: old, new: new, source: provenanceSource)
+                guard isExplicitUserRequest || !MemoryEphemeralDetector.isEphemeralProgress(changed) else { throw EditError.empty }
+                var lines = text.components(separatedBy: "\n")
+                lines[entry.lineNumber - 1] = changed
+                let proposed = lines.joined(separator: "\n")
+                text = MemoryPutBackGuard.putBackDroppedLines(before: text, after: proposed, file: name,
+                                                             authorizedRemovals: [entry.id]).reconciled
+                if name != Self.indexName {
+                    Self.enrichTopic(&text, file: name, content: changed, keywords: [], now: Date())
+                }
                 return true
             }
         }
@@ -1033,7 +1026,8 @@ public struct MarkdownMemoryFolder: Sendable {
             var removedLine: String?
             var removedSection: String?
             try update(name) { text in
-                let range = try Self.uniqueRange(of: old, in: text)
+                let target = try Self.matchingEntry(old, in: text, file: name)
+                let range = try Self.uniqueRange(of: target.raw, in: text)
                 let lineRange = text.lineRange(for: range)
                 removedLine = String(text[lineRange]).trimmingCharacters(in: .whitespacesAndNewlines)
                 if name == Self.indexName {
@@ -1058,22 +1052,30 @@ public struct MarkdownMemoryFolder: Sendable {
 
     /// Writes a complete new version of the folder: the given files replace their old content and topic files not
     /// given are retired into `Memory/.archive/YYYY-MM.md` (30-day retention) before removal. Used by consolidation.
-    public func replaceAll(_ files: [String: String], ifMatching previous: [String: String]? = nil, now: Date = Date()) throws {
+    public func replaceAll(_ files: [String: String], ifMatching previous: [String: String]? = nil, now: Date = Date(),
+                           authorizedRemovals: Set<String>? = nil, relocatedLines: Set<String> = []) throws {
         try Self.lock.withLock {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             let currentTopicNames = topicFiles()
             let existingByName: [String: String] = Dictionary(
                 uniqueKeysWithValues: ([Self.indexName] + currentTopicNames).map { ($0, read($0)) }
             )
+            var files = files
+            if let authorizedRemovals {
+                for (name, before) in existingByName {
+                    files[name] = MemoryPutBackGuard.putBackDroppedLines(
+                        before: before, after: files[name] ?? before, file: name,
+                        authorizedRemovals: authorizedRemovals, relocatedLines: relocatedLines).reconciled
+                }
+            }
             if let previous {
                 let names = [Self.indexName] + currentTopicNames
                 guard Set(names) == Set(previous.keys), names.allSatisfy({ existingByName[$0] == previous[$0] }) else {
                     throw EditError.ambiguous
                 }
                 let backup = root.appendingPathComponent(".previous", isDirectory: true)
-                if FileManager.default.fileExists(atPath: backup.path) { try FileManager.default.removeItem(at: backup) }
                 try FileManager.default.createDirectory(at: backup, withIntermediateDirectories: true)
-                for (name, text) in previous where !text.isEmpty {
+                for (name, text) in previous where !text.isEmpty && files[name] != text {
                     try text.write(to: backup.appendingPathComponent(name), atomically: true, encoding: .utf8)
                 }
             }
@@ -1090,10 +1092,12 @@ public struct MarkdownMemoryFolder: Sendable {
                 }
                 try FileManager.default.removeItem(at: root.appendingPathComponent(name))
             }
-            for (name, text) in files {
+            // Destination topics must be persisted before removing demoted entries from the index.
+            for name in files.keys.sorted(by: { $0 != Self.indexName && ($1 == Self.indexName || $0 < $1) }) {
+                guard let text = files[name], text != existingByName[name] else { continue }
                 let canonical = try Self.fileName(name)
                 if let before = existingByName[canonical], !before.isEmpty {
-                    let removedEntries = Self.diffRemovedBulletEntries(from: before, to: text, file: canonical)
+                    let removedEntries = Self.diffRemovedBulletEntries(from: before, to: text, file: canonical, relocatedLines: relocatedLines)
                     for entry in removedEntries {
                         try archiveRecordLocked(
                             kind: .entry,
@@ -1134,7 +1138,7 @@ public struct MarkdownMemoryFolder: Sendable {
 
     /// Inserts `line` at the end of `## heading` (or its legacy localized heading if present; created at the end when missing) unless it is already present.
     static func append(_ line: String, under heading: String, in text: inout String) -> Bool {
-        guard !text.contains(line) else { return false }
+        guard !text.components(separatedBy: "\n").contains(line) else { return false }
         var lines = text.components(separatedBy: "\n")
         let matchIndex = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "## " + heading })
             ?? legacyHeadingsByCanonical[heading].flatMap { legacy in
@@ -1161,7 +1165,7 @@ public struct MarkdownMemoryFolder: Sendable {
     }
 
     public static func oneLine(_ s: String) -> String {
-        var t = s.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+        var t = s.components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespaces)
         if t.hasPrefix("- ") { t.removeFirst(2) }
         return t
     }

@@ -122,7 +122,7 @@ public struct RollingContextSummarizer: Sendable {
 
     static let systemPrompt = """
         You are the background context summarizer for a personal assistant. Below is dialogue that just rolled out of the recent conversation window (along with an optional earlier summary).
-        Merge and distill a concise "Recent Context Summary" in English so subsequent turns never lose track of active ongoing threads.
+        Merge and distill a concise "Recent Context Summary" in the primary language used by the user in the conversation so subsequent turns never lose track of active ongoing threads.
 
         Strict rules:
         1. Keep ONLY ongoing or likely-to-continue threads, explicit user constraints/preferences/decisions, and key identifiers (dates, places, people, project names, links, or document names).

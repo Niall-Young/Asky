@@ -988,7 +988,6 @@ final class AppModel {
         let initialSettings = reader.load()
         try? memory.ensureSoulExists(style: initialSettings.agentPromptStyle.rawValue, customInstructions: initialSettings.agentCustomInstructions)
         memory.migrateLegacyChineseTemplatesIfNeeded()
-        MemoryConsolidator.scheduleEnglishMigrationIfNeeded(store: store, memory: memory)
         let instances = MCPInstanceStore(store)
         let disabledSources = OSAllocatedUnfairLock(initialState: savedPreferences.disabledFeatureSources)
         disabledFeatureSources = disabledSources
@@ -1074,10 +1073,17 @@ final class AppModel {
 
     func start() async {
         Task { [exchange] in await ToolService.prefetchLauncherCurrency(service: exchange) }
-        await native.register(into: tools, memory: memory, onMemoryMutation: { [store] in
-            MemoryConsolidator.markDirty(store)
-        })
         let settingsReader = SettingsReader(store: store)
+        let notifyMemorySync: @Sendable () -> Void = { [weak self] in
+            Task { @MainActor in self?.cloudSync.notifyLocalChange(.memory) }
+        }
+        await native.register(into: tools, memory: memory,
+                              defaultSoulStyle: { settingsReader.load().agentPromptStyle.rawValue },
+                              defaultCustomInstructions: { settingsReader.load().agentCustomInstructions },
+                              onMemoryMutation: { [store] in
+                                  MemoryConsolidator.markDirty(store)
+                                  notifyMemorySync()
+                              }, onSoulMutation: notifyMemorySync)
         await tools.register(HistoryTool(store: store))
         await tools.register(HistoryTool(store: store, reading: true))
         await tools.register(FileCreateTool(outputDirectory: {
@@ -1183,7 +1189,8 @@ final class AppModel {
                 store: store,
                 memory: memory,
                 memoryEnabled: shouldRunMemory,
-                force: force
+                force: force,
+                onMemoryChange: { [weak self] in self?.cloudSync.notifyLocalChange(.memory) }
             ) { @MainActor [weak self] in
                 guard let self, let cfg = self.modelConfiguration else {
                     return .missingModelConfig

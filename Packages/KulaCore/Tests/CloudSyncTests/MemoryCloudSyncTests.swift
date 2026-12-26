@@ -51,6 +51,22 @@ struct MemoryCloudSyncTests {
         return (base, server, storeA, storeB, memoryA, memoryB, coordA, coordB)
     }
 
+    @Test func journalStaysLocal() throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let store = try LocalStore(root: base)
+        let folder = MarkdownMemoryFolder(store)
+        try folder.add("WIP PR #42")
+        try folder.evictEphemeralProgressToJournal(in: store)
+        let adapter = MemorySyncAdapter(memoryFolder: folder, metadata: CloudSyncMetadataStore(store))
+        try adapter.scanLocalChanges()
+        let outbound = try adapter.collectOutboundChanges()
+        #expect(outbound.saves.count == 1)
+        #expect(outbound.saves.first?.entityID == "MEMORY.md")
+        #expect(outbound.deletions.isEmpty)
+        #expect(folder.topicFiles().isEmpty)
+    }
+
     private func setMTime(_ date: Date, at url: URL) throws {
         try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
     }

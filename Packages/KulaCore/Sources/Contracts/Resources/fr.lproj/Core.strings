@@ -733,3 +733,11 @@
 "授权已完成，可以关闭此页面返回 Asky" = "Autorisation terminée. Vous pouvez fermer cette page et revenir à Asky.";
 "授权未完成，请返回 Asky 重试" = "Autorisation incomplète. Revenez à Asky et réessayez.";
 "冲突副本" = "Copie en conflit";
+
+"memory.kind.rule" = "Règle";
+"memory.kind.prefers" = "Préférence";
+"memory.kind.decided" = "Décision";
+"memory.kind.lesson" = "Leçon";
+"memory.kind.fact" = "Fait";
+"memory.search.query" = "Utilisez des mots-clés dans la langue d’origine et en anglais.";
+"memory.soul.update" = "Mettez à jour SOUL.md pour le prochain échange uniquement sur demande explicite de changement de personnalité, d’appellation, de style ou de principes durables.";

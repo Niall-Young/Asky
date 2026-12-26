@@ -733,3 +733,11 @@
 "授权已完成，可以关闭此页面返回 Asky" = "인증이 완료되었습니다. 이 페이지를 닫고 Asky로 돌아가세요";
 "授权未完成，请返回 Asky 重试" = "인증이 완료되지 않았습니다. Asky로 돌아가 다시 시도하세요";
 "冲突副本" = "충돌 사본";
+
+"memory.kind.rule" = "규칙";
+"memory.kind.prefers" = "선호";
+"memory.kind.decided" = "결정";
+"memory.kind.lesson" = "교훈";
+"memory.kind.fact" = "사실";
+"memory.search.query" = "원문의 키워드와 영어 핵심어를 함께 검색합니다";
+"memory.soul.update" = "사용자가 성격, 호칭, 대화 방식 또는 장기 원칙 변경을 명시적으로 요청한 경우에만 SOUL.md를 업데이트하여 다음 응답부터 적용합니다";

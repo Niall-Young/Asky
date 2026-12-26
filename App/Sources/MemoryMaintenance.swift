@@ -10,10 +10,22 @@ extension Notification.Name {
 
 /// Keep database and file probes off the main actor. The completion provider may access Keychain.
 actor MemoryMaintenance {
+    private var journalCheck: (url: URL, modified: Date, bytes: Int)?
     private var checkedIndex: (url: URL, modified: Date, bytes: Int)?
 
     func run(store: LocalStore, memory: MemoryFolder, memoryEnabled: Bool, now: Date = .now, force: Bool = false,
+             onMemoryChange: @MainActor @Sendable () -> Void = {},
              completion: @MainActor @Sendable () async -> AppModel.BackgroundCompletionResolution) async {
+        // The local journal sweep needs neither a model nor Keychain. Inspect changed indexes only.
+        if memoryEnabled, let values = try? memory.indexURL.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
+           let modified = values.contentModificationDate, let bytes = values.fileSize {
+            let stamp = (url: memory.indexURL, modified: modified, bytes: bytes)
+            if journalCheck.map({ $0 != stamp }) ?? true,
+               let moved = try? memory.evictEphemeralProgressToJournal(in: store, now: now) {
+                journalCheck = stamp
+                if moved > 0 { await onMemoryChange() }
+            }
+        }
         // These probes use the same idle interval and due checks as the corresponding workers.
         let probe: MemoryExtractor.Complete = { _, _ in throw CancellationError() }
         let rollover = RollingContextSummarizer(store: store, complete: probe).isDue
@@ -52,12 +64,13 @@ actor MemoryMaintenance {
         if extract {
             var extractor = MemoryExtractor(store: store, memory: memory) { try await complete($0, $1, 2048) }
             if force { extractor.minIdle = 0 }
-            await extractor.run(now: now)
+            if !(await extractor.run(now: now)).isEmpty { await onMemoryChange() }
         }
         // Extraction can mark the folder dirty in this same pass.
         if extract || consolidate {
-            await MemoryConsolidator(store: store, memory: memory) { try await complete($0, $1, 4096) }.run()
-            if !extract && consolidate {
+            let succeeded = await MemoryConsolidator(store: store, memory: memory) { try await complete($0, $1, 4096) }.run()
+            if succeeded { await onMemoryChange() }
+            if !extract && consolidate && succeeded {
                 try? health.recordSuccess(now: now)
             }
         } else if force && memoryEnabled {

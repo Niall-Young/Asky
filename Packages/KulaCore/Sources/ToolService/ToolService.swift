@@ -220,6 +220,9 @@ public actor ToolService {
             return .failure(request.requestID, .unknownTool, CoreLocalization.format("未知工具：%@", String(describing: request.tool)))
         }
         let def = adapter.definition
+        if def.name == "soul_update" && (request.intent != .explicitRequest || request.requestID.contains(":sub")) {
+            return .failure(request.requestID, .permissionDenied, CoreLocalization.text("memory.soul.update"), status: .rejected)
+        }
         if inFlight[request.requestID] != nil, !ExternalMCPManager.owns(def.name) {
             inFlightSources[request.requestID] = def.source
         }
@@ -276,7 +279,9 @@ public actor ToolService {
         let sessionKey = Self.sessionApprovalKey(for: def, origin: request.origin)
         let alreadyApprovedForSession = sessionKey.map { sessionApprovedTools.contains($0) } ?? false
 
-        if def.confirmation != .never && request.intent == .aiSuggested && !fullAccess && !alreadyApprovedForSession {
+        let requiresMemoryRequest = def.source == .memory && def.effect == .write
+        if def.confirmation != .never && request.intent == .aiSuggested &&
+            (requiresMemoryRequest || (!fullAccess && !alreadyApprovedForSession)) {
             return ExecutionResult(requestID: request.requestID, status: .suggestion, confirmation: confirmation)
         }
 
@@ -470,7 +475,9 @@ public actor ToolService {
         persist(request, status: .pendingVerification, result: nil)
         do {
             let out = try await withTimeout(adapter.executionTimeout ?? timeout) {
-                try await adapter.execute(request.arguments, requestID: request.requestID, origin: request.origin)
+                try await MemoryWriteContext.$userRequested.withValue(request.intent == .explicitRequest) {
+                    try await adapter.execute(request.arguments, requestID: request.requestID, origin: request.origin)
+                }
             }
             let readback = await adapter.readback(request.arguments, output: out, requestID: request.requestID)
             let status: ExecutionStatus = readback == nil ? .pendingVerification : .completed

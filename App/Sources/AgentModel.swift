@@ -1,4 +1,5 @@
 import AppKit
+import Adapters
 import Contracts
 import LocalStore
 import Memory
@@ -1077,9 +1078,9 @@ final class AgentModel {
         let (memorySnippets, recalled): ([ContextSnippet], [StoredMessage]) = await Task.detached(priority: .userInitiated) {
             var mem: [ContextSnippet] = []
             if pending.includeMemory, let index = memory.context() {
-                mem.append(ContextSnippet(sourceID: "memory/\(MemoryFolder.indexName)", text: index))
+                mem.append(ContextSnippet(sourceID: "memory/\(MemoryFolder.indexName)", text: MemoryExtractionSanitizer.fencedHeader + index))
                 for topic in memory.relevantTopics(for: pending.query) {
-                    mem.append(ContextSnippet(sourceID: "memory/\(topic.file)", text: topic.text))
+                    mem.append(ContextSnippet(sourceID: "memory/\(topic.file)", text: MemoryExtractionSanitizer.fencedHeader + topic.text))
                 }
             }
             let hits: [StoredMessage]
@@ -1612,6 +1613,12 @@ final class AgentModel {
             }
         case .toolResult(let id, let r):
             let request = pendingToolRequests.removeValue(forKey: r.requestID)
+            if request?.tool == SoulUpdateTool.toolName, r.status == .completed {
+                let noticeID = id + ":soul-updated"
+                if !items.contains(where: { $0.id == noticeID }) && store.message(noticeID, conversationID: cid) == nil {
+                    appendTrimmed(ChatItem(id: noticeID, kind: .notice, text: NSLocalizedString("已更新助理人设", comment: "")))
+                }
+            }
             _ = ledger.applyToolResult(taskID: id, callID: r.requestID, status: r.status, toolError: r.error?.message)
             if let i = items.lastIndex(where: { $0.id == r.requestID }) {
                 items[i].applyToolResult(r, request: request)

@@ -733,3 +733,11 @@
 "授权已完成，可以关闭此页面返回 Asky" = "授权已完成，可以关闭此页面返回 Asky";
 "授权未完成，请返回 Asky 重试" = "授权未完成，请返回 Asky 重试";
 "冲突副本" = "冲突副本";
+
+"memory.kind.rule" = "规则";
+"memory.kind.prefers" = "偏好";
+"memory.kind.decided" = "决定";
+"memory.kind.lesson" = "经验";
+"memory.kind.fact" = "事实";
+"memory.search.query" = "请同时使用原语言关键词和英文核心词检索";
+"memory.soul.update" = "仅在用户明确要求调整助理性格、称呼、沟通风格或长期原则时更新 SOUL.md，下轮生效";

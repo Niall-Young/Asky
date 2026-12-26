@@ -32,10 +32,10 @@ import Memory
         #expect(inferred.status == .suggestion && m.context() == nil)
 
         let r = await call(svc, "memory_save", ["content": "User's usual airport is Pudong", "section": "About Me"])
-        #expect(r.status == .completed && m.read().contains("## About Me\n- User's usual airport is Pudong"))
+        #expect(r.status == .completed && m.read().contains("## About Me\n- Fact: User's usual airport is Pudong"))
 
         let topic = await call(svc, "memory_save", ["content": "User frequently travels to Chengdu for work", "file": "travel", "description": "Travel habits"])
-        #expect(topic.status == .completed && m.read("travel.md").contains("- User frequently travels to Chengdu for work"))
+        #expect(topic.status == .completed && m.read("travel.md").contains("- Fact: User frequently travels to Chengdu for work"))
         #expect(m.read().contains("[travel.md](travel.md) — Travel habits"))
 
         let read = await call(svc, "memory_read", ["file": "travel.md"])
@@ -56,7 +56,7 @@ import Memory
         #expect(inferred.status == .suggestion && m.read().contains("虹桥"))
 
         let fixed = await call(svc, "memory_correct", ["old": "用户的常用机场是虹桥", "content": "用户的常用机场是浦东"])
-        #expect(fixed.status == .completed && m.read().contains("- 用户的常用机场是浦东") && !m.read().contains("虹桥"))
+        #expect(fixed.status == .completed && m.read().contains("- Fact: 用户的常用机场是浦东") && !m.read().contains("虹桥"))
 
         let missing = await call(svc, "memory_forget", ["old": "虹桥"])
         #expect(missing.error?.code == .targetNotFound)
@@ -101,9 +101,9 @@ import Memory
         #expect(batch.output?["files"]?.arrayValue?.compactMap(\.stringValue) == ["MEMORY.md", "projects.md"])
         #expect(batch.output?["items"]?.arrayValue?.count == 3)
         #expect(batch.readback?["saved"]?.boolValue == true)
-        #expect(m.read().contains("- User works as a designer at eSign UED"))
-        #expect(m.read("projects.md").contains("- In PM Agent user turns PRDs into HTML prototypes"))
-        #expect(m.read("projects.md").contains("- User builds Asky as a SwiftUI macOS assistant"))
+        #expect(m.read().contains("- Fact: User works as a designer at eSign UED"))
+        #expect(m.read("projects.md").contains("- Fact: In PM Agent user turns PRDs into HTML prototypes"))
+        #expect(m.read("projects.md").contains("- Fact: User builds Asky as a SwiftUI macOS assistant"))
 
         let sameFile = await call(svc, "memory_save", [
             "file": "habits",
@@ -115,8 +115,8 @@ import Memory
         ])
         #expect(sameFile.status == .completed)
         #expect(sameFile.output?["file"]?.stringValue == "habits.md")
-        #expect(m.read("habits.md").contains("- User prefers morning deep work"))
-        #expect(m.read("habits.md").contains("- User avoids meetings before 10am"))
+        #expect(m.read("habits.md").contains("- Prefers: User prefers morning deep work"))
+        #expect(m.read("habits.md").contains("- Fact: User avoids meetings before 10am"))
 
         let atomicFail = await call(svc, "memory_save", [
             "items": [

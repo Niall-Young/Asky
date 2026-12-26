@@ -102,6 +102,7 @@ public actor AgentHost {
 
     private struct TaskContext {
         var sessionID: String
+        var memoryContext: MemoryWriteContext
         var continuation: AsyncStream<AgentEvent>.Continuation
         var toolRounds = 0
         var subtaskToolRounds = 0
@@ -212,6 +213,7 @@ public actor AgentHost {
         guard let taskID = targetID, let ctx = tasks[taskID], !ctx.state.isTerminal else {
             return false
         }
+        tasks[taskID]?.memoryContext = MemoryWriteContext(request: request)
         pendingSteers[taskID, default: []].append(request)
         if ctx.dispatched, let p = process, state != .stopping {
             flushPendingSteers(for: taskID, to: p)
@@ -244,7 +246,7 @@ public actor AgentHost {
         }
         idleTask?.cancel()
         idleTask = nil
-        tasks[request.taskID] = TaskContext(sessionID: request.sessionID, continuation: cont, onLateResult: onLateResult)
+        tasks[request.taskID] = TaskContext(sessionID: request.sessionID, memoryContext: .init(request: request), continuation: cont, onLateResult: onLateResult)
         if let handler = turnLifecycleHandler {
             let taskID = request.taskID
             let sessionID = request.sessionID
@@ -476,8 +478,14 @@ public actor AgentHost {
         // Run off the actor so text deltas and other tasks keep flowing while confirmation is pending.
         let handler = toolHandler
         let reconcile = ctx.onLateResult
+        let memoryContext = ctx.memoryContext
         toolTasks[callID] = Task {
-            let result = await ToolExecutionProgress.$current.withValue(progress) { await handler(request) }
+            let result = await MemoryWriteContext.$current.withValue(memoryContext) {
+                await ToolExecutionProgress.$current.withValue(progress) { await handler(request) }
+            }
+            if result.status == .completed, let source = MemoryExtractionSanitizer.sourceForTool(tool) {
+                tasks[taskID]?.memoryContext.externalSource = source
+            }
             guard tasks[taskID]?.pending[callID] === progress else {
                 toolTasks[callID] = nil
                 if result.readback != nil || result.status == .failed || result.status == .rejected {

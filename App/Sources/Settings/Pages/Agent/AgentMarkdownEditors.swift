@@ -48,6 +48,7 @@ private struct DebouncedMarkdownAutosave: DynamicProperty {
 
 private struct SettingsMarkdownDocumentCard: View {
     var fileName: String? = nil
+    var memoryFile: String? = nil
     var autosave: DebouncedMarkdownAutosave
     let placeholder: String
     let accessibilityLabel: String
@@ -72,6 +73,20 @@ private struct SettingsMarkdownDocumentCard: View {
                     .help(fileName)
             }
 
+            if let memoryFile {
+                let counts = MemoryLineKindParser.counts(in: autosave.draft, file: memoryFile)
+                if !counts.isEmpty {
+                    HStack(spacing: 6) {
+                        ForEach(MemoryEntryKind.allCases, id: \.rawValue) { kind in
+                            if let count = counts[kind] {
+                                SettingsStatusBadge(title: "\(kind.localizedTitle()) \(count)")
+                                    .accessibilityHint(Text(kind.isProtectedFromAutoEviction
+                                        ? NSLocalizedString("自动整理时保留", comment: "") : ""))
+                            }
+                        }
+                    }
+                }
+            }
             SettingsMultilineTextEditor(
                 text: autosave.$draft,
                 isFocused: $editorFocused,
@@ -240,6 +255,7 @@ struct MemoryManagerSubpage: View {
         } content: {
             SettingsPageScrollView {
                 SettingsMarkdownDocumentCard(
+                    memoryFile: MarkdownMemoryFolder.indexName,
                     autosave: autosave,
                     placeholder: NSLocalizedString("记忆索引内容…", comment: ""),
                     accessibilityLabel: NSLocalizedString("记忆索引（MEMORY.md）", comment: ""),
@@ -359,6 +375,7 @@ private struct MemoryTopicDocumentCard: View {
     var body: some View {
         SettingsMarkdownDocumentCard(
             fileName: showFileName ? file : nil,
+            memoryFile: file,
             autosave: autosave,
             placeholder: NSLocalizedString("主题记忆内容…", comment: ""),
             accessibilityLabel: file,
