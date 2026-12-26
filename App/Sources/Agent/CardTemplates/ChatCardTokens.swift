@@ -8,7 +8,7 @@ enum ChatCardTokens {
     static let horizontalPadding: CGFloat = 16
     static let bodyVerticalPadding: CGFloat = 12
     static let footerTopPadding: CGFloat = 16
-    static let footerBottomPadding: CGFloat = 16
+    static let bottomPadding: CGFloat = 16
     static let dividerHeight: CGFloat = 1
     static let headerIconSize: CGFloat = 24
     static let headerIconTitleSpacing: CGFloat = 12

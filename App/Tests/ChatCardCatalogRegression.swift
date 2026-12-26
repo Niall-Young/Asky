@@ -217,19 +217,19 @@ enum ChatCardCatalogRegression {
                                       title: text, subtitle: subtitle, metadata: metadata, rows: rows, action: action)
             return Sample(name, ToolResultCardView(card: item, diffContent: diff))
         }
-        func expanded(_ title: String, _ diff: ToolResultDiffContent, height: CGFloat) -> Sample {
+        func expanded(_ title: String, _ diff: ToolResultDiffContent) -> Sample {
             Sample(title, ChatCardDiffView(title: title, diffContent: diff)
-                .frame(height: height).background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 16)))
+                .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 16)))
         }
         let entries = ["偏好中文回复", "会议前十分钟提醒", "默认使用工作日历", "周五整理本周纪要",
                        "项目文件按日期归档", "周三下午评审", "导出为 PDF"].map { Row(title: $0) }
         return [
             Section("改动对比  /  入口与展开内容", [
                 card("记忆 · 双按钮", .memory, .memory, "更新记忆", "记忆已更新", "每周三下午提醒", action: memory, diff: lines),
-                expanded("逐行增删", lines, height: 260),
+                expanded("逐行增删", lines),
                 card("文本片段 · 双按钮", .snippet, .snippets, "文本片段", "发布通知", inline.after,
                      action: .init(kind: .copyText, label: "复制内容"), diff: inline),
-                expanded("行内文字对比", inline, height: 140)
+                expanded("行内文字对比", inline)
             ]),
             Section("记忆  /  单条、批量与折叠", [
                 card("新增 · 单条", .memory, .memory, "记忆", "已记住", "偏好中文回复", action: memory),

@@ -23,6 +23,8 @@ ChatCardShell(.result, grouping: grouping, identifier: "result-" + id,
 }
 ```
 
+- Let `ChatCardShell` apply the 16 pt bottom inset once, including header-only and footerless cards.
+- Use the icon-only `ChatRichBlockActionBar` for top-right Copy, with localized help and the chat success toast. Keep text actions in the footer.
 - Use `.approval` with a full-width `.approval` action bar. Gate session approval through `ConfirmationCenter`. Keep Delete neutral, including hover. Never use red.
 - Use `.file` with a filename header, `ChatCardPreviewFrame` and `.inlinePair`. Omit unused slots or return `nil` to remove their spacing and divider.
 - Link covers and forms embedded in prose use the corresponding `ChatCardTokens` geometry. Keep reveal overlays in sync. No outer stroke.

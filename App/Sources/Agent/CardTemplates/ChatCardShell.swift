@@ -38,26 +38,30 @@ struct ChatCardShell<Header: View, Content: View, Footer: View>: View {
         self.footer = Footer.self == EmptyView.self ? nil : footer()
     }
 
+    private var headerGap: CGFloat {
+        if content != nil { return ChatCardTokens.bodyVerticalPadding - ChatCardTokens.dividerHeight }
+        return footer == nil ? 0 : ChatCardTokens.bodyVerticalPadding
+    }
+
     var body: some View {
         let shape = ChatCardTokens.bubbleShape(for: grouping)
         VStack(alignment: .leading, spacing: 0) {
             header
                 .padding(.top, ChatCardTokens.bodyVerticalPadding)
-                .padding(.bottom, ChatCardTokens.bodyVerticalPadding - (content == nil ? 0 : ChatCardTokens.dividerHeight))
+                .padding(.bottom, headerGap)
             if let content {
                 Rectangle()
                     .fill(ChatCardTokens.divider(contrast: contrast))
                     .frame(height: ChatCardTokens.dividerHeight)
                 content
                     .padding(.top, ChatCardTokens.bodyVerticalPadding)
-                    .padding(.bottom, footer == nil ? ChatCardTokens.bodyVerticalPadding : 0)
             }
             if let footer {
                 footer
                     .padding(.top, content == nil ? 0 : template.footerGap)
-                    .padding(.bottom, ChatCardTokens.footerBottomPadding)
             }
         }
+        .padding(.bottom, ChatCardTokens.bottomPadding)
         .padding(.horizontal, ChatCardTokens.horizontalPadding)
         .frame(width: template == .file ? ChatCardTokens.standardMaxWidth : nil, alignment: .leading)
         .frame(maxWidth: ChatCardTokens.standardMaxWidth, alignment: .leading)

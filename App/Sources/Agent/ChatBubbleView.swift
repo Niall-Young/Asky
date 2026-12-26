@@ -529,7 +529,7 @@ struct ChatBubble: View {
                             active: hasForm && model.formIsActive(item.id), submit: { model.submitForm(item.id) })
                             .environment(\.chatQuoteAction, item.isStreaming ? nil : { model.addQuote($0, sourceMessageID: item.id) })
                             .environment(\.chatCopyFeedbackAction, selectionCopyFeedbackAction)
-                            .environment(\.chatRichCopyToastAction, { model.showToast(L10n.text("复制成功"), kind: .success) })
+                            .environment(\.chatRichCopyToastAction, richCopyFeedbackAction)
                             .environment(\.chatBubbleContextActions, contextActions)
                             .environment(\.chatMarkdownInBubble, true)
                             .multilineTextAlignment(.leading)
@@ -643,7 +643,7 @@ struct ChatBubble: View {
                     ChatMarkdownView(text: item.text, isStreaming: item.isStreaming).equatable()
                         .environment(\.chatQuoteAction, item.isStreaming ? nil : { model.addQuote($0, sourceMessageID: item.id) })
                         .environment(\.chatCopyFeedbackAction, selectionCopyFeedbackAction)
-                        .environment(\.chatRichCopyToastAction, { model.showToast(L10n.text("复制成功"), kind: .success) })
+                        .environment(\.chatRichCopyToastAction, richCopyFeedbackAction)
                         .environment(\.chatBubbleContextActions, contextActions)
                         .environment(\.chatMarkdownInBubble, true)
                         .multilineTextAlignment(.leading)
@@ -749,6 +749,7 @@ struct ChatBubble: View {
                             ) { action in
                                 model.performCardAction(action)
                             }
+                            .environment(\.chatRichCopyToastAction, richCopyFeedbackAction)
                         }
                     }
                     if !item.generatedFiles.isEmpty {
@@ -839,6 +840,10 @@ struct ChatBubble: View {
         )
     }
 
+    private var richCopyFeedbackAction: () -> Void {
+        { model.showToast(L10n.text("复制成功"), kind: .success) }
+    }
+
     private var selectionCopyFeedbackAction: () -> Void {
         { model.showToast(NSLocalizedString("已复制", comment: ""), kind: .success) }
     }
@@ -872,7 +877,7 @@ struct ChatBubble: View {
             .environment(\.sentCapabilities, inline.badges)
             .environment(\.chatQuoteAction, { model.addQuote($0, sourceMessageID: item.id) })
             .environment(\.chatCopyFeedbackAction, selectionCopyFeedbackAction)
-            .environment(\.chatRichCopyToastAction, { model.showToast(L10n.text("复制成功"), kind: .success) })
+            .environment(\.chatRichCopyToastAction, richCopyFeedbackAction)
             .environment(\.chatMarkdownInBubble, true)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)

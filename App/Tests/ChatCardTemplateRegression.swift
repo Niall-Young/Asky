@@ -27,9 +27,17 @@ extension AgentReplyRegression {
         let withFooter = ChatCardShell(identifier: "footer") { Color.clear.frame(height: 22) } footer: {
             Color.clear.frame(height: 40)
         }
-        precondition(NSHostingView(rootView: headerOnly).fittingSize.height == 46)
-        precondition(NSHostingView(rootView: withBody).fittingSize.height == 100)
+        let full = ChatCardShell(identifier: "full") { Color.clear.frame(height: 22) } content: {
+            Color.clear.frame(height: 30)
+        } footer: {
+            Color.clear.frame(height: 40)
+        }
+        // The last visible slot always ends 16 pt above the bottom edge.
+        precondition(ChatCardTokens.bottomPadding == 16)
+        precondition(NSHostingView(rootView: headerOnly).fittingSize.height == 50)
+        precondition(NSHostingView(rootView: withBody).fittingSize.height == 104)
         precondition(NSHostingView(rootView: withFooter).fittingSize.height == 102)
+        precondition(NSHostingView(rootView: full).fittingSize.height == 164)
 
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -178,7 +186,7 @@ extension AgentReplyRegression {
             precondition(color.redComponent - color.greenComponent < 0.1, "Delete must stay neutral")
         }
         delete.trigger?()
-        precondition(cardElement("generated-file-card-missing", in: other).bounds.height == 46)
+        precondition(cardElement("generated-file-card-missing", in: other).bounds.height == 50)
         precondition(findCardElement("generated-file-open-missing", in: other) == nil)
         precondition(cardElement("tool-result-diff-button-diff", in: other).trigger != nil)
         precondition(cardElement("chat-form-submit", in: other).trigger == nil)
@@ -191,8 +199,45 @@ extension AgentReplyRegression {
         ready.layoutSubtreeIfNeeded()
         cardElement("chat-form-submit", in: ready).trigger?()
         precondition(actions.last == "submit")
+        try await verifyDiffCopy(in: window)
         precondition(!NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
         print("ChatCardTemplateRegression passed: geometry, accessibility identifiers, actions, missing file, light/dark \(path)")
+    }
+
+    private static func verifyDiffCopy(in window: NSWindow) async throws {
+        for after in ["新内容", "第一行\n第二行\n"] {
+            var writes = [String]()
+            var toasts = 0
+            let diff = ChatCardDiffView(title: "比较", diffContent: .init(before: "原文", after: after)) { text in
+                writes.append(text)
+                return writes.count > 1
+            }
+            let host = NSHostingView(rootView: diff
+                .environment(\.chatRichCopyToastAction, { toasts += 1 })
+                .environment(\.chatCardTestMarkers, true))
+            window.contentView = host
+            window.setContentSize(host.fittingSize)
+            try await Task.sleep(for: .milliseconds(100))
+            host.layoutSubtreeIfNeeded()
+            let button = cardElement("chat-rich-copy", in: host)
+            precondition(button.bounds.size == NSSize(width: 24, height: 24))
+            precondition(findCardElement("chat-rich-preview", in: host) == nil)
+            let frame = button.convert(button.bounds, to: host)
+            func icon() -> Data {
+                host.layoutSubtreeIfNeeded()
+                let image = host.bitmapImageRepForCachingDisplay(in: frame)!
+                host.cacheDisplay(in: frame, to: image)
+                return image.representation(using: .png, properties: [:])!
+            }
+            let initial = icon()
+            button.trigger?()
+            precondition(writes == [after] && toasts == 0)
+            button.trigger?()
+            try await Task.sleep(for: .milliseconds(100))
+            precondition(writes == [after, after] && toasts == 1 && icon() != initial)
+            try await Task.sleep(for: .milliseconds(950))
+            precondition(icon() == initial)
+        }
     }
 
     private static func cardElement(_ id: String, in view: NSView) -> ChatFormControlMarker.MarkerView {

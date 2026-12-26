@@ -89,5 +89,6 @@ struct ChatRichBlockActionBar: View {
         }
         .help(help)
         .accessibilityLabel(help)
+        .chatCardAccessibility(kind == .copy ? "chat-rich-copy" : "chat-rich-preview", action: action)
     }
 }

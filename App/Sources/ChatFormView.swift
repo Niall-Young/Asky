@@ -149,7 +149,7 @@ struct ChatFormView: View {
                         .disabled(!active || !form.accepts(values))
                 }
                 .padding(.top, 2)
-                .padding(.bottom, isTrailingPart ? max(0, ChatCardTokens.footerBottomPadding - ChatCardTokens.bodyVerticalPadding) : 0)
+                .padding(.bottom, isTrailingPart ? max(0, ChatCardTokens.bottomPadding - ChatCardTokens.bodyVerticalPadding) : 0)
             }
         }
         .font(.system(size: 14))

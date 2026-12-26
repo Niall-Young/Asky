@@ -135,6 +135,7 @@ struct ChatCardDiffLines: View {
 struct ChatCardDiffView: View {
     let title: String
     let diffContent: ToolResultDiffContent
+    var copyText: (String) -> Bool = { MessageClipboard.copy($0) }
 
     @Environment(\.colorScheme) private var scheme
     private enum Comparison: Sendable {
@@ -143,40 +144,30 @@ struct ChatCardDiffView: View {
     }
     @State private var computedDiff: Comparison?
     @State private var isComputing = true
-    @State private var copied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(NSLocalizedString("改动对比", comment: ""))
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .fixedSize()
-                    .foregroundStyle(ThemeColor.kText.color(for: scheme))
-                if !isComputing, case .lines(let diff) = computedDiff {
-                    ChatCardChangeBadge(diff: diff)
-                }
-                if !title.isEmpty {
-                    Text(title)
-                        .font(.system(size: 12, weight: .regular))
-                        .foregroundStyle(ThemeColor.kTextSubtlest.color(for: scheme))
-                        .fileNameLineLimit(1)
-                }
-                Spacer(minLength: 8)
-                Button(copied ? NSLocalizedString("已复制", comment: "") : NSLocalizedString("复制新内容", comment: "")) {
-                    if MessageClipboard.copy(diffContent.after) {
-                        copied = true
+            HStack(spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(NSLocalizedString("改动对比", comment: ""))
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .fixedSize()
+                        .foregroundStyle(ThemeColor.kText.color(for: scheme))
+                    if !isComputing, case .lines(let diff) = computedDiff {
+                        ChatCardChangeBadge(diff: diff)
+                    }
+                    if !title.isEmpty {
+                        Text(title)
+                            .font(.system(size: 12, weight: .regular))
+                            .foregroundStyle(ThemeColor.kTextSubtlest.color(for: scheme))
+                            .fileNameLineLimit(1)
                     }
                 }
-                .buttonStyle(.pressScale)
-                .fixedSize()
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(ThemeColor.kTextSubtle.color(for: scheme))
-                .padding(.horizontal, 8)
-                .frame(height: ChatCardTokens.richActionSize)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(ThemeColor("backgroundPrimarySubtle").color(for: scheme))
-                )
+                Spacer(minLength: 8)
+                ChatRichBlockActionBar(copyHelp: L10n.text("复制新内容"), onCopy: {
+                    copyText(diffContent.after)
+                })
+                .id(diffContent)
             }
 
             AskyScrollView(.vertical) {
@@ -208,11 +199,12 @@ struct ChatCardDiffView: View {
             }
             .frame(maxHeight: ChatCardTokens.diffMaxHeight)
         }
-        .padding(ChatCardTokens.richBlockInset)
+        .padding(.top, ChatCardTokens.richBlockInset)
+        .padding(.horizontal, ChatCardTokens.horizontalPadding)
+        .padding(.bottom, ChatCardTokens.bottomPadding)
         .frame(width: ChatCardTokens.diffWidth)
         .accessibilityIdentifier("chat-card-diff")
         .task(id: diffContent) {
-            copied = false
             isComputing = true
             let before = diffContent.before
             let after = diffContent.after
