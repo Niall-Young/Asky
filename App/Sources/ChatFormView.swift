@@ -14,10 +14,10 @@ enum ChatFormMetrics {
     static let optionMinHeight: CGFloat = controlHeight
     static let optionVerticalPadding: CGFloat = 6
     static let optionCornerRadius: CGFloat = controlCornerRadius
-    static let optionSpacing: CGFloat = 6
-    static let labelControlSpacing: CGFloat = 6
-    static let fieldSpacing = ChatCardTokens.fieldSpacing
-    static let replyPartSpacing: CGFloat = 12
+    static let optionSpacing: CGFloat = 8
+    static let labelControlSpacing: CGFloat = 10
+    static let fieldSpacing = ChatCardTokens.edgeInset
+    static let replyPartSpacing: CGFloat = 14
 }
 
 enum ChatFormPalette {
@@ -52,6 +52,7 @@ struct ChatReplyContent {
     let parts: [ChatReplyPart]
     let form: ChatForm?
     let hasProse: Bool
+    let usesCardSurface: Bool
 
     static func purge() { cache.removeAll() }
 
@@ -68,7 +69,8 @@ struct ChatReplyContent {
             }
             return false
         }
-        let result = ChatReplyContent(parts: parts, form: form, hasProse: hasProse)
+        let result = ChatReplyContent(parts: parts, form: form, hasProse: hasProse,
+                                      usesCardSurface: form != nil || (!streaming && ChatCardReplySurface.hasRichBlock(text)))
         if !streaming { cache[text] = result }
         return result
     }
@@ -84,7 +86,6 @@ struct ChatReplyView: View {
     var body: some View {
         let reply = ChatReplyContent.resolve(text, streaming: isStreaming)
         let parts = reply.parts
-        let lastPartID = parts.last?.id
         VStack(alignment: .leading, spacing: ChatFormMetrics.replyPartSpacing) {
             ForEach(parts) { part in
                 switch part.content {
@@ -93,7 +94,6 @@ struct ChatReplyView: View {
                     if !isStreaming {
                         ChatFormView(
                             form: form,
-                            isTrailingPart: part.id == lastPartID,
                             values: values,
                             active: active,
                             hasProse: reply.hasProse,
@@ -108,7 +108,6 @@ struct ChatReplyView: View {
 
 struct ChatFormView: View {
     let form: ChatForm
-    var isTrailingPart: Bool = true
     @Binding var values: [String: [String]]
     let active: Bool
     var hasProse: Bool = true
@@ -144,8 +143,6 @@ struct ChatFormView: View {
                                                        identifier: "chat-form-submit", action: submit), secondary: [])
                     .background(ChatFormControlMarker(id: "chat-form-submit"))
                     .disabled(!active || !form.accepts(values))
-                    .padding(.top, 2)
-                    .padding(.bottom, isTrailingPart ? max(0, ChatCardTokens.bottomPadding - ChatCardTokens.bodyVerticalPadding) : 0)
             }
         }
         .font(.system(size: 14))

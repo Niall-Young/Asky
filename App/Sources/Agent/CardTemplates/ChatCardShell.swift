@@ -51,7 +51,8 @@ struct ChatCardShell<Content: View>: View {
         let shape = ChatCardTokens.bubbleShape(for: grouping)
         VStack(alignment: .leading, spacing: 0) {
             header
-                .padding(.top, ChatCardTokens.bodyVerticalPadding)
+                .chatCardMeasurement(identifier + "-header")
+                .padding(.top, ChatCardTokens.edgeInset)
                 .padding(.bottom, headerGap)
             if let content {
                 Rectangle()
@@ -125,6 +126,15 @@ extension EnvironmentValues {
 #endif
 
 extension View {
+    /// Measure the actual layout slot without adding an accessibility element or a hit target.
+    @ViewBuilder func chatCardMeasurement(_ identifier: String) -> some View {
+        #if DEBUG
+        background(ChatCardTestMarker(identifier: identifier, action: nil))
+        #else
+        self
+        #endif
+    }
+
     /// Hidden windows can omit the SwiftUI accessibility tree. Mirror the same identifier
     /// and callback into the existing native control marker only for offscreen tests.
     func chatCardAccessibility(_ identifier: String, action: (() -> Void)? = nil) -> some View {

@@ -6,6 +6,8 @@ enum ChatCardTokens {
     static let outerCornerRadius: CGFloat = 24
     static let linkedCornerRadius: CGFloat = 6
     static let horizontalPadding: CGFloat = 16
+    // Keep the tighter prose and separator spacing inside the 16 pt card boundary.
+    static let edgeInset = horizontalPadding
     static let bodyVerticalPadding: CGFloat = 12
     static let footerTopPadding: CGFloat = 16
     static let bottomPadding: CGFloat = 16
@@ -25,10 +27,10 @@ enum ChatCardTokens {
     static let formControlHeight: CGFloat = 34
     static let formControlRadius: CGFloat = 10
     static let linkWidth: CGFloat = 320
-    static let linkCornerRadius: CGFloat = 16
+    static let linkCornerRadius = outerCornerRadius
     static let coverHeight: CGFloat = 168
     static let minCoverHeight: CGFloat = 112
-    static let coverInset: CGFloat = 6
+    static let coverInset = edgeInset
 
     static let listSpacing: CGFloat = 16
     static let entryLimit = 5
@@ -39,6 +41,7 @@ enum ChatCardTokens {
     static let sourceWidth: CGFloat = 300
     static let sourceRadius: CGFloat = 18
     static let sourceInset: CGFloat = 6
+    static let sourceRowInset = edgeInset - sourceInset
     static let galleryTile: CGFloat = 220
     static let gallerySnapshotRadius: CGFloat = 10
     static let richBlockInset: CGFloat = 14
@@ -46,8 +49,7 @@ enum ChatCardTokens {
     static let shareCanvasRadius: CGFloat = 28
     static let reminderRadius: CGFloat = 20
 
-    // Link covers and forms embedded in prose keep the connecting corners of the message.
-    enum Surface { case standard, link, embeddedForm }
+    enum Surface { case standard, link }
 
     static func cornerRadii(for grouping: ChatBubbleGrouping, side: ChatBubbleSide = .leading,
                             surface: Surface = .standard) -> RectangleCornerRadii {
@@ -56,8 +58,6 @@ enum ChatCardTokens {
             grouping.cornerRadii(for: side, outerRadius: outerCornerRadius, linkedRadius: linkedCornerRadius)
         case .link:
             grouping.cornerRadii(for: side, outerRadius: linkCornerRadius)
-        case .embeddedForm:
-            grouping.cornerRadii(for: side)
         }
     }
 

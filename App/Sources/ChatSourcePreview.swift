@@ -667,7 +667,7 @@ struct ChatSourcePreview: View {
                         Text(date).font(.system(size: Self.metaFontSize)).foregroundStyle(ThemeColor.kTextSubtle)
                     }
                 }.multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 8).padding(.vertical, 6)
+                    .padding(ChatCardTokens.sourceRowInset)
             }.buttonStyle(GlassRowButtonStyle(cornerRadius: Self.rowCornerRadius))
         }
     }

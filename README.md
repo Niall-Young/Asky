@@ -154,6 +154,8 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 
 运行 `./scripts/check.sh --app` 可追加 Debug 构建、验签和 AI 卡片离屏契约测试。已有 Debug 构建时，单独运行 `python3 App/Tests/run-agent-reply-regression.py --card-catalog`，可在 `build/` 下生成浅色和深色的 AI 对话卡片图鉴，并生成图标与改动统计特写 `ai-card-logos-diff-fixed.png` 和模板总图 `ai-card-system-spec-sheet.png`。总图展示顶栏图标组、标题、底部按钮和五种正文布局。
 
+`ai-card-form-padding-fixed.png` 以 2× 分辨率并排展示浅色和深色下的单选、多选、日期时间和只读表单。
+
 | 目录 | 职责 |
 | --- | --- |
 | [`App/`](App/) | SwiftUI 与 AppKit 界面及交互 |
@@ -299,6 +301,8 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 Run `./scripts/check.sh` for repository rules, code health, diff review, the MCPBridge build, and KulaCore tests. After a Debug build, run `./scripts/run-stress.sh --tier quick --suite all` for [stress tests](App/Tests/Stress/README.md).
 
 Run `./scripts/check.sh --app` to also build and verify the signed Debug app and run offscreen AI card contract tests. With a Debug build available, run `python3 App/Tests/run-agent-reply-regression.py --card-catalog` to render light and dark AI chat card catalogs in `build/`. The same command saves a close-up of source icons and line change counts as `ai-card-logos-diff-fixed.png`. The template sheet `ai-card-system-spec-sheet.png` shows header icons, titles, footer actions and the five body layouts.
+
+The 2× close-up `ai-card-form-padding-fixed.png` compares single-choice, multiple-choice, date and time, and read-only forms in light and dark mode.
 
 | Directory | Responsibility |
 | --- | --- |

@@ -998,8 +998,8 @@ struct ChatLinkCard: View {
 
             if allowsCopy {
                 copyButton
-                    .padding(.trailing, 8)
-                    .padding(hasVisualStage ? .bottom : .top, hasVisualStage ? 7 : 8)
+                    .padding(.trailing, ChatCardTokens.edgeInset)
+                    .padding(hasVisualStage ? .bottom : .top, ChatCardTokens.edgeInset)
             }
         }
         .modifier(ChatCardMenuModifier(menu: ChatCardMenu(actions: [
@@ -1104,7 +1104,7 @@ struct ChatLinkCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 12)
-            .padding(.top, 11)
+            .padding(.top, ChatCardTokens.bodyVerticalPadding)
             .padding(.bottom, Self.stageBottomPadding(fades: shouldFade))
             .frame(width: stageWidth, alignment: .topLeading)
             .frame(maxHeight: Self.coverHeight, alignment: .topLeading)
@@ -1146,7 +1146,7 @@ struct ChatLinkCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 12)
-            .padding(.top, 11)
+            .padding(.top, ChatCardTokens.bodyVerticalPadding)
             .padding(.bottom, Self.stageBottomPadding(fades: shouldFade))
             .frame(width: stageWidth, alignment: .topLeading)
             .frame(maxHeight: Self.coverHeight, alignment: .topLeading)
@@ -1178,12 +1178,13 @@ struct ChatLinkCard: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
+            .frame(minHeight: allowsCopy ? Self.copyButtonSize : 0)
             .padding(.trailing, allowsCopy ? Self.copyButtonSize + 6 : 0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-        .padding(.top, 10)
-        .padding(.bottom, 11)
+        .padding(.horizontal, ChatCardTokens.edgeInset)
+        .padding(.top, ChatCardTokens.bodyVerticalPadding)
+        .padding(.bottom, ChatCardTokens.edgeInset)
     }
 
     @ViewBuilder
@@ -1276,6 +1277,7 @@ struct ChatLinkCard: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
+            .frame(minHeight: allowsCopy ? Self.copyButtonSize : 0)
             .padding(.trailing, allowsCopy ? Self.copyButtonSize + 6 : 0)
 
             if let title {
@@ -1308,8 +1310,7 @@ struct ChatLinkCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(ChatCardTokens.edgeInset)
     }
 
     @ViewBuilder

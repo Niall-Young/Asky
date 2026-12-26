@@ -50,6 +50,7 @@ enum ChatCardCatalogRegression {
         let resultSections = results
         let receipts = resultSections.flatMap(\.samples)
         var focus: [CGImage] = []
+        var formStrips: [CGImage] = []
         for scheme in [ColorScheme.light, .dark] {
             let sections = approvals + resultSections + media + forms(scheme) + richContent(scheme)
             let samples = sections.flatMap(\.samples)
@@ -74,6 +75,14 @@ enum ChatCardCatalogRegression {
                 try write(specs, to: folder.appending(path: "ai-card-system-spec-sheet.png"))
             }
             let mode = scheme == .light ? "浅色" : "深色"
+            let formNames = ["单选 · 选择即提交", "多选和文本 · 可提交", "日期、时间与时长", "已答 · 只读回显"]
+            let formRow = Section(mode + "  /  交互表单", formNames.map { name in
+                guard let sample = samples.first(where: { $0.name == name }) else { fatalError(name) }
+                return sample
+            })
+            let strip = try await render(formRow, number: formStrips.count + 1, scheme: scheme)
+            precondition(strip.width == 3328, "Expected a 2x form capture")
+            formStrips.append(strip)
             for (title, labels) in [
                 ("记忆、文本片段与改动对比", ["记忆 · 双按钮", "文本片段 · 双按钮", "计算与换算", "逐行增删"]),
                 ("剪贴板与系统能力", ["剪贴板 · 写入", "快速链接", "窗口管理", "系统动作"])
@@ -87,6 +96,7 @@ enum ChatCardCatalogRegression {
                 focus.append(image)
             }
         }
+        try write(formStrips, to: folder.appending(path: "ai-card-form-padding-fixed.png"))
         try write(focus, to: folder.appending(path: "ai-card-logos-diff-fixed.png"))
         precondition(!NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
     }
@@ -205,7 +215,12 @@ enum ChatCardCatalogRegression {
         }
         precondition(!window.isVisible && !NSApp.isActive)
         precondition(host.bounds.width == 1664 && host.bounds.height > 145, section.title)
-        let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+        // Keep exports at 2x even if the unordered window lands on a 1x display.
+        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(host.bounds.width * 2),
+                                      pixelsHigh: Int(host.bounds.height * 2), bitsPerSample: 8, samplesPerPixel: 4,
+                                      hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                      bytesPerRow: 0, bitsPerPixel: 0)!
+        bitmap.size = host.bounds.size
         host.cacheDisplay(in: host.bounds, to: bitmap)
         return bitmap.cgImage!
     }
@@ -370,7 +385,7 @@ enum ChatCardCatalogRegression {
         }
         func expanded(_ title: String, _ diff: ToolResultDiffContent) -> Sample {
             Sample(title, ChatCardDiffView(title: title, diffContent: diff)
-                .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 16)))
+                .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: ChatCardTokens.outerCornerRadius)))
         }
         let entries = ["偏好中文回复", "会议前十分钟提醒", "默认使用工作日历", "周五整理本周纪要",
                        "项目文件按日期归档", "周三下午评审", "导出为 PDF"].map { Row(title: $0) }
@@ -524,7 +539,7 @@ enum ChatCardCatalogRegression {
             let form = ChatForm(title: nil, fields: fields, isComplete: complete)
             if complete && fields.count == values.count { precondition(form.accepts(answers), label) }
             return Sample(label, ChatFormView(form: form, values: .constant(answers), active: active, hasProse: false, submit: {})
-                .chatCardMessage(ChatCardTokens.bubbleShape(for: .solo, surface: .embeddedForm), scheme: scheme), form: form)
+                .chatCardReply(.init(.solo, structured: true), scheme: scheme), form: form)
         }
         let radio = field(.radio, "安排在哪一天？", ["周一", "周三", "周五"], custom: true)
         let multi = field(.multi, "需要准备哪些材料？", ["原型", "评审纪要", "数据报表"])
@@ -559,7 +574,7 @@ enum ChatCardCatalogRegression {
     static func richContent(_ scheme: ColorScheme) -> [Section] {
         func markdown(_ name: String, _ text: String) -> Sample {
             Sample(name, ChatMarkdownView(text: text).environment(\.chatMarkdownInBubble, true)
-                .chatCardMessage(ChatBubbleGrouping.solo.shape(for: .leading), scheme: scheme))
+                .chatCardReply(.init(.solo, structured: ChatCardReplySurface.hasRichBlock(text)), scheme: scheme))
         }
         let ticks = String(repeating: "`", count: 3)
         let code = (1...12).map { "let day\($0) = \($0 * 15)" }.joined(separator: "\n")

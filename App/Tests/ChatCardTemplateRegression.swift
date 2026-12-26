@@ -15,8 +15,8 @@ extension AgentReplyRegression {
                     precondition(radii.bottomLeading == (below && side == .leading ? 6 : 24))
                     precondition(radii.topTrailing == (above && side == .trailing ? 6 : 24))
                     precondition(radii.bottomTrailing == (below && side == .trailing ? 6 : 24))
-                    let form = ChatCardTokens.cornerRadii(for: group, side: side, surface: .embeddedForm)
-                    precondition(form == group.cornerRadii(for: side))
+                    let form = ChatCardReplySurface(group, structured: true)
+                    precondition(form.shape.cornerRadii == ChatCardTokens.cornerRadii(for: group))
                 }
             }
         }
@@ -56,10 +56,10 @@ extension AgentReplyRegression {
         precondition(ChatCardActionRole.allCases == [.primary, .secondary])
         // The last visible slot always ends 16 pt above the bottom edge.
         precondition(ChatCardTokens.bottomPadding == 16)
-        precondition(NSHostingView(rootView: headerOnly).fittingSize.height == 50)
-        precondition(NSHostingView(rootView: withBody).fittingSize.height == 104)
-        precondition(NSHostingView(rootView: withFooter).fittingSize.height == 102)
-        precondition(NSHostingView(rootView: full).fittingSize.height == 164)
+        precondition(NSHostingView(rootView: headerOnly).fittingSize.height == 54)
+        precondition(NSHostingView(rootView: withBody).fittingSize.height == 108)
+        precondition(NSHostingView(rootView: withFooter).fittingSize.height == 106)
+        precondition(NSHostingView(rootView: full).fittingSize.height == 168)
 
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -151,7 +151,7 @@ extension AgentReplyRegression {
             let background = tone(12, offset + 40)
             let surface = tone(208, offset + 40)
             precondition(offset == 0 ? background > surface : background < surface)
-            for (x, y) in [(208, 75), (588, 75), (968, 73)] {
+            for (x, y) in [(208, 79), (588, 79), (968, 77)] {
                 let line = offset + CGFloat(y)
                 precondition(abs(tone(CGFloat(x), line) - surface) > 0.01)
                 for edge in [line - 1, line + 1] {
@@ -208,7 +208,7 @@ extension AgentReplyRegression {
             precondition(color.redComponent - color.greenComponent < 0.1, "Delete must stay neutral")
         }
         delete.trigger?()
-        precondition(cardElement("generated-file-card-missing", in: other).bounds.height == 50)
+        precondition(cardElement("generated-file-card-missing", in: other).bounds.height == 54)
         precondition(findCardElement("generated-file-open-missing", in: other) == nil)
         precondition(cardElement("tool-result-diff-button-diff", in: other).trigger != nil)
         precondition(cardElement("chat-form-submit", in: other).trigger == nil)
@@ -221,10 +221,103 @@ extension AgentReplyRegression {
         ready.layoutSubtreeIfNeeded()
         cardElement("chat-form-submit", in: ready).trigger?()
         precondition(actions.last == "submit")
+        verifyCardInsets(in: window)
         verifyHeaderActions(in: window)
         try await verifyDiffCopy(in: window)
         precondition(!NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
         print("ChatCardTemplateRegression passed: geometry, accessibility identifiers, actions, missing file, light/dark \(path)")
+    }
+
+    /// Measure laid-out views, not glyph ink (which varies with the font and locale).
+    private static func verifyCardInsets(in window: NSWindow) {
+        func mount(_ view: some View, _ scheme: ColorScheme) -> NSView {
+            let host = NSHostingView(rootView: view.frame(width: 360)
+                .environment(\.colorScheme, scheme).environment(\.chatCardTestMarkers, true))
+            window.contentView = host
+            window.setContentSize(host.fittingSize)
+            host.layoutSubtreeIfNeeded()
+            precondition(!window.isVisible && host.isFlipped)
+            return host
+        }
+        func frame(_ id: String, in host: NSView) -> CGRect {
+            let marker = cardElement(id, in: host)
+            return marker.convert(marker.bounds, to: host)
+        }
+        func verify(_ host: NSView, first: CGRect, last: CGRect, name: String) {
+            let edges = [first.minY, last.minX, host.bounds.maxX - last.maxX, host.bounds.maxY - last.maxY]
+            precondition(edges == [16, 16, 16, 16], "\(name) top/left/right/bottom \(edges)")
+            print("Measured \(name) top/left/right/bottom \(edges)")
+        }
+        precondition(ChatFormMetrics.optionCornerRadius == 10 && ChatFormMetrics.controlCornerRadius == 10)
+        precondition(ChatFormMetrics.submitCornerRadius == 10 && ChatFormMetrics.submitCornerStyle == .continuous)
+        precondition(!ChatReplyContent.resolve("Plain text").usesCardSurface)
+        precondition(ChatReplyContent.resolve("| Day | Time |\n| --- | --- |\n| Wed | 10 |").usesCardSurface)
+        let fence = String(repeating: "\u{60}", count: 3)
+        precondition(!ChatReplyContent.resolve("Inline \(fence)example\(fence)").usesCardSurface)
+        precondition(ChatReplyContent.resolve("\(fence)mermaid\nA-->B\n\(fence)").usesCardSurface)
+        for scheme in [ColorScheme.light, .dark] {
+            for submit in [false, true] {
+                let type = submit ? "multi" : "radio"
+                let source = """
+                \(fence)asky-form
+                {"id":"day","type":"\(type)","label":"Day","options":["Mon","Tue"],"required":true}
+                \(fence)
+                """
+                let reply = ChatReplyContent.resolve(source)
+                precondition(reply.form != nil && reply.usesCardSurface && !reply.hasProse)
+                let surface = ChatCardReplySurface(.solo, structured: reply.usesCardSurface)
+                let host = mount(ChatReplyView(text: source, values: .constant(["day": ["Mon"]]), active: true)
+                    .chatCardReply(surface, scheme: scheme), scheme)
+                let label = frame("form-label-Day", in: host)
+                func option(_ name: String) -> CGRect {
+                    let marker = findMarker("chat-form-option-" + name, in: host)!
+                    return marker.convert(marker.bounds, to: host)
+                }
+                let first = option("Mon")
+                let second = option("Tue")
+                precondition(label.minX == 16 && first.minY - label.maxY == 10 && second.minY - first.maxY == 8)
+                precondition(first.width == 328 && first.height == 34 && second.width == first.width)
+                let last = submit ? frame("chat-form-submit", in: host) : second
+                precondition((findCardElement("chat-form-submit", in: host) != nil) == submit)
+                if submit { precondition(last.minY - second.maxY == 16) }
+                verify(host, first: label, last: last, name: "\(scheme) \(type)")
+
+                if submit {
+                    let intro = "Pick a day"
+                    let mixed = """
+                    \(intro)
+
+                    \(fence)asky-form
+                    {"id":"day","type":"multi","label":"Day","options":["Mon","Tue"],"required":true}
+                    {"id":"place","type":"text","label":"Place"}
+                    \(fence)
+                    """
+                    let reply = ChatReplyContent.resolve(mixed)
+                    precondition(reply.hasProse && reply.usesCardSurface)
+                    let introHeight = mount(ChatMarkdownView(text: intro, isStreaming: false), scheme).bounds.height
+                    let combined = mount(ChatReplyView(text: mixed, values: .constant([:]), active: true)
+                        .chatCardReply(.init(.solo, structured: reply.usesCardSurface), scheme: scheme), scheme)
+                    let label = frame("form-label-Day", in: combined)
+                    precondition(label.minY == 16 + introHeight + 14 && label.minX == 16)
+                    let lastOption = findMarker("chat-form-option-Tue", in: combined)!
+                    let previous = lastOption.convert(lastOption.bounds, to: combined)
+                    precondition(frame("form-label-Place", in: combined).minY - previous.maxY == 16)
+                    let submit = frame("chat-form-submit", in: combined)
+                    precondition(combined.bounds.maxY - submit.maxY == 16)
+                }
+
+                let card = ChatCardShell(identifier: "sample") {
+                    ChatCardHeader(title: .plain("Sample"), icon: .dataSource(.calendar))
+                } content: {
+                    Color.clear.frame(height: 30).chatCardMeasurement("detail")
+                } footer: {
+                    submit ? .passive(.single(.init(title: "Open", identifier: "open") {})) : .none
+                }
+                let shell = mount(card, scheme)
+                verify(shell, first: frame("sample-header", in: shell),
+                       last: frame(submit ? "open" : "detail", in: shell), name: "\(scheme) footer=\(submit)")
+            }
+        }
     }
 
     private static func verifyHeaderActions(in window: NSWindow) {
@@ -291,10 +384,13 @@ extension AgentReplyRegression {
     }
 
     private static func findCardElement(_ id: String, in view: NSView) -> ChatFormControlMarker.MarkerView? {
-        if let marker = view as? ChatFormControlMarker.MarkerView,
-           marker.identifier?.rawValue == "card-test-" + id { return marker }
+        findMarker("card-test-" + id, in: view)
+    }
+
+    private static func findMarker(_ id: String, in view: NSView) -> ChatFormControlMarker.MarkerView? {
+        if let marker = view as? ChatFormControlMarker.MarkerView, marker.identifier?.rawValue == id { return marker }
         for child in view.subviews {
-            if let found = findCardElement(id, in: child) { return found }
+            if let found = findMarker(id, in: child) { return found }
         }
         return nil
     }

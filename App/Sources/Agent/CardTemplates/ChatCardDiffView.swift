@@ -200,9 +200,7 @@ struct ChatCardDiffView: View {
             .frame(maxHeight: ChatCardTokens.diffMaxHeight)
             .chatCardBody(.tintedDataBlock)
         }
-        .padding(.top, ChatCardTokens.richBlockInset)
-        .padding(.horizontal, ChatCardTokens.horizontalPadding)
-        .padding(.bottom, ChatCardTokens.bottomPadding)
+        .padding(ChatCardTokens.edgeInset)
         .frame(width: ChatCardTokens.diffWidth)
         .accessibilityIdentifier("chat-card-diff")
         .task(id: diffContent) {

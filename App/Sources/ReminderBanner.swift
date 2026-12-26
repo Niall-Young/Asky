@@ -589,9 +589,7 @@ struct ReminderBannerCard: View {
                 .padding(.top, 18)
             }
         }
-        .padding(.top, 14)
-        .padding(.bottom, 14)
-        .padding(.horizontal, 16)
+        .padding(ChatCardTokens.edgeInset)
         .frame(width: ReminderBannerCenter.width, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeight($0) }

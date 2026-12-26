@@ -514,9 +514,9 @@ struct ChatBubble: View {
                 connectsAbove: connectsTextToLink,
                 connectsBelow: grouping.connectsBelow && linkCardReaction == nil
             )
-            let hasForm = !item.isStreaming && ChatReplyContent.resolve(item.text).form != nil
-            let bubbleShape = hasForm ? ChatCardTokens.bubbleShape(for: textGrouping, surface: .embeddedForm)
-                                      : textGrouping.shape(for: .leading)
+            let reply = item.isStreaming ? nil : ChatReplyContent.resolve(item.text)
+            let hasForm = reply?.form != nil
+            let surface = ChatCardReplySurface(textGrouping, structured: reply?.usesCardSurface == true)
             let linkTopSpacing: CGFloat = item.userReaction == nil
                 ? AgentLayout.linkedBubbleSpacing
                 : AgentLayout.groupInternalSpacing
@@ -537,11 +537,11 @@ struct ChatBubble: View {
                             .background {
                                 TranscriptPositionMarker(prefix: "transcript-reply-", id: item.id)
                             }
-                            .chatCardMessage(bubbleShape, scheme: scheme)
+                            .chatCardReply(surface, scheme: scheme)
                             .overlay {
                                 ReplyRevealRippleOverlay(
                                     messageID: item.id,
-                                    cornerRadii: bubbleShape.cornerRadii
+                                    cornerRadii: surface.shape.cornerRadii
                                 )
                             }
                             .overlay(alignment: .bottomTrailing) {
@@ -637,7 +637,7 @@ struct ChatBubble: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         case .toolNarration:
             let contextActions = item.isStreaming ? nil : assistantContextActions
-            let bubbleShape = grouping.shape(for: .leading)
+            let surface = ChatCardReplySurface(grouping, structured: !item.isStreaming && ChatCardReplySurface.hasRichBlock(item.text))
             HStack(alignment: .center, spacing: AgentLayout.sideActionSpacing) {
                 MaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {
                     ChatMarkdownView(text: item.text, isStreaming: item.isStreaming).equatable()
@@ -651,11 +651,11 @@ struct ChatBubble: View {
                         .background {
                             TranscriptPositionMarker(prefix: "transcript-reply-", id: item.id)
                         }
-                        .chatCardMessage(bubbleShape, scheme: scheme)
+                        .chatCardReply(surface, scheme: scheme)
                         .overlay {
                             ReplyRevealRippleOverlay(
                                 messageID: item.id,
-                                cornerRadii: grouping.cornerRadii(for: .leading)
+                                cornerRadii: surface.shape.cornerRadii
                             )
                         }
                         .overlay(alignment: .bottomTrailing) {
