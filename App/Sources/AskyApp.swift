@@ -176,11 +176,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         launcher.onOpenSettings = { [weak self] in self?.openSettings() }
         launcherModel.onOpenNewChat = { [weak self] in self?.openNewAgentConversation() }
         agentWindow = AgentWindowController(model: AgentModel(app: model), presentation: windowPresentation)
-        screenshotCoordinator = ScreenshotCoordinator(app: model, agentWindow: agentWindow) { [weak self] in
+        screenshotCoordinator = ScreenshotCoordinator(
+            app: model,
+            agentWindow: agentWindow,
+            resolveTargetExternalApp: { [weak self] preferredPID in
+                self?.resolveExternalAppForWindowCapture(preferredExternalPID: preferredPID)
+            }
+        ) { [weak self] in
             self?.launcher.hide()
         }
-        launcherModel.onExecuteScreenshot = { [weak self] command, afterHiding in
-            self?.screenshotCoordinator.execute(command, afterHidingLauncher: afterHiding)
+        launcherModel.onExecuteScreenshot = { [weak self] command, afterHiding, preferredExternalPID in
+            self?.screenshotCoordinator.execute(
+                command,
+                afterHidingLauncher: afterHiding,
+                preferredExternalPID: preferredExternalPID
+            )
         }
         agentWindow.model.resolveLinkableExternalApp = { [weak self] in
             self?.windowPresentation.linkableExternalApplication
@@ -723,6 +733,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         reminders?.schedule()
         model.cloudSync.notifyLocalChange(.snippets)
         model.cloudSync.notifyLocalChange(.settings)
+    }
+
+    private func resolveExternalAppForWindowCapture(preferredExternalPID: pid_t?) -> NSRunningApplication? {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let frontmostPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let fallbackPreferredPID = preferredExternalPID
+            ?? launcherModel.behindLauncherExternalPID
+            ?? windowPresentation.linkableExternalApplication?.processIdentifier
+        let primaryMaxY = ScreenshotCaptureEngine.primaryScreenMaxY(from: NSScreen.screens)
+        let candidates = ScreenshotCaptureEngine.currentWindowCandidates(
+            primaryMaxY: primaryMaxY,
+            excludingPIDs: [ownPID],
+            excludingWindowIDs: []
+        )
+        if let targetPID = ScreenshotTargetWindowResolver.resolveTargetPID(
+            ownPID: ownPID,
+            frontmostPID: frontmostPID,
+            preferredExternalPID: fallbackPreferredPID,
+            candidates: candidates
+        ), let running = NSRunningApplication(processIdentifier: targetPID), !running.isTerminated {
+            return running
+        }
+        if let frontmost = NSWorkspace.shared.frontmostApplication,
+           !frontmost.isTerminated,
+           frontmost.processIdentifier != ownPID {
+            return frontmost
+        }
+        if let preferredPID = fallbackPreferredPID,
+           preferredPID != ownPID,
+           let running = NSRunningApplication(processIdentifier: preferredPID),
+           !running.isTerminated {
+            return running
+        }
+        return windowPresentation.linkableExternalApplication
     }
 
     private func openPanel(_ panel: PanelCommand) {

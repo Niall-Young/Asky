@@ -69,6 +69,7 @@ public enum ScreenshotCommand: String, CaseIterable, Codable, Identifiable, Send
     case scroll = "screenshotScroll"
     case ocr = "screenshotOCR"
     case pin = "screenshotPin"
+    case askAI = "screenshotAskAI"
 
     public var id: String { rawValue }
 
@@ -81,10 +82,58 @@ public enum ScreenshotCommand: String, CaseIterable, Codable, Identifiable, Send
         case .scroll: "滚动截长图"
         case .ocr: "截图取字"
         case .pin: "贴图"
+        case .askAI: "截图问 AI"
         }
     }
 
     public var entry: (String, String) { (rawValue, defaultTitleKey) }
+}
+
+/// Resolves which external application PID should be captured for one-click window capture,
+/// strictly skipping Asky's own windows/overlays and non-content utility layers.
+public enum ScreenshotTargetWindowResolver {
+    public static let minimumWindowWidth: CGFloat = 80
+    public static let minimumWindowHeight: CGFloat = 40
+    public static let minimumWindowAlpha: Double = 0.01
+
+    /// Filters z-ordered window candidates down to visible normal-layer external app windows.
+    public static func validExternalCandidates(
+        from candidates: [ScreenshotWindowCandidate],
+        excludingPIDs: Set<Int32>
+    ) -> [ScreenshotWindowCandidate] {
+        candidates.filter { candidate in
+            !excludingPIDs.contains(candidate.ownerPID)
+                && candidate.layer == 0
+                && candidate.alpha > minimumWindowAlpha
+                && candidate.frame.width >= minimumWindowWidth
+                && candidate.frame.height >= minimumWindowHeight
+        }
+    }
+
+    /// Picks the best target external PID from z-ordered window candidates.
+    ///
+    /// Priority:
+    /// 1. `frontmostPID` (if non-nil, not excluded, and owns a valid visible window)
+    /// 2. `preferredExternalPID` (e.g. app that was active behind Launcher, if not excluded and owns a valid window)
+    /// 3. Topmost z-ordered valid external window candidate's `ownerPID`
+    public static func resolveTargetPID(
+        ownPID: Int32,
+        frontmostPID: Int32?,
+        preferredExternalPID: Int32?,
+        candidates: [ScreenshotWindowCandidate]
+    ) -> Int32? {
+        let valid = validExternalCandidates(from: candidates, excludingPIDs: [ownPID])
+        guard !valid.isEmpty else { return nil }
+        if let frontmostPID, frontmostPID != ownPID,
+           valid.contains(where: { $0.ownerPID == frontmostPID }) {
+            return frontmostPID
+        }
+        if let preferredExternalPID, preferredExternalPID != ownPID,
+           valid.contains(where: { $0.ownerPID == preferredExternalPID }) {
+            return preferredExternalPID
+        }
+        return valid.first?.ownerPID
+    }
 }
 
 /// Window metadata normalized to AppKit global screen coordinates (origin at bottom-left of primary display).
