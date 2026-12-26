@@ -723,24 +723,24 @@ private struct TranscriptGroupCollapseObserver: View {
     }
 }
 
+private struct TranscriptGroupPlacement: Equatable {
+    /// 0 loads content, 1 keeps nearby groups mounted, 2 allows idle eviction.
+    var zone: Int
+    var width: CGFloat
+}
+
 /// Keeps the transcript one SwiftUI tree (so insertions, typing-bubble morphs and height
 /// changes animate) while groups far outside the viewport collapse to a spacer of their
 /// last measured height. Their native text views, tracking areas and geometry effects
 /// then stop participating in every scroll frame. Group position markers stay outside.
 struct TranscriptGroupWindow<Content: View>: View {
-    struct Placement: Equatable {
-        /// 0 loads content, 1 keeps nearby groups mounted, 2 allows idle eviction.
-        var zone: Int
-        var width: CGFloat
-    }
-
     let pinned: Bool
     let estimatedHeight: CGFloat?
     let selection: ChatSelectionGroup
     let links: () -> [URL]
     @ViewBuilder let content: () -> Content
     @Environment(\.transcriptViewport) private var viewport
-    @State private var placement = Placement(zone: 0, width: 0)
+    @State private var placement = TranscriptGroupPlacement(zone: 0, width: 0)
     @State private var near = false
     @State private var measured: CGSize?
     /// Native Markdown settles its height asynchronously; never freeze a provisional height.
@@ -769,17 +769,17 @@ struct TranscriptGroupWindow<Content: View>: View {
                     }
             }
         }
-        .onGeometryChange(for: Placement.self) { proxy in
+        .onGeometryChange(for: TranscriptGroupPlacement.self) { proxy in
             let frame = proxy.frame(in: .local)
             guard let viewport = proxy.bounds(of: .scrollView) else {
-                return Placement(zone: 0, width: frame.width)
+                return TranscriptGroupPlacement(zone: 0, width: frame.width)
             }
             // Prepare the approaching edge and retain a larger region for reverse scrolling.
             let prefetchMargin = min(120, viewport.height * 0.15)
             let keepMargin = max(2400, viewport.height * 4)
             let zone = frame.intersects(viewport.insetBy(dx: 0, dy: -prefetchMargin)) ? 0
                 : frame.intersects(viewport.insetBy(dx: 0, dy: -keepMargin)) ? 1 : 2
-            return Placement(zone: zone, width: frame.width)
+            return TranscriptGroupPlacement(zone: zone, width: frame.width)
         } action: { value in
             placement = value
             if value.zone == 0, !near {

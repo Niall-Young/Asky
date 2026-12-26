@@ -733,3 +733,5 @@
 "授权已完成，可以关闭此页面返回 Asky" = "Authorization complete. You can close this page and return to Asky.";
 "授权未完成，请返回 Asky 重试" = "Authorization incomplete. Return to Asky and try again.";
 "冲突副本" = "Conflict Copy";
+"麦克风" = "Microphone";
+"语音识别" = "Speech Recognition";

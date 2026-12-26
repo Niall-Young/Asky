@@ -17,6 +17,8 @@ struct SettingsShortcutRow: View {
     var status: String = ""
     var allowsPlainKey: Bool = false
     var allowsDoubleTapModifier: Bool = false
+    var onClear: (() -> Void)? = nil
+    var trailingToggle: Binding<Bool>? = nil
     var onRecordingChange: ((Bool) -> Void)? = nil
     let apply: (UInt32, UInt32, String) -> HotKeyApplyResult
     let reset: () -> HotKeyApplyResult
@@ -36,16 +38,24 @@ struct SettingsShortcutRow: View {
                         settingsToast?.showError(message.isEmpty ? fallback : message)
                     }
                 }
-            ] : []) {
+            ] + (onClear.map { [.action(L10n.text("清除快捷键", table: .windowManagement),
+                                         icon: "delete-3", disabled: label.isEmpty, $0)] } ?? []) : []) {
                 SettingsRowLabel(title: title, subtitle: subtitle)
             } controls: {
                 HotKeyRecorder(
                     label: label,
                     allowsPlainKey: allowsPlainKey,
                     allowsDoubleTapModifier: allowsDoubleTapModifier,
+                    onClear: onClear,
                     onRecordingChange: onRecordingChange,
                     apply: apply
                 )
+                .environment(\.shortcutLayout, !shortcutsPage && trailingToggle == nil ? .trailing : .column)
+            } checkbox: {
+                if let trailingToggle {
+                    Toggle(title, isOn: trailingToggle)
+                        .labelsHidden().toggleStyle(.settingsSwitch(showsLabel: false))
+                }
             }
             if !status.isEmpty, status != NSLocalizedString("已注册", comment: "") {
                 Text(status)

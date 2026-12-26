@@ -20,7 +20,7 @@ Runtime & Security:
 - E29: Terminate entire process trees/groups via `PluginProcessTree` or `killpg`. Killing a wrapper PID leaves descendants running. Bound app quit with a watchdog and never return `.terminateCancel` for macOS logout/shutdown AppleEvents.
 - E30: Tear down interactive `.screenSaver` overlays on deactivation and Space changes. Use weak target proxies for `CADisplayLink`. Keep synchronous `NSWorkspace`/`FileManager` I/O out of SwiftUI `View.body` and use asynchronous file panels instead of `.runModal()`.
 
-Run `./scripts/check.sh` after Swift changes. It runs `scripts/check-repo-rules.py` (E1–E33), strict `scripts/check-code-health.py` ratchets (`subprocess-and-boundaries`, `sqlite-and-hotpaths`, `localization`), `scripts/review-diff.py` (with `docs/postmortems/` regression cards), the `MCPBridge` build and `KulaCore` tests.
+Run `./scripts/check.sh` after Swift changes. It runs `scripts/check-repo-rules.py` (E1–E35), strict `scripts/check-code-health.py` ratchets (`subprocess-and-boundaries`, `sqlite-and-hotpaths`, `localization`), `scripts/review-diff.py` (with `docs/postmortems/` regression cards), the `MCPBridge` build and `KulaCore` tests.
 Use `python3 scripts/run-agent-eval.py --self-test` for the offline Agent eval harness and `python3 scripts/verify-release.py --dry-run` for release-gate verification.
 E24 checks that scrollable lists and panels use `AskyScrollView` or an equivalent wrapper with Asky’s shared scroll indicator.
 Enable the local pre-commit gate with `git config core.hooksPath .githooks`.

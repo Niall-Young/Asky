@@ -1,4 +1,6 @@
 import AppKit
+import AVFoundation
+import Speech
 import EventKit
 @preconcurrency import Contacts
 import UserNotifications
@@ -6,7 +8,7 @@ import UniformTypeIdentifiers
 import Contracts
 
 public enum SystemPermission: String, CaseIterable, Identifiable, Sendable {
-    case calendar, reminders, contacts, screenRecording, accessibility, automation, notifications, fullDiskAccess
+    case calendar, reminders, contacts, microphone, speechRecognition, screenRecording, accessibility, automation, notifications, fullDiskAccess
     public var id: String { rawValue }
     public var supportsAppDrag: Bool { self == .accessibility || self == .screenRecording || self == .fullDiskAccess }
     // These APIs report only a Boolean, so false cannot distinguish never requested from denied.
@@ -18,6 +20,8 @@ public enum SystemPermission: String, CaseIterable, Identifiable, Sendable {
         case .calendar: CoreLocalization.text("日历")
         case .reminders: CoreLocalization.text("提醒事项")
         case .contacts: CoreLocalization.text("通讯录")
+        case .microphone: CoreLocalization.text("麦克风")
+        case .speechRecognition: CoreLocalization.text("语音识别")
         case .screenRecording: CoreLocalization.text("屏幕录制")
         case .accessibility: CoreLocalization.text("辅助功能")
         case .automation: CoreLocalization.text("自动化")
@@ -30,6 +34,8 @@ public enum SystemPermission: String, CaseIterable, Identifiable, Sendable {
         case .calendar: "Privacy_Calendars"
         case .reminders: "Privacy_Reminders"
         case .contacts: "Privacy_Contacts"
+        case .microphone: "Privacy_Microphone"
+        case .speechRecognition: "Privacy_SpeechRecognition"
         case .screenRecording: "Privacy_ScreenCapture"
         case .accessibility: "Privacy_Accessibility"
         case .automation: "Privacy_Automation"
@@ -101,6 +107,20 @@ public enum SystemPermissions {
         case .reminders: return eventState(EKEventStore.authorizationStatus(for: .reminder))
         case .contacts:
             return contactsState
+        case .microphone:
+            switch AVCaptureDevice.authorizationStatus(for: .audio) {
+            case .notDetermined: return .notDetermined
+            case .authorized: return .authorized
+            case .denied: return .denied
+            default: return .restricted
+            }
+        case .speechRecognition:
+            switch SFSpeechRecognizer.authorizationStatus() {
+            case .notDetermined: return .notDetermined
+            case .authorized: return .authorized
+            case .denied: return .denied
+            default: return .restricted
+            }
         case .screenRecording: return CGPreflightScreenCaptureAccess() ? .authorized : .denied
         case .accessibility: return AXIsProcessTrusted() ? .authorized : .denied
         case .automation: return .perTarget
@@ -122,6 +142,20 @@ public enum SystemPermissions {
         let task = Task { @MainActor in
             let current = await state(permission)
             guard permission.canRequest(from: current) else { return current }
+            if permission == .microphone || permission == .speechRecognition {
+                let key = permission == .microphone ? "NSMicrophoneUsageDescription" : "NSSpeechRecognitionUsageDescription"
+                guard let usage = Bundle.main.object(forInfoDictionaryKey: key) as? String, !usage.isEmpty else {
+                    return .restricted
+                }
+                if permission == .microphone {
+                    _ = await AVCaptureDevice.requestAccess(for: .audio)
+                } else {
+                    await withCheckedContinuation { continuation in
+                        SFSpeechRecognizer.requestAuthorization { @Sendable _ in continuation.resume() }
+                    }
+                }
+                return await state(permission)
+            }
             NSApp.activate()
             switch permission {
             case .calendar: return try await events.requestFullAccessToEvents() ? .authorized : await state(permission)

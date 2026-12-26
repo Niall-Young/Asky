@@ -131,7 +131,7 @@ private struct QuicklinkIconPicker: View {
     var body: some View {
         Button {
             guard let overlay, let rect = anchor.swiftUIFrameInWindow() else { return }
-            overlay.toggle(id: "quicklink-icon", anchor: rect, preferredSize: CGSize(width: 246, height: 170)) {
+            overlay.toggle(id: "quicklink-icon", anchor: rect, preferredSize: CGSize(width: 246, height: 170)) { [weak overlay] in
                 AnyView(QuicklinkIconGrid(form: form) { [weak overlay] in overlay?.dismiss() })
             }
         } label: {

@@ -156,7 +156,7 @@ brew install --cask niall-young/asky/asky
 首次启动后常驻菜单栏，按需完成以下配置：
 
 1. **打开入口**：通过菜单栏图标或全局快捷键唤起快速搜索、剪贴板历史与 AI 助手
-2. **系统权限**：自动粘贴、窗口搜索、应用菜单搜索与窗口分屏需要辅助功能权限；文件索引需覆盖「桌面、文稿、下载」时授予完全磁盘访问权限。可在「设置 › 系统权限」或日历、联系人、文件搜索、窗口管理等功能的设置页查看和管理授权
+2. **系统权限**：自动粘贴、窗口搜索、应用菜单搜索与窗口分屏需要辅助功能权限；文件索引需覆盖「桌面、文稿、下载」时授予完全磁盘访问权限。语音输入需要麦克风和语音识别权限。可在「设置 › 系统权限」或日历、联系人、文件搜索、窗口管理等功能的设置页查看和管理授权
 3. **快捷键**：在「设置 › 快捷键」录制组合键或双击修饰键（`⌃` / `⌥` / `⇧` / `⌘`），冲突时会提示并保留原绑定
 4. **AI 模型（可选）**：在「设置 › 智能 › 模型配置」中，点击「已配置供应商」首行的「添加」来配置兼容 OpenAI 的 API 服务，或在「本机 AI」中连接 Codex、Claude Code、Cursor 或 OpenCode 2。未配置模型也可使用全部本地功能
 
@@ -177,6 +177,7 @@ brew install --cask niall-young/asky/asky
 | 快速搜索 | `⌥Space`（可自定义）呼出，`Return` 执行；无本地匹配时默认选中「询问 AI」，按 `↓` 选择搜索指令 |
 | 剪贴板历史 | `⌃⇧C` 或 `cb` 后按空格；`Return` 粘贴，`⌥Return` 粘贴并保持开启，`⌘Return` 仅复制 |
 | AI 对话 | `⌃⇧A` 打开；在启动器输入 `@` 关联能力，或直接输入 `@snippets 问题` 等带标签提问；在二级页面按 `⇧⌘↵` 可携带当前上下文跳入对话 |
+| 语音输入 | 按住 `⌃⇧ Space` 说话，松开发送给 AI。轻按开始，再按发送。对话窗未聚焦时，屏幕底部显示实时字幕，停顿后自动发送。点输入框声纹按钮可追加语音，再点一次保留草稿。按 `Esc` 取消 |
 | 阅读 AI 回复 | 新回复的文字在气泡内逐步显示，链接和来源标记会完整出现。分成多条时，上一条写完才出现下一条。重新打开对话时，历史回复直接完整显示 |
 | 复制 AI 回复 | 同一轮回复可以跨气泡拖选，再按 `⌘C` 复制。点击回复正文后按 `⌘A` 可全选。多气泡回复也可在任一正文气泡的「更多」或右键菜单中选择「复制整轮回复」 |
 | 快速操作 | 选中文字后按操作的全局快捷键，或在启动器搜索操作名；`Return` 置入，`⌘C` 复制，`⌘R` 重试，`⌘D` 查看改动 |
@@ -255,7 +256,7 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 
 Debug 和 Release 均使用 Developer ID Application 签名，Release 分发前会完成公证。打包 DMG 时，请按[发布打包指南](docs/development.md#发布打包)安装 Python 依赖。`./scripts/open-debug.sh --verify` 只核对签名；未签名或临时签名的测试构建请使用独立的 DerivedData 目录。
 
-运行仓库规则检查（E1–E33）、代码健康棘轮与单元测试（加 `--app` 同时构建 Debug 应用并验证签名；若网络拉取依赖失败，可在 `xcodebuild` 后加 `-skipPackageUpdates`）：
+运行仓库规则检查（E1–E35）、代码健康棘轮与单元测试（加 `--app` 同时构建 Debug 应用并验证签名；若网络拉取依赖失败，可在 `xcodebuild` 后加 `-skipPackageUpdates`）：
 
 ```sh
 ./scripts/check.sh
@@ -418,7 +419,7 @@ Or download the DMG from [Releases](https://github.com/Niall-Young/Asky/releases
 Once launched, Asky lives in the menu bar. Set up what you need:
 
 1. **Open Surfaces**: Launch Quick Search, Clipboard History, and AI Assistant from the menu bar or global shortcuts.
-2. **System Permissions**: Auto-paste, window search, app menu search, and window tiling require Accessibility access; Full Disk Access lets the local file index include Desktop, Documents, and Downloads. Review and manage access in **Settings › System Permissions** or on individual settings pages such as Calendar, Contacts, File Search, and Window Management.
+2. **System Permissions**: Auto-paste, window search, app menu search, and window tiling require Accessibility access; Full Disk Access lets the local file index include Desktop, Documents, and Downloads. Voice input requires Microphone and Speech Recognition access. Review and manage access in **Settings › System Permissions** or on individual settings pages such as Calendar, Contacts, File Search, and Window Management.
 3. **Shortcuts**: Record key combinations or modifier double-taps (`⌃` / `⌥` / `⇧` / `⌘`) in **Settings › Shortcuts**. Conflicts are flagged and the previous binding is kept.
 4. **AI model (optional)**: In **Settings › Intelligence › Model Configuration**, click **Add** at the top of **Configured Providers** to set up an OpenAI-compatible API service, or connect Codex, Claude Code, Cursor, or OpenCode 2 under **Local AI**. All local features work without a model.
 
@@ -439,6 +440,7 @@ When syncing via iCloud Drive, choose **Open Folder** or **Sync Now** from **Mor
 | Quick Search | Press `⌥Space` (customizable) to open and `Return` to run; with no local matches Asky selects Ask AI, and `↓` picks a search command |
 | Clipboard History | `⌃⇧C` or type `cb` then Space; `Return` paste, `⌥Return` paste & stay open, `⌘Return` copy |
 | AI Conversation | `⌃⇧A` opens chat; type `@` in the launcher to attach capabilities, or `@snippets prompt` directly; press `⇧⌘↵` on secondary pages to jump into chat with the current context |
+| Voice input | Hold `⌃⇧ Space` to speak and release to send to AI, or tap once to start and again to send. Outside chat, live captions appear at the bottom of the screen and a pause sends the message. In chat, click the waveform to dictate and click again to keep the draft. Press `Esc` to cancel. |
 | Read an AI reply | Text appears progressively inside each bubble. Links and source badges appear in full. When a reply spans several bubbles, each one finishes before the next appears. Reopened conversations show past replies in full. |
 | Copy an AI reply | Drag across bubbles in the same reply and press `⌘C` to copy. Click the reply text and press `⌘A` to select it all. For replies split across bubbles, choose **Copy Full Reply** from any reply bubble’s More menu or context menu. |
 | Quick Actions | Press an action’s global shortcut over selected text, or search for it; `Return` inserts, `⌘C` copies, `⌘R` retries, `⌘D` toggles changes |
@@ -517,7 +519,7 @@ In Debug only, click the Asky menu bar icon and choose [Preview Welcome Tour](do
 
 Both Debug and Release use Developer ID Application signing; releases are notarized before distribution. To build a DMG, install the Python dependencies in the [release packaging guide](docs/development.md#release-packaging). `./scripts/open-debug.sh --verify` checks the signature without launching. Use a separate DerivedData directory for unsigned or ad-hoc test builds.
 
-Run repository rule checks (E1–E33), strict code-health ratchets, and unit tests (pass `--app` to also build the Debug app and verify its signature; add `-skipPackageUpdates` to `xcodebuild` if package resolution fails):
+Run repository rule checks (E1–E35), strict code-health ratchets, and unit tests (pass `--app` to also build the Debug app and verify its signature; add `-skipPackageUpdates` to `xcodebuild` if package resolution fails):
 
 ```sh
 ./scripts/check.sh

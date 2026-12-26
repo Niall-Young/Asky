@@ -89,6 +89,12 @@ struct AgentView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
             .animation(navigationAnimation, value: isEmptyConversation)
+            if model.voice.inWindow {
+                VoiceGlowSurface(controller: model.voice, mode: .inWindow)
+                    .frame(height: 136)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
             Composer(model: model,
                      showingReasoningMenu: $showingReasoningMenu,
                      hideReasoningTrigger: showingReasoningMenu || reasoningOverlayMounted,
@@ -107,6 +113,7 @@ struct AgentView: View {
                     value: composerHeight
                 )
         }
+        .clipShape(shape)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
             if height > 0, abs(stageHeight - height) > 0.5 {
                 stageHeight = height
@@ -231,7 +238,9 @@ struct AgentView: View {
         .ignoresSafeArea()
         .background {
             Button("") {
-                if model.pendingDeleteMessage != nil {
+                if model.voice.active {
+                    model.voice.cancel()
+                } else if model.pendingDeleteMessage != nil {
                     model.cancelPendingDeleteMessage()
                 } else if showingAvatarPicker {
                     showingAvatarPicker = false

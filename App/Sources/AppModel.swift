@@ -224,6 +224,8 @@ final class AppModel {
     var windowSearchHotKeyStatus = ""
     var clipboardHotKeyStatus = ""
     var agentHotKeyStatus = ""
+    var voiceInputHotKeyStatus = ""
+    let voiceInputController = VoiceInputController()
     var menuSearchHotKeyStatus = ""
     var panelHotKeyStatuses: [PanelCommand: String] = [:]
     var windowCommandHotKeyErrors: [WindowTilingCommandID: String] = [:]
@@ -358,7 +360,10 @@ final class AppModel {
                 || preferences.hiddenShortcutNames != oldValue.hiddenShortcutNames {
                 onLauncherVisibilityChange?()
             }
-            if featuresChanged || preferences.menuSearchHotKey != oldValue.menuSearchHotKey
+            let voiceChanged = preferences.voiceInputHotKey != oldValue.voiceInputHotKey
+                || preferences.voiceInputEnabled != oldValue.voiceInputEnabled
+            if voiceChanged { voiceInputController.forceTeardown() }
+            if voiceChanged || featuresChanged || preferences.menuSearchHotKey != oldValue.menuSearchHotKey
                 || preferences.launcherHotKey != oldValue.launcherHotKey
                 || preferences.agentHotKey != oldValue.agentHotKey
                 || preferences.windowSearchHotKey != oldValue.windowSearchHotKey
@@ -1117,6 +1122,7 @@ final class AppModel {
     }
 
     func stopForTermination() {
+        voiceInputController.forceTeardown()
         guard !shuttingDown else { return }
         shuttingDown = true
         terminal.stop()

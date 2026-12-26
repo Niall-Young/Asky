@@ -74,7 +74,7 @@ final class ChatSelectionGroup {
         if point.y > first.convert(first.bounds, to: nil).maxY { return (first, 0) }
         if point.y < last.convert(last.bounds, to: nil).minY { return (last, (last.string as NSString).length) }
         let nearest = views.min { a, b in
-            func distance(_ view: NSView) -> CGFloat {
+            @MainActor func distance(_ view: NSView) -> CGFloat {
                 let rect = view.convert(view.bounds, to: nil)
                 let dy = max(rect.minY - point.y, point.y - rect.maxY, 0)
                 let dx = max(rect.minX - point.x, point.x - rect.maxX, 0)

@@ -6,19 +6,25 @@ import ToolService
 @MainActor
 final class HotKeyManager {
     private unowned let app: AppModel
+    private let performRelease: ((ShortcutBindingID) -> Void)?
     private let perform: (ShortcutBindingID) -> Void
     private var registered: [ShortcutBindingID: HotKey] = [:]
     private(set) var isPaused = false
 
-    init(app: AppModel, perform: @escaping (ShortcutBindingID) -> Void) {
+    init(app: AppModel, performRelease: ((ShortcutBindingID) -> Void)? = nil, perform: @escaping (ShortcutBindingID) -> Void) {
         self.app = app
+        self.performRelease = performRelease
         self.perform = perform
     }
+
+    var voicePressStart: TimeInterval? { registered[.global(.voiceInput)]?.pressedSince }
+
+    func releaseVoicePress() { registered[.global(.voiceInput)]?.release() }
 
     func setPaused(_ paused: Bool) {
         guard isPaused != paused else { return }
         isPaused = paused
-        if paused { unregisterAll() } else { syncAll() }
+        if paused { app.voiceInputController.forceTeardown(); unregisterAll() } else { syncAll() }
     }
 
     func unregisterAll() {
@@ -58,7 +64,10 @@ final class HotKeyManager {
         }
         for (id, key) in bindings where errors[id] == nil && registered[id] == nil {
             do {
-                registered[id] = try HotKey(keyCode: key.code, modifiers: key.modifiers) { [weak self] in
+                let release: (() -> Void)? = id == .global(.voiceInput) ? { [weak self] in
+                    self?.performRelease?(id)
+                } : nil
+                registered[id] = try HotKey(keyCode: key.code, modifiers: key.modifiers, onRelease: release) { [weak self] in
                     self?.perform(id)
                 }
             } catch {
@@ -71,6 +80,7 @@ final class HotKeyManager {
     static func bindings(in active: SettingsPreferences) -> [ShortcutBindingID: LauncherActionShortcut] {
         var result: [ShortcutBindingID: LauncherActionShortcut] = [:]
         for slot in GlobalHotKeySlot.allCases {
+            if slot == .voiceInput && !active.voiceInputEnabled { continue }
             let key = slot.shortcut(in: active)
             if key != .unassignedGlobal { result[.global(slot)] = key }
         }
@@ -110,6 +120,7 @@ final class HotKeyManager {
         app.windowSearchHotKeyStatus = status(.global(.windowSearch))
         app.clipboardHotKeyStatus = status(.global(.clipboard))
         app.agentHotKeyStatus = status(.global(.agent))
+        app.voiceInputHotKeyStatus = status(.global(.voiceInput))
         app.menuSearchHotKeyStatus = status(.menuSearch)
         var panels: [PanelCommand: String] = [:]
         for case .panel(let panel) in registered.keys { panels[panel] = L10n.text("已注册") }

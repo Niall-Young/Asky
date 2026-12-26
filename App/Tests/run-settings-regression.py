@@ -29,9 +29,10 @@ for path in sorted(maps.glob("*.modulemap")):
     command += ["-Xcc", "-fmodule-map-file=" + str(path)]
 for relative in ["swift-cmark/src/include", "swift-cmark/extensions/include"]:
     command += ["-I", str(derived_data / "SourcePackages/checkouts" / relative)]
-test_source = ("AboutSettingsRegression.swift" if "--about-page" in sys.argv else
+test_source = ("VoiceInputRegression.swift" if "--voice-input" in sys.argv else
+               "AboutSettingsRegression.swift" if "--about-page" in sys.argv else
                "PluginSettingsRegression.swift" if "--plugin-tabs" in sys.argv else
-               "LocalShortcutsRegression.swift" if "--local-shortcuts" in sys.argv else "SettingsRegression.swift")
+               "LocalShortcutsRegression.swift" if "--local-shortcuts" in sys.argv or "--shortcut-conflicts" in sys.argv else "SettingsRegression.swift")
 _, link_args = built_app_link_args(root, derived_data, products, sources, [root / "App/Tests" / test_source])
 command += link_args
 binary = root / "build/settings-regression"

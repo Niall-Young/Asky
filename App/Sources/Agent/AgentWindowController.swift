@@ -148,6 +148,7 @@ final class AgentWindowController {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 if let window { self.lastFrame = window.frame }
+                self.model.voice.cancelIfInWindow()
                 self.scheduleIdleTeardown()
             }
         }
@@ -211,6 +212,12 @@ final class AgentWindowController {
         }
         let w = ensureWindow()
         w.contentView?.layoutSubtreeIfNeeded()
+    }
+
+    func showAndSubmitVoicePrompt(_ text: String) {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        // The direct path must never submit a preexisting draft, its quotes or attachments.
+        show(prompt: text)
     }
 
     func show(prompt: String? = nil) {

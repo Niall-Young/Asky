@@ -733,3 +733,5 @@
 "授权已完成，可以关闭此页面返回 Asky" = "Autorização concluída. Feche esta página e volte ao Asky.";
 "授权未完成，请返回 Asky 重试" = "Autorização incompleta. Volte ao Asky e tente novamente.";
 "冲突副本" = "Cópia em conflito";
+"麦克风" = "Microfone";
+"语音识别" = "Reconhecimento de fala";

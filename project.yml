@@ -82,6 +82,8 @@ targets:
         NSBluetoothAlwaysUsageDescription: Asky 使用蓝牙查看已配对耳机的连接状态，并在你操作时连接或断开耳机
         NSContactsUsageDescription: Asky 在本机搜索联系人，并在你发起的任务中确认联系人
         NSAppleEventsUsageDescription: Asky 用于列出与切换浏览器标签、在授权的备忘录文件夹中搜索与追加内容
+        NSMicrophoneUsageDescription: Asky 在你发起语音输入时采集麦克风音频并实时转为文字
+        NSSpeechRecognitionUsageDescription: Asky 使用系统语音识别将你的语音实时转为文字
         # Development diagnostics can locate source fixtures through this path.
         KHSourceRoot: $(ASKY_SOURCE_ROOT)
         CFBundleURLTypes:
@@ -92,6 +94,7 @@ targets:
     entitlements:
       path: App/Asky.entitlements
       properties:
+        com.apple.security.device.audio-input: true
         com.apple.security.automation.apple-events: true
         com.apple.security.personal-information.calendars: true
         com.apple.security.personal-information.addressbook: true
@@ -159,7 +162,7 @@ targets:
       - package: SwiftMath
       - package: KulaCore
         products: [Contracts, Theme, Router, DirectActions, Resources, LocalStore, ToolService,
-                   AgentHost, Memory, Scheduler, Search, Adapters, MCPLink, MCPGateway, ScreenshotCore, CloudSync]
+                   AgentHost, Memory, Scheduler, Search, Adapters, MCPLink, MCPGateway, ScreenshotCore, CloudSync, VoiceCaptureShim]
       - target: asky-mcp
         copy:
           destination: executables

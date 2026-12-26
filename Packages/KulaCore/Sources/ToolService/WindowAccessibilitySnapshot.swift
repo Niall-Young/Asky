@@ -148,7 +148,8 @@ public struct WindowAccessibilitySnapshot: Sendable, Equatable, Codable {
                     pending?.resume(returning: result)
                 }
 
-                let watchdog = DispatchWorkItem {
+                // GCD permits cancellation concurrently with execution. All mutable state uses locks.
+                nonisolated(unsafe) let watchdog = DispatchWorkItem {
                     cancelFlag.withLock { $0 = true }
                     finish(nil)
                 }

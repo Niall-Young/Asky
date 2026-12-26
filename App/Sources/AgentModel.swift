@@ -171,7 +171,10 @@ final class AgentModel {
     var pastedTexts: [MessagePastedText] = []
     var capabilityTags: [MessageCapabilityTag] = []
     var pendingTextInsertions: [ComposerPlainTextInsertion] = []
-    private(set) var composerResetRevision = 0
+    let composerCapabilityEditor = ComposerCapabilityEditor()
+    private(set) var composerResetRevision = 0 {
+        willSet { voice.discardForDraftReset() }
+    }
     var quoteFocusRevision = 0
 
     static let pastedTextCollapseCharacterThreshold = 300
@@ -469,10 +472,8 @@ final class AgentModel {
             forName: ScreenshotCoordinator.didCaptureLinkedWindowMetadataNotification,
             object: nil,
             queue: .main
-        ) { [weak self] notification in
-            guard let metadata = notification.userInfo?[ScreenshotCoordinator.linkedWindowMetadataUserInfoKey] as? LinkedWindowMetadata else {
-                return
-            }
+        ) { [weak self, key = ScreenshotCoordinator.linkedWindowMetadataUserInfoKey] notification in
+            guard let metadata = notification.userInfo?[key] as? LinkedWindowMetadata else { return }
             MainActor.assumeIsolated {
                 self?.handleLinkedWindowMetadata(metadata)
             }
@@ -481,10 +482,8 @@ final class AgentModel {
             forName: AskyLineQuoteDispatcher.didRequestLineQuoteNotification,
             object: nil,
             queue: .main
-        ) { [weak self] notification in
-            guard let request = notification.userInfo?[AskyLineQuoteDispatcher.requestUserInfoKey] as? AskyLineQuoteRequest else {
-                return
-            }
+        ) { [weak self, key = AskyLineQuoteDispatcher.requestUserInfoKey] notification in
+            guard let request = notification.userInfo?[key] as? AskyLineQuoteRequest else { return }
             MainActor.assumeIsolated {
                 self?.addLineQuote(request)
             }

@@ -241,7 +241,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.agentWindow.show(handoff: handoff)
         }
 
-        model.hotKeyManager = HotKeyManager(app: model) { [weak self] in self?.performHotKey($0) }
+        model.voiceInputController.onPermissionPrompt = { [weak self] in
+            self?.model.hotKeyManager?.releaseVoicePress()
+        }
+        model.hotKeyManager = HotKeyManager(app: model, performRelease: { [weak self] id in
+            if id == .global(.voiceInput) { self?.model.voiceInputController.release() }
+        }) { [weak self] in self?.performHotKey($0) }
         model.hotKeyManager?.syncAll()
         model.onChromeConfigurationChange = { [weak self] in
             guard let self else { return }
@@ -636,6 +641,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .global(.windowSearch): launcher.toggleWindowSearch()
         case .global(.clipboard): launcher.toggleClipboard()
         case .global(.agent): openNewAgentConversation()
+        case .global(.voiceInput): model.pressVoiceShortcut(in: agentWindow)
         case .menuSearch: openMenuSearch()
         case .panel(let panel): openPanel(panel)
         case .windowCommand(let command): handleWindowCommandHotKey(command)

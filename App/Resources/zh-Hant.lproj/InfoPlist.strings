@@ -3,3 +3,5 @@
 "NSContactsUsageDescription" = "Asky 在本機搜尋聯絡人，並在你發起的任務中確認聯絡人";
 "NSAppleEventsUsageDescription" = "Asky 用於列出與切換瀏覽器分頁，以及在已授權的備忘錄資料夾中搜尋與附加內容";
 "NSBluetoothAlwaysUsageDescription" = "Asky 使用藍牙查看已配對耳機的連線狀態，並在你操作時連線或中斷連線";
+"NSMicrophoneUsageDescription" = "Asky 在你發起語音輸入時擷取麥克風音訊並即時轉為文字";
+"NSSpeechRecognitionUsageDescription" = "Asky 使用系統語音辨識將你的語音即時轉為文字";

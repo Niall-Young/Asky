@@ -7,6 +7,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "Contracts", targets: ["Contracts"]),
+        .library(name: "VoiceCaptureShim", targets: ["VoiceCaptureShim"]),
         .library(name: "Theme", targets: ["Theme"]),
         .library(name: "Router", targets: ["Router"]),
         .library(name: "DirectActions", targets: ["DirectActions"]),
@@ -28,6 +29,7 @@ let package = Package(
     targets: [
         .target(name: "Contracts", resources: [.process("Resources")]),
         .target(name: "Theme"),
+        .target(name: "VoiceCaptureShim"),
         .target(name: "Router", dependencies: ["Contracts", "DirectActions"]),
         .target(name: "DirectActions", dependencies: ["Contracts"]),
         .target(name: "Resources"),

@@ -29,7 +29,7 @@ struct SystemPermissionTests {
             #expect(!permission.canRequest(from: .authorized))
             #expect(!permission.canRequest(from: .restricted))
         }
-        for permission in [SystemPermission.calendar, .reminders, .contacts, .notifications] {
+        for permission in [SystemPermission.calendar, .reminders, .contacts, .notifications, .microphone, .speechRecognition] {
             #expect(!permission.canRequest(from: .denied))
             #expect(permission.canRequest(from: .notDetermined))
         }

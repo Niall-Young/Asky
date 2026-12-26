@@ -3,12 +3,13 @@ import DirectActions
 import Foundation
 import ToolService
 
-/// Strongly typed global hotkey slots, replacing 4 parallel sets of code/modifiers/label/status properties.
+/// Strongly typed global hotkey slots, shared by registration, conflict checks and settings.
 enum GlobalHotKeySlot: String, CaseIterable, Identifiable, Hashable, Sendable {
     case launcher
     case windowSearch
     case clipboard
     case agent
+    case voiceInput
 
     var id: String { rawValue }
 
@@ -18,6 +19,7 @@ enum GlobalHotKeySlot: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .windowSearch: "搜索窗口"
         case .clipboard: "打开剪贴板历史"
         case .agent: "打开 AI 对话"
+        case .voiceInput: "语音输入"
         }
     }
 
@@ -35,6 +37,7 @@ enum GlobalHotKeySlot: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .clipboard:
             let d = SettingsPreferences.defaultClipboardHotKey
             return .init(code: d.code, modifiers: d.modifiers, label: d.label)
+        case .voiceInput: return SettingsPreferences.defaultVoiceInputHotKey
         case .agent:
             let d = SettingsPreferences.defaultAgentHotKey
             return .init(code: d.code, modifiers: d.modifiers, label: d.label)
@@ -47,6 +50,7 @@ enum GlobalHotKeySlot: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .windowSearch: preferences.windowSearchHotKey
         case .clipboard: preferences.clipboardHotKey
         case .agent: preferences.agentHotKey
+        case .voiceInput: preferences.voiceInputHotKey
         }
     }
 
@@ -64,6 +68,7 @@ enum GlobalHotKeySlot: String, CaseIterable, Identifiable, Hashable, Sendable {
             preferences.clipboardHotKeyCode = shortcut.code
             preferences.clipboardHotKeyModifiers = shortcut.modifiers
             preferences.clipboardHotKeyLabel = shortcut.label
+        case .voiceInput: preferences.voiceInputHotKey = shortcut
         case .agent:
             preferences.agentHotKeyCode = shortcut.code
             preferences.agentHotKeyModifiers = shortcut.modifiers
@@ -408,6 +413,7 @@ struct ShortcutCoordinator {
     /// Never write the filtered collections back to the user's settings.
     var activePreferences: SettingsPreferences {
         var result = app.preferences
+        if !result.voiceInputEnabled { result.voiceInputHotKey = .unassignedGlobal }
         for slot in GlobalHotKeySlot.allCases {
             if let command = slot.commandID, !app.isSearchCommandEnabled(command) {
                 slot.write(.unassignedGlobal, into: &result)
@@ -462,6 +468,7 @@ struct ShortcutCoordinator {
         case .windowSearch: app.windowSearchHotKeyStatus
         case .clipboard: app.clipboardHotKeyStatus
         case .agent: app.agentHotKeyStatus
+        case .voiceInput: app.voiceInputHotKeyStatus
         }
     }
 
@@ -524,6 +531,7 @@ struct ShortcutCoordinator {
     @discardableResult
     func resetGlobal(_ slot: GlobalHotKeySlot) -> HotKeyApplyResult {
         let d = slot.defaultShortcut
+        if d == .unassignedGlobal { clearGlobal(slot); return .accepted }
         return applyGlobal(slot, code: d.code, modifiers: d.modifiers, label: d.label)
     }
 

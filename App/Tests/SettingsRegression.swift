@@ -2410,6 +2410,7 @@ enum SettingsRegression {
         try await assertCommandPages(app)
         try await assertSnippetRows()
         app.settings.enabledSources.insert(.chrome)
+        app.browserSearch.tabsEnabled = [.chrome]
         let launcher = LauncherModel(app: app, searchProviders: [])
         _ = try app.commandCoordinator.saveLauncherKeyword("", for: "tabs").get()
         launcher.query = "st example"
@@ -2629,6 +2630,7 @@ enum SettingsRegression {
             (.contacts, ["contact", "newcontact", "contacts"]),
             (.calculator, ["math", "unit", "fx", "calc"]),
             (.shortcuts, ["sw", "cb", "newchat", "menu", "math", "unit", "fx", "calc", "co", "coh", "bm", "st", LauncherInputState.browserHistoryKeyword]
+                + BuiltInSearchFeature.screenshot.commandIDs.map { app.commandKeyword($0) }
                 + ([PanelCommand.systemSettings] + PanelCommand.featurePanels + PanelCommand.calendarCommands).map { app.commandKeyword($0.id) })
         ]
         for scheme in [ColorScheme.light, .dark] {
@@ -2658,8 +2660,8 @@ enum SettingsRegression {
                 let actionAliases = fields.filter {
                     tab == .systemActions && $0.stringValue.isEmpty && $0.bounds.width <= SettingsMetrics.keywordInputWidth
                 }
-                let hasLauncherShortcut = tab == .shortcuts || tab == .general
-                let expected = keywords.count + (hasLauncherShortcut ? 1 : 0) + actionAliases.count
+                let standalone = tab == .shortcuts ? 2 : (tab == .general ? 1 : 0)
+                let expected = keywords.count + standalone + actionAliases.count
                 precondition(recorders.count == expected,
                              "Expected \(expected) recorders on \(name), found \(recorders.count)")
                 let contentTop = SettingsPageLayout.headerHeight + SettingsMetrics.contentTopSpacing
@@ -2670,6 +2672,8 @@ enum SettingsRegression {
                                  "General should start with the startup section")
                 }
                 if tab == .shortcuts {
+                    let voice = recorders.filter { $0.label == app.preferences.voiceInputHotKey.label }
+                    precondition(voice.count == 1 && voice[0].onClear != nil && voice[0].allowsDoubleTapModifier)
                     guard let scope = views.compactMap({ $0 as? SettingsSolidSegmentedControlView }).first,
                           let scroll = scope.enclosingScrollView else {
                         preconditionFailure("The shortcut scope must scroll with the list")
