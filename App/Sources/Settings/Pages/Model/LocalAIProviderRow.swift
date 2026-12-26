@@ -163,13 +163,10 @@ struct LocalAIProviderRow: View {
     }
 
     private func onboardingStatus(connected: Bool) -> some View {
-        Text(connected ? L10n.text("已连接") : L10n.text("未安装"))
-            .font(.system(size: 11.5, weight: .medium))
-            .foregroundStyle(connected ? ThemeColor.kTextPositive : ThemeColor.kTextSubtle)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(connected ? ThemeColor.kBackgroundPositiveSubtle : .kBackgroundNeutral, in: Capsule())
-            .fixedSize()
+        SettingsStatusBadge(
+            title: connected ? L10n.text("已连接") : L10n.text("未安装"),
+            tone: connected ? .positive : .neutral
+        )
     }
     #endif
 }
