@@ -72,12 +72,4 @@ public enum MemoryLineKindParser {
         }
         return parsed.canonicalLine
     }
-
-    public static func counts(in text: String, file: String) -> [MemoryEntryKind: Int] {
-        var result = [MemoryEntryKind: Int]()
-        for entry in MemoryLineAddress.entries(in: text, file: file) {
-            result[entry.parsed.kind, default: 0] += 1
-        }
-        return result
-    }
 }

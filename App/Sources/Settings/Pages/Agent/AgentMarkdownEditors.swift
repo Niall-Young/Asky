@@ -46,86 +46,80 @@ private struct DebouncedMarkdownAutosave: DynamicProperty {
     }
 }
 
+private struct MarkdownDocumentHeader: View {
+    enum Action {
+        case delete(() -> Void)
+        case reset(() -> Void)
+    }
+
+    let file: String
+    var onBack: (() -> Void)? = nil
+    let revealInFinder: () -> Void
+    var action: Action? = nil
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if let onBack {
+                SettingsSubpageHeader(title: file, onBack: onBack)
+                    .truncationMode(.middle)
+            } else {
+                Text(file)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(ThemeColor.kText)
+                    .fileNameLineLimit(1)
+                    .help(file)
+                Spacer(minLength: 8)
+            }
+
+            icon("folder", title: NSLocalizedString("在访达中显示", comment: ""), action: revealInFinder)
+            switch action {
+            case .delete(let delete):
+                icon("trash", title: NSLocalizedString("删除", comment: ""), action: delete)
+            case .reset(let reset):
+                icon("arrow.counterclockwise", title: NSLocalizedString("恢复默认人设模板", comment: ""), action: reset)
+            case nil:
+                EmptyView()
+            }
+        }
+    }
+
+    private func icon(_ image: String, title: String, action: @escaping () -> Void) -> some View {
+        SettingsIconButton(systemImage: image, action: action)
+            .help(title)
+            .accessibilityLabel(title + " " + file)
+    }
+}
+
 private struct SettingsMarkdownDocumentCard: View {
-    var fileName: String? = nil
-    var memoryFile: String? = nil
     var autosave: DebouncedMarkdownAutosave
     let placeholder: String
     let accessibilityLabel: String
     let accessibilityIdentifier: String
     var minEditorHeight: CGFloat = 240
-    var footer: String? = nil
-    var onRevealInFinder: (() -> Void)? = nil
-    var trailingDestructiveTitle: String? = nil
-    var onTrailingDestructive: (() -> Void)? = nil
 
     @State private var editorFocused = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let fileName, !fileName.isEmpty {
-                Text(fileName)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(ThemeColor.kText)
-                    .fileNameLineLimit(1)
-                    .help(fileName)
-            }
-
-            if let memoryFile {
-                let counts = MemoryLineKindParser.counts(in: autosave.draft, file: memoryFile)
-                if !counts.isEmpty {
-                    HStack(spacing: 6) {
-                        ForEach(MemoryEntryKind.allCases, id: \.rawValue) { kind in
-                            if let count = counts[kind] {
-                                SettingsStatusBadge(title: "\(kind.localizedTitle()) \(count)")
-                                    .accessibilityHint(Text(kind.isProtectedFromAutoEviction
-                                        ? NSLocalizedString("自动整理时保留", comment: "") : ""))
-                            }
-                        }
-                    }
-                }
-            }
-            SettingsMultilineTextEditor(
-                text: autosave.$draft,
-                isFocused: $editorFocused,
-                placeholder: placeholder,
-                accessibilityLabel: accessibilityLabel,
-                accessibilityIdentifier: accessibilityIdentifier,
-                minHeight: minEditorHeight,
-                verticalInset: SettingsMetrics.rowVerticalPadding
-            )
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .settingsCardSurface()
-            .clipShape(RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous))
-            .overlay {
-                if editorFocused {
-                    RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous)
-                        .strokeBorder(SettingsPalette.focusBorder(scheme, contrast: contrast), lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
-            }
-
-            if let footer, !footer.isEmpty {
-                Text(footer)
-                    .font(.system(size: 14))
-                    .foregroundStyle(ThemeColor.kTextSubtlest)
-                    .lineSpacing(2)
-            }
-
-            if onRevealInFinder != nil || (trailingDestructiveTitle != nil && onTrailingDestructive != nil) {
-                HStack(spacing: 12) {
-                    if let onRevealInFinder {
-                        SettingsButton(NSLocalizedString("在访达中显示", comment: ""), action: onRevealInFinder)
-                    }
-                    Spacer(minLength: 12)
-                    if let title = trailingDestructiveTitle, let onTrailingDestructive {
-                        SettingsButton(title, role: .destructive, action: onTrailingDestructive)
-                    }
-                }
-                .padding(.top, 12)
+        SettingsMultilineTextEditor(
+            text: autosave.$draft,
+            isFocused: $editorFocused,
+            placeholder: placeholder,
+            accessibilityLabel: accessibilityLabel,
+            accessibilityIdentifier: accessibilityIdentifier,
+            minHeight: minEditorHeight,
+            verticalInset: SettingsMetrics.rowVerticalPadding
+        )
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .settingsCardSurface()
+        .clipShape(RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous))
+        .overlay {
+            if editorFocused {
+                RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous)
+                    .strokeBorder(SettingsPalette.focusBorder(scheme, contrast: contrast), lineWidth: 1)
+                    .allowsHitTesting(false)
             }
         }
         .task(id: autosave.draft) {
@@ -159,12 +153,21 @@ struct SoulEditorSubpage: View {
 
     var body: some View {
         SettingsPageScaffold {
-            SettingsSubpageHeader(
-                title: MarkdownMemoryFolder.soulName,
+            MarkdownDocumentHeader(
+                file: MarkdownMemoryFolder.soulName,
                 onBack: {
                     autosave.flush()
                     onBack()
-                }
+                },
+                revealInFinder: {
+                    autosave.flush()
+                    try? app.memory.ensureSoulExists(
+                        style: app.settings.agentPromptStyle.rawValue,
+                        customInstructions: app.settings.agentCustomInstructions
+                    )
+                    ToolService.revealInFinder(app.memory.soulURL)
+                },
+                action: .reset { confirmingReset = true }
             )
         } content: {
             SettingsPageScrollView {
@@ -173,19 +176,7 @@ struct SoulEditorSubpage: View {
                     placeholder: NSLocalizedString("编写 Asky 的性格与长期原则…", comment: ""),
                     accessibilityLabel: NSLocalizedString("灵魂设定（SOUL.md）", comment: ""),
                     accessibilityIdentifier: "soulMarkdownEditor",
-                    minEditorHeight: 280,
-                    onRevealInFinder: {
-                        autosave.flush()
-                        try? app.memory.ensureSoulExists(
-                            style: app.settings.agentPromptStyle.rawValue,
-                            customInstructions: app.settings.agentCustomInstructions
-                        )
-                        ToolService.revealInFinder(app.memory.soulURL)
-                    },
-                    trailingDestructiveTitle: NSLocalizedString("恢复默认人设模板", comment: ""),
-                    onTrailingDestructive: {
-                        confirmingReset = true
-                    }
+                    minEditorHeight: 280
                 )
             }
         }
@@ -193,8 +184,7 @@ struct SoulEditorSubpage: View {
             NSLocalizedString("恢复默认人设模板？", comment: ""),
             isPresented: $confirmingReset,
             message: NSLocalizedString("当前的 SOUL.md 内容将被替换为默认模板", comment: ""),
-            buttons: [NSLocalizedString("恢复默认", comment: ""), NSLocalizedString("取消", comment: "")],
-            destructive: true
+            buttons: [NSLocalizedString("恢复默认", comment: ""), NSLocalizedString("取消", comment: "")]
         ) { response in
             if response == 0 {
                 resetToDefault()
@@ -245,27 +235,26 @@ struct MemoryManagerSubpage: View {
 
     var body: some View {
         SettingsPageScaffold {
-            SettingsSubpageHeader(
-                title: MarkdownMemoryFolder.indexName,
+            MarkdownDocumentHeader(
+                file: MarkdownMemoryFolder.indexName,
                 onBack: {
                     autosave.flush()
                     onBack()
+                },
+                revealInFinder: {
+                    autosave.flush()
+                    try? app.memory.ensureExists()
+                    ToolService.revealInFinder(app.memory.indexURL)
                 }
             )
         } content: {
             SettingsPageScrollView {
                 SettingsMarkdownDocumentCard(
-                    memoryFile: MarkdownMemoryFolder.indexName,
                     autosave: autosave,
                     placeholder: NSLocalizedString("记忆索引内容…", comment: ""),
                     accessibilityLabel: NSLocalizedString("记忆索引（MEMORY.md）", comment: ""),
                     accessibilityIdentifier: "memoryIndexEditor",
-                    minEditorHeight: 260,
-                    onRevealInFinder: {
-                        autosave.flush()
-                        try? app.memory.ensureExists()
-                        ToolService.revealInFinder(app.memory.indexURL)
-                    }
+                    minEditorHeight: 260
                 )
             }
         }
@@ -293,16 +282,18 @@ struct MemoryTopicsSubpage: View {
         _topics = State(initialValue: initialTopics)
     }
 
-    private var headerTitle: String {
-        topics.count == 1 ? topics[0].file : NSLocalizedString("主题记忆", comment: "")
+    var body: some View {
+        if topics.count == 1, let topic = topics.first {
+            MemoryTopicDocumentCard(app: app, topic: topic, onBack: onBack, onMetadataChanged: reloadTopics)
+                .id(topic.file)
+        } else {
+            topicList
+        }
     }
 
-    var body: some View {
+    private var topicList: some View {
         SettingsPageScaffold {
-            SettingsSubpageHeader(
-                title: headerTitle,
-                onBack: onBack
-            )
+            SettingsSubpageHeader(title: NSLocalizedString("主题记忆", comment: ""), onBack: onBack)
         } content: {
             SettingsPageScrollView {
                 if topics.isEmpty {
@@ -319,14 +310,7 @@ struct MemoryTopicsSubpage: View {
                     .settingsCardSurface()
                 } else {
                     ForEach(topics) { topic in
-                        MemoryTopicDocumentCard(
-                            app: app,
-                            file: topic.file,
-                            showFileName: topics.count > 1,
-                            initialContent: topic.content,
-                            minEditorHeight: topics.count == 1 ? 260 : 180,
-                            onMetadataChanged: { reloadTopics() }
-                        )
+                        MemoryTopicDocumentCard(app: app, topic: topic, onMetadataChanged: reloadTopics)
                     }
                 }
             }
@@ -344,8 +328,7 @@ struct MemoryTopicsSubpage: View {
 private struct MemoryTopicDocumentCard: View {
     @Bindable var app: AppModel
     let file: String
-    let showFileName: Bool
-    let minEditorHeight: CGFloat
+    let onBack: (() -> Void)?
     let onMetadataChanged: () -> Void
 
     @State private var draft: String
@@ -356,51 +339,66 @@ private struct MemoryTopicDocumentCard: View {
 
     init(
         app: AppModel,
-        file: String,
-        showFileName: Bool,
-        initialContent: String,
-        minEditorHeight: CGFloat,
+        topic: LoadedMemoryTopic,
+        onBack: (() -> Void)? = nil,
         onMetadataChanged: @escaping () -> Void
     ) {
         self.app = app
-        self.file = file
-        self.showFileName = showFileName
-        self.minEditorHeight = minEditorHeight
+        file = topic.file
+        self.onBack = onBack
         self.onMetadataChanged = onMetadataChanged
-        _draft = State(initialValue: initialContent)
-        _savedContent = State(initialValue: initialContent)
-        _savedDiskContent = State(initialValue: initialContent)
+        _draft = State(initialValue: topic.content)
+        _savedContent = State(initialValue: topic.content)
+        _savedDiskContent = State(initialValue: topic.content)
     }
 
     var body: some View {
-        SettingsMarkdownDocumentCard(
-            fileName: showFileName ? file : nil,
-            memoryFile: file,
-            autosave: autosave,
-            placeholder: NSLocalizedString("主题记忆内容…", comment: ""),
-            accessibilityLabel: file,
-            accessibilityIdentifier: "memoryTopicEditor-\(file)",
-            minEditorHeight: minEditorHeight,
-            onRevealInFinder: {
-                autosave.flush()
-                ToolService.revealInFinder(app.memory.root.appendingPathComponent(file))
-            },
-            trailingDestructiveTitle: NSLocalizedString("删除", comment: ""),
-            onTrailingDestructive: {
-                confirmingDelete = true
+        Group {
+            if onBack != nil {
+                SettingsPageScaffold {
+                    header
+                } content: {
+                    SettingsPageScrollView { editor }
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    header
+                    editor
+                }
             }
-        )
+        }
         .appDialog(
             NSLocalizedString("删除主题记忆？", comment: ""),
             isPresented: $confirmingDelete,
             message: String(format: NSLocalizedString("将移除 %@", comment: ""), file),
-            buttons: [NSLocalizedString("删除", comment: ""), NSLocalizedString("取消", comment: "")],
-            destructive: true
+            buttons: [NSLocalizedString("删除", comment: ""), NSLocalizedString("取消", comment: "")]
         ) { response in
             if response == 0 {
                 deleteTopic()
             }
         }
+    }
+
+    private var header: some View {
+        MarkdownDocumentHeader(
+            file: file,
+            onBack: onBack,
+            revealInFinder: {
+                autosave.flush()
+                ToolService.revealInFinder(app.memory.root.appendingPathComponent(file))
+            },
+            action: .delete { confirmingDelete = true }
+        )
+    }
+
+    private var editor: some View {
+        SettingsMarkdownDocumentCard(
+            autosave: autosave,
+            placeholder: NSLocalizedString("主题记忆内容…", comment: ""),
+            accessibilityLabel: file,
+            accessibilityIdentifier: "memoryTopicEditor-\(file)",
+            minEditorHeight: onBack == nil ? 180 : 260
+        )
     }
 
     private var autosave: DebouncedMarkdownAutosave {
