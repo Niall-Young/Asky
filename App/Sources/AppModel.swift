@@ -1421,7 +1421,7 @@ final class AppModel {
         }
         return RuntimeLaunchConfig(baseURL: cfg.baseURL.absoluteString, model: cfg.modelName, apiKey: key,
             reasoningEffort: cfg.localProvider == nil ? effort ?? cfg.reasoningEffort : cfg.resolvedEffort(effort),
-            localProvider: cfg.localProvider)
+            localProvider: cfg.localProvider, fastModel: modelProfileCatalog.activeProfile?.fastModel(for: cfg))
     }
 
     func readModelCredential(account: String) async throws -> String? {

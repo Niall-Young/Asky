@@ -220,6 +220,19 @@ public actor ToolService {
             return .failure(request.requestID, .unknownTool, CoreLocalization.format("未知工具：%@", String(describing: request.tool)))
         }
         let def = adapter.definition
+        let isReadOnlyCLI: Bool
+        if case .agent = request.origin, let cliAdapter = adapter as? CLIAdapter {
+            isReadOnlyCLI = cliAdapter.isReadOnlyInvocation(request.arguments)
+        } else {
+            isReadOnlyCLI = false
+        }
+        let backgroundRead = request.isSubagentRequest
+        if backgroundRead && (!def.agentExposable || def.effect != .read || def.confirmation != .never
+            || (adapter is CLIAdapter && !isReadOnlyCLI) || def.name.hasSuffix("_subtask") || def.name.hasSuffix("_subagent")
+            || needsConfirmation(def, request) || ["research_subtask", "ask_user", "tool_output_read", "soul_update",
+                "file_create", "memory_save", "memory_correct", "memory_forget"].contains(def.name)) {
+            return .failure(request.requestID, .permissionDenied, CoreLocalization.text("agent.subtask.denied"), status: .rejected)
+        }
         if def.name == "soul_update" && (request.intent != .explicitRequest || request.requestID.contains(":sub")) {
             return .failure(request.requestID, .permissionDenied, CoreLocalization.text("memory.soul.update"), status: .rejected)
         }
@@ -239,22 +252,18 @@ public actor ToolService {
                 let authorizeFn = self.authorize
                 do {
                     try await withTimeout(authorizeTimeout) {
-                        try await authorizeFn(source, origin)
+                        try await SystemPermissions.$allowPrompts.withValue(!backgroundRead) {
+                            try await authorizeFn(source, origin)
+                        }
                     }
                 } catch let e as ToolError where e.code == .timeout {
-                    await SystemPermissions.cancelPending(for: source)
+                    if !backgroundRead { await SystemPermissions.cancelPending(for: source) }
                     throw ToolError(.timeout, CoreLocalization.text("操作超时，请重试"))
                 }
             }
         } catch { return failure(request, error) }
         if let err = exposureError(def, origin: request.origin, policy: policy()) {
             return .failure(request.requestID, err.code, err.message, status: .rejected)
-        }
-        let isReadOnlyCLI: Bool
-        if case .agent = request.origin, let cliAdapter = adapter as? CLIAdapter {
-            isReadOnlyCLI = cliAdapter.isReadOnlyInvocation(request.arguments)
-        } else {
-            isReadOnlyCLI = false
         }
         if isReadOnlyCLI || (def.effect == .read && !needsConfirmation(def, request)) {
             return await runRead(adapter, request)
@@ -387,7 +396,7 @@ public actor ToolService {
             }
             try Task.checkCancellation()
             let result = ExecutionResult(requestID: request.requestID, status: .completed, targets: out.targets, output: out.output)
-            if request.tool == "web_search" || request.tool == "web_read_page" {
+            if !request.isSubagentRequest, request.tool == "web_search" || request.tool == "web_read_page" {
                 ChatLinkService.shared.seed(fromTool: request.tool, output: out.output)
                 if let compactOutput = Self.compactWebPreviewOutput(tool: request.tool, output: out.output) {
                     let storedResult = ExecutionResult(requestID: request.requestID, status: .completed, output: compactOutput)
@@ -670,5 +679,12 @@ func withTimeout<T: Sendable>(_ limit: Duration, _ op: @escaping @Sendable () as
         defer { group.cancelAll() }
         guard let first = try await group.next() else { throw ToolError(.timeout, CoreLocalization.text("操作超时")) }
         return first
+    }
+}
+
+private extension ActionRequest {
+    var isSubagentRequest: Bool {
+        if case .agent = origin { return requestID.contains(":sub") }
+        return false
     }
 }

@@ -33,7 +33,8 @@ package enum PluginProcessTree {
     private static func allEntries() -> [Entry] {
         let bytes = proc_listpids(UInt32(PROC_ALL_PIDS), 0, nil, 0)
         guard bytes > 0 else { return [] }
-        var pids = [pid_t](repeating: 0, count: Int(bytes) / MemoryLayout<pid_t>.size)
+        // Launches between the sizing and read calls must not truncate the newest descendants.
+        var pids = [pid_t](repeating: 0, count: Int(bytes) / MemoryLayout<pid_t>.size + 128)
         let filled = proc_listpids(UInt32(PROC_ALL_PIDS), 0, &pids, Int32(pids.count * MemoryLayout<pid_t>.size))
         guard filled > 0 else { return [] }
         return pids.compactMap { $0 > 1 && $0 != getpid() ? entry(for: $0) : nil }

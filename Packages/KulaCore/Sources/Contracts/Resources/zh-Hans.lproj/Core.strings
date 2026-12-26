@@ -741,3 +741,4 @@
 "memory.kind.fact" = "事实";
 "memory.search.query" = "请同时使用原语言关键词和英文核心词检索";
 "memory.soul.update" = "仅在用户明确要求调整助理性格、称呼、沟通风格或长期原则时更新 SOUL.md，下轮生效";
+"agent.subtask.denied" = "后台子任务无权直接执行需确认或写入的操作，请交由主助理向用户确认";

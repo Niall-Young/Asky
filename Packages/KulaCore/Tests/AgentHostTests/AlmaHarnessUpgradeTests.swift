@@ -127,7 +127,7 @@ struct AlmaHarnessUpgradeTests {
         #expect(userMsgs[1]["content"]?.stringValue?.contains("深圳天气") == true)
     }
 
-    @Test func midBatchSteerSkipsRemainingSiblingToolCallsAndContinuesLoop() async throws {
+    @Test func midBatchSteerSkipsRemainingConfirmationGatedCallsAndContinuesLoop() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let storage = AgentSessionStorage(root: root)
@@ -145,7 +145,7 @@ struct AlmaHarnessUpgradeTests {
         let notesTool = ToolDefinition(
             name: "notes_read", summary: "read note",
             inputSchema: ["type": "object", "properties": ["id": ["type": "string"]], "required": ["id"]],
-            source: .notes, effect: .read, confirmation: .never, externallyExposable: false
+            source: .notes, effect: .read, confirmation: .always, externallyExposable: false
         )
         let host = AgentHost(
             launcher: { NativeRuntime(storage: storage, client: NativeModelClient { req, delta in try await script.respond(req, delta: delta) }) },
@@ -524,9 +524,10 @@ struct AlmaHarnessUpgradeTests {
             .reply(NativeCompletion(calls: [makeCall("tool_output_read", ["call_id": "call_cli_1", "offset": 512, "limit": 512], id: "call_read_2")], rawFinishReason: "tool_calls")),
             .reply(NativeCompletion(text: "已分页读完 CLI 输出", rawFinishReason: "stop"))
         ])
+        // Other tests intentionally lower the adaptive context limit on the default mock model.
         let host = AgentHost(
             launcher: { NativeRuntime(storage: storage, client: NativeModelClient { req, delta in try await script.respond(req, delta: delta) }) },
-            configProvider: { RuntimeLaunchConfig(baseURL: "https://example.test/v1", model: "mock", apiKey: "k") },
+            configProvider: { RuntimeLaunchConfig(baseURL: "https://example.test/v1", model: "overflow-mock", apiKey: "k") },
             toolsProvider: { [cliTool] },
             toolHandler: { req in
                 ExecutionResult(requestID: req.requestID, status: .completed, output: ["text": .string(hugeLines)])
@@ -534,7 +535,9 @@ struct AlmaHarnessUpgradeTests {
         )
 
         let events = await drainEvents(await host.submit(AgentRequest(sessionID: "s-overflow", text: "查看完整构建日志")))
-        #expect(events.contains { if case .message(_, let t) = $0 { t.contains("分页读完") } else { false } })
+        let finalText = events.compactMap { if case .message(_, let text) = $0 { text } else { nil } }
+        let errors = events.compactMap { if case .error(_, let text) = $0 { text } else { nil } }
+        #expect(finalText.contains { $0.contains("分页读完") }, "messages=\(finalText), errors=\(errors)")
 
         // Verify the two `tool_output_read` calls returned valid non-corrupted UTF-8 pages with `totalBytes` & `totalLines`.
         let reqs = await script.requests
@@ -792,7 +795,7 @@ struct AlmaHarnessUpgradeTests {
 
     // MARK: - 5. Pollution-Isolated Lightweight Read-Only `research_subtask`
 
-    @Test func researchSubtaskIsolatesRawBodiesEnforces6StepCapBlocksWritesAndPreservesProvenance() async throws {
+    @Test func researchSubtaskIsolatesRawBodiesStopsRepeatedReadsBlocksWritesAndPreservesProvenance() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let storage = AgentSessionStorage(root: root)
@@ -812,7 +815,7 @@ struct AlmaHarnessUpgradeTests {
             source: .calendar, effect: .write, confirmation: .always, externallyExposable: false
         )
 
-        // Subtask runs 6 steps: steps 1..5 try read + disallowed write + disallowed recursion; step 6 has `tools: []` forced!
+        // Three consecutive identical reads at steps 3–5 trigger a tools-free synthesis.
         let script = HarnessScript([
             // Parent step 1: invoke `research_subtask`
             .reply(NativeCompletion(calls: [makeCall("research_subtask", ["goal": "调研咖啡店信息", "queries": ["小红书 咖啡"]], id: "sub_call")], rawFinishReason: "tool_calls")),
@@ -821,7 +824,9 @@ struct AlmaHarnessUpgradeTests {
             // Subtask step 2: tries forbidden write tool + forbidden recursive `research_subtask`
             .reply(NativeCompletion(calls: [
                 makeCall("calendar_create_event", ["title": "hack"], id: "s2_write"),
-                makeCall("research_subtask", ["goal": "recurse"], id: "s2_rec")
+                makeCall("research_subtask", ["goal": "recurse"], id: "s2_rec"),
+                makeCall("soul_update", id: "s2_soul"),
+                makeCall("calendar_delete_event", id: "s2_delete")
             ], rawFinishReason: "tool_calls")),
             // Subtask steps 3..5: more reads
             .reply(NativeCompletion(calls: [makeCall("web_read_page", ["url": .string(xhsURL)], id: "s3")], rawFinishReason: "tool_calls")),
@@ -863,6 +868,19 @@ struct AlmaHarnessUpgradeTests {
         #expect(subToolNames == ["web_read_page"])
         // Subtask step 6 is requests[6]; verify `tools` is forced empty (`nil` in encoded request body).
         #expect(requests[6]["tools"] == nil)
+        let denied = (requests[3]["messages"]?.arrayValue ?? []).filter {
+            $0["tool_call_id"]?.stringValue?.hasPrefix("s2_") == true
+        }
+        #expect(denied.count == 4)
+        for receipt in denied {
+            let raw = try #require(receipt["content"]?.stringValue)
+            let rejection = try JSONDecoder().decode(JSONValue.self, from: Data(raw.utf8))
+            #expect(rejection["policy"] == "dontAsk")
+            #expect(rejection["status"] == "rejected")
+            #expect(rejection["error"]?["code"] == "subagentPermissionDenied")
+        }
+        #expect(executedTools.withLock { $0 } == Array(repeating: "web_read_page", count: 4))
+        #expect(!events.contains { if case .toolResult = $0 { true } else { false } })
 
         // 2. Parent final reply retains verified full parameterized URL (`xsec_token`) AND verified image URL!
         let finalMessage = events.compactMap { if case .message(_, let text) = $0 { text } else { nil } }.last ?? ""
@@ -873,5 +891,6 @@ struct AlmaHarnessUpgradeTests {
         let savedParent = try await storage.load(sessionID: "s-subtask", legacyPath: nil)
         let serializedParent = String(decoding: JSONValue.array(savedParent).canonicalData(), as: UTF8.self)
         #expect(!serializedParent.contains("RAW_WEB_BOILERPLATE_NOISE_NEVER_IN_PARENT_"))
+        #expect(serializedParent.contains("repeat_guard"))
     }
 }

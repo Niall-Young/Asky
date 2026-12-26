@@ -70,6 +70,7 @@ public enum PermissionState: String, Sendable {
 /// Native permission operations live alongside ToolService, never in the model runtime.
 @MainActor
 public enum SystemPermissions {
+    @TaskLocal nonisolated static var allowPrompts = true
     private static let events = EKEventStore()
     private static let contacts = CNContactStore()
     private static var pending: [SystemPermission: Task<PermissionState, Error>] = [:]
@@ -170,7 +171,7 @@ public enum SystemPermissions {
         guard let permission = SystemPermission.source(source) else { return }
         var current = await state(permission)
         // External clients cannot cause system prompts. Grant access in the native app first.
-        if case .mcp = origin {} else if current.canRequest {
+        if case .mcp = origin {} else if allowPrompts && current.canRequest {
             do { current = try await request(permission) }
             catch { throw ToolError(.permissionDenied, CoreLocalization.format("%@授权请求失败：%@。请打开 Asky 设置 › 系统权限。", String(describing: permission.title), String(describing: error.localizedDescription))) }
         }

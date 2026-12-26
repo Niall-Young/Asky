@@ -470,8 +470,8 @@ final class AgentModel {
             forName: ScreenshotCoordinator.didCaptureLinkedWindowMetadataNotification,
             object: nil,
             queue: .main
-        ) { [weak self] notification in
-            guard let metadata = notification.userInfo?[ScreenshotCoordinator.linkedWindowMetadataUserInfoKey] as? LinkedWindowMetadata else {
+        ) { [weak self, key = ScreenshotCoordinator.linkedWindowMetadataUserInfoKey] notification in
+            guard let metadata = notification.userInfo?[key] as? LinkedWindowMetadata else {
                 return
             }
             MainActor.assumeIsolated {
@@ -482,8 +482,8 @@ final class AgentModel {
             forName: AskyLineQuoteDispatcher.didRequestLineQuoteNotification,
             object: nil,
             queue: .main
-        ) { [weak self] notification in
-            guard let request = notification.userInfo?[AskyLineQuoteDispatcher.requestUserInfoKey] as? AskyLineQuoteRequest else {
+        ) { [weak self, key = AskyLineQuoteDispatcher.requestUserInfoKey] notification in
+            guard let request = notification.userInfo?[key] as? AskyLineQuoteRequest else {
                 return
             }
             MainActor.assumeIsolated {

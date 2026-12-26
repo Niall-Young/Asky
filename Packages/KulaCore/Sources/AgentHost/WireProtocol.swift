@@ -13,7 +13,7 @@ public enum WireProtocol {
 public enum HostMessage: Sendable, Equatable {
     case hello(protocolVersion: Int)
     /// Credential is passed in-process via stdin once; never via argv, env or disk.
-    case configure(baseURL: String, model: String, apiKey: String, reasoningEffort: ReasoningEffort? = nil, localProvider: LocalAIProvider? = nil, tools: [ToolDefinition], maxToolRounds: Int, capabilityGuidance: [String] = [], promptConfig: AgentPromptConfiguration = .default)
+    case configure(baseURL: String, model: String, apiKey: String, reasoningEffort: ReasoningEffort? = nil, localProvider: LocalAIProvider? = nil, fastModel: String? = nil, tools: [ToolDefinition], maxToolRounds: Int, capabilityGuidance: [String] = [], promptConfig: AgentPromptConfiguration = .default)
     case reasoningEffort(ReasoningEffort?)
     case resources(tools: [ToolDefinition], capabilityGuidance: [String], promptConfig: AgentPromptConfiguration = .default)
     case prompt(AgentRequest, sessionFile: String?)
@@ -27,10 +27,11 @@ public enum HostMessage: Sendable, Equatable {
         switch self {
         case .hello(let v):
             o = ["type": "hello", "protocol": .number(Double(v))]
-        case .configure(let url, let model, let key, let reasoningEffort, let localProvider, let tools, let rounds, let guidance, let promptConfig):
+        case .configure(let url, let model, let key, let reasoningEffort, let localProvider, let fastModel, let tools, let rounds, let guidance, let promptConfig):
             o = ["type": "configure", "baseURL": .string(url), "model": .string(model), "apiKey": .string(key),
                  "tools": try Self.json(tools), "maxToolRounds": .number(Double(rounds)), "capabilityGuidance": try Self.json(guidance),
                  "promptStyle": .string(promptConfig.style.rawValue)]
+            if let fastModel { o["fastModel"] = .string(fastModel) }
             if let localProvider { o["localProvider"] = .string(localProvider.rawValue) }
             if let reasoningEffort { o["reasoningEffort"] = .string(reasoningEffort.rawValue) }
             if let custom = promptConfig.normalizedCustomInstructions { o["customInstructions"] = .string(custom) }
@@ -73,6 +74,7 @@ public enum RuntimeMessage: Sendable, Equatable {
     case heartbeat(taskID: String)
     case textDelta(taskID: String, String)
     case message(taskID: String, String)
+    case cancelSubtaskRead(taskID: String, callID: String)
     case toolCall(taskID: String, callID: String, tool: String, arguments: JSONValue, intent: UserIntent)
     case clarification(taskID: String, question: String)
     case error(taskID: String?, String)
@@ -95,6 +97,7 @@ public enum RuntimeMessage: Sendable, Equatable {
         case "heartbeat": return .heartbeat(taskID: try s("taskID"))
         case "textDelta": return .textDelta(taskID: try s("taskID"), try s("text"))
         case "message": return .message(taskID: try s("taskID"), try s("text"))
+        case "cancelSubtaskRead": return .cancelSubtaskRead(taskID: try s("taskID"), callID: try s("callID"))
         case "toolCall":
             // Default to aiSuggested: the runtime must assert an explicit user request for direct creation.
             let intent = UserIntent(rawValue: v["intent"]?.stringValue ?? "") ?? .aiSuggested

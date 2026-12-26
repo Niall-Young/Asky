@@ -31,21 +31,15 @@ extension NativeAgentEngine {
                 "type": "array",
                 "items": ["type": "string"],
                 "description": "建议优先检索的关键词、URL 或子问题列表（可选）"
+            ],
+            "depth": [
+                "type": "string", "enum": ["quick", "deep"],
+                "description": "quick（默认，8 轮只读检索 + 1 轮总结，45 秒）用于常规核实；deep（15 轮 + 1 轮总结，90 秒）用于多源交叉深挖"
             ]
         ],
         "required": ["goal"],
         "additionalProperties": false
     ]
-
-    private static func researchEligibleCatalogue(from catalogue: [ToolDefinition]) -> [ToolDefinition] {
-        catalogue.filter {
-            $0.effect == .read
-                && $0.confirmation == .never
-                && $0.name != NativeRuntime.researchSubtaskToolName
-                && $0.name != NativeRuntime.toolOutputReadToolName
-                && $0.name != "ask_user"
-        }
-    }
 
     func definitions(_ catalogue: [ToolDefinition], includeBuiltins: Bool = true) -> [JSONValue] {
         var specs: [JSONValue] = catalogue.map { definition in
@@ -70,12 +64,12 @@ extension NativeAgentEngine {
                         "parameters": Self.toolOutputReadSchema
                     ]
                 ])
-                if !Self.researchEligibleCatalogue(from: catalogue).isEmpty {
+                if !NativeSubagentRunner.eligibleTools(from: catalogue).isEmpty {
                     specs.append([
                         "type": "function",
                         "function": [
                             "name": .string(NativeRuntime.researchSubtaskToolName),
-                            "description": "在独立隔离上下文中执行最多 6 步只读检索调研，汇总高信噪比结论并保留真实 [来源](URL)，海量中间网页原文不污染主会话。",
+                            "description": "在独立隔离上下文中执行只读检索调研，可在同轮并行派发多个独立目标，汇总高信噪比结论并保留真实 [来源](URL)，海量中间网页原文不污染主会话。",
                             "parameters": Self.researchSubtaskSchema
                         ]
                     ])
@@ -106,7 +100,7 @@ extension NativeAgentEngine {
             names.append("ask_user")
             if !catalogue.isEmpty {
                 names.append(NativeRuntime.toolOutputReadToolName)
-                if !Self.researchEligibleCatalogue(from: catalogue).isEmpty {
+                if !NativeSubagentRunner.eligibleTools(from: catalogue).isEmpty {
                     names.append(NativeRuntime.researchSubtaskToolName)
                 }
             }
@@ -155,10 +149,18 @@ extension NativeAgentEngine {
         try Task.checkCancellation()
         var params = arguments.objectValue ?? [:]
         params.removeValue(forKey: "userRequested")
-        return try await callTool([
+        let frame: JSONValue = [
             "type": "toolCall", "taskID": .string(taskID), "callID": .string(callID),
             "tool": .string(name), "arguments": .object(params), "intent": "aiSuggested"
-        ], id: callID)
+        ]
+        guard callID.hasPrefix(taskID + ":sub") else { return try await callTool(frame, id: callID) }
+        // A local research deadline must also cancel the host-side handler.
+        // Keep the leaf permit until its receipt arrives.
+        return try await withTaskCancellationHandler {
+            try await callTool(frame, id: callID)
+        } onCancel: {
+            Task { await self.send(["type": "cancelSubtaskRead", "taskID": .string(taskID), "callID": .string(callID)]) }
+        }
     }
 
     func spillOverflowIfNeeded(
@@ -245,178 +247,6 @@ extension NativeAgentEngine {
         }
 
         return ["status": "failed", "error": ["code": "targetNotFound", "message": "未找到对应 call_id 的工具输出记录"]]
-    }
-
-    /// Runs a pollution-isolated read-only research subtask in a separate in-memory message stack.
-    /// - Strictly exposes ONLY `.read` tools with `confirmation == .never` (no recursion, no writes).
-    /// - Runs at most 6 model steps; step 6 forces `tools: []` to emit a high-signal summary.
-    /// - Restores query-parameterized URLs and bubbles up verified source URLs & tool image URLs
-    ///   for parent `NativeReplyLinks` / `NativeReplyImages` verification while discarding raw bodies.
-    func runResearchSubtask(
-        arguments: JSONValue,
-        parentTaskID: String,
-        parentOrdinal: Int,
-        config: RuntimeLaunchConfig,
-        catalogue: [ToolDefinition],
-        heartbeat: HeartbeatThrottle
-    ) async throws -> JSONValue {
-        guard let goal = arguments["goal"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !goal.isEmpty else {
-            return ["status": "failed", "error": ["code": "invalidArguments", "message": "research_subtask 缺少有效的 goal 参数"]]
-        }
-        let queries = arguments["queries"]?.arrayValue?.compactMap(\.stringValue).filter { !$0.isEmpty } ?? []
-        let subCatalogue = Self.researchEligibleCatalogue(from: catalogue)
-        guard !subCatalogue.isEmpty else {
-            return ["status": "failed", "error": ["code": "unavailable", "message": "当前没有可用的只读免确认检索工具可供子调研使用"]]
-        }
-        let subAvailable = definitions(subCatalogue, includeBuiltins: false)
-        let subKnownNames = subCatalogue.map(\.name)
-        let subSystem: JSONValue = [
-            "role": "system",
-            "content": .string("""
-                你是一个独立运行的只读调研子代理，最多执行 6 步检索与整理。
-                要求：
-                1. 只能调用提供的只读检索工具，严禁尝试写操作或递归调研。
-                2. 输出高信噪比、结构化的调研证据汇总，过滤网页模板和冗余噪音。
-                3. 每一条关键事实必须保留来自工具结果的真实 Markdown 来源链接 [来源](完整URL)（禁止省略查询参数如 xsec_token / __biz）；如有相关真实图片也保留原始图片 URL。
-                4. 不要编造未查证的信息，查不到的如实说明。
-                """)
-        ]
-        var userPrompt = "调研目标：\(goal)"
-        if !queries.isEmpty {
-            userPrompt += "\n建议优先检索：\n" + queries.map { "- \($0)" }.joined(separator: "\n")
-        }
-        var subMessages: [JSONValue] = [["role": "user", "content": .string(userPrompt)]]
-        let maxSteps = 6
-        var subCallCounter = 0
-        var finalSummary = ""
-        var stepsUsed = 0
-
-        for step in 1...maxSteps {
-            try Task.checkCancellation()
-            stepsUsed = step
-            let isFinalStep = (step == maxSteps)
-            let projected = NativeContextCompactor.projectForRequest(subMessages)
-            var requestMessages = [subSystem] + projected
-            if isFinalStep {
-                requestMessages.append([
-                    "role": "system",
-                    "content": "当前已是子调研最后一步（第 6 步），工具已强制关闭。请立即基于以上已获取的全部证据输出高信噪比调研汇总，并保留真实 [来源](完整URL)。"
-                ])
-            }
-            let reply = try await client.complete(
-                config: config,
-                messages: requestMessages,
-                tools: isFinalStep ? [] : subAvailable,
-                phase: isFinalStep ? .finalSummary : (step == 1 ? .initial : .continuation),
-                allowRecoverableCompletion: true,
-                delta: { _ in },
-                onActivity: { heartbeat.pulse() }
-            )
-            if isFinalStep || reply.calls.isEmpty {
-                finalSummary = reply.text
-                break
-            }
-
-            var sanitizedCalls: [JSONValue] = []
-            var toolReceipts: [JSONValue] = []
-            for call in reply.calls {
-                let modelID = call["id"]?.stringValue ?? UUID().uuidString
-                let rawName = call["function"]?["name"]?.stringValue ?? ""
-                let rawArgs = call["function"]?["arguments"]?.stringValue ?? "{}"
-                let normalizedName = NativeToolCallHealer.normalizeToolName(rawName, knownNames: subKnownNames).name
-
-                // Strictly forbid recursion (`research_subtask`) and any non-read / confirmation-gated tool.
-                guard let def = subCatalogue.first(where: { $0.name == normalizedName }) else {
-                    sanitizedCalls.append([
-                        "id": .string(modelID), "type": "function",
-                        "function": ["name": .string(normalizedName.isEmpty ? rawName : normalizedName), "arguments": "{}"]
-                    ])
-                    toolReceipts.append([
-                        "role": "tool",
-                        "tool_call_id": .string(modelID),
-                        "content": "{\"status\":\"failed\",\"error\":{\"message\":\"子任务仅允许调用只读免确认检索工具，禁止递归或写操作\"}}"
-                    ])
-                    continue
-                }
-
-                switch NativeToolCallHealer.heal(name: normalizedName, rawArguments: rawArgs, schema: def.inputSchema, knownNames: subKnownNames) {
-                case .success(let healed):
-                    sanitizedCalls.append([
-                        "id": .string(modelID), "type": "function",
-                        "function": ["name": .string(healed.name), "arguments": .string(healed.canonicalJSON)]
-                    ])
-                    subCallCounter += 1
-                    let hostCallID = "\(parentTaskID):sub\(parentOrdinal)_\(subCallCounter)"
-                    let result = try await readTool(name: healed.name, arguments: healed.arguments, taskID: parentTaskID, callID: hostCallID)
-                    toolReceipts.append([
-                        "role": "tool",
-                        "tool_call_id": .string(modelID),
-                        "content": .string(String(decoding: result.canonicalData(), as: UTF8.self))
-                    ])
-                case .failure(let validationError):
-                    sanitizedCalls.append([
-                        "id": .string(modelID), "type": "function",
-                        "function": ["name": .string(normalizedName), "arguments": "{}"]
-                    ])
-                    let errPayload: JSONValue = ["status": "failed", "error": ["code": "invalidArguments", "message": .string(validationError.description)]]
-                    toolReceipts.append([
-                        "role": "tool",
-                        "tool_call_id": .string(modelID),
-                        "content": .string(String(decoding: errPayload.canonicalData(), as: UTF8.self))
-                    ])
-                }
-            }
-            subMessages.append(["role": "assistant", "content": "", "tool_calls": .array(sanitizedCalls)])
-            subMessages.append(contentsOf: toolReceipts)
-        }
-
-        // Restore full query parameters against the subtask's own tool outputs BEFORE freeing `subMessages`.
-        let restoredSummary = NativeReplyLinks.restoringQueryParameters(
-            in: finalSummary.trimmingCharacters(in: .whitespacesAndNewlines),
-            messages: subMessages,
-            userText: userPrompt
-        )
-        let verifiedURLs = Self.collectSubtaskSourceURLs(from: subMessages)
-        let verifiedImages = Array(NativeReplyImages.toolImageURLs(messages: subMessages)).map(\.absoluteString).sorted()
-
-        return [
-            "status": "completed",
-            "output": [
-                "goal": .string(goal),
-                "stepsUsed": .number(Double(stepsUsed)),
-                "text": .string(restoredSummary.isEmpty ? "子调研未能取得有效结论。" : restoredSummary),
-                "results": .array(verifiedURLs.map { ["url": .string($0)] }),
-                "images": .array(verifiedImages.map { ["url": .string($0)] })
-            ]
-        ]
-    }
-
-    private static func collectSubtaskSourceURLs(from messages: [JSONValue]) -> [String] {
-        var urls: [String] = []
-        var seen = Set<String>()
-        func add(_ raw: String?) {
-            guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  let url = URL(string: raw),
-                  let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
-                  let host = url.host, !host.isEmpty else { return }
-            if seen.insert(url.absoluteString).inserted, urls.count < 40 {
-                urls.append(url.absoluteString)
-            }
-        }
-        for message in messages where message["role"] == "tool" {
-            guard let raw = message["content"]?.stringValue,
-                  let decoded = try? JSONDecoder().decode(JSONValue.self, from: Data(raw.utf8)),
-                  decoded["status"] == "completed",
-                  let output = decoded["output"] else { continue }
-            add(output["url"]?.stringValue)
-            add(output["finalURL"]?.stringValue)
-            add(output["finalUrl"]?.stringValue)
-            for row in output["results"]?.arrayValue ?? [] {
-                add(row["url"]?.stringValue)
-            }
-        }
-        return urls
     }
 
     func emitMetric(

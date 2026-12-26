@@ -741,3 +741,4 @@
 "memory.kind.fact" = "Fact";
 "memory.search.query" = "Search with both original-language keywords and English concepts.";
 "memory.soul.update" = "Update SOUL.md for the next turn only when the user explicitly requests changes to personality, address, communication style or standing principles.";
+"agent.subtask.denied" = "Background tasks cannot write or perform actions that require approval. Ask the main assistant to confirm with the user.";

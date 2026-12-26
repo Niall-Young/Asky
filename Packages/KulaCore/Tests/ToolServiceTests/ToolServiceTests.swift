@@ -68,6 +68,45 @@ func req(_ tool: String, _ args: JSONValue = ["title": "x"], origin: CallerOrigi
 }
 
 @Suite struct ToolServiceTests {
+    @Test(arguments: [ApprovalMode.autoReview, .fullAccess])
+    func subagentNeverPromptsOrExecutesWrites(mode: ApprovalMode) async throws {
+        struct GatedRead: ToolAdapter {
+            let definition = ToolDefinition(name: "gated", summary: "", source: .calendar,
+                effect: .read, confirmation: .always, externallyExposable: false)
+            func preview(_ arguments: JSONValue) async throws -> ConfirmationPreview {
+                Issue.record("Preview should be unreachable")
+                return ConfirmationPreview(target: "", changes: [])
+            }
+            func execute(_ arguments: JSONValue) async throws -> AdapterOutput {
+                Issue.record("Gated read executed")
+                return AdapterOutput(output: [:])
+            }
+        }
+        let presenter = Presenter(.approved)
+        let store = try LocalStore(inMemoryWithRoot: FileManager.default.temporaryDirectory)
+        let authorizations = OSAllocatedUnfairLock(initialState: [Bool]())
+        let service = ToolService(store: store, policy: { PolicySnapshot(enabledSources: [.calendar], approvalMode: mode) },
+            presenter: presenter.fn, authorize: { _, _ in
+                authorizations.withLock { $0.append(SystemPermissions.allowPrompts) }
+            })
+        let origin = CallerOrigin.agent(sessionID: "test")
+        await service.register(GatedRead())
+        for tool in [FakeAdapter("calendar_delete_event", kind: .delete, rule: .always),
+                     FakeAdapter("soul_update", rule: .never), FakeAdapter("research_subtask", effect: .read)] {
+            await service.register(tool)
+            let result = await service.submit(req(tool.definition.name, origin: origin, id: "p:sub1_" + tool.definition.name))
+            #expect(result.status == .rejected && result.error?.code == .permissionDenied)
+            #expect(tool.count == 0)
+        }
+        #expect(await service.submit(req("gated", origin: origin, id: "p:sub1_4")).status == .rejected)
+        #expect(authorizations.withLock { $0.isEmpty })
+        await service.register(FakeAdapter("read", effect: .read))
+        #expect(await service.submit(req("read", origin: origin, id: "p:sub1_5")).status == .completed)
+        #expect(await service.submit(req("read", origin: origin, id: "p:2")).status == .completed)
+        #expect(authorizations.withLock { $0 } == [false, true])
+        #expect(presenter.count == 0)
+    }
+
     @Test func displayClientConsumesRetainedNewResult() {
         weak var weakClient: NSObject?
         autoreleasepool {

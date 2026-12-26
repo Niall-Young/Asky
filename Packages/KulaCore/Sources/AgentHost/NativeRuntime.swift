@@ -2,6 +2,7 @@ import Foundation
 import CryptoKit
 import Contracts
 import ToolService
+import Resources
 import os
 
 final class HeartbeatThrottle: Sendable {
@@ -357,7 +358,8 @@ actor NativeAgentEngine {
                       let key = value["apiKey"]?.stringValue else { throw AgentHostError.notConfigured }
                 let effort = value["reasoningEffort"]?.stringValue.flatMap(ReasoningEffort.init(rawValue:))
                 config = RuntimeLaunchConfig(baseURL: url, model: model, apiKey: key, reasoningEffort: effort,
-                    localProvider: value["localProvider"]?.stringValue.flatMap(LocalAIProvider.init(rawValue:)))
+                    localProvider: value["localProvider"]?.stringValue.flatMap(LocalAIProvider.init(rawValue:)),
+                    fastModel: value["fastModel"]?.stringValue)
                 maxToolCalls = value["maxToolRounds"]?.clampedInt(in: 1...Int.max) ?? 50
                 try resources(value)
             case "reasoningEffort":
@@ -957,6 +959,15 @@ actor NativeAgentEngine {
                     case validationFailed(modelID: String, name: String, reason: String)
                 }
 
+                func isParallelReadBatchEligible(_ item: PreparedCall) -> Bool {
+                    guard case .ready(_, let name, _, _) = item else { return false }
+                    if name == NativeRuntime.researchSubtaskToolName || name == NativeRuntime.toolOutputReadToolName { return true }
+                    guard name != "ask_user", let tool = catalogue.first(where: { $0.name == name }),
+                          tool.effect == .read, tool.confirmation == .never else { return false }
+                    return tool.source != .web || (!webCoolingDown && !illustrationsFinished
+                        && !(illustrationFallbackSearchUsed && name == "web_search"))
+                }
+
                 var preparedCalls: [PreparedCall] = []
                 var sanitizedToolCalls: [JSONValue] = []
                 var catalogueExpanded = false
@@ -1064,6 +1075,7 @@ actor NativeAgentEngine {
                 var interruptedBySteer = false
                 var trippedConvergence: ConvergenceReason?
 
+                var batchResults: [Int: JSONValue] = [:]
                 callLoop: while index < preparedCalls.count {
                     // Check if we hit `maxToolRounds` (`limit`) before dispatching more tool calls.
                     if count >= limit {
@@ -1075,72 +1087,41 @@ actor NativeAgentEngine {
                         break callLoop
                     }
 
-                    // Adjacent, independent public-web reads may overlap (bounded by remaining `limit - count`).
-                    let remainingBudget = max(0, limit - count)
-                    let batch = Array(preparedCalls[index...].prefix(remainingBudget).prefix { item in
-                        guard case .ready(_, let name, _, _) = item else { return false }
-                        return !webCoolingDown && !illustrationsFinished
-                            && !(illustrationFallbackSearchUsed && name == "web_search")
-                            && ["web_search", "web_read_page"].contains(name)
-                            && catalogue.contains {
-                                $0.name == name && $0.source == .web && $0.effect == .read && $0.confirmation == .never
-                            }
-                    })
-                    if batch.count > 1 {
-                        try Task.checkCancellation()
+                    try Task.checkCancellation()
+                    // Consume completed batches through the same ordered path as serial tools,
+                    // including calendar state, MCP discovery, overflow and checkpoints.
+                    if batchResults.isEmpty {
+                        let batch = preparedCalls[index...].prefix(limit - count).prefix(while: isParallelReadBatchEligible)
                         let firstOrdinal = count + 1
-                        count += batch.count
-                        let batchInputs: [(modelID: String, name: String, arguments: JSONValue)] = batch.compactMap {
-                            guard case .ready(let mid, let n, let a, _) = $0 else { return nil }
-                            return (mid, n, a)
-                        }
-                        let results = try await withThrowingTaskGroup(of: (Int, JSONValue).self) { group in
-                            for (offset, item) in batchInputs.prefix(3).enumerated() {
-                                let cid = id + ":" + String(firstOrdinal + offset)
-                                group.addTask { (offset, try await self.readTool(name: item.name, arguments: item.arguments, taskID: id, callID: cid)) }
-                            }
-                            var next = min(3, batchInputs.count)
-                            var results: [(Int, JSONValue)] = []
-                            for try await result in group {
-                                results.append(result)
-                                if next < batchInputs.count {
-                                    let offset = next, item = batchInputs[next]
-                                    next += 1
-                                    let cid = id + ":" + String(firstOrdinal + offset)
-                                    group.addTask { (offset, try await self.readTool(name: item.name, arguments: item.arguments, taskID: id, callID: cid)) }
+                        let snapshot = messages, sessionFile = file, parentCatalogue = catalogue
+                        batchResults = try await withThrowingTaskGroup(of: (Int, JSONValue).self) { group in
+                            for (offset, call) in batch.enumerated() {
+                                guard case .ready(_, let name, let args, _) = call else { continue }
+                                let ordinal = firstOrdinal + offset, position = index + offset
+                                group.addTask {
+                                    if name == NativeRuntime.researchSubtaskToolName {
+                                        let result = try await ConcurrencyLimiter.globalSubagentSlots.withCancellablePermit {
+                                            try await self.runResearchSubtask(arguments: args, parentTaskID: id,
+                                                parentOrdinal: ordinal, config: config, catalogue: parentCatalogue, heartbeat: heartbeat)
+                                        }
+                                        return (position, result)
+                                    }
+                                    let result = try await ConcurrencyLimiter.globalLeafExecutionSlots.withCancellablePermit {
+                                        if name == NativeRuntime.toolOutputReadToolName {
+                                            return await self.executeToolOutputRead(arguments: args, sessionID: request.sessionID,
+                                                sessionFile: sessionFile, messages: snapshot)
+                                        }
+                                        return try await self.readTool(name: name, arguments: args, taskID: id,
+                                                                       callID: id + ":" + String(ordinal))
+                                    }
+                                    return (position, result)
                                 }
                             }
-                            return results.sorted { $0.0 < $1.0 }
+                            var results: [Int: JSONValue] = [:]
+                            for try await (position, result) in group { results[position] = result }
+                            return results
                         }
-                        for (offset, result) in results {
-                            let item = batchInputs[offset]
-                            webCoolingDown = webCoolingDown || NativeWebContext.allSourcesCoolingDown(result)
-                            messages.append(["role": "tool", "tool_call_id": .string(item.modelID),
-                                "content": .string(String(decoding: result.canonicalData(), as: UTF8.self))])
-                            if repeatGuard.record(tool: item.name, arguments: item.arguments, result: result) {
-                                trippedConvergence = .repeatedToolCall
-                            }
-                        }
-                        index += batch.count
-                        if trippedConvergence != nil {
-                            let receipt = budgetCancellationReceipt()
-                            for remainingCall in sanitizedToolCalls.dropFirst(index) {
-                                messages.append(["role": "tool", "tool_call_id": remainingCall["id"] ?? "", "content": .string(receipt)])
-                            }
-                            break
-                        }
-                        if index < preparedCalls.count && hasPendingSteers(for: id) {
-                            let receipt = steerCancellationReceipt()
-                            for remainingCall in sanitizedToolCalls.dropFirst(index) {
-                                messages.append(["role": "tool", "tool_call_id": remainingCall["id"] ?? "", "content": .string(receipt)])
-                            }
-                            interruptedBySteer = true
-                            break
-                        }
-                        continue
                     }
-
-                    try Task.checkCancellation()
                     let item = preparedCalls[index]
                     switch item {
                     case .validationFailed(let modelID, _, let reason):
@@ -1166,7 +1147,9 @@ actor NativeAgentEngine {
                         var result: JSONValue
                         var question: String?
 
-                        if (webCoolingDown || illustrationsFinished) && ["web_search", "web_read_page"].contains(name) {
+                        if let completed = batchResults.removeValue(forKey: index) {
+                            result = completed
+                        } else if (webCoolingDown || illustrationsFinished) && definition?.source == .web {
                             result = ["status": "failed", "error": ["message": "本轮网页查询已结束；请使用已取得资料完成回答，不再追加搜索。"]]
                         } else if illustrationFallbackSearchUsed && name == "web_search" {
                             result = ["status": "failed", "error": ["message": "本轮补搜次数已用完；请直接调用 web_read_page 读取已找到的页面或基于已有资料作答。"]]
@@ -1174,17 +1157,6 @@ actor NativeAgentEngine {
                             if let q = arguments["question"]?.stringValue, !q.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, q.count <= 500 {
                                 question = q; result = ["status": "awaitingInput", "question": .string(q)]
                             } else { result = ["status": "failed", "error": ["message": "问题须为 1–500 字"]] }
-                        } else if name == NativeRuntime.toolOutputReadToolName {
-                            result = executeToolOutputRead(arguments: arguments, sessionID: request.sessionID, sessionFile: file, messages: messages)
-                        } else if name == NativeRuntime.researchSubtaskToolName {
-                            result = try await runResearchSubtask(
-                                arguments: arguments,
-                                parentTaskID: id,
-                                parentOrdinal: count,
-                                config: config,
-                                catalogue: catalogue,
-                                heartbeat: heartbeat
-                            )
                         } else if let definition {
                             let callID = id + ":" + String(count)
                             var params = arguments.objectValue ?? [:]
@@ -1195,26 +1167,25 @@ actor NativeAgentEngine {
                                 "tool": .string(name), "arguments": .object(params),
                                 "intent": .string(explicit ? "explicitRequest" : "aiSuggested")
                             ], id: callID)
-                            if name == ExternalMCPManager.searchToolName, result["status"] == "completed", let toolsProvider {
-                                // Monotonically append newly discovered MCP tools at the tail to keep prefix order stable.
-                                let refreshed = await toolsProvider()
-                                if monotonicallyAppendMCPTools(refreshed, into: &catalogue) {
-                                    let updated = definitions(catalogue)
-                                    if continuingCodex && updated != available {
-                                        codex.cancel(id)
-                                        continuingCodex = false
-                                    }
-                                    if continuingClaude && updated != available {
-                                        claude.cancel(id)
-                                        continuingClaude = false
-                                    }
-                                    available = updated
-                                }
-                            }
                         } else {
                             result = ["status": "failed", "error": ["message": "工具未启用或不存在"]]
                         }
-
+                        if name == ExternalMCPManager.searchToolName, result["status"] == "completed", let toolsProvider {
+                            // Monotonically append newly discovered MCP tools at the tail to keep prefix order stable.
+                            let refreshed = await toolsProvider()
+                            if monotonicallyAppendMCPTools(refreshed, into: &catalogue) {
+                                let updated = definitions(catalogue)
+                                if continuingCodex && updated != available {
+                                    codex.cancel(id)
+                                    continuingCodex = false
+                                }
+                                if continuingClaude && updated != available {
+                                    claude.cancel(id)
+                                    continuingClaude = false
+                                }
+                                available = updated
+                            }
+                        }
                         if ["web_search", "web_read_page"].contains(name) {
                             webCoolingDown = webCoolingDown || NativeWebContext.allSourcesCoolingDown(result)
                         }
@@ -1249,15 +1220,17 @@ actor NativeAgentEngine {
                             state(id, .awaitingInput, file: file); return
                         }
                         if repeatGuard.record(tool: name, arguments: arguments, result: result) {
+                            trippedConvergence = .repeatedToolCall
+                        }
+                        if batchResults.isEmpty && trippedConvergence != nil {
                             let receipt = budgetCancellationReceipt()
                             for remainingCall in sanitizedToolCalls.dropFirst(index + 1) {
                                 messages.append(["role": "tool", "tool_call_id": remainingCall["id"] ?? "", "content": .string(receipt)])
                             }
-                            trippedConvergence = .repeatedToolCall
                             break callLoop
                         }
                         index += 1
-                        if index < preparedCalls.count && hasPendingSteers(for: id) {
+                        if batchResults.isEmpty && index < preparedCalls.count && hasPendingSteers(for: id) {
                             let receipt = steerCancellationReceipt()
                             for remainingCall in sanitizedToolCalls.dropFirst(index) {
                                 messages.append(["role": "tool", "tool_call_id": remainingCall["id"] ?? "", "content": .string(receipt)])

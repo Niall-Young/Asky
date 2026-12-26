@@ -15,11 +15,13 @@ public enum RuntimeState: Sendable, Equatable {
 public struct RuntimeLaunchConfig: Sendable {
     public var baseURL: String
     public var model: String
+    public var fastModel: String?
     public var apiKey: String
     public var localProvider: LocalAIProvider?
     public var reasoningEffort: ReasoningEffort?
     public init(baseURL: String, model: String, apiKey: String, reasoningEffort: ReasoningEffort? = nil,
-                localProvider: LocalAIProvider? = nil) {
+                localProvider: LocalAIProvider? = nil, fastModel: String? = nil) {
+        self.fastModel = fastModel
         self.localProvider = localProvider
         self.baseURL = baseURL
         self.model = model
@@ -35,6 +37,7 @@ public struct AgentHostConfig: Sendable {
     public var handshakeTimeout: Duration = .seconds(15)
     public var shutdownGrace: Duration = .seconds(2)
     public var maxToolRounds = 50
+    public var maxSubtaskToolCalls = 160
     public init() {}
 }
 
@@ -105,7 +108,7 @@ public actor AgentHost {
         var memoryContext: MemoryWriteContext
         var continuation: AsyncStream<AgentEvent>.Continuation
         var toolRounds = 0
-        var subtaskToolRounds = 0
+        var subtaskToolCalls = 0
         var effects: [String: ToolEffect] = [:]
         var pending: [String: ToolExecutionProgress] = [:]
         var hasUnverifiedWrite = false
@@ -355,7 +358,7 @@ public actor AgentHost {
             }
             let tools = await toolsProvider()
             try p.write(HostMessage.configure(baseURL: cfg.baseURL, model: cfg.model, apiKey: cfg.apiKey,
-                                              reasoningEffort: cfg.reasoningEffort, localProvider: cfg.localProvider,
+                                              reasoningEffort: cfg.reasoningEffort, localProvider: cfg.localProvider, fastModel: cfg.fastModel,
                                               tools: tools, maxToolRounds: config.maxToolRounds,
                                               capabilityGuidance: await guidanceProvider(),
                                               promptConfig: await promptConfigProvider()).encoded())
@@ -432,6 +435,9 @@ public actor AgentHost {
             } else {
                 emitAll(.error(taskID: nil, m))
             }
+        case .cancelSubtaskRead(let id, let callID):
+            guard callID.hasPrefix(id + ":sub"), tasks[id]?.pending[callID] != nil else { return }
+            toolTasks[callID]?.cancel()
         case .toolCall(let id, let callID, let tool, let args, let intent):
             await runTool(taskID: id, callID: callID, tool: tool, arguments: args, intent: intent, process: p)
         }
@@ -445,14 +451,22 @@ public actor AgentHost {
         }
         if ctx.effects[tool] == nil {
             let refreshed = await toolsProvider()
+            // Other reads can complete or the task can be cancelled while refreshing.
+            guard let current = tasks[taskID] else { return }
+            ctx = current
             for def in refreshed where ctx.effects[def.name] == nil {
                 ctx.effects[def.name] = def.effect
             }
         }
-        let isReadSubtaskCall = callID.contains(":sub") && ctx.effects[tool] == .read
+        let isReadSubtaskCall = callID.hasPrefix(taskID + ":sub")
         if isReadSubtaskCall {
-            ctx.subtaskToolRounds += 1
-            if ctx.subtaskToolRounds > 24 {
+            guard ctx.effects[tool] == .read else {
+                try? p.write(HostMessage.toolResult(callID: callID, .failure(callID, .permissionDenied,
+                    CoreLocalization.text("agent.subtask.denied"), status: .rejected)).encoded())
+                return
+            }
+            ctx.subtaskToolCalls += 1
+            if ctx.subtaskToolCalls > config.maxSubtaskToolCalls {
                 tasks[taskID] = ctx
                 try? p.write(HostMessage.toolResult(callID: callID, .failure(callID, .cancelled,
                     CoreLocalization.text("已达到自动工具轮数上限，请用户确认后继续"), status: .cancelled)).encoded())
@@ -474,7 +488,7 @@ public actor AgentHost {
         tasks[taskID] = ctx
         let request = ActionRequest(requestID: callID, tool: tool, arguments: arguments, taskID: taskID,
                                     origin: .agent(sessionID: ctx.sessionID), intent: intent)
-        emit(taskID, .toolCall(taskID: taskID, request))
+        if !isReadSubtaskCall { emit(taskID, .toolCall(taskID: taskID, request)) }
         // Run off the actor so text deltas and other tasks keep flowing while confirmation is pending.
         let handler = toolHandler
         let reconcile = ctx.onLateResult
@@ -488,7 +502,7 @@ public actor AgentHost {
             }
             guard tasks[taskID]?.pending[callID] === progress else {
                 toolTasks[callID] = nil
-                if result.readback != nil || result.status == .failed || result.status == .rejected {
+                if !isReadSubtaskCall, result.readback != nil || result.status == .failed || result.status == .rejected {
                     await reconcile?(request, result)
                 }
                 return
@@ -501,10 +515,12 @@ public actor AgentHost {
         toolTasks[callID] = nil
         tasks[taskID]?.pending[callID] = nil
         if result.status == .pendingVerification { tasks[taskID]?.hasUnverifiedWrite = true }
-        if let c = result.confirmation, result.status == .awaitingConfirmation {
-            emit(taskID, .confirmationRequired(taskID: taskID, c))
+        if !callID.hasPrefix(taskID + ":sub") {
+            if let c = result.confirmation, result.status == .awaitingConfirmation {
+                emit(taskID, .confirmationRequired(taskID: taskID, c))
+            }
+            emit(taskID, .toolResult(taskID: taskID, result))
         }
-        emit(taskID, .toolResult(taskID: taskID, result))
         do {
             let frame: Data
             do {
@@ -536,7 +552,7 @@ public actor AgentHost {
         let outcomes = ctx.pending.map { callID, progress in
             let result = progress.stop(requestID: callID)
             toolTasks[callID]?.cancel()
-            ctx.continuation.yield(.toolResult(taskID: taskID, result))
+            if !callID.hasPrefix(taskID + ":sub") { ctx.continuation.yield(.toolResult(taskID: taskID, result)) }
             return result
         }
         if interrupt {
