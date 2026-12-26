@@ -23,10 +23,20 @@ extension VoiceProvider {
     }
 }
 
+extension ModelProfile {
+    var voiceProvider: VoiceProvider? {
+        let provider = VoiceProvider.inferred(from: configuration.baseURL)
+        // A built-in chat service without an ASR endpoint is not a custom transcription service.
+        return provider == .custom && resolvedProviderID != "custom" ? nil : provider
+    }
+}
+
 extension VoiceModelSettings {
     mutating func select(_ profile: ModelProfile) {
+        let previous = profileID
         profileID = profile.id
-        existingModel = VoiceProvider.inferred(from: profile.configuration.baseURL).defaultModel
+        guard let provider = profile.voiceProvider else { existingModel = ""; return }
+        existingModel = previous == profile.id ? provider.resolvedModel(existingModel) : provider.defaultModel
     }
 }
 
@@ -58,6 +68,7 @@ struct VoiceProviderDraft: Equatable {
             return try VoiceServiceProfile(endpoint: address.isEmpty ? provider.endpoint : address,
                                            model: provider.defaultModel, appID: appID, resourceID: resourceID)
         }
-        return try VoiceServiceProfile(endpoint: provider == .custom ? address : provider.endpoint, model: model)
+        return try VoiceServiceProfile(endpoint: provider == .custom ? address : provider.endpoint,
+                                       model: provider.resolvedModel(model))
     }
 }

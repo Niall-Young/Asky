@@ -3,6 +3,26 @@ import Testing
 @testable import ToolService
 
 struct VoiceTranscriptionTests {
+    @Test func modelChoicesMatchRequestAndRecoverFromOldSettings() throws {
+        for provider in VoiceProvider.allCases where provider != .custom {
+            let url = try #require(URL(string: provider.endpoint))
+            #expect(VoiceProvider.inferred(from: url) == provider)
+            #expect(provider.modelPresets.first == provider.defaultModel)
+            for model in provider.modelPresets + ["", "obsolete-model"] {
+                let profile = try VoiceServiceProfile.existing(baseURL: url, model: model)
+                #expect(profile.url == url)
+                #expect(profile.model == (provider.modelPresets.contains(model) ? model : provider.defaultModel))
+            }
+        }
+        let flashURL = try #require(URL(string: "https://openspeech.bytedance.com"))
+        let flash = try VoiceServiceProfile.existing(baseURL: flashURL, model: "whisper-1")
+        #expect(flash.url.absoluteString == VoiceProvider.volcengine.endpoint)
+        #expect(flash.resourceID == VoiceServiceProfile.flashResource)
+        let custom = try #require(URL(string: "https://voice.example.org/v1"))
+        #expect(VoiceProvider.custom.modelPresets.isEmpty)
+        #expect(try VoiceServiceProfile.existing(baseURL: custom, model: "private/asr").model == "private/asr")
+    }
+
     @Test func waveHeaderAndResampling() throws {
         for rate in [16_000, 44_100, 48_000] {
             let samples = (0..<rate).map { Float(sin(Double($0) * 440 * 2 * .pi / Double(rate)) * 0.5) }

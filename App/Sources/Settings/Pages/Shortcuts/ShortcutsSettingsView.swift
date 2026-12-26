@@ -156,6 +156,7 @@ struct ShortcutsSettingsView: View {
 struct GlobalShortcutRow: View {
     @Bindable var app: AppModel
     let slot: GlobalHotKeySlot
+    var title: String? = nil
 
     var body: some View {
         if let id = slot.commandID {
@@ -163,12 +164,11 @@ struct GlobalShortcutRow: View {
         } else {
             let coordinator = app.shortcutCoordinator
             SettingsShortcutRow(
-                title: slot.localizedTitle,
+                title: title ?? slot.localizedTitle,
                 label: slot.shortcut(in: app.preferences).label,
                 status: coordinator.status(for: slot),
                 allowsDoubleTapModifier: true,
                 onClear: slot == .voiceInput ? { coordinator.clearGlobal(slot) } : nil,
-                trailingToggle: slot == .voiceInput ? $app.preferences.voiceInputEnabled : nil,
                 onRecordingChange: { app.onHotKeyRecordingChange?($0) },
                 apply: { code, modifiers, label in
                     coordinator.applyGlobal(slot, code: code, modifiers: modifiers, label: label)

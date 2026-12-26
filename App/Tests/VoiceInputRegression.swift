@@ -43,6 +43,7 @@ enum VoiceInputRegression {
         NSApplication.shared.setActivationPolicy(.prohibited)
         try await shortcuts()
         try await recognitionSettings()
+        try await modelControls()
         try await externalLifecycle()
         try await permissions()
         gesturesAndEnvelope()
@@ -135,6 +136,11 @@ enum VoiceInputRegression {
         precondition(settings.existingModel == "whisper-large-v3-turbo")
         _ = try await app.transcriptionClient(settings)
         settings.existingModel = "whisper-1"
+        settings.select(model)
+        precondition(settings.existingModel == VoiceProvider.groq.defaultModel)
+        settings.existingModel = "whisper-large-v3"
+        settings.select(model)
+        precondition(settings.existingModel == "whisper-large-v3")
         var draft = VoiceProviderDraft(settings: settings)
         draft.appID = "12345"
         draft.key = "voice-private-fixture"
@@ -168,6 +174,75 @@ enum VoiceInputRegression {
         let reopened = try AppModel(root: root)
         precondition(reopened.preferences.voiceModel == settings)
         reopened.stopForTermination()
+    }
+
+    static func modelControls() async throws {
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        defer { app.stopForTermination() }
+        app.settingsRouter.selectedTab = .voiceInput
+        let window = SettingsWindow.make(app: app)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.setContentSize(NSSize(width: 800, height: 1180))
+        let host = window.contentView!
+        func controls() async throws -> [NSView] {
+            try await Task.sleep(for: .milliseconds(100))
+            host.layoutSubtreeIfNeeded()
+            precondition(!window.isVisible && !NSApp.isActive)
+            return descendants(host)
+        }
+        let initial = try await controls()
+        let recorders = initial.compactMap { $0 as? HotKeyRecorderField }
+        precondition(recorders.count == 1 && recorders[0].label == app.preferences.voiceInputHotKey.label)
+        if let toggle = initial.compactMap({ $0 as? NSSwitch }).first {
+            let gap = toggle.convert(toggle.bounds, to: host).midY - recorders[0].convert(recorders[0].bounds, to: host).midY
+            precondition(abs(gap) >= SettingsMetrics.rowMinHeight, "Enable and shortcut must occupy separate rows")
+        }
+        let customID = "local-speech-model"
+        for provider in VoiceProvider.allCases {
+            let address = provider == .custom ? "https://example.org/transcribe" : provider.endpoint
+            let saved = try VoiceServiceProfile(endpoint: address, model: customID)
+            var settings = VoiceModelSettings()
+            settings.source = .dedicated
+            settings.provider = provider
+            settings.connections[provider.rawValue] = saved
+            app.preferences.voiceModel = settings
+            let views = try await controls()
+            let choices = views.compactMap { $0 as? SettingsChoiceAnchorView }
+            let inputs = views.compactMap { $0 as? NSTextField }.filter { $0.isEditable && $0.stringValue == customID }
+            let expected = provider == .custom ? customID : provider.defaultModel
+            precondition(settings.connection?.model == expected && VoiceProviderDraft(settings: settings).model == expected)
+            if provider == .custom {
+                precondition(inputs.count == 1 && choices.count == 3, "Custom models only have a text field")
+            } else {
+                let menus = choices.filter { $0.itemTitles == provider.modelPresets }
+                precondition(inputs.isEmpty && menus.count == 1 && menus[0].selectedIndex == 0)
+            }
+        }
+        for address in ["https://api.openai.com/v1", "https://api.groq.com/openai/v1", "https://api.siliconflow.cn/v1",
+                        "https://openspeech.bytedance.com", "https://example.org/v1"] {
+            let url = URL(string: address)!
+            let profile = ModelProfile(provider: "custom", configuration: ModelConfiguration(
+                baseURL: url, modelName: "chat", credentialRef: "fixture"))
+            app.upsertModelProfile(profile)
+            app.preferences.voiceModel.source = .existing
+            app.preferences.voiceModel.select(profile)
+            let provider = VoiceProvider.inferred(from: url)
+            let views = try await controls()
+            let choices = views.compactMap { $0 as? SettingsChoiceAnchorView }
+            let inputs = views.compactMap { $0 as? NSTextField }.filter { $0.isEditable && $0.stringValue == provider.defaultModel }
+            if provider == .custom {
+                precondition(inputs.count == 1 && choices.count == 3)
+            } else {
+                let menu = choices.first { $0.itemTitles == provider.modelPresets }
+                precondition(inputs.isEmpty && menu?.selectedIndex == 0)
+                menu?.selectItem(at: provider.modelPresets.count - 1)
+                precondition(app.preferences.voiceModel.existingModel == provider.modelPresets.last)
+            }
+        }
     }
 
     static func externalLifecycle() async throws {

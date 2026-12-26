@@ -17,18 +17,27 @@ public enum VoiceProvider: String, Codable, Sendable, CaseIterable {
         }
     }
 
-    public var defaultModel: String {
+    public var modelPresets: [String] {
         switch self {
-        case .volcengine: "bigmodel"
-        case .openAI: "gpt-4o-mini-transcribe"
-        case .groq: "whisper-large-v3-turbo"
-        case .siliconFlow: "FunAudioLLM/SenseVoiceSmall"
-        case .custom: "whisper-1"
+        case .volcengine: ["bigmodel"]
+        case .openAI: ["gpt-4o-mini-transcribe", "gpt-transcribe", "gpt-4o-transcribe", "whisper-1"]
+        case .groq: ["whisper-large-v3-turbo", "whisper-large-v3"]
+        case .siliconFlow: ["FunAudioLLM/SenseVoiceSmall", "TeleAI/TeleSpeechASR"]
+        case .custom: []
         }
+    }
+
+    public var defaultModel: String { modelPresets.first ?? "whisper-1" }
+
+    /// Older configurations allowed arbitrary IDs even for built-in services.
+    public func resolvedModel(_ model: String) -> String {
+        let options = modelPresets
+        return options.isEmpty || options.contains(model) ? model : defaultModel
     }
 
     public static func inferred(from url: URL) -> Self {
         switch url.host?.lowercased() {
+        case "openspeech.bytedance.com": .volcengine
         case "api.openai.com": .openAI
         case "api.groq.com": .groq
         case "api.siliconflow.cn", "api.siliconflow.com": .siliconFlow
@@ -46,7 +55,11 @@ public struct VoiceModelSettings: Codable, Equatable, Sendable {
     public var connections: [String: VoiceServiceProfile] = [:]
 
     public init() {}
-    public var connection: VoiceServiceProfile? { connections[provider.rawValue] }
+    public var connection: VoiceServiceProfile? {
+        guard var profile = connections[provider.rawValue] else { return nil }
+        profile.model = provider.resolvedModel(profile.model)
+        return profile
+    }
 }
 
 public enum TranscriptionError: Error, Equatable, Sendable {
@@ -55,7 +68,7 @@ public enum TranscriptionError: Error, Equatable, Sendable {
 
 public struct VoiceServiceProfile: Codable, Equatable, Sendable {
     public let url: URL
-    public let model: String
+    public fileprivate(set) var model: String
     public let appID: String
     public let resourceID: String
     public static let flashResource = "volc.bigasr.auc_turbo"
@@ -84,7 +97,12 @@ public struct VoiceServiceProfile: Codable, Equatable, Sendable {
     }
 
     public static func existing(baseURL: URL, model: String) throws -> Self {
+        let provider = VoiceProvider.inferred(from: baseURL)
         var url = baseURL
+        if provider == .volcengine {
+            if url.path.isEmpty || url.path == "/" { url.appendPathComponent("api/v3/auc/bigmodel/recognize/flash") }
+            return try Self(endpoint: url.absoluteString, model: provider.defaultModel, resourceID: flashResource)
+        }
         for suffix in ["/chat/completions", "/responses"] where url.path.hasSuffix(suffix) {
             for _ in suffix.split(separator: "/") { url.deleteLastPathComponent() }
         }
@@ -92,6 +110,6 @@ public struct VoiceServiceProfile: Codable, Equatable, Sendable {
             if url.path.isEmpty || url.path == "/" { url.appendPathComponent("v1") }
             url.appendPathComponent("audio/transcriptions")
         }
-        return try Self(endpoint: url.absoluteString, model: model)
+        return try Self(endpoint: url.absoluteString, model: provider.resolvedModel(model))
     }
 }

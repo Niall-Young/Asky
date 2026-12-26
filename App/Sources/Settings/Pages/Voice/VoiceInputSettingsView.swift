@@ -17,7 +17,11 @@ struct VoiceInputSettingsView: View {
         SettingsPageScaffold(tab: .voiceInput) {
             SettingsForm {
                 Section {
-                    GlobalShortcutRow(app: app, slot: .voiceInput)
+                    Toggle(L10n.text("启用语音输入"), isOn: $app.preferences.voiceInputEnabled)
+                    GlobalShortcutRow(app: app, slot: .voiceInput, title: L10n.text("全局快捷键"))
+                        .disabled(!app.preferences.voiceInputEnabled)
+                        .allowsHitTesting(app.preferences.voiceInputEnabled)
+                        .opacity(app.preferences.voiceInputEnabled ? 1 : 0.5)
                     FeaturePermissionRow(permission: .microphone, toast: app.settingsToast)
                     if settings.source == .system {
                         FeaturePermissionRow(permission: .speechRecognition, toast: app.settingsToast)
@@ -51,8 +55,13 @@ struct VoiceInputSettingsView: View {
     private func changeSource(_ source: VoiceModelSource) {
         var next = settings
         next.source = source
-        if source == .existing, next.profileID == nil, let first = profiles.first {
-            next.select(first)
+        if source == .existing {
+            let available = profiles
+            if let selected = available.first(where: { $0.id == next.profileID }) {
+                next.select(selected)
+            } else if next.profileID == nil, let first = available.first(where: { $0.voiceProvider != nil }) {
+                next.select(first)
+            }
         }
         app.preferences.voiceModel = next
     }
@@ -75,9 +84,13 @@ struct VoiceInputSettingsView: View {
                     app.preferences.voiceModel.select(profile)
                 }), options: selected == nil ? [("", L10n.text("选择供应商"))] + options : options)
             }
-            if selected != nil {
-                VoiceModelField(model: $app.preferences.voiceModel.existingModel)
-                actions
+            if let selected {
+                if let provider = selected.voiceProvider {
+                    VoiceModelField(provider: provider, model: $app.preferences.voiceModel.existingModel)
+                    actions
+                } else {
+                    LabeledContent(L10n.text("模型"), value: L10n.text("不可用"))
+                }
             }
         }
     }
@@ -87,11 +100,10 @@ struct VoiceInputSettingsView: View {
             SettingsChoice(selection: $app.preferences.voiceModel.provider,
                            options: VoiceProvider.allCases.map { ($0, $0.title) })
         }
+        VoiceModelField(provider: provider, model: $draft.model)
         if provider == .volcengine {
             SettingsTextField("App ID", text: $draft.appID)
             SettingsTextField("Resource ID", text: $draft.resourceID)
-        } else {
-            VoiceModelField(model: $draft.model)
         }
         if provider == .custom || provider == .volcengine {
             SettingsTextField(L10n.text("API 地址"), text: $draft.endpoint,
@@ -159,17 +171,16 @@ struct VoiceInputSettingsView: View {
 }
 
 private struct VoiceModelField: View {
+    let provider: VoiceProvider
     @Binding var model: String
 
     var body: some View {
-        let models = [VoiceProvider.openAI.defaultModel, "whisper-1", VoiceProvider.groq.defaultModel,
-                      VoiceProvider.siliconFlow.defaultModel]
-        LabeledContent(L10n.text("模型")) {
-            HStack(spacing: 4) {
-                SettingsInputField(L10n.text("模型"), text: $model).frame(width: 228)
-                SettingsChoice(selection: $model, options: models.map { ($0, $0) },
-                               triggerLabel: AnyView(Image(mingCute: "chevron.down", size: 16)
-                                .frame(width: 28, height: 28).accessibilityLabel(L10n.text("选择模型"))))
+        if provider == .custom {
+            SettingsTextField(L10n.text("模型"), text: $model)
+        } else {
+            LabeledContent(L10n.text("模型")) {
+                SettingsChoice(selection: Binding(get: { provider.resolvedModel(model) }, set: { model = $0 }),
+                               options: provider.modelPresets.map { ($0, $0) })
             }
         }
     }

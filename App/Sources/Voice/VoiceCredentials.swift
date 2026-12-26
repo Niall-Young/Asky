@@ -70,7 +70,8 @@ extension AppModel {
         switch settings.source {
         case .system: throw TranscriptionError.configuration
         case .existing:
-            guard let profile = voiceProfiles.first(where: { $0.id == settings.profileID }) else {
+            guard let profile = voiceProfiles.first(where: { $0.id == settings.profileID }),
+                  let provider = profile.voiceProvider else {
                 throw TranscriptionError.configuration
             }
             let config = profile.configuration
@@ -78,7 +79,7 @@ extension AppModel {
             guard let key = try? await readModelCredential(account: config.credentialRef) else {
                 throw TranscriptionError.credential
             }
-            return try VoiceTranscriptionClient(provider: .custom, profile: target, key: key)
+            return try VoiceTranscriptionClient(provider: provider, profile: target, key: key)
         case .dedicated:
             guard let profile = settings.connection else { throw TranscriptionError.configuration }
             let key = draftKey.isEmpty ? try await VoiceCredentials().key(for: settings.provider, profile: profile) : draftKey
