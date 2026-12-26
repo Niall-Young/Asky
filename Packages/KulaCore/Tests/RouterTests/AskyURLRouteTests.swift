@@ -62,6 +62,7 @@ import Testing
         ("model", .model),
         ("quickActions", .quickActions),
         ("agent", .agent),
+        ("voiceInput", .voiceInput),
         ("dataAndMCP", .dataAndMCP),
         ("dataandmcp", .dataAndMCP),
         ("data-and-mcp", .dataAndMCP),

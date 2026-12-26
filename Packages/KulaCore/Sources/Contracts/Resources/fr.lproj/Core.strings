@@ -743,3 +743,6 @@
 "memory.soul.update" = "Mettez à jour SOUL.md pour le prochain échange uniquement sur demande explicite de changement de personnalité, d’appellation, de style ou de principes durables.";
 "agent.subtask.denied" = "Les sous-tâches en arrière-plan ne peuvent pas écrire ni effectuer d’actions nécessitant une autorisation. Demandez à l’assistant principal de consulter l’utilisateur.";
 "当前同时运行的任务已达上限，请稍候再发" = "Limite de tâches parallèles atteinte, veuillez patienter";
+
+"麦克风" = "Microphone";
+"语音识别" = "Reconnaissance vocale";

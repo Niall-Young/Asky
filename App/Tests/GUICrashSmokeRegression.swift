@@ -52,7 +52,7 @@ enum GUICrashSmokeRegression {
         let host = NSHostingView(rootView: rootView)
         host.frame = NSRect(origin: .zero, size: size)
         window.contentView = host
-        window.orderBack(nil)
+        precondition(!window.isVisible)
         host.layoutSubtreeIfNeeded()
         window.displayIfNeeded()
         pumpRunLoop(0.06)
@@ -210,13 +210,27 @@ enum GUICrashSmokeRegression {
         let app = try AppModel(root: tempRoot)
         let window = SettingsWindow.make(app: app)
         window.isReleasedWhenClosed = false
-        window.orderBack(nil)
+        precondition(!window.isVisible)
 
+        precondition(SettingsSidebarGroup.intelligence.tabs.contains(.voiceInput))
+        precondition(SettingsSearchIndex.search("ASR", app: app).contains { $0.destination == .tab(.voiceInput) })
         for tab in SettingsTab.allCases {
             app.settingsRouter.selectedTab = tab
             pumpRunLoop(0.04)
             window.contentView?.layoutSubtreeIfNeeded()
+            if tab == .voiceInput {
+                for source in VoiceModelSource.allCases {
+                    app.preferences.voiceModel.source = source
+                    for provider in VoiceProvider.allCases where source == .dedicated {
+                        app.preferences.voiceModel.provider = provider
+                        pumpRunLoop(0.05)
+                        window.contentView?.layoutSubtreeIfNeeded()
+                    }
+                    pumpRunLoop(0.05)
+                }
+            }
             window.displayIfNeeded()
+            precondition(!window.isVisible && !NSApp.isActive)
         }
         window.close()
 
@@ -269,7 +283,7 @@ enum GUICrashSmokeRegression {
 
     static func main() {
         let app = NSApplication.shared
-        app.setActivationPolicy(.accessory)
+        app.setActivationPolicy(.prohibited)
         Task { @MainActor in
             do {
                 print("Running GUICrashSmokeRegression...")

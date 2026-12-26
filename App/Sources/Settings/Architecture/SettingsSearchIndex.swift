@@ -262,6 +262,14 @@ enum SettingsSearchIndex {
             destination: .tab(.model)
         ))
 
+        items.append(SettingsSearchItem(
+            id: "voice-input", title: SettingsTab.voiceInput.title,
+            breadcrumb: SettingsSidebarGroup.intelligence.title, iconAsset: SettingsTab.voiceInput.iconAsset,
+            keywords: [loc("语音光效"), loc("语音识别模型"), loc("火山引擎（豆包语音）"), "voice", "speech",
+                       "ASR", "dictation", "Whisper", "Groq", "SiliconFlow", "麦克风", "听写"] + VoiceGlowStyle.allCases.map(\.title),
+            destination: .tab(.voiceInput)
+        ))
+
         // MARK: Agent
         let agentCrumb = SettingsTab.agent.title
         items += [

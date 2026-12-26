@@ -25,7 +25,7 @@ enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
         case .core: [.general, .shortcuts, .permissions, .iCloudSync]
         case .launcher: [.apps, .builtIn, .commands, .systemActions, .systemSettings, .settingsPages, .quicklinks, .shortcutAliases]
         case .features: [.clipboard, .screenshot, .snippets, .notepad, .calendar, .contacts, .colorPicker, .chrome, .search, .windows, .calculator, .terminal]
-        case .intelligence: [.model, .quickActions, .agent, .aiCapabilities, .dataAndMCP, .mcp]
+        case .intelligence: [.model, .quickActions, .agent, .voiceInput, .aiCapabilities, .dataAndMCP, .mcp]
         case .system: [.extensions, .usage, .backup, .about]
         }
     }
@@ -39,7 +39,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
     case extensions
     case settingsPages
     case shortcuts = "hotkey"
-    case model, quickActions
+    case model, quickActions, voiceInput
     case aiCapabilities
     case agent = "data"
     case dataAndMCP = "sources"
@@ -79,6 +79,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .shortcuts: NSLocalizedString("快捷键", comment: "")
         case .model: NSLocalizedString("模型配置", comment: "")
         case .quickActions: L10n.text("快速操作", table: .quickActions)
+        case .voiceInput: L10n.text("语音输入")
         case .agent: NSLocalizedString("智能体", comment: "")
         case .aiCapabilities: NSLocalizedString("AI 能力", comment: "")
         case .dataAndMCP: DataAndMCPSection.sources.title
@@ -116,6 +117,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .terminal: L10n.text("从启动器在常用终端中执行命令")
         case .model: L10n.text("连接本机 AI 或管理 API 供应商")
         case .quickActions: L10n.text("选中文字，快速翻译、改写或总结")
+        case .voiceInput: L10n.text("设置语音快捷键、识别模型和光效")
         case .agent: L10n.text("自定义智能体的个性、记忆和执行权限")
         case .aiCapabilities: L10n.text("选择 AI 可以使用的技能和命令行工具")
         case .dataAndMCP: L10n.text("选择 AI 和工具可以访问的数据来源")
@@ -127,8 +129,9 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
-    var sidebarIconAsset: String { "SettingsSidebar-" + rawValue }
-    var headerIconAsset: String { "SettingsHeader-" + rawValue }
+    private var artworkName: String { self == .voiceInput ? "VoiceInput" : rawValue }
+    var sidebarIconAsset: String { "SettingsSidebar-" + artworkName }
+    var headerIconAsset: String { "SettingsHeader-" + artworkName }
 
     /// Light or dark tiles that blur into dark surfaces need a hairline rim to stay defined.
     var iconNeedsDarkSurfaceRim: Bool {
@@ -148,7 +151,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .quicklinks: "MingCute-link"
         case .shortcutAliases: "MingCute-layers"
         case .calculator: "Calculator"
-        case .usage, .notepad, .calendar, .contacts, .screenshot, .iCloudSync: sidebarIconAsset
+        case .usage, .notepad, .calendar, .contacts, .screenshot, .iCloudSync, .voiceInput: sidebarIconAsset
         case .backup: "MingCute-transfer_vertical"
         case .settingsPages: "MingCute-settings_3"
         case .systemSettings: "MingCute-tool"

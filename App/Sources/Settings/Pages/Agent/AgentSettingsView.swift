@@ -145,6 +145,7 @@ struct AgentSettingsView: View {
                 AgentReplyNotificationRow(app: app)
                     .settingsHighlightTarget("agent-reply-notifications", router: app.settingsRouter)
             }
+
             AgentPersonalizationSection(app: app)
 
             Section(NSLocalizedString("执行权限", comment: "")) {

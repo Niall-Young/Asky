@@ -1970,6 +1970,32 @@ def check_gui_drawing_and_recursion_safety(root: Path) -> list[str]:
     return errors
 
 
+def check_voice_permissions(root: Path) -> list[str]:
+    """Rule E19: Keep TCC descriptions and hardened-runtime audio input on the Asky target."""
+    project = (root / 'project.yml').read_text(encoding='utf-8')
+    target = re.search(r'(?ms)^  Asky:\n(.*?)(?=^  \S|\Z)', project)
+    body = target[1] if target else ''
+    info = re.search(r'(?ms)^    info:\n(.*?)(?=^    \S|\Z)', body)
+    entitlements = re.search(r'(?ms)^    entitlements:\n(.*?)(?=^    \S|\Z)', body)
+    keys = ('NSMicrophoneUsageDescription', 'NSSpeechRecognitionUsageDescription')
+    errors = []
+    for key in keys:
+        value = re.search(rf'(?m)^        {key}:[ \t]*([^\n#]*)', info[1] if info else '')
+        if not value or not value[1].strip(' "\''):
+            errors.append(f'project.yml: [E19] missing Asky {key}')
+    if not entitlements or not re.search(
+        r'(?m)^        com\.apple\.security\.device\.audio-input: +true *$', entitlements[1]
+    ):
+        errors.append('project.yml: [E19] Asky requires the audio-input entitlement')
+    for language in BUNDLED_LANGUAGES:
+        path = root / f'App/Resources/{language}.lproj/InfoPlist.strings'
+        values = dict(STRINGS_ENTRY.findall(path.read_text(encoding='utf-8'))) if path.is_file() else {}
+        for key in keys:
+            if not values.get(key, '').strip():
+                errors.append(f'{path.relative_to(root)}: [E19] missing {key}')
+    return errors
+
+
 def check_subagent_and_parallel_invariants(root: Path) -> list[str]:
     """Rule E35: Guard subagent 1-level read-only boundary, bounded ConcurrencyLimiter TaskGroups, and zero-residency forms."""
     errors: list[str] = []
@@ -2157,6 +2183,7 @@ def run_all_checks(root: Path) -> list[str]:
         check_menu_navigation_and_settings_bindings,
         check_resource_and_timer_leak_guards,
         check_gui_drawing_and_recursion_safety,
+        check_voice_permissions,
         check_subagent_and_parallel_invariants,
     ]
     errors: list[str] = []

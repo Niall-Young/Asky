@@ -3,3 +3,5 @@
 "NSContactsUsageDescription" = "AskyはこのMacで連絡先を検索し、ユーザーが開始したタスクで連絡先を確認します。";
 "NSAppleEventsUsageDescription" = "Askyは、ブラウザのタブの一覧表示と切り替え、および許可されたメモフォルダ内での検索と追記に使用します。";
 "NSBluetoothAlwaysUsageDescription" = "AskyはBluetoothを使用してペアリング済みのヘッドフォンの接続状態を確認し、操作に応じて接続または切断します。";
+"NSMicrophoneUsageDescription" = "Asky は音声入力の開始時にマイク音声を取得し、リアルタイムでテキストに変換します。";
+"NSSpeechRecognitionUsageDescription" = "Asky はシステムの音声認識を使用して、音声をリアルタイムでテキストに変換します。";

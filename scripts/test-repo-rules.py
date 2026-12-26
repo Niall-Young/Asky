@@ -112,6 +112,21 @@ class SigningTests(unittest.TestCase):
 
 
 class RepoRulesTests(unittest.TestCase):
+    def test_voice_permissions_require_app_descriptions_and_every_locale(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            project = root / 'project.yml'
+            project.write_text('  Other:\n    info:\n        NSMicrophoneUsageDescription: Other\n'
+                               '  Asky:\n    info:\n        NSMicrophoneUsageDescription: ""\n'
+                               '        NSSpeechRecognitionUsageDescription: Speech\n'
+                               '    entitlements:\n        com.apple.security.device.audio-input: false\n')
+            table = root / 'App/Resources/en.lproj/InfoPlist.strings'
+            table.parent.mkdir(parents=True)
+            table.write_text('"NSMicrophoneUsageDescription" = "Record";\n')
+            errors = rules.check_voice_permissions(root)
+            self.assertEqual(len(errors), 2 + len(rules.BUNDLED_LANGUAGES) * 2 - 1)
+            self.assertTrue(any('en.lproj' in e and 'NSSpeechRecognitionUsageDescription' in e for e in errors))
+
     def test_e1_toolservice_boundary_catches_direct_system_calls(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

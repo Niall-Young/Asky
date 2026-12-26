@@ -224,6 +224,8 @@ final class AppModel {
     var windowSearchHotKeyStatus = ""
     var clipboardHotKeyStatus = ""
     var agentHotKeyStatus = ""
+    var voiceInputHotKeyStatus = ""
+    let voiceInputController: VoiceInputController
     var menuSearchHotKeyStatus = ""
     var panelHotKeyStatuses: [PanelCommand: String] = [:]
     var windowCommandHotKeyErrors: [WindowTilingCommandID: String] = [:]
@@ -358,7 +360,11 @@ final class AppModel {
                 || preferences.hiddenShortcutNames != oldValue.hiddenShortcutNames {
                 onLauncherVisibilityChange?()
             }
-            if featuresChanged || preferences.menuSearchHotKey != oldValue.menuSearchHotKey
+            if preferences.voiceGlowStyle != oldValue.voiceGlowStyle { voiceInputController.glowStyle = preferences.voiceGlowStyle }
+            let voiceChanged = preferences.voiceInputHotKey != oldValue.voiceInputHotKey
+                || preferences.voiceInputEnabled != oldValue.voiceInputEnabled
+            if voiceChanged || preferences.voiceModel != oldValue.voiceModel { voiceInputController.forceTeardown() }
+            if voiceChanged || featuresChanged || preferences.menuSearchHotKey != oldValue.menuSearchHotKey
                 || preferences.launcherHotKey != oldValue.launcherHotKey
                 || preferences.agentHotKey != oldValue.agentHotKey
                 || preferences.windowSearchHotKey != oldValue.windowSearchHotKey
@@ -942,7 +948,8 @@ final class AppModel {
         preferences.hasInitializedLoginItem = true
     }
 
-    init(root: URL = LocalStore.defaultRoot) throws {
+    init(root: URL = LocalStore.defaultRoot, voiceInputController: VoiceInputController = .init()) throws {
+        self.voiceInputController = voiceInputController
         AppDialogPresenter.installIfNeeded()
         let store = try LocalStore(root: root)
         try SettingsPreferences.migrateBuiltInFeatures(in: store)
@@ -994,6 +1001,7 @@ final class AppModel {
         settings = loadedSettings
         let savedPreferences = store.codableSetting(SettingsPreferences.key, as: SettingsPreferences.self) ?? SettingsPreferences()
         preferences = savedPreferences
+        voiceInputController.glowStyle = savedPreferences.voiceGlowStyle
         SurfaceCompatibility.state.liquidGlassEnabled = savedPreferences.liquidGlass
         BrandTheme.shared.color = BrandColor(rawValue: savedPreferences.brandColor) ?? .purple
         launchLanguage = savedPreferences.language
@@ -1084,6 +1092,7 @@ final class AppModel {
                 await self.reloadPluginLogos()
             }
         }
+        configureVoiceRecognition()
         registerLocalFaviconProvider()
         Self.active = self
     }
@@ -1140,6 +1149,7 @@ final class AppModel {
     }
 
     func stopForTermination() {
+        voiceInputController.forceTeardown()
         guard !shuttingDown else { return }
         shuttingDown = true
         terminal.stop()

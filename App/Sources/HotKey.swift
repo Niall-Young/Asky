@@ -231,6 +231,10 @@ final class HotKey {
     private var doubleTapModifier: DoubleTapModifier?
     private static var handler: EventHandlerRef?
     private let action: () -> Void
+    private let onRelease: (() -> Void)?
+    private(set) var pressedSince: TimeInterval?
+    private static var holdTask: Task<Void, Never>?
+    private static weak var heldModifier: HotKey?
     private static var instances: [UInt32: WeakBox] = [:]
     private static var nextID: UInt32 = 1
 
@@ -239,10 +243,12 @@ final class HotKey {
     private static var globalDoubleTapMonitor: Any?
     private static var localDoubleTapMonitor: Any?
 
-    init(keyCode: UInt32 = UInt32(kVK_Space), modifiers: UInt32 = UInt32(optionKey), action: @escaping () -> Void) throws {
+    init(keyCode: UInt32 = UInt32(kVK_Space), modifiers: UInt32 = UInt32(optionKey),
+         onRelease: (() -> Void)? = nil, action: @escaping () -> Void) throws {
         self.keyCode = keyCode
         self.modifiers = modifiers
         self.action = action
+        self.onRelease = onRelease
         if keyCode == DoubleTapModifier.sentinelKeyCode {
             guard let modifier = DoubleTapModifier(carbonModifier: modifiers) else {
                 throw Failure.failed(OSStatus(paramErr))
@@ -259,18 +265,22 @@ final class HotKey {
         let id = Self.nextID
         Self.nextID += 1
         if Self.handler == nil {
-            var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+            var specs = [kEventHotKeyPressed, kEventHotKeyReleased].map {
+                EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32($0))
+            }
             let status = InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
                 var hk = EventHotKeyID()
                 GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
                                   MemoryLayout<EventHotKeyID>.size, nil, &hk)
                 let id = hk.id
+                let released = GetEventKind(event) == UInt32(kEventHotKeyReleased)
                 MainActor.assumeIsolated {
                     HotKey.doubleTapDetector.cancel()
-                    HotKey.instances[id]?.value?.action()
+                    guard let binding = HotKey.instances[id]?.value else { return }
+                    if released { binding.release() } else { binding.press() }
                 }
                 return noErr
-            }, 1, &spec, nil, &Self.handler)
+            }, specs.count, &specs, nil, &Self.handler)
             guard status == noErr else { throw Failure.failed(status) }
         }
         let reg = RegisterEventHotKey(keyCode, modifiers, EventHotKeyID(signature: OSType(0x4B554C41), id: id),
@@ -286,10 +296,31 @@ final class HotKey {
         Self.instances[id] = WeakBox(self)
     }
 
+    private func press(since time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        if onRelease != nil {
+            guard pressedSince == nil else { return }
+            pressedSince = time
+        }
+        action()
+    }
+
+    func release() {
+        if Self.heldModifier === self { Self.heldModifier = nil }
+        guard pressedSince != nil else { return }
+        pressedSince = nil
+        onRelease?()
+    }
+
     isolated deinit { unregister() }
 
     func unregister() {
+        pressedSince = nil
+        if Self.heldModifier === self { Self.heldModifier = nil }
         if let modifier = doubleTapModifier {
+            if Self.doubleTapDetector.pendingModifier == modifier {
+                Self.holdTask?.cancel()
+                Self.doubleTapDetector.cancel()
+            }
             if let box = Self.doubleTapInstances[modifier], box.value == nil || box.value === self {
                 Self.doubleTapInstances.removeValue(forKey: modifier)
             }
@@ -380,13 +411,35 @@ final class HotKey {
         lastInterveningEventTime: TimeInterval? = nil
     ) {
         guard !doubleTapInstances.isEmpty else { return }
+        holdTask?.cancel()
+        holdTask = nil
+        if let binding = heldModifier, let modifier = binding.doubleTapModifier {
+            if !flags.contains(modifier.eventFlag) {
+                heldModifier = nil
+                binding.release()
+            }
+            return
+        }
         if let triggered = doubleTapDetector.handleFlagsChanged(
             flags: flags,
             keyCode: keyCode,
             timestamp: timestamp,
             lastInterveningEventTime: lastInterveningEventTime
         ) {
-            doubleTapInstances[triggered]?.value?.action()
+            let binding = doubleTapInstances[triggered]?.value
+            binding?.press()
+            binding?.release()
+        } else if case .secondDown(let modifier, let first, let down) = doubleTapDetector.phase,
+                  let binding = doubleTapInstances[modifier]?.value, binding.onRelease != nil {
+            let phase = doubleTapDetector.phase
+            holdTask = Task { @MainActor [weak binding] in
+                try? await Task.sleep(for: .milliseconds(240))
+                guard !Task.isCancelled, let binding, doubleTapDetector.phase == phase,
+                      (latestInterveningEventTime() ?? 0) <= first + 0.001 else { return }
+                doubleTapDetector.cancel()
+                heldModifier = binding
+                binding.press(since: down)
+            }
         }
     }
 }

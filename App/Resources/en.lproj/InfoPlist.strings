@@ -3,3 +3,5 @@
 "NSContactsUsageDescription" = "Asky searches contacts on this Mac and identifies contacts for tasks you initiate.";
 "NSAppleEventsUsageDescription" = "Asky lists and switches browser tabs, and searches and appends content in authorized Notes folders.";
 "NSBluetoothAlwaysUsageDescription" = "Asky uses Bluetooth to check the connection status of paired headphones and to connect or disconnect them at your request.";
+"NSMicrophoneUsageDescription" = "Asky captures microphone audio to transcribe your speech into text in real time when you start voice input.";
+"NSSpeechRecognitionUsageDescription" = "Asky uses system speech recognition to transcribe your voice into text in real time.";

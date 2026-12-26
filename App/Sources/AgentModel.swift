@@ -171,7 +171,10 @@ final class AgentModel {
     var pastedTexts: [MessagePastedText] = []
     var capabilityTags: [MessageCapabilityTag] = []
     var pendingTextInsertions: [ComposerPlainTextInsertion] = []
-    private(set) var composerResetRevision = 0
+    let composerCapabilityEditor = ComposerCapabilityEditor()
+    private(set) var composerResetRevision = 0 {
+        willSet { voice.discardForDraftReset() }
+    }
     var quoteFocusRevision = 0
 
     static let pastedTextCollapseCharacterThreshold = 300

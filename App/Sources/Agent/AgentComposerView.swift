@@ -62,7 +62,7 @@ struct Composer: View {
     @State private var mentionSelectionIndex = 0
     @State private var mentionScrollRevision = 0
     @State private var dismissedMentionQuery: String?
-    @State private var capabilityEditor = ComposerCapabilityEditor()
+    private var capabilityEditor: ComposerCapabilityEditor { model.composerCapabilityEditor }
     @State private var editorSelection = NSRange(location: 0, length: 0)
     @State private var explicitMentionStart: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -144,6 +144,15 @@ struct Composer: View {
 
     var body: some View {
         glassShell
+            .background {
+                if model.voice.inWindow {
+                    ComposerVoiceGlowOverlay(controller: model.voice, shape: composerShape)
+                        .allowsHitTesting(false)
+                }
+            }
+            .onChange(of: model.voice.inWindow) { _, active in
+                if active { compactState.expand() }
+            }
             .overlay(alignment: .topLeading) {
                 let options = filteredMentionOptions
                 if !options.isEmpty {
@@ -424,15 +433,11 @@ struct Composer: View {
                         isHiddenForOverlay: hideReasoningTrigger
                     )
 
-                    let primaryAction = model.composerPrimaryAction
-                    let showsStop = primaryAction == .stop
-                    Button { if showsStop { model.stop() } else { submitDraft() } } label: {
-                        Image(mingCute: showsStop ? "stop.fill" : "arrow.up", size: 14)
-                            .frame(width: AgentLayout.composerButtonSize, height: AgentLayout.composerButtonSize)
-                    }
-                    .buttonStyle(ComposerSubmitButtonStyle())
-                    .disabled(primaryAction == .send(enabled: false) || (!showsStop && hasMarkedText))
-                    .accessibilityLabel(showsStop ? NSLocalizedString("停止生成", comment: "") : NSLocalizedString("发送消息", comment: ""))
+                    ComposerTrailingActionCluster(model: model, hasMarkedText: hasMarkedText,
+                                                  toggle: {
+                                                      compactState.expand()
+                                                      model.toggleWindowVoiceInput()
+                                                  }, submit: submitDraft)
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
                     if width > 0, abs(trailingControlsWidth - width) > 0.5 {
@@ -577,6 +582,10 @@ struct Composer: View {
     private func submitDraft() {
         guard !capabilityEditor.isComposing, model.pendingTextInsertions.isEmpty else { return }
         compactState.expand()
+        if model.voice.inWindow {
+            model.voice.finish(send: true, explicit: true)
+            return
+        }
         model.send()
         if model.isComposerEmpty {
             singleLineTextWidth = 0
@@ -610,7 +619,7 @@ struct ComposerTriggerButtonStyle: ButtonStyle {
     }
 }
 
-private struct ComposerSubmitButtonStyle: ButtonStyle {
+struct ComposerSubmitButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.colorScheme) private var scheme
 

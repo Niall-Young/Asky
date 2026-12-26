@@ -156,6 +156,7 @@ struct ShortcutsSettingsView: View {
 struct GlobalShortcutRow: View {
     @Bindable var app: AppModel
     let slot: GlobalHotKeySlot
+    var title: String? = nil
 
     var body: some View {
         if let id = slot.commandID {
@@ -163,10 +164,11 @@ struct GlobalShortcutRow: View {
         } else {
             let coordinator = app.shortcutCoordinator
             SettingsShortcutRow(
-                title: slot.localizedTitle,
+                title: title ?? slot.localizedTitle,
                 label: slot.shortcut(in: app.preferences).label,
                 status: coordinator.status(for: slot),
                 allowsDoubleTapModifier: true,
+                onClear: slot == .voiceInput ? { coordinator.clearGlobal(slot) } : nil,
                 onRecordingChange: { app.onHotKeyRecordingChange?($0) },
                 apply: { code, modifiers, label in
                     coordinator.applyGlobal(slot, code: code, modifiers: modifiers, label: label)
@@ -182,14 +184,15 @@ struct GlobalShortcutRow: View {
 
 extension GlobalHotKeySlot {
     var linkURL: URL? {
-        URL(string: "asky://" + (self == .agent ? "chat?new=1" : commandID ?? "search"))
+        if self == .voiceInput { return URL(string: "asky://settings/voiceInput") }
+        return URL(string: "asky://" + (self == .agent ? "chat?new=1" : commandID ?? "search"))
     }
 
     var commandID: String? {
         switch self {
         case .clipboard: "clipboard"
         case .windowSearch: "windows"
-        case .launcher: nil
+        case .launcher, .voiceInput: nil
         case .agent: "newChat"
         }
     }
