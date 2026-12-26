@@ -225,7 +225,7 @@ final class AppModel {
     var clipboardHotKeyStatus = ""
     var agentHotKeyStatus = ""
     var voiceInputHotKeyStatus = ""
-    let voiceInputController = VoiceInputController()
+    let voiceInputController: VoiceInputController
     var menuSearchHotKeyStatus = ""
     var panelHotKeyStatuses: [PanelCommand: String] = [:]
     var windowCommandHotKeyErrors: [WindowTilingCommandID: String] = [:]
@@ -947,7 +947,8 @@ final class AppModel {
         preferences.hasInitializedLoginItem = true
     }
 
-    init(root: URL = LocalStore.defaultRoot) throws {
+    init(root: URL = LocalStore.defaultRoot, voiceInputController: VoiceInputController = .init()) throws {
+        self.voiceInputController = voiceInputController
         AppDialogPresenter.installIfNeeded()
         let store = try LocalStore(root: root)
         try SettingsPreferences.migrateBuiltInFeatures(in: store)

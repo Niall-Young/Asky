@@ -700,14 +700,12 @@ struct GlassCircleButtonStyle: ButtonStyle {
     var matchesActiveAppearance: Bool = false
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .interactiveGlassSurface(
-                in: Circle(),
-                clear: clear,
-                followsLiquidGlassSetting: followsLiquidGlassSetting,
-                matchesActiveAppearance: matchesActiveAppearance
-            )
-            .buttonPressScale(configuration.isPressed)
+        InteractiveGlassButtonStyle(
+            shape: Circle(),
+            clear: clear,
+            followsLiquidGlassSetting: followsLiquidGlassSetting,
+            matchesActiveAppearance: matchesActiveAppearance
+        ).makeBody(configuration: configuration)
     }
 }
 

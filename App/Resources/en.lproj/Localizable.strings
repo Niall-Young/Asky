@@ -1790,7 +1790,6 @@
 "语音输入" = "Voice Input";
 "停止语音输入" = "Stop Voice Input";
 "正在聆听…" = "Listening";
-"取消语音输入" = "Cancel Voice Input";
 "未检测到可用麦克风" = "No microphone detected";
 "当前语言暂不支持语音识别" = "Speech recognition is unavailable for the current language";
 "请在系统设置中开启麦克风权限" = "Enable Microphone access in System Settings";

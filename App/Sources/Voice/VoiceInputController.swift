@@ -6,7 +6,6 @@ import Observation
 protocol VoicePresentation: AnyObject {
     func begin(_ controller: VoiceInputController)
     func showListening(_ controller: VoiceInputController)
-    func updateCaption(_ controller: VoiceInputController)
     func hide()
     func teardown()
 }
@@ -128,7 +127,6 @@ final class VoiceInputController {
                 transcript = clean
                 endpoint.lastRevision = now
                 _ = bridge?.updatePartial(clean)
-                if origin == .globalDirect { presentation.updateCaption(self) }
             }
             if final {
                 if phase != .finalizing { sendOnFinish = origin != .composer }

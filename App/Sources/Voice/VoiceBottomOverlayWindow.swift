@@ -1,46 +1,31 @@
 import AppKit
 import Carbon.HIToolbox
 import SwiftUI
-import Theme
 
-struct VoiceLiveCaptionPill: View {
+struct VoiceLiveCaption: View {
     let controller: VoiceInputController
 
     var body: some View {
         let listening = controller.transcript.isEmpty
-        HStack(spacing: 12) {
-            VoiceFrame(controller: controller) { sample, _ in VoiceBars(sample: sample) }
-                .foregroundStyle(BrandTheme.shared.color.tint)
-            Text(verbatim: listening ? L10n.text("正在聆听…") : String(controller.transcript.suffix(240)))
-                .font(.system(size: listening ? 15 : 15.5, weight: .medium))
-                .foregroundStyle(listening ? ThemeColor.kTextSubtle : ThemeColor.kText)
-                .lineLimit(3)
-                .truncationMode(.head)
-                .multilineTextAlignment(.center)
-                .contentTransition(.interpolate)
-                .animation(.easeOut(duration: 0.1), value: controller.transcript)
-                .frame(maxWidth: .infinity)
-            Button { controller.cancel() } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(ThemeColor.kIconSubtle)
-                    .frame(width: 24, height: 24)
-            }
-            .buttonStyle(InteractiveGlassButtonStyle(shape: Circle(), followsLiquidGlassSetting: true,
-                                                     matchesActiveAppearance: true))
-            .accessibilityLabel(L10n.text("取消语音输入"))
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        Text(verbatim: listening ? L10n.text("正在聆听…") : String(controller.transcript.suffix(240)))
+            .font(.system(size: listening ? 16 : 19, weight: .semibold))
+            .lineLimit(3)
+            .truncationMode(.head)
+            .multilineTextAlignment(.center)
+            .foregroundStyle(.linearGradient(colors: [.white, .white.opacity(0.94)],
+                                             startPoint: .top, endPoint: .bottom))
+            .shadow(color: .black.opacity(0.79), radius: 1.35, y: 0.7)
+            .shadow(color: Color.black.opacity(0.48), radius: 7.5, y: 1.6)
+            .contentTransition(.interpolate)
+            .animation(.easeOut(duration: 0.1), value: controller.transcript)
+            .frame(maxWidth: 620)
+            .padding(.horizontal, 16)
     }
 }
 
 @MainActor
 final class VoiceBottomOverlayWindow: VoicePresentation {
     private var backdrop: SurfacePanel?
-    private var caption: SurfacePanel?
-    private var maxWidth: CGFloat = 620
     private var escape: HotKey?
     private var sleepObserver: NSObjectProtocol?
     private var escapeMonitor: Any?
@@ -69,64 +54,37 @@ final class VoiceBottomOverlayWindow: VoicePresentation {
         else { return }
         let bounds = screen.frame
         let panel = SurfacePanel()
+        let inset = max(64, screen.visibleFrame.minY - bounds.minY + 20)
+        let size = CGSize(width: min(bounds.width, 1024), height: max(220, inset + 106))
+        Self.configure(panel, size: size, bottomInset: inset, controller: controller)
+        panel.setFrameOrigin(NSPoint(x: bounds.midX - size.width / 2, y: bounds.minY))
+        backdrop = panel
+        panel.alphaValue = 0
+        panel.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.14
+            panel.animator().alphaValue = 1
+        }
+    }
+
+    static func configure(_ panel: SurfacePanel, size: CGSize, bottomInset: CGFloat, controller: VoiceInputController) {
         panel.level = .statusBar
         panel.collectionBehavior.insert(.ignoresCycle)
         panel.ignoresMouseEvents = true
         panel.hasShadow = false
-        panel.setFrame(NSRect(x: bounds.midX - min(bounds.width, 1024) / 2, y: bounds.minY,
-                              width: min(bounds.width, 1024), height: 220), display: false)
-        panel.contentView = NSHostingView(rootView: VoiceGlowSurface(controller: controller, mode: .screenBottom))
-        backdrop = panel
-        let pill = SurfacePanel()
-        pill.locksKeyAppearance = true
-        pill.level = .statusBar
-        pill.collectionBehavior.insert(.ignoresCycle)
-        maxWidth = min(620, bounds.width - 32)
-        let size = Self.captionSize(controller.transcript, maxWidth: maxWidth)
-        let y = max(bounds.minY + 54, screen.visibleFrame.minY + 18)
-        Self.configure(pill, size: size, controller: controller)
-        pill.setFrameOrigin(NSPoint(x: bounds.midX - size.width / 2, y: y))
-        caption = pill
-        for surface in [panel, pill] {
-            surface.alphaValue = 0
-            surface.orderFrontRegardless()
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.14
-                surface.animator().alphaValue = 1
-            }
-        }
-    }
-
-    static func captionSize(_ text: String, maxWidth: CGFloat) -> CGSize {
-        let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 15.5, weight: .medium)]
-        let latest = String(text.suffix(240)) as NSString
-        let rect = latest.boundingRect(with: CGSize(width: maxWidth - 100, height: .greatestFiniteMagnitude),
-                                       options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attributes)
-        return CGSize(width: min(maxWidth, max(260, ceil(rect.width) + 104)),
-                      height: max(52, min(90, ceil(rect.height) + 28)))
-    }
-
-    func updateCaption(_ controller: VoiceInputController) {
-        guard let caption else { return }
-        let size = Self.captionSize(controller.transcript, maxWidth: maxWidth)
-        let frame = caption.frame
-        guard size != frame.size else { return }
-        caption.setFrame(NSRect(x: frame.midX - size.width / 2, y: frame.minY,
-                                width: size.width, height: size.height), display: true)
-    }
-
-    static func configure(_ pill: SurfacePanel, size: CGSize, controller: VoiceInputController) {
-        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
-        pill.setSurface(VoiceLiveCaptionPill(controller: controller).windowSurfaceBackground(in: shape),
-                        size: size, cornerRadius: 24, circular: false, glass: true)
-        pill.matchesActiveAppearance = true
+        panel.setSurface(
+            VoiceGlowSurface(controller: controller, mode: .screenBottom)
+                .overlay(alignment: .bottom) {
+                    VoiceLiveCaption(controller: controller).padding(.bottom, bottomInset)
+                },
+            size: size, cornerRadius: 0, glass: false
+        )
     }
 
     func hide() {
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.16
             backdrop?.animator().alphaValue = 0
-            caption?.animator().alphaValue = 0
         }
     }
 
@@ -139,7 +97,5 @@ final class VoiceBottomOverlayWindow: VoicePresentation {
         sleepObserver = nil
         backdrop?.remove()
         backdrop = nil
-        caption?.remove()
-        caption = nil
     }
 }

@@ -144,7 +144,7 @@ struct Composer: View {
 
     var body: some View {
         glassShell
-            .overlay {
+            .background {
                 if model.voice.inWindow {
                     ComposerVoiceGlowOverlay(controller: model.voice, shape: composerShape)
                         .allowsHitTesting(false)

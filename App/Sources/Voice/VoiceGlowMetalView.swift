@@ -5,22 +5,38 @@ import SwiftUI
 /// No timer or display link is retained when a voice surface leaves the view tree.
 struct VoiceFrame<Content: View>: View {
     let controller: VoiceInputController
-    @ViewBuilder let content: (VoiceEnvelopeSample, Float) -> Content
+    @ViewBuilder let content: (VoiceEnvelopeSample, TimeInterval) -> Content
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var visible = false
 
     var body: some View {
         TimelineView(.animation(minimumInterval: reduced ? 1.0 / 15.0 : 1.0 / 60.0,
                                 paused: !visible || controller.phase != .recording)) { context in
-            let seconds = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 4096)
-            content(controller.liveEnvelope, Float(seconds))
+            let seconds = context.date.timeIntervalSinceReferenceDate
+            content(controller.liveEnvelope, seconds)
         }
         .onAppear { visible = true }
         .onDisappear { visible = false }
     }
 }
 
+/// Integrate speed instead of multiplying wall time by instantaneous volume.
+/// A loud syllable accelerates the moving light without jumping its phase.
+@MainActor
+final class VoiceGlowClock {
+    private var last: TimeInterval?
+    private var phase: Float = 0
+
+    func advance(to time: TimeInterval, sample: VoiceEnvelopeSample) -> Float {
+        let elapsed = Float(min(0.1, max(0, time - (last ?? time))))
+        last = time
+        phase += elapsed * (0.34 + 1.7 * sample.rms + 0.55 * sample.bands[3])
+        return phase
+    }
+}
+
 struct VoiceGlowSurface: View {
+    @State private var clock = VoiceGlowClock()
     enum Mode { case screenBottom, inWindow }
     let controller: VoiceInputController
     let mode: Mode
@@ -30,12 +46,13 @@ struct VoiceGlowSurface: View {
     var body: some View {
         VoiceFrame(controller: controller) { sample, time in
             let color = BrandTheme.shared.color.color(for: scheme)
+            let phase = reduced ? 0 : clock.advance(to: time, sample: sample)
             if !reduced, let pipeline = VoiceGlowMetalPipeline.shared.state {
                 VoiceMetalSurface(pipeline: pipeline, uniforms: VoiceGlowUniforms(
-                    time: time, sample: sample, mode: mode, color: color
+                    time: phase, sample: sample, mode: mode, color: color
                 ))
             } else {
-                VoiceGlowFallback(sample: sample, color: color)
+                VoiceGlowFallback(sample: sample, color: color, phase: phase)
             }
         }
         .allowsHitTesting(false)
@@ -46,18 +63,34 @@ struct VoiceGlowFallback: View {
     let sample: VoiceEnvelopeSample
     let color: Color
 
+    var phase: Float = 0
+
     var body: some View {
         Canvas { context, size in
-            context.scaleBy(x: size.width, y: size.height)
-            let center = CGPoint(x: 0.5, y: 1)
-            context.scaleBy(x: 1, y: 1.8)
-            let stops: [Color] = [color, color.opacity(0.4), color.opacity(0)]
-            context.fill(Path(CGRect(origin: .zero, size: CGSize(width: 1, height: 1))),
-                         with: .radialGradient(Gradient(colors: stops),
-                                               center: CGPoint(x: center.x, y: center.y / 1.8),
-                                               startRadius: 0, endRadius: 0.49))
+            func plume(_ x: Double, _ width: Double, _ height: Double, _ opacity: Double, _ tint: Color) {
+                var layer = context
+                layer.translateBy(x: x * size.width, y: size.height)
+                layer.scaleBy(x: width * size.width, y: height * size.height)
+                let gradient = Gradient(stops: [
+                    .init(color: tint.opacity(opacity), location: 0),
+                    .init(color: tint.opacity(opacity * 0.52), location: 0.36),
+                    .init(color: tint.opacity(opacity * 0.09), location: 0.7),
+                    .init(color: tint.opacity(0), location: 1)
+                ])
+                layer.fill(Path(CGRect(x: -1, y: -1, width: 2, height: 1)),
+                           with: .radialGradient(gradient, center: .zero, startRadius: 0, endRadius: 1))
+            }
+            let volume = Double(sample.rms)
+            plume(0.5, 0.5, 0.17 + 0.48 * volume, 0.38 + volume * 0.39, color)
+            for i in 0..<5 {
+                let energy = 0.48 * volume + 0.52 * Double(sample.bands[i])
+                let progress = (Double(phase) * 0.34 + Double(i) * 0.37).truncatingRemainder(dividingBy: 1)
+                let lift = 4 * progress * (1 - progress)
+                plume(0.28 + 0.11 * Double(i), 0.16, 0.1 + energy * (0.58 + lift * 0.31),
+                      0.08 + energy * 0.5, i.isMultiple(of: 2) ? color : .cyan)
+            }
+            plume(0.5, 0.39, 0.055 + 0.07 * volume, 0.28 + 0.34 * volume, .white)
         }
-        .opacity(0.25 + Double(sample.rms) * 0.7)
     }
 }
 
@@ -115,37 +148,44 @@ final class VoiceGlowMetalPipeline {
         return {float4(p * 2.0 - 1.0, 0, 1), p};
     }
     float bell(float x) { return exp(-x*x); }
-    float noise(float v) {
-        float2 i = floor(v) + float2(0,1);
-        float2 r = fract(sin(i*73.57)*1307.71);
-        return mix(r.x,r.y,smoothstep(0.0,1.0,fract(v))) - 0.5;
+    float drift(float phase, float seed) {
+        float2 p = (floor(phase) + float2(0,1)) * 0.1031 + seed;
+        p = fract(p);
+        p *= p + 33.33;
+        p = fract(p * (p + p));
+        return mix(p.x,p.y,smoothstep(0.0,1.0,fract(phase)));
     }
     fragment half4 voiceFragment(Vertex in [[stage_in]], constant VoiceUniforms& u [[buffer(0)]]) {
         float x = in.uv.x * 2.0 - 1.0, y = in.uv.y;
-        float t = u.time, v = u.rms;
-        float focus = bell(x * (1.65 - 0.35*u.inWindow)) * (1.0 - smoothstep(0.68,1.0,abs(x)));
-        float energy = 0.06 + 0.017*sin(2.5*t) + 0.48*v + 0.17*u.bands.x;
-        float left = bell((x+0.36)*4.0)*u.bands.y;
-        float right = bell((x-0.36)*4.0)*u.bands.w;
-        float envelope = focus * (energy + 0.28*(left+right));
-        float haze = focus * exp(-y/(0.085 + envelope*0.34));
-        float rim = focus * exp(-y*72.0);
-        float light = haze*(0.38 + v*0.6) + rim*0.85;
-        float shimmer = u.high*(noise(44*x-8*t)+0.4*noise(92*x+11*t));
-        for (int i=0; i<3; ++i) {
-            float phase = i*2.094 + t*(1.8+0.52*i);
-            float wave = 0.36 + 0.21*sin(x*8.0 + phase) + 0.1*cos(15*x - phase*1.26);
-            wave += 0.12*noise(x*9.0+t*2.0+i) + 0.06*shimmer;
-            float distance = y - envelope * wave;
-            light += focus * (0.11 + 0.48*v) * (bell(distance/0.014)*0.7 + bell(distance/0.085));
+        float v = u.rms;
+        float edge = (1.0 - smoothstep(0.69, 1.0, abs(x))) * (1.0 - smoothstep(0.72, 1.0, y));
+        float core = bell(x * 1.9) * bell(y / (0.060 + 0.067*v));
+        float base = bell(x * 1.55) * bell(y / (0.115 + 0.18*v));
+        float light = base * (0.45 + 0.48*v) + core * 0.65;
+        float3 tint = mix(u.brand.rgb, float3(0.45,0.60,1.0), 0.27);
+        float3 radiance = tint * light;
+        float bands[5] = {u.bands.x, u.bands.y, u.bands.z, u.bands.w, u.high};
+        // Advect broad, overlapping shafts of light upwards. Every shaft is
+        // rooted at the bottom edge, with no line or moving contour at its tip.
+        for (int i=0; i<9; ++i) {
+            float seed = float(i)*0.173 + 0.21;
+            float energy = 0.42*v + 0.58*mix(bands[i/2], bands[(i+1)/2], 0.5);
+            float flow = drift(u.time * (0.68 + seed*0.38) - y*2.1, seed);
+            float center = (float(i)-4.0)*0.127;
+            float spread = ((i%2 == 0) ? 0.094 : 0.045) + 0.072*y;
+            float rise = 0.077 + energy * (0.34 + 0.35*flow);
+            float shaft = bell((x-center)/spread) * bell(y/rise) * bell(center*1.48);
+            float strength = shaft * (0.085 + energy*(0.62 + 0.53*flow));
+            float3 hue = mix(float3(0.87,0.39,1.0), float3(0.11,0.88,1.0),
+                             smoothstep(-0.54,0.54,center));
+            float3 shaftColor = mix(tint, hue, 0.74);
+            radiance += mix(shaftColor, float3(1), 0.19 * flow * energy) * strength;
+            light += strength;
         }
-        float3 cyan = float3(0.22,0.90,1.0);
-        float3 violet = float3(0.80,0.36,1.0);
-        float3 fringe = mix(cyan,violet,0.5+0.5*sin(6*x+0.9*t));
-        float3 hue = mix(u.brand.rgb, fringe, 0.46 + 0.13*sin(4*x-t));
-        hue = mix(hue,float3(1),saturate(0.34*rim+0.16*light+0.15*u.bands.z));
-        float alpha = saturate(light) * (1.0-smoothstep(0.68,1.0,y)) * (1.0-0.23*u.inWindow);
-        return half4(half3(hue*alpha),half(alpha));
+        float3 hue = radiance / max(light, 0.0001);
+        hue = mix(hue, float3(1), saturate(0.54*core + 0.12*base + 0.055*light));
+        float alpha = (1.0 - exp(-light * 1.38)) * edge * (1.0 - 0.26*u.inWindow);
+        return half4(half3(hue * alpha), half(alpha));
     }
     """
 

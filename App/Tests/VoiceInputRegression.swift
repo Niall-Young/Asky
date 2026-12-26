@@ -32,7 +32,6 @@ private final class AudioFixture: VoiceRecording, Sendable {
     var listening = false
     func begin(_ controller: VoiceInputController) { monitoring = true }
     func showListening(_ controller: VoiceInputController) { listening = true }
-    func updateCaption(_ controller: VoiceInputController) {}
     func hide() { listening = false }
     func teardown() { monitoring = false; listening = false }
 }
@@ -271,15 +270,12 @@ enum VoiceInputRegression {
         for enabled in [false, true] {
             SurfaceCompatibility.state.liquidGlassEnabled = enabled
             let panel = SurfacePanel()
-            panel.locksKeyAppearance = true
-            VoiceBottomOverlayWindow.configure(panel, size: CGSize(width: 540, height: 84), controller: controller)
+            VoiceBottomOverlayWindow.configure(panel, size: CGSize(width: 660, height: 220),
+                                               bottomInset: 64, controller: controller)
             precondition(panel.styleMask.contains(.nonactivatingPanel) && !panel.canBecomeKey && !panel.isVisible)
-            precondition(panel.matchesActiveAppearance && panel.contentView != nil)
-            if !WindowSurface.usesNativeGlass {
-                precondition((panel.contentView as? LegacySurfaceContainerView)?.effectView.blendingMode == .behindWindow)
-            } else if #available(macOS 26, *) {
-                precondition(panel.contentView is GlassSurfaceView)
-            }
+            precondition(!panel.hasShadow && panel.ignoresMouseEvents && !panel.isOpaque)
+            precondition(panel.contentView != nil && !(panel.contentView is LegacySurfaceContainerView))
+            if #available(macOS 26, *) { precondition(!(panel.contentView is GlassSurfaceView)) }
             panel.contentView?.layoutSubtreeIfNeeded()
             panel.remove()
             precondition(panel.contentView == nil)
@@ -291,68 +287,100 @@ enum VoiceInputRegression {
         guard MTLCreateSystemDefaultDevice() != nil else { return }
         let pipeline = VoiceGlowMetalPipeline.shared
         try await waitFor { pipeline.state != nil }
-        let bottom = try await texture(mode: .screenBottom, controller: controller)
-        let inside = try await texture(mode: .inWindow, controller: controller)
-        guard let path = ProcessInfo.processInfo.environment["ASKY_VOICE_PREVIEW"] else { return }
-        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
-        let size = VoiceBottomOverlayWindow.captionSize(controller.transcript, maxWidth: 620)
-        let composer = VoiceInputController(presentation: PresentationFixture(), makeRecording: { AudioFixture() },
-                                           authorize: { _ in })
-        composer.begin(.composer, submit: { _ in }, showError: { _ in })
-        try await waitFor { composer.phase == .recording }
-        defer { composer.cancel() }
-        let preview = VStack(spacing: 24) {
-            ZStack(alignment: .bottom) {
-                Image(decorative: bottom, scale: 2)
-                    .resizable().frame(width: 900, height: 220)
-                VoiceLiveCaptionPill(controller: controller)
-                    .frame(width: size.width, height: size.height)
-                    .background(.ultraThinMaterial, in: shape)
-                    .overlay(shape.strokeBorder(Color.white.opacity(0.22)))
-                    .padding(.bottom, 54)
-            }
-            .background(BrandTheme.shared.color.tint.opacity(0.12))
-            ZStack(alignment: .bottom) {
-                Image(decorative: inside, scale: 2)
-                    .resizable().frame(width: 760, height: 136)
-                HStack {
-                    Text(verbatim: controller.transcript).font(.system(size: 14))
-                    Spacer()
-                    ComposerVoiceButton(controller: composer, primary: false, toggle: {})
-                    Image(mingCute: "arrow.up", size: 14).frame(width: 28, height: 28)
-                        .background(Color.white, in: Circle()).foregroundStyle(Color.black)
-                }
-                .padding(16)
-                .frame(width: 640)
-                .background(.regularMaterial, in: shape)
-                .overlay(ComposerVoiceGlowOverlay(controller: composer, shape: shape))
-                .padding(.bottom, 25)
-            }
-            .background(Color.white.opacity(0.08))
-            .clipShape(RoundedRectangle(cornerRadius: AgentLayout.radius))
-            .padding(.bottom, 24)
-        }
-        .background(Color.black)
-        .foregroundStyle(Color.white)
-        .environment(\.colorScheme, .dark)
-        let host = NSHostingView(rootView: preview)
-        host.frame = NSRect(origin: .zero, size: host.fittingSize)
-        host.layoutSubtreeIfNeeded()
-        let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        try bitmap.representation(using: .png, properties: [:])!.write(to: URL(filePath: path))
+        let sample = controller.liveEnvelope
+        let bars = (0..<5).map { VoiceBars.height($0, sample: sample) }
+        precondition(bars == Array(bars.reversed()) && bars.max()! <= 11 && VoiceBars.size == 14)
+        let clock = VoiceGlowClock()
+        _ = clock.advance(to: 0, sample: .zero)
+        let slow = clock.advance(to: 0.05, sample: .zero)
+        precondition(clock.advance(to: 0.1, sample: sample) - slow > slow)
+        let bottom = try await texture(mode: .screenBottom, sample: sample)
+        let inside = try await texture(mode: .inWindow, sample: sample)
+        _ = try await texture(mode: .screenBottom, sample: .zero)
+        try await renderStates(controller, bottom: bottom, inside: inside)
     }
 
-    static func texture(mode: VoiceGlowSurface.Mode, controller: VoiceInputController) async throws -> CGImage {
+    static func renderStates(_ controller: VoiceInputController, bottom: CGImage, inside: CGImage) async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let audio = AudioFixture()
+        let voice = VoiceInputController(presentation: PresentationFixture(), makeRecording: { audio },
+                                         authorize: { _ in })
+        let empty = AgentModel(app: try AppModel(root: root.appending(path: "empty")))
+        let active = AgentModel(app: try AppModel(root: root.appending(path: "active"), voiceInputController: voice))
+        defer { empty.app.stopForTermination(); active.app.stopForTermination() }
+
+        let width: CGFloat = 560
+        func desktop(_ background: Color) -> some View {
+            Image(decorative: bottom, scale: 2)
+                .resizable().frame(width: width, height: 220)
+                .overlay(alignment: .bottom) {
+                    VoiceLiveCaption(controller: controller).padding(.bottom, 64)
+                }
+                .background(background)
+        }
+        func chat(_ model: AgentModel) -> some View {
+            ZStack(alignment: .bottom) {
+                if model === active {
+                    Image(decorative: inside, scale: 2)
+                        .resizable().frame(width: width, height: 136)
+                }
+                Composer(model: model, showingReasoningMenu: .constant(false), spaceBelow: 0,
+                         compactState: ComposerCompactState())
+            }
+            .frame(width: width, height: 152, alignment: .bottom)
+            .background(Color(white: 0.105))
+            .clipShape(RoundedRectangle(cornerRadius: AgentLayout.radius, style: .circular))
+        }
+        let preview = VStack(spacing: 18) {
+            HStack(spacing: 18) {
+                desktop(Color(red: 0.055, green: 0.052, blue: 0.10))
+                desktop(.white)
+            }
+            HStack(spacing: 18) {
+                chat(empty)
+                chat(active)
+            }
+        }
+        .padding(18)
+        .background(Color(white: 0.035))
+        .environment(\.colorScheme, .dark)
+        let host = NSHostingView(rootView: preview)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: .borderless,
+                              backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = host
+        defer { window.contentView = nil }
+        host.layoutSubtreeIfNeeded()
+        try await waitFor { active.composerCapabilityEditor.editor != nil }
+        active.toggleWindowVoiceInput()
+        try await waitFor { voice.phase == .recording }
+        let draft = controller.transcript + "\n把上午的会议单独列出来"
+        audio.emit(.transcript(draft, final: false))
+        try await waitFor { active.draft == draft }
+        // Let the editor finish expanding and its transient scroll indicator fade before capture.
+        try await Task.sleep(for: .milliseconds(1800))
+        host.layoutSubtreeIfNeeded()
+        precondition(!window.isVisible && !NSApp.isActive)
+        precondition(empty.composerPrimaryAction == .send(enabled: false))
+        precondition(active.composerPrimaryAction == .send(enabled: true) && active.voice.inWindow)
+        let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        if let path = ProcessInfo.processInfo.environment["ASKY_VOICE_PREVIEW"] {
+            try bitmap.representation(using: .png, properties: [:])!.write(to: URL(filePath: path))
+        }
+    }
+
+    static func texture(mode: VoiceGlowSurface.Mode, sample: VoiceEnvelopeSample) async throws -> CGImage {
         let pipeline = VoiceGlowMetalPipeline.shared
         let state = pipeline.state!
-        let width = 1800, height = 440
+        let width = 1120, height = mode == .screenBottom ? 440 : 272
         let spec = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width,
                                                            height: height, mipmapped: false)
         spec.usage = .renderTarget
         spec.storageMode = .shared
         let texture = state.device.makeTexture(descriptor: spec)!
-        let uniforms = VoiceGlowUniforms(time: 3.5, sample: controller.liveEnvelope, mode: mode,
+        let uniforms = VoiceGlowUniforms(time: 3.5, sample: sample, mode: mode,
                                          color: BrandTheme.shared.color.color(for: .dark))
         let command = pipeline.encode(uniforms, to: texture, using: state)!
         await withCheckedContinuation { continuation in
@@ -363,7 +391,20 @@ enum VoiceInputRegression {
         var pixels = [UInt32](repeating: 0, count: width * height)
         texture.getBytes(&pixels, bytesPerRow: width * 4,
                          from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
-        precondition(pixels[width / 2] == 0 && pixels[width * height - width / 2] >> 24 > 100)
+        func opacity(_ row: Int, _ column: Int) -> UInt32 { pixels[row * width + column] >> 24 }
+        var maximumStep: UInt32 = 0
+        for column in stride(from: 0, to: width, by: 8) {
+            precondition(opacity(0, column) == 0)
+            var alpha: UInt32 = 0
+            for row in 1..<height {
+                let current = opacity(row, column)
+                if current > alpha { maximumStep = max(maximumStep, current - alpha) }
+                alpha = current
+            }
+        }
+        precondition(maximumStep <= 5, "Glow must have no sharp ridges")
+        precondition(opacity(height - 1, width / 2) > 100 && opacity(height - 1, 0) == 0)
+        precondition(sample.rms > 0 ? opacity(height / 2, width / 2) > 8 : opacity(height / 2, width / 2) == 0)
         let data = pixels.withUnsafeBytes { Data($0) }
         let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
         return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,

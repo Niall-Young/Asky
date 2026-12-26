@@ -1790,7 +1790,6 @@
 "语音输入" = "Entrada de voz";
 "停止语音输入" = "Detener entrada de voz";
 "正在聆听…" = "Escuchando";
-"取消语音输入" = "Cancelar entrada de voz";
 "未检测到可用麦克风" = "No se detectó ningún micrófono disponible";
 "当前语言暂不支持语音识别" = "El reconocimiento de voz no está disponible para el idioma actual";
 "请在系统设置中开启麦克风权限" = "Activa el acceso al micrófono en Ajustes del Sistema";

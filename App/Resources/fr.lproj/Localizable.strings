@@ -1790,7 +1790,6 @@
 "语音输入" = "Saisie vocale";
 "停止语音输入" = "Arrêter la saisie vocale";
 "正在聆听…" = "Écoute en cours";
-"取消语音输入" = "Annuler la saisie vocale";
 "未检测到可用麦克风" = "Aucun microphone disponible détecté";
 "当前语言暂不支持语音识别" = "La reconnaissance vocale n’est pas disponible pour la langue actuelle";
 "请在系统设置中开启麦克风权限" = "Activez l’accès au microphone dans les Réglages Système";

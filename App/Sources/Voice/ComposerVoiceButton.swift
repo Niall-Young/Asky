@@ -42,49 +42,61 @@ struct ComposerVoiceButton: View {
     let primary: Bool
     let toggle: () -> Void
 
-    private var button: some View {
-        Button(action: toggle) {
-            if controller.inWindow {
-                VoiceFrame(controller: controller) { sample, _ in
-                    VoiceBars(sample: sample)
-                        .shadow(color: BrandTheme.shared.color.tint.opacity(0.65), radius: 2)
-                        .frame(width: AgentLayout.composerButtonSize, height: AgentLayout.composerButtonSize)
-                        .overlay {
-                            Circle().stroke(BrandTheme.shared.color.tint.opacity(0.28 + Double(sample.rms) * 0.65),
-                                            lineWidth: 1.5)
-                        }
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovered = false
+
+    @ViewBuilder private var glyph: some View {
+        if controller.inWindow {
+            VoiceFrame(controller: controller) { sample, _ in VoiceBars(sample: sample) }
+        } else {
+            Image(mingCute: "waveform", size: VoiceBars.size)
+        }
+    }
+
+    var body: some View {
+        Group {
+            if primary {
+                Button(action: toggle) {
+                    glyph.frame(width: AgentLayout.composerButtonSize, height: AgentLayout.composerButtonSize)
                 }
+                .buttonStyle(ComposerSubmitButtonStyle())
             } else {
-                VoiceBars(sample: nil)
-                    .frame(width: AgentLayout.composerButtonSize, height: AgentLayout.composerButtonSize)
+                Button(action: toggle) {
+                    glyph
+                        .foregroundStyle(ThemeColor.kIconSubtle)
+                        .frame(width: SettingsMoreMenuLayout.triggerSize, height: SettingsMoreMenuLayout.triggerSize)
+                        .settingsRowHoverFill(hovered && enabled)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.pressScale)
+                .onHover { hovered = $0 }
+                .actionArrowCursor()
             }
         }
         .accessibilityLabel(controller.inWindow ? L10n.text("停止语音输入") : L10n.text("语音输入"))
     }
-
-    var body: some View {
-        if primary || controller.inWindow {
-            button.buttonStyle(ComposerSubmitButtonStyle())
-        } else {
-            button.buttonStyle(ComposerTriggerButtonStyle(cornerRadius: 14))
-                .foregroundStyle(ThemeColor.kIconSubtle)
-        }
-    }
 }
 
+/// Match the 24-unit MingCute-voice SVG, including its round caps and four-unit pitch.
 struct VoiceBars: View {
-    let sample: VoiceEnvelopeSample?
+    static let size: CGFloat = 14
+    private static let stroke = size * 2 / 24
+    let sample: VoiceEnvelopeSample
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    static func height(_ index: Int, sample: VoiceEnvelopeSample) -> CGFloat {
+        let band = max(sample.bands[index], sample.bands[4 - index])
+        let peak = CGFloat(18 - abs(2 - index) * 6)
+        return stroke * 0.5 * (3 + (peak - 3) * CGFloat(0.55 * band + 0.45 * sample.rms))
+    }
+
     var body: some View {
-        HStack(spacing: 1.5) {
+        HStack(spacing: Self.stroke) {
             ForEach(0..<5, id: \.self) { i in
-                let base = CGFloat([5, 10, 15, 10, 5][i])
-                let height = sample.map { 3 + CGFloat($0.bands[i]) * 11 + base * 0.18 } ?? base
-                Capsule().frame(width: 2, height: height)
+                Capsule().frame(width: Self.stroke, height: Self.height(i, sample: sample))
             }
         }
-        .frame(width: 16, height: 17)
+        .frame(width: Self.size, height: Self.size)
         .animation(reduceMotion ? nil : .linear(duration: 0.075), value: sample)
         .accessibilityHidden(true)
     }
@@ -97,10 +109,8 @@ struct ComposerVoiceGlowOverlay: View {
     var body: some View {
         VoiceFrame(controller: controller) { sample, _ in
             let tint = BrandTheme.shared.color.tint
-            shape.strokeBorder(.linearGradient(colors: [tint, tint.opacity(0.35), tint],
-                                               startPoint: .bottomLeading, endPoint: .topTrailing), lineWidth: 1.5)
-                .opacity(0.18 + Double(sample.rms) * 0.62)
-                .shadow(color: tint, radius: 4)
+            shape.fill(.linearGradient(colors: [tint.opacity(0.08 + Double(sample.rms) * 0.17), .clear],
+                                       startPoint: .bottom, endPoint: .center))
         }
     }
 }
