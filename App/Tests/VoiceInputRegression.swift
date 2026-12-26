@@ -311,15 +311,35 @@ enum VoiceInputRegression {
         }
         var previews = Set<Data>()
         for style in VoiceGlowStyle.allCases {
-            let fallback = ImageRenderer(content: VoiceGlowFallback(sample: controller.liveEnvelope, style: style)
+            let fallback = ImageRenderer(content: VoiceGlowFallback(sample: controller.liveEnvelope, profile: style.profile)
                 .frame(width: 300, height: 120))
             precondition(fallback.cgImage != nil)
-            let preview = VoiceGlowPreview(style: style).frame(width: 440)
-            let frame = ImageRenderer(content: preview).cgImage!
-            precondition(frame.width == 440 && (96...120).contains(frame.height))
-            let pixels = frame.dataProvider!.data! as Data
-            precondition(previews.insert(pixels).inserted, "Each voice style needs a distinct preview")
-            precondition(ImageRenderer(content: preview).cgImage!.dataProvider!.data! as Data == pixels)
+            for scheme in [ColorScheme.light, .dark] {
+                let preview = VoiceGlowPreview(style: style).frame(width: 440).environment(\.colorScheme, scheme)
+                let frame = ImageRenderer(content: preview).cgImage!
+                precondition(frame.width == 440 && frame.height == 112)
+                let pixels = frame.dataProvider!.data! as Data
+                precondition(previews.insert(pixels).inserted, "Each style and appearance needs a distinct preview")
+                let repeated = ImageRenderer(content: preview).cgImage!.dataProvider!.data! as Data
+                // Gradient rasterization can round a color channel one level differently on redraw.
+                precondition(repeated.count == pixels.count && zip(repeated, pixels).allSatisfy {
+                    abs(Int($0) - Int($1)) <= 1
+                }, "Static preview changed for \(style) in \(scheme)")
+                let bitmap = NSBitmapImageRep(cgImage: frame)
+                let sky = bitmap.colorAt(x: 20, y: 10)!.usingColorSpace(.sRGB)!
+                precondition(scheme == .light ? sky.redComponent > 0.95 : sky.blueComponent < 0.2)
+                let readable = (32...48).contains { y in
+                    (150...290).contains { x in
+                        let ink = bitmap.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!
+                        return scheme == .light ? ink.greenComponent < 0.6 : ink.greenComponent > 0.65
+                    }
+                }
+                precondition(readable, "Caption must contrast with the preview background")
+                if scheme == .light && style == .mist {
+                    let mist = bitmap.colorAt(x: 120, y: 103)!.usingColorSpace(.sRGB)!
+                    precondition(mist.blueComponent - mist.redComponent > 0.12)
+                }
+            }
         }
         guard MTLCreateSystemDefaultDevice() != nil else { return }
         let pipeline = VoiceGlowMetalPipeline.shared

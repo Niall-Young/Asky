@@ -16,9 +16,9 @@ enum VoiceGlowStyle: String, CaseIterable, Codable, Sendable {
 
     /// Shared by the Metal renderer, the reduced-motion canvas and the static settings preview.
     struct Profile {
-        let left: SIMD4<Float>
-        let center: SIMD4<Float>
-        let right: SIMD4<Float>
+        var left: SIMD4<Float>
+        var center: SIMD4<Float>
+        var right: SIMD4<Float>
         let width: Float
         let rise: Float
         let speed: Float
@@ -69,22 +69,40 @@ struct VoiceGlowPicker: View {
 
 struct VoiceGlowPreview: View {
     let style: VoiceGlowStyle
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.displayScale) private var displayScale
 
     // A fixed peak frame, independent of the live audio stream and rendering clock.
     private static let peak = VoiceEnvelopeSample(rms: 0.95, bands: SIMD8(0.72, 0.98, 0.78, 0.95, 0.66, 0, 0, 0))
 
+    private var glowProfile: VoiceGlowStyle.Profile {
+        var profile = style.profile
+        if scheme == .light && style == .mist {
+            // Keep the silver-blue haze distinct from the white ground and the white crest.
+            profile.left = [0.38, 0.59, 0.83, 1]
+            profile.center = [0.65, 0.83, 0.98, 1]
+            profile.right = [0.52, 0.64, 0.87, 1]
+        }
+        return profile
+    }
+
     var body: some View {
-        VoiceGlowFallback(sample: Self.peak, style: style, phase: 3.5)
+        let shape = RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous)
+        let dark = scheme == .dark
+        let sky = RGBA(hex: dark ? 0x10111E : 0xFFFFFF, alpha: 1).color
+        let horizon = RGBA(hex: dark ? 0x191D34 : 0xF4F7FE, alpha: 1).color
+        let rim = RGBA(hex: dark ? 0xD1DCFF : 0x6582BC, alpha: dark ? 0.15 : 0.19).color
+        VoiceGlowFallback(sample: Self.peak, profile: glowProfile, phase: 3.5)
             .frame(maxWidth: .infinity)
             .frame(height: 112)
-            .background(RGBA(hex: 0x161725, alpha: 1).color)
+            .background(LinearGradient(colors: [sky, horizon], startPoint: .top, endPoint: .bottom))
             .overlay {
                 VoiceCaptionText(text: L10n.text("帮我整理明天的日程"), style: style, fontSize: 18)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 32)
             }
-            .environment(\.colorScheme, .dark)
-            .clipShape(RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous))
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(rim, lineWidth: 1 / displayScale) }
             .accessibilityHidden(true)
     }
 }

@@ -51,7 +51,7 @@ struct VoiceGlowSurface: View {
                     time: phase, sample: sample, mode: mode, style: style
                 ))
             } else {
-                VoiceGlowFallback(sample: sample, style: style, phase: phase)
+                VoiceGlowFallback(sample: sample, profile: style.profile, phase: phase)
             }
         }
         .allowsHitTesting(false)
@@ -60,7 +60,7 @@ struct VoiceGlowSurface: View {
 
 struct VoiceGlowFallback: View {
     let sample: VoiceEnvelopeSample
-    let style: VoiceGlowStyle
+    let profile: VoiceGlowStyle.Profile
 
     var phase: Float = 0
 
@@ -81,8 +81,7 @@ struct VoiceGlowFallback: View {
                            with: .radialGradient(gradient, center: .zero, startRadius: 0, endRadius: 1))
             }
             let volume = Double(sample.rms)
-            let profile = style.profile
-            let center = style.tint
+            let center = VoiceGlowStyle.color(profile.center)
             plume(0.5, 0.50, 0.17 + 0.39 * volume, 0.36 + volume * 0.3, center)
             for i in 0..<profile.shafts {
                 let position = Double(i) / Double(profile.shafts - 1)
