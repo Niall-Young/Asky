@@ -10,8 +10,8 @@ enum ChatCardTemplate {
     }
 }
 
-/// Omit either optional slot or return nil when its data disappears. The divider and
-/// all associated insets follow the slot, including when a file is removed after mounting.
+/// Omit unavailable content and use .none for missing actions. The divider and
+/// insets follow the visible slots, including when a file is removed after mounting.
 struct ChatCardShell<Content: View>: View {
     let template: ChatCardTemplate
     let grouping: ChatBubbleGrouping
@@ -19,7 +19,7 @@ struct ChatCardShell<Content: View>: View {
     let menu: ChatCardMenu?
     let header: ChatCardHeader
     let content: Content?
-    let footer: ChatCardActionBar?
+    let footer: ChatCardFooter
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -28,7 +28,7 @@ struct ChatCardShell<Content: View>: View {
          identifier: String, menu: ChatCardMenu? = nil,
          header: () -> ChatCardHeader,
          content: () -> Content? = { EmptyView?.none },
-         footer: () -> ChatCardActionBar? = { nil }) {
+         footer: () -> ChatCardFooter = { .none }) {
         self.template = template
         self.grouping = grouping
         self.identifier = identifier
@@ -36,11 +36,15 @@ struct ChatCardShell<Content: View>: View {
         self.header = header()
         self.content = Content.self == EmptyView.self ? nil : content()
         self.footer = footer()
+        switch (template, self.footer) {
+        case (.approval, .decision), (.result, .passive), (.file, .passive), (_, .none): break
+        default: preconditionFailure("Only approvals use decision footers in a card shell")
+        }
     }
 
     private var headerGap: CGFloat {
         if content != nil { return ChatCardTokens.bodyVerticalPadding - ChatCardTokens.dividerHeight }
-        return footer == nil ? 0 : ChatCardTokens.bodyVerticalPadding
+        return footer.isEmpty ? 0 : ChatCardTokens.bodyVerticalPadding
     }
 
     var body: some View {
@@ -54,9 +58,10 @@ struct ChatCardShell<Content: View>: View {
                     .fill(ChatCardTokens.divider(contrast: contrast))
                     .frame(height: ChatCardTokens.dividerHeight)
                 content
+                    .chatCardBody(.openContent)
                     .padding(.top, ChatCardTokens.bodyVerticalPadding)
             }
-            if let footer {
+            if !footer.isEmpty {
                 footer
                     .padding(.top, content == nil ? 0 : template.footerGap)
             }

@@ -20,23 +20,27 @@ struct ChatApprovalCardView: View {
     var body: some View {
         let model = presentation
         ChatCardShell(.approval, grouping: grouping, identifier: "chat-approval-card-" + request.id) {
-            ChatCardHeader(title: model.headerTitle,
+            ChatCardHeader(title: .plain(model.headerTitle),
                            icon: ConfirmationCenter.dataSource(for: request.tool).map(ChatCardIcon.dataSource) ?? .fallbackSymbol,
                            trailing: model.remainingCount > 0 ? .remainingCount(model.remainingCount) : .none)
         } content: {
             model.hasContent ? contentSection(model) : nil
         } footer: {
-            ChatCardActionBar(layout: .approval) {
-                ChatCardActionButton(title: NSLocalizedString("批准一次", comment: ""), role: .primary,
-                                     identifier: "chat-approval-once-" + request.id) { onResolve(.approved) }
-                if ConfirmationCenter.allowsSessionApproval(for: request) {
-                    ChatCardActionButton(title: NSLocalizedString("本次对话允许", comment: ""),
-                                         identifier: "chat-approval-session-" + request.id) { onResolve(.approvedForSession) }
-                }
-                ChatCardActionButton(title: NSLocalizedString("拒绝", comment: ""),
-                                     identifier: "chat-approval-reject-" + request.id) { onResolve(.rejected) }
-            }
+            decision
         }
+    }
+
+    private var decision: ChatCardFooter {
+        let approve = ChatCardAction(title: NSLocalizedString("批准一次", comment: ""),
+                                     identifier: "chat-approval-once-" + request.id) { onResolve(.approved) }
+        var secondary: [ChatCardAction] = []
+        if ConfirmationCenter.allowsSessionApproval(for: request) {
+            secondary.append(.init(title: NSLocalizedString("本次对话允许", comment: ""),
+                                   identifier: "chat-approval-session-" + request.id) { onResolve(.approvedForSession) })
+        }
+        secondary.append(.init(title: NSLocalizedString("拒绝", comment: ""),
+                               identifier: "chat-approval-reject-" + request.id) { onResolve(.rejected) })
+        return .decision(primary: approve, secondary: secondary)
     }
 
     private func contentSection(_ model: ApprovalCardPresentation) -> some View {

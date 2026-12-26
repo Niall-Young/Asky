@@ -20,11 +20,11 @@ struct ToolResultCardView: View {
         let model = displayCard
         ChatCardShell(.result, grouping: grouping, identifier: "tool-result-card-" + model.id,
                       menu: contextMenu(for: model.action)) {
-            ChatCardHeader(title: model.categoryTitle, icon: .dataSource(model.source))
+            ChatCardHeader(title: .plain(model.categoryTitle), icon: .dataSource(model.source))
         } content: {
             hasContent(model) ? content : nil
         } footer: {
-            model.action != nil || diffContent != nil ? actionBar : nil
+            actionBar
         }
     }
 
@@ -197,18 +197,19 @@ struct ToolResultCardView: View {
         }
     }
 
-    private var actionBar: ChatCardActionBar {
-        ChatCardActionBar(layout: .stacked) {
-            if let action = displayCard.action {
-                ChatCardActionButton(title: action.label, identifier: "tool-result-action-" + displayCard.id) {
-                    onAction(action)
-                }
-            }
-            if let diffContent {
-                ChatCardActionButton(diff: diffContent,
-                                     headline: displayCard.headline.isEmpty ? displayCard.categoryTitle : displayCard.headline,
-                                     identifier: "tool-result-diff-button-" + displayCard.id)
-            }
+    private var actionBar: ChatCardFooter {
+        let model = displayCard
+        let open = model.action.map { action in
+            ChatCardAction(title: action.label, identifier: "tool-result-action-" + model.id) { onAction(action) }
+        }
+        let changes = diffContent.map {
+            ChatCardAction(diff: $0, headline: model.headline.isEmpty ? model.categoryTitle : model.headline,
+                           identifier: "tool-result-diff-button-" + model.id)
+        }
+        switch (open, changes) {
+        case (let a?, let b?): return .passive(.stacked(a, b))
+        case (let a?, nil), (nil, let a?): return .passive(.single(a))
+        case (nil, nil): return .none
         }
     }
 

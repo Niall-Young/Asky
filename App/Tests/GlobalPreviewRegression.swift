@@ -140,7 +140,7 @@ enum GlobalPreviewRegression {
         let second = ChatRichBlockActionBar.copy({ true }, toast: { count += 1 })
         precondition(failed == nil && first != nil && second != first && count == 2)
         let actions = ChatRichBlockActionBar(onPreview: {}, onCopy: { true })
-        precondition(NSHostingView(rootView: actions).fittingSize.width == 52)
+        precondition(NSHostingView(rootView: actions).fittingSize.width == 54)
         precondition(NSHostingView(rootView: actions.environment(\.chatIsInsidePreviewModal, true)).fittingSize.width == 24)
         let feedback = PreviewChromeState()
         feedback.didCopy()

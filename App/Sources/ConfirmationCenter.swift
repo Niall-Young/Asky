@@ -43,24 +43,24 @@ final class ConfirmationCenter {
 
     static func title(for request: ConfirmationRequest) -> String {
         let titles = [
-            "calendar_create_event": "创建日程？",
-            "calendar_update_event": "修改日程？",
-            "calendar_delete_event": "删除日程？",
-            "reminders_create": "创建提醒事项？",
-            "notes_create": "创建备忘录？",
-            "notes_append": "追加备忘录内容？",
-            "messages_prepare_draft": "准备信息草稿？",
-            "shortcuts_run": "运行快捷指令？",
-            "chrome_activate_tab": "切换浏览器标签页？",
-            "memory_save": "保存这条记忆？",
-            "memory_correct": "修改这条记忆？",
-            "memory_forget": "删除这条记忆？",
-            "snippets_delete": "删除文本片段？",
-            "notepad_delete": "删除笔记？",
-            "quicklinks_delete": "删除快速链接？",
-            "system_actions_confirm_run": "执行系统操作？"
+            "calendar_create_event": "创建日程",
+            "calendar_update_event": "修改日程",
+            "calendar_delete_event": "删除日程",
+            "reminders_create": "创建提醒事项",
+            "notes_create": "创建备忘录",
+            "notes_append": "追加备忘录内容",
+            "messages_prepare_draft": "准备信息草稿",
+            "shortcuts_run": "运行快捷指令",
+            "chrome_activate_tab": "切换浏览器标签页",
+            "memory_save": "保存这条记忆",
+            "memory_correct": "修改这条记忆",
+            "memory_forget": "删除这条记忆",
+            "snippets_delete": "删除文本片段",
+            "notepad_delete": "删除笔记",
+            "quicklinks_delete": "删除快速链接",
+            "system_actions_confirm_run": "执行系统操作"
         ]
-        return request.title ?? NSLocalizedString(titles[request.tool] ?? "执行这项操作？", comment: "")
+        return ChatCardTitle.normalizePlain(request.title ?? NSLocalizedString(titles[request.tool] ?? "执行这项操作", comment: ""))
     }
 
     static func dataSource(for tool: String) -> DataSourceID? {

@@ -39,12 +39,12 @@ struct ChatGeneratedFileCard: View {
     var body: some View {
         let currentSizeLine = sizeLine(exists: exists)
         ChatCardShell(.file, grouping: grouping, identifier: "generated-file-card-" + card.id, menu: menu) {
-            ChatCardHeader(title: card.fileName, isFileName: true, subdued: !exists,
+            ChatCardHeader(title: .fileName(card.fileName), subdued: !exists,
                            trailing: .metadata(currentSizeLine))
         } content: {
             exists ? ChatCardFilePreview(preview: preview) : nil
         } footer: {
-            exists ? actionRow : nil
+            exists ? actionRow : .none
         }
         .clipShape(ChatCardTokens.bubbleShape(for: grouping))
         .pointingHandCursor(enabled: exists)
@@ -89,12 +89,12 @@ struct ChatGeneratedFileCard: View {
         separatesCopy: true, onCopy: exists && canCopy ? onCopy : nil, onReply: onReply, onShare: onShare)
     }
 
-    private var actionRow: ChatCardActionBar {
-        ChatCardActionBar(layout: .inlinePair) {
-            ChatCardActionButton(title: NSLocalizedString("访达中显示", comment: ""),
-                                 identifier: "generated-file-reveal-" + card.id, action: onRevealInFinder)
-            ChatCardActionButton(title: NSLocalizedString("打开", comment: ""),
-                                 identifier: "generated-file-open-" + card.id, action: onOpenExternal)
-        }
+    private var actionRow: ChatCardFooter {
+        .passive(.inlinePair(
+            .init(title: NSLocalizedString("访达中显示", comment: ""),
+                  identifier: "generated-file-reveal-" + card.id, action: onRevealInFinder),
+            .init(title: NSLocalizedString("打开", comment: ""),
+                  identifier: "generated-file-open-" + card.id, action: onOpenExternal)
+        ))
     }
 }

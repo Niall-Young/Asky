@@ -157,16 +157,16 @@ struct ChatCardDiffView: View {
                         ChatCardChangeBadge(diff: diff)
                     }
                     if !title.isEmpty {
-                        Text(title)
+                        Text(ChatCardTitle.fileName(title).text)
                             .font(.system(size: 12, weight: .regular))
                             .foregroundStyle(ThemeColor.kTextSubtlest.color(for: scheme))
                             .fileNameLineLimit(1)
                     }
                 }
                 Spacer(minLength: 8)
-                ChatCardHeaderTrailing.copyIcon(action: {
-                    copyText(diffContent.after)
-                }, tooltip: L10n.text("复制新内容"))
+                ChatCardHeaderTrailing.iconActions([
+                    .copy(text: diffContent.after, accessibilityLabel: L10n.text("复制新内容"), write: copyText)
+                ])
                 .id(diffContent)
             }
 
@@ -198,6 +198,7 @@ struct ChatCardDiffView: View {
                 }
             }
             .frame(maxHeight: ChatCardTokens.diffMaxHeight)
+            .chatCardBody(.tintedDataBlock)
         }
         .padding(.top, ChatCardTokens.richBlockInset)
         .padding(.horizontal, ChatCardTokens.horizontalPadding)

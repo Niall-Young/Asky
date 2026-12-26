@@ -65,6 +65,14 @@ enum ChatCardCatalogRegression {
             let path = folder.appending(path: scheme == .dark ? "ai-card-catalog-dark.png" : "ai-card-catalog-light.png")
             try write(strips, to: path)
 
+            if scheme == .light {
+                var specs: [CGImage] = []
+                for section in systemSheet(samples) {
+                    let strip = try await render(section, number: specs.count + 1, scheme: scheme)
+                    specs.append(strip)
+                }
+                try write(specs, to: folder.appending(path: "ai-card-system-spec-sheet.png"))
+            }
             let mode = scheme == .light ? "浅色" : "深色"
             for (title, labels) in [
                 ("记忆、文本片段与改动对比", ["记忆 · 双按钮", "文本片段 · 双按钮", "计算与换算", "逐行增删"]),
@@ -81,6 +89,67 @@ enum ChatCardCatalogRegression {
         }
         try write(focus, to: folder.appending(path: "ai-card-logos-diff-fixed.png"))
         precondition(!NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
+    }
+
+    static func systemSheet(_ samples: [Sample]) -> [Section] {
+        let sources: [(String, [(DataSourceID, String)])] = [
+            ("系统应用", [(.calendar,"日历"), (.reminders,"提醒事项"), (.notes,"备忘录"),
+                        (.contacts,"通讯录"), (.messages,"信息"), (.maps,"地图")]),
+            ("浏览与自动化", [(.chrome,"浏览器"), (.shortcuts,"快捷指令"), (.terminal,"终端"),
+                            (.web,"网页搜索"), (.plugins,"外部工具")]),
+            ("个人工具", [(.memory,"记忆"), (.snippets,"文本片段"), (.clipboard,"剪贴板历史"),
+                        (.quicklinks,"快速链接"), (.notepad,"记事本")]),
+            ("Asky 与系统", [(.windowManagement,"窗口管理"), (.systemActions,"系统动作"),
+                           (.askySettings,"计算与换算"), (.conversations,"对话"), (.launcher,"启动台")])
+        ]
+        precondition(Set(sources.flatMap { $0.1.map(\.0) }) == Set(DataSourceID.allCases))
+        let logos = sources.map { name, entries in
+            Sample(name, VStack(spacing: 8) {
+                ForEach(entries.indices, id: \.self) { i in
+                    ChatCardShell(identifier: entries[i].0.rawValue) {
+                        ChatCardHeader(title: .plain(entries[i].1), icon: .dataSource(entries[i].0))
+                    }
+                }
+            })
+        }
+        func header(_ label: String, _ title: ChatCardTitle, _ icon: ChatCardIcon?,
+                    _ trailing: ChatCardHeaderTrailing) -> Sample {
+            Sample(label, ChatCardShell(identifier: label) {
+                ChatCardHeader(title: title, icon: icon, trailing: trailing)
+            })
+        }
+        let copy = ChatCardHeaderIconAction.copy(text: "项目进度", accessibilityLabel: "复制")
+        let expand = ChatCardHeaderIconAction.expand(action: {}, accessibilityLabel: "预览")
+        func row(_ title: String, _ names: [String]) -> Section {
+            Section(title, names.map { name in
+                guard let sample = samples.first(where: { $0.name == name }) else { fatalError(name) }
+                return sample
+            })
+        }
+        return [
+            Section("顶栏   /   21 个来源与中性工具底托", logos),
+            Section("顶栏   /   纯图标动作与状态", [
+                header("单图标 · 复制", .plain("更新记忆"), .dataSource(.memory), .iconActions([copy])),
+                header("双图标 · 放大与复制", .plain("项目进度"), .dataSource(.notepad), .iconActions([expand, copy])),
+                header("三图标 · 放大、访达与删除", .plain("项目附件"), .dataSource(.launcher),
+                       .iconActions([expand, .revealInFinder(action: {}, accessibilityLabel: "访达中显示"),
+                                     .action(symbol: "delete-3", accessibilityLabel: "删除", action: {})])),
+                header("状态徽章 · 通用工具", .plain("同步项目"), .fallbackSymbol, .badge("已完成"))
+            ]),
+            Section("顶栏   /   简洁标题与文件名", [
+                header("动态标题 · 去除标点", .plain("¿修改日程？！"), .dataSource(.calendar), .none),
+                header("剩余数量", .plain("创建备忘录"), .dataSource(.notes), .remainingCount(2)),
+                header("文件大小", .fileName("项目纪要.md"), nil, .metadata("28 KB")),
+                header("中段省略 · 保留扩展名", .fileName("产品设计评审纪要与用户体验调研报告最终归档版本.pdf"), nil, .metadata("3.8 MB"))
+            ]),
+            row("底部操作   /   无按钮留白 16 pt、单个中性按钮、横排与纵排双按钮", ["窗口管理", "计算与换算", "Markdown", "记忆 · 双按钮"]),
+            row("底部操作   /   确认决策，首项高对比", ["缺少必填值 · 禁用", "多选和文本 · 可提交", "记忆 · 删除确认", "备忘录 · 文件夹和内容"]),
+            row("正文 A   /   开放内容", ["地点 · 地址列表", "路线 · 分段与耗时", "创建或修改 · 定时日程", "日程 · 字段和时间前后对比"]),
+            row("正文 B   /   渐隐预览", ["Markdown", "源代码", "表格", "社交帖子 · 作者与认证"]),
+            row("正文 C   /   媒体舞台", ["封面大图", "PDF 首页", "图片", "单图 · 下载和来源"]),
+            row("正文 D   /   结构化数据", ["终端 · 命令与工作目录", "逐行增删", "行内文字对比", "表格 · 预览和复制"]),
+            row("正文 E   /   交互与回显", ["单选 · 选择即提交", "日期、时间与时长", "日期范围与时间范围", "已答 · 只读回显"])
+        ]
     }
 
     static func write(_ strips: [CGImage], to path: URL) throws {
@@ -295,6 +364,7 @@ enum ChatCardCatalogRegression {
                   rows: [Row] = [], action: Action? = nil, diff: ToolResultDiffContent? = nil) -> Sample {
             let item = ToolResultCard(id: name, kind: kind, source: source, categoryTitle: category, headline: headline,
                                       title: text, subtitle: subtitle, metadata: metadata, rows: rows, action: action)
+            precondition(ChatCardTitle.normalizePlain(category) == category && !category.isEmpty)
             precondition(Self.expectedSources(for: kind).contains(item.source), "Incorrect source for \(name)")
             return Sample(name, ToolResultCardView(card: item, diffContent: diff))
         }
@@ -412,7 +482,7 @@ enum ChatCardCatalogRegression {
         let cover = base.appending(path: "launcher.png")
         ChatLinkCard.storeCoverBitmap(NSImage(data: launcher)!, for: cover)
         let post = ChatLinkService.PostPreview(platform: .weibo, authorName: "设计团队", authorHandle: "studio",
-                                              isVerified: true, text: "本周的交互原型已经完成，下一步是键盘操作与深色模式测试。", prefersOverCoverImage: true)
+                                              isVerified: true, text: "本周的交互原型已经完成，下一步是键盘操作与深色模式测试。我们会继续核对表格预览、文件分享和提醒事项的操作细节，并在周五汇总大家的反馈，安排下周的可用性测试。", prefersOverCoverImage: true)
         func link(_ name: String, _ path: String, _ title: String, image: URL? = nil, post: ChatLinkService.PostPreview? = nil,
                   description: String? = nil) -> Sample {
             let url = base.appending(path: path)
@@ -476,12 +546,12 @@ enum ChatCardCatalogRegression {
             form("未生成完整 · 回退", [text], [], active: false, complete: false),
             form("未作答 · 只读时间", [field(.datetime, "提醒时间")], [], active: false),
             Sample("长路径 · 键值与修改徽章", ChatCardShell(identifier: "catalog-property") {
-                ChatCardHeader(title: "项目文件", trailing: .badge("修改"))
+                ChatCardHeader(title: .plain("项目文件"), trailing: .badge("修改"))
             } content: {
                 ChatCardProperty(label: "路径", text: "~/Projects/Design/" + String(repeating: "评审资料/", count: 12) + "设计评审.pdf", isFileName: true)
             }),
             Sample("空正文 · 仅标题", ChatCardShell(identifier: "catalog-header") {
-                ChatCardHeader(title: "已完成", trailing: .badge("已同步"))
+                ChatCardHeader(title: .plain("已完成"), trailing: .badge("已同步"))
             })
         ])]
     }

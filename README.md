@@ -152,7 +152,7 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 
 运行 `./scripts/check.sh` 检查仓库规则、代码健康和变更，构建 MCPBridge 并运行 KulaCore 测试。Debug 构建后可用 `./scripts/run-stress.sh --tier quick --suite all` 进行[压测](App/Tests/Stress/README.md)。
 
-运行 `./scripts/check.sh --app` 可追加 Debug 构建、验签和 AI 卡片离屏契约测试。已有 Debug 构建时，单独运行 `python3 App/Tests/run-agent-reply-regression.py --card-catalog`，可在 `build/` 下生成浅色和深色的 AI 对话卡片图鉴，以及展示来源图标和逐行增删统计的特写图 `ai-card-logos-diff-fixed.png`。
+运行 `./scripts/check.sh --app` 可追加 Debug 构建、验签和 AI 卡片离屏契约测试。已有 Debug 构建时，单独运行 `python3 App/Tests/run-agent-reply-regression.py --card-catalog`，可在 `build/` 下生成浅色和深色的 AI 对话卡片图鉴，并生成图标与改动统计特写 `ai-card-logos-diff-fixed.png` 和模板总图 `ai-card-system-spec-sheet.png`。总图展示顶栏图标组、标题、底部按钮和五种正文布局。
 
 | 目录 | 职责 |
 | --- | --- |
@@ -298,7 +298,7 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 
 Run `./scripts/check.sh` for repository rules, code health, diff review, the MCPBridge build, and KulaCore tests. After a Debug build, run `./scripts/run-stress.sh --tier quick --suite all` for [stress tests](App/Tests/Stress/README.md).
 
-Run `./scripts/check.sh --app` to also build and verify the signed Debug app and run offscreen AI card contract tests. With a Debug build available, run `python3 App/Tests/run-agent-reply-regression.py --card-catalog` to render light and dark AI chat card catalogs in `build/`. The same command saves a close-up of source icons and line change counts as `ai-card-logos-diff-fixed.png`.
+Run `./scripts/check.sh --app` to also build and verify the signed Debug app and run offscreen AI card contract tests. With a Debug build available, run `python3 App/Tests/run-agent-reply-regression.py --card-catalog` to render light and dark AI chat card catalogs in `build/`. The same command saves a close-up of source icons and line change counts as `ai-card-logos-diff-fixed.png`. The template sheet `ai-card-system-spec-sheet.png` shows header icons, titles, footer actions and the five body layouts.
 
 | Directory | Responsibility |
 | --- | --- |

@@ -2657,12 +2657,12 @@ struct ChatCodeBlock: View {
         }
 
         if standaloneInBubble {
-            block
+            block.chatCardBody(.tintedDataBlock)
         } else {
             block
-                .padding(.horizontal, MarkdownTextStyle.blockInset)
-                .padding(.vertical, MarkdownTextStyle.blockVerticalInset)
-                .chatCardMediaSurface(fill: backgroundFill, radius: MarkdownTextStyle.blockRadius)
+                .padding(.horizontal, MarkdownTextStyle.blockInset - ChatCardBodyStyle.dataInset)
+                .padding(.vertical, MarkdownTextStyle.blockVerticalInset - ChatCardBodyStyle.dataInset)
+                .chatCardBody(.tintedDataBlock)
                 .overlay {
                     RoundedRectangle(cornerRadius: MarkdownTextStyle.blockRadius)
                         .strokeBorder(borderColor, lineWidth: 1)

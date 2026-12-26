@@ -6,8 +6,16 @@ import Theme
 struct ChatCardFilePreview: View {
     let preview: GeneratedFilePreviewContent?
 
+    private var style: ChatCardBodyStyle {
+        guard let preview else { return .mediaStage }
+        switch preview {
+        case .image, .video, .pdfPage, .none: return .mediaStage
+        case .markdown, .htmlSnapshot, .richText, .code, .table: return .fadedInsetPreview
+        }
+    }
+
     var body: some View {
-        ChatCardPreviewFrame {
+        ChatCardPreviewFrame(style: style) {
             if let content = preview, content.hasVisualStage {
                 switch content {
                 case .markdown(let excerpt, let directory):

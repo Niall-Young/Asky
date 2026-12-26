@@ -17,6 +17,7 @@ struct ChatCardCommandBlock: View {
             .lineSpacing(ChatCardTokens.detailSpacing)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
+            .chatCardBody(.tintedDataBlock)
     }
 }
 

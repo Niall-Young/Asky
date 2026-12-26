@@ -232,7 +232,7 @@ struct ApprovalCardPresentation: Sendable {
         }
 
         return ApprovalCardPresentation(
-            headerTitle: stripHeaderPunctuation(title),
+            headerTitle: ChatCardTitle.normalizePlain(title),
             externalBanner: externalBanner,
             schedule: schedule,
             headline: headline,
@@ -384,21 +384,6 @@ struct ApprovalCardPresentation: Sendable {
 
     private static func cleanWhitespace(_ value: String) -> String {
         value.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-    }
-
-    private static func stripHeaderPunctuation(_ value: String) -> String {
-        let leadingPunctuation = CharacterSet(charactersIn: "¿¡")
-        let trailingPunctuation = CharacterSet(charactersIn: "?？!！。.")
-        var result = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        while let first = result.unicodeScalars.first, leadingPunctuation.contains(first) {
-            result.unicodeScalars.removeFirst()
-            result = result.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        while let last = result.unicodeScalars.last, trailingPunctuation.contains(last) {
-            result.unicodeScalars.removeLast()
-            result = result.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        return result
     }
 
     private static func stripTrailingSentencePeriod(_ value: String) -> String {

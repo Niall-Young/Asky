@@ -20,9 +20,30 @@ extension AgentReplyRegression {
                 }
             }
         }
-        let header = ChatCardHeader(title: "标题")
-        let footer = ChatCardActionBar(layout: .stacked) {
-            ChatCardActionButton(title: "确认", identifier: "confirm") {}
+        let header = ChatCardHeader(title: .plain("标题"))
+        let item = ChatCardAction(title: "确认", identifier: "confirm") {}
+        let footer = ChatCardFooter.passive(.single(item))
+        precondition(ChatCardFooter.none.buttons.isEmpty && footer.buttons.map(\.role) == [.secondary])
+        for pair in [ChatCardPassiveFooter.stacked(item, item), .inlinePair(item, item)] {
+            precondition(ChatCardFooter.passive(pair).buttons.map(\.role) == [.secondary, .secondary])
+        }
+        for count in 0...2 {
+            let other = Array(repeating: item, count: count)
+            let decision = ChatCardFooter.decision(primary: item, secondary: other)
+            precondition(decision.buttons.map(\.role) == [.primary] + Array(repeating: .secondary, count: count))
+        }
+        precondition(ChatCardTitle.plain(" ¿修改！日程? · 工作。 .？").text == "修改日程 工作")
+        precondition(ChatCardTitle.fileName("项目 · 纪要!？.md").text == "项目 纪要.md")
+        precondition(ChatCardTitle.fileName(".env.production").text == ".env.production")
+        precondition(ChatCardBodyStyle.allCases.count == 5)
+        precondition(ChatCardBodyStyle.previewStops.map(\.location) == [0.54, 0.74, 0.90, 1])
+        let icons: [ChatCardHeaderIconAction] = [
+            .copy(text: "原文", accessibilityLabel: "复制"), .expand(action: {}, accessibilityLabel: "预览"),
+            .revealInFinder(action: {}, accessibilityLabel: "访达中显示")
+        ]
+        for count in 1...3 {
+            let bar = ChatCardHeaderTrailing.iconActions(Array(icons.prefix(count)))
+            precondition(NSHostingView(rootView: bar).fittingSize.width == CGFloat(30 * count - 6))
         }
         let headerOnly = ChatCardShell(identifier: "empty") { header }
         let withBody = ChatCardShell(identifier: "body") { header } content: {
@@ -200,9 +221,32 @@ extension AgentReplyRegression {
         ready.layoutSubtreeIfNeeded()
         cardElement("chat-form-submit", in: ready).trigger?()
         precondition(actions.last == "submit")
+        verifyHeaderActions(in: window)
         try await verifyDiffCopy(in: window)
         precondition(!NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
         print("ChatCardTemplateRegression passed: geometry, accessibility identifiers, actions, missing file, light/dark \(path)")
+    }
+
+    private static func verifyHeaderActions(in window: NSWindow) {
+        var invocations: [String] = []
+        let bar = ChatCardHeaderTrailing.iconActions([
+            .expand(action: { invocations.append("expand") }, accessibilityLabel: "预览"),
+            .revealInFinder(action: { invocations.append("finder") }, accessibilityLabel: "访达中显示"),
+            .action(symbol: "delete-3", accessibilityLabel: "删除") { invocations.append("delete") }
+        ]).environment(\.chatCardTestMarkers, true)
+        let host = NSHostingView(rootView: bar)
+        window.contentView = host
+        window.setContentSize(host.fittingSize)
+        host.layoutSubtreeIfNeeded()
+        for id in ["preview", "folder", "delete-3"] {
+            cardElement("chat-rich-" + id, in: host).trigger?()
+        }
+        precondition(invocations == ["expand", "finder", "delete"])
+        let preview = NSHostingView(rootView: bar.environment(\.chatIsInsidePreviewModal, true))
+        window.contentView = preview
+        window.setContentSize(preview.fittingSize)
+        preview.layoutSubtreeIfNeeded()
+        precondition(preview.fittingSize.width == 54 && findCardElement("chat-rich-preview", in: preview) == nil)
     }
 
     private static func verifyDiffCopy(in window: NSWindow) async throws {

@@ -10,10 +10,6 @@ extension View {
             .background(shape.fill(warning ? ThemeColor.kBackgroundWarningSubtle.color(for: scheme)
                                            : ChatCardTokens.background(scheme)))
     }
-
-    func chatCardMediaSurface(fill: Color, radius: CGFloat = ChatCardTokens.previewCornerRadius) -> some View {
-        background(fill).clipShape(.rect(cornerRadius: radius))
-    }
 }
 
 struct ChatCardFormField<Control: View>: View {

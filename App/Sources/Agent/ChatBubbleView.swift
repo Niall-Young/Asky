@@ -482,7 +482,7 @@ struct ChatBubble: View {
                             topSpacing: AgentLayout.linkedBubbleSpacing,
                             messageID: item.id,
                             onVisibilityChange: { linkCardVisible = $0 },
-                            onCopy: { model.showToast(NSLocalizedString("已复制", comment: ""), kind: .success) },
+                            onCopy: richCopyFeedbackAction,
                             onReply: { model.addQuote(ChatLinkCard.replyQuoteText(for: link), sourceMessageID: item.id, kind: .reply) }
                         )
                     }
@@ -627,7 +627,7 @@ struct ChatBubble: View {
                             allowsCopy: true,
                             messageID: item.id,
                             onVisibilityChange: { linkCardVisible = $0 },
-                            onCopy: { model.showToast(NSLocalizedString("已复制", comment: ""), kind: .success) },
+                            onCopy: richCopyFeedbackAction,
                             onReply: linkReplyAction,
                             onShare: linkShareAction
                         )

@@ -17,7 +17,7 @@ enum ChatCardIcon: View {
 
 enum ChatCardHeaderTrailing: View {
     case none
-    case copyIcon(action: () -> Bool, tooltip: String)
+    case iconActions([ChatCardHeaderIconAction])
     case badge(String)
     case remainingCount(Int)
     case metadata(String)
@@ -31,8 +31,8 @@ enum ChatCardHeaderTrailing: View {
         switch self {
         case .none:
             EmptyView()
-        case .copyIcon(let action, let tooltip):
-            ChatRichBlockActionBar(copyHelp: tooltip, onCopy: action)
+        case .iconActions(let actions):
+            ChatRichBlockActionBar(actions: actions)
         case .remainingCount(let count):
             Text(String(format: NSLocalizedString("还有 %d 项", comment: ""), count))
                 .font(.system(size: 12))
@@ -53,10 +53,30 @@ enum ChatCardHeaderTrailing: View {
     }
 }
 
+struct ChatCardTitle {
+    let text: String
+    fileprivate let isFileName: Bool
+
+    private init(_ raw: String, file: Bool) {
+        text = Self.normalizePlain(raw)
+        isFileName = file
+    }
+
+    static func plain(_ value: String) -> Self { Self(value, file: false) }
+    static func fileName(_ value: String) -> Self { Self(value, file: true) }
+
+    static func normalizePlain(_ value: String) -> String {
+        let clean = value.filter { !"?？!！¿¡".contains($0) }
+            .replacingOccurrences(of: #"\s*·\s*"#, with: " ", options: .regularExpression)
+        return clean.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: #"[.。\s]+$"#, with: "", options: .regularExpression)
+    }
+}
+
 struct ChatCardHeader: View {
-    let title: String
+    let title: ChatCardTitle
     var subtitle: String? = nil
-    var isFileName = false
+    private var isFileName: Bool { title.isFileName }
     var subdued = false
     var icon: ChatCardIcon? = nil
     var trailing: ChatCardHeaderTrailing = .none
@@ -69,9 +89,9 @@ struct ChatCardHeader: View {
             VStack(alignment: .leading, spacing: 2) {
                 Group {
                     if isFileName {
-                        Text(title).fileNameLineLimit(1)
+                        Text(title.text).fileNameLineLimit(1)
                     } else {
-                        Text(title).lineLimit(1)
+                        Text(title.text).lineLimit(1)
                     }
                 }
                 .font(.system(size: 14, weight: .regular))
@@ -172,26 +192,17 @@ struct ChatCardDetailText: View {
 }
 
 struct ChatCardPreviewFrame<Content: View>: View {
-    @Environment(\.colorScheme) private var scheme
+    let style: ChatCardBodyStyle
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            SolidWindowPalette.generatedFilePreviewFill(scheme)
+            Color.clear
             content()
-                .frame(maxWidth: .infinity, minHeight: ChatCardTokens.previewHeight,
-                       maxHeight: ChatCardTokens.previewHeight, alignment: .topLeading)
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: ChatCardTokens.previewHeight)
-        .clipShape(RoundedRectangle(cornerRadius: ChatCardTokens.previewCornerRadius, style: .continuous))
-        .mask(LinearGradient(stops: [
-            .init(color: .black, location: 0),
-            .init(color: .black, location: 0.54),
-            .init(color: .black.opacity(0.72), location: 0.74),
-            .init(color: .black.opacity(0.24), location: 0.90),
-            .init(color: .clear, location: 1)
-        ], startPoint: .top, endPoint: .bottom))
+        .frame(maxWidth: .infinity, minHeight: ChatCardTokens.previewHeight,
+               maxHeight: ChatCardTokens.previewHeight, alignment: .topLeading)
+        .chatCardBody(style)
         .allowsHitTesting(false)
     }
 }

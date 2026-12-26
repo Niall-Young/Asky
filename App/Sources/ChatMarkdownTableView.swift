@@ -286,6 +286,7 @@ struct ChatMarkdownTableBlock<Content: View>: View {
             }
 
             ChatMarkdownTable(nonInteractive: nonInteractive, content: content)
+                .chatCardBody(.tintedDataBlock)
         }
     }
 }

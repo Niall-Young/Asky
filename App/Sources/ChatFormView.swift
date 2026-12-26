@@ -129,7 +129,7 @@ struct ChatFormView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: ChatFormMetrics.fieldSpacing) {
+        ChatCardBody(style: .interactiveForm) {
             ForEach(form.fields) { field in
                 ChatCardFormField(label: showsFieldLabels ? field.label : nil, required: field.required == true) {
                     control(field)
@@ -140,25 +140,18 @@ struct ChatFormView: View {
                     .font(.system(size: 12))
                     .foregroundStyle(ThemeColor.kTextSubtle)
             } else if showsSubmitButton {
-                HStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    ChatCardActionButton(title: NSLocalizedString("提交回复", comment: ""), role: .primary,
-                                         identifier: "chat-form-submit", compact: true, action: submit)
-                        .fixedSize()
-                        .background(ChatFormControlMarker(id: "chat-form-submit"))
-                        .disabled(!active || !form.accepts(values))
-                }
-                .padding(.top, 2)
-                .padding(.bottom, isTrailingPart ? max(0, ChatCardTokens.bottomPadding - ChatCardTokens.bodyVerticalPadding) : 0)
+                ChatCardFooter.decision(primary: .init(title: NSLocalizedString("提交回复", comment: ""),
+                                                       identifier: "chat-form-submit", action: submit), secondary: [])
+                    .background(ChatFormControlMarker(id: "chat-form-submit"))
+                    .disabled(!active || !form.accepts(values))
+                    .padding(.top, 2)
+                    .padding(.bottom, isTrailingPart ? max(0, ChatCardTokens.bottomPadding - ChatCardTokens.bodyVerticalPadding) : 0)
             }
         }
         .font(.system(size: 14))
         .foregroundStyle(ThemeColor.kText)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .environment(\.settingsInputStyle, .borderlessSolid)
         .modifier(ChatFormInputFillModifier())
-        .environment(\.settingsInputHeight, ChatFormMetrics.controlHeight)
-        .environment(\.settingsInputCornerRadius, ChatFormMetrics.controlCornerRadius)
     }
 
     @ViewBuilder private func control(_ field: ChatForm.Field) -> some View {

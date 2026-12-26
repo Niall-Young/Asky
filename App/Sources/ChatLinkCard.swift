@@ -508,8 +508,7 @@ struct ChatLinkCard: View {
     private static let compactFaviconSize: CGFloat = 16
     private static let postAvatarSize: CGFloat = 28
     private static let postBadgeSize: CGFloat = 12
-    private static let copyIconSize: CGFloat = 14
-    private static let copyButtonSize: CGFloat = 24
+    private static let copyButtonSize = ChatCardTokens.richActionSize
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -521,7 +520,6 @@ struct ChatLinkCard: View {
     @State private var postBadge: NSImage?
     @State private var loadCompleted: Bool
     @State private var allowUnresolvedCover: Bool
-    @State private var copyFeedbackID: UUID?
 
     private static let initialCoverSettleBudget: Duration = .milliseconds(1500)
 
@@ -1033,7 +1031,7 @@ struct ChatLinkCard: View {
             }
             .frame(width: coverWidth, height: fittedHeight)
             .clipped()
-            .clipShape(coverShape)
+            .chatCardLinkStage(.mediaStage, in: coverShape, fill: SolidWindowPalette.linkPreviewStageFill(scheme))
             .overlay {
                 coverShape.strokeBorder(ThemeColor.kBorder, lineWidth: 0.5)
             }
@@ -1111,16 +1109,7 @@ struct ChatLinkCard: View {
             .frame(width: stageWidth, alignment: .topLeading)
             .frame(maxHeight: Self.coverHeight, alignment: .topLeading)
             .clipped()
-            .background(stageFill)
-            .overlay(alignment: .bottom) {
-                if shouldFade {
-                    stageBottomFade(fill: stageFill, height: 44)
-                }
-            }
-            .clipShape(stageShape)
-            .overlay {
-                stageShape.strokeBorder(SolidWindowPalette.linkPreviewStageBorder(scheme), lineWidth: 0.5)
-            }
+            .chatCardLinkStage(shouldFade ? .fadedInsetPreview : .mediaStage, in: stageShape, fill: stageFill)
             .padding(.top, Self.coverInset)
             .padding(.horizontal, Self.coverInset)
 
@@ -1162,16 +1151,7 @@ struct ChatLinkCard: View {
             .frame(width: stageWidth, alignment: .topLeading)
             .frame(maxHeight: Self.coverHeight, alignment: .topLeading)
             .clipped()
-            .background(stageFill)
-            .overlay(alignment: .bottom) {
-                if shouldFade {
-                    stageBottomFade(fill: stageFill, height: 42)
-                }
-            }
-            .clipShape(stageShape)
-            .overlay {
-                stageShape.strokeBorder(SolidWindowPalette.linkPreviewStageBorder(scheme), lineWidth: 0.5)
-            }
+            .chatCardLinkStage(shouldFade ? .fadedInsetPreview : .mediaStage, in: stageShape, fill: stageFill)
             .padding(.top, Self.coverInset)
             .padding(.horizontal, Self.coverInset)
 
@@ -1276,22 +1256,6 @@ struct ChatLinkCard: View {
         fades ? 0 : 12
     }
 
-    private func stageBottomFade(fill: Color, height: CGFloat) -> some View {
-        LinearGradient(
-            stops: [
-                .init(color: fill.opacity(0), location: 0),
-                .init(color: fill.opacity(0.32), location: 0.35),
-                .init(color: fill.opacity(0.84), location: 0.72),
-                .init(color: fill, location: 0.96),
-                .init(color: fill, location: 1)
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-        .frame(height: height)
-        .allowsHitTesting(false)
-    }
-
     /// Compact fallback layout (Feishu style) used when no cover image is present or HTML cannot be parsed.
     private func compactCardContent() -> some View {
         let domain = ChatSourceTextView.domain(url)
@@ -1380,40 +1344,11 @@ struct ChatLinkCard: View {
     }
 
     private var copyButton: some View {
-        Button {
-            if MessageClipboard.copy(url.absoluteString) {
-                copyFeedbackID = UUID()
-                onCopy?()
-            }
-        } label: {
-            Group {
-                if copyFeedbackID != nil {
-                    Image(mingCute: "checkmark", size: Self.copyIconSize)
-                } else {
-                    Image("ChatCopy")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: Self.copyIconSize, height: Self.copyIconSize)
-                }
-            }
-            .frame(width: Self.copyButtonSize, height: Self.copyButtonSize)
-        }
-        .buttonStyle(AgentIconButtonStyle())
+        ChatCardHeaderTrailing.iconActions([
+            .copy(text: url.absoluteString, accessibilityLabel: NSLocalizedString("复制链接", comment: ""))
+        ])
+        .environment(\.chatRichCopyToastAction, onCopy)
         .chatCardAccessibility("chat-link-copy-" + (messageID ?? ChatSourceTextView.domain(url)))
-        .foregroundStyle(ThemeColor("iconSubtlest"))
-        .accessibilityLabel(copyFeedbackID != nil ? NSLocalizedString("已复制", comment: "") : NSLocalizedString("复制链接", comment: ""))
-        .help(copyFeedbackID != nil ? NSLocalizedString("已复制", comment: "") : NSLocalizedString("复制链接", comment: ""))
-        .task(id: copyFeedbackID) {
-            guard let feedbackID = copyFeedbackID else { return }
-            do {
-                try await Task.sleep(for: .milliseconds(800))
-            } catch {
-                return
-            }
-            if copyFeedbackID == feedbackID {
-                copyFeedbackID = nil
-            }
-        }
     }
 
     // Partial updates are dispatched independently of the view task and can arrive

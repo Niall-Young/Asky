@@ -217,7 +217,7 @@ private struct ChatImageTile: View {
                 .foregroundStyle(ThemeColor.kTextSubtle)
             }
         }
-        .chatCardMediaSurface(fill: SolidWindowPalette.chatCodeBlock(scheme))
+        .chatCardBody(.mediaStage)
         .overlay(alignment: .bottomTrailing) {
             if let source = photo.sourceURL {
                 Button {

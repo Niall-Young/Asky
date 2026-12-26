@@ -144,7 +144,7 @@ class CardTemplateRuleTests(unittest.TestCase):
     def test_unprefixed_agent_card_and_shared_copy_bar_are_covered(self):
         self.assertIn('must compose', self.errors('struct ReceiptCard: View { var body: some View { header } }',
                                                   'Agent/Receipt.swift'))
-        self.assertIn('copyIcon', self.errors('Button("Copy", action: copy)', 'ChatRichBlockActionBar.swift'))
+        self.assertIn('iconActions', self.errors('Button("Copy", action: copy)', 'ChatRichBlockActionBar.swift'))
 
     def test_shell_and_token_geometry_cannot_regress(self):
         shell = 'Agent/CardTemplates/ChatCardShell.swift'
@@ -176,17 +176,15 @@ class CardTemplateRuleTests(unittest.TestCase):
         self.assertEqual('', self.errors('''
             case .removed: ThemeColor.kTextNegative.color(for: scheme)
             case .added: ThemeColor.kTextPositive.color(for: scheme)
-            ChatCardHeaderTrailing.copyIcon(action: copy, tooltip: L10n.text("复制新内容"))
+            ChatCardHeaderTrailing.iconActions([.copy(text: after, accessibilityLabel: L10n.text("复制新内容"))])
         ''', 'Agent/CardTemplates/ChatCardDiffView.swift'))
         self.assertEqual('', self.errors('''
             struct ChatReviewCard: View {
                 var body: some View {
                     ChatCardShell(identifier: "sample") {
-                        ChatCardHeader(title: title, icon: .dataSource(.memory), trailing: .badge("修改"))
+                        ChatCardHeader(title: .plain(title), icon: .dataSource(.memory), trailing: .badge("修改"))
                     } footer: {
-                        ChatCardActionBar(layout: .stacked) {
-                            ChatCardActionButton(title: "复制内容", identifier: "copy", action: copy)
-                        }
+                        .passive(.single(.init(title: "复制内容", identifier: "copy", action: copy)))
                     }.contextMenu { Button("Copy", action: copy) }
                 }
             }
@@ -203,6 +201,50 @@ class CardTemplateRuleTests(unittest.TestCase):
                 self.assertIn('[E36]', self.errors('var header: some View { ' + source + ' }'))
         self.assertIn('closed enums', self.errors('struct ChatCardHeader<I: View>: View {}',
                                                   'Agent/CardTemplates/ChatCardSlots.swift'))
+
+    def test_titles_are_clean_without_restricting_body_questions_or_extensions(self):
+        for text in ('创建？', 'What?', '同步！', 'Done!', '完成。', 'Done.', '日期 · 天气', '¿Crear'):
+            with self.subTest(text=text):
+                self.assertIn('punctuation', self.errors(f'ChatCardHeader(title: .plain("{text}"))'))
+        self.assertIn('typed ChatCardTitle', self.errors('ChatCardHeader(title: "文件")'))
+        self.assertEqual('', self.errors('ChatCardHeader(title: .fileName("v1.2.md"))\nText("可以吗？")'))
+        self.assertIn('punctuation', self.errors('let headerTitle: String = "修改？"', 'Agent/ApprovalCardPresentation.swift'))
+
+    def test_multiline_and_indirect_card_titles(self):
+        self.assertIn('punctuation', self.errors('ChatCardHeader(title: .plain(\n L10n.text("继续？")))'))
+        self.assertIn('punctuation', self.errors('let title = "进度 · 天气"\nChatCardHeader(title: .plain(title))'))
+        self.assertIn('punctuation', self.errors('var categoryTitle: String {\n return "完成!"\n}', 'ToolResultCardView.swift'))
+
+    def test_confirmation_and_translated_titles(self):
+        name = 'ConfirmationCenter.swift'
+        self.assertIn('punctuation', self.errors('func title(for request: Request) { ["notes": "确认？"] }', name))
+        self.write('App/Resources/en.lproj/Localizable.strings', '"修改" = "Edit?";')
+        self.assertIn('Localizable.strings', self.errors('func title(for request: Request) { ["key": "修改"] }', name))
+        self.write('App/Resources/en.lproj/Localizable.strings', '"修改" = "Edit";')
+        self.assertEqual('', self.errors('func title(for request: Request) { ["key": "修改"] }', name))
+
+    def test_header_group_counts_top_level_actions_only(self):
+        for values in ('', 'a, b, c, d', '.copy(text: x, accessibilityLabel: y), a, b, c,'):
+            self.assertIn('one to three', self.errors(f'.iconActions([{values}])'))
+        self.assertEqual('', self.errors('.iconActions([.action(symbol: "x", accessibilityLabel: "a,b", action: { f(a,b) }), b, c,])'))
+        self.assertIn('dynamic header', self.errors('struct ChatRichBlockActionBar {}', 'ChatRichBlockActionBar.swift'))
+
+    def test_decisions_and_passive_buttons_have_fixed_emphasis(self):
+        for args in ('primary: a, primary: b, secondary: []', 'primary: a, secondary: [b,c,d]'):
+            self.assertIn('one primary', self.errors(f'.decision({args})'))
+        self.assertIn('ChatCardFooter', self.errors('ChatCardAction(title: x, role: .primary)'))
+        self.assertIn('Passive footers', self.errors('.passive(.stacked(a, b, c))'))
+        self.assertEqual('', self.errors('.decision(primary: a, secondary: [.init(title: b, action: run), c])'))
+        self.assertIn('Only the first', self.errors('return [(a, .primary), (b, .primary)]',
+                                                   'Agent/CardTemplates/ChatCardActions.swift'))
+
+    def test_body_styles_and_shared_fade(self):
+        self.assertIn('shared ChatCardBody', self.errors('content.mask(LinearGradient(stops: []))'))
+        self.assertEqual('', self.errors('content.chatCardBody(.openContent)'))
+        self.assertIn('four shared', self.errors('let stops = [Stop(location: 0.2)]',
+                                                'Agent/CardTemplates/ChatCardBody.swift'))
+        self.write('App/Sources/ChatFormView.swift', 'struct ChatFormView { /* .interactiveForm */ }')
+        self.assertIn('interactiveForm', '\n'.join(rules.check_chat_card_templates(self.root)))
 
     def test_unknown_kinds_cannot_be_swallowed(self):
         self.assertIn('default branch', self.errors('switch source { case .web: .link; default: nil }',
