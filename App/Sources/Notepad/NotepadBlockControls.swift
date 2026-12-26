@@ -25,6 +25,7 @@ final class NotepadBlockControls {
         controls.values.contains { !$0.isHidden && $0.frame.contains(point) }
     }
 
+    var onCopied: (() -> Void)?
     var copyPasteboard: NSPasteboard?
 
     func synchronize(in editor: NotepadTextView) {
@@ -60,6 +61,7 @@ final class NotepadBlockControls {
                 guard let editor, let block = editor.markdown.blocks.first(where: { $0.id == id }) else { return }
                 if editor.copyCode(block, to: editor.blockControls.copyPasteboard ?? .general) {
                     sender.showCopied()
+                    editor.blockControls.onCopied?()
                 }
             }
             let choice = LanguageChoice(editor: editor, blockID: id, label: header.label,
@@ -337,7 +339,7 @@ final class NotepadBlockControls {
                 self.renderIcon()
             }
             resetCopiedWorkItem = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: work)
         }
     }
 }

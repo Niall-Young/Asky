@@ -35,16 +35,7 @@ public enum GeneratedFileService {
         ) {
             panel.directoryURL = downloads
         }
-        let response: NSApplication.ModalResponse
-        if let window {
-            response = await withCheckedContinuation { continuation in
-                panel.beginSheetModal(for: window) { result in
-                    continuation.resume(returning: result)
-                }
-            }
-        } else {
-            response = panel.runModal()
-        }
+        let response = await panel.presentSheetOrModal(for: window)
         guard response == .OK, let destination = panel.url else { return nil }
         let data = try Data(contentsOf: sourceURL)
         try data.write(to: destination, options: .atomic)

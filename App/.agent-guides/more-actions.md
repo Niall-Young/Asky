@@ -1,6 +1,10 @@
 ---
-description: Use when adding or changing action bar buttons or a “更多” (More) actions menu.
+description: Use when adding or changing action buttons, rich content controls or a “更多” (More) actions menu.
 ---
+
+Keep action buttons and menu labels neutral, including Delete. Never tint them red.
+
+For tables and other rich content blocks, use `ChatRichBlockActionBar` with Preview when useful and Copy. Hide Preview inside a preview window. A successful copy briefly shows a checkmark and the localized “复制成功” toast. Put CSV and PNG export in the preview’s More menu.
 
 Use `SearchableActionsMenu` only in the Launcher, including its secondary pages, Clipboard History and Quick Preview. Pin search below the scrolling actions and cap the menu at 350 × 280 pt within the window.
 

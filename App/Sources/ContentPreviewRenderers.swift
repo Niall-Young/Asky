@@ -19,6 +19,7 @@ struct PreviewMarkdown: View {
         AskyScrollView {
             ChatMarkdownView(text: text, fileDirectory: directory)
                 .environment(\.chatMarkdownSurface, .glass)
+                .environment(\.chatIsInsidePreviewModal, true)
                 .environment(\.chatQuoteAction, { selected in
                     let lineRange = AskyLineRangeCalculator.lineRange(ofExcerpt: selected, in: text)
                     let displayName = label.isEmpty ? (fileURL?.lastPathComponent ?? "Markdown") : label
@@ -74,10 +75,12 @@ struct PreviewMarkdownBlockImage: View {
 }
 
 struct PreviewWrappedText: NSViewRepresentable {
+    @Environment(\.chatCopyFeedbackAction) private var copyFeedback
     let text: String
     var clipboardID: String?
     var fileURL: URL? = nil
     var label: String = ""
+    var transientCopy = false
 
     private static let font = NSFont.systemFont(ofSize: 14, weight: .regular)
     private static let paragraphStyle: NSParagraphStyle = {
@@ -118,6 +121,8 @@ struct PreviewWrappedText: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         if let guarded = scroll.documentView as? PreviewCursorGuardedTextView {
+            guarded.copyFeedback = copyFeedback
+            guarded.transientCopy = transientCopy
             guarded.sourceFilePath = fileURL?.path
             guarded.sourceDisplayName = label
         }
@@ -384,6 +389,7 @@ struct NativePDFPreview: NSViewRepresentable {
 
 /// Read-only rich document preview for DOCX and RTF files, adapting text color to Light/Dark appearance.
 struct PreviewRichDocument: NSViewRepresentable {
+    @Environment(\.chatCopyFeedbackAction) private var copyFeedback
     let url: URL
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -410,6 +416,7 @@ struct PreviewRichDocument: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
+        (scroll.documentView as? PreviewCursorGuardedTextView)?.copyFeedback = copyFeedback
         guard context.coordinator.loadedURL != url,
               let view = scroll.documentView as? NSTextView else { return }
         context.coordinator.loadedURL = url
@@ -504,7 +511,14 @@ struct PreviewExpandedTableView: View {
     let rows: [[String]]
 
     @Environment(\.colorScheme) private var scheme
-    @State private var viewportWidth: CGFloat = 680
+    @State private var stage = CGSize(width: 680, height: 440)
+    @State private var headerHeight: CGFloat = 36
+    @State private var bodyContentHeight: CGFloat?
+
+    static func bodyHeight(content: CGFloat, header: CGFloat, stage: CGFloat) -> CGFloat {
+        let limit = max(80, stage - 4 - GlassWindowLayout.contentInset)
+        return min(content, max(0, limit - header - 1))
+    }
 
     private var columnWidths: [CGFloat] {
         let colCount = max(headers.count, rows.map(\.count).max() ?? 0)
@@ -515,22 +529,23 @@ struct PreviewExpandedTableView: View {
         var raw: [CGFloat] = (0..<colCount).map { col in
             var maxW: CGFloat = 88
             if col < headers.count {
-                let w = ceil((headers[col] as NSString).size(withAttributes: [.font: headerFont]).width) + 28
+                let w = ceil((String(headers[col].prefix(240)) as NSString).size(withAttributes: [.font: headerFont]).width) + 28
                 maxW = max(maxW, w)
             }
             for row in rows.prefix(120) where col < row.count {
-                let text = row[col]
+                let text = String(row[col].prefix(240))
                 let w = ceil((text as NSString).size(withAttributes: [.font: bodyFont]).width) + 28
                 maxW = max(maxW, w)
             }
             return min(360, maxW)
         }
 
-        let available = max(320, viewportWidth - GlassWindowLayout.contentInset * 2 - 2)
+        let available = max(1, stage.width - GlassWindowLayout.contentInset * 2)
         let total = raw.reduce(0, +)
         if total > 0 && total < available {
             let scale = available / total
             raw = raw.map { floor($0 * scale) }
+            raw[colCount - 1] += available - raw.reduce(0, +)
         }
         return raw
     }
@@ -543,33 +558,44 @@ struct PreviewExpandedTableView: View {
         let totalWidth = widths.reduce(0, +)
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
 
+        let bodyHeight = Self.bodyHeight(content: bodyContentHeight ?? CGFloat(rows.count) * 33,
+                                         header: headerHeight, stage: stage.height)
+        let cardHeight = headerHeight + (rows.isEmpty ? 0 : 1 + bodyHeight)
+
         AskyScrollView(.horizontal) {
             VStack(alignment: .leading, spacing: 0) {
-                // Sticky Header Row (pinned above the vertical scroll viewport while locked to horizontal scroll)
                 tableRow(cells: headers, widths: widths, isHeader: true, gridBorder: gridBorder)
                     .background(headerFill)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
 
-                Rectangle()
-                    .fill(gridBorder)
-                    .frame(width: totalWidth, height: 1)
-
-                AskyScrollView(.vertical) {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
-                            if rowIndex > 0 {
-                                Rectangle()
-                                    .fill(gridBorder)
-                                    .frame(width: totalWidth, height: 0.75)
-                            }
-                            tableRow(cells: row, widths: widths, isHeader: false, gridBorder: gridBorder)
-                                .background(rowIndex % 2 == 1 ? stripeFill : Color.clear)
+                if !rows.isEmpty {
+                    Rectangle().fill(gridBorder).frame(width: totalWidth, height: 1)
+                    AskyScrollView(.vertical) {
+                        let content = ForEach(rows.indices, id: \.self) { index in
+                            tableRow(cells: rows[index], widths: widths, isHeader: false, gridBorder: gridBorder)
+                                .background(index.isMultiple(of: 2) ? Color.clear : stripeFill)
+                                .overlay(alignment: .top) {
+                                    if index > 0 { Rectangle().fill(gridBorder).frame(height: 0.75) }
+                                }
                         }
+                        Group {
+                            if rows.count <= 120 {
+                                VStack(spacing: 0) { content }
+                            } else {
+                                LazyVStack(spacing: 0) { content }
+                            }
+                        }
+                        .frame(width: totalWidth, alignment: .leading)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bodyContentHeight = $0 }
                     }
-                    .frame(width: totalWidth, alignment: .leading)
+                    .frame(height: bodyHeight)
+                    .scrollBounceBehavior(.basedOnSize)
                 }
             }
             .frame(width: totalWidth, alignment: .leading)
         }
+        .frame(height: cardHeight)
+        .scrollBounceBehavior(.basedOnSize)
         .clipShape(shape)
         .overlay {
             shape.strokeBorder(gridBorder, lineWidth: 1)
@@ -578,17 +604,13 @@ struct PreviewExpandedTableView: View {
         .padding(.horizontal, GlassWindowLayout.contentInset)
         .padding(.top, 4)
         .padding(.bottom, GlassWindowLayout.contentInset)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewportWidth = $0 }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { stage = $0 }
     }
 
     private func tableRow(cells: [String], widths: [CGFloat], isHeader: Bool, gridBorder: Color) -> some View {
         HStack(alignment: .top, spacing: 0) {
             ForEach(Array(widths.enumerated()), id: \.offset) { colIndex, width in
-                if colIndex > 0 {
-                    Rectangle()
-                        .fill(gridBorder)
-                        .frame(width: 0.75)
-                }
                 let text = colIndex < cells.count ? cells[colIndex] : ""
                 let alignment: Alignment = {
                     guard colIndex < alignments.count else { return .leading }
@@ -606,7 +628,207 @@ struct PreviewExpandedTableView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, isHeader ? 9 : 8)
                     .frame(width: width, alignment: alignment)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .overlay(alignment: .leading) {
+                        if colIndex > 0 { Rectangle().fill(gridBorder).frame(width: 0.75) }
+                    }
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+struct PreviewGalleryView: View {
+    let galleryState: PreviewGalleryState
+    let chromeState: PreviewChromeState
+    let zoomState: PreviewZoomState
+    let onSelect: (Int) -> Void
+
+    var body: some View {
+        ZStack {
+            if let item = galleryState.currentItem {
+                Group {
+                    if let file = item.file, file.isAvailable {
+                        PreviewFileView(file: file, label: item.label, zoomState: zoomState, chromeState: chromeState)
+                    } else if let image = item.fallbackImage {
+                        PreviewImage(image: image, label: item.label, zoomState: zoomState)
+                    } else {
+                        Text(NSLocalizedString("无法预览此图片", comment: ""))
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                    }
+                }
+                .id(item.id)
+            }
+
+            if galleryState.items.count > 1 {
+                HStack {
+                    if galleryState.canGoPrevious {
+                        Button {
+                            onSelect(galleryState.currentIndex - 1)
+                        } label: {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(ThemeColor.kIcon)
+                                .frame(width: 32, height: 32)
+                        }
+                        .buttonStyle(GlassCircleButtonStyle())
+                        .help(NSLocalizedString("上一张图片", comment: ""))
+                        .accessibilityLabel(NSLocalizedString("上一张图片", comment: ""))
+                    }
+                    Spacer(minLength: 0)
+                    if galleryState.canGoNext {
+                        Button {
+                            onSelect(galleryState.currentIndex + 1)
+                        } label: {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(ThemeColor.kIcon)
+                                .frame(width: 32, height: 32)
+                        }
+                        .buttonStyle(GlassCircleButtonStyle())
+                        .help(NSLocalizedString("下一张图片", comment: ""))
+                        .accessibilityLabel(NSLocalizedString("下一张图片", comment: ""))
+                    }
+                }
+                .padding(.horizontal, 14)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+struct PreviewImage: View {
+    let image: NSImage
+    let label: String
+    let zoomState: PreviewZoomState
+
+    @State private var activeToken = UUID()
+    @State private var pinchScale: CGFloat = 1.0
+    @State private var dragTranslation: CGSize = .zero
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var effectiveScale: CGFloat {
+        min(PreviewZoomState.maxScale, max(PreviewZoomState.minScale, zoomState.scale * pinchScale))
+    }
+
+    private func clampedOffset(_ raw: CGSize, in viewport: CGSize, scale: CGFloat) -> CGSize {
+        guard scale > 1.001 else { return .zero }
+        let maxX = max(0, (viewport.width * (scale - 1)) / 2)
+        let maxY = max(0, (viewport.height * (scale - 1)) / 2)
+        return CGSize(
+            width: min(maxX, max(-maxX, raw.width)),
+            height: min(maxY, max(-maxY, raw.height))
+        )
+    }
+
+    var body: some View {
+        GeometryReader { viewport in
+            let scale = effectiveScale
+            let rawOffset = CGSize(
+                width: zoomState.offset.width + dragTranslation.width,
+                height: zoomState.offset.height + dragTranslation.height
+            )
+            let offset = clampedOffset(rawOffset, in: viewport.size, scale: scale)
+
+            Image(nsImage: image)
+                .resizable()
+                .scaledToFit()
+                .accessibilityLabel(label)
+                .frame(width: max(1, viewport.size.width - 40), height: max(1, viewport.size.height - 24))
+                .scaleEffect(scale)
+                .offset(offset)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
+                .contentShape(.rect)
+                .gesture(
+                    MagnifyGesture()
+                        .onChanged { value in
+                            pinchScale = value.magnification
+                        }
+                        .onEnded { value in
+                            let finalScale = min(PreviewZoomState.maxScale,
+                                                 max(PreviewZoomState.minScale, zoomState.scale * value.magnification))
+                            zoomState.scale = finalScale <= 1.02 ? PreviewZoomState.minScale : finalScale
+                            zoomState.offset = clampedOffset(zoomState.offset, in: viewport.size, scale: zoomState.scale)
+                            pinchScale = 1.0
+                        }
+                )
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 2)
+                        .onChanged { value in
+                            guard zoomState.scale > 1.001 else { return }
+                            dragTranslation = value.translation
+                        }
+                        .onEnded { value in
+                            guard zoomState.scale > 1.001 else {
+                                dragTranslation = .zero
+                                return
+                            }
+                            let combined = CGSize(
+                                width: zoomState.offset.width + value.translation.width,
+                                height: zoomState.offset.height + value.translation.height
+                            )
+                            zoomState.offset = clampedOffset(combined, in: viewport.size, scale: zoomState.scale)
+                            dragTranslation = .zero
+                        }
+                )
+                .onTapGesture(count: 2) {
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.86)) {
+                        zoomState.toggleDoubleTapZoom()
+                    }
+                }
+        }
+        .onAppear { zoomState.activate(activeToken) }
+        .onDisappear { zoomState.deactivate(activeToken) }
+    }
+}
+
+struct PreviewColorCardView: View {
+    let color: ScreenColor
+
+    var body: some View {
+        AskyScrollView {
+            VStack(spacing: 8) {
+                let swatch = RoundedRectangle(cornerRadius: 12, style: .continuous)
+                swatch.fill(color.previewColor)
+                    .frame(height: 150)
+                    .overlay { swatch.strokeBorder(ThemeColor.kBorderIntense, lineWidth: 0.75) }
+                ForEach(ScreenColorFormat.allCases, id: \.self) { format in
+                    let suffix = format == .hex && color.alpha < 255 ? String(format: "%02X", color.alpha) : ""
+                    let value = color.formatted(format) + suffix
+                    HStack {
+                        Text(format.rawValue).foregroundStyle(ThemeColor.kTextSubtle)
+                        Spacer()
+                        Text(verbatim: value).monospacedDigit().textSelection(.enabled)
+                        ChatRichBlockActionBar(onCopy: { MessageClipboard.copy(value) })
+                    }
+                    .font(.system(size: 13))
+                }
+            }
+            .frame(maxWidth: 440)
+            .padding(GlassWindowLayout.contentInset)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+}
+
+struct PreviewCalculationCardView: View {
+    let expression: String
+    let answer: String
+
+    var body: some View {
+        AskyScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(verbatim: expression).foregroundStyle(ThemeColor.kTextSubtle)
+                Text(verbatim: answer).font(.system(size: 28, weight: .medium, design: .monospaced))
+            }
+            .textSelection(.enabled)
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 12))
+            .padding(GlassWindowLayout.contentInset)
+        }
+        .scrollBounceBehavior(.basedOnSize)
     }
 }

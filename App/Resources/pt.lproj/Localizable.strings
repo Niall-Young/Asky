@@ -820,7 +820,13 @@
 "下一张图片" = "Próxima imagem";
 
 /* Composer inline tags */
-"粘贴文本 · %d 字" = "Colado · %d caract.";
+"复制成功" = "Copiado";
+"表格" = "Tabela";
+"导出 CSV" = "Exportar CSV";
+"导出 PNG" = "Exportar PNG";
+"图表预览" = "Prévia do diagrama";
+"粘贴文本" = "Texto colado";
+"计算结果" = "Resultado";
 "%d 字" = "%d caract.";
 "展开到输入框" = "Expandir para o campo de texto";
 

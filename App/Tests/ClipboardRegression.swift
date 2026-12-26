@@ -313,7 +313,7 @@ enum ClipboardRegression {
                     controller.query = url.lastPathComponent
                     try await waitForSearch(controller)
                     precondition(controller.selectedItem?.id == movie.id)
-                    func previews(in view: NSView) -> [AVPlayerView] {
+                    @MainActor func previews(in view: NSView) -> [AVPlayerView] {
                         (view as? AVPlayerView).map { [$0] } ?? view.subviews.flatMap { previews(in: $0) }
                     }
                     @MainActor func verifyControlInsets(_ preview: AVPlayerView) async throws {
@@ -659,7 +659,7 @@ enum ClipboardRegression {
                     let settingsWindow = SettingsWindow.make(app: app)
                     settingsWindow.makeKeyAndOrderFront(nil)
                     try await Task.sleep(for: .milliseconds(500))
-                    func scrollToClipboard(_ view: NSView) {
+                    @MainActor func scrollToClipboard(_ view: NSView) {
                         if let scroll = view as? NSScrollView, scroll.frame.width > 300,
                            let document = scroll.documentView {
                             scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, document.bounds.height - scroll.contentSize.height)))
@@ -704,7 +704,7 @@ enum ClipboardRegression {
                         event?.flags = []
                         event?.post(tap: .cghidEventTap)
                     }
-                    func dragCards(_ view: NSView) -> [ClipboardCardMouseView] {
+                    @MainActor func dragCards(_ view: NSView) -> [ClipboardCardMouseView] {
                         if let card = view as? ClipboardCardMouseView { return [card] }
                         return view.subviews.flatMap(dragCards)
                     }
@@ -835,6 +835,12 @@ enum ClipboardRegression {
     }
 
     private static func verifyPreviewAndPolling() async throws {
+        let hex = "#FF573380"
+        let swatch = ClipboardItem(kind: .text, text: hex, byteSize: hex.utf8.count, contentHash: hex)
+        guard case .color(let color, _, let originalText) = ClipboardController.previewPayload(for: swatch, file: .text(hex)) else {
+            preconditionFailure("Clipboard color must open a swatch")
+        }
+        precondition(color.alpha == 128 && color.formatted(.hex) == "#FF5733" && originalText == hex)
         let limit = ClipboardTextPreview.byteLimit
         let large = String(repeating: "x", count: ClipboardMonitor.maxTextBytes)
         let preview = ClipboardTextPreview.bounded(large)
@@ -1191,7 +1197,7 @@ enum ClipboardRegression {
             try await Task.sleep(for: .milliseconds(30))
         }
         let targetApp = NSRunningApplication(processIdentifier: receiver.processIdentifier)!
-        targetApp.activate(options: [.activateIgnoringOtherApps])
+        targetApp.activate(options: [])
         for _ in 0..<100 {
             if NSWorkspace.shared.frontmostApplication?.processIdentifier == receiver.processIdentifier { break }
             try await Task.sleep(for: .milliseconds(30))
@@ -1651,7 +1657,7 @@ enum ClipboardRegression {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.writeObjects(items)
         }
-        target.activate(options: [.activateIgnoringOtherApps])
+        target.activate(options: [])
         for _ in 0..<100 {
             if target.isActive { break }
             try await Task.sleep(for: .milliseconds(30))

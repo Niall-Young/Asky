@@ -68,7 +68,6 @@ struct LauncherAppMenuItem: Identifiable {
     let icon: LauncherActionIcon
     let group: LauncherAppMenuGroup
     var shortcut: String? = nil
-    var destructive = false
     var searchKeywords: [String] = []
     let action: @MainActor () -> Void
 }
@@ -148,7 +147,6 @@ enum LauncherAppMenuCatalog {
                 title: NSLocalizedString("退出 Asky", comment: ""),
                 icon: .glyph("power"),
                 group: .quit,
-                destructive: true,
                 searchKeywords: ["quit", "exit", "asky"]
             ) { actions.quit() },
         ]
@@ -439,7 +437,7 @@ private struct LauncherMorphingAppMenu: View {
                             shortcut: item.shortcut?.isEmpty == true ? nil : item.shortcut,
                             minimumGap: 0
                         )
-                        .foregroundStyle(item.destructive ? ThemeColor.kTextNegative : ThemeColor.kText)
+                        .foregroundStyle(ThemeColor.kText)
                     }
                     .buttonStyle(.pressless)
                     .focusable(false)

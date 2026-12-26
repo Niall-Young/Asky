@@ -118,7 +118,9 @@ class ChatSelectableTextView: NSTextView {
         return textContainerOrigin.y + baseline
     }
 
-    override func copy(_ sender: Any?) { _ = MessageClipboard.copy(selectedContent) }
+    override func copy(_ sender: Any?) {
+        if MessageClipboard.copy(selectedContent) { copyFeedbackAction?() }
+    }
 
     override func menu(for event: NSEvent) -> NSMenu? {
         guard contextActions != nil else { return super.menu(for: event) }

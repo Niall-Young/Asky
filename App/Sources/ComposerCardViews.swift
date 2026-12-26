@@ -1531,7 +1531,6 @@ enum AttachmentPreviewOpener {
 struct PastedTextPreviewPopover: View {
     let snippet: MessagePastedText
     var onExpandToDraft: (() -> Void)? = nil
-    @State private var copied = false
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -1539,20 +1538,18 @@ struct PastedTextPreviewPopover: View {
             HStack(spacing: 8) {
                 Image(mingCute: "doc.on.clipboard", size: 14)
                     .foregroundStyle(ThemeColor.kIconSubtle.color(for: colorScheme))
-                Text(String(format: NSLocalizedString("粘贴文本 · %d 字", comment: ""), snippet.text.count))
+                Text(L10n.text("粘贴文本"))
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(ThemeColor.kText.color(for: colorScheme))
+                Text(L10n.format("%d 字", snippet.text.count))
+                    .monospacedDigit()
+                    .foregroundStyle(ThemeColor.kTextSubtle)
                 Spacer(minLength: 12)
                 if let onExpandToDraft, AgentModel.canExpandPastedText(snippet) {
                     Button(NSLocalizedString("展开到输入框", comment: ""), action: onExpandToDraft)
                         .buttonStyle(SolidActionButtonStyle(radius: 6, horizontalPadding: 8, minHeight: 24))
                 }
-                Button(copied ? NSLocalizedString("已复制", comment: "") : NSLocalizedString("复制", comment: "")) {
-                    if MessageClipboard.copy(snippet.text) {
-                        copied = true
-                    }
-                }
-                .buttonStyle(SolidActionButtonStyle(radius: 6, horizontalPadding: 8, minHeight: 24))
+                ChatRichBlockActionBar(onCopy: { MessageClipboard.copy(snippet.text) })
             }
             .font(.system(size: 12))
             AskyScrollView {
