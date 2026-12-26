@@ -6,6 +6,22 @@ import Theme
 struct VoiceLiveCaption: View {
     let controller: VoiceInputController
 
+    var body: some View {
+        let listening = controller.transcript.isEmpty
+        VoiceCaptionText(text: listening ? L10n.text("正在聆听…") : String(controller.transcript.suffix(240)),
+                         style: controller.glowStyle, fontSize: listening ? 16 : 20)
+            .contentTransition(.interpolate)
+            .animation(.easeOut(duration: 0.1), value: controller.transcript)
+            .frame(maxWidth: 620)
+            .padding(.horizontal, 16)
+    }
+}
+
+struct VoiceCaptionText: View {
+    let text: String
+    let style: VoiceGlowStyle
+    let fontSize: CGFloat
+
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -25,13 +41,12 @@ struct VoiceLiveCaption: View {
     }
 
     var body: some View {
-        let listening = controller.transcript.isEmpty
-        let glyphs = Text(verbatim: listening ? L10n.text("正在聆听…") : String(controller.transcript.suffix(240)))
-            .font(.system(size: listening ? 16 : 20, weight: .semibold))
+        let glyphs = Text(verbatim: text)
+            .font(.system(size: fontSize, weight: .semibold))
             .lineLimit(3)
             .truncationMode(.head)
             .multilineTextAlignment(.center)
-        let profile = controller.glowStyle.profile
+        let profile = style.profile
         glyphs
             .foregroundStyle(bodyGradient)
             .overlay {
@@ -51,11 +66,7 @@ struct VoiceLiveCaption: View {
                 }
             }
             .compositingGroup()
-            .shadow(color: controller.glowStyle.tint.opacity(0.15), radius: 28, y: 6)
-            .contentTransition(.interpolate)
-            .animation(.easeOut(duration: 0.1), value: controller.transcript)
-            .frame(maxWidth: 620)
-            .padding(.horizontal, 16)
+            .shadow(color: style.tint.opacity(0.15), radius: 28, y: 6)
     }
 }
 

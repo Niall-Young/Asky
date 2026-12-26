@@ -14,7 +14,7 @@ enum VoiceGlowStyle: String, CaseIterable, Codable, Sendable {
         }
     }
 
-    /// Shared by the Metal renderer, the reduced-motion canvas and the settings swatches.
+    /// Shared by the Metal renderer, the reduced-motion canvas and the static settings preview.
     struct Profile {
         let left: SIMD4<Float>
         let center: SIMD4<Float>
@@ -55,42 +55,36 @@ enum VoiceGlowStyle: String, CaseIterable, Codable, Sendable {
 
 struct VoiceGlowPicker: View {
     @Binding var selection: VoiceGlowStyle
-    @State private var hovered: VoiceGlowStyle?
 
     var body: some View {
-        LabeledContent {
-            HStack(spacing: 5) {
-                ForEach(VoiceGlowStyle.allCases, id: \.self) { style in
-                    let selected = selection == style
-                    Button { selection = style } label: {
-                        VoiceGlowFallback(sample: .preview, style: style, phase: 3.5)
-                            .frame(width: 42, height: 24)
-                            .background(RGBA(hex: 0x161725, alpha: 1).color)
-                            .clipShape(Capsule(style: .circular))
-                            .padding(3)
-                            .overlay {
-                                Capsule(style: .circular).strokeBorder(ThemeColor.kText, lineWidth: 1.5)
-                                    .opacity(selected ? 0.86 : (hovered == style ? 0.35 : 0))
-                            }
-                            .contentShape(Capsule(style: .circular))
-                    }
-                    .buttonStyle(.pressScale)
-                    .onHover { isOver in
-                        if isOver { hovered = style }
-                        else if hovered == style { hovered = nil }
-                    }
-                    .help(style.title)
-                    .accessibilityLabel(style.title)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                }
+        VStack(spacing: SettingsMetrics.rowSpacing) {
+            LabeledContent(L10n.text("语音光效")) {
+                SettingsChoice(selection: $selection, options: VoiceGlowStyle.allCases.map { ($0, $0.title) })
+                    .fixedSize()
             }
-            .fixedSize()
-        } label: {
-            SettingsRowLabel(title: L10n.text("语音光效"), subtitle: selection.title)
+            VoiceGlowPreview(style: selection)
         }
     }
 }
 
-private extension VoiceEnvelopeSample {
-    static let preview = Self(rms: 0.87, bands: SIMD8(0.58, 0.95, 0.63, 0.85, 0.48, 0, 0, 0))
+struct VoiceGlowPreview: View {
+    let style: VoiceGlowStyle
+
+    // A fixed peak frame, independent of the live audio stream and rendering clock.
+    private static let peak = VoiceEnvelopeSample(rms: 0.95, bands: SIMD8(0.72, 0.98, 0.78, 0.95, 0.66, 0, 0, 0))
+
+    var body: some View {
+        VoiceGlowFallback(sample: Self.peak, style: style, phase: 3.5)
+            .frame(maxWidth: .infinity)
+            .frame(height: 112)
+            .background(RGBA(hex: 0x161725, alpha: 1).color)
+            .overlay {
+                VoiceCaptionText(text: L10n.text("帮我整理明天的日程"), style: style, fontSize: 18)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 32)
+            }
+            .environment(\.colorScheme, .dark)
+            .clipShape(RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous))
+            .accessibilityHidden(true)
+    }
 }

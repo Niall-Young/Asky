@@ -309,10 +309,17 @@ enum VoiceInputRegression {
             panel.remove()
             precondition(panel.contentView == nil)
         }
+        var previews = Set<Data>()
         for style in VoiceGlowStyle.allCases {
             let fallback = ImageRenderer(content: VoiceGlowFallback(sample: controller.liveEnvelope, style: style)
                 .frame(width: 300, height: 120))
             precondition(fallback.cgImage != nil)
+            let preview = VoiceGlowPreview(style: style).frame(width: 440)
+            let frame = ImageRenderer(content: preview).cgImage!
+            precondition(frame.width == 440 && (96...120).contains(frame.height))
+            let pixels = frame.dataProvider!.data! as Data
+            precondition(previews.insert(pixels).inserted, "Each voice style needs a distinct preview")
+            precondition(ImageRenderer(content: preview).cgImage!.dataProvider!.data! as Data == pixels)
         }
         guard MTLCreateSystemDefaultDevice() != nil else { return }
         let pipeline = VoiceGlowMetalPipeline.shared
