@@ -37,7 +37,8 @@ def compile_bundle(cache):
     for folder in ["src", "extensions"]:
         command += ["-I", str(DERIVED / "SourcePackages/checkouts/swift-cmark" / folder / "include")]
     inputs = [p for p in sorted((ROOT / "App/Sources").rglob("*.swift")) if p.stem != "AskyApp"]
-    inputs += [Path(__file__).with_name("AppStress.swift"), SHARED / "StressMetrics.swift", SHARED / "StressFixtures.swift"]
+    inputs += sorted(Path(__file__).parent.glob("*.swift"))
+    inputs += [SHARED / name for name in ("StressMetrics.swift", "StressFixtures.swift", "StressForms.swift")]
     inputs += sorted(PRODUCTS.glob("*.o"))
     resources = [PRODUCTS / "Asky.app/Contents/Resources/Assets.car", PRODUCTS / "KulaCore_Contracts.bundle",
                  PRODUCTS / "SwiftMath_SwiftMath.bundle"]

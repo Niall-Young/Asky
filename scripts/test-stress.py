@@ -42,6 +42,23 @@ class ReporterTests(unittest.TestCase):
         for suite in stress.SUITES:
             self.assertEqual(stress.selected(suite), (suite,))
 
+    def test_suite_lists_and_limits(self):
+        self.assertEqual(stress.selected("agent,storage,screenshot,soak"), ("agent", "storage", "screenshot", "soak"))
+        for invalid in ("agent,agent", "agent,", "agent,all", "p0,soak", "unknown"):
+            with self.assertRaises(ValueError):
+                stress.selected(invalid)
+        for tier in ("quick", "full"):
+            data = dict(report(), tier=tier)
+            rows = [dict(data["scenarios"][0], name=name, peakMB=30, details=details) for name, details in [
+                ("agent.engine.subagents", {"peakConcurrent": 5}),
+                ("agent.app.voice.idle", {"cpuPercent": 3, "mainWakesPerSec": 9}),
+                ("soak.app.mixed.cycle", {"slopeMBPerCycle": 4}),
+                ("soak.app.mixed.idle", {"mainWakesPerSec": 9})]]
+            data["scenarios"] = rows
+            stress.assess(data, self.budgets)
+            self.assertEqual([set(r["violations"]) for r in rows], [
+                {"peakConcurrent"}, {"cpuPercent", "mainWakesPerSec"}, {"slopeMBPerCycle"}, {"mainWakesPerSec"}])
+
     def test_additive_suite_still_checked(self):
         current = report()
         new = dict(report()["scenarios"][0], name="files.engine.scan", peakMB=1000)
@@ -62,6 +79,22 @@ class ReporterTests(unittest.TestCase):
         stress.assess(current, self.budgets)
         self.assertEqual(cycle["violations"], ["slopeMBPerCycle"])
         self.assertEqual(set(idle["violations"]), {"mainWakesPerSec", "cpuPercent"})
+
+    def test_only_known_additions_can_be_missing_from_older_suites(self):
+        current = report()
+        old = report()
+        for data in (current, old):
+            data["scenarios"][0]["name"] = "agent.app.stream.chunk"
+        added = dict(current["scenarios"][0], name="agent.app.voice.wav", peakMB=500)
+        current["scenarios"].append(added)
+        stress.assess(current, self.budgets, old)
+        self.assertEqual(current["uncompared"], [added["name"]])
+        self.assertIn("peakMB", added["violations"])
+        with self.assertRaises(ValueError):
+            stress.assess(current, self.budgets, dict(old, workloadVersion=2))
+        added["name"] = "agent.app.emoji.scroll"
+        with self.assertRaises(ValueError):
+            stress.assess(current, self.budgets, old)
 
     def test_incompatible(self):
         for old in [dict(report(), tier="full"), report(layer="engine.prune"), dict(report(), seed=2)]:

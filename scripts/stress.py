@@ -19,8 +19,11 @@ sys.path.insert(0, str(ROOT / "App/Tests/Stress"))
 from build_app import build
 
 P0 = ("clipboard", "launcher", "agent")
-SUITES = {"clipboard": ["clipboard"], "launcher": ["launcher"], "agent": ["stream", "emoji", "transcript"],
-          "files": [], "storage": [], "screenshot": [], "plugins": [], "soak": ["windows"]}
+SUITES = {"clipboard": ["clipboard"], "launcher": ["launcher"], "agent": ["stream", "emoji", "transcript", "parallel", "voice"],
+          "files": [], "storage": [], "screenshot": ["table", "ask"], "plugins": [], "soak": ["windows", "mixed"]}
+# Earlier reports have no measurements for these additions within existing suites.
+ADDED_IN_047 = ("agent.engine.forms.", "agent.engine.subagents", "agent.app.parallel.", "agent.app.voice.",
+                "storage.engine.sync.", "screenshot.app.table.", "screenshot.app.ask.", "soak.app.mixed.")
 POLICY = """(version 1)
 (allow default)
 (deny network-outbound (remote ip "*:*"))
@@ -66,7 +69,7 @@ def run(binary, tier, group, layer, case):
                    SWIFT_DETERMINISTIC_HASHING="1", SWIFT_BACKTRACE="enable=no")
         support = Path.home() / "Library/Application Support"
         command = ["/usr/bin/sandbox-exec", "-D", f"LIVE={support / 'KulaHere'}", "-D", f"ASKY={support / 'Asky'}",
-                   "-p", POLICY, str(binary), tier, group if group == "soak" else case]
+                   "-p", POLICY, str(binary), tier, group if group == "soak" and case == "windows" else case]
         with subprocess.Popen(command, cwd=tmp, env=env, stdout=subprocess.PIPE, text=True,
                               start_new_session=True) as proc:
             try:
@@ -95,7 +98,7 @@ def metrics(row):
     data = dict(row["latency"], peakMB=row["peakMB"], deltaMB=row["deltaMB"])
     if "hitch" in row:
         data["hitchMaxMs"] = row["hitch"]["maxMs"]
-    for key in ("stale", "slopeMBPerCycle", "mainWakesPerSec", "cpuPercent"):
+    for key in ("stale", "slopeMBPerCycle", "mainWakesPerSec", "cpuPercent", "peakConcurrent"):
         if key in row["details"]:
             data[key] = row["details"][key]
     return data
@@ -127,7 +130,8 @@ def assess(report, budgets, baseline=None):
         if not baseline:
             continue
         if name not in old:
-            if name.split(".")[0] in previous_groups:
+            added = baseline.get("workloadVersion", 1) == 1 and name.startswith(ADDED_IN_047)
+            if name.split(".")[0] in previous_groups and not added:
                 raise ValueError(f"Missing baseline for {name}")
             report["uncompared"].append(name)
             continue
@@ -186,6 +190,10 @@ def summary(report):
             lines.append(f"- {r['name']} · offered {1000/d['targetIntervalMs']:.1f}/s · completed {d['wallOpsPerSec']:.1f}/s · queue delay p95 {d['queueDelayP95Ms']:.1f} ms")
         if "stale" in d:
             lines.append(f"- {r['name']} · {d['delivered']:g} batches delivered · {d['superseded']:g} suppressed · {d['stale']:g} stale")
+        if "peakConcurrent" in d:
+            lines.append(f"- Subagents · peak {d['peakConcurrent']:g} · {d['readsPerBatch']:g} reads per batch")
+        if "lanes" in d:
+            lines.append(f"- Parallel streams · {d['lanes']:g} lanes · {d['wallOpsPerSec']:,.0f} chunks/s")
         if "pathsPerSec" in d:
             lines.append(f"- File exclusions · {d['pathsPerSec']:,.0f} paths/s")
         if "slopeMBPerCycle" in d:
@@ -205,13 +213,18 @@ def summary(report):
 def selected(suite):
     if suite == "all":
         return tuple(SUITES)
-    return P0 if suite == "p0" else (suite,)
+    if suite == "p0":
+        return P0
+    groups = tuple(suite.split(","))
+    if len(groups) != len(set(groups)) or any(group not in SUITES for group in groups):
+        raise ValueError("Select all, p0 or distinct comma-separated names from " + ", ".join(SUITES))
+    return groups
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tier", choices=["quick", "full"], default="quick")
-    parser.add_argument("--suite", choices=["all", "p0", *SUITES], default="all")
+    parser.add_argument("--suite", default="all", help="all, p0 or comma-separated suite names")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--compare", type=Path)
     parser.add_argument("--enforce-budgets", action="store_true")
@@ -222,9 +235,12 @@ def main():
         parser.error("Choose an output directory separate from the baseline")
     baseline = json.loads(args.compare.read_text()) if args.compare else None
     budgets = json.loads(Path(__file__).with_name("stress-budgets.json").read_text())
-    report = dict(schema=1, tier=args.tier, suite=args.suite, timestamp=now.isoformat(), system=system(),
+    report = dict(schema=1, workloadVersion=2, tier=args.tier, suite=args.suite, timestamp=now.isoformat(), system=system(),
                   seed=0xA55C, scenarios=[], budgets=budgets)
-    groups = selected(args.suite)
+    try:
+        groups = selected(args.suite)
+    except ValueError as exc:
+        parser.error(str(exc))
     scratch = ROOT / "build/stress-runner/core"
     if any(g != "soak" for g in groups):
         subprocess.run(["swift", "build", "--scratch-path", str(scratch), "-c", "release",

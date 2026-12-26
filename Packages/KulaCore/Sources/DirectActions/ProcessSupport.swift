@@ -103,7 +103,9 @@ package enum PluginProcessTree {
         }
         if wait {
             var signalledPIDs = Set(children.map(\.pid))
-            for _ in 0..<30 {
+            // Include process-table scans in the same 300 ms grace period as asynchronous teardown.
+            let deadline = ContinuousClock.now + .milliseconds(300)
+            repeat {
                 let currentMembers = leader.map { members(ofGroup: pid, startedAfter: $0) } ?? []
                 let newlySpawned = currentMembers.filter { signalledPIDs.insert($0.pid).inserted }
                 if !newlySpawned.isEmpty { signal(newlySpawned, SIGTERM) }
@@ -112,8 +114,10 @@ package enum PluginProcessTree {
                     && currentMembers.isEmpty {
                     return
                 }
-                usleep(10_000)
-            }
+                let remaining = ContinuousClock.now.duration(to: deadline)
+                if remaining <= .zero { break }
+                usleep(useconds_t(min(10_000, remaining.components.attoseconds / 1_000_000_000_000)))
+            } while ContinuousClock.now < deadline
             escalate()
             for _ in 0..<50 {
                 let remaining = leader.map { members(ofGroup: pid, startedAfter: $0) } ?? []

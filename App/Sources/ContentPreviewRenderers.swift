@@ -579,7 +579,9 @@ struct PreviewExpandedTableView: View {
                                 }
                         }
                         Group {
-                            if rows.count <= 120 {
+                            // Wide tables can allocate thousands of selectable cells before first draw.
+                            // Keep intrinsic sizing for short tables even when they have many columns.
+                            if rows.count <= 120 && (rows.count <= 20 || rows.count * widths.count <= 480) {
                                 VStack(spacing: 0) { content }
                             } else {
                                 LazyVStack(spacing: 0) { content }

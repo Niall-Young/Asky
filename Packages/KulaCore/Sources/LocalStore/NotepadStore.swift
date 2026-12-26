@@ -303,10 +303,21 @@ public final class NotepadStore: Sendable {
 
     private static func ftsIndexText(for content: String) -> String {
         let probe = NoteItem(id: "", content: content)
-        if let title = probe.derivedTitle, !content.contains(title) {
-            return content + "\n" + title
+        // MATCH only filters candidates by whitespace-separated tokens. Duplicate lines
+        // add no tokens. Verify phrases and ordering against the unmodified note below.
+        var indexed = content
+        if content.utf8.count >= 64 * 1024 {
+            var seen = Set<ArraySlice<UInt8>>()
+            let lines = Array(content.utf8).split(separator: 10)
+            let distinct = lines.filter { seen.insert($0).inserted }
+            if distinct.count < lines.count {
+                indexed = String(decoding: Array(distinct.joined(separator: [10])), as: UTF8.self)
+            }
         }
-        return content
+        if let title = probe.derivedTitle, !indexed.contains(title) {
+            return indexed + "\n" + title
+        }
+        return indexed
     }
 
     private static func note(_ row: Row, id: String, content: String, updatedAt: Date) throws -> NoteItem {

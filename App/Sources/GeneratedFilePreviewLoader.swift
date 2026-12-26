@@ -375,7 +375,7 @@ final class GeneratedFilePreviewCache {
         return .init(headers: headers, rows: dataRows, totalColumnCount: totalCols, totalRowCount: rows.count - 1)
     }
 
-    private nonisolated static func parseDelimitedRows(_ text: String, delimiter: Character, maxRows: Int) -> [[String]] {
+    nonisolated static func parseDelimitedRows(_ text: String, delimiter: Character, maxRows: Int) -> [[String]] {
         var rows: [[String]] = []
         var currentRow: [String] = []
         var currentField = ""
@@ -402,10 +402,8 @@ final class GeneratedFilePreviewCache {
                 } else if c == delimiter {
                     currentRow.append(currentField)
                     currentField = ""
-                } else if c == "\r" || c == "\n" {
-                    if c == "\r" && i + 1 < chars.count && chars[i + 1] == "\n" {
-                        i += 1
-                    }
+                } else if c == "\r\n" || c == "\r" || c == "\n" {
+                    // Swift treats CRLF as a single extended grapheme cluster.
                     currentRow.append(currentField)
                     rows.append(currentRow)
                     currentRow = []

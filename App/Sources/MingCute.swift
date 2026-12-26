@@ -6,8 +6,6 @@ import SwiftUI
 enum MingCute {
     static let assets: [String: String] = [
         "magnifyingglass": "MingCute-search",
-        "filter": "MingCute-filter",
-        "filter.fill": "MingCute-filled-filter",
         "xmark": "MingCute-close",
         "xmark.circle": "MingCute-close_circle",
         "xmark.circle.fill": "MingCute-filled-close_circle",
@@ -55,7 +53,6 @@ enum MingCute {
         "pencil": "MingCute-edit",
         "screenshot-pencil": "MingCute-pencil",
         "mark-pen": "MingCute-mark_pen",
-        "text-area": "MingCute-text_area",
         "numbers-09-sort-ascending": "MingCute-numbers_09_sort_ascending",
         "mosaic": "MingCute-custom-mosaic",
         "focus": "MingCute-custom-focus",
@@ -91,7 +88,6 @@ enum MingCute {
         "forbid": "MingCute-forbid_circle",
         "octagon.exclamationmark": "MingCute-alert_octagon",
         "eraser": "MingCute-eraser",
-        "fullscreen.exit": "MingCute-fullscreen_exit_2",
         "link": "MingCute-link",
         "globe": "MingCute-earth",
         "social-x": "MingCute-social_x",
