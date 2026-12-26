@@ -20,18 +20,19 @@ extension AgentReplyRegression {
                 }
             }
         }
-        let headerOnly = ChatCardShell(identifier: "empty") { Color.clear.frame(height: 22) }
-        let withBody = ChatCardShell(identifier: "body") { Color.clear.frame(height: 22) } content: {
+        let header = ChatCardHeader(title: "标题")
+        let footer = ChatCardActionBar(layout: .stacked) {
+            ChatCardActionButton(title: "确认", identifier: "confirm") {}
+        }
+        let headerOnly = ChatCardShell(identifier: "empty") { header }
+        let withBody = ChatCardShell(identifier: "body") { header } content: {
             Color.clear.frame(height: 30)
         }
-        let withFooter = ChatCardShell(identifier: "footer") { Color.clear.frame(height: 22) } footer: {
-            Color.clear.frame(height: 40)
-        }
-        let full = ChatCardShell(identifier: "full") { Color.clear.frame(height: 22) } content: {
+        let withFooter = ChatCardShell(identifier: "footer") { header } footer: { footer }
+        let full = ChatCardShell(identifier: "full") { header } content: {
             Color.clear.frame(height: 30)
-        } footer: {
-            Color.clear.frame(height: 40)
-        }
+        } footer: { footer }
+        precondition(ChatCardActionRole.allCases == [.primary, .secondary])
         // The last visible slot always ends 16 pt above the bottom edge.
         precondition(ChatCardTokens.bottomPadding == 16)
         precondition(NSHostingView(rootView: headerOnly).fittingSize.height == 50)

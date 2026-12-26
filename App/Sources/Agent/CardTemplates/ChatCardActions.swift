@@ -1,29 +1,68 @@
 import SwiftUI
 import Theme
 
-struct ChatCardActionBar<Content: View>: View {
+enum ChatCardActionRole: CaseIterable {
+    case primary, secondary
+}
+
+/// Accept only unmodified template buttons, including conditional actions.
+@resultBuilder
+enum ChatCardActionBuilder {
+    static func buildExpression(_ button: ChatCardActionButton) -> [ChatCardActionButton] { [button] }
+    static func buildBlock(_ groups: [ChatCardActionButton]...) -> [ChatCardActionButton] { groups.flatMap { $0 } }
+    static func buildOptional(_ group: [ChatCardActionButton]?) -> [ChatCardActionButton] { group ?? [] }
+}
+
+struct ChatCardActionBar: View {
     enum Layout { case stacked, inlinePair, approval }
     let layout: Layout
-    @ViewBuilder let content: () -> Content
+    private let buttons: [ChatCardActionButton]
+
+    init(layout: Layout, @ChatCardActionBuilder content: () -> [ChatCardActionButton]) {
+        self.layout = layout
+        buttons = content()
+    }
 
     var body: some View {
+        let actions = ForEach(buttons, id: \.identifier) { $0 }
         switch layout {
         case .stacked, .approval:
-            VStack(spacing: ChatCardTokens.actionSpacing, content: content)
+            VStack(spacing: ChatCardTokens.actionSpacing) { actions }
         case .inlinePair:
-            HStack(spacing: ChatCardTokens.pairSpacing, content: content)
+            HStack(spacing: ChatCardTokens.pairSpacing) { actions }
         }
     }
 }
 
 struct ChatCardActionButton: View {
-    enum Role { case primary, secondary, neutral }
+    private enum Intent {
+        case perform(() -> Void)
+        case diff(ToolResultDiffContent, String)
+    }
 
     let title: String
-    var role: Role = .secondary
+    let role: ChatCardActionRole
     let identifier: String
-    var compact = false
-    let action: () -> Void
+    private let compact: Bool
+    private let intent: Intent
+    @State private var showingDiff = false
+
+    init(title: String, role: ChatCardActionRole = .secondary, identifier: String,
+         compact: Bool = false, action: @escaping () -> Void) {
+        self.title = title
+        self.role = role
+        self.identifier = identifier
+        self.compact = compact
+        self.intent = .perform(action)
+    }
+
+    init(diff: ToolResultDiffContent, headline: String, identifier: String) {
+        title = NSLocalizedString("查看改动", comment: "")
+        role = .secondary
+        self.identifier = identifier
+        compact = false
+        intent = .diff(diff, headline)
+    }
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var enabled
@@ -36,8 +75,8 @@ struct ChatCardActionButton: View {
         switch role {
         case .primary:
             SolidWindowPalette.actionForeground(scheme).opacity(enabled ? 1 : 0.65)
-        case .secondary, .neutral:
-            (highlighted || role == .neutral ? ThemeColor.kText : ThemeColor.kTextSubtle)
+        case .secondary:
+            (highlighted ? ThemeColor.kText : ThemeColor.kTextSubtle)
                 .color(for: scheme).opacity(enabled ? 1 : 0.45)
         }
     }
@@ -46,15 +85,27 @@ struct ChatCardActionButton: View {
         switch role {
         case .primary:
             SolidWindowPalette.actionFill(scheme).opacity(enabled ? (highlighted ? 0.90 : 1) : 0.45)
-        case .secondary, .neutral:
+        case .secondary:
             ThemeColor(highlighted ? "borderIntense" : "backgroundPrimarySubtle").color(for: scheme)
         }
     }
 
     var body: some View {
+        switch intent {
+        case .perform(let action):
+            button(action)
+        case .diff(let content, let headline):
+            button { showingDiff.toggle() }
+                .popover(isPresented: $showingDiff, arrowEdge: .trailing) {
+                    ChatCardDiffView(title: headline, diffContent: content)
+                }
+        }
+    }
+
+    private func button(_ action: @escaping () -> Void) -> some View {
         let radius = compact ? ChatCardTokens.formControlRadius : ChatCardTokens.buttonCornerRadius
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        Button(action: action) {
+        return Button(action: action) {
             Text(title)
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(foreground)

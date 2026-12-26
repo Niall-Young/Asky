@@ -12,9 +12,14 @@ enum ChatCardCatalogRegression {
         let name: String
         let view: AnyView
 
-        init(_ name: String, _ view: some View) {
+        let resultKind: ToolResultCard.Kind?
+        let fieldKinds: [ChatForm.Field.Kind]
+
+        @MainActor init(_ name: String, _ view: some View, form: ChatForm? = nil) {
             self.name = name
             self.view = AnyView(view)
+            resultKind = (view as? ToolResultCardView)?.card.kind
+            fieldKinds = form?.fields.map(\.type) ?? []
         }
     }
 
@@ -35,6 +40,7 @@ enum ChatCardCatalogRegression {
         else { fatalError("Missing reminder artwork") }
         NSApp.applicationIconImage = icon
         verifyChanges()
+        await verifyArtwork()
         let files = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: files) }
@@ -46,6 +52,11 @@ enum ChatCardCatalogRegression {
         var focus: [CGImage] = []
         for scheme in [ColorScheme.light, .dark] {
             let sections = approvals + resultSections + media + forms(scheme) + richContent(scheme)
+            let samples = sections.flatMap(\.samples)
+            precondition(Set(samples.compactMap(\.resultKind)) == Set(ToolResultCard.Kind.allCases),
+                         "Every tool result kind must render in the catalog")
+            precondition(Set(samples.flatMap(\.fieldKinds)) == Set(ChatForm.Field.Kind.allCases),
+                         "Every form field kind must render in the catalog")
             var strips: [CGImage] = []
             for (index, section) in sections.enumerated() {
                 let image = try await render(section, number: index + 1, scheme: scheme)
@@ -130,6 +141,74 @@ enum ChatCardCatalogRegression {
         return bitmap.cgImage!
     }
 
+    static func expectedSources(for kind: ToolResultCard.Kind) -> Set<DataSourceID> {
+        switch kind {
+        case .calendarEvent, .calendarSchedule: [.calendar]
+        case .reminder, .reminderList: [.reminders]
+        case .note: [.notes]
+        case .messagesDraft: [.messages]
+        case .mapRoutes, .mapPlaces: [.maps]
+        case .shortcut: [.shortcuts]
+        case .memory: [.memory]
+        case .snippet: [.snippets]
+        case .bookmark: [.chrome]
+        case .calculation: [.askySettings]
+        case .clipboardItem: [.clipboard]
+        case .systemCapability: [.systemActions, .windowManagement, .quicklinks]
+        }
+    }
+
+    static func verifyArtwork() async {
+        let tools: [DataSourceID: String] = [
+            .calendar: "calendar_create_event", .reminders: "reminders_create", .notes: "notes_create",
+            .contacts: "contacts_search", .chrome: "chrome_activate_tab", .shortcuts: "shortcuts_run",
+            .messages: "messages_prepare_draft", .terminal: "cli_run", .memory: "memory_correct",
+            .clipboard: "clipboard_copy", .maps: "maps_search_places", .plugins: "mcp_project__create",
+            .web: "web_search", .snippets: "snippets_create", .quicklinks: "quicklinks_delete",
+            .windowManagement: "window_tile", .systemActions: "system_actions_confirm_run",
+            .askySettings: "calculator_evaluate", .notepad: "notepad_create",
+            .conversations: "asky_open_chat", .launcher: "asky_open"
+        ]
+        precondition(Set(tools.keys) == Set(DataSourceID.allCases))
+        for source in DataSourceID.allCases {
+            precondition(ConfirmationCenter.dataSource(for: tools[source]!) == source, source.rawValue)
+            if let id = ToolService.dataSourceApplicationBundleID(source) {
+                let image = await ToolService.loadLauncherPresentation(for: .application(bundleID: id))?.icon
+                precondition(image != nil || (source == .chrome && NSImage(named: "Browser-chrome") != nil), id)
+            } else if source != .plugins {
+                guard let name = DataSourceIcon.commandIcon(for: source)?.assetName,
+                      let image = NSImage(named: name), !image.isTemplate else {
+                    fatalError("Missing original artwork for \(source)")
+                }
+            }
+            verifyPixels(.dataSource(source), fallback: source == .plugins)
+        }
+        verifyPixels(.fallbackSymbol, fallback: true)
+    }
+
+    static func verifyPixels(_ icon: ChatCardIcon, fallback: Bool) {
+        for scheme in [ColorScheme.light, .dark] {
+            let renderer = ImageRenderer(content: icon.frame(width: 24, height: 24).environment(\.colorScheme, scheme))
+            renderer.scale = 2
+            let image = NSBitmapImageRep(cgImage: renderer.cgImage!)
+            precondition(image.pixelsWide == 48 && image.pixelsHigh == 48)
+            var visible = 0
+            var shades = Set<Int>()
+            for y in 0..<48 {
+                for x in 0..<48 {
+                    let color = image.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!
+                    if color.alphaComponent > 0.4 {
+                        visible += 1
+                        shades.insert(Int(color.brightnessComponent * 255))
+                        if fallback { precondition((10..<38).contains(x) && (10..<38).contains(y)) }
+                    }
+                }
+            }
+            precondition(visible > 20 && (fallback || shades.count > 3), "Blank header icon: \(icon)")
+            if fallback { precondition(image.colorAt(x: 6, y: 24)!.alphaComponent > 0) }
+        }
+    }
+
     static func verifyChanges() {
         let diff = ChatCardLineDiff(before: "A\nB\nC\nD", after: "A\nX\nC\nD\nE")
         precondition(diff.lines.map(\.kind) == [.context, .removed, .added, .context, .context, .added])
@@ -164,6 +243,7 @@ enum ChatCardCatalogRegression {
     static var approvals: [Section] {
         func card(_ name: String, _ tool: String, _ target: String, _ changes: [String], external: Bool = false,
                   title: String? = nil, note: String? = nil, remaining: Int = 0) -> Sample {
+            precondition(ConfirmationCenter.dataSource(for: tool) != nil, "Unmapped approval: \(tool)")
             let request = ConfirmationRequest(requestID: name, tool: tool, target: target, changes: changes, note: note,
                 argumentsDigest: "fixture", origin: external ? .mcp(instanceID: "fixture") : .agent(sessionID: "catalog"),
                 title: title)
@@ -215,6 +295,7 @@ enum ChatCardCatalogRegression {
                   rows: [Row] = [], action: Action? = nil, diff: ToolResultDiffContent? = nil) -> Sample {
             let item = ToolResultCard(id: name, kind: kind, source: source, categoryTitle: category, headline: headline,
                                       title: text, subtitle: subtitle, metadata: metadata, rows: rows, action: action)
+            precondition(Self.expectedSources(for: kind).contains(item.source), "Incorrect source for \(name)")
             return Sample(name, ToolResultCardView(card: item, diffContent: diff))
         }
         func expanded(_ title: String, _ diff: ToolResultDiffContent) -> Sample {
@@ -373,7 +454,7 @@ enum ChatCardCatalogRegression {
             let form = ChatForm(title: nil, fields: fields, isComplete: complete)
             if complete && fields.count == values.count { precondition(form.accepts(answers), label) }
             return Sample(label, ChatFormView(form: form, values: .constant(answers), active: active, hasProse: false, submit: {})
-                .chatCardMessage(ChatCardTokens.bubbleShape(for: .solo, surface: .embeddedForm), scheme: scheme))
+                .chatCardMessage(ChatCardTokens.bubbleShape(for: .solo, surface: .embeddedForm), scheme: scheme), form: form)
         }
         let radio = field(.radio, "安排在哪一天？", ["周一", "周三", "周五"], custom: true)
         let multi = field(.multi, "需要准备哪些材料？", ["原型", "评审纪要", "数据报表"])
@@ -395,12 +476,12 @@ enum ChatCardCatalogRegression {
             form("未生成完整 · 回退", [text], [], active: false, complete: false),
             form("未作答 · 只读时间", [field(.datetime, "提醒时间")], [], active: false),
             Sample("长路径 · 键值与修改徽章", ChatCardShell(identifier: "catalog-property") {
-                ChatCardHeader(title: "项目文件", trailing: .status("修改"))
+                ChatCardHeader(title: "项目文件", trailing: .badge("修改"))
             } content: {
                 ChatCardProperty(label: "路径", text: "~/Projects/Design/" + String(repeating: "评审资料/", count: 12) + "设计评审.pdf", isFileName: true)
             }),
             Sample("空正文 · 仅标题", ChatCardShell(identifier: "catalog-header") {
-                ChatCardHeader(title: "已完成", trailing: .status("已同步"))
+                ChatCardHeader(title: "已完成", trailing: .badge("已同步"))
             })
         ])]
     }

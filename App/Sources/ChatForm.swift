@@ -14,7 +14,7 @@ struct ChatForm: Equatable {
     }
 
     struct Field: Decodable, Equatable, Identifiable {
-        enum Kind: String, Decodable {
+        enum Kind: String, Decodable, CaseIterable {
             case text, radio, multi, date, time, datetime, duration
             case datetimeRange = "datetime_range"
             case dateRange = "date_range"

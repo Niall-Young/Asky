@@ -27,7 +27,7 @@ struct DataSourceIcon: View {
         case .plugins: .plugin
         case .notepad: .notepad
         case .launcher: .applications
-        default: nil
+        case .reminders, .notes, .chrome, .shortcuts, .messages, .terminal, .maps: nil
         }
     }
 
@@ -69,7 +69,8 @@ struct DataSourceIcon: View {
         case .terminal: "terminal"
         case .maps: "map"
         case .plugins: "puzzlepiece.extension"
-        default: "tool"
+        case nil, .calendar, .contacts, .chrome, .memory, .clipboard, .web, .snippets, .quicklinks,
+             .windowManagement, .systemActions, .askySettings, .notepad, .conversations, .launcher: "tool"
         }
     }
 }

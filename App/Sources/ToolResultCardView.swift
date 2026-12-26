@@ -11,7 +11,6 @@ struct ToolResultCardView: View {
     var onReply: (() -> Void)? = nil
     var onShare: (() -> Void)? = nil
     var onAction: (ToolResultCard.Action) -> Void = { _ in }
-    @State private var showingDiffPopover = false
 
     private var displayCard: ToolResultCard {
         card.normalizedForDisplay()
@@ -21,9 +20,7 @@ struct ToolResultCardView: View {
         let model = displayCard
         ChatCardShell(.result, grouping: grouping, identifier: "tool-result-card-" + model.id,
                       menu: contextMenu(for: model.action)) {
-            ChatCardHeader(title: model.categoryTitle) {
-                DataSourceIcon(source: model.source)
-            }
+            ChatCardHeader(title: model.categoryTitle, icon: .dataSource(model.source))
         } content: {
             hasContent(model) ? content : nil
         } footer: {
@@ -47,7 +44,8 @@ struct ToolResultCardView: View {
             return !model.rows.isEmpty
         case .mapPlaces, .mapRoutes:
             return !model.rows.isEmpty || !model.headline.isEmpty
-        default:
+        case .calendarEvent, .reminder, .note, .messagesDraft, .shortcut, .memory, .snippet,
+             .bookmark, .calculation, .clipboardItem, .systemCapability:
             return !model.headline.isEmpty || !model.title.isEmpty || model.subtitle?.isEmpty == false ||
                 !model.rows.isEmpty || !model.metadata.isEmpty
         }
@@ -199,7 +197,7 @@ struct ToolResultCardView: View {
         }
     }
 
-    private var actionBar: some View {
+    private var actionBar: ChatCardActionBar {
         ChatCardActionBar(layout: .stacked) {
             if let action = displayCard.action {
                 ChatCardActionButton(title: action.label, identifier: "tool-result-action-" + displayCard.id) {
@@ -207,16 +205,9 @@ struct ToolResultCardView: View {
                 }
             }
             if let diffContent {
-                ChatCardActionButton(title: NSLocalizedString("查看改动", comment: ""),
-                                     identifier: "tool-result-diff-button-" + displayCard.id) {
-                    showingDiffPopover.toggle()
-                }
-                .popover(isPresented: $showingDiffPopover, arrowEdge: .trailing) {
-                    ChatCardDiffView(
-                        title: displayCard.headline.isEmpty ? displayCard.categoryTitle : displayCard.headline,
-                        diffContent: diffContent
-                    )
-                }
+                ChatCardActionButton(diff: diffContent,
+                                     headline: displayCard.headline.isEmpty ? displayCard.categoryTitle : displayCard.headline,
+                                     identifier: "tool-result-diff-button-" + displayCard.id)
             }
         }
     }

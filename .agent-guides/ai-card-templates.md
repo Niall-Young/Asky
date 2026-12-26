@@ -7,9 +7,7 @@ Build every AI output card from `App/Sources/Agent/CardTemplates/`. Keep data pa
 ```swift
 ChatCardShell(.result, grouping: grouping, identifier: "result-" + id,
               menu: ChatCardMenu(onCopy: copy, onReply: reply, onShare: share)) {
-    ChatCardHeader(title: title, trailing: .status(status)) {
-        DataSourceIcon(source: source)
-    }
+    ChatCardHeader(title: title, icon: .dataSource(source), trailing: .badge(status))
 } content: {
     ChatCardDetailList {
         ChatCardDetailRow(label: label) {
@@ -23,6 +21,10 @@ ChatCardShell(.result, grouping: grouping, identifier: "result-" + id,
 }
 ```
 
+## Contract and checks
+
+- `ChatCardShell` accepts only a `ChatCardHeader` and an optional `ChatCardActionBar`. Choose `ChatCardIcon.dataSource` or `.fallbackSymbol` for an unknown tool. Omit the icon for a filename. Choose `ChatCardHeaderTrailing.none`, `.badge`, `.remainingCount`, `.metadata` or `.copyIcon(action:tooltip:)`. Return true only after a successful copy.
+- Use only unmodified `ChatCardActionButton` values with `.primary` or `.secondary` in the action bar. Use its diff initializer for a comparison popover.
 - Let `ChatCardShell` apply the 16 pt bottom inset once, including header-only and footerless cards.
 - Use the icon-only `ChatRichBlockActionBar` for top-right Copy, with localized help and the chat success toast. Keep text actions in the footer.
 - Use `.approval` with a full-width `.approval` action bar. Gate session approval through `ConfirmationCenter`. Keep Delete neutral, including hover. Never use red.
@@ -49,6 +51,8 @@ ChatCardShell(.result, grouping: grouping, identifier: "result-" + id,
 | Status | Use chatCardMessage for narration, typing, long waits, stalled requests, notices (including SOUL.md) and errors. Keep cardless tools hidden. |
 | Outside the transcript | ReminderBannerCard retains its floating stack. ChatShareCardRenderer retains its export canvas. Reuse geometry tokens without adding another bubble. |
 
-Use `DataSourceIcon(source:)` in approval and result headers, including history. Reuse the original Launcher command artwork and native application icons. Use the neutral 24 pt tile with a 14 pt glyph for unknown tools and external MCP requests. Verify artwork with `python3 App/Tests/run-launcher-window-regression.py --command-artwork`.
+The typed icon slot delegates to `DataSourceIcon` for approval and result headers, including history. Reuse the original Launcher command artwork and native application icons. Use the neutral 24 pt tile with a 14 pt glyph for unknown tools and external MCP requests. Verify artwork with `python3 App/Tests/run-launcher-window-regression.py --command-artwork`.
 
 Run `python3 App/Tests/run-agent-reply-regression.py --card-catalog` after a Debug build. The hidden renderer writes both schemes and `ai-card-logos-diff-fixed.png` to `build/` or `ASKY_CARD_CATALOG`. Add a named sample with each new structure in `App/Tests/ChatCardCatalogRegression.swift`. Never present the popover or activate a window for capture.
+
+The pre-commit hook and `./scripts/check.sh` run E1–E36. E36 rejects custom bubble materials, unsafe card actions, raw header icons and text Copy controls. It compares Swift case declarations with the catalog fixtures without building the app. In `ChatCardCatalogRegression.swift`, add a real `card` sample per `ToolResultCard.Kind`, a `field` in a rendered form per `ChatForm.Field.Kind` and a representative tool in `verifyArtwork` per `DataSourceID`. Keep rendering switches exhaustive. Run `./scripts/check.sh --app` for signed Debug verification, hidden-window layout and action checks, rendered asset checks and the actual sample coverage assertions.

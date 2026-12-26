@@ -164,9 +164,9 @@ struct ChatCardDiffView: View {
                     }
                 }
                 Spacer(minLength: 8)
-                ChatRichBlockActionBar(copyHelp: L10n.text("复制新内容"), onCopy: {
+                ChatCardHeaderTrailing.copyIcon(action: {
                     copyText(diffContent.after)
-                })
+                }, tooltip: L10n.text("复制新内容"))
                 .id(diffContent)
             }
 

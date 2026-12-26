@@ -5,7 +5,7 @@ import os
 /// Cards are built deterministically from authoritative tool outputs/readbacks rather than
 /// model-authored prose, and persisted inside `MessagePresentation`.
 public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
-    public enum Kind: String, Sendable, Hashable, Codable {
+    public enum Kind: String, Sendable, Hashable, Codable, CaseIterable {
         case calendarEvent
         case calendarSchedule
         case reminder

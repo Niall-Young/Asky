@@ -26,7 +26,7 @@ struct ApprovalCardPresentation: Sendable {
     let headline: String?
     let commandBlock: String?
     let rows: [ApprovalCardRow]
-    let remainingLabel: String?
+    let remainingCount: Int
 
     var hasContent: Bool {
         externalBanner != nil || schedule != nil || headline?.isEmpty == false ||
@@ -39,10 +39,6 @@ struct ApprovalCardPresentation: Sendable {
         } else {
             nil
         }
-        let remainingLabel = remaining > 0
-            ? String(format: NSLocalizedString("还有 %d 项", comment: ""), remaining)
-            : nil
-
         var schedule: ApprovalScheduleBlock?
         var headline: String?
         var commandBlock: String?
@@ -242,7 +238,7 @@ struct ApprovalCardPresentation: Sendable {
             headline: headline,
             commandBlock: commandBlock,
             rows: rows,
-            remainingLabel: remainingLabel
+            remainingCount: remaining
         )
     }
 

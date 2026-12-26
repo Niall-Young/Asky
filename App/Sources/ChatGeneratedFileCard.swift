@@ -89,7 +89,7 @@ struct ChatGeneratedFileCard: View {
         separatesCopy: true, onCopy: exists && canCopy ? onCopy : nil, onReply: onReply, onShare: onShare)
     }
 
-    private var actionRow: some View {
+    private var actionRow: ChatCardActionBar {
         ChatCardActionBar(layout: .inlinePair) {
             ChatCardActionButton(title: NSLocalizedString("访达中显示", comment: ""),
                                  identifier: "generated-file-reveal-" + card.id, action: onRevealInFinder)

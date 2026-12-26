@@ -111,6 +111,128 @@ class SigningTests(unittest.TestCase):
         self.assertEqual([call.args[0][-1] for call in read.call_args_list], [str(self.runtime), str(self.app)])
 
 
+class CardTemplateRuleTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def write(self, path, source):
+        target = self.root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(source, encoding='utf-8')
+
+    def errors(self, text, name='ChatReviewCard.swift'):
+        self.write('App/Sources/' + name, text)
+        errors = rules.check_chat_card_templates(self.root)
+        self.assertTrue(all('[E36]' in error for error in errors))
+        return '\n'.join(errors)
+
+    def test_shell_is_required_per_type_even_with_a_valid_neighbor(self):
+        self.assertIn('ChatWildCard must compose', self.errors('''
+            struct ChatSafeCard: View { var body: some View { ChatCardShell(identifier: "ok") { header } } }
+            struct ChatWildCard: View { var body: some View { Text("no shell") } }
+        ''', 'Unrelated.swift'))
+
+    def test_raw_material_cannot_hide_behind_a_filename_or_comments(self):
+        errors = self.errors('''let shape = UnevenRoundedRectangle(cornerRadii: radii)
+            .fill(SolidWindowPalette /* bypass */ .chatBubble(scheme))''', 'Other.swift')
+        self.assertIn('Other.swift:2: [E36]', errors)
+        self.assertIn('grouped corners', self.errors('UnevenRoundedRectangle(cornerRadii: radii)'))
+        self.assertIn('bottom inset', self.errors('content.padding(.bottom, 12)'))
+
+    def test_unprefixed_agent_card_and_shared_copy_bar_are_covered(self):
+        self.assertIn('must compose', self.errors('struct ReceiptCard: View { var body: some View { header } }',
+                                                  'Agent/Receipt.swift'))
+        self.assertIn('copyIcon', self.errors('Button("Copy", action: copy)', 'ChatRichBlockActionBar.swift'))
+
+    def test_shell_and_token_geometry_cannot_regress(self):
+        shell = 'Agent/CardTemplates/ChatCardShell.swift'
+        self.assertIn('bottom inset', self.errors('content.padding(.bottom, 12)', shell))
+        self.assertEqual('', self.errors('header.padding(.bottom, headerGap)\n'
+                                         'shell.padding(.bottom, ChatCardTokens.bottomPadding)', shell))
+        values = dict(standardMaxWidth=360, outerCornerRadius=24, linkedCornerRadius=6, horizontalPadding=16,
+                      bottomPadding=16, dividerHeight=1, headerIconSize=24)
+        tokens = '\n'.join(f'static let {k}: CGFloat = {v}' for k, v in values.items())
+        path = 'Agent/CardTemplates/ChatCardTokens.swift'
+        self.assertEqual('', self.errors(tokens, path))
+        self.assertIn('bottomPadding', self.errors(tokens.replace('bottomPadding: CGFloat = 16',
+                                                                  'bottomPadding: CGFloat = 12'), path))
+
+    def test_link_cover_exception_is_path_scoped(self):
+        stage = 'UnevenRoundedRectangle(cornerRadii: radii).fill(ChatCardTokens.background(scheme))'
+        self.assertEqual('', self.errors(stage, 'ChatLinkCard.swift'))
+        self.assertIn('grouped corners', self.errors(stage, 'Other/ChatLinkCard.swift'))
+
+    def test_destructive_actions_fail_even_in_diff_templates(self):
+        for style in ('.foregroundColor(.red)', '.background(Color.red)', '.tint( .red )',
+                      '.foregroundStyle(ThemeColor.kTextNegative)', '.buttonStyle(.destructive)'):
+            with self.subTest(style=style):
+                self.assertIn('[E36]', self.errors('ChatCardActionButton(title: "删除") {}' + style,
+                                                   'Agent/CardTemplates/ChatCardDiffView.swift'))
+        self.assertIn('primary or secondary', self.errors('Button(role: .destructive) {}'))
+
+    def test_diff_semantics_and_footer_titles_are_allowed(self):
+        self.assertEqual('', self.errors('''
+            case .removed: ThemeColor.kTextNegative.color(for: scheme)
+            case .added: ThemeColor.kTextPositive.color(for: scheme)
+            ChatCardHeaderTrailing.copyIcon(action: copy, tooltip: L10n.text("复制新内容"))
+        ''', 'Agent/CardTemplates/ChatCardDiffView.swift'))
+        self.assertEqual('', self.errors('''
+            struct ChatReviewCard: View {
+                var body: some View {
+                    ChatCardShell(identifier: "sample") {
+                        ChatCardHeader(title: title, icon: .dataSource(.memory), trailing: .badge("修改"))
+                    } footer: {
+                        ChatCardActionBar(layout: .stacked) {
+                            ChatCardActionButton(title: "复制内容", identifier: "copy", action: copy)
+                        }
+                    }.contextMenu { Button("Copy", action: copy) }
+                }
+            }
+            // Image(mingCute: "copy")
+            /* Button("复制") { } */
+            let example = "Color.red, .destructive, SolidWindowPalette.chatBubble(scheme)"
+        '''))
+
+    def test_header_escape_hatches_are_rejected(self):
+        for source in ('Image(\n mingCute: "copy", size: 24)', 'Button("Copy", action: copy)',
+                       'Button(\n NSLocalizedString("复制新内容", comment: "")) { copy() }',
+                       'Button { copy() } label: { Text(L10n.text("复制")) }'):
+            with self.subTest(source=source):
+                self.assertIn('[E36]', self.errors('var header: some View { ' + source + ' }'))
+        self.assertIn('closed enums', self.errors('struct ChatCardHeader<I: View>: View {}',
+                                                  'Agent/CardTemplates/ChatCardSlots.swift'))
+
+    def test_unknown_kinds_cannot_be_swallowed(self):
+        self.assertIn('default branch', self.errors('switch source { case .web: .link; default: nil }',
+                                                    'DataSourceIcon.swift'))
+        self.assertIn('default branch', self.errors('switch field.type { default: EmptyView() }', 'ChatFormView.swift'))
+
+    def test_catalog_checks_raw_and_grouped_cases_without_counting_examples(self):
+        self.write('Packages/KulaCore/Sources/Contracts/ToolResultCard.swift',
+                   'enum Kind: CaseIterable { case note, memory } struct Action { enum Kind { case copy } }')
+        self.write('Packages/KulaCore/Sources/Contracts/Tools.swift', 'enum DataSourceID: CaseIterable { case web }')
+        self.write('App/Sources/ChatForm.swift', 'enum Kind: String, CaseIterable { case range = "time_range" }')
+        catalog = 'App/Tests/ChatCardCatalogRegression.swift'
+        self.write(catalog, 'card("sample", .note, .notes) // field(.range, "time")')
+        errors = rules.check_chat_card_templates(self.root)
+        self.assertEqual(len(errors), 3)
+        self.assertIn('samples: memory.', errors[0])
+        self.assertIn('samples: range.', errors[1])
+        self.assertIn('samples: web.', errors[2])
+        self.write(catalog, '''card("sample", .note, .notes)
+            card("second", .memory, .memory)
+            field(.range, "time")
+            let tools = [.web: "web_search"]''')
+        self.assertEqual([], rules.check_chat_card_templates(self.root))
+        renderer = 'App/Sources/ToolResultCardView.swift'
+        self.write(renderer, 'switch model.kind { case .note: contents }')
+        self.assertIn('rendering cases: memory', rules.check_chat_card_templates(self.root)[0])
+        self.write(renderer, 'switch model.kind { case .note, .memory: contents }')
+        self.assertEqual([], rules.check_chat_card_templates(self.root))
+
+
 class RepoRulesTests(unittest.TestCase):
     def test_voice_permissions_require_app_descriptions_and_every_locale(self):
         with tempfile.TemporaryDirectory() as tmp:

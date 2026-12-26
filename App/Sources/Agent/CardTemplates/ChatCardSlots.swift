@@ -2,37 +2,69 @@ import Contracts
 import SwiftUI
 import Theme
 
-enum ChatCardHeaderAccessory {
-    case count(String)
-    case status(String)
-    case metadata(String)
+/// The renderer, never a caller, owns glyphs, their size and the fallback tile.
+enum ChatCardIcon: View {
+    case dataSource(DataSourceID)
+    case fallbackSymbol
+
+    var body: some View {
+        switch self {
+        case .dataSource(let source): DataSourceIcon(source: source)
+        case .fallbackSymbol: DataSourceIcon(source: nil)
+        }
+    }
 }
 
-struct ChatCardHeader<Icon: View>: View {
-    let title: String
-    let subtitle: String?
-    let isFileName: Bool
-    let subdued: Bool
-    let trailing: ChatCardHeaderAccessory?
-    let iconSize: CGFloat
-    let icon: Icon
+enum ChatCardHeaderTrailing: View {
+    case none
+    case copyIcon(action: () -> Bool, tooltip: String)
+    case badge(String)
+    case remainingCount(Int)
+    case metadata(String)
 
-    init(title: String, subtitle: String? = nil, isFileName: Bool = false, subdued: Bool = false,
-         trailing: ChatCardHeaderAccessory? = nil, iconSize: CGFloat = ChatCardTokens.headerIconSize,
-         @ViewBuilder icon: () -> Icon = { EmptyView() }) {
-        self.title = title
-        self.subtitle = subtitle
-        self.isFileName = isFileName
-        self.subdued = subdued
-        self.trailing = trailing
-        self.iconSize = iconSize
-        self.icon = icon()
+    fileprivate var spacing: CGFloat {
+        if case .none = self { return 0 }
+        return 8
     }
 
     var body: some View {
+        switch self {
+        case .none:
+            EmptyView()
+        case .copyIcon(let action, let tooltip):
+            ChatRichBlockActionBar(copyHelp: tooltip, onCopy: action)
+        case .remainingCount(let count):
+            Text(String(format: NSLocalizedString("还有 %d 项", comment: ""), count))
+                .font(.system(size: 12))
+                .monospacedDigit()
+                .foregroundStyle(ThemeColor.kTextSubtlest)
+                .lineLimit(1)
+        case .badge(let label):
+            SettingsStatusBadge(title: label)
+        case .metadata(let label):
+            Text(label)
+                .font(.system(size: 14))
+                .monospacedDigit()
+                .foregroundStyle(ThemeColor.kTextSubtlest)
+                .lineLimit(1)
+                .fixedSize()
+                .frame(minHeight: ChatCardTokens.bodyLineHeight, alignment: .trailing)
+        }
+    }
+}
+
+struct ChatCardHeader: View {
+    let title: String
+    var subtitle: String? = nil
+    var isFileName = false
+    var subdued = false
+    var icon: ChatCardIcon? = nil
+    var trailing: ChatCardHeaderTrailing = .none
+
+    var body: some View {
         HStack(spacing: isFileName ? 20 : ChatCardTokens.headerIconTitleSpacing) {
-            if Icon.self != EmptyView.self {
-                icon.frame(width: iconSize, height: iconSize)
+            if let icon {
+                icon.frame(width: ChatCardTokens.headerIconSize, height: ChatCardTokens.headerIconSize)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Group {
@@ -52,27 +84,8 @@ struct ChatCardHeader<Icon: View>: View {
                         .lineLimit(1)
                 }
             }
-            if !isFileName { Spacer(minLength: trailing == nil ? 0 : 8) }
-            switch trailing {
-            case .count(let label):
-                Text(label)
-                    .font(.system(size: 12))
-                    .monospacedDigit()
-                    .foregroundStyle(ThemeColor.kTextSubtlest)
-                    .lineLimit(1)
-            case .status(let label):
-                SettingsStatusBadge(title: label)
-            case .metadata(let label):
-                Text(label)
-                    .font(.system(size: 14))
-                    .monospacedDigit()
-                    .foregroundStyle(ThemeColor.kTextSubtlest)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .frame(minHeight: ChatCardTokens.bodyLineHeight, alignment: .trailing)
-            case nil:
-                EmptyView()
-            }
+            if !isFileName { Spacer(minLength: trailing.spacing) }
+            trailing
         }
     }
 }

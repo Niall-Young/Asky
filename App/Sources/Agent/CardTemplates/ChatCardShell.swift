@@ -12,30 +12,30 @@ enum ChatCardTemplate {
 
 /// Omit either optional slot or return nil when its data disappears. The divider and
 /// all associated insets follow the slot, including when a file is removed after mounting.
-struct ChatCardShell<Header: View, Content: View, Footer: View>: View {
+struct ChatCardShell<Content: View>: View {
     let template: ChatCardTemplate
     let grouping: ChatBubbleGrouping
     let identifier: String
     let menu: ChatCardMenu?
-    let header: Header
+    let header: ChatCardHeader
     let content: Content?
-    let footer: Footer?
+    let footer: ChatCardActionBar?
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
 
     init(_ template: ChatCardTemplate = .result, grouping: ChatBubbleGrouping = .solo,
          identifier: String, menu: ChatCardMenu? = nil,
-         @ViewBuilder header: () -> Header,
+         header: () -> ChatCardHeader,
          content: () -> Content? = { EmptyView?.none },
-         footer: () -> Footer? = { EmptyView?.none }) {
+         footer: () -> ChatCardActionBar? = { nil }) {
         self.template = template
         self.grouping = grouping
         self.identifier = identifier
         self.menu = menu
         self.header = header()
         self.content = Content.self == EmptyView.self ? nil : content()
-        self.footer = Footer.self == EmptyView.self ? nil : footer()
+        self.footer = footer()
     }
 
     private var headerGap: CGFloat {

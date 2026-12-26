@@ -7,7 +7,7 @@ Use the `codegraph_explore` MCP tool or run `codegraph explore "Who calls <symbo
 If CodeGraph is unavailable or misses relevant code, use `rg` and inspect the source directly.
 
 UI:
-- For AI output cards, follow the AI card templates guide and compose the shared card slots.
+- E36: Build AI output cards with the typed shell, header and action slots in the AI card templates guide. Add catalog samples for every new result kind, form field and source.
 - Pressing a control must never change its color or opacity; interactive push/pill/circle/icon buttons may apply only the centralized `0.97` press-down scale via `.buttonStyle(.pressScale)`, `.buttonPressScale(configuration.isPressed)`, or `PressTrackingButtonStyle`, while rows, links, checkboxes, and cards stay static with `.pressless` (never `.plain`). `scripts/check-repo-rules.py` (E9) enforces this.
 - Truncated filenames and file paths must always middle-truncate (keeping both leading context and trailing extension/suffix, e.g. `这是一...文件.md`). Use `.fileNameLineLimit(_:)` or `.truncationMode(.middle)`; `scripts/check-repo-rules.py` (E11) rejects tail/head truncation on filename text.
 - Floating glass windows/panels created via `WindowSurface.glassContentView` or `SurfacePanel.setSurface(..., glass: true)` must always pair their hosted SwiftUI view with `.windowSurfaceBackground(in:)` so turning off Liquid Glass never renders a transparent surface; `scripts/check-repo-rules.py` (E26) enforces this.
@@ -21,7 +21,7 @@ Runtime & Security:
 - E29: Terminate entire process trees/groups via `PluginProcessTree` or `killpg`. Killing a wrapper PID leaves descendants running. Bound app quit with a watchdog and never return `.terminateCancel` for macOS logout/shutdown AppleEvents.
 - E30: Tear down interactive `.screenSaver` overlays on deactivation and Space changes. Use weak target proxies for `CADisplayLink`. Keep synchronous `NSWorkspace`/`FileManager` I/O out of SwiftUI `View.body` and use asynchronous file panels instead of `.runModal()`.
 
-Run `./scripts/check.sh` after Swift changes. It runs `scripts/check-repo-rules.py` (E1–E35), strict `scripts/check-code-health.py` ratchets (`subprocess-and-boundaries`, `sqlite-and-hotpaths`, `localization`), `scripts/review-diff.py` (with `docs/postmortems/` regression cards), the `MCPBridge` build and `KulaCore` tests.
+Run `./scripts/check.sh` after Swift changes. It runs `scripts/check-repo-rules.py` (E1–E36), strict `scripts/check-code-health.py` ratchets (`subprocess-and-boundaries`, `sqlite-and-hotpaths`, `localization`), `scripts/review-diff.py` (with `docs/postmortems/` regression cards), the `MCPBridge` build and `KulaCore` tests.
 Use `python3 scripts/run-agent-eval.py --self-test` for the offline Agent eval harness and `python3 scripts/verify-release.py --dry-run` for release-gate verification.
 E24 checks that scrollable lists and panels use `AskyScrollView` or an equivalent wrapper with Asky’s shared scroll indicator.
 Enable the local pre-commit gate with `git config core.hooksPath .githooks`.

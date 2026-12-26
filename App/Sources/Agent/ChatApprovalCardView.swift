@@ -20,9 +20,9 @@ struct ChatApprovalCardView: View {
     var body: some View {
         let model = presentation
         ChatCardShell(.approval, grouping: grouping, identifier: "chat-approval-card-" + request.id) {
-            ChatCardHeader(title: model.headerTitle, trailing: model.remainingLabel.map { .count($0) }) {
-                DataSourceIcon(source: ConfirmationCenter.dataSource(for: request.tool))
-            }
+            ChatCardHeader(title: model.headerTitle,
+                           icon: ConfirmationCenter.dataSource(for: request.tool).map(ChatCardIcon.dataSource) ?? .fallbackSymbol,
+                           trailing: model.remainingCount > 0 ? .remainingCount(model.remainingCount) : .none)
         } content: {
             model.hasContent ? contentSection(model) : nil
         } footer: {
