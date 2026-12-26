@@ -17,17 +17,10 @@ struct ToolResultCardView: View {
     var onReply: (() -> Void)? = nil
     var onShare: (() -> Void)? = nil
     var onAction: (ToolResultCard.Action) -> Void = { _ in }
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var actionHovered = false
-    @State private var diffButtonHovered = false
     @State private var showingDiffPopover = false
 
-    static let cardCornerRadius: CGFloat = 24
-    private static let headerIconTitleSpacing: CGFloat = 12
-    private static let bodyLineHeight: CGFloat = 22
-    private static let headingLineHeight: CGFloat = 24
+    private static let bodyLineHeight = ChatCardTokens.bodyLineHeight
+    private static let headingLineHeight = ChatCardTokens.headingLineHeight
     private static let maxVisibleMemoryRows = 5
 
     private var displayCard: ToolResultCard {
@@ -35,76 +28,40 @@ struct ToolResultCardView: View {
     }
 
     var body: some View {
-        let bubbleShape = UnevenRoundedRectangle(
-            cornerRadii: grouping.cornerRadii(for: .leading, outerRadius: Self.cardCornerRadius),
-            style: .circular
-        )
-        VStack(alignment: .leading, spacing: 0) {
-            header
-            Rectangle()
-                .fill(SolidWindowPalette.chatCardDivider(contrast: contrast))
-                .frame(height: 1)
-
-            content
-                .padding(.vertical, 12)
-
-            if displayCard.action != nil || diffContent != nil {
-                VStack(spacing: 8) {
-                    if let action = displayCard.action {
-                        actionButton(action)
-                    }
-                    if let diffContent {
-                        diffActionButton(diffContent)
-                    }
-                }
-                .padding(.top, 8)
-                .padding(.bottom, 16)
+        let model = displayCard
+        ChatCardShell(.result, grouping: grouping, identifier: "tool-result-card-" + model.id,
+                      menu: contextMenu(for: model.action)) {
+            ChatCardHeader(title: model.categoryTitle) {
+                DataSourceIcon(source: model.source)
             }
-        }
-        .padding(.horizontal, 16)
-        .frame(maxWidth: 360, alignment: .leading)
-        .background {
-            bubbleShape.fill(SolidWindowPalette.chatBubble(scheme))
-        }
-        .contextMenu {
-            if let action = displayCard.action {
-                Button(action.label) {
-                    onAction(action)
-                }
-                if onCopy != nil || onReply != nil || onShare != nil {
-                    Divider()
-                }
-            }
-            if let onCopy {
-                Button(NSLocalizedString("复制", comment: ""), action: onCopy)
-            }
-            if let onReply {
-                Button(NSLocalizedString("回复消息", comment: ""), action: onReply)
-            }
-            if let onShare {
-                Button(NSLocalizedString("分享回复", comment: ""), action: onShare)
-            }
+        } content: {
+            hasContent(model) ? content : nil
+        } footer: {
+            model.action != nil || diffContent != nil ? actionBar : nil
         }
     }
 
-    // MARK: - Header
-
-    private var header: some View {
-        HStack(spacing: Self.headerIconTitleSpacing) {
-            DataSourceIcon(source: displayCard.source)
-                .frame(width: 24, height: 24)
-            Text(displayCard.categoryTitle)
-                .font(.system(size: 14, weight: .regular))
-                .foregroundStyle(ThemeColor.kText)
-                .lineLimit(1)
-                .frame(minHeight: Self.bodyLineHeight, alignment: .leading)
-            Spacer(minLength: 0)
+    private func contextMenu(for action: ToolResultCard.Action?) -> ChatCardMenu {
+        var menu = ChatCardMenu(onCopy: onCopy, onReply: onReply, onShare: onShare)
+        if let action {
+            menu.actions.append(.init(title: action.label) { onAction(action) })
         }
-        .padding(.top, 12)
-        .padding(.bottom, 11)
+        return menu
     }
 
     // MARK: - Content
+
+    private func hasContent(_ model: ToolResultCard) -> Bool {
+        switch model.kind {
+        case .calendarSchedule, .reminderList:
+            return !model.rows.isEmpty
+        case .mapPlaces, .mapRoutes:
+            return !model.rows.isEmpty || !model.headline.isEmpty
+        default:
+            return !model.headline.isEmpty || !model.title.isEmpty || model.subtitle?.isEmpty == false ||
+                !model.rows.isEmpty || !model.metadata.isEmpty
+        }
+    }
 
     @ViewBuilder
     private var content: some View {
@@ -153,14 +110,14 @@ struct ToolResultCardView: View {
             dateText = firstPart
         }
 
-        return scheduleBlock(title: eventTitle, time: timeText, date: dateText, location: location)
+        return ChatCardScheduleRow(title: eventTitle, time: timeText, date: dateText, location: location)
     }
 
     private var calendarScheduleContent: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        ChatCardDetailList(spacing: 16) {
             ForEach(displayCard.rows) { row in
                 let parsed = resolveScheduleDateTime(for: row)
-                scheduleBlock(
+                ChatCardScheduleRow(
                     title: row.title,
                     time: parsed.time,
                     date: parsed.date,
@@ -176,128 +133,26 @@ struct ToolResultCardView: View {
     private var reminderContent: some View {
         let parts = splitSubtitleParts(displayCard.subtitle)
         if !displayCard.title.isEmpty {
-            scheduleBlock(
+            ChatCardScheduleRow(
                 title: displayCard.title,
                 time: Self.normalizeTimeRange(displayCard.headline),
                 date: parts.first,
                 location: nil
             )
         } else {
-            VStack(alignment: .leading, spacing: 4) {
-                if !displayCard.headline.isEmpty {
-                    Text(displayCard.headline)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                        .lineSpacing(5)
-                        .lineLimit(2)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: .infinity, minHeight: Self.bodyLineHeight, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if let subtitle = displayCard.subtitle, !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(.system(size: 14, weight: .regular))
-                        .foregroundStyle(ThemeColor.kTextSubtlest)
-                        .lineSpacing(5)
-                        .lineLimit(2)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: .infinity, minHeight: Self.bodyLineHeight, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
+            ChatCardScheduleRow(title: displayCard.headline, location: displayCard.subtitle)
         }
     }
 
     private var reminderListContent: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        ChatCardDetailList(spacing: 16) {
             ForEach(displayCard.rows) { row in
                 let parsed = resolveReminderDateTime(for: row)
-                if parsed.time != nil || parsed.date != nil {
-                    scheduleBlock(
-                        title: row.title,
-                        time: parsed.time,
-                        date: parsed.date,
-                        location: nil
-                    )
-                } else {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(row.title)
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                            .lineSpacing(5)
-                            .lineLimit(2)
-                            .truncationMode(.tail)
-                            .frame(maxWidth: .infinity, minHeight: Self.bodyLineHeight, alignment: .leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if let listName = row.badge, !listName.isEmpty {
-                            Text(listName)
-                                .font(.system(size: 14, weight: .regular))
-                                .foregroundStyle(ThemeColor.kTextSubtlest)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                                .frame(maxWidth: .infinity, minHeight: Self.bodyLineHeight, alignment: .leading)
-                        }
-                    }
-                }
+                let hasDateTime = parsed.time != nil || parsed.date != nil
+                ChatCardScheduleRow(title: row.title, time: parsed.time, date: parsed.date,
+                                    location: hasDateTime ? nil : row.badge, locationLines: 1)
             }
         }
-    }
-
-    private func scheduleBlock(title: String, time: String?, date: String?, location: String?) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if !title.isEmpty {
-                Text(title)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-                    .lineSpacing(5)
-                    .lineLimit(2)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, minHeight: Self.bodyLineHeight, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            let hasTime = !(time?.isEmpty ?? true)
-            let hasDate = !(date?.isEmpty ?? true)
-            if hasTime || hasDate {
-                HStack(spacing: 8) {
-                    if let time, !time.isEmpty {
-                        Text(time)
-                            .font(.system(size: 16, weight: .medium))
-                            .monospacedDigit()
-                            .foregroundStyle(ThemeColor.kText)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-                    if hasTime && hasDate {
-                        verticalRule(height: 16)
-                    }
-                    if let date, !date.isEmpty {
-                        Text(date)
-                            .font(.system(size: 16, weight: .medium))
-                            .monospacedDigit()
-                            .foregroundStyle(ThemeColor.kText)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
-                            .truncationMode(.tail)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .frame(height: Self.headingLineHeight)
-            }
-
-            if let location, !location.isEmpty {
-                Text(location)
-                    .font(.system(size: 14, weight: .regular))
-                    .foregroundStyle(ThemeColor.kTextSubtlest)
-                    .lineSpacing(5)
-                    .lineLimit(2)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, minHeight: Self.bodyLineHeight, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - Summary (Notes, Messages Draft, Shortcut, Memory)
@@ -305,29 +160,14 @@ struct ToolResultCardView: View {
     private var summaryContent: some View {
         let rawBody = !displayCard.title.isEmpty ? displayCard.title : (displayCard.subtitle ?? "")
         let bodyText = Self.collapseLineBreaks(rawBody)
-        return VStack(alignment: .leading, spacing: 4) {
+        return ChatCardDetailRow {
             if !displayCard.headline.isEmpty {
-                Text(displayCard.headline)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(ThemeColor.kText)
-                    .lineSpacing(4)
-                    .lineLimit(2)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, minHeight: Self.headingLineHeight, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
+                ChatCardDetailHeading(text: displayCard.headline)
             }
             if !bodyText.isEmpty {
-                Text(bodyText)
-                    .font(.system(size: 14, weight: .regular))
-                    .foregroundStyle(ThemeColor.kTextSubtlest)
-                    .lineSpacing(5)
-                    .lineLimit(2)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, minHeight: Self.bodyLineHeight, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
+                ChatCardDetailText(text: bodyText, lines: 2)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
@@ -335,21 +175,12 @@ struct ToolResultCardView: View {
         if displayCard.rows.isEmpty {
             summaryContent
         } else {
-            let visibleRows = Array(displayCard.rows.prefix(Self.maxVisibleMemoryRows))
-            let overflowCount = max(0, displayCard.rows.count - visibleRows.count)
             VStack(alignment: .leading, spacing: 8) {
                 if !displayCard.headline.isEmpty {
-                    Text(displayCard.headline)
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(ThemeColor.kText)
-                        .lineSpacing(4)
-                        .lineLimit(2)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: .infinity, minHeight: Self.headingLineHeight, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
+                    ChatCardDetailHeading(text: displayCard.headline)
                 }
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(visibleRows) { row in
+                ChatCardDetailList(spacing: 6) {
+                    ChatCardDetailRows(items: displayCard.rows, limit: Self.maxVisibleMemoryRows) { row in
                         let bodyText = Self.collapseLineBreaks(row.title)
                         if !bodyText.isEmpty {
                             HStack(alignment: .top, spacing: 6) {
@@ -367,13 +198,6 @@ struct ToolResultCardView: View {
                             }
                         }
                     }
-                    if overflowCount > 0 {
-                        Text(CoreLocalization.format("另外还有 %d 条", overflowCount))
-                            .font(.system(size: 13, weight: .regular))
-                            .foregroundStyle(ThemeColor.kTextSubtlest)
-                            .lineLimit(1)
-                            .padding(.leading, 12)
-                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -383,7 +207,7 @@ struct ToolResultCardView: View {
     // MARK: - Maps (Routes & Places)
 
     private var mapRoutesContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        ChatCardDetailList(spacing: 12) {
             routeHeadline
 
             ForEach(displayCard.rows) { row in
@@ -455,14 +279,7 @@ struct ToolResultCardView: View {
             }
             .frame(height: Self.headingLineHeight)
         } else if !displayCard.headline.isEmpty {
-            Text(displayCard.headline)
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(ThemeColor.kText)
-                .lineSpacing(4)
-                .lineLimit(2)
-                .truncationMode(.tail)
-                .frame(maxWidth: .infinity, minHeight: Self.headingLineHeight, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
+            ChatCardDetailHeading(text: displayCard.headline)
         }
     }
 
@@ -475,26 +292,12 @@ struct ToolResultCardView: View {
             return [(displayCard.id, displayCard.headline, displayCard.subtitle)]
         }()
 
-        return VStack(alignment: .leading, spacing: 16) {
+        return ChatCardDetailList(spacing: 16) {
             ForEach(places, id: \.id) { place in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(place.name)
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(ThemeColor.kText)
-                        .lineSpacing(4)
-                        .lineLimit(2)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: .infinity, minHeight: Self.headingLineHeight, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
+                ChatCardDetailRow {
+                    ChatCardDetailHeading(text: place.name)
                     if let address = place.address, !address.isEmpty {
-                        Text(address)
-                            .font(.system(size: 14, weight: .regular))
-                            .foregroundStyle(ThemeColor.kTextSubtlest)
-                            .lineSpacing(5)
-                            .lineLimit(2)
-                            .truncationMode(.tail)
-                            .frame(maxWidth: .infinity, minHeight: Self.bodyLineHeight, alignment: .leading)
-                            .fixedSize(horizontal: false, vertical: true)
+                        ChatCardDetailText(text: address, lines: 2)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -502,65 +305,26 @@ struct ToolResultCardView: View {
         }
     }
 
-    // MARK: - Action Button
-
-    private func actionButton(_ action: ToolResultCard.Action) -> some View {
-        Button {
-            onAction(action)
-        } label: {
-            Text(action.label)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(actionHovered ? ThemeColor.kText : ThemeColor.kTextSubtle)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity)
-                .frame(height: 40)
-                .background {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(buttonFill)
+    private var actionBar: some View {
+        ChatCardActionBar(layout: .stacked) {
+            if let action = displayCard.action {
+                ChatCardActionButton(title: action.label, identifier: "tool-result-action-" + displayCard.id) {
+                    onAction(action)
                 }
-                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        }
-        .buttonStyle(.pressScale)
-        .actionArrowCursor()
-        .onHover { actionHovered = $0 }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: actionHovered)
-    }
-
-    private func diffActionButton(_ diff: ToolResultDiffContent) -> some View {
-        Button {
-            showingDiffPopover.toggle()
-        } label: {
-            Text(NSLocalizedString("查看改动", comment: ""))
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(diffButtonHovered ? ThemeColor.kText : ThemeColor.kTextSubtle)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity)
-                .frame(height: 40)
-                .background {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(diffButtonHovered
-                              ? ThemeColor("borderIntense").color(for: scheme)
-                              : ThemeColor("backgroundPrimarySubtle").color(for: scheme))
+            }
+            if let diffContent {
+                ChatCardActionButton(title: NSLocalizedString("查看改动", comment: ""),
+                                     identifier: "tool-result-diff-button-" + displayCard.id) {
+                    showingDiffPopover.toggle()
                 }
-                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .popover(isPresented: $showingDiffPopover, arrowEdge: .trailing) {
+                    ToolResultDiffPopover(
+                        title: displayCard.headline.isEmpty ? displayCard.categoryTitle : displayCard.headline,
+                        diffContent: diffContent
+                    )
+                }
+            }
         }
-        .buttonStyle(.pressless)
-        .onHover { diffButtonHovered = $0 }
-        .animation(.easeOut(duration: 0.12), value: diffButtonHovered)
-        .popover(isPresented: $showingDiffPopover, arrowEdge: .trailing) {
-            ToolResultDiffPopover(
-                title: displayCard.headline.isEmpty ? displayCard.categoryTitle : displayCard.headline,
-                diffContent: diff
-            )
-        }
-        .accessibilityIdentifier("tool-result-diff-button-" + displayCard.id)
-    }
-
-    private var buttonFill: Color {
-        if actionHovered {
-            return ThemeColor("borderIntense").color(for: scheme)
-        }
-        return ThemeColor("backgroundPrimarySubtle").color(for: scheme)
     }
 
     // MARK: - Shared Visuals & Parsing Helpers

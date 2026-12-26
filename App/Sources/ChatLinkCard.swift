@@ -489,11 +489,11 @@ struct ChatLinkCard: View {
     var onReply: (() -> Void)? = nil
     var onShare: (() -> Void)? = nil
 
-    static let width: CGFloat = 320
-    static let cornerRadius: CGFloat = 16
-    static let coverHeight: CGFloat = 168
-    static let minCoverHeight: CGFloat = 112
-    static let coverInset: CGFloat = 6
+    static let width = ChatCardTokens.linkWidth
+    static let cornerRadius = ChatCardTokens.linkCornerRadius
+    static let coverHeight = ChatCardTokens.coverHeight
+    static let minCoverHeight = ChatCardTokens.minCoverHeight
+    static let coverInset = ChatCardTokens.coverInset
     static let titleFontSize: CGFloat = 14
     static let metaFontSize: CGFloat = 12
     static let descriptionFontSize: CGFloat = 12.5
@@ -958,21 +958,11 @@ struct ChatLinkCard: View {
     }
 
     static func cardCornerRadii(grouping: ChatBubbleGrouping, side: ChatBubbleSide) -> RectangleCornerRadii {
-        grouping.cornerRadii(for: side, outerRadius: cornerRadius, linkedRadius: AgentLayout.linkedBubbleCornerRadius)
+        ChatCardTokens.cornerRadii(for: grouping, side: side, surface: .link)
     }
 
     static func coverCornerRadii(for cardRadii: RectangleCornerRadii) -> RectangleCornerRadii {
-        func inner(_ outer: CGFloat) -> CGFloat {
-            outer <= AgentLayout.linkedBubbleCornerRadius
-                ? AgentLayout.linkedBubbleCornerRadius
-                : max(AgentLayout.linkedBubbleCornerRadius, outer - coverInset)
-        }
-        return RectangleCornerRadii(
-            topLeading: inner(cardRadii.topLeading),
-            bottomLeading: inner(cardRadii.bottomLeading),
-            bottomTrailing: inner(cardRadii.bottomTrailing),
-            topTrailing: inner(cardRadii.topTrailing)
-        )
+        ChatCardTokens.coverCornerRadii(for: cardRadii)
     }
 
     private func card() -> some View {
@@ -1014,23 +1004,14 @@ struct ChatLinkCard: View {
                     .padding(hasVisualStage ? .bottom : .top, hasVisualStage ? 7 : 8)
             }
         }
-        .contextMenu {
-            Button(NSLocalizedString("打开链接", comment: "")) {
-                _ = ToolService.openLauncherURL(url)
-            }
-            Button(NSLocalizedString("复制链接", comment: "")) {
+        .modifier(ChatCardMenuModifier(menu: ChatCardMenu(actions: [
+            .init(title: NSLocalizedString("打开链接", comment: "")) { _ = ToolService.openLauncherURL(url) },
+            .init(title: NSLocalizedString("复制链接", comment: "")) {
                 if MessageClipboard.copy(url.absoluteString) { onCopy?() }
             }
-            if onReply != nil || onShare != nil {
-                Divider()
-                if let onReply {
-                    Button(NSLocalizedString("回复消息", comment: ""), action: onReply)
-                }
-                if let onShare {
-                    Button(NSLocalizedString("分享回复", comment: ""), action: onShare)
-                }
-            }
-        }
+        ], onReply: onReply, onShare: onShare)))
+        .accessibilityElement(children: .contain)
+        .chatCardAccessibility("chat-link-card-" + (messageID ?? ChatSourceTextView.domain(url)))
         .accessibilityLabel(preview?.title ?? ChatSourceTextView.domain(url))
     }
 
@@ -1389,7 +1370,7 @@ struct ChatLinkCard: View {
     private func cardBackground(in shape: UnevenRoundedRectangle) -> some View {
         switch tone {
         case .assistant:
-            shape.fill(SolidWindowPalette.chatBubble(scheme))
+            shape.fill(ChatCardTokens.background(scheme))
         case .user(let brandColor):
             shape.fill(SolidWindowPalette.userBubbleBase(scheme))
                 .overlay {
@@ -1418,6 +1399,7 @@ struct ChatLinkCard: View {
             .frame(width: Self.copyButtonSize, height: Self.copyButtonSize)
         }
         .buttonStyle(AgentIconButtonStyle())
+        .chatCardAccessibility("chat-link-copy-" + (messageID ?? ChatSourceTextView.domain(url)))
         .foregroundStyle(ThemeColor("iconSubtlest"))
         .accessibilityLabel(copyFeedbackID != nil ? NSLocalizedString("已复制", comment: "") : NSLocalizedString("复制链接", comment: ""))
         .help(copyFeedbackID != nil ? NSLocalizedString("已复制", comment: "") : NSLocalizedString("复制链接", comment: ""))

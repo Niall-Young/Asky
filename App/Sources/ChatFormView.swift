@@ -3,9 +3,9 @@ import SwiftUI
 import Theme
 
 enum ChatFormMetrics {
-    static let controlHeight: CGFloat = 34
+    static let controlHeight = ChatCardTokens.formControlHeight
     static let controlHorizontalPadding: CGFloat = 12
-    static let controlCornerRadius: CGFloat = 10
+    static let controlCornerRadius = ChatCardTokens.formControlRadius
     /// Matches form inputs and option rows so controls inside the bubble share one corner geometry.
     static let submitCornerRadius: CGFloat = controlCornerRadius
     static let submitCornerStyle: RoundedCornerStyle = .continuous
@@ -16,7 +16,7 @@ enum ChatFormMetrics {
     static let optionCornerRadius: CGFloat = controlCornerRadius
     static let optionSpacing: CGFloat = 6
     static let labelControlSpacing: CGFloat = 6
-    static let fieldSpacing: CGFloat = 14
+    static let fieldSpacing = ChatCardTokens.fieldSpacing
     static let replyPartSpacing: CGFloat = 12
 }
 
@@ -155,11 +155,14 @@ struct ChatFormView: View {
             } else if showsSubmitButton {
                 HStack(spacing: 0) {
                     Spacer(minLength: 0)
-                    ChatFormSubmitButton(NSLocalizedString("提交回复", comment: ""), action: submit)
+                    ChatCardActionButton(title: NSLocalizedString("提交回复", comment: ""), role: .primary,
+                                         identifier: "chat-form-submit", compact: true, action: submit)
+                        .fixedSize()
+                        .background(ChatFormControlMarker(id: "chat-form-submit"))
                         .disabled(!active || !form.accepts(values))
                 }
                 .padding(.top, 2)
-                .padding(.bottom, isTrailingPart ? max(0, AgentLayout.messageHorizontalInset - AgentLayout.messageVerticalInset) : 0)
+                .padding(.bottom, isTrailingPart ? max(0, ChatCardTokens.footerBottomPadding - ChatCardTokens.bodyVerticalPadding) : 0)
             }
         }
         .font(.system(size: 14))
@@ -1973,33 +1976,6 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
 }
 
 // MARK: - Shared Form Trigger, Submit & Popover Controls
-
-/// Prominent rounded-rectangle submit button matching the chat form controls' corner geometry.
-private struct ChatFormSubmitButton: View {
-    let title: String
-    let action: () -> Void
-    @Environment(\.isEnabled) private var enabled
-    init(_ title: String, action: @escaping () -> Void) {
-        self.title = title
-        self.action = action
-    }
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 14, weight: .medium))
-                .padding(.horizontal, 16)
-                .frame(minWidth: 96)
-                .frame(height: ChatFormMetrics.controlHeight)
-                .background { ChatFormControlMarker(id: "chat-form-submit") }
-        }
-        .buttonStyle(SolidActionButtonStyle(prominent: true, radius: ChatFormMetrics.submitCornerRadius))
-        .fixedSize()
-        .accessibilityLabel(title)
-        .accessibilityIdentifier("chat-form-submit")
-        .actionArrowCursor(enabled: enabled)
-    }
-}
 
 /// Crisp geometric clock glyph matching MingCute's 24pt/2pt round-stroke icon weight.
 struct ChatFormClockGlyph: View {

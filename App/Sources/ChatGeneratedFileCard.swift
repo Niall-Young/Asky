@@ -8,7 +8,7 @@ import ToolService
 /// Native file card matching Figma `169:179` (360 × 254 pt):
 /// - Single-row header with filename (14/400) + file size (14/400) and 1 pt bottom divider.
 /// - 120 pt rounded-12 preview stage whose bottom melts seamlessly into the card surface.
-/// - Right-aligned action row with "访达中显示" and "打开" (14/500, 40 pt tall, radius 12).
+/// - Equal-width action row with "访达中显示" and "打开" (14/500, 40 pt tall, radius 12).
 /// - Clicking the card opens `ContentPreviewWindow`; dragging exports the file directly.
 struct ChatGeneratedFileCard: View {
     let card: GeneratedFileCard
@@ -21,21 +21,11 @@ struct ChatGeneratedFileCard: View {
     var onReply: (() -> Void)? = nil
     var onShare: (() -> Void)? = nil
 
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var exists = true
     @State private var preview: GeneratedFilePreviewContent?
-    @State private var revealHovered = false
-    @State private var openHovered = false
-
-    private static let cardWidth: CGFloat = 360
-    static let cardCornerRadius: CGFloat = 24
-    static let linkedCornerRadius: CGFloat = 6
-    private static let headerLineHeight: CGFloat = 22
-    private static let previewHeight: CGFloat = 120
-    private static let previewCornerRadius: CGFloat = 12
+    @State private var canCopy = false
 
     private var fileURL: URL { URL(filePath: card.path) }
 
@@ -48,44 +38,15 @@ struct ChatGeneratedFileCard: View {
 
     var body: some View {
         let currentSizeLine = sizeLine(exists: exists)
-        let bubbleShape = UnevenRoundedRectangle(
-            cornerRadii: grouping.cornerRadii(
-                for: .leading,
-                outerRadius: Self.cardCornerRadius,
-                linkedRadius: Self.linkedCornerRadius
-            ),
-            style: .circular
-        )
-
-        VStack(alignment: .leading, spacing: 0) {
-            headerSection(exists: exists, sizeLine: currentSizeLine)
-
-            if exists {
-                Rectangle()
-                    .fill(SolidWindowPalette.chatCardDivider(contrast: contrast))
-                    .frame(height: 1)
-
-                if let preview, preview.hasVisualStage {
-                    previewStage(for: preview)
-                        .padding(.vertical, 12)
-                        .transition(.opacity)
-                } else {
-                    previewPlaceholder
-                        .padding(.vertical, 12)
-                }
-
-                actionRow
-                    .padding(.top, 8)
-                    .padding(.bottom, 16)
-            }
+        ChatCardShell(.file, grouping: grouping, identifier: "generated-file-card-" + card.id, menu: menu) {
+            ChatCardHeader(title: card.fileName, isFileName: true, subdued: !exists,
+                           trailing: .metadata(currentSizeLine))
+        } content: {
+            exists ? previewStage : nil
+        } footer: {
+            exists ? actionRow : nil
         }
-        .padding(.horizontal, 16)
-        .frame(width: Self.cardWidth, alignment: .leading)
-        .background {
-            bubbleShape.fill(SolidWindowPalette.chatBubble(scheme))
-        }
-        .clipShape(bubbleShape)
-        .contentShape(bubbleShape)
+        .clipShape(ChatCardTokens.bubbleShape(for: grouping))
         .pointingHandCursor(enabled: exists)
         .onTapGesture {
             if exists { onPreview() }
@@ -93,37 +54,14 @@ struct ChatGeneratedFileCard: View {
         .onDrag {
             GeneratedFileService.dragItemProvider(for: fileURL, fileName: card.fileName)
         }
-        .contextMenu {
-            if exists {
-                Button(NSLocalizedString("打开", comment: ""), action: onOpenExternal)
-                Button(NSLocalizedString("预览", comment: ""), action: onPreview)
-                Button(NSLocalizedString("另存为", comment: ""), action: onSave)
-                Button(NSLocalizedString("访达中显示", comment: ""), action: onRevealInFinder)
-                if GeneratedFileService.canCopyTextContent(of: fileURL) {
-                    Divider()
-                    Button(NSLocalizedString("复制内容", comment: ""), action: onCopy)
-                }
-            }
-            if onReply != nil || onShare != nil {
-                if exists {
-                    Divider()
-                }
-                if let onReply {
-                    Button(NSLocalizedString("回复消息", comment: ""), action: onReply)
-                }
-                if let onShare {
-                    Button(NSLocalizedString("分享回复", comment: ""), action: onShare)
-                }
-            }
-        }
-        .accessibilityElement(children: .contain)
         .accessibilityLabel("\(card.fileName), \(currentSizeLine)")
-        .accessibilityIdentifier("generated-file-card-" + card.id)
         .task(id: card.path) {
             preview = nil
-            let present = await Self.fileExists(at: card.path)
+            canCopy = false
+            let (present, copyable) = await Self.availability(of: fileURL)
             guard !Task.isCancelled else { return }
             exists = present
+            canCopy = copyable
             guard present else { return }
             let loaded = await GeneratedFilePreviewCache.shared.loadPreview(
                 for: fileURL,
@@ -136,50 +74,24 @@ struct ChatGeneratedFileCard: View {
         }
     }
 
-    @concurrent private static func fileExists(at path: String) async -> Bool {
-        FileManager.default.fileExists(atPath: path)
+    @concurrent private static func availability(of url: URL) async -> (Bool, Bool) {
+        let exists = FileManager.default.fileExists(atPath: url.path)
+        return (exists, exists && GeneratedFileService.canCopyTextContent(of: url))
     }
 
-    // MARK: - Header (`169:180`)
-
-    private func headerSection(exists: Bool, sizeLine: String) -> some View {
-        HStack(alignment: .center, spacing: 20) {
-            Text(card.fileName)
-                .font(.system(size: 14, weight: .regular))
-                .foregroundStyle(exists ? ThemeColor.kText.color(for: scheme) : ThemeColor.kTextSubtle.color(for: scheme))
-                .fileNameLineLimit(1)
-                .frame(maxWidth: .infinity, minHeight: Self.headerLineHeight, alignment: .leading)
-
-            Text(sizeLine)
-                .font(.system(size: 14, weight: .regular))
-                .monospacedDigit()
-                .foregroundStyle(ThemeColor.kTextSubtlest.color(for: scheme))
-                .lineLimit(1)
-                .fixedSize()
-                .frame(minHeight: Self.headerLineHeight, alignment: .trailing)
-        }
-        .padding(.top, 12)
-        .padding(.bottom, exists ? 11 : 12)
+    private var menu: ChatCardMenu {
+        ChatCardMenu(actions: exists ? [
+            .init(title: NSLocalizedString("打开", comment: ""), perform: onOpenExternal),
+            .init(title: NSLocalizedString("预览", comment: ""), perform: onPreview),
+            .init(title: NSLocalizedString("另存为", comment: ""), perform: onSave),
+            .init(title: NSLocalizedString("访达中显示", comment: ""), perform: onRevealInFinder)
+        ] : [], copyTitle: NSLocalizedString("复制内容", comment: ""),
+        separatesCopy: true, onCopy: exists && canCopy ? onCopy : nil, onReply: onReply, onShare: onShare)
     }
 
-    // MARK: - Preview Stage (`169:183` / `169:372`)
-
-    private var previewPlaceholder: some View {
-        RoundedRectangle(cornerRadius: Self.previewCornerRadius, style: .continuous)
-            .fill(SolidWindowPalette.generatedFilePreviewFill(scheme))
-            .frame(maxWidth: .infinity)
-            .frame(height: Self.previewHeight)
-            .mask(previewBottomMeltMask)
-            .allowsHitTesting(false)
-    }
-
-    private func previewStage(for content: GeneratedFilePreviewContent) -> some View {
-        let previewShape = RoundedRectangle(cornerRadius: Self.previewCornerRadius, style: .continuous)
-
-        return ZStack(alignment: .topLeading) {
-            SolidWindowPalette.generatedFilePreviewFill(scheme)
-
-            Group {
+    private var previewStage: some View {
+        ChatCardPreviewFrame {
+            if let content = preview, content.hasVisualStage {
                 switch content {
                 case .markdown(let excerpt, let directory):
                     GeneratedFileMarkdownPreview(excerpt: excerpt, directory: directory)
@@ -212,28 +124,7 @@ struct ChatGeneratedFileCard: View {
                     EmptyView()
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: Self.previewHeight, maxHeight: Self.previewHeight, alignment: .topLeading)
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: Self.previewHeight)
-        .clipShape(previewShape)
-        .mask(previewBottomMeltMask)
-        .allowsHitTesting(false)
-    }
-
-    /// Soft bottom fade melting both the preview content and its lifted surface smoothly into the card background.
-    private var previewBottomMeltMask: LinearGradient {
-        LinearGradient(
-            stops: [
-                .init(color: .black, location: 0.0),
-                .init(color: .black, location: 0.54),
-                .init(color: .black.opacity(0.72), location: 0.74),
-                .init(color: .black.opacity(0.24), location: 0.90),
-                .init(color: .clear, location: 1.0)
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
     }
 
     private func rasterPreview(image: NSImage) -> some View {
@@ -241,59 +132,17 @@ struct ChatGeneratedFileCard: View {
             .resizable()
             .interpolation(.high)
             .aspectRatio(contentMode: .fill)
-            .frame(maxWidth: .infinity, minHeight: Self.previewHeight, maxHeight: Self.previewHeight, alignment: .top)
+            .frame(maxWidth: .infinity, minHeight: ChatCardTokens.previewHeight, maxHeight: ChatCardTokens.previewHeight, alignment: .top)
             .clipped()
     }
 
-    // MARK: - Action Row (`169:190`)
-
     private var actionRow: some View {
-        HStack(spacing: 10) {
-            Spacer(minLength: 0)
-
-            cardActionButton(
-                title: NSLocalizedString("访达中显示", comment: ""),
-                hovered: $revealHovered,
-                identifier: "generated-file-reveal-" + card.id,
-                action: onRevealInFinder
-            )
-
-            cardActionButton(
-                title: NSLocalizedString("打开", comment: ""),
-                hovered: $openHovered,
-                identifier: "generated-file-open-" + card.id,
-                action: onOpenExternal
-            )
+        ChatCardActionBar(layout: .inlinePair) {
+            ChatCardActionButton(title: NSLocalizedString("访达中显示", comment: ""),
+                                 identifier: "generated-file-reveal-" + card.id, action: onRevealInFinder)
+            ChatCardActionButton(title: NSLocalizedString("打开", comment: ""),
+                                 identifier: "generated-file-open-" + card.id, action: onOpenExternal)
         }
-    }
-
-    private func cardActionButton(
-        title: String,
-        hovered: Binding<Bool>,
-        identifier: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Self.previewCornerRadius, style: .continuous)
-        let fill = hovered.wrappedValue
-            ? ThemeColor("borderIntense").color(for: scheme)
-            : ThemeColor("backgroundPrimarySubtle").color(for: scheme)
-
-        return Button(action: action) {
-            Text(title)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle((hovered.wrappedValue ? ThemeColor.kText : ThemeColor.kTextSubtle).color(for: scheme))
-                .lineLimit(1)
-                .padding(.horizontal, 20)
-                .frame(height: 40)
-                .background(shape.fill(fill))
-                .contentShape(shape)
-        }
-        .buttonStyle(.pressScale)
-        .actionArrowCursor()
-        .onHover { hovered.wrappedValue = $0 }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered.wrappedValue)
-        .accessibilityLabel(title)
-        .accessibilityIdentifier(identifier)
     }
 }
 

@@ -42,4 +42,4 @@ The “Asky” nameplate below the chat avatar is part of the avatar badge. Keep
 
 In two-column Launcher and Clipboard detail panes, use `PreviewDetailPane` so the upper preview stage keeps a fixed height and overflowing metadata rows scroll independently below the divider rather than squeezing the preview.
 
-In AI chat and composer UI, reuse existing card containers, borders, color tokens, and button styles (`ToolResultCardView`, `ChatFormView`, `ComposerQuoteBanner`, and the composer's `showsCardsSlot` container) instead of inventing new card chrome, custom shadows, or bespoke corner radii.
+In AI chat and composer UI, reuse shared card templates, color tokens, and button styles (`ChatCardShell`, `ChatCardTokens`, `ComposerQuoteBanner`, and the composer's `showsCardsSlot` container) instead of inventing new card chrome, custom shadows, or bespoke corner radii.

@@ -1,0 +1,211 @@
+import AppKit
+import Contracts
+import SwiftUI
+import ToolService
+
+extension AgentReplyRegression {
+    static func chatCardTemplateRegression() async throws {
+        precondition(NSApp.activationPolicy() == .prohibited)
+        for above in [false, true] {
+            for below in [false, true] {
+                let group = ChatBubbleGrouping(connectsAbove: above, connectsBelow: below)
+                for side in [ChatBubbleSide.leading, .trailing] {
+                    let radii = ChatCardTokens.bubbleShape(for: group, side: side).cornerRadii
+                    precondition(radii.topLeading == (above && side == .leading ? 6 : 24))
+                    precondition(radii.bottomLeading == (below && side == .leading ? 6 : 24))
+                    precondition(radii.topTrailing == (above && side == .trailing ? 6 : 24))
+                    precondition(radii.bottomTrailing == (below && side == .trailing ? 6 : 24))
+                    let form = ChatCardTokens.cornerRadii(for: group, side: side, surface: .embeddedForm)
+                    precondition(form == group.cornerRadii(for: side))
+                }
+            }
+        }
+        let headerOnly = ChatCardShell(identifier: "empty") { Color.clear.frame(height: 22) }
+        let withBody = ChatCardShell(identifier: "body") { Color.clear.frame(height: 22) } content: {
+            Color.clear.frame(height: 30)
+        }
+        let withFooter = ChatCardShell(identifier: "footer") { Color.clear.frame(height: 22) } footer: {
+            Color.clear.frame(height: 40)
+        }
+        precondition(NSHostingView(rootView: headerOnly).fittingSize.height == 46)
+        precondition(NSHostingView(rootView: withBody).fittingSize.height == 100)
+        precondition(NSHostingView(rootView: withFooter).fittingSize.height == 102)
+
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appending(path: "产品设计评审纪要.md")
+        let notes = """
+        # 产品设计评审
+        ## 本周进展
+        - 完成搜索面板的键盘导航
+        - 调整浅色与深色模式的对比度
+        - 整理下一轮可用性测试清单
+
+        下次评审将重点讨论快捷指令和搜索体验。
+        """
+        try notes.write(to: file, atomically: true, encoding: .utf8)
+        let preview = await GeneratedFilePreviewCache.shared.loadPreview(for: file, fileExtension: "md")
+        precondition(preview.hasVisualStage)
+        let url = URL(string: "https://asky.work/")!
+        let cover = url.appending(path: "launcher.png")
+        let image = NSImage(contentsOfFile: "docs/assets/launcher.png")!
+        ChatLinkCard.storeCoverBitmap(image, for: cover)
+        ChatLinkService.shared.seed(url: url, title: "Asky 快速搜索与 AI 助手", siteName: "Asky",
+                                    image: cover, markCompleted: true)
+
+        var decisions: [ConfirmationDecision] = []
+        var actions: [String] = []
+        var visibleLinks = Set<String>()
+        func approval(_ id: String, deleting: Bool) -> ConfirmationRequest {
+            ConfirmationRequest(id: id, requestID: id, tool: deleting ? "calendar_delete_event" : "notes_create",
+                                target: deleting ? "日程「产品设计评审」" : "文件夹「项目」",
+                                changes: deleting ? ["删除 2026-12-28T06:00:00Z 的这次日程"] : ["新建「产品设计评审」"],
+                                argumentsDigest: "fixture", origin: .agent(sessionID: "cards"))
+        }
+        func fileCard(_ id: String, at path: URL) -> some View {
+            ChatGeneratedFileCard(
+                card: GeneratedFileCard(id: id, fileName: path.lastPathComponent, path: path.path, byteSize: notes.utf8.count),
+                onPreview: { actions.append("preview") }, onSave: { actions.append("save") },
+                onCopy: { actions.append("copy") }, onOpenExternal: { actions.append("open") },
+                onRevealInFinder: { actions.append("reveal") }
+            )
+        }
+        func row(_ scheme: ColorScheme) -> some View {
+            let id = scheme == .light ? "light" : "dark"
+            let result = ToolResultCard(
+                id: id, kind: .calendarSchedule, source: .calendar, categoryTitle: "日历日程", headline: "",
+                rows: [
+                    .init(title: "产品设计评审", badge: "14:00 – 15:00", dateLabel: "12月28日 周一"),
+                    .init(title: "研发周会", badge: "16:00 – 16:30", dateLabel: "12月28日 周一")
+                ],
+                action: .init(kind: .openCalendar, label: "查看日历")
+            )
+            return HStack(alignment: .top, spacing: 20) {
+                ChatApprovalCardView(request: approval(id, deleting: false), remaining: 1) { decisions.append($0) }
+                    .frame(width: 360)
+                ToolResultCardView(card: result, onAction: { actions.append($0.kind.rawValue) })
+                    .frame(width: 360)
+                fileCard(id, at: file)
+                ChatLinkCard(url: url, allowsCopy: true, messageID: id, onVisibilityChange: { shown in
+                    if shown { visibleLinks.insert(id) }
+                })
+            }
+            .padding(28)
+            .background(SolidWindowPalette.windowBackground(scheme))
+            .environment(\.colorScheme, scheme)
+        }
+        let showcase = VStack(spacing: 0) {
+            row(.light)
+            row(.dark)
+        }
+        let host = NSHostingView(rootView: showcase.environment(\.chatCardTestMarkers, true))
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.contentView = nil }
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(500))
+        host.layoutSubtreeIfNeeded()
+        precondition(!window.isVisible && !NSApp.isActive && visibleLinks == ["light", "dark"])
+        precondition(host.bounds.width == 1516 && host.bounds.height >= 620)
+        let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        // Check the rendered surface and both edges of the inset divider at any backing scale.
+        let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
+        func tone(_ x: CGFloat, _ y: CGFloat) -> CGFloat {
+            bitmap.colorAt(x: Int(x * scale), y: Int(y * scale))!.usingColorSpace(.sRGB)!.redComponent
+        }
+        for offset in [CGFloat.zero, host.bounds.height / 2] {
+            let background = tone(12, offset + 40)
+            let surface = tone(208, offset + 40)
+            precondition(offset == 0 ? background > surface : background < surface)
+            for (x, y) in [(208, 75), (588, 75), (968, 73)] {
+                let line = offset + CGFloat(y)
+                precondition(abs(tone(CGFloat(x), line) - surface) > 0.01)
+                for edge in [line - 1, line + 1] {
+                    precondition(abs(tone(CGFloat(x), edge) - surface) < 0.01)
+                }
+            }
+        }
+        let path = ProcessInfo.processInfo.environment["ASKY_CARD_SHOWCASE"] ?? "build/ai-card-templates-showcase.png"
+        try bitmap.representation(using: .png, properties: [:])!.write(to: URL(filePath: path), options: .atomic)
+
+        for id in ["light", "dark"] {
+            for prefix in ["chat-approval-card-", "tool-result-card-", "generated-file-card-",
+                           "chat-link-card-", "chat-link-copy-"] {
+                _ = cardElement(prefix + id, in: host)
+            }
+            let reveal = cardElement("generated-file-reveal-" + id, in: host).bounds
+            let open = cardElement("generated-file-open-" + id, in: host).bounds
+            precondition(reveal.width == open.width && open.width == 159 && open.height == 40)
+        }
+        for prefix in ["chat-approval-once-", "chat-approval-session-", "chat-approval-reject-",
+                       "tool-result-action-", "generated-file-reveal-", "generated-file-open-"] {
+            cardElement(prefix + "light", in: host).trigger?()
+        }
+        try await Task.sleep(for: .milliseconds(80))
+        precondition(decisions == [.approved, .approvedForSession, .rejected])
+        precondition(actions == ["openCalendar", "reveal", "open"])
+
+        let field = ChatForm.Field(id: "name", type: .text, label: "标题", required: true, options: nil,
+                                   allowCustom: nil, components: nil, defaultValue: nil)
+        let form = ChatForm(title: nil, fields: [field], isComplete: true)
+        let deleted = approval("delete", deleting: true)
+        let model = ApprovalCardPresentation.build(for: deleted, title: "删除日程？", remaining: 0)
+        precondition(model.headerTitle == "删除日程" && model.schedule?.title == "产品设计评审")
+        let other = NSHostingView(rootView: VStack {
+            ChatApprovalCardView(request: deleted) { decisions.append($0) }
+            fileCard("missing", at: root.appending(path: "一个很长很长的已移除文件名.md"))
+            ToolResultCardView(card: .init(id: "diff", kind: .note, source: .notes,
+                                           categoryTitle: "备忘录", headline: "产品设计评审"),
+                               diffContent: .init(before: "旧", after: "新"))
+            ChatFormView(form: form, values: .constant([:]), active: true) { actions.append("submit") }
+        }.frame(width: 360).environment(\.chatCardTestMarkers, true))
+        window.contentView = other
+        window.setContentSize(other.fittingSize)
+        other.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(200))
+        other.layoutSubtreeIfNeeded()
+        precondition(findCardElement("chat-approval-session-delete", in: other) == nil)
+        let delete = cardElement("chat-approval-once-delete", in: other)
+        let frame = delete.convert(delete.bounds, to: other)
+        let sample = other.bitmapImageRepForCachingDisplay(in: frame)!
+        other.cacheDisplay(in: frame, to: sample)
+        for x in stride(from: 0, to: sample.pixelsWide, by: 2) {
+            let color = sample.colorAt(x: x, y: sample.pixelsHigh / 2)!.usingColorSpace(.sRGB)!
+            precondition(color.redComponent - color.greenComponent < 0.1, "Delete must stay neutral")
+        }
+        delete.trigger?()
+        precondition(cardElement("generated-file-card-missing", in: other).bounds.height == 46)
+        precondition(findCardElement("generated-file-open-missing", in: other) == nil)
+        precondition(cardElement("tool-result-diff-button-diff", in: other).trigger != nil)
+        precondition(cardElement("chat-form-submit", in: other).trigger == nil)
+        try await Task.sleep(for: .milliseconds(50))
+        precondition(decisions.last == .approved)
+        let ready = NSHostingView(rootView: ChatFormView(form: form, values: .constant(["name": ["项目"]]),
+                                                         active: true) { actions.append("submit") }
+            .frame(width: 360).environment(\.chatCardTestMarkers, true))
+        window.contentView = ready
+        ready.layoutSubtreeIfNeeded()
+        cardElement("chat-form-submit", in: ready).trigger?()
+        precondition(actions.last == "submit")
+        precondition(!NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
+        print("ChatCardTemplateRegression passed: geometry, accessibility identifiers, actions, missing file, light/dark \(path)")
+    }
+
+    private static func cardElement(_ id: String, in view: NSView) -> ChatFormControlMarker.MarkerView {
+        guard let element = findCardElement(id, in: view) else { preconditionFailure("Missing \(id)") }
+        return element
+    }
+
+    private static func findCardElement(_ id: String, in view: NSView) -> ChatFormControlMarker.MarkerView? {
+        if let marker = view as? ChatFormControlMarker.MarkerView,
+           marker.identifier?.rawValue == "card-test-" + id { return marker }
+        for child in view.subviews {
+            if let found = findCardElement(id, in: child) { return found }
+        }
+        return nil
+    }
+}

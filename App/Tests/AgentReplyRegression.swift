@@ -7092,6 +7092,11 @@ enum AgentReplyRegression {
     static func main() async throws {
         let application = NSApplication.shared
         let offscreen = CommandLine.arguments.contains("--offscreen")
+        if CommandLine.arguments.contains("--card-templates") {
+            application.setActivationPolicy(.prohibited)
+            try await chatCardTemplateRegression()
+            return
+        }
         if CommandLine.arguments.contains("--streaming-markdown") {
             application.setActivationPolicy(.prohibited)
             try await streamingMarkdownRegression()
@@ -7116,6 +7121,8 @@ enum AgentReplyRegression {
             try await streamingMarkdownRegression()
             try await streamingBubblesRegression(app: app)
             try await toolRepliesRegression(app: app)
+            try await toolResultCardsRegression(app: app, capture: false)
+            try await chatCardTemplateRegression()
             try await longWaitNarrationRegression(app: app)
             try await formLifecycleRegression(app: app)
             app.replaceAgentForTesting(AgentHost(
@@ -8572,7 +8579,7 @@ enum AgentReplyRegression {
         print("Bubble chain regression passed: unit corner/spacing matrix and real light/dark window geometry")
     }
 
-    private static func toolResultCardsRegression(app: AppModel) async throws {
+    private static func toolResultCardsRegression(app: AppModel, capture: Bool = true) async throws {
         var fixedCalendar = Calendar(identifier: .gregorian)
         fixedCalendar.timeZone = TimeZone(secondsFromGMT: 8 * 3600)!
 
@@ -8688,6 +8695,7 @@ enum AgentReplyRegression {
         let memCid = try store.create(title: "Memory Intent Gate")
         let memModel = AgentModel(app: app)
         memModel.open(memCid)
+        memModel.beginResponse(taskID: "mem-t1")
         memModel.handle(.toolCall(taskID: "mem-t1", ActionRequest(
             requestID: "mem-silent",
             tool: "memory_correct",
@@ -8701,8 +8709,11 @@ enum AgentReplyRegression {
             targets: [TargetRef(kind: "memory", identifier: "projects.md")],
             output: ["corrected": true]
         )), conversationID: memCid)
-        precondition(memModel.items.first(where: { $0.id == "mem-silent" })?.resultCard == nil,
+        let silent = memModel.items.first(where: { $0.id == "mem-silent" })
+        precondition(silent?.kind == .tool(.completed) && silent?.resultCard == nil,
                      "Silent (aiSuggested) memory updates must not produce a visible memory card")
+        memModel.finishTask(conversationID: memCid)
+        memModel.beginResponse(taskID: "mem-t2")
         memModel.handle(.toolCall(taskID: "mem-t2", ActionRequest(
             requestID: "mem-explicit",
             tool: "memory_save",
@@ -8718,6 +8729,11 @@ enum AgentReplyRegression {
         )), conversationID: memCid)
         precondition(memModel.items.first(where: { $0.id == "mem-explicit" })?.resultCard?.kind == .memory,
                      "Explicit user-requested memory writes must still produce a memory card")
+        memModel.finishTask(conversationID: memCid)
+        guard capture else {
+            print("Tool result cards passed: legacy normalization and memory intent")
+            return
+        }
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
         controller.show()
         let window = NSApplication.shared.windows.last { $0.title == "Asky AI" && $0.isVisible }!

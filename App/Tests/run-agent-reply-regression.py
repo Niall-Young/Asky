@@ -66,7 +66,8 @@ elif "--composer-model" in sys.argv:
     test_source = "ComposerModelRegression.swift"
 test_files = [root / "App/Tests" / test_source]
 if test_source == "AgentReplyRegression.swift":
-    test_files += [root / "App/Tests/AgentReactionRegression.swift", root / "App/Tests/ApprovalMenuRegression.swift"]
+    test_files += [root / "App/Tests/AgentReactionRegression.swift", root / "App/Tests/ApprovalMenuRegression.swift",
+                   root / "App/Tests/ChatCardTemplateRegression.swift"]
 reused, link_args = built_app_link_args(root, derived_data, products, sources, test_files)
 if not reused:
     command += ["-whole-module-optimization"]

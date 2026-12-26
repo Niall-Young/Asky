@@ -514,8 +514,9 @@ struct ChatBubble: View {
                 connectsAbove: connectsTextToLink,
                 connectsBelow: grouping.connectsBelow && linkCardReaction == nil
             )
-            let bubbleShape = textGrouping.shape(for: .leading)
             let hasForm = !item.isStreaming && ChatReplyContent.resolve(item.text).form != nil
+            let bubbleShape = hasForm ? ChatCardTokens.bubbleShape(for: textGrouping, surface: .embeddedForm)
+                                      : textGrouping.shape(for: .leading)
             let linkTopSpacing: CGFloat = item.userReaction == nil
                 ? AgentLayout.linkedBubbleSpacing
                 : AgentLayout.groupInternalSpacing
@@ -536,14 +537,15 @@ struct ChatBubble: View {
                             .background {
                                 TranscriptPositionMarker(prefix: "transcript-reply-", id: item.id)
                             }
-                            .padding(.horizontal, AgentLayout.messageHorizontalInset).padding(.vertical, AgentLayout.messageVerticalInset)
+                            .padding(.horizontal, hasForm ? ChatCardTokens.horizontalPadding : AgentLayout.messageHorizontalInset)
+                            .padding(.vertical, hasForm ? ChatCardTokens.bodyVerticalPadding : AgentLayout.messageVerticalInset)
                             .background {
-                                bubbleShape.fill(SolidWindowPalette.chatBubble(scheme))
+                                bubbleShape.fill(ChatCardTokens.background(scheme))
                             }
                             .overlay {
                                 ReplyRevealRippleOverlay(
                                     messageID: item.id,
-                                    cornerRadii: textGrouping.cornerRadii(for: .leading)
+                                    cornerRadii: bubbleShape.cornerRadii
                                 )
                             }
                             .overlay(alignment: .bottomTrailing) {
@@ -737,7 +739,7 @@ struct ChatBubble: View {
                             timestamp: item.completedAt ?? item.createdAt,
                             currentReaction: resultReaction,
                             accentColor: SolidWindowPalette.actionFill(scheme),
-                            cornerRadii: resultGrouping.cornerRadii(for: .leading, outerRadius: ToolResultCardView.cardCornerRadius),
+                            cornerRadii: ChatCardTokens.cornerRadii(for: resultGrouping),
                             bubblePopover: bubblePopover,
                             onSelectReaction: { model.toggleCardReaction($0, for: item.id, cardID: resultCardID) },
                             onClearReaction: { model.setCardReaction(nil, for: item.id, cardID: resultCardID) },
@@ -799,11 +801,7 @@ struct ChatBubble: View {
                                     timestamp: item.completedAt ?? item.createdAt,
                                     currentReaction: fileReaction,
                                     accentColor: SolidWindowPalette.actionFill(scheme),
-                                    cornerRadii: fileGrouping.cornerRadii(
-                                        for: .leading,
-                                        outerRadius: ChatGeneratedFileCard.cardCornerRadius,
-                                        linkedRadius: ChatGeneratedFileCard.linkedCornerRadius
-                                    ),
+                                    cornerRadii: ChatCardTokens.cornerRadii(for: fileGrouping),
                                     bubblePopover: bubblePopover,
                                     topSpacing: fileTopSpacing,
                                     onSelectReaction: { model.toggleCardReaction($0, for: item.id, cardID: fileCardID) },
