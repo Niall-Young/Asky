@@ -1,4 +1,5 @@
 import Foundation
+import ToolService
 
 /// Whitelisted, secret-free custom model provider configuration eligible for iCloud sync.
 /// Never contains API keys or local-only provider descriptors.
@@ -63,6 +64,7 @@ public struct SyncedGeneralSettingsPayload: Codable, Equatable, Sendable {
     // Appearance & language
     public var appearance: String?
     public var brandColor: String?
+    public var voiceModel: VoiceModelSettings?
     public var voiceGlowStyleRaw: String?
     public var liquidGlass: Bool?
     public var languageRaw: String?
@@ -116,6 +118,7 @@ public struct SyncedGeneralSettingsPayload: Codable, Equatable, Sendable {
     public init(
         appearance: String? = nil,
         brandColor: String? = nil,
+        voiceModel: VoiceModelSettings? = nil,
         voiceGlowStyleRaw: String? = nil,
         liquidGlass: Bool? = nil,
         languageRaw: String? = nil,
@@ -155,6 +158,7 @@ public struct SyncedGeneralSettingsPayload: Codable, Equatable, Sendable {
     ) {
         self.appearance = appearance
         self.brandColor = brandColor
+        self.voiceModel = voiceModel
         self.voiceGlowStyleRaw = voiceGlowStyleRaw
         self.liquidGlass = liquidGlass
         self.languageRaw = languageRaw

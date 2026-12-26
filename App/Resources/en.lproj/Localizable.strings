@@ -1787,7 +1787,6 @@
 "已更新助理人设" = "Updated assistant persona";
 "当前同时运行的任务已达上限，请稍候再发" = "Maximum parallel tasks reached, please wait a moment";
 
-"语音" = "Voice";
 "帮我整理明天的日程" = "Plan my day tomorrow";
 "语音光效" = "Voice Glow";
 "极光流幕" = "Aurora";
@@ -1802,3 +1801,23 @@
 "当前语言暂不支持语音识别" = "Speech recognition is unavailable for the current language";
 "请在系统设置中开启麦克风权限" = "Enable Microphone access in System Settings";
 "请在系统设置中开启语音识别权限" = "Enable Speech Recognition access in System Settings";
+"设置语音快捷键、识别模型和光效" = "Set the voice shortcut, recognition model and glow";
+"语音识别模型" = "Speech recognition model";
+"来源" = "Source";
+"系统原生" = "On-device (macOS)";
+"已有模型供应商" = "Existing model provider";
+"专用语音供应商" = "Dedicated speech provider";
+"火山引擎（豆包语音）" = "Volcengine (Doubao Voice)";
+"OpenAI 语音" = "OpenAI Speech";
+"硅基流动" = "SiliconFlow";
+"选择供应商" = "Choose provider";
+"测试连接" = "Test connection";
+"正在转写…" = "Transcribing";
+"请检查语音接口地址和模型配置" = "Check the speech endpoint and model settings";
+"请检查语音服务密钥" = "Check your speech service credentials";
+"没有语音服务权限，请检查服务是否已开通" = "Access denied. Check that speech recognition is enabled for your account";
+"语音请求过于频繁，请稍后再试" = "Too many speech requests. Try again later";
+"无法连接语音服务，请稍后再试" = "Can’t reach the speech service. Try again later";
+"语音服务返回了无效结果" = "Invalid response from the speech service";
+"未检测到语音" = "No speech detected";
+"无法处理录音，请重试" = "Couldn’t process the recording. Try again";

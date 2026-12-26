@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import Observation
+import ToolService
 
 @MainActor
 protocol VoicePresentation: AnyObject {
@@ -31,14 +32,16 @@ final class VoiceInputController {
     private var monitor: Task<Void, Never>?
     private var flush: Task<Void, Never>?
     private let presentation: any VoicePresentation
-    private let makeRecording: () -> any VoiceRecording
-    private let authorize: (@MainActor () -> Void) async throws -> Void
+    typealias Transcribe = @Sendable (Data) async throws -> String
+    var prepareTranscription: () async throws -> Transcribe? = { nil }
+    private var transcribe: Transcribe?
+    var transcribing: Bool { phase == .finalizing && transcribe != nil }
+    private let makeRecording: (() -> any VoiceRecording)?
+    private let authorize: ((@MainActor () -> Void) async throws -> Void)?
 
     init(presentation: any VoicePresentation = VoiceBottomOverlayWindow(),
-         makeRecording: @escaping () -> any VoiceRecording = { VoiceAudioRecognizer() },
-         authorize: @escaping (@MainActor () -> Void) async throws -> Void = { prompt in
-             try await VoiceAuthorization.ensure(beforePrompt: prompt)
-         }) {
+         makeRecording: (() -> any VoiceRecording)? = nil,
+         authorize: ((@MainActor () -> Void) async throws -> Void)? = nil) {
         self.presentation = presentation
         self.makeRecording = makeRecording
         self.authorize = authorize
@@ -64,14 +67,22 @@ final class VoiceInputController {
         presentation.begin(self)
         authorization = Task { [weak self, authorize] in
             do {
-                try await authorize {
+                let service = try await self?.prepareTranscription()
+                try Task.checkCancellation()
+                let prompt: @MainActor () -> Void = { [weak self] in
                     guard let self, self.session == token else { return }
                     self.gesture = .handsFree
                     self.onPermissionPrompt?()
                 }
+                if let authorize { try await authorize(prompt) }
+                else {
+                    try await VoiceAuthorization.ensure(permissions: service == nil ? VoiceAuthorization.required : [.microphone],
+                                                        beforePrompt: prompt)
+                }
                 guard let self, session == token, !Task.isCancelled else { return }
                 phase = .starting
-                let audio = makeRecording()
+                transcribe = service
+                let audio = makeRecording?() ?? VoiceAudioRecognizer(external: service != nil)
                 recording = audio
                 audio.start { [weak self] event in
                     Task { @MainActor in
@@ -81,7 +92,8 @@ final class VoiceInputController {
                 }
             } catch {
                 guard let self, session == token, !Task.isCancelled else { return }
-                fail((error as? VoiceInputFailure) ?? .unavailable)
+                if let error = error as? TranscriptionError { fail(.transcription(error)) }
+                else { fail((error as? VoiceInputFailure) ?? .unavailable) }
             }
         }
     }
@@ -96,12 +108,13 @@ final class VoiceInputController {
             if explicit { explicitSend = true; sendOnFinish = true }
             return
         }
-        sendOnFinish = send
+        sendOnFinish = send && (transcribe == nil || origin == .globalDirect || explicit)
         explicitSend = explicit
         phase = .finalizing
         monitor?.cancel()
         guard let recording else { complete(); return }
         recording.endAudio()
+        if transcribe != nil { return }
         presentation.hide()
         flush = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
@@ -111,6 +124,19 @@ final class VoiceInputController {
 
     private func receive(_ event: VoiceAudioEvent) {
         switch event {
+        case .audio(let wav):
+            guard let transcribe, phase == .finalizing, flush == nil else { return }
+            let token = session
+            flush = Task { [weak self] in
+                do {
+                    let text = try await transcribe(wav)
+                    guard let self, session == token, !Task.isCancelled else { return }
+                    receive(.transcript(text, final: true))
+                } catch {
+                    guard let self, session == token, !Task.isCancelled else { return }
+                    fail(.transcription((error as? TranscriptionError) ?? .network))
+                }
+            }
         case .ready:
             guard phase == .starting else { return }
             phase = .recording
@@ -143,7 +169,12 @@ final class VoiceInputController {
 
     private func checkEndpoint() {
         guard phase == .recording else { return }
-        let decision = endpoint.evaluate(at: now, level: liveEnvelope.rms, hasText: !transcript.isEmpty,
+        if transcribe != nil && now - endpoint.started >= Double(VoiceWAV.maxSeconds) {
+            finish(send: origin == .globalDirect)
+            return
+        }
+        let detected = transcribe == nil ? !transcript.isEmpty : endpoint.lastSpeech > 0 || liveEnvelope.rms >= 0.12
+        let decision = endpoint.evaluate(at: now, level: liveEnvelope.rms, hasText: detected,
                                          globalHandsFree: origin == .globalDirect && gesture == .handsFree)
         switch decision {
         case .wait: break
@@ -197,6 +228,7 @@ final class VoiceInputController {
         flush = nil
         recording?.teardown()
         recording = nil
+        transcribe = nil
         presentation.teardown()
         bridge = nil
         submit = nil

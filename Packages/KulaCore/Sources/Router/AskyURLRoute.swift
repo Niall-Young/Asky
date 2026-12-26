@@ -8,7 +8,7 @@ public enum AskyURLSettingsTab: String, CaseIterable, Sendable, Equatable {
     case search, commands, clipboard, terminal
     case apps, builtIn, systemActions, systemSettings, quicklinks, shortcutAliases, snippets, calendar, contacts, windows, calculator, mcp, backup, usage
     case shortcuts
-    case model, quickActions
+    case model, quickActions, voiceInput
     case agent
     case dataAndMCP
     case permissions
@@ -42,6 +42,7 @@ public enum AskyURLSettingsTab: String, CaseIterable, Sendable, Equatable {
         case "backup": self = .backup
         case "shortcuts":
             self = .shortcuts
+        case "voiceinput", "voice-input": self = .voiceInput
         case "quickactions": self = .quickActions
         case "model":
             self = .model

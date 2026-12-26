@@ -363,7 +363,7 @@ final class AppModel {
             if preferences.voiceGlowStyle != oldValue.voiceGlowStyle { voiceInputController.glowStyle = preferences.voiceGlowStyle }
             let voiceChanged = preferences.voiceInputHotKey != oldValue.voiceInputHotKey
                 || preferences.voiceInputEnabled != oldValue.voiceInputEnabled
-            if voiceChanged { voiceInputController.forceTeardown() }
+            if voiceChanged || preferences.voiceModel != oldValue.voiceModel { voiceInputController.forceTeardown() }
             if voiceChanged || featuresChanged || preferences.menuSearchHotKey != oldValue.menuSearchHotKey
                 || preferences.launcherHotKey != oldValue.launcherHotKey
                 || preferences.agentHotKey != oldValue.agentHotKey
@@ -1092,6 +1092,7 @@ final class AppModel {
                 await self.reloadPluginLogos()
             }
         }
+        configureVoiceRecognition()
         registerLocalFaviconProvider()
         Self.active = self
     }

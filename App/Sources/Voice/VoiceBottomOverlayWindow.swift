@@ -8,7 +8,8 @@ struct VoiceLiveCaption: View {
 
     var body: some View {
         let listening = controller.transcript.isEmpty
-        VoiceCaptionText(text: listening ? L10n.text("正在聆听…") : String(controller.transcript.suffix(240)),
+        let status = controller.transcribing ? L10n.text("正在转写…") : L10n.text("正在聆听…")
+        VoiceCaptionText(text: listening ? status : String(controller.transcript.suffix(240)),
                          style: controller.glowStyle, fontSize: listening ? 16 : 20)
             .contentTransition(.interpolate)
             .animation(.easeOut(duration: 0.1), value: controller.transcript)

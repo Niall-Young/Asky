@@ -1317,6 +1317,7 @@ private extension AskyURLSettingsTab {
         switch self {
         case .general: .general
         case .iCloudSync: .iCloudSync
+        case .voiceInput: .voiceInput
         case .search: .search
         case .commands: .commands
         case .apps: .apps

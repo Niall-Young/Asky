@@ -184,7 +184,7 @@ struct GlobalShortcutRow: View {
 
 extension GlobalHotKeySlot {
     var linkURL: URL? {
-        if self == .voiceInput { return URL(string: "asky://settings/agent") }
+        if self == .voiceInput { return URL(string: "asky://settings/voiceInput") }
         return URL(string: "asky://" + (self == .agent ? "chat?new=1" : commandID ?? "search"))
     }
 

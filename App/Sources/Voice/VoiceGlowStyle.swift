@@ -57,12 +57,9 @@ struct VoiceGlowPicker: View {
     @Binding var selection: VoiceGlowStyle
 
     var body: some View {
-        VStack(spacing: SettingsMetrics.rowSpacing) {
-            LabeledContent(L10n.text("语音光效")) {
-                SettingsChoice(selection: $selection, options: VoiceGlowStyle.allCases.map { ($0, $0.title) })
-                    .fixedSize()
-            }
-            VoiceGlowPreview(style: selection)
+        LabeledContent(L10n.text("语音光效")) {
+            SettingsChoice(selection: $selection, options: VoiceGlowStyle.allCases.map { ($0, $0.title) })
+                .fixedSize()
         }
     }
 }
@@ -70,7 +67,6 @@ struct VoiceGlowPicker: View {
 struct VoiceGlowPreview: View {
     let style: VoiceGlowStyle
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.displayScale) private var displayScale
 
     // A fixed peak frame, independent of the live audio stream and rendering clock.
     private static let peak = VoiceEnvelopeSample(rms: 0.95, bands: SIMD8(0.72, 0.98, 0.78, 0.95, 0.66, 0, 0, 0))
@@ -87,22 +83,22 @@ struct VoiceGlowPreview: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous)
-        let dark = scheme == .dark
-        let sky = RGBA(hex: dark ? 0x10111E : 0xFFFFFF, alpha: 1).color
-        let horizon = RGBA(hex: dark ? 0x191D34 : 0xF4F7FE, alpha: 1).color
-        let rim = RGBA(hex: dark ? 0xD1DCFF : 0x6582BC, alpha: dark ? 0.15 : 0.19).color
         VoiceGlowFallback(sample: Self.peak, profile: glowProfile, phase: 3.5)
             .frame(maxWidth: .infinity)
             .frame(height: 112)
-            .background(LinearGradient(colors: [sky, horizon], startPoint: .top, endPoint: .bottom))
+            // Let the rising light dissolve at its base instead of revealing a rectangular canvas edge.
+            .mask {
+                LinearGradient(stops: [
+                    .init(color: .white, location: 0.84),
+                    .init(color: .white.opacity(0.8), location: 0.91),
+                    .init(color: .clear, location: 1)
+                ], startPoint: .top, endPoint: .bottom)
+            }
             .overlay {
                 VoiceCaptionText(text: L10n.text("帮我整理明天的日程"), style: style, fontSize: 18)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 32)
             }
-            .clipShape(shape)
-            .overlay { shape.strokeBorder(rim, lineWidth: 1 / displayScale) }
             .accessibilityHidden(true)
     }
 }

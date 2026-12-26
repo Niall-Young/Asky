@@ -52,6 +52,7 @@ final class AppSettingsSyncBridge: CloudSyncSettingsBridge {
         return SyncedGeneralSettingsPayload(
             appearance: prefs.appearance,
             brandColor: prefs.brandColor,
+            voiceModel: prefs.voiceModel,
             voiceGlowStyleRaw: prefs.voiceGlowStyle.rawValue,
             liquidGlass: prefs.liquidGlass,
             languageRaw: prefs.language.rawValue,
@@ -101,6 +102,7 @@ final class AppSettingsSyncBridge: CloudSyncSettingsBridge {
             var prefs = app.preferences
             if let v = sanitized.appearance { prefs.appearance = v }
             if let v = sanitized.brandColor { prefs.brandColor = v }
+            if let v = sanitized.voiceModel { prefs.voiceModel = v }
             if let raw = sanitized.voiceGlowStyleRaw, let style = VoiceGlowStyle(rawValue: raw) { prefs.voiceGlowStyle = style }
             if let v = sanitized.liquidGlass { prefs.liquidGlass = v }
             if let raw = sanitized.languageRaw, let lang = ApplicationLanguage(rawValue: raw) {

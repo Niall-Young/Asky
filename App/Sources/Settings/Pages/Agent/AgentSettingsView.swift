@@ -146,14 +146,6 @@ struct AgentSettingsView: View {
                     .settingsHighlightTarget("agent-reply-notifications", router: app.settingsRouter)
             }
 
-            Section(NSLocalizedString("语音", comment: "")) {
-                GlobalShortcutRow(app: app, slot: .voiceInput)
-                if app.preferences.voiceInputEnabled {
-                    VoiceGlowPicker(selection: $app.preferences.voiceGlowStyle)
-                    VoicePermissionRows(toast: app.settingsToast)
-                }
-            }
-
             AgentPersonalizationSection(app: app)
 
             Section(NSLocalizedString("执行权限", comment: "")) {

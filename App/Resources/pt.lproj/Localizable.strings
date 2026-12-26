@@ -1787,7 +1787,6 @@
 "已更新助理人设" = "Personalidade do assistente atualizada";
 "当前同时运行的任务已达上限，请稍候再发" = "Limite de tarefas paralelas atingido, aguarde um instante";
 
-"语音" = "Voz";
 "帮我整理明天的日程" = "Organize meu dia de amanhã";
 "语音光效" = "Brilho de voz";
 "极光流幕" = "Aurora";
@@ -1802,3 +1801,23 @@
 "当前语言暂不支持语音识别" = "O reconhecimento de fala não está disponível para o idioma atual";
 "请在系统设置中开启麦克风权限" = "Ative o acesso ao microfone nos Ajustes do Sistema";
 "请在系统设置中开启语音识别权限" = "Ative o acesso ao reconhecimento de fala nos Ajustes do Sistema";
+"设置语音快捷键、识别模型和光效" = "Configure o atalho de voz, o modelo e o brilho";
+"语音识别模型" = "Modelo de reconhecimento de voz";
+"来源" = "Origem";
+"系统原生" = "No dispositivo (macOS)";
+"已有模型供应商" = "Provedor já configurado";
+"专用语音供应商" = "Provedor de voz dedicado";
+"火山引擎（豆包语音）" = "Volcengine (Doubao Voice)";
+"OpenAI 语音" = "Voz da OpenAI";
+"硅基流动" = "SiliconFlow";
+"选择供应商" = "Escolher provedor";
+"测试连接" = "Testar conexão";
+"正在转写…" = "Transcrevendo";
+"请检查语音接口地址和模型配置" = "Verifique o endereço de voz e a configuração do modelo";
+"请检查语音服务密钥" = "Verifique as credenciais do serviço de voz";
+"没有语音服务权限，请检查服务是否已开通" = "Verifique se sua conta tem acesso ao serviço de voz";
+"语音请求过于频繁，请稍后再试" = "Muitas solicitações de voz. Tente mais tarde";
+"无法连接语音服务，请稍后再试" = "Não foi possível conectar ao serviço de voz. Tente mais tarde";
+"语音服务返回了无效结果" = "Resposta inválida do serviço de voz";
+"未检测到语音" = "Nenhuma fala detectada";
+"无法处理录音，请重试" = "Não foi possível processar a gravação. Tente novamente";

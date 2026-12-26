@@ -265,7 +265,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
              "automaticUpdates", "language", "hotKeyCode", "hotKeyModifiers", "hotKeyLabel", "windowSearchHotKeyCode",
              "windowSearchHotKeyModifiers", "windowSearchHotKeyLabel", "clipboardHotKeyCode", "clipboardHotKeyModifiers",
              "clipboardHotKeyLabel", "agentHotKeyCode", "agentHotKeyModifiers", "agentHotKeyLabel", "revealInFinderHotKey",
-             "voiceInputEnabled", "voiceInputHotKey", "voiceGlowStyle", "copyPathHotKey", "localShortcuts", "menuSearchHotKey"]
+             "voiceModel", "voiceInputEnabled", "voiceInputHotKey", "voiceGlowStyle", "copyPathHotKey", "localShortcuts", "menuSearchHotKey"]
         case .commands:
             ["aliases", "contactsEnabled", "pluginHotKeys", "pluginsEnabled", "pluginsHotKey", "applicationHotKeys", "hiddenApplicationPaths", "hiddenShortcutNames", "commandKeywords", "searchCommandHotKeys",
              "disabledBuiltInCommands", "disabledSearchCommands", "screenColorFormat", "colorPickerEnabled", "browserSearchEnabled",
@@ -538,7 +538,7 @@ enum ConfigurationBackupCodec {
             let requiredSettings = try object(encoder.encode(BackupAppSettings(from: AppSettings()))).keys
             // Early v2 command exports omitted plugin shortcuts.
             var requiredPrefs = Set(try object(encoder.encode(SettingsPreferences())).keys)
-                .subtracting(["voiceGlowStyle", "voiceInputEnabled", "voiceInputHotKey", "pluginHotKeys", "pluginsHotKey", "notepadHotKey", "showNotepadMenuBarIcon",
+                .subtracting(["voiceModel", "voiceGlowStyle", "voiceInputEnabled", "voiceInputHotKey", "pluginHotKeys", "pluginsHotKey", "notepadHotKey", "showNotepadMenuBarIcon",
                               "showSystemActionsMenuBarIcon", "systemActionsMenuBarItems",
                               "screenshotBeautifySettings", "screenshotEnabled", "screenshotExportFormat", "screenshotSaveDirectoryPath",
                               "screenshotDefaultAction", "screenshotIncludeWindowShadow", "screenshotIncludeCursor",

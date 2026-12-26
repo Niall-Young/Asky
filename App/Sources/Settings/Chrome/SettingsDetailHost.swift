@@ -23,6 +23,8 @@ struct SettingsView: View {
                 SettingsPageCommandsView(app: app)
             case .model:
                 ModelSettingsView(app: app)
+            case .voiceInput:
+                VoiceInputSettingsView(app: app)
             case .agent:
                 AgentSettingsView(app: app)
             case .aiCapabilities:

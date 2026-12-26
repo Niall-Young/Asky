@@ -25,7 +25,9 @@ Search your Mac, reuse clipboard items, and ask AI from one native launcher.
 - **日常工具** — 在搜索框里输入算式、换算单位，或打开记事本、截图和窗口管理工具
 - **扩展** — 用[插件](docs/plugins.md)添加命令，通过 MCP 连接其他工具和 AI 客户端
 
-本地搜索和剪贴板历史离线可用。需要 AI 时，在「设置 › 智能 › 模型配置」连接兼容 OpenAI 的服务或本机命令行工具。按 `⌃ ⇧ Space` 语音提问，在「设置 › 智能体 › 语音」中选择并预览五款光效。请求可能发送到远程服务，详见[隐私政策](PRIVACY.md)。
+本地搜索和剪贴板历史离线可用。需要 AI 时，在「设置 › 智能 › 模型配置」连接兼容 OpenAI 的服务或本机命令行工具。
+
+按 `⌃ ⇧ Space` 语音提问，默认由 macOS 在本机转写。在「设置 › 智能 › 语音输入」可预览五款光效，也可复用已有 API 供应商或单独配置豆包语音等转写服务。选择外部服务后，录音会在停录时发给所选供应商，详见[隐私政策](PRIVACY.md)。
 
 ### 开发与构建
 
@@ -47,7 +49,11 @@ Download the DMG from [Releases](https://github.com/Niall-Young/Asky/releases), 
 - **Everyday tools** — Calculate and convert units in the search field, take screenshots, jot down notes, or arrange windows.
 - **Extensions** — Add commands with [plugins](docs/plugins.md) or connect tools and AI clients via MCP.
 
-Local search and clipboard history work offline. To use AI, connect an OpenAI-compatible service or a local CLI in **Settings › Intelligence › Model Configuration**. Press `⌃ ⇧ Space` to ask by voice. Choose and preview five glow effects in **Settings › Agent › Voice**. Requests may go to a remote service. See the [privacy policy](PRIVACY.md) (Chinese).
+Local search and clipboard history work offline. To use AI, connect an OpenAI-compatible service or a local CLI in **Settings › Intelligence › Model Configuration**.
+
+Press `⌃ ⇧ Space` to ask by voice. macOS transcribes on device by default. In **Settings › Intelligence › Voice Input**, preview five glow effects, reuse an existing API provider or set up a dedicated service such as Doubao Voice.
+
+If you choose an external service, Asky sends the audio to that provider when recording stops. See the [privacy policy](PRIVACY.md) (Chinese).
 
 ### Development
 

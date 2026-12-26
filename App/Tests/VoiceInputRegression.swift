@@ -42,6 +42,8 @@ enum VoiceInputRegression {
     static func main() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         try await shortcuts()
+        try await recognitionSettings()
+        try await externalLifecycle()
         try await permissions()
         gesturesAndEnvelope()
         dictation()
@@ -96,10 +98,10 @@ enum VoiceInputRegression {
         precondition(restored.preferences.voiceGlowStyle == .amber)
         var object = try JSONSerialization.jsonObject(with: data) as! [String: Any]
         var preferences = object["preferences"] as! [String: Any]
-        for key in ["voiceGlowStyle", "voiceInputHotKey", "voiceInputEnabled"] { preferences.removeValue(forKey: key) }
+        for key in ["voiceModel", "voiceGlowStyle", "voiceInputHotKey", "voiceInputEnabled"] { preferences.removeValue(forKey: key) }
         object["preferences"] = preferences
         let previous = try ConfigurationBackupCodec.decodeAndValidate(JSONSerialization.data(withJSONObject: object))
-        precondition(previous.preferences.voiceGlowStyle == .aurora)
+        precondition(previous.preferences.voiceGlowStyle == .aurora && previous.preferences.voiceModel.source == .system)
         var invalid = restored.preferences
         invalid.voiceInputHotKey = .init(code: 2345, modifiers: 0, label: "")
         do {
@@ -110,6 +112,107 @@ enum VoiceInputRegression {
         precondition(ComposerVoicePlacement.resolve(enabled: true, action: .send(enabled: true)) == .secondary)
         precondition(ComposerVoicePlacement.resolve(enabled: true, action: .stop) == .secondary)
         precondition(ComposerVoicePlacement.resolve(enabled: false, action: .stop) == .hidden)
+    }
+
+    static func recognitionSettings() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        defer { app.stopForTermination() }
+        let sync = AppSettingsSyncBridge(app: app)
+        let vault = OSAllocatedUnfairLock(initialState: [String: String]())
+        let keys = VoiceCredentials(read: { account in vault.withLock { $0[account] } },
+                                    write: { value, account in vault.withLock { $0[account] = value } })
+        var settings = app.preferences.voiceModel
+        precondition(settings.source == .system)
+        let model = ModelProfile(id: "fixture", provider: "groq", configuration: ModelConfiguration(
+            baseURL: URL(string: "https://api.groq.com/openai/v1")!, modelName: "chat",
+            credentialRef: ModelSettings.keyAccount(forProfileID: "fixture")))
+        app.upsertModelProfile(model)
+        await app.credentialSession.remember("existing-private-fixture", account: model.configuration.credentialRef)
+        settings.select(model)
+        settings.source = .existing
+        precondition(settings.existingModel == "whisper-large-v3-turbo")
+        _ = try await app.transcriptionClient(settings)
+        settings.existingModel = "whisper-1"
+        var draft = VoiceProviderDraft(settings: settings)
+        draft.appID = "12345"
+        draft.key = "voice-private-fixture"
+        let profile = try draft.profile(for: .volcengine)
+        settings.connections[VoiceProvider.volcengine.rawValue] = profile
+        _ = try await keys.key(for: .volcengine, profile: profile, saving: draft.key)
+        let saved = try await keys.key(for: .volcengine, profile: profile)
+        precondition(saved == draft.key && VoiceProviderDraft(settings: settings).key.isEmpty)
+        draft.endpoint = "https://another.example/flash"
+        do {
+            _ = try await keys.key(for: .volcengine, profile: draft.profile(for: .volcengine))
+            preconditionFailure("Token followed an endpoint change")
+        } catch TranscriptionError.credential { }
+        for source in VoiceModelSource.allCases {
+            settings.source = source
+            app.preferences.voiceModel = settings
+            let stored = app.store.codableSetting(SettingsPreferences.key, as: SettingsPreferences.self)!
+            let cloud = await sync.exportWhitelistedSettings()!
+            let data = try ConfigurationBackupService.exportData(from: app, sections: [.general])
+            let backup = try ConfigurationBackupCodec.decodeAndValidate(data)
+            precondition(stored.voiceModel == settings && cloud.sanitized.voiceModel == settings)
+            precondition(backup.preferences.voiceModel == settings)
+            for bytes in [try JSONEncoder().encode(stored), try JSONEncoder().encode(cloud), data] {
+                precondition(bytes.range(of: Data(saved.utf8)) == nil)
+                precondition(bytes.range(of: Data("existing-private-fixture".utf8)) == nil)
+            }
+            app.preferences.voiceModel = .init()
+            try await sync.applyWhitelistedSettings(cloud)
+            precondition(app.preferences.voiceModel == settings)
+        }
+        let reopened = try AppModel(root: root)
+        precondition(reopened.preferences.voiceModel == settings)
+        reopened.stopForTermination()
+    }
+
+    static func externalLifecycle() async throws {
+        try await VoiceAuthorization.ensure(permissions: [.microphone], state: {
+            precondition($0 == .microphone)
+            return .authorized
+        }, request: { _ in preconditionFailure() }, beforePrompt: { preconditionFailure() })
+        let audio = AudioFixture()
+        let ui = PresentationFixture()
+        let voice = VoiceInputController(presentation: ui, makeRecording: { audio }, authorize: { _ in })
+        var sent: [String] = []
+        var errors: [String] = []
+        func begin(_ bridge: ComposerVoiceDictationBridge? = nil) async throws {
+            voice.begin(bridge == nil ? .globalDirect : .inWindowHotkey,
+                        pressedAt: ProcessInfo.processInfo.systemUptime - 1, bridge: bridge,
+                        submit: { sent.append($0) }, showError: { errors.append($0) })
+            try await waitFor { voice.phase == .recording }
+            voice.release()
+            precondition(voice.transcribing && ui.listening && !audio.state.withLock { $0.capturing })
+            audio.emit(.audio(Data([1])))
+        }
+        voice.prepareTranscription = {
+            { data in
+                precondition(data == Data([1]))
+                try await Task.sleep(for: .milliseconds(220))
+                return "外部转写"
+            }
+        }
+        try await begin()
+        try await waitFor { !voice.active }
+        precondition(sent == ["外部转写"] && !ui.monitoring && errors.isEmpty)
+        let editor = ComposerTextView(frame: NSRect(x: 0, y: 0, width: 440, height: 60))
+        try await begin(ComposerVoiceDictationBridge(editor: editor)!)
+        try await waitFor { !voice.active }
+        precondition(editor.string == "外部转写" && sent.count == 1)
+        try await begin()
+        voice.cancel()
+        voice.prepareTranscription = { { _ in throw TranscriptionError.network } }
+        try await begin()
+        try await waitFor { !voice.active }
+        precondition(errors.count == 1 && !ui.monitoring && !ui.listening && sent.count == 1)
+        voice.prepareTranscription = { throw TranscriptionError.credential }
+        voice.begin(.globalDirect, submit: { _ in preconditionFailure() }, showError: { errors.append($0) })
+        try await waitFor { !voice.active }
+        precondition(errors.count == 2 && !audio.state.withLock { $0.capturing })
     }
 
     static func permissions() async throws {
@@ -326,17 +429,18 @@ enum VoiceInputRegression {
                     abs(Int($0) - Int($1)) <= 1
                 }, "Static preview changed for \(style) in \(scheme)")
                 let bitmap = NSBitmapImageRep(cgImage: frame)
-                let sky = bitmap.colorAt(x: 20, y: 10)!.usingColorSpace(.sRGB)!
-                precondition(scheme == .light ? sky.redComponent > 0.95 : sky.blueComponent < 0.2)
+                for (x, y) in [(0, 0), (20, 10), (439, 110), (220, 111)] {
+                    precondition(bitmap.colorAt(x: x, y: y)!.alphaComponent < 0.05, "Preview must have no card or rim")
+                }
                 let readable = (32...48).contains { y in
                     (150...290).contains { x in
                         let ink = bitmap.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!
-                        return scheme == .light ? ink.greenComponent < 0.6 : ink.greenComponent > 0.65
+                        return ink.alphaComponent > 0.5 && (scheme == .light ? ink.greenComponent < 0.6 : ink.greenComponent > 0.65)
                     }
                 }
-                precondition(readable, "Caption must contrast with the preview background")
+                precondition(readable, "Caption must contrast with the page")
                 if scheme == .light && style == .mist {
-                    let mist = bitmap.colorAt(x: 120, y: 103)!.usingColorSpace(.sRGB)!
+                    let mist = bitmap.colorAt(x: 120, y: 96)!.usingColorSpace(.sRGB)!
                     precondition(mist.blueComponent - mist.redComponent > 0.12)
                 }
             }
@@ -410,11 +514,14 @@ enum VoiceInputRegression {
                 .environment(\.colorScheme, scheme)
         }
         func picker(_ scheme: ColorScheme, model: AgentModel) -> some View {
-            VoiceGlowPicker(selection: Binding(get: { model.app.preferences.voiceGlowStyle },
-                                               set: { model.app.preferences.voiceGlowStyle = $0 }))
-                .labeledContentStyle(SettingsLabelStyle())
-                .settingsCardRow()
-                .settingsCardSurface()
+            VStack(spacing: SettingsMetrics.sectionHeaderSpacing) {
+                VoiceGlowPicker(selection: Binding(get: { model.app.preferences.voiceGlowStyle },
+                                                   set: { model.app.preferences.voiceGlowStyle = $0 }))
+                    .labeledContentStyle(SettingsLabelStyle())
+                    .settingsCardRow()
+                    .settingsCardSurface()
+                VoiceGlowPreview(style: model.app.preferences.voiceGlowStyle)
+            }
                 .padding(22)
                 .frame(width: width)
                 .background(scheme == .light ? Color(white: 0.956) : Color(white: 0.116))

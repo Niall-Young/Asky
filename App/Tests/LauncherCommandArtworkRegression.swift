@@ -213,7 +213,10 @@ enum LauncherCommandArtworkRegression {
         precondition(Set(SettingsTab.allCases.map(\.iconAsset)).count == SettingsTab.allCases.count)
         precondition(SettingsTab.contacts.iconAsset == "SettingsSidebar-contacts" && !SettingsTab.contacts.iconNeedsDarkSurfaceRim)
         precondition(SettingsTab.screenshot.iconAsset == "SettingsSidebar-screenshot" && SettingsTab.screenshot.iconNeedsDarkSurfaceRim)
-        let monochrome: Set<SettingsTab> = [.general, .shortcuts, .permissions, .systemActions, .systemSettings]
+        precondition(SettingsTab.voiceInput.iconAsset == "SettingsSidebar-VoiceInput")
+        let voiceHeader = NSImage(named: SettingsTab.voiceInput.headerIconAsset)
+        precondition(voiceHeader?.isTemplate == false && voiceHeader?.size == NSSize(width: 48, height: 48))
+        let monochrome: Set<SettingsTab> = [.general, .shortcuts, .permissions, .systemActions, .systemSettings, .iCloudSync]
         for tab in SettingsTab.allCases {
             let name = tab.sidebarIconAsset
             guard let asset = NSImage(named: name) else { fatalError("Missing sidebar icon: \(name)") }
