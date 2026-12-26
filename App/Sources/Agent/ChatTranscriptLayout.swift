@@ -30,8 +30,8 @@ enum AgentLayout {
     static let sideActionSpacing: CGFloat = 8
     static let assistantBubbleMaxWidth: CGFloat = defaultContentWidth - AssistantSideActionBar.width - sideActionSpacing
     static let userBubbleMaxWidth: CGFloat = defaultContentWidth - UserSideActionBar.width - sideActionSpacing
-    static let messageHorizontalInset: CGFloat = 16
-    static let messageVerticalInset: CGFloat = 12
+    static let messageHorizontalInset = ChatCardTokens.horizontalPadding
+    static let messageVerticalInset = ChatCardTokens.bodyVerticalPadding
     static let userMessageVerticalInset: CGFloat = 12
     /// Exact half of a single-line text bubble (19 pt optically centered text + 24 pt vertical padding = 43 pt),
     /// so single-line bubbles form a true capsule and multi-line bubbles reuse the same radius.

@@ -131,20 +131,7 @@ struct ChatFormView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: ChatFormMetrics.fieldSpacing) {
             ForEach(form.fields) { field in
-                VStack(alignment: .leading, spacing: ChatFormMetrics.labelControlSpacing) {
-                    if showsFieldLabels {
-                        HStack(spacing: 4) {
-                            Text(field.label)
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
-                            if field.required == true {
-                                Text(verbatim: "*")
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundStyle(ThemeColor.kTextNegative)
-                                    .accessibilityLabel(NSLocalizedString("必填", comment: ""))
-                            }
-                        }
-                    }
+                ChatCardFormField(label: showsFieldLabels ? field.label : nil, required: field.required == true) {
                     control(field)
                 }
             }

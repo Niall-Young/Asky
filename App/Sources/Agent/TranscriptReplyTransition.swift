@@ -527,7 +527,7 @@ private struct ReplyArrivalTransitionModifier: ViewModifier {
 }
 
 /// Sits below any verified calendar cards until the final reply arrives.
-private struct ChatTypingBubble: View {
+struct ChatTypingBubble: View {
     var grouping: ChatBubbleGrouping = .solo
     var status: AgentLongWaitNarration.Status? = nil
     var animated: Bool = true
@@ -586,15 +586,8 @@ private struct ChatTypingBubble: View {
                     )
                 }
             }
-            .padding(.horizontal, AgentLayout.messageHorizontalInset)
-            .padding(.vertical, displayedStatus == nil ? 19 : AgentLayout.messageVerticalInset)
-            .background {
-                grouping.shape(for: .leading).fill(
-                    isSuspectedStall
-                        ? ThemeColor.kBackgroundWarningSubtle.color(for: scheme)
-                        : SolidWindowPalette.chatBubble(scheme)
-                )
-            }
+            .chatCardMessage(grouping.shape(for: .leading), scheme: scheme, warning: isSuspectedStall,
+                             vertical: displayedStatus == nil ? 19 : ChatCardTokens.bodyVerticalPadding)
             .animation(shouldAnimateText ? .easeInOut(duration: 0.24) : nil, value: displayedStatus)
         }
         .onChange(of: visibleStatus) { _, newValue in

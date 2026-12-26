@@ -78,12 +78,12 @@ struct ChatRichBlockActionBar: View {
         let active = hovered == kind || (kind == .copy && feedbackID != nil)
         return Button(action: action) {
             icon()
-                .frame(width: 24, height: 24)
+                .frame(width: ChatCardTokens.richActionSize, height: ChatCardTokens.richActionSize)
                 .foregroundStyle(active ? ThemeColor.kText : ThemeColor("iconSubtlest"))
                 .background { if hovered == kind { Circle().fill(ThemeColor.kInteractionHover) } }
                 .contentShape(Circle())
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(.pressScale)
         .onHover { inside in
             if inside { hovered = kind } else if hovered == kind { hovered = nil }
         }

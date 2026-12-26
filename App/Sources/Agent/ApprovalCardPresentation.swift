@@ -1,11 +1,6 @@
 import Contracts
 import Foundation
 
-enum ApprovalDisplayValue: Sendable {
-    case text(String, monospaced: Bool)
-    case timeDate(time: String?, date: String?)
-}
-
 struct ApprovalScheduleBlock: Sendable {
     var title: String
     var time: String?
@@ -15,8 +10,8 @@ struct ApprovalScheduleBlock: Sendable {
 
 struct ApprovalCardRow: Identifiable, Sendable {
     enum Kind: Sendable {
-        case field(label: String?, value: ApprovalDisplayValue)
-        case diff(label: String, after: ApprovalDisplayValue, before: ApprovalDisplayValue)
+        case field(label: String?, value: ChatCardValue)
+        case diff(label: String, after: ChatCardValue, before: ChatCardValue)
         case notice(String)
     }
 

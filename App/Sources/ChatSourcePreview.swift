@@ -225,7 +225,7 @@ final class ChatSourceTextView: ChatSelectableTextView, NSTextViewDelegate {
         ]
         var name = name
         var shortened = false
-        while (name as NSString).size(withAttributes: attributes).width > 155, name.count > 1 {
+        while (name as NSString).size(withAttributes: attributes).width > ChatCardTokens.citationNameWidth, name.count > 1 {
             name.removeLast()
             shortened = true
         }
@@ -617,9 +617,9 @@ final class ChatSourcePopover {
     }
 }
 struct ChatSourcePreview: View {
-    static let width: CGFloat = 300
-    static let cornerRadius: CGFloat = 18
-    static let outerPadding: CGFloat = 6
+    static let width = ChatCardTokens.sourceWidth
+    static let cornerRadius = ChatCardTokens.sourceRadius
+    static let outerPadding = ChatCardTokens.sourceInset
     static let rowCornerRadius: CGFloat = cornerRadius - outerPadding
     static let titleFontSize: CGFloat = 14
     static let metaFontSize: CGFloat = 12
@@ -643,40 +643,33 @@ struct ChatSourcePreview: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(sources.enumerated()), id: \.element) { index, url in
-                if index > 0 {
-                    Rectangle().fill(ThemeColor.kBorder).frame(height: 1)
-                        .padding(.horizontal, 8).padding(.vertical, 4)
+        ChatCardSourceList(sources: sources) { url in
+            Button {
+                if let onOpen {
+                    onOpen(url)
+                } else {
+                    _ = ToolService.openLauncherURL(url)
                 }
-                Button {
-                    if let onOpen {
-                        onOpen(url)
-                    } else {
-                        _ = ToolService.openLauncherURL(url)
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        ChatSourceFavicon(data: metadata[url]?.favicon)
+                        Text(metadata[url]?.siteName ?? ChatSourceTextView.domain(url))
+                            .font(.system(size: Self.metaFontSize))
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                     }
-                } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
-                            ChatSourceFavicon(data: metadata[url]?.favicon)
-                            Text(metadata[url]?.siteName ?? ChatSourceTextView.domain(url))
-                                .font(.system(size: Self.metaFontSize))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                        }
-                        Text(metadata[url]?.title ?? url.absoluteString)
-                            .font(.system(size: Self.titleFontSize)).foregroundStyle(ThemeColor.kText)
-                            .lineLimit(3).fixedSize(horizontal: false, vertical: true)
-                        if let date = Self.date(metadata[url]?.publishedAt) {
-                            Text(date).font(.system(size: Self.metaFontSize)).foregroundStyle(ThemeColor.kTextSubtle)
-                        }
-                    }.multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 8).padding(.vertical, 6)
-                }.buttonStyle(GlassRowButtonStyle(cornerRadius: Self.rowCornerRadius))
-            }
-        }.padding(Self.outerPadding)
-            .frame(width: Self.width, alignment: .leading)
+                    Text(metadata[url]?.title ?? url.absoluteString)
+                        .font(.system(size: Self.titleFontSize)).foregroundStyle(ThemeColor.kText)
+                        .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                    if let date = Self.date(metadata[url]?.publishedAt) {
+                        Text(date).font(.system(size: Self.metaFontSize)).foregroundStyle(ThemeColor.kTextSubtle)
+                    }
+                }.multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 8).padding(.vertical, 6)
+            }.buttonStyle(GlassRowButtonStyle(cornerRadius: Self.rowCornerRadius))
+        }
     }
 }
 

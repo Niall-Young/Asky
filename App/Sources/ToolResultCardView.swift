@@ -1,12 +1,6 @@
 import SwiftUI
 import Contracts
 import Theme
-import ToolService
-
-struct ToolResultDiffContent: Hashable, Sendable {
-    let before: String
-    let after: String
-}
 
 /// Dedicated native result card rendered below assistant replies for completed macOS capabilities.
 struct ToolResultCardView: View {
@@ -18,10 +12,6 @@ struct ToolResultCardView: View {
     var onShare: (() -> Void)? = nil
     var onAction: (ToolResultCard.Action) -> Void = { _ in }
     @State private var showingDiffPopover = false
-
-    private static let bodyLineHeight = ChatCardTokens.bodyLineHeight
-    private static let headingLineHeight = ChatCardTokens.headingLineHeight
-    private static let maxVisibleMemoryRows = 5
 
     private var displayCard: ToolResultCard {
         card.normalizedForDisplay()
@@ -114,8 +104,8 @@ struct ToolResultCardView: View {
     }
 
     private var calendarScheduleContent: some View {
-        ChatCardDetailList(spacing: 16) {
-            ForEach(displayCard.rows) { row in
+        ChatCardDetailList(spacing: ChatCardTokens.listSpacing) {
+            ChatCardDetailRows(items: displayCard.rows, limit: ChatCardTokens.entryLimit) { row in
                 let parsed = resolveScheduleDateTime(for: row)
                 ChatCardScheduleRow(
                     title: row.title,
@@ -145,8 +135,8 @@ struct ToolResultCardView: View {
     }
 
     private var reminderListContent: some View {
-        ChatCardDetailList(spacing: 16) {
-            ForEach(displayCard.rows) { row in
+        ChatCardDetailList(spacing: ChatCardTokens.listSpacing) {
+            ChatCardDetailRows(items: displayCard.rows, limit: ChatCardTokens.entryLimit) { row in
                 let parsed = resolveReminderDateTime(for: row)
                 let hasDateTime = parsed.time != nil || parsed.date != nil
                 ChatCardScheduleRow(title: row.title, time: parsed.time, date: parsed.date,
@@ -175,112 +165,16 @@ struct ToolResultCardView: View {
         if displayCard.rows.isEmpty {
             summaryContent
         } else {
-            VStack(alignment: .leading, spacing: 8) {
-                if !displayCard.headline.isEmpty {
-                    ChatCardDetailHeading(text: displayCard.headline)
-                }
-                ChatCardDetailList(spacing: 6) {
-                    ChatCardDetailRows(items: displayCard.rows, limit: Self.maxVisibleMemoryRows) { row in
-                        let bodyText = Self.collapseLineBreaks(row.title)
-                        if !bodyText.isEmpty {
-                            HStack(alignment: .top, spacing: 6) {
-                                Text("·")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(ThemeColor.kTextSubtlest)
-                                Text(bodyText)
-                                    .font(.system(size: 14, weight: .regular))
-                                    .foregroundStyle(ThemeColor.kTextSubtlest)
-                                    .lineSpacing(4)
-                                    .lineLimit(2)
-                                    .truncationMode(.tail)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                    }
-                }
+            ChatCardEntryList(title: displayCard.headline, items: displayCard.rows) { row in
+                ChatCardBullet(text: Self.collapseLineBreaks(row.title))
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
     // MARK: - Maps (Routes & Places)
 
     private var mapRoutesContent: some View {
-        ChatCardDetailList(spacing: 12) {
-            routeHeadline
-
-            ForEach(displayCard.rows) { row in
-                HStack(alignment: .top, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(row.title)
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(ThemeColor.kText)
-                            .lineLimit(1)
-                            .frame(maxWidth: .infinity, minHeight: Self.bodyLineHeight, alignment: .leading)
-
-                        let segments = splitSubtitleParts(row.subtitle)
-                        if !segments.isEmpty {
-                            HStack(spacing: 8) {
-                                ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
-                                    if index > 0 {
-                                        verticalRule(height: 12)
-                                    }
-                                    Text(segment)
-                                        .font(.system(size: 14, weight: .regular))
-                                        .monospacedDigit()
-                                        .foregroundStyle(ThemeColor.kTextSubtlest)
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.88)
-                                }
-                                Spacer(minLength: 0)
-                            }
-                            .frame(height: Self.bodyLineHeight)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    if let trailing = row.trailing, !trailing.isEmpty {
-                        Text(trailing)
-                            .font(.system(size: 14, weight: .regular))
-                            .monospacedDigit()
-                            .foregroundStyle(ThemeColor.kText)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .frame(height: Self.bodyLineHeight)
-                    }
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    @ViewBuilder
-    private var routeHeadline: some View {
-        let components = displayCard.headline.components(separatedBy: " → ")
-        if components.count == 2 {
-            HStack(spacing: 8) {
-                Text(components[0])
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(ThemeColor.kText)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Text(NSLocalizedString("至", comment: ""))
-                    .font(.system(size: 16, weight: .regular))
-                    .foregroundStyle(ThemeColor.kTextSubtlest)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                Text(components[1])
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(ThemeColor.kText)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: 0)
-            }
-            .frame(height: Self.headingLineHeight)
-        } else if !displayCard.headline.isEmpty {
-            ChatCardDetailHeading(text: displayCard.headline)
-        }
+        ChatCardRouteList(headline: displayCard.headline, rows: displayCard.rows, segments: splitSubtitleParts)
     }
 
     private var mapPlacesContent: some View {
@@ -292,7 +186,7 @@ struct ToolResultCardView: View {
             return [(displayCard.id, displayCard.headline, displayCard.subtitle)]
         }()
 
-        return ChatCardDetailList(spacing: 16) {
+        return ChatCardDetailList(spacing: ChatCardTokens.listSpacing) {
             ForEach(places, id: \.id) { place in
                 ChatCardDetailRow {
                     ChatCardDetailHeading(text: place.name)
@@ -318,7 +212,7 @@ struct ToolResultCardView: View {
                     showingDiffPopover.toggle()
                 }
                 .popover(isPresented: $showingDiffPopover, arrowEdge: .trailing) {
-                    ToolResultDiffPopover(
+                    ChatCardDiffView(
                         title: displayCard.headline.isEmpty ? displayCard.categoryTitle : displayCard.headline,
                         diffContent: diffContent
                     )
@@ -328,12 +222,6 @@ struct ToolResultCardView: View {
     }
 
     // MARK: - Shared Visuals & Parsing Helpers
-
-    private func verticalRule(height: CGFloat) -> some View {
-        Rectangle()
-            .fill(ThemeColor("borderPrimary"))
-            .frame(width: 1, height: height)
-    }
 
     private func splitSubtitleParts(_ raw: String?) -> [String] {
         guard let raw else { return [] }
@@ -428,88 +316,5 @@ struct ToolResultCardView: View {
             return (dateStr, rest.isEmpty ? nil : rest)
         }
         return (nil, trimmed)
-    }
-}
-
-/// Computes `QuickActionDiff` off the main thread (E27/E30) and renders red-deletion / green-insertion comparison
-/// inside `AskyScrollView` (E24).
-private struct ToolResultDiffPopover: View {
-    let title: String
-    let diffContent: ToolResultDiffContent
-
-    @Environment(\.colorScheme) private var scheme
-    @State private var computedDiff: QuickActionDiff?
-    @State private var isComputing = true
-    @State private var copied = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Text(NSLocalizedString("改动对比", comment: ""))
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(ThemeColor.kText.color(for: scheme))
-                if !title.isEmpty {
-                    Text(title)
-                        .font(.system(size: 12, weight: .regular))
-                        .foregroundStyle(ThemeColor.kTextSubtlest.color(for: scheme))
-                        .fileNameLineLimit(1)
-                }
-                Spacer(minLength: 8)
-                Button(copied ? NSLocalizedString("已复制", comment: "") : NSLocalizedString("复制新内容", comment: "")) {
-                    if MessageClipboard.copy(diffContent.after) {
-                        copied = true
-                    }
-                }
-                .buttonStyle(.pressless)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(ThemeColor.kTextSubtle.color(for: scheme))
-                .padding(.horizontal, 8)
-                .frame(height: 24)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(ThemeColor("backgroundPrimarySubtle").color(for: scheme))
-                )
-            }
-
-            AskyScrollView(.vertical) {
-                Group {
-                    if isComputing {
-                        HStack {
-                            Spacer(minLength: 0)
-                            ProgressView()
-                                .controlSize(.small)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.vertical, 24)
-                    } else if let computedDiff {
-                        Text(computedDiff.attributed(for: scheme))
-                            .font(.system(size: 13))
-                            .lineSpacing(4)
-                            .foregroundStyle(ThemeColor.kText.color(for: scheme))
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    } else {
-                        Text(NSLocalizedString("暂无差异", comment: ""))
-                            .font(.system(size: 13))
-                            .foregroundStyle(ThemeColor.kTextSubtle.color(for: scheme))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-            }
-            .frame(maxHeight: 300)
-        }
-        .padding(14)
-        .frame(width: 380)
-        .task(id: diffContent) {
-            isComputing = true
-            let before = diffContent.before
-            let after = diffContent.after
-            let result = await Task.detached(priority: .userInitiated) {
-                QuickActionDiff(before: before, after: after)
-            }.value
-            guard !Task.isCancelled else { return }
-            computedDiff = result
-            isComputing = false
-        }
     }
 }

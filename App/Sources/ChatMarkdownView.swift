@@ -67,9 +67,9 @@ struct MarkdownTextStyle {
     static let markerGap: CGFloat = 5
     static let quoteWidth: CGFloat = 3
     static let quoteGap: CGFloat = 12
-    static let blockInset: CGFloat = 14
-    static let blockVerticalInset: CGFloat = 12
-    static let blockRadius: CGFloat = 12
+    static let blockInset = ChatCardTokens.richBlockInset
+    static let blockVerticalInset = ChatCardTokens.bodyVerticalPadding
+    static let blockRadius = ChatCardTokens.previewCornerRadius
 
     var lineSpacing: CGFloat {
         TextStyle(size: fontSize, weight: 400, mode: .default).lineHeight - fontSize * 1.2
@@ -2662,8 +2662,7 @@ struct ChatCodeBlock: View {
             block
                 .padding(.horizontal, MarkdownTextStyle.blockInset)
                 .padding(.vertical, MarkdownTextStyle.blockVerticalInset)
-                .background(backgroundFill)
-                .clipShape(.rect(cornerRadius: MarkdownTextStyle.blockRadius))
+                .chatCardMediaSurface(fill: backgroundFill, radius: MarkdownTextStyle.blockRadius)
                 .overlay {
                     RoundedRectangle(cornerRadius: MarkdownTextStyle.blockRadius)
                         .strokeBorder(borderColor, lineWidth: 1)
@@ -2701,7 +2700,7 @@ struct ChatImageProvider: ImageProvider {
                 )
             }
         } else if let snapshot {
-            snapshot.singleImage(url, maxHeight: 320, cornerRadius: 10, placeholderHeight: 140)
+            snapshot.singleImage(url, maxHeight: 320, cornerRadius: ChatCardTokens.gallerySnapshotRadius, placeholderHeight: 140)
         } else if let url { MarkdownGalleryImage(url: url) }
     }
 }

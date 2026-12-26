@@ -461,7 +461,7 @@ private struct ShareCardCanvas<Content: View>: View {
     private static var outerHorizontalPadding: CGFloat { 36 }
     private static var inset: CGFloat { 28 }
     private static var outerVerticalPadding: CGFloat { 40 }
-    private static var cardCornerRadius: CGFloat { 28 }
+    private static var cardCornerRadius: CGFloat { ChatCardTokens.shareCanvasRadius }
 
     let appearance: ShareCardAppearance
     @ViewBuilder let content: () -> Content
@@ -646,7 +646,7 @@ private final class ChatShareEntranceState {
 final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
     static let shared = ChatShareWindowController()
 
-    private static let cornerRadius: CGFloat = 24
+    private static let cornerRadius = ChatCardTokens.outerCornerRadius
     private let presentation = WindowPresentation.shared
     private let outsideClickDismissal = OutsideClickDismissal()
     private let entranceAnimator = WindowEntranceAnimator()
@@ -1077,7 +1077,7 @@ private struct ChatSharePreviewSheet: View {
     }
 
     var body: some View {
-        let cardShape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        let cardShape = RoundedRectangle(cornerRadius: ChatCardTokens.outerCornerRadius, style: .continuous)
 
         ZStack {
             // Full-bleed scenic landscape as the modal's own backdrop.
@@ -1254,7 +1254,7 @@ private struct ChatSharePreviewSheet: View {
         .coordinateSpace(name: "share-modal-canvas")
         .overlay {
             if WindowSurface.usesNativeGlass {
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                RoundedRectangle(cornerRadius: ChatCardTokens.outerCornerRadius, style: .continuous)
                     .strokeBorder(Color.white.opacity(isDark ? 0.16 : 0.45), lineWidth: 0.75)
                     .allowsHitTesting(false)
             }

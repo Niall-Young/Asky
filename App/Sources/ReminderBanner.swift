@@ -32,7 +32,7 @@ struct ReminderBannerItem: Identifiable {
 final class ReminderBannerCenter {
     static let shared = ReminderBannerCenter()
 
-    static let width: CGFloat = 360
+    static let width = ChatCardTokens.standardMaxWidth
     static let gap: CGFloat = 10
     /// How much each folded card shows under the one in front of it.
     static let peek: CGFloat = 8
@@ -431,7 +431,7 @@ private struct ReminderBannerStackView: View {
         let depth = card.dismissing ? card.frozenDepth : CGFloat(min(rank ?? 0, ReminderBannerCenter.maxPeeking))
         let height = behind ? stack.active.first?.height ?? card.height : card.height
         let shadowOpacity = colorScheme == .dark ? (behind ? 0.24 : 0.40) : (behind ? 0.08 : 0.16)
-        return RoundedRectangle(cornerRadius: 20, style: .continuous)
+        return RoundedRectangle(cornerRadius: ChatCardTokens.reminderRadius, style: .continuous)
             .fill(.black)
             .frame(width: ReminderBannerCenter.width, height: height)
             .shadow(color: .black.opacity(shadowOpacity),
@@ -475,7 +475,7 @@ private final class ReminderBannerPanel: NSPanel {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
-private struct ReminderBannerCard: View {
+struct ReminderBannerCard: View {
     private static let closeIcon = MingCute.image("xmark", size: 9.5)
 
     let item: ReminderBannerItem
@@ -486,7 +486,7 @@ private struct ReminderBannerCard: View {
     let onHeight: (CGFloat) -> Void
     @State private var hovering = false
     @Environment(\.colorScheme) private var colorScheme
-    private let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+    private let shape = RoundedRectangle(cornerRadius: ChatCardTokens.reminderRadius, style: .continuous)
 
     private var sourceLabel: String {
         if item.source == "Asky" { return "" }

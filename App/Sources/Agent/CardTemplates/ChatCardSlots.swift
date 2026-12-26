@@ -182,3 +182,51 @@ struct ChatCardPreviewFrame<Content: View>: View {
         .allowsHitTesting(false)
     }
 }
+
+struct ChatCardProperty: View {
+    let label: String
+    let text: String
+    var isFileName = false
+
+    var body: some View {
+        ChatCardDetailRow(label: label) {
+            ChatCardDetailText(text: text, isFileName: isFileName, lines: 2)
+        }
+    }
+}
+
+struct ChatCardEntryList<Item: Identifiable, Row: View>: View {
+    let title: String
+    let items: [Item]
+    var limit = ChatCardTokens.entryLimit
+    @ViewBuilder let row: (Item) -> Row
+
+    var body: some View {
+        ChatCardDetailList(spacing: ChatCardTokens.actionSpacing) {
+            if !title.isEmpty { ChatCardDetailHeading(text: title) }
+            ChatCardDetailList(spacing: ChatCardTokens.entrySpacing) {
+                ChatCardDetailRows(items: items, limit: limit, row: row)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct ChatCardBullet: View {
+    let text: String
+
+    var body: some View {
+        if !text.isEmpty {
+            HStack(alignment: .top, spacing: ChatCardTokens.entrySpacing) {
+                Text("·").font(.system(size: 14, weight: .semibold))
+                Text(text)
+                    .font(.system(size: 14))
+                    .lineSpacing(ChatCardTokens.detailSpacing)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(ThemeColor.kTextSubtlest)
+        }
+    }
+}

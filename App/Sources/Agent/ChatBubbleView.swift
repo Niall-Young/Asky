@@ -537,11 +537,7 @@ struct ChatBubble: View {
                             .background {
                                 TranscriptPositionMarker(prefix: "transcript-reply-", id: item.id)
                             }
-                            .padding(.horizontal, hasForm ? ChatCardTokens.horizontalPadding : AgentLayout.messageHorizontalInset)
-                            .padding(.vertical, hasForm ? ChatCardTokens.bodyVerticalPadding : AgentLayout.messageVerticalInset)
-                            .background {
-                                bubbleShape.fill(ChatCardTokens.background(scheme))
-                            }
+                            .chatCardMessage(bubbleShape, scheme: scheme)
                             .overlay {
                                 ReplyRevealRippleOverlay(
                                     messageID: item.id,
@@ -655,11 +651,7 @@ struct ChatBubble: View {
                         .background {
                             TranscriptPositionMarker(prefix: "transcript-reply-", id: item.id)
                         }
-                        .padding(.horizontal, AgentLayout.messageHorizontalInset)
-                        .padding(.vertical, AgentLayout.messageVerticalInset)
-                        .background {
-                            bubbleShape.fill(SolidWindowPalette.chatBubble(scheme))
-                        }
+                        .chatCardMessage(bubbleShape, scheme: scheme)
                         .overlay {
                             ReplyRevealRippleOverlay(
                                 messageID: item.id,
@@ -906,13 +898,7 @@ struct ChatStatusBubble: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .foregroundStyle(isError ? ThemeColor.kWarning : ThemeColor.kText)
-            .padding(.horizontal, AgentLayout.messageHorizontalInset)
-            .padding(.vertical, AgentLayout.messageVerticalInset)
-            .background {
-                grouping.shape(for: .leading).fill(isError
-                    ? ThemeColor.kBackgroundWarningSubtle.color(for: scheme)
-                    : SolidWindowPalette.chatBubble(scheme))
-            }
+            .chatCardMessage(grouping.shape(for: .leading), scheme: scheme, warning: isError)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

@@ -30,6 +30,22 @@ enum ChatCardTokens {
     static let minCoverHeight: CGFloat = 112
     static let coverInset: CGFloat = 6
 
+    static let listSpacing: CGFloat = 16
+    static let entryLimit = 5
+    static let entrySpacing: CGFloat = 6
+    static let diffWidth: CGFloat = 380
+    static let diffMaxHeight: CGFloat = 300
+    static let citationNameWidth: CGFloat = 155
+    static let sourceWidth: CGFloat = 300
+    static let sourceRadius: CGFloat = 18
+    static let sourceInset: CGFloat = 6
+    static let galleryTile: CGFloat = 220
+    static let gallerySnapshotRadius: CGFloat = 10
+    static let richBlockInset: CGFloat = 14
+    static let richActionSize: CGFloat = 24
+    static let shareCanvasRadius: CGFloat = 28
+    static let reminderRadius: CGFloat = 20
+
     // Link covers and forms embedded in prose keep the connecting corners of the message.
     enum Surface { case standard, link, embeddedForm }
 
