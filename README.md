@@ -47,6 +47,7 @@ Search, clipboard, and AI in one native macOS launcher.
 - **单窗并行**　最多 3 个任务在同一窗口独立流式回复，可随时对其中一路补充指令或叫停。内联表单等待填写时释放运行资源，上滚填完即可继续，其他任务照常进行。
 - **并行调研**　联网检索无需额外搜索密钥。一次调研可同时查证最多 4 个问题，子任务只读且不会再派生任务。
 - **长期记忆**　保留多种语言的原话，换一种语言提问也能找回上下文。在对话里提出新的偏好，助手就能更新 `SOUL.md` 中的人设。
+- **核对改动**　结果卡提供「查看改动」时，可查看单行文字的修改或多行内容的逐行增删，并复制修改后的全文。
 - **处理结果**　原生矢量 Mermaid 图表可放大查看、导出 PNG，表格可一键复制或导出 CSV。回复还可保存为 Skill 或移交编程助手。
 - **跨应用操作**　选中文字，用全局「快速操作」翻译、改写或总结。对话可联动 Apple 日历、提醒事项、备忘录、通讯录和地图，也能起草短信。
 
@@ -151,6 +152,10 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 
 运行 `./scripts/check.sh` 检查仓库规则、代码健康和变更，构建 MCPBridge 并运行 KulaCore 测试。Debug 构建后可用 `./scripts/run-stress.sh --tier quick --suite all` 进行[压测](App/Tests/Stress/README.md)。
 
+运行 `./scripts/check.sh --app` 可追加 Debug 构建、验签和 AI 卡片离屏契约测试。已有 Debug 构建时，单独运行 `python3 App/Tests/run-agent-reply-regression.py --card-catalog`，可在 `build/` 下生成浅色和深色的 AI 对话卡片图鉴，并生成图标与改动统计特写 `ai-card-logos-diff-fixed.png` 和模板总图 `ai-card-system-spec-sheet.png`。总图展示顶栏图标组、标题、底部按钮和五种正文布局。
+
+`ai-card-form-padding-fixed.png` 以 2× 分辨率并排展示浅色和深色下的单选、多选、日期时间和只读表单。
+
 | 目录 | 职责 |
 | --- | --- |
 | [`App/`](App/) | SwiftUI 与 AppKit 界面及交互 |
@@ -190,6 +195,7 @@ Connect a local CLI such as Codex, Claude Code, Cursor, or OpenCode 2, or use an
 - **Run up to three tasks in one window.** Each reply streams independently. Steer or stop one task without interrupting the others. An unanswered form frees up its task slot. Scroll back and fill it in to resume.
 - **Research in parallel.** Web search works without a separate API key. The assistant can investigate up to four questions at once with read-only tasks that cannot spawn further tasks.
 - **Keep your own words.** Long-term memory preserves the original phrasing across languages. Ask in another language to recall it, or update the assistant’s persona in `SOUL.md` as you chat.
+- **Review changes.** When a result card offers View Changes, inspect edits within a line or compare added and removed lines. Copy the full updated text from the comparison.
 - **Reuse an answer.** Zoom into native vector Mermaid diagrams and export PNGs. Copy a table in one click or export CSV. Save a reply as a Skill or hand it off to a coding assistant.
 - **Work across apps.** Use global Quick Actions to translate, rewrite, or summarize selected text. Chat connects to Apple Calendar, Reminders, Notes, Contacts, and Maps, and can draft texts in Messages.
 
@@ -293,6 +299,10 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 ```
 
 Run `./scripts/check.sh` for repository rules, code health, diff review, the MCPBridge build, and KulaCore tests. After a Debug build, run `./scripts/run-stress.sh --tier quick --suite all` for [stress tests](App/Tests/Stress/README.md).
+
+Run `./scripts/check.sh --app` to also build and verify the signed Debug app and run offscreen AI card contract tests. With a Debug build available, run `python3 App/Tests/run-agent-reply-regression.py --card-catalog` to render light and dark AI chat card catalogs in `build/`. The same command saves a close-up of source icons and line change counts as `ai-card-logos-diff-fixed.png`. The template sheet `ai-card-system-spec-sheet.png` shows header icons, titles, footer actions and the five body layouts.
+
+The 2× close-up `ai-card-form-padding-fixed.png` compares single-choice, multiple-choice, date and time, and read-only forms in light and dark mode.
 
 | Directory | Responsibility |
 | --- | --- |

@@ -10,8 +10,8 @@ struct ChatImageGallery: View {
     @State private var contentOffset: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private let tileSize: CGFloat = 220
-    private let spacing: CGFloat = 8
+    private let tileSize = ChatCardTokens.galleryTile
+    private let spacing = ChatCardTokens.actionSpacing
 
     var body: some View {
         if let snapshot {
@@ -114,7 +114,7 @@ struct ChatGallerySnapshot {
     @MainActor @ViewBuilder
     fileprivate func grid(_ photos: [ChatGalleryImage]) -> some View {
         if photos.count == 1, let photo = photos.first {
-            singleImage(photo.url, maxHeight: 360, cornerRadius: 12, placeholderHeight: 168)
+            singleImage(photo.url, maxHeight: 360, cornerRadius: ChatCardTokens.previewCornerRadius, placeholderHeight: ChatCardTokens.coverHeight)
         } else if photos.count >= 2 {
             let columns = (photos.count == 2 || photos.count == 4) ? 2 : 3
             let rows = stride(from: 0, to: photos.count, by: columns).map {
@@ -140,7 +140,7 @@ struct ChatGallerySnapshot {
 
     @MainActor @ViewBuilder
     private func tile(for photo: ChatGalleryImage) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: ChatCardTokens.gallerySnapshotRadius, style: .continuous)
         ChatGalleryTile {
             if let cgImage = images[photo.url] {
                 Image(decorative: cgImage, scale: 1.0)
@@ -217,8 +217,7 @@ private struct ChatImageTile: View {
                 .foregroundStyle(ThemeColor.kTextSubtle)
             }
         }
-        .background(SolidWindowPalette.chatCodeBlock(scheme))
-        .clipShape(.rect(cornerRadius: 12))
+        .chatCardBody(.mediaStage)
         .overlay(alignment: .bottomTrailing) {
             if let source = photo.sourceURL {
                 Button {

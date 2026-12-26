@@ -93,7 +93,7 @@ struct ChatLinkCardRegression {
             in: "[来源](https://36kr.com/p/1)", skippingCitations: false)?.host == "36kr.com")
 
         // Card geometry stays shared with the transcript layout.
-        precondition(ChatLinkCard.width == 320 && ChatLinkCard.cornerRadius == 16 && ChatLinkCard.coverHeight == 168)
+        precondition(ChatLinkCard.width == 320 && ChatLinkCard.cornerRadius == 24 && ChatLinkCard.coverInset == 16 && ChatLinkCard.coverHeight == 168)
         precondition(ChatLinkCard.titleFontSize == 14 && ChatLinkCard.metaFontSize == 12)
         // Connected bubble corners shrink to linkedBubbleCornerRadius (4pt) on the message side.
         let userConnected = ChatLinkCard.cardCornerRadii(grouping: ChatBubbleGrouping(connectsAbove: true), side: .trailing)
@@ -376,7 +376,8 @@ struct ChatLinkCardRegression {
         let articleURL = URL(string: "https://cover-stability.example.test/articles/wide-banner")!
         let coverURL = URL(string: "https://cdn.example.test/covers/wide-banner-2048x819.png")!
         let coverlessControlURL = URL(string: "https://cover-stability.example.test/articles/snippet-only")!
-        let longDescription = "Decoupling lightweight cover geometry from heavy decoded NSImage bitmaps prevents shrink-then-expand jitter on scroll."
+        // Keep the snippet visibly shorter than the wide cover at the 288 pt stage width.
+        let longDescription = "Keep the cover size after evicting decoded bitmaps to avoid scroll jumps."
 
         // Seed real PNG bytes into ChatImageService so re-decoding after bitmap purge runs the actual async pipeline.
         let bannerData = makeSolidPNG(width: 2048, height: 819)

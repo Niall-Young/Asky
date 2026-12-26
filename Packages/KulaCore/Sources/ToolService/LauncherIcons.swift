@@ -91,23 +91,26 @@ extension ToolService {
         }
     }
 
-    /// Resolve the actual app artwork for each configurable data source.
-    @MainActor public static func dataSourceApplicationIcon(_ source: DataSourceID) -> NSImage? {
-        let bundleID: String
+    /// Built-in commands have their own artwork. Only native sources query Launch Services.
+    public static func dataSourceApplicationBundleID(_ source: DataSourceID) -> String? {
         switch source {
-        case .calendar: bundleID = "com.apple.iCal"
-        case .reminders: bundleID = "com.apple.reminders"
-        case .notes: bundleID = "com.apple.Notes"
-        case .contacts: bundleID = "com.apple.AddressBook"
-        case .chrome: bundleID = "com.google.Chrome"
-        case .shortcuts: bundleID = "com.apple.shortcuts"
-        case .messages: bundleID = "com.apple.MobileSMS"
-        case .maps: bundleID = "com.apple.Maps"
-        case .terminal: bundleID = "com.apple.Terminal"
-        case .clipboard, .plugins, .web, .snippets, .quicklinks, .windowManagement, .systemActions, .notepad: return nil
-        case .memory, .askySettings, .conversations, .launcher: return launcherIcon(filePath: Bundle.main.bundlePath)
+        case .calendar: "com.apple.iCal"
+        case .reminders: "com.apple.reminders"
+        case .notes: "com.apple.Notes"
+        case .contacts: "com.apple.AddressBook"
+        case .chrome: "com.google.Chrome"
+        case .shortcuts: "com.apple.shortcuts"
+        case .messages: "com.apple.MobileSMS"
+        case .maps: "com.apple.Maps"
+        case .terminal: "com.apple.Terminal"
+        case .clipboard, .plugins, .web, .snippets, .quicklinks, .windowManagement, .systemActions, .notepad: nil
+        case .memory, .askySettings, .conversations, .launcher: nil
         }
-        guard let application = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return nil }
+    }
+
+    @MainActor public static func dataSourceApplicationIcon(_ source: DataSourceID) -> NSImage? {
+        guard let bundleID = dataSourceApplicationBundleID(source),
+              let application = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return nil }
         return launcherIcon(filePath: application.path)
     }
 }

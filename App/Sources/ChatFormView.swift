@@ -3,9 +3,9 @@ import SwiftUI
 import Theme
 
 enum ChatFormMetrics {
-    static let controlHeight: CGFloat = 34
+    static let controlHeight = ChatCardTokens.formControlHeight
     static let controlHorizontalPadding: CGFloat = 12
-    static let controlCornerRadius: CGFloat = 10
+    static let controlCornerRadius = ChatCardTokens.formControlRadius
     /// Matches form inputs and option rows so controls inside the bubble share one corner geometry.
     static let submitCornerRadius: CGFloat = controlCornerRadius
     static let submitCornerStyle: RoundedCornerStyle = .continuous
@@ -14,10 +14,10 @@ enum ChatFormMetrics {
     static let optionMinHeight: CGFloat = controlHeight
     static let optionVerticalPadding: CGFloat = 6
     static let optionCornerRadius: CGFloat = controlCornerRadius
-    static let optionSpacing: CGFloat = 6
-    static let labelControlSpacing: CGFloat = 6
-    static let fieldSpacing: CGFloat = 14
-    static let replyPartSpacing: CGFloat = 12
+    static let optionSpacing: CGFloat = 8
+    static let labelControlSpacing: CGFloat = 10
+    static let fieldSpacing = ChatCardTokens.edgeInset
+    static let replyPartSpacing: CGFloat = 14
 }
 
 enum ChatFormPalette {
@@ -52,6 +52,7 @@ struct ChatReplyContent {
     let parts: [ChatReplyPart]
     let form: ChatForm?
     let hasProse: Bool
+    let usesCardSurface: Bool
 
     static func purge() { cache.removeAll() }
 
@@ -68,7 +69,8 @@ struct ChatReplyContent {
             }
             return false
         }
-        let result = ChatReplyContent(parts: parts, form: form, hasProse: hasProse)
+        let result = ChatReplyContent(parts: parts, form: form, hasProse: hasProse,
+                                      usesCardSurface: form != nil || (!streaming && ChatCardReplySurface.hasRichBlock(text)))
         if !streaming { cache[text] = result }
         return result
     }
@@ -84,7 +86,6 @@ struct ChatReplyView: View {
     var body: some View {
         let reply = ChatReplyContent.resolve(text, streaming: isStreaming)
         let parts = reply.parts
-        let lastPartID = parts.last?.id
         VStack(alignment: .leading, spacing: ChatFormMetrics.replyPartSpacing) {
             ForEach(parts) { part in
                 switch part.content {
@@ -93,7 +94,6 @@ struct ChatReplyView: View {
                     if !isStreaming {
                         ChatFormView(
                             form: form,
-                            isTrailingPart: part.id == lastPartID,
                             values: values,
                             active: active,
                             hasProse: reply.hasProse,
@@ -108,7 +108,6 @@ struct ChatReplyView: View {
 
 struct ChatFormView: View {
     let form: ChatForm
-    var isTrailingPart: Bool = true
     @Binding var values: [String: [String]]
     let active: Bool
     var hasProse: Bool = true
@@ -129,22 +128,9 @@ struct ChatFormView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: ChatFormMetrics.fieldSpacing) {
+        ChatCardBody(style: .interactiveForm) {
             ForEach(form.fields) { field in
-                VStack(alignment: .leading, spacing: ChatFormMetrics.labelControlSpacing) {
-                    if showsFieldLabels {
-                        HStack(spacing: 4) {
-                            Text(field.label)
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
-                            if field.required == true {
-                                Text(verbatim: "*")
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundStyle(ThemeColor.kTextNegative)
-                                    .accessibilityLabel(NSLocalizedString("必填", comment: ""))
-                            }
-                        }
-                    }
+                ChatCardFormField(label: showsFieldLabels ? field.label : nil, required: field.required == true) {
                     control(field)
                 }
             }
@@ -153,22 +139,16 @@ struct ChatFormView: View {
                     .font(.system(size: 12))
                     .foregroundStyle(ThemeColor.kTextSubtle)
             } else if showsSubmitButton {
-                HStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    ChatFormSubmitButton(NSLocalizedString("提交回复", comment: ""), action: submit)
-                        .disabled(!active || !form.accepts(values))
-                }
-                .padding(.top, 2)
-                .padding(.bottom, isTrailingPart ? max(0, AgentLayout.messageHorizontalInset - AgentLayout.messageVerticalInset) : 0)
+                ChatCardFooter.decision(primary: .init(title: NSLocalizedString("提交回复", comment: ""),
+                                                       identifier: "chat-form-submit", action: submit), secondary: [])
+                    .background(ChatFormControlMarker(id: "chat-form-submit"))
+                    .disabled(!active || !form.accepts(values))
             }
         }
         .font(.system(size: 14))
         .foregroundStyle(ThemeColor.kText)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .environment(\.settingsInputStyle, .borderlessSolid)
         .modifier(ChatFormInputFillModifier())
-        .environment(\.settingsInputHeight, ChatFormMetrics.controlHeight)
-        .environment(\.settingsInputCornerRadius, ChatFormMetrics.controlCornerRadius)
     }
 
     @ViewBuilder private func control(_ field: ChatForm.Field) -> some View {
@@ -1973,33 +1953,6 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
 }
 
 // MARK: - Shared Form Trigger, Submit & Popover Controls
-
-/// Prominent rounded-rectangle submit button matching the chat form controls' corner geometry.
-private struct ChatFormSubmitButton: View {
-    let title: String
-    let action: () -> Void
-    @Environment(\.isEnabled) private var enabled
-    init(_ title: String, action: @escaping () -> Void) {
-        self.title = title
-        self.action = action
-    }
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 14, weight: .medium))
-                .padding(.horizontal, 16)
-                .frame(minWidth: 96)
-                .frame(height: ChatFormMetrics.controlHeight)
-                .background { ChatFormControlMarker(id: "chat-form-submit") }
-        }
-        .buttonStyle(SolidActionButtonStyle(prominent: true, radius: ChatFormMetrics.submitCornerRadius))
-        .fixedSize()
-        .accessibilityLabel(title)
-        .accessibilityIdentifier("chat-form-submit")
-        .actionArrowCursor(enabled: enabled)
-    }
-}
 
 /// Crisp geometric clock glyph matching MingCute's 24pt/2pt round-stroke icon weight.
 struct ChatFormClockGlyph: View {

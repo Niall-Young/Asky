@@ -351,25 +351,8 @@ struct DataAndMCPSettingsView: View {
         }
     }
 
-    @ViewBuilder
     static func sourceIcon(_ source: DataSourceID) -> some View {
-        if source == .chrome || source == .memory {
-            DataSourceIcon(source: source)
-                .shadow(color: .black.opacity(source == .memory ? 0.22 : 0), radius: 1, x: 0, y: 1)
-                .overlay {
-                    DataSourceIcon(source: source)
-                        .frame(width: 24, height: 24)
-                        .scaleEffect(source == .chrome ? 1.14 : 1.4)
-                        .frame(width: 18, height: 18)
-                        .clipShape(Circle())
-                }
-        } else if source == .calendar {
-            LauncherFunctionIcon(kind: .calendar)
-        } else if let command = AgentCapabilityCatalog.commandIcon(for: source) {
-            LauncherFunctionIcon(kind: command)
-        } else {
-            DataSourceIcon(source: source)
-        }
+        DataSourceIcon(source: source, placement: .settings)
     }
 
     // MARK: - Asky MCP

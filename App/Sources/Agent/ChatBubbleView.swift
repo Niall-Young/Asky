@@ -482,7 +482,7 @@ struct ChatBubble: View {
                             topSpacing: AgentLayout.linkedBubbleSpacing,
                             messageID: item.id,
                             onVisibilityChange: { linkCardVisible = $0 },
-                            onCopy: { model.showToast(NSLocalizedString("已复制", comment: ""), kind: .success) },
+                            onCopy: richCopyFeedbackAction,
                             onReply: { model.addQuote(ChatLinkCard.replyQuoteText(for: link), sourceMessageID: item.id, kind: .reply) }
                         )
                     }
@@ -514,8 +514,9 @@ struct ChatBubble: View {
                 connectsAbove: connectsTextToLink,
                 connectsBelow: grouping.connectsBelow && linkCardReaction == nil
             )
-            let bubbleShape = textGrouping.shape(for: .leading)
-            let hasForm = !item.isStreaming && ChatReplyContent.resolve(item.text).form != nil
+            let reply = item.isStreaming ? nil : ChatReplyContent.resolve(item.text)
+            let hasForm = reply?.form != nil
+            let surface = ChatCardReplySurface(textGrouping, structured: reply?.usesCardSurface == true)
             let linkTopSpacing: CGFloat = item.userReaction == nil
                 ? AgentLayout.linkedBubbleSpacing
                 : AgentLayout.groupInternalSpacing
@@ -528,7 +529,7 @@ struct ChatBubble: View {
                             active: hasForm && model.formIsActive(item.id), submit: { model.submitForm(item.id) })
                             .environment(\.chatQuoteAction, item.isStreaming ? nil : { model.addQuote($0, sourceMessageID: item.id) })
                             .environment(\.chatCopyFeedbackAction, selectionCopyFeedbackAction)
-                            .environment(\.chatRichCopyToastAction, { model.showToast(L10n.text("复制成功"), kind: .success) })
+                            .environment(\.chatRichCopyToastAction, richCopyFeedbackAction)
                             .environment(\.chatBubbleContextActions, contextActions)
                             .environment(\.chatMarkdownInBubble, true)
                             .multilineTextAlignment(.leading)
@@ -536,14 +537,11 @@ struct ChatBubble: View {
                             .background {
                                 TranscriptPositionMarker(prefix: "transcript-reply-", id: item.id)
                             }
-                            .padding(.horizontal, AgentLayout.messageHorizontalInset).padding(.vertical, AgentLayout.messageVerticalInset)
-                            .background {
-                                bubbleShape.fill(SolidWindowPalette.chatBubble(scheme))
-                            }
+                            .chatCardReply(surface, scheme: scheme)
                             .overlay {
                                 ReplyRevealRippleOverlay(
                                     messageID: item.id,
-                                    cornerRadii: textGrouping.cornerRadii(for: .leading)
+                                    cornerRadii: surface.shape.cornerRadii
                                 )
                             }
                             .overlay(alignment: .bottomTrailing) {
@@ -629,7 +627,7 @@ struct ChatBubble: View {
                             allowsCopy: true,
                             messageID: item.id,
                             onVisibilityChange: { linkCardVisible = $0 },
-                            onCopy: { model.showToast(NSLocalizedString("已复制", comment: ""), kind: .success) },
+                            onCopy: richCopyFeedbackAction,
                             onReply: linkReplyAction,
                             onShare: linkShareAction
                         )
@@ -639,13 +637,13 @@ struct ChatBubble: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         case .toolNarration:
             let contextActions = item.isStreaming ? nil : assistantContextActions
-            let bubbleShape = grouping.shape(for: .leading)
+            let surface = ChatCardReplySurface(grouping, structured: !item.isStreaming && ChatCardReplySurface.hasRichBlock(item.text))
             HStack(alignment: .center, spacing: AgentLayout.sideActionSpacing) {
                 MaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {
                     ChatMarkdownView(text: item.text, isStreaming: item.isStreaming).equatable()
                         .environment(\.chatQuoteAction, item.isStreaming ? nil : { model.addQuote($0, sourceMessageID: item.id) })
                         .environment(\.chatCopyFeedbackAction, selectionCopyFeedbackAction)
-                        .environment(\.chatRichCopyToastAction, { model.showToast(L10n.text("复制成功"), kind: .success) })
+                        .environment(\.chatRichCopyToastAction, richCopyFeedbackAction)
                         .environment(\.chatBubbleContextActions, contextActions)
                         .environment(\.chatMarkdownInBubble, true)
                         .multilineTextAlignment(.leading)
@@ -653,15 +651,11 @@ struct ChatBubble: View {
                         .background {
                             TranscriptPositionMarker(prefix: "transcript-reply-", id: item.id)
                         }
-                        .padding(.horizontal, AgentLayout.messageHorizontalInset)
-                        .padding(.vertical, AgentLayout.messageVerticalInset)
-                        .background {
-                            bubbleShape.fill(SolidWindowPalette.chatBubble(scheme))
-                        }
+                        .chatCardReply(surface, scheme: scheme)
                         .overlay {
                             ReplyRevealRippleOverlay(
                                 messageID: item.id,
-                                cornerRadii: grouping.cornerRadii(for: .leading)
+                                cornerRadii: surface.shape.cornerRadii
                             )
                         }
                         .overlay(alignment: .bottomTrailing) {
@@ -737,7 +731,7 @@ struct ChatBubble: View {
                             timestamp: item.completedAt ?? item.createdAt,
                             currentReaction: resultReaction,
                             accentColor: SolidWindowPalette.actionFill(scheme),
-                            cornerRadii: resultGrouping.cornerRadii(for: .leading, outerRadius: ToolResultCardView.cardCornerRadius),
+                            cornerRadii: ChatCardTokens.cornerRadii(for: resultGrouping),
                             bubblePopover: bubblePopover,
                             onSelectReaction: { model.toggleCardReaction($0, for: item.id, cardID: resultCardID) },
                             onClearReaction: { model.setCardReaction(nil, for: item.id, cardID: resultCardID) },
@@ -755,6 +749,7 @@ struct ChatBubble: View {
                             ) { action in
                                 model.performCardAction(action)
                             }
+                            .environment(\.chatRichCopyToastAction, richCopyFeedbackAction)
                         }
                     }
                     if !item.generatedFiles.isEmpty {
@@ -799,11 +794,7 @@ struct ChatBubble: View {
                                     timestamp: item.completedAt ?? item.createdAt,
                                     currentReaction: fileReaction,
                                     accentColor: SolidWindowPalette.actionFill(scheme),
-                                    cornerRadii: fileGrouping.cornerRadii(
-                                        for: .leading,
-                                        outerRadius: ChatGeneratedFileCard.cardCornerRadius,
-                                        linkedRadius: ChatGeneratedFileCard.linkedCornerRadius
-                                    ),
+                                    cornerRadii: ChatCardTokens.cornerRadii(for: fileGrouping),
                                     bubblePopover: bubblePopover,
                                     topSpacing: fileTopSpacing,
                                     onSelectReaction: { model.toggleCardReaction($0, for: item.id, cardID: fileCardID) },
@@ -849,6 +840,10 @@ struct ChatBubble: View {
         )
     }
 
+    private var richCopyFeedbackAction: () -> Void {
+        { model.showToast(L10n.text("复制成功"), kind: .success) }
+    }
+
     private var selectionCopyFeedbackAction: () -> Void {
         { model.showToast(NSLocalizedString("已复制", comment: ""), kind: .success) }
     }
@@ -882,7 +877,7 @@ struct ChatBubble: View {
             .environment(\.sentCapabilities, inline.badges)
             .environment(\.chatQuoteAction, { model.addQuote($0, sourceMessageID: item.id) })
             .environment(\.chatCopyFeedbackAction, selectionCopyFeedbackAction)
-            .environment(\.chatRichCopyToastAction, { model.showToast(L10n.text("复制成功"), kind: .success) })
+            .environment(\.chatRichCopyToastAction, richCopyFeedbackAction)
             .environment(\.chatMarkdownInBubble, true)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
@@ -908,13 +903,7 @@ struct ChatStatusBubble: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .foregroundStyle(isError ? ThemeColor.kWarning : ThemeColor.kText)
-            .padding(.horizontal, AgentLayout.messageHorizontalInset)
-            .padding(.vertical, AgentLayout.messageVerticalInset)
-            .background {
-                grouping.shape(for: .leading).fill(isError
-                    ? ThemeColor.kBackgroundWarningSubtle.color(for: scheme)
-                    : SolidWindowPalette.chatBubble(scheme))
-            }
+            .chatCardMessage(grouping.shape(for: .leading), scheme: scheme, warning: isError)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

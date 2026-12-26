@@ -58,6 +58,8 @@ elif "--avatar" in sys.argv:
     test_source = "AgentAvatarRegression.swift"
 elif "--image-gallery" in sys.argv:
     test_source = "ChatImageGalleryRegression.swift"
+elif "--card-catalog" in sys.argv:
+    test_source = "ChatCardCatalogRegression.swift"
 elif "--link-card" in sys.argv:
     test_source = "ChatLinkCardRegression.swift"
 elif "--transcript-scroll" in sys.argv:
@@ -66,12 +68,15 @@ elif "--composer-model" in sys.argv:
     test_source = "ComposerModelRegression.swift"
 test_files = [root / "App/Tests" / test_source]
 if test_source == "AgentReplyRegression.swift":
-    test_files += [root / "App/Tests/AgentReactionRegression.swift", root / "App/Tests/ApprovalMenuRegression.swift"]
+    test_files += [root / "App/Tests/AgentReactionRegression.swift", root / "App/Tests/ApprovalMenuRegression.swift",
+                   root / "App/Tests/ChatCardTemplateRegression.swift"]
 reused, link_args = built_app_link_args(root, derived_data, products, sources, test_files)
 if not reused:
     command += ["-whole-module-optimization"]
 command += link_args
 artifacts = derived_data / "AgentReplyRegression" if "ASKY_DERIVED_DATA" in os.environ else root / "build"
+if test_source == "ChatCardCatalogRegression.swift":
+    artifacts = artifacts / "CardCatalog"
 artifacts.mkdir(parents=True, exist_ok=True)
 binary = artifacts / "agent-reply-regression"
 command += ["-lsqlite3", "-lcurl", "-o", str(binary)]
@@ -87,6 +92,10 @@ executable = bundle / "MacOS/AgentReplyRegression"
 executable.unlink(missing_ok=True)
 shutil.copy2(binary, executable)
 shutil.copy2(products / "Asky.app/Contents/Resources/Assets.car", bundle / "Resources/Assets.car")
+if test_source == "ChatCardCatalogRegression.swift":
+    resources = products / "Asky.app/Contents/Resources"
+    shutil.copytree(resources / "zh-Hans.lproj", bundle / "Resources/zh-Hans.lproj", dirs_exist_ok=True)
+    shutil.copy2(resources / "AskyNative.icns", bundle / "Resources/AskyNative.icns")
 if test_source in ("AgentAvatarRegression.swift", "CalendarStreamRegression.swift"):
     for localization in (products / "Asky.app/Contents/Resources").glob("*.lproj"):
         shutil.copytree(localization, bundle / "Resources" / localization.name, dirs_exist_ok=True)

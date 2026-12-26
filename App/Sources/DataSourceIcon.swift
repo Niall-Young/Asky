@@ -1,69 +1,76 @@
 import SwiftUI
 import Contracts
+import Theme
 import ToolService
 
-/// Application identities share native artwork across search, settings and tool records.
+/// Cards and settings share source identities. Settings prefers its calendar and contacts commands.
 struct DataSourceIcon: View {
-    let source: DataSourceID
+    enum Placement { case card, settings }
+    let source: DataSourceID?
+    var placement: Placement = .card
 
     @State private var loaded: (LauncherArtworkRequest, NSImage)?
+    @Environment(\.colorScheme) private var scheme
+
+    static func commandIcon(for source: DataSourceID) -> LauncherFunctionIcon.Kind? {
+        switch source {
+        case .snippets: .snippets
+        case .calendar: .calendar
+        case .contacts: .contacts
+        case .askySettings: .calculator
+        case .quicklinks: .quickLinks
+        case .windowManagement: .windowManagement
+        case .systemActions: .systemActions
+        case .clipboard: .clipboard
+        case .memory, .conversations: .ai
+        case .web: .link
+        case .plugins: .plugin
+        case .notepad: .notepad
+        case .launcher: .applications
+        case .reminders, .notes, .chrome, .shortcuts, .messages, .terminal, .maps: nil
+        }
+    }
 
     var body: some View {
-        let request = artworkRequest
+        let command = source.flatMap(Self.commandIcon)
+        let bundle = source.flatMap(ToolService.dataSourceApplicationBundleID)
+        let request: LauncherArtworkRequest? = placement == .settings && command != nil
+            ? nil : bundle.map { .application(bundleID: $0) }
         let warm = request.flatMap { ToolService.cachedLauncherPresentation(for: $0)?.icon }
         Group {
             if let icon = warm ?? (loaded?.0 == request ? loaded?.1 : nil) {
                 Image(nsImage: icon).renderingMode(.original).resizable().scaledToFit()
+            } else if source == .chrome {
+                Image("Browser-chrome").renderingMode(.original).resizable().scaledToFit()
+            } else if let command, source != .plugins || placement == .settings {
+                LauncherFunctionIcon(kind: command)
             } else {
-                Image(mingCute: fallbackSymbol).resizable().scaledToFit()
+                // A plugin category logo would misidentify an individual external tool.
+                Image(mingCute: fallbackSymbol, size: 14)
+                    .foregroundStyle(ThemeColor.kIconSubtle.color(for: scheme))
+                    .frame(width: ChatCardTokens.headerIconSize, height: ChatCardTokens.headerIconSize)
+                    .background(ThemeColor.kInteractionHover.color(for: scheme),
+                                in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
         }
         .task(id: request) {
-            guard let request, let image = await ToolService.loadLauncherPresentation(for: request)?.icon,
+            guard let request, warm == nil, let image = await ToolService.loadLauncherPresentation(for: request)?.icon,
                   !Task.isCancelled else { return }
             loaded = (request, image)
         }
     }
 
-    private var artworkRequest: LauncherArtworkRequest? {
-        switch source {
-        case .calendar: .application(bundleID: "com.apple.iCal")
-        case .reminders: .application(bundleID: "com.apple.reminders")
-        case .notes: .application(bundleID: "com.apple.Notes")
-        case .contacts: .application(bundleID: "com.apple.AddressBook")
-        case .chrome: .application(bundleID: SearchBrowser.chrome.bundleID)
-        case .shortcuts: .application(bundleID: "com.apple.shortcuts")
-        case .messages: .application(bundleID: "com.apple.MobileSMS")
-        case .maps: .application(bundleID: "com.apple.Maps")
-        case .terminal: .application(bundleID: "com.apple.Terminal")
-        case .memory, .askySettings, .conversations, .launcher: .file(path: Bundle.main.bundlePath)
-        default: nil
-        }
-    }
-
     private var fallbackSymbol: String {
         switch source {
-        case .calendar: "calendar"
         case .reminders: "checklist"
         case .notes: "note.text"
-        case .contacts: "person.crop.circle"
-        case .chrome: "globe"
         case .shortcuts: "square.stack.3d.up"
         case .messages: "message"
         case .terminal: "terminal"
         case .maps: "map"
-        case .web: "globe"
-        case .clipboard: "doc.on.clipboard"
         case .plugins: "puzzlepiece.extension"
-        case .memory: "brain"
-        case .snippets: "doc.text"
-        case .quicklinks: "link"
-        case .windowManagement: "layout_4_line"
-        case .systemActions: "bolt"
-        case .askySettings: "gearshape"
-        case .notepad: "note.text"
-        case .conversations: "bubble.left"
-        case .launcher: "magnifyingglass"
+        case nil, .calendar, .contacts, .chrome, .memory, .clipboard, .web, .snippets, .quicklinks,
+             .windowManagement, .systemActions, .askySettings, .notepad, .conversations, .launcher: "tool"
         }
     }
 }

@@ -49,7 +49,7 @@ public enum GeneratedFileService {
         return MessageClipboard.copy(text)
     }
 
-    public static func canCopyTextContent(of url: URL) -> Bool {
+    nonisolated public static func canCopyTextContent(of url: URL) -> Bool {
         guard FileManager.default.fileExists(atPath: url.path) else { return false }
         let ext = url.pathExtension.lowercased()
         if ["pdf", "docx", "rtf"].contains(ext) { return true }

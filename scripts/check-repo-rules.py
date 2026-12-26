@@ -2161,6 +2161,304 @@ def check_subagent_and_parallel_invariants(root: Path) -> list[str]:
     return errors
 
 
+_CARD_TEMPLATES = Path('App/Sources/Agent/CardTemplates')
+_CARD_DECL = re.compile(r'\bstruct\s+((?:Chat|ToolResult|AI|Assistant)\w*Card(?:View)?)\b[^{]*:\s*(?:SwiftUI\.)?View\b[^{]*\{')
+_CARD_CATALOG = Path('App/Tests/ChatCardCatalogRegression.swift')
+
+
+def _card_catalog_errors(root: Path) -> list[str]:
+    """Check source fixtures even on hosts without an Xcode build. The renderer also checks mounted samples."""
+    errors = []
+    catalog = root / _CARD_CATALOG
+    samples = _swift_code(catalog.read_text(encoding='utf-8')) if catalog.is_file() else ''
+    contracts = (
+        ('Packages/KulaCore/Sources/Contracts/ToolResultCard.swift', 'Kind',
+         r'\bcard\s*\(\s*"[^"]*"\s*,\s*\.(\w+)\s*,', 'ToolResultCard.Kind'),
+        ('App/Sources/ChatForm.swift', 'Kind', r'\bfield\s*\(\s*\.(\w+)\s*,', 'ChatForm.Field.Kind'),
+        ('Packages/KulaCore/Sources/Contracts/Tools.swift', 'DataSourceID',
+         r'\.(\w+)\s*:\s*"', 'DataSourceID'),
+    )
+    renderers = {
+        'ToolResultCard.Kind': ('ToolResultCardView.swift', r'\w+\.kind'),
+        'ChatForm.Field.Kind': ('ChatFormView.swift', r'\w+\.type'),
+        'DataSourceID': ('DataSourceIcon.swift', r'source'),
+    }
+    for rel, enum, fixture, label in contracts:
+        path = root / rel
+        if not path.is_file():
+            continue
+        code = _swift_code(path.read_text(encoding='utf-8'))
+        # Only the first Kind belongs to the card. Action.Kind and decoder switches are independent.
+        declaration = re.search(r'\benum\s+' + enum + r'\b([^{]*)\{', code)
+        if not declaration or 'CaseIterable' not in declaration[1]:
+            errors.append(f'{rel}:1: [E36] {label} must be CaseIterable for catalog coverage.')
+            continue
+        start = declaration.end() - 1
+        body = code[start:_skip_balanced(code, start, '{', '}')]
+        cases = set()
+        for match in re.finditer(r'\bcase\s+(\w+(?:\s*=\s*"[^"]*")?(?:\s*,\s*\w+(?:\s*=\s*"[^"]*")?)*)', body):
+            cases.update(part.split('=')[0].strip() for part in match[1].split(','))
+        missing = cases - set(re.findall(fixture, samples))
+        if missing or not cases:
+            names = ', '.join(sorted(missing)) or 'no cases found'
+            errors.append(f'{_CARD_CATALOG}:1: [E36] Missing real {label} samples: {names}.')
+        # A sample alone cannot satisfy E36. Each renderer must explicitly handle every case.
+        filename, subject = renderers[label]
+        renderer = Path('App/Sources') / filename
+        if not (root / renderer).is_file():
+            continue
+        code = _swift_code((root / renderer).read_text(encoding='utf-8'))
+        switches = _find_type_body(code, re.compile(r'\bswitch\s+' + subject + r'\s*\{'))
+        if not switches:
+            errors.append(f'{renderer}:1: [E36] Missing exhaustive {label} rendering switch.')
+        for _, block, offset in switches:
+            patterns = re.findall(r'\bcase\s+([^:{}]+):', block)
+            handled = set(re.findall(r'\.(\w+)', ' '.join(patterns)))
+            if cases - handled:
+                line = code.count('\n', 0, offset) + 1
+                names = ', '.join(sorted(cases - handled))
+                errors.append(f'{renderer}:{line}: [E36] Missing {label} rendering cases: {names}.')
+    return errors
+
+
+_CARD_TITLE_MARKS = re.compile(r'[?？¿!！¡·]|[。.]$')
+
+
+def _card_title_errors(root: Path, rel: Path, source: str) -> list[str]:
+    """Read only display-title expressions, never document content, form questions or detail labels."""
+    code = _swift_code(source)
+    ranges = []
+    if rel.name == 'ConfirmationCenter.swift':
+        for _, body, offset in _find_type_body(code, re.compile(r'\bfunc\s+title\s*\([^{]*\{')):
+            ranges.append((offset, offset + len(body)))
+    for _, body, offset in _find_type_body(code, re.compile(
+            r'\b(?:func|var)\s+\w*(?:headerTitle|categoryTitle)\b[^{\n]*\{', re.I)):
+        ranges.append((offset, offset + len(body)))
+    for match in re.finditer(r'(?:\bChatCardTitle\s*)?\.(?:plain|fileName)\s*\(', code):
+        if 'ChatCard' in code:
+            ranges.append((match.end(), _skip_balanced(code, match.end() - 1, '(', ')')))
+    title_assignment = r'\b(?:headerTitle|categoryTitle)\s*(?::\s*String\s*)?[:=]\s*'
+    if 'ChatCardHeader(' in code or rel.name in ('ApprovalCardPresentation.swift', 'ToolResultCardView.swift'):
+        title_assignment += r'|\b(?:let|var)\s+title\s*(?::\s*String\s*)?=\s*'
+    for match in re.finditer(title_assignment + r'|ChatCardHeader\s*\(\s*title\s*:\s*', code):
+        # Include ternary branches and concatenated literals on the title line.
+        ranges.append((match.end(), match.end() + len(re.split(r'\n|,\s*\w+\s*:', code[match.end():], 1)[0])))
+    errors = []
+    keys = set()
+    for match in _SWIFT_NONCODE.finditer(source):
+        if not match[0].startswith('"') or not any(a <= match.start() < b for a, b in ranges):
+            continue
+        value = match[0][1:-1].strip()
+        if _CARD_TITLE_MARKS.search(value):
+            line = source.count('\n', 0, match.start()) + 1
+            errors.append(f'{rel}:{line}: [E36] Remove punctuation and middle dots from card titles.')
+        if value:
+            keys.add(value)
+    if keys:
+        core = rel.name == 'ToolResultCard.swift'
+        folder = root / ('Packages/KulaCore/Sources/Contracts/Resources' if core else 'App/Resources')
+        for path in folder.glob('*.lproj/' + ('Core.strings' if core else 'Localizable.strings')):
+            for key, text in STRINGS_ENTRY.findall(path.read_text(encoding='utf-8')):
+                if key in keys and _CARD_TITLE_MARKS.search(text.strip()):
+                    errors.append(f'{path.relative_to(root)}:1: [E36] Remove punctuation from card title "{key}".')
+    return errors
+
+
+def _card_item_count(code: str, start: int, opening: str = '[', closing: str = ']') -> int:
+    """Count top-level items, ignoring commas in nested calls, closures and strings."""
+    end = _skip_balanced(code, start, opening, closing) - 1
+    index = start + 1
+    count = 0
+    new_item = True
+    pairs = {'(': ')', '{': '}', '[': ']'}
+    while index < end:
+        ch = code[index]
+        if ch == ',':
+            new_item = True
+        elif not ch.isspace():
+            count += int(new_item)
+            new_item = False
+        index = _skip_balanced(code, index, ch, pairs[ch]) if ch in pairs else index + 1
+    return count
+
+
+def _card_style_errors(rel: Path, source: str) -> list[str]:
+    code = _swift_code(source)
+    errors = []
+
+    def reject(offset: int, message: str) -> None:
+        line = code.count('\n', 0, offset) + 1
+        errors.append(f'{rel}:{line}: [E36] {message}')
+
+    # This palette entry is exclusive to AI bubbles. Check every Swift file, regardless of filename.
+    if rel != _CARD_TEMPLATES / 'ChatCardTokens.swift':
+        for match in re.finditer(r'\bSolidWindowPalette\s*\.\s*chatBubble\b', code):
+            reject(match.start(), 'Use ChatCardShell instead of applying the AI bubble material directly.')
+
+    exhaustive = {
+        'App/Sources/ToolResultCardView.swift': r'(?:model|displayCard)\.kind',
+        'App/Sources/DataSourceIcon.swift': r'source',
+        'App/Sources/ChatFormView.swift': r'(?:field\.)?type',
+    }.get(rel.as_posix())
+    if exhaustive:
+        switches = re.compile(r'\bswitch\s+' + exhaustive + r'\s*\{')
+        for _, block, offset in _find_type_body(code, switches):
+            if re.search(r'\bdefault\s*:', block):
+                reject(offset, 'Map each kind or source explicitly. A default branch hides new cases.')
+
+    template = _CARD_TEMPLATES in rel.parents
+    # Within Agent, an unprefixed card is still part of the transcript.
+    agent = Path('App/Sources/Agent') in rel.parents
+    declaration = re.compile(r'\bstruct\s+(\w*Card(?:View)?)\b[^{]*:\s*(?:SwiftUI\.)?View\b[^{]*\{') if agent else _CARD_DECL
+    card_types = _find_type_body(code, declaration)
+    named_card = re.match(r'(?:Chat|ToolResult|Assistant|AI)\w*Card', rel.stem)
+    rich_bar = rel == Path('App/Sources/ChatRichBlockActionBar.swift')
+    form = rel == Path('App/Sources/ChatFormView.swift')
+    if not (template or named_card or card_types or form or rich_bar or (agent and 'Card' in rel.stem)
+            or re.search(r'\bChatCard(?:Shell|Header|HeaderTrailing|Footer|ActionButton)\b', code)):
+        return errors
+
+    # Only the existing link cover has independently clipped stages. The share renderer draws an export canvas.
+    link = rel == Path('App/Sources/ChatLinkCard.swift')
+    share = rel == Path('App/Sources/ChatShareCard.swift')
+    for declaration, body, offset in card_types:
+        if link and declaration[1] == 'ChatLinkCard':
+            continue
+        if not re.search(r'\bChatCardShell\s*\(', body):
+            reject(offset, f'{declaration[1]} must compose ChatCardShell with a typed header and action bar.')
+    if not template and not link:
+        for match in re.finditer(r'\bUnevenRoundedRectangle\s*\(|\bChatCardTokens\s*\.\s*background\s*\(', code):
+            reject(match.start(), 'Card material and grouped corners belong to ChatCardShell.')
+    if not (template or link or share or form):
+        for match in re.finditer(r'\.padding\s*\(\s*\.(?:bottom|vertical)\s*,\s*\d', code):
+            reject(match.start(), 'Leave the bottom inset to ChatCardShell.')
+
+    for match in re.finditer(r'\.iconActions\s*\(\s*\[|ChatRichBlockActionBar\s*\(\s*actions:\s*\[', code):
+        if not 1 <= _card_item_count(code, match.end() - 1) <= 3:
+            reject(match.start(), 'Use one to three pure header icons.')
+    for match in re.finditer(r'\.decision\s*\(', code):
+        end = _skip_balanced(code, match.end() - 1, '(', ')')
+        args = code[match.end():end]
+        if re.match(r'\s*(?:let|var)\b', args):
+            continue  # Enum pattern in a switch, not a decision constructor.
+        secondary = re.search(r'\bsecondary\s*:\s*\[', args)
+        if (len(re.findall(r'\bprimary\s*:', args)) != 1 or
+                secondary and _card_item_count(code, match.end() + secondary.end() - 1) > 2):
+            reject(match.start(), 'A decision requires one primary and at most two secondary actions.')
+    if rel != _CARD_TEMPLATES / 'ChatCardActions.swift':
+        for match in re.finditer(r'\bChatCardAction(?:Bar|Button|Role)\b|\brole\s*:\s*\.(?:primary|secondary)\b', code):
+            reject(match.start(), 'Choose ChatCardFooter instead of assigning a button role or layout.')
+    for match in re.finditer(r'\.(?:stacked|inlinePair|single)\s*\(', code):
+        count = _card_item_count(code, match.end() - 1, '(', ')')
+        if count > (1 if 'single' in match[0] else 2):
+            reject(match.start(), 'Passive footers allow one or two actions.')
+    for match in re.finditer(r'\.copyIcon\b|\bChatCardHeader\s*\(\s*title\s*:\s*"', code):
+        reject(match.start(), 'Use a typed ChatCardTitle and iconActions.')
+    if not template and not (link or share or form or rich_bar):
+        for match in re.finditer(r'\bLinearGradient\s*\(|\.mask\s*[(\{]|\.background\s*[(\{]', code):
+            reject(match.start(), 'Use a shared ChatCardBody style for card interiors.')
+    if rel == _CARD_TEMPLATES / 'ChatCardActions.swift':
+        if not re.search(r'precondition\s*\(\s*secondary\.count\s*<=\s*2\b', code):
+            reject(0, 'Enforce at most two secondary actions at runtime.')
+        for match in re.finditer(r'\.primary\b', code):
+            line = code[code.rfind('\n', 0, match.start()) + 1:match.start()].strip()
+            if line not in ('case', 'return [(primary,'):
+                reject(match.start(), 'Only the first decision action may be primary.')
+    if rel == _CARD_TEMPLATES / 'ChatCardBody.swift':
+        stops = re.findall(r'\blocation:\s*([\d.]+)', code)
+        if stops != ['0.54', '0.74', '0.90', '1']:
+            reject(0, 'Keep the four shared preview fade stops.')
+    if rich_bar and 'struct ChatRichBlockActionBar' in code:
+        if not re.search(r'precondition\(\(1\.\.\.3\)\.contains\(actions\.count\)', code):
+            reject(0, 'Limit dynamic header actions to one to three icons.')
+
+    # No blanket exemption for buttons in Diff. Only its comparison lines may use negative ink.
+    for match in re.finditer(r'\.\s*(?:destructive|red|systemRed)\b', code):
+        reject(match.start(), 'Card actions must use primary or secondary. Use semantic colors for diff lines.')
+    for match in re.finditer(r'\.\s*k(?:Text|Background|Icon)Negative\w*\b', code):
+        if rel == _CARD_TEMPLATES / 'ChatCardDiffView.swift' and 'case .removed:' in code[code.rfind('\n', 0, match.start())+1:match.start()]:
+            continue
+        if rel == _CARD_TEMPLATES / 'ChatCardSurfaces.swift' and re.search(
+            r'Text\(verbatim:\s*"\*"\)\s*\.font\([^\n]+\)\s*\.foregroundStyle\(ThemeColor$',
+            source[:match.start()]
+        ):
+            continue  # Required-field asterisk, never a button.
+        reject(match.start(), 'Negative color is reserved for removed diff lines and required-field markers.')
+
+    # Icon-only link/share controls are independent of the typed header. Still inspect any new header there.
+    headers = _find_type_body(code, re.compile(r'(?i)\b(?:var|func|struct)\s+\w*header\w*[^{]*\{'))
+    for match in re.finditer(r'\bImage\s*\(\s*mingCute\s*:', code):
+        if rich_bar and re.match(r'Image\s*\(\s*mingCute:\s*[^,]+,\s*size:\s*14\s*\)', code[match.start():]):
+            continue
+        if (link or share or form) and not any(i <= match.start() < i + len(body) for _, body, i in headers):
+            continue
+        reject(match.start(), 'Use ChatCardIcon instead of a raw MingCute glyph.')
+
+    menus = _find_type_body(code, re.compile(r'\.contextMenu\s*\{'))
+    for match in re.finditer(r'\bButton\s*[({]', code):
+        if any(i <= match.start() < i + len(body) for _, body, i in menus):
+            continue
+        start = match.end() - 1
+        end = _skip_balanced(code, start, code[start], ')' if code[start] == '(' else '}')
+        label = re.match(r'\s*(?:label\s*:\s*)?\{', code[end:])
+        if label:
+            end = _skip_balanced(code, end + label.end() - 1, '{', '}')
+        text = _swift_strip_comments(source[start:end])
+        if re.search(r'"\s*(?:复制|複製|copy\b)', text, re.I):
+            reject(match.start(), 'Use ChatCardHeaderTrailing.iconActions for top-right Copy.')
+        elif not (link or share or form or rich_bar or rel == _CARD_TEMPLATES / 'ChatCardActions.swift'):
+            reject(match.start(), 'Use ChatCardFooter or the typed iconActions slot.')
+
+    if rel == _CARD_TEMPLATES / 'ChatCardSlots.swift':
+        if re.search(r'\bstruct\s+ChatCardHeader\s*<|@ViewBuilder\s+(?:icon|trailing)\b', code):
+            reject(0, 'Header icons and accessories must use closed enums, not View builders.')
+    if rel == _CARD_TEMPLATES / 'ChatCardTokens.swift':
+        for token, value in {'standardMaxWidth': 360, 'outerCornerRadius': 24, 'linkedCornerRadius': 6,
+                             'horizontalPadding': 16, 'bottomPadding': 16, 'dividerHeight': 1,
+                             'headerIconSize': 24}.items():
+            if not re.search(rf'\blet\s+{token}\s*:\s*CGFloat\s*=\s*{value}\s*$', code, re.M):
+                reject(0, f'ChatCardTokens.{token} must remain {value} pt.')
+    if rel == _CARD_TEMPLATES / 'ChatCardShell.swift':
+        bottom = re.findall(r'\.padding\s*\(\s*\.bottom\s*,\s*([^)]+)\)', code)
+        if bottom != ['headerGap', 'ChatCardTokens.bottomPadding']:
+            reject(0, 'Apply the shared bottom inset exactly once outside optional slots.')
+    return errors
+
+
+def check_chat_card_templates(root: Path) -> list[str]:
+    """Rule E36: typed chat card surfaces, neutral actions and exhaustive catalog fixtures."""
+    errors = _card_catalog_errors(root)
+    result = Path('Packages/KulaCore/Sources/Contracts/ToolResultCard.swift')
+    if (root / result).is_file():
+        errors.extend(_card_title_errors(root, result, (root / result).read_text(encoding='utf-8')))
+    required_bodies = {
+        'Agent/CardTemplates/ChatCardShell.swift': ('openContent',),
+        'Agent/CardTemplates/ChatCardFilePreview.swift': ('fadedInsetPreview', 'mediaStage'),
+        'Agent/CardTemplates/ChatCardChangeBlocks.swift': ('tintedDataBlock',),
+        'Agent/CardTemplates/ChatCardDiffView.swift': ('tintedDataBlock',),
+        'ChatLinkCard.swift': ('fadedInsetPreview', 'mediaStage'),
+        'ChatImageGallery.swift': ('mediaStage',),
+        'ChatMarkdownView.swift': ('tintedDataBlock',),
+        'ChatMarkdownTableView.swift': ('tintedDataBlock',),
+        'ChatFormView.swift': ('interactiveForm',),
+    }
+    for path in sorted((root / 'App/Sources').rglob('*.swift')):
+        source = path.read_text(encoding='utf-8')
+        required = required_bodies.get(path.relative_to(root / 'App/Sources').as_posix(), ())
+        if required and re.search(r'\bstruct\s+\w+\b', source):
+            code = _swift_code(source)
+            for style in required:
+                if not re.search(r'\.' + style + r'\b', code):
+                    errors.append(f'{path.relative_to(root)}:1: [E36] Use ChatCardBody style .{style}.')
+        if 'ChatCard' in source or 'Card' in path.stem or path.name == 'ConfirmationCenter.swift':
+            errors.extend(_card_title_errors(root, path.relative_to(root), source))
+        if ('Card' in source or 'Card' in path.name or 'chatBubble' in source
+                or path.name in ('DataSourceIcon.swift', 'ChatFormView.swift', 'ChatRichBlockActionBar.swift')
+                or _CARD_TEMPLATES in path.relative_to(root).parents):
+            errors.extend(_card_style_errors(path.relative_to(root), source))
+    return errors
+
+
 def run_all_checks(root: Path) -> list[str]:
     checks = [
         check_toolservice_boundary,
@@ -2195,6 +2493,7 @@ def run_all_checks(root: Path) -> list[str]:
         check_gui_drawing_and_recursion_safety,
         check_voice_permissions,
         check_subagent_and_parallel_invariants,
+        check_chat_card_templates,
     ]
     errors: list[str] = []
     for check in checks:
@@ -2210,7 +2509,7 @@ def main() -> int:
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
-    print('PASS: all repository rule checks passed (E1-E35)')
+    print('PASS: all repository rule checks passed (E1-E36)')
     return 0
 
 

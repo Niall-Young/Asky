@@ -79,25 +79,6 @@ enum ChromeCapability: String, CaseIterable {
 }
 
 enum AgentCapabilityCatalog {
-    static func commandIcon(for source: DataSourceID) -> LauncherFunctionIcon.Kind? {
-        switch source {
-        case .snippets: .snippets
-        case .contacts: .contacts
-        case .askySettings: .calculator
-        case .quicklinks: .quickLinks
-        case .windowManagement: .windowManagement
-        case .systemActions: .systemActions
-        case .clipboard: .clipboard
-        case .memory: .ai
-        case .web: .link
-        case .plugins: .plugin
-        case .notepad: .notepad
-        case .conversations: .ai
-        case .launcher: .applications
-        default: nil
-        }
-    }
-
     static func tag(
         for source: DataSourceID,
         contextTitle: String? = nil,
@@ -355,11 +336,12 @@ struct CapabilityLogo: View {
     let size: CGFloat
 
     private var command: LauncherFunctionIcon.Kind? {
+        if tag.source == .calendar { return nil } // Mentions keep the native Calendar app icon.
         if tag.source == .snippets { return .snippetAsk }
         if tag.source == .chrome {
             return tag.id == ChromeCapability.bookmarks.rawValue ? .bookmark : nil
         }
-        return AgentCapabilityCatalog.commandIcon(for: tag.source)
+        return DataSourceIcon.commandIcon(for: tag.source)
     }
 
     @ViewBuilder private func commandLogo(_ kind: LauncherFunctionIcon.Kind) -> some View {
