@@ -36,6 +36,7 @@ public struct AgentHostConfig: Sendable {
     public var claudeIdleTimeout: Duration = .seconds(300)
     public var handshakeTimeout: Duration = .seconds(15)
     public var shutdownGrace: Duration = .seconds(2)
+    public var maxConcurrentTasksPerSession = 3
     public var maxToolRounds = 50
     public var maxSubtaskToolCalls = 160
     public init() {}
@@ -112,11 +113,13 @@ public actor AgentHost {
         var effects: [String: ToolEffect] = [:]
         var pending: [String: ToolExecutionProgress] = [:]
         var hasUnverifiedWrite = false
+        var startedWrite = false
         var onLateResult: LateResultHandler?
         var state: AgentTaskState = .starting
         var dispatched = false
         var lastErrorCategory: String?
     }
+    private var submissionOrder: [String] = []
     private var tasks: [String: TaskContext] = [:]
     private var pendingSteers: [String: [AgentRequest]] = [:]
     private var sessionFiles: [String: String] = [:]
@@ -191,6 +194,12 @@ public actor AgentHost {
         (process as? NativeRuntime)?.claude.forget()
     }
 
+    public func detachSuspendedSession(_ id: String) async -> [JSONValue] {
+        guard !tasks.values.contains(where: { $0.sessionID == id }), let runtime = process as? NativeRuntime else { return [] }
+        sessionFiles[id] = nil
+        return await runtime.detachSession(id)
+    }
+
     public func forgetSessions(_ ids: Set<String>) {
         (process as? NativeRuntime)?.codex.forget(ids)
         (process as? NativeRuntime)?.claude.forget(ids)
@@ -209,9 +218,9 @@ public actor AgentHost {
     public func steer(taskID explicitTaskID: String? = nil, request: AgentRequest) -> Bool {
         let targetID: String?
         if let explicitTaskID {
-            targetID = tasks[explicitTaskID] != nil ? explicitTaskID : nil
+            targetID = tasks[explicitTaskID]?.sessionID == request.sessionID ? explicitTaskID : nil
         } else {
-            targetID = tasks.first(where: { $0.value.sessionID == request.sessionID })?.key
+            targetID = submissionOrder.last { tasks[$0]?.sessionID == request.sessionID && tasks[$0]?.state.isTerminal == false }
         }
         guard let taskID = targetID, let ctx = tasks[taskID], !ctx.state.isTerminal else {
             return false
@@ -242,13 +251,15 @@ public actor AgentHost {
         // Use unbounded buffering so slow consumers never drop `.textDelta` or control events
         // (`.toolCall`, `.toolResult`, `.confirmationRequired`, `.taskState`).
         let (stream, cont) = AsyncStream<AgentEvent>.makeStream(bufferingPolicy: .unbounded)
-        if tasks.values.contains(where: { $0.sessionID == request.sessionID }) {
-            cont.yield(.error(taskID: request.taskID, CoreLocalization.text("当前会话已有任务正在处理，请等待完成后再试")))
+        let active = tasks.values.filter { $0.sessionID == request.sessionID && !$0.state.isTerminal }
+        if tasks[request.taskID] != nil || active.count >= config.maxConcurrentTasksPerSession {
+            cont.yield(.error(taskID: request.taskID, CoreLocalization.text("当前同时运行的任务已达上限，请稍候再发")))
             cont.finish()
             return stream
         }
         idleTask?.cancel()
         idleTask = nil
+        submissionOrder.append(request.taskID)
         tasks[request.taskID] = TaskContext(sessionID: request.sessionID, memoryContext: .init(request: request), continuation: cont, onLateResult: onLateResult)
         if let handler = turnLifecycleHandler {
             let taskID = request.taskID
@@ -259,6 +270,13 @@ public actor AgentHost {
         cont.yield(.taskState(taskID: request.taskID, .starting))
         Task { await self.dispatch(request) }
         return stream
+    }
+
+    /// Check the write boundary and cancel in one actor turn, before another tool can start.
+    public func cancelIfReadOnly(taskID: String) -> Bool {
+        guard let ctx = tasks[taskID], !ctx.startedWrite else { return false }
+        finish(taskID, .cancelled, interrupt: true)
+        return true
     }
 
     public func cancel(taskID: String) async {
@@ -484,6 +502,7 @@ public actor AgentHost {
         }
         // Custom handlers that cannot report the write boundary remain conservative.
         let progress = ToolExecutionProgress(assumeWriting: !tracksWriteStart && ctx.effects[tool] != .read)
+        if ctx.effects[tool] != .read { ctx.startedWrite = true }
         ctx.pending[callID] = progress
         tasks[taskID] = ctx
         let request = ActionRequest(requestID: callID, tool: tool, arguments: arguments, taskID: taskID,
@@ -549,6 +568,7 @@ public actor AgentHost {
     private func finish(_ taskID: String, _ final: AgentTaskState, interrupt: Bool = false) {
         pendingSteers.removeValue(forKey: taskID)
         guard let ctx = tasks.removeValue(forKey: taskID) else { return }
+        submissionOrder.removeAll { $0 == taskID }
         let outcomes = ctx.pending.map { callID, progress in
             let result = progress.stop(requestID: callID)
             toolTasks[callID]?.cancel()

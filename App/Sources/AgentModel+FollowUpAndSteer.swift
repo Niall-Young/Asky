@@ -160,7 +160,7 @@ extension AgentModel {
         }
     }
 
-    private func performSteer(with item: QueuedFollowUpItem) {
+    func performSteer(with item: QueuedFollowUpItem, target: String? = nil, preferLive: Bool = true) {
         guard let agent = app.agent else {
             appendTrimmed(ChatItem(id: UUID().uuidString, kind: .error, text: NSLocalizedString("AI 服务当前不可用，请稍后重试或重启 Asky", comment: "")))
             return
@@ -171,11 +171,12 @@ extension AgentModel {
         }
         guard !app.isCleaningConversationHistory else { return }
 
-        guard isRunning, let activeTaskID = taskID, let activeCID = conversationID else {
-            dispatchQueuedFollowUps([item], asMidRunFollowUp: false)
+        guard let activeTaskID = target ?? taskID, let lane = activeLanes[activeTaskID] else {
+            dispatchQueuedFollowUp(item)
             return
         }
 
+        let activeCID = lane.conversationID
         var steerContext: [ContextSnippet] = []
         if !item.quotes.isEmpty {
             steerContext.append(ContextSnippet(sourceID: "selected-quotes", text:
@@ -204,9 +205,26 @@ extension AgentModel {
 
         Task { @MainActor [weak self] in
             guard let self else { return }
+            let previousStream = lane.streamTask
+            if !preferLive || !lane.submitted {
+                lane.restarting = true
+                let cancelled: Bool
+                if lane.submitted {
+                    cancelled = await agent.cancelIfReadOnly(taskID: activeTaskID)
+                } else {
+                    lane.isStopped = true
+                    cancelled = true
+                }
+                if cancelled {
+                    lane.replyStream.reset()
+                    await previousStream?.value
+                    self.restart(item, original: lane.request)
+                    return
+                }
+                lane.restarting = false
+            }
             let accepted = await agent.steer(taskID: activeTaskID, request: steerRequest)
-            if accepted, self.taskID == activeTaskID, self.stoppedTaskID != activeTaskID,
-               !self.ledger.isTerminal(taskID: activeTaskID) {
+            if accepted, self.activeLanes[activeTaskID] === lane, !lane.isStopped {
                 do {
                     let message = try self.store.append(
                         conversationID: activeCID,
@@ -216,10 +234,12 @@ extension AgentModel {
                         presentation: self.presentation(for: item)
                     )
                     self.appendTrimmed(Self.item(message))
-                    self.reactionTarget = (message.id, activeCID)
-                    self.replyStream.discardDraft()
-                    self.pendingReply = nil
-                    self.streaming = ""
+                    lane.request.text += "\n" + item.text
+                    lane.narrationIDs.insert(message.id)
+                    lane.reactionTarget = (message.id, activeCID)
+                    lane.replyStream.discardDraft()
+                    lane.pendingReply = nil
+                    lane.streaming = ""
                     NotificationCenter.default.post(name: .usageDidChange, object: nil)
                 } catch {
                     self.appendTrimmed(ChatItem(id: UUID().uuidString, kind: .error, text: NSLocalizedString("保存消息失败，请稍后重试", comment: "")))
@@ -227,22 +247,15 @@ extension AgentModel {
                 return
             }
 
-            // Fallback when the previous turn has not yet obtained an active stream or is finishing:
-            // cancel safely and start a clean turn immediately with this follow-up.
-            if let runningID = self.taskID {
-                self.stoppedTaskID = runningID
-                _ = self.ledger.stop(taskID: runningID, currentComposerDraft: "")
-                self.syncLedgerFollowUps()
-                self.replyStream.reset()
-                self.clearLongWaitStatus()
-                let previousStream = self.streamTask
-                await agent.cancel(taskID: runningID)
-                await previousStream?.value
-            }
-            if !self.isRunning {
-                self.dispatchQueuedFollowUps([item], asMidRunFollowUp: false)
-            }
+            // A final frame may have won the race with steer. Never cancel a different lane.
+            await previousStream?.value
+            self.restart(item, original: lane.request)
         }
     }
 
+    private func restart(_ item: QueuedFollowUpItem, original: AgentRequest) {
+        var corrected = item
+        corrected.correctedRequest = original
+        dispatchQueuedFollowUp(corrected)
+    }
 }

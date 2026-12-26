@@ -207,7 +207,7 @@ private struct TranscriptGroupRow: View, Equatable {
                               links: { group.content.compactMap(ChatLinkCardCandidate.firstLink(for:)) }) {
             let formStates = group.items.compactMap { item -> ResponseGroupView.FormSnapshot? in
                 guard item.kind == .assistant, ChatReplyContent.resolve(item.text).form != nil else { return nil }
-                return .init(id: item.id, answers: model.formAnswers(item.id), active: !isRunning && item.canAnswerForm)
+                return .init(id: item.id, answers: model.formAnswers(item.id), active: model.formIsActive(item.id))
             }
             ResponseGroupView(group: group, layout: layout, model: model, bubblePopover: bubblePopover,
                               brandColor: brandColor, canDelete: canDelete, formStates: formStates,
@@ -259,7 +259,7 @@ struct Transcript: View {
     }
 
     private func triggerAutoLoadOlder() {
-        guard !isRunning, model.hasOlder, !pacer.isStaging, !historyLoader.isLoading else { return }
+        guard model.hasOlder, !pacer.isStaging, !historyLoader.isLoading else { return }
         guard viewport.beginAutoLoadIfAllowed(direction: .older) else { return }
         historyLoader.begin(
             direction: .older,
@@ -267,7 +267,7 @@ struct Transcript: View {
             viewport: viewport,
             stillNearEdge: { [viewport] in viewport.isNearAutoLoadEdge(.older, tolerance: 180) },
             perform: {
-                guard !model.isRunning, model.hasOlder, !pacer.isStaging else { return }
+                guard model.hasOlder, !pacer.isStaging else { return }
                 let previousFirstID = model.items.first?.id
                 viewport.preserveReadingPosition {
                     model.loadOlder(limit: AgentModel.scrollPage)
@@ -278,7 +278,7 @@ struct Transcript: View {
     }
 
     private func triggerAutoLoadNewer() {
-        guard !isRunning, model.hasNewer, !pacer.isStaging, !historyLoader.isLoading else { return }
+        guard model.hasNewer, !pacer.isStaging, !historyLoader.isLoading else { return }
         guard viewport.beginAutoLoadIfAllowed(direction: .newer) else { return }
         historyLoader.begin(
             direction: .newer,
@@ -286,7 +286,7 @@ struct Transcript: View {
             viewport: viewport,
             stillNearEdge: { [viewport] in viewport.isNearAutoLoadEdge(.newer, tolerance: 180) },
             perform: {
-                guard !model.isRunning, model.hasNewer, !pacer.isStaging else { return }
+                guard model.hasNewer, !pacer.isStaging else { return }
                 viewport.preserveReadingPosition {
                     model.loadNewer(limit: AgentModel.scrollPage)
                 }
@@ -333,7 +333,7 @@ struct Transcript: View {
                 // Keep stable group markers even for rows whose rich content is out of range.
                 // Prepend compensation relies on their document coordinates.
                 VStack(alignment: .leading, spacing: 0) {
-                    if hasOlder && !isRunning {
+                    if hasOlder {
                         TranscriptHistoryLoadingRow(
                             loader: historyLoader,
                             direction: .older,
@@ -376,7 +376,7 @@ struct Transcript: View {
                         }
                         .padding(.top, AgentLayout.groupInternalSpacing)
                     }
-                    if model.hasNewer && !isRunning {
+                    if model.hasNewer {
                         TranscriptHistoryLoadingRow(
                             loader: historyLoader,
                             direction: .newer,
@@ -450,7 +450,7 @@ struct Transcript: View {
             }
         }
         if isRunning, let id = taskID {
-            for index in result.indices where result[index].items.first?.responseID == id {
+            for index in result.indices where result[index].items.first?.responseID.flatMap({ model.activeLanes[$0] }) != nil {
                 result[index].isRunning = true
                 result[index].suppressThinkingIndicator = true
             }

@@ -155,6 +155,12 @@ public final class NativeRuntime: RuntimeProcess, Sendable {
         }
     }
 
+    func detachSession(_ id: String) async -> [JSONValue] {
+        codex.forget([id])
+        claude.forget([id])
+        return (try? await engine.storage.load(sessionID: id, legacyPath: nil)) ?? []
+    }
+
     func setToolsProvider(_ provider: @escaping @Sendable () async -> [ToolDefinition]) async {
         await engine.setToolsProvider(provider)
     }
@@ -288,7 +294,10 @@ actor NativeAgentEngine {
     var promptConfig: AgentPromptConfiguration = .default
     var maxToolCalls = 50
     var jobs: [String: Task<Void, Never>] = [:]
-    private var sessionJobs: [String: String] = [:]
+    let laneCoordinator: NativeSessionLaneCoordinator
+    var runningGroups: [String: String] = [:]
+    var overlapped: Set<String> = []
+    private var sessionActiveTasks: [String: [String]] = [:]
     var pending: [String: CheckedContinuation<JSONValue, Never>] = [:]
     var pendingSteers: [String: [AgentRequest]] = [:]
     var exitWaiters: [CheckedContinuation<Int32, Never>] = []
@@ -309,6 +318,7 @@ actor NativeAgentEngine {
         imageValidator: @escaping @Sendable ([URL]) async throws -> Set<URL>
     ) {
         self.storage = storage
+        laneCoordinator = NativeSessionLaneCoordinator(storage: storage)
         self.client = client
         self.events = events
         self.codex = codex
@@ -376,16 +386,23 @@ actor NativeAgentEngine {
                 }
                 let catalogue = supportsTools ? tools : [], guidance = supportsTools ? guidance : []
                 let promptConfig = promptConfig, limit = maxToolCalls
-                // A stopped task may still be flushing its last tool pair.
-                let previous = sessionJobs[request.sessionID].flatMap { jobs[$0] }
-                sessionJobs[request.sessionID] = request.taskID
-                jobs[request.taskID] = Task {
-                    await previous?.value
+                let sid = request.sessionID, id = request.taskID
+                let group = request.parallelGroupID ?? sid
+                let peers = runningGroups.filter { $0.value == group }.keys
+                if !peers.isEmpty { overlapped.formUnion(peers); overlapped.insert(id) }
+                runningGroups[id] = group
+                jobs[id] = Task {
+                    while let active = sessionActiveTasks[sid], active.count >= 3,
+                          let oldest = active.first, let job = jobs[oldest] { await job.value }
+                    sessionActiveTasks[sid, default: []].append(id)
                     await run(request, legacy: value["sessionFile"]?.stringValue, config: config,
                               catalogue: catalogue, guidance: guidance, promptConfig: promptConfig, limit: limit)
                     jobs[request.taskID] = nil
                     pendingSteers[request.taskID] = nil
-                    if sessionJobs[request.sessionID] == request.taskID { sessionJobs[request.sessionID] = nil }
+                    sessionActiveTasks[sid]?.removeAll { $0 == id }
+                    if sessionActiveTasks[sid]?.isEmpty == true { sessionActiveTasks[sid] = nil }
+                    runningGroups[id] = nil
+                    overlapped.remove(id)
                 }
             case "steer":
                 guard let taskID = value["taskID"]?.stringValue else { throw NativeModelError.failure(.unknown) }
@@ -461,6 +478,7 @@ actor NativeAgentEngine {
         var messages: [JSONValue] = []
         var file: String?
         var ownsSessionFile = false
+        var cliSessionID = request.sessionID
         var persistentCodex = config.localProvider == .codex
         var continuingCodex = false
         let persistentClaude = config.localProvider == .claude
@@ -468,24 +486,30 @@ actor NativeAgentEngine {
         defer {
             if persistentCodex { codex.cancel(id) }
             if persistentClaude { claude.cancel(id) }
+            if cliSessionID != request.sessionID || overlapped.contains(id) {
+                codex.forget([cliSessionID])
+                claude.forget([cliSessionID])
+            }
         }
         do {
             let reads = Set(catalogue.filter { $0.effect == .read }.map(\.name))
-            messages = try await storage.load(sessionID: request.sessionID, legacyPath: legacy, readTools: reads)
+            (messages, cliSessionID) = try await laneCoordinator.beginLane(
+                sessionID: request.sessionID, taskID: id, legacyPath: legacy, readTools: reads)
+            ownsSessionFile = true
             let wasFreshSession = messages.isEmpty
             try Task.checkCancellation()
             messages.append(["role": "user", "content": try await storage.input(request)])
-            file = try await storage.save(sessionID: request.sessionID, messages: messages)
-            if wasFreshSession, let file {
+            file = try await laneCoordinator.checkpoint(id, messages: messages)
+            if wasFreshSession, cliSessionID == request.sessionID, let file {
                 AgentSessionStorage.cleanupToolOverflows(sessionID: request.sessionID, sessionFile: file)
             }
-            ownsSessionFile = true
             state(id, .running, file: file)
             let capabilities = NativePromptCapabilities.from(catalogue: catalogue)
             let system: JSONValue = ["role": "system", "content": .string(NativeAgentPrompt.system(promptConfig: promptConfig, guidance: guidance, capabilities: capabilities))]
             let compactionSystem: JSONValue = ["role": "system", "content": .string(NativeAgentPrompt.compactionSystemPrompt)]
             var catalogue = catalogue
             var available = definitions(catalogue)
+            let isParallelStart = request.context.contains { $0.sourceID == "parallel-lane-start" }
             let isMidRunFollowUp = request.context.contains { $0.sourceID == "mid-run-followup" }
             var combinedUserText = request.text
             var phase = ModelRequestPhase.initial
@@ -555,7 +579,7 @@ actor NativeAgentEngine {
                         topSteers,
                         to: &messages,
                         combinedUserText: &combinedUserText,
-                        sessionID: request.sessionID
+                        taskID: id
                     )
                     resetStateAfterSteer()
                 }
@@ -572,7 +596,7 @@ actor NativeAgentEngine {
                    let plan = NativeContextCompactor.splitPlan(for: messages) {
                     (messages, file) = try await performCompaction(
                         taskID: id,
-                        sessionID: request.sessionID,
+                        sessionID: request.sessionID, cliSessionID: cliSessionID,
                         messages: messages,
                         plan: plan,
                         config: config,
@@ -597,8 +621,8 @@ actor NativeAgentEngine {
                     stepIndex += 1
                     let stepStarted = ContinuousClock.now
                     if continuingCodex && forceFinalSummary == nil {
-                        let completed = try await codex.complete(task: id, session: request.sessionID, config: config,
-                            messages: Array(messages.suffix(1)), tools: requestTools, continuing: true,
+                        let completed = try await codex.complete(task: id, session: cliSessionID, config: config,
+                            messages: Array(messages.suffix(1)) + [parallelGuidance(for: request)].compactMap { $0 }, tools: requestTools, continuing: true,
                             onActivity: { heartbeat.pulse() })
                         continuingCodex = !completed.calls.isEmpty
                         await emitMetric(
@@ -614,9 +638,9 @@ actor NativeAgentEngine {
                     if continuingClaude && forceFinalSummary == nil {
                         let completed = try await claude.complete(
                             task: id,
-                            session: request.sessionID,
+                            session: cliSessionID,
                             config: config,
-                            messages: Array(messages.suffix(1)),
+                            messages: Array(messages.suffix(1)) + [parallelGuidance(for: request)].compactMap { $0 },
                             tools: requestTools,
                             continuing: true,
                             delta: { _ in },
@@ -636,7 +660,11 @@ actor NativeAgentEngine {
 
                     let projected = NativeContextCompactor.projectForRequest(messages, aggressiveFold: aggressiveToolFold)
                     var completionMessages = [system] + (try await storage.materialize(projected))
-                    if isMidRunFollowUp && isInitialRound {
+                    if isParallelStart && isInitialRound {
+                        completionMessages.append(["role": "system", "content": .string(NativeAgentPrompt.parallelStartGuidance)])
+                    } else if let hint = parallelGuidance(for: request) {
+                        completionMessages.append(hint)
+                    } else if isMidRunFollowUp && isInitialRound {
                         completionMessages.append(["role": "system", "content": .string(NativeAgentPrompt.midRunFollowUpGuidance)])
                     }
                     if webCoolingDown {
@@ -664,7 +692,7 @@ actor NativeAgentEngine {
                     do {
                         if persistentCodex {
                             do {
-                                let completed = try await codex.complete(task: id, session: request.sessionID,
+                                let completed = try await codex.complete(task: id, session: cliSessionID,
                                     config: config, messages: completionMessages, tools: requestTools,
                                     onActivity: { heartbeat.pulse() })
                                 continuingCodex = !completed.calls.isEmpty
@@ -684,7 +712,7 @@ actor NativeAgentEngine {
                         if persistentClaude {
                             let completed = try await claude.complete(
                                 task: id,
-                                session: request.sessionID,
+                                session: cliSessionID,
                                 config: config,
                                 messages: completionMessages,
                                 tools: requestTools,
@@ -768,7 +796,7 @@ actor NativeAgentEngine {
                             reactiveCompacted = true
                             (messages, file) = try await performCompaction(
                                 taskID: id,
-                                sessionID: request.sessionID,
+                                sessionID: request.sessionID, cliSessionID: cliSessionID,
                                 messages: messages,
                                 plan: plan,
                                 config: config,
@@ -826,7 +854,7 @@ actor NativeAgentEngine {
                         postCompleteSteers,
                         to: &messages,
                         combinedUserText: &combinedUserText,
-                        sessionID: request.sessionID
+                        taskID: id
                     )
                     resetStateAfterSteer()
                     continue
@@ -843,6 +871,7 @@ actor NativeAgentEngine {
                         stepIndex += 1
                         let projected = NativeContextCompactor.projectForRequest(messages, aggressiveFold: aggressiveToolFold)
                         var convergenceMessages = [system] + (try await storage.materialize(projected))
+                        if let hint = parallelGuidance(for: request) { convergenceMessages.append(hint) }
                         if !partialText.isEmpty {
                             convergenceMessages.append(["role": "assistant", "content": .string(partialText)])
                         }
@@ -887,7 +916,7 @@ actor NativeAgentEngine {
                         let deltaFrame = try checkedFrame(["type": "textDelta", "taskID": .string(id), "text": .string(remaining)])
                         let messageFrame = try checkedFrame(["type": "message", "taskID": .string(id), "text": .string(cleaned)])
                         messages.append(NativeCompletion(text: cleaned).message)
-                        file = try await storage.save(sessionID: request.sessionID, messages: messages)
+                        file = try await laneCoordinator.commitLane(id, messages: messages)
                         if !remaining.isEmpty { events.yield(deltaFrame) }
                         events.yield(messageFrame)
                         state(id, .completed, file: file); return
@@ -946,7 +975,7 @@ actor NativeAgentEngine {
                     let delta = try checkedFrame(["type": "textDelta", "taskID": .string(id), "text": .string(remaining)])
                     let message = try checkedFrame(["type": "message", "taskID": .string(id), "text": .string(text)])
                     messages.append(NativeCompletion(text: text).message)
-                    file = try await storage.save(sessionID: request.sessionID, messages: messages)
+                    file = try await laneCoordinator.commitLane(id, messages: messages)
                     if !remaining.isEmpty { events.yield(delta) }
                     events.yield(message)
                     state(id, .completed, file: file); return
@@ -1044,7 +1073,7 @@ actor NativeAgentEngine {
                     narration: narration,
                     calls: sanitizedToolCalls,
                     catalogue: catalogue,
-                    isMidRunFollowUp: isMidRunFollowUp,
+                    isMidRunFollowUp: isMidRunFollowUp || isParallelStart,
                     isInitialRound: isInitialRound,
                     alreadyEmitted: emittedPreToolNarration
                 )
@@ -1052,7 +1081,7 @@ actor NativeAgentEngine {
                 recordedResponse.calls = sanitizedToolCalls
                 recordedResponse.text = emitNarration ? narration : ""
                 messages.append(recordedResponse.message)
-                file = try await storage.save(sessionID: request.sessionID, messages: messages, checkpoint: true)
+                file = try await laneCoordinator.checkpoint(id, messages: messages)
                 if emitNarration {
                     emittedPreToolNarration = true
                     events.yield(try checkedFrame(["type": "textDelta", "taskID": .string(id), "text": .string(narration)]))
@@ -1162,11 +1191,14 @@ actor NativeAgentEngine {
                             var params = arguments.objectValue ?? [:]
                             let explicit = definition.effect == .write && (definition.confirmation == .never || params.removeValue(forKey: "userRequested") == true)
                             params.removeValue(forKey: "userRequested")
-                            result = try await callTool([
+                            let frame: JSONValue = [
                                 "type": "toolCall", "taskID": .string(id), "callID": .string(callID),
                                 "tool": .string(name), "arguments": .object(params),
                                 "intent": .string(explicit ? "explicitRequest" : "aiSuggested")
-                            ], id: callID)
+                            ]
+                            result = try await ConcurrencyLimiter.globalLeafExecutionSlots.withCancellablePermit {
+                                try await self.callTool(frame, id: callID)
+                            }
                         } else {
                             result = ["status": "failed", "error": ["message": "工具未启用或不存在"]]
                         }
@@ -1209,13 +1241,13 @@ actor NativeAgentEngine {
                             "content": .string(String(decoding: result.canonicalData(), as: UTF8.self))
                         ])
                         if definition?.effect == .write || Self.needsDurableCheckpoint(result) {
-                            file = try await storage.save(sessionID: request.sessionID, messages: messages, checkpoint: true)
+                            file = try await laneCoordinator.checkpoint(id, messages: messages)
                         }
                         if let question {
                             for skipped in sanitizedToolCalls.dropFirst(index + 1) {
                                 messages.append(["role": "tool", "tool_call_id": skipped["id"] ?? "", "content": "{\"status\":\"cancelled\",\"message\":\"等待用户补充，未执行\"}"])
                             }
-                            file = try await storage.save(sessionID: request.sessionID, messages: messages)
+                            file = try await laneCoordinator.commitLane(id, messages: messages)
                             send(["type": "clarification", "taskID": .string(id), "question": .string(question)])
                             state(id, .awaitingInput, file: file); return
                         }
@@ -1242,7 +1274,7 @@ actor NativeAgentEngine {
                 }
 
                 // Persist read results once at the round boundary.
-                file = try await storage.save(sessionID: request.sessionID, messages: messages, checkpoint: true)
+                file = try await laneCoordinator.checkpoint(id, messages: messages)
 
                 if interruptedBySteer {
                     let midSteers = drainPendingSteers(for: id)
@@ -1251,7 +1283,7 @@ actor NativeAgentEngine {
                             midSteers,
                             to: &messages,
                             combinedUserText: &combinedUserText,
-                            sessionID: request.sessionID
+                            taskID: id
                         )
                         resetStateAfterSteer()
                     }
@@ -1299,8 +1331,8 @@ actor NativeAgentEngine {
                 }
             }
         } catch {
-            if Task.isCancelled { messages = AgentSessionStorage.repair(messages, skipped: true) }
-            if ownsSessionFile, let flushed = try? await storage.save(sessionID: request.sessionID, messages: messages) {
+            messages = AgentSessionStorage.repair(messages, skipped: Task.isCancelled)
+            if ownsSessionFile, let flushed = try? await laneCoordinator.commitLane(id, messages: messages) {
                 file = flushed
             }
             if Task.isCancelled { state(id, .cancelled, file: file) }

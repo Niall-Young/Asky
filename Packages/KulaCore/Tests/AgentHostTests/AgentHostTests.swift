@@ -232,13 +232,17 @@ func finalState(_ events: [AgentEvent]) -> AgentTaskState? {
         await host.shutdown()
     }
 
-    @Test func oneTaskPerSession() async {
+    @Test func threeTasksPerSession() async {
         let (host, _) = makeHost(script: { _, _, _ in })  // never completes
         let first = await host.submit(AgentRequest(sessionID: "s", text: "a"))
-        let second = await collect(await host.submit(AgentRequest(sessionID: "s", text: "b")))
+        let secondStream = await host.submit(AgentRequest(sessionID: "s", taskID: "b", text: "b"))
+        let third = await host.submit(AgentRequest(sessionID: "s", taskID: "c", text: "c"))
+        let second = await collect(await host.submit(AgentRequest(sessionID: "s", text: "d")))
         #expect(second.contains { if case .error = $0 { true } else { false } })
         await host.shutdown()
         #expect(finalState(await collect(first)) == .cancelled)
+        #expect(finalState(await collect(secondStream)) == .cancelled)
+        #expect(finalState(await collect(third)) == .cancelled)
     }
 
     @Test func shutdownKillsRuntimeThatIgnoresShutdownAndTerm() async {

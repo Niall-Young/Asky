@@ -1622,15 +1622,14 @@ enum AgentReplyRegression {
             "function": ["name": "web_search", "arguments": "{\"query\":\"字节跳动\"}"]
         ]
         let script = ScriptedTurns([
-            // Scenario 1: Turn 1 finishes Baidu first, then Turn 2 hands off naturally to ByteDance
+            // The fast lookup must return while the first lookup is held.
             .immediate(NativeCompletion(text: "查一下百度现在的实际处境再聊。", calls: [searchCall1])),
-            .immediate(NativeCompletion(text: "百度现在掉队主要是移动转型慢和搜索广告承压。")),
             .immediate(NativeCompletion(text: "下面来看看你刚问的字节，我先查一下。", calls: [searchCall2])),
             .immediate(NativeCompletion(text: "字节起来主要是靠移动信息流和推荐算法。")),
-            // Scenario 2: Multiple rapid messages during a non-tool turn batch into one follow-up with handoff context
+            .immediate(NativeCompletion(text: "百度现在掉队主要是移动转型慢和搜索广告承压。")),
             .gated(NativeCompletion(text: "这是第一个问题的回答。")),
-            .immediate(NativeCompletion(text: "接着回你刚才补的两句。")),
-            // Scenario 3: Explicit stop discards queued follow-up
+            .immediate(NativeCompletion(text: "第二个问题的回答。")),
+            .immediate(NativeCompletion(text: "第三个问题的回答。")),
             .gated(NativeCompletion(text: "不会被发出的回答。"))
         ])
         await script.setStartedSink(modelStartedSink)
@@ -1687,7 +1686,7 @@ enum AgentReplyRegression {
 
         precondition(model.composerPrimaryAction == .send(enabled: false), "Idle empty composer must show disabled Send")
 
-        // 1. Mid-run send during tool execution: Turn 1 finishes Baidu first, then Turn 2 hands off to ByteDance
+        // 1. Mid-run send during tool execution: Turn 2 finishes before Turn 1
         editor.insertText("我很好奇百度为啥现在不行了", replacementRange: editor.selectedRange())
         try await Task.sleep(for: .milliseconds(80))
         precondition(model.composerPrimaryAction == .send(enabled: true), "Idle non-empty composer must show enabled Send")
@@ -1707,7 +1706,7 @@ enum AgentReplyRegression {
         pressReturn()
         try await Task.sleep(for: .milliseconds(120))
         precondition(model.isComposerEmpty, "Mid-run send must clear composer")
-        precondition(model.items.last?.kind == .user && model.items.last?.text == "也好奇字节是怎么起来的",
+        precondition(model.items.contains { $0.kind == .user && $0.text == "也好奇字节是怎么起来的" },
                      "Mid-run user message must appear immediately in transcript")
         precondition(model.composerPrimaryAction == .stop,
                      "Clearing composer after mid-run send must restore Stop button while still running")
@@ -1717,31 +1716,24 @@ enum AgentReplyRegression {
         precondition(model.isRunning, "Return on empty composer while running must not cancel generation")
 
         window.contentView?.layoutSubtreeIfNeeded()
+        try await waitUntil { model.items.last?.text == "字节起来主要是靠移动信息流和推荐算法。" }
+        precondition(model.activeLanes.count == 1)
         toolResumeSink.yield(())
-        try await waitUntil { !model.isRunning }
-        try await Task.sleep(for: .milliseconds(120))
+        try await waitUntil { !model.isRunning && !model.isCleaningHistory }
+        let requests = await script.requests
+        precondition(requests.count == 4)
+        let dialogue = model.items.filter { $0.kind == .user || $0.kind == .toolNarration || $0.kind == .assistant }.map(\.text)
+        precondition(dialogue == [
+            "我很好奇百度为啥现在不行了", "查一下百度现在的实际处境再聊。",
+            "也好奇字节是怎么起来的", "下面来看看你刚问的字节，我先查一下。",
+            "字节起来主要是靠移动信息流和推荐算法。", "百度现在掉队主要是移动转型慢和搜索广告承压。"
+        ])
+        let handoff = requests[1]["messages"]?.arrayValue ?? []
+        precondition(handoff.contains { $0["content"]?.stringValue?.contains("parallel-lane-start") == true })
+        let closing = requests[3]["messages"]?.arrayValue ?? []
+        precondition(closing.last?["content"]?.stringValue?.contains("接回本轮主题") == true)
 
-        let reqCount1 = await script.requests.count
-        precondition(reqCount1 == 4, "Turn 1 must finish Baidu before Turn 2 handles ByteDance (requests=\(reqCount1))")
-        let visibleDialogue1 = model.items.filter { $0.kind == .user || $0.kind == .toolNarration || $0.kind == .assistant }.map(\.text)
-        precondition(visibleDialogue1 == [
-            "我很好奇百度为啥现在不行了",
-            "查一下百度现在的实际处境再聊。",
-            "也好奇字节是怎么起来的",
-            "百度现在掉队主要是移动转型慢和搜索广告承压。",
-            "下面来看看你刚问的字节，我先查一下。",
-            "字节起来主要是靠移动信息流和推荐算法。"
-        ], "Expected finish-first reply followed by natural handoff narration, got \(visibleDialogue1)")
-        let req3Messages = (await script.requests[2])["messages"]?.arrayValue ?? []
-        let req3UserText = req3Messages.last(where: { $0["role"] == "user" })?["content"]?.stringValue ?? ""
-        precondition(req3Messages.last?["role"] == "system" && (req3Messages.last?["content"]?.stringValue?.contains("顺延新消息承接") == true),
-                     "Follow-up turn initial request must append mid-run handoff system guidance")
-        precondition(req3UserText.contains("source=\"mid-run-followup\""),
-                     "Follow-up turn must include mid-run-followup handoff context")
-        precondition(req3UserText.contains("百度现在掉队主要是移动转型慢和搜索广告承压。") && req3UserText.hasSuffix("也好奇字节是怎么起来的"),
-                     "Follow-up turn must include finished first reply in history and current follow-up as prompt")
-
-        // 2. Multiple rapid mid-run messages during a non-tool reply batch into one follow-up without duplicating user bubbles
+        // Rapid independent messages must stay separate even while a slow response is pending.
         var modelIterator = modelStarted.makeAsyncIterator()
         for _ in 0..<4 { _ = await modelIterator.next() }
 
@@ -1755,51 +1747,33 @@ enum AgentReplyRegression {
         try await Task.sleep(for: .milliseconds(80))
         model.send()
         try await Task.sleep(for: .milliseconds(80))
-        editor.insertText("再补一句细节", replacementRange: editor.selectedRange())
+        editor.insertText("第三个独立问题", replacementRange: editor.selectedRange())
         try await Task.sleep(for: .milliseconds(80))
         model.send()
-        precondition(model.isRunning && model.items.last?.text == "再补一句细节")
-
+        try await waitUntil { model.items.last?.text == "第三个问题的回答。" }
+        precondition(model.activeLanes.count == 1)
         await script.releaseGate()
-        let req6 = await modelIterator.next()
-        precondition(req6 == 6, "Queued mid-run messages must trigger a follow-up turn after Turn 1 finishes")
-        try await waitUntil { !model.isRunning }
-        try await Task.sleep(for: .milliseconds(120))
+        _ = await modelIterator.next()
+        _ = await modelIterator.next()
+        try await waitUntil { !model.isRunning && !model.isCleaningHistory }
+        let stored = ConversationStore(app.store).timeline(limit: 40)
+        for text in ["第二个紧接的问题", "第三个独立问题"] {
+            precondition(stored.filter { $0.role == "user" && $0.text == text }.count == 1)
+        }
+        let answers = model.items.filter { $0.kind == .assistant }.map(\.text)
+        precondition(answers.suffix(3) == ["第二个问题的回答。", "第三个问题的回答。", "这是第一个问题的回答。"])
 
-        let user2Count = model.items.filter { $0.kind == .user && $0.text == "第二个紧接的问题" }.count
-        precondition(user2Count == 1, "Follow-up turn must not duplicate the user bubble (count=\(user2Count))")
-        let storedUser2Count = ConversationStore(app.store).timeline(limit: 40).filter { $0.role == "user" && $0.text == "第二个紧接的问题" }.count
-        precondition(storedUser2Count == 1, "Follow-up turn must not duplicate the stored user message (count=\(storedUser2Count))")
-        let allAssistantTexts = model.items.filter { $0.kind == .assistant }.map(\.text)
-        precondition(allAssistantTexts.suffix(2) == ["这是第一个问题的回答。", "接着回你刚才补的两句。"],
-                     "Expected both first answer and batched follow-up answer, got \(allAssistantTexts)")
-        let req6Messages = (await script.requests[5])["messages"]?.arrayValue ?? []
-        let req6UserText = req6Messages.last(where: { $0["role"] == "user" })?["content"]?.stringValue ?? ""
-        precondition(req6Messages.last?["role"] == "system" && (req6Messages.last?["content"]?.stringValue?.contains("顺延新消息承接") == true),
-                     "Batched follow-up turn initial request must append mid-run handoff system guidance")
-        precondition(req6UserText.contains("source=\"mid-run-followup\"") && req6UserText.contains("这 2 条新消息"),
-                     "Batched follow-up turn must carry multi-message handoff context")
-        precondition(req6UserText.contains("这是第一个问题的回答。") && req6UserText.hasSuffix("第二个紧接的问题\n再补一句细节"),
-                     "Batched follow-up turn must combine queued user texts without duplicating them in history")
-
-        // 3. Explicit stop clears queued follow-up
+        // Explicit stop discards the pending draft.
         editor.insertText("会被停止的问题", replacementRange: editor.selectedRange())
         try await Task.sleep(for: .milliseconds(80))
         model.send()
-        let req7 = await modelIterator.next()
-        precondition(req7 == 7)
-        editor.insertText("停止后不该自动续答", replacementRange: editor.selectedRange())
-        try await Task.sleep(for: .milliseconds(80))
-        model.send()
+        let req8 = await modelIterator.next()
+        precondition(req8 == 8)
         model.stop()
         try await waitUntil { !model.isRunning }
         await script.releaseGate()
-        try await Task.sleep(for: .milliseconds(150))
-        let reqCountFinal = await script.requests.count
-        precondition(reqCountFinal == 7, "Explicit Stop must cancel queued follow-ups")
-        precondition(model.items.last?.kind == .notice, "Stopped turn must record cancelled notice")
-
-        print("Mid-run send regression passed: dynamic Stop/Send button, finish-first sequential handoff, batched follow-up without duplication, and explicit Stop")
+        precondition(model.items.last?.kind == .notice)
+        print("Mid-run Send, independent replies, topic handoff and Stop passed")
     }
 
     static func inlineTagAlignmentRegression(app: AppModel, capturePath: String?) async throws {
@@ -4407,23 +4381,14 @@ enum AgentReplyRegression {
             longStream.reset()
         }
 
-        // Clarification replies (`awaitingInput`) must also stream smoothly instead of popping in.
+        // Clarification replies leave only a stored question and a cold snapshot.
         model.beginResponse(taskID: "clarify")
         let question = "请问你想查哪个城市的天气？"
         model.handle(.clarification(taskID: "clarify", question: question), conversationID: cid)
         model.handle(.taskState(taskID: "clarify", .awaitingInput), conversationID: cid)
         model.finishTask(conversationID: cid)
-        var sawPartialClarification = false
-        for _ in 0..<250 where !model.replyStream.visible.isEmpty {
-            if let live = model.replyStream.visible.last, live.text != question {
-                precondition(question.hasPrefix(live.text) && live.isStreaming)
-                sawPartialClarification = true
-            }
-            try await Task.sleep(for: .milliseconds(8))
-        }
-        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            precondition(sawPartialClarification, "Clarification prose must stream progressively")
-        }
+        precondition(model.items.last?.text == question && model.activeLanes.isEmpty)
+        precondition(SuspendedTaskStore(app.store).snapshot(formMessageID: model.items.last!.id) != nil)
         precondition(model.replyStream.visible.isEmpty && model.replyStream.hiddenItemIDs.isEmpty)
 
         // A second parallel tool call or fast final reply must not abort an in-flight narration stream.
@@ -4506,13 +4471,13 @@ enum AgentReplyRegression {
             model.handle(.textDelta(taskID: "complete-reply", String(text.prefix(midpoint))), conversationID: cid)
             model.handle(.textDelta(taskID: "complete-reply", String(text.dropFirst(midpoint))), conversationID: cid)
             if index == 1 { model.handle(.message(taskID: "complete-reply", text), conversationID: cid) }
-            precondition(model.streaming == text)
+            precondition(model.latestLane?.streaming == text)
             precondition(!model.items.contains { $0.kind == .assistant }, "Progress narration must not be persisted as a final answer")
             if index == 0 { try await snapshot("before-tool") }
             let request = ActionRequest(requestID: "activity-tool-\(index)", tool: index == 0 ? "plugin_orca__cli_query" : "web_search", arguments: [:], origin: .agent(sessionID: cid), intent: .explicitRequest)
             model.handle(.toolCall(taskID: "complete-reply", request), conversationID: cid)
             precondition(group().tools.last?.kind == .tool(nil))
-            precondition(model.streaming.isEmpty, "The next model completion must start with an empty stream")
+            precondition(model.latestLane?.streaming.isEmpty == true, "The next model completion must start with an empty stream")
             precondition(model.items.last(where: { $0.kind == .toolNarration })?.text == text,
                          "Pre-tool text remains stored without becoming visible dialogue")
             precondition(group().steps.filter { $0.kind == .toolNarration }.count == index + 1)
@@ -4547,14 +4512,14 @@ enum AgentReplyRegression {
         let final = "### 已启动 Claude Code\n\n- 项目：**Asky**\n- 打开方式：CLI 终端窗口\n- 终端句柄：`term_5`"
         let prefix = "### 已启动 Claude Code\n\n- 项目：**Asky**\n"
         model.handle(.textDelta(taskID: "complete-reply", prefix), conversationID: cid)
-        precondition(model.streaming == prefix && model.isRunning, "Partial final text must be available before the response finishes")
+        precondition(model.latestLane?.streaming == prefix && model.isRunning, "Partial final text must be available before the response finishes")
         for _ in 0..<100 where model.replyStream.visible.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         precondition(!group().showsThinkingIndicator && group().content.last?.isStreaming == true)
         try await snapshot("streaming-start")
         model.handle(.textDelta(taskID: "complete-reply", String(final.dropFirst(prefix.count))), conversationID: cid)
         model.handle(.message(taskID: "complete-reply", final), conversationID: cid)
         precondition(!model.items.contains { $0.kind == .assistant })
-        precondition(model.streaming == final, "The complete answer remains buffered until completion")
+        precondition(model.latestLane?.streaming == final, "The complete answer remains buffered until completion")
         precondition(!group().showsThinkingIndicator && group().content.dropLast().map(\.text) == narration,
                      "Pre-tool bubbles stay visible while the final reply streams")
         try await snapshot("streaming-result")
@@ -4831,10 +4796,10 @@ enum AgentReplyRegression {
             precondition(model.hasNewer)
             model.loadLatestMessages()
             precondition(model.items.map(\.id) == latest && !model.hasNewer)
-            model.beginResponse(taskID: "paging-active")
+            model.beginResponse(taskID: "paging-active", request: AgentRequest(sessionID: cid, taskID: "paging-active", text: ""))
             let activeIDs = model.items.map(\.id)
             model.loadOlder()
-            precondition(model.items.map(\.id) == activeIDs, "History paging must not evict an active response")
+            precondition(model.items.suffix(activeIDs.count).map(\.id) == activeIDs && model.items.count > activeIDs.count, "History must remain accessible while a reply runs")
             model.finishTask(conversationID: cid)
         }
         // Live trimming must advance the older-page cursor to the actual window edge.
@@ -7060,7 +7025,7 @@ enum AgentReplyRegression {
         var coordinator: SystemShareCoordinator? = SystemShareCoordinator(
             sourceWindow: nil, recoveryDelay: .milliseconds(10)
         ) { _, _ in completions += 1 }
-        weak var released = coordinator
+        let wasReleased = { [weak coordinator] in coordinator == nil }
         coordinator?.sharingService(service, willShareItems: [])
         for _ in 0..<100 where completions == 0 { try await Task.sleep(for: .milliseconds(10)) }
         precondition(completions == 1, "A missing extension callback must resume dismissal")
@@ -7068,7 +7033,7 @@ enum AgentReplyRegression {
         coordinator?.cancel()
         precondition(completions == 1, "A late callback must not resume dismissal twice")
         coordinator = nil
-        precondition(released == nil)
+        precondition(wasReleased())
         print("Share recovery passed: missing callback, late completion and release")
     }
 

@@ -742,3 +742,4 @@
 "memory.search.query" = "Pesquise com palavras-chave no idioma original e em inglês.";
 "memory.soul.update" = "Atualize SOUL.md para a próxima resposta apenas se o usuário pedir explicitamente uma mudança de personalidade, tratamento, estilo ou princípios permanentes.";
 "agent.subtask.denied" = "As subtarefas em segundo plano não podem gravar nem realizar ações que exijam aprovação. Peça ao assistente principal que confirme com o usuário.";
+"当前同时运行的任务已达上限，请稍候再发" = "Limite de tarefas paralelas atingido, aguarde um instante";

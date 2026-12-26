@@ -77,7 +77,7 @@ extension AgentModel {
                 attachmentThumbnails: item.attachmentThumbnails,
                 linkedContexts: updatedContexts,
                 linkedSources: updatedSources,
-                enqueuedAt: item.enqueuedAt
+                enqueuedAt: item.enqueuedAt, correctedRequest: item.correctedRequest
             )
         }
     }
@@ -144,7 +144,7 @@ extension AgentModel {
                         attachmentThumbnails: item.attachmentThumbnails,
                         linkedContexts: updatedContexts,
                         linkedSources: item.linkedSources,
-                        enqueuedAt: item.enqueuedAt
+                        enqueuedAt: item.enqueuedAt, correctedRequest: item.correctedRequest
                     )
                 }
             }

@@ -293,6 +293,7 @@ extension NativeAgentEngine {
     func performCompaction(
         taskID: String,
         sessionID: String,
+        cliSessionID: String,
         messages: [JSONValue],
         plan: NativeContextCompactor.SplitPlan,
         config: RuntimeLaunchConfig,
@@ -334,9 +335,9 @@ extension NativeAgentEngine {
         let guardedSummary = CompactionFactGuard.reconcile(summaryText: summary.text, ledger: ledger)
         let compacted = NativeContextCompactor.applySummary(guardedSummary, to: messages, plan: plan)
         // Rebuild warm persistent CLI sessions cleanly when compaction alters history.
-        codex.forget([sessionID])
-        claude.forget([sessionID])
-        let savedFile = try await storage.save(sessionID: sessionID, messages: compacted)
+        codex.forget([cliSessionID])
+        claude.forget([cliSessionID])
+        let savedFile = try await laneCoordinator.checkpoint(taskID, messages: compacted, compacted: true)
         state(taskID, .running, file: savedFile)
         return (compacted, savedFile)
     }
@@ -362,13 +363,13 @@ extension NativeAgentEngine {
         _ steers: [AgentRequest],
         to messages: inout [JSONValue],
         combinedUserText: inout String,
-        sessionID: String
+        taskID: String
     ) async throws -> String {
         for steered in steers {
             messages.append(["role": "user", "content": try await storage.input(steered)])
             combinedUserText += "\n" + steered.text
         }
-        return try await storage.save(sessionID: sessionID, messages: messages, checkpoint: true)
+        return try await laneCoordinator.checkpoint(taskID, messages: messages)
     }
 
 }

@@ -673,6 +673,8 @@ final class AppModel {
         do {
             let protected = activeConversationIDs.union(await tools.activeAgentSessionIDs)
             guard protected.isEmpty else { return }
+            let snapshots = SuspendedTaskStore(store)
+            _ = try await Task.detached(priority: .utility) { try snapshots.purgeExpired(now: now) }.value
             let result = try await conversationHistory.cleanup(retention: settings.conversationRetention,
                 protecting: protected, draftPaths: conversationDraftPaths?() ?? [], now: now)
             await historyDidDelete(result)

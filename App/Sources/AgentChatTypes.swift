@@ -39,7 +39,7 @@ struct QueuedFollowUpItem: Identifiable, Equatable {
     let linkedContexts: [String: ContextSnippet]
     let linkedSources: [String: LinkedAttachmentSource]
     let enqueuedAt: Date
-    var submittedAfterStop: Bool = false
+    var correctedRequest: AgentRequest?
 }
 
 extension MessageQuote {

@@ -91,7 +91,10 @@ public struct NativePromptCapabilities: OptionSet, Hashable, Sendable {
 
 // Product instructions are independent of the runtime and model provider.
 public enum NativeAgentPrompt {
-    static let midRunFollowUpGuidance = "顺延新消息承接：用户在你刚回复完上一条消息期间又发来了下面这条新消息，现在由你紧接着处理。先用一句极短、自然的真人聊天口吻点明接下来转到这条新消息（如‘下面来聊聊你刚问的字节，先查一下。’‘接着帮你看下明天的日程。’），让用户明确感知到你已经开始处理第二件事；需要调用工具时，先把这句简短过渡写在工具调用前的文字里再调工具，无需工具直接回答时放在第一条独立气泡（可用 <asky-split/> 分条）或开头，避免机械客服模板。"
+    static let parallelStartGuidance = "用户在另一件事仍在处理时提出了独立新请求。若需工具，调用前用用户的语言自然接一句，不超过35字，例如‘好，这件我也同步看下，刚才那件还在查’。无需工具就直接回答。不要复述技术过程。"
+    static let parallelProgressGuidance = "还有另一件事在处理。只回答本轮问题，开头自然点明主题，必要时顺口带半句另一件还在看。不要报工具名、数量或进度日志。使用用户的语言。"
+    static let parallelClosingGuidance = "穿插的其他任务已结束。最终回复开头用用户的语言自然接回本轮主题，如‘说回刚才那份行程安排’，再给出结论。不要重复其他任务的答案或描述后台过程。"
+    static let midRunFollowUpGuidance = "多件事可以独立处理，按完成顺序直接答复，明确改口只针对所指的那件事。顺延新消息承接：用户在你刚回复完上一条消息期间又发来了下面这条新消息，现在由你紧接着处理。先用一句极短、自然的真人聊天口吻点明接下来转到这条新消息（如‘下面来聊聊你刚问的字节，先查一下。’‘接着帮你看下明天的日程。’），让用户明确感知到你已经开始处理第二件事；需要调用工具时，先把这句简短过渡写在工具调用前的文字里再调工具，无需工具直接回答时放在第一条独立气泡（可用 <asky-split/> 分条）或开头，避免机械客服模板。"
 
     /// Dedicated lightweight system prompt for LLM handoff compaction.
     static let compactionSystemPrompt = """
