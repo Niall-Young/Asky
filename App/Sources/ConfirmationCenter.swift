@@ -63,7 +63,7 @@ final class ConfirmationCenter {
         return request.title ?? NSLocalizedString(titles[request.tool] ?? "执行这项操作？", comment: "")
     }
 
-    static func dataSource(for tool: String) -> DataSourceID {
+    static func dataSource(for tool: String) -> DataSourceID? {
         switch tool {
         case let n where n.hasPrefix("calendar_"): return .calendar
         case let n where n.hasPrefix("reminders_"): return .reminders
@@ -83,7 +83,10 @@ final class ConfirmationCenter {
         case let n where n.hasPrefix("cli_"): return .terminal
         case let n where n.hasPrefix("mcp_"), let n where n.hasPrefix("plugin_"): return .plugins
         case "web_search", "web_read_page": return .web
-        default: return .askySettings
+        case "asky_inspect_settings", "asky_status", "calculator_evaluate": return .askySettings
+        case "asky_open", "asky_search": return .launcher
+        case "asky_open_chat", "history_list": return .conversations
+        default: return nil
         }
     }
 

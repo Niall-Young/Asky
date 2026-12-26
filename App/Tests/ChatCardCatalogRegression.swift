@@ -31,7 +31,9 @@ enum ChatCardCatalogRegression {
 
     static func main() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
-        NSApp.applicationIconImage = NSImage(named: "AskyNative")
+        guard let icon = Bundle.main.url(forResource: "AskyNative", withExtension: "icns").flatMap(NSImage.init(contentsOf:))
+        else { fatalError("Missing reminder artwork") }
+        NSApp.applicationIconImage = icon
         verifyChanges()
         let files = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
@@ -39,30 +41,52 @@ enum ChatCardCatalogRegression {
         let folder = URL(filePath: ProcessInfo.processInfo.environment["ASKY_CARD_CATALOG"] ?? "build")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let media = try await mediaSections(files)
+        let resultSections = results
+        let receipts = resultSections.flatMap(\.samples)
+        var focus: [CGImage] = []
         for scheme in [ColorScheme.light, .dark] {
-            let sections = approvals + results + media + forms(scheme) + richContent(scheme)
+            let sections = approvals + resultSections + media + forms(scheme) + richContent(scheme)
             var strips: [CGImage] = []
             for (index, section) in sections.enumerated() {
                 let image = try await render(section, number: index + 1, scheme: scheme)
                 strips.append(image)
             }
-            let width = strips[0].width
-            let height = strips.reduce(0) { $0 + $1.height }
-            let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                                    space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-            var y = height
-            for strip in strips {
-                precondition(strip.width == width)
-                y -= strip.height
-                context.draw(strip, in: CGRect(x: 0, y: y, width: width, height: strip.height))
-            }
-            let bitmap = NSBitmapImageRep(cgImage: context.makeImage()!)
             let path = folder.appending(path: scheme == .dark ? "ai-card-catalog-dark.png" : "ai-card-catalog-light.png")
-            try bitmap.representation(using: .png, properties: [:])!.write(to: path, options: .atomic)
-            print("PASS", sections.count * 4, "samples", width, height, path.path)
+            try write(strips, to: path)
+
+            let mode = scheme == .light ? "浅色" : "深色"
+            for (title, labels) in [
+                ("记忆、文本片段与改动对比", ["记忆 · 双按钮", "文本片段 · 双按钮", "计算与换算", "逐行增删"]),
+                ("剪贴板与系统能力", ["剪贴板 · 写入", "快速链接", "窗口管理", "系统动作"])
+            ] {
+                let samples = labels.map { name in
+                    guard let sample = receipts.first(where: { $0.name == name }) else { fatalError(name) }
+                    return sample
+                }
+                let row = Section(mode + "  /  " + title, samples)
+                let image = try await render(row, number: focus.count + 1, scheme: scheme)
+                focus.append(image)
+            }
         }
+        try write(focus, to: folder.appending(path: "ai-card-logos-diff-fixed.png"))
         precondition(!NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
+    }
+
+    static func write(_ strips: [CGImage], to path: URL) throws {
+        let width = strips[0].width
+        let height = strips.reduce(0) { $0 + $1.height }
+        let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        var y = height
+        for strip in strips {
+            precondition(strip.width == width)
+            y -= strip.height
+            context.draw(strip, in: CGRect(x: 0, y: y, width: width, height: strip.height))
+        }
+        let bitmap = NSBitmapImageRep(cgImage: context.makeImage()!)
+        try bitmap.representation(using: .png, properties: [:])!.write(to: path, options: .atomic)
+        print("PASS", strips.count * 4, "samples", width, height, path.path)
     }
 
     static func render(_ section: Section, number: Int, scheme: ColorScheme) async throws -> CGImage {
@@ -115,6 +139,18 @@ enum ChatCardCatalogRegression {
             let lines = ChatCardLineDiff(before: a, after: b).lines
             precondition(lines.filter { $0.kind != .added }.map(\.text).joined(separator: "\n") == a)
             precondition(lines.filter { $0.kind != .removed }.map(\.text).joined(separator: "\n") == b)
+        }
+        for scheme in [ColorScheme.light, .dark] {
+            for (before, after, expected) in [("a\nb", "x\ny\nz", "+3 / -2"), ("", "a", "+1"), ("a", "", "-1"), ("a", "a", "")] {
+                let diff = ChatCardLineDiff(before: before, after: after)
+                let summary = ChatCardChangeBadge.summary(diff, scheme: scheme)
+                precondition(String(summary.characters) == expected)
+                for run in summary.runs {
+                    let text = String(summary[run.range].characters)
+                    let color = text == " / " ? ThemeColor.kTextSubtlest : text.hasPrefix("+") ? .kTextPositive : .kTextNegative
+                    precondition(run.foregroundColor == color.color(for: scheme), text)
+                }
+            }
         }
         let model = ApprovalCardPresentation.build(for: update, title: "修改日程？", remaining: 0)
         precondition(model.rows.count == 3)

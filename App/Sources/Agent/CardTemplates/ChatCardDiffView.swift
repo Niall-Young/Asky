@@ -9,7 +9,17 @@ struct ToolResultDiffContent: Hashable, Sendable {
 
 struct ChatCardLineDiff: Sendable {
     struct Line: Sendable, Equatable {
-        enum Kind: Sendable { case context, removed, added }
+        enum Kind: Sendable {
+            case context, removed, added
+
+            func color(for scheme: ColorScheme) -> Color {
+                switch self {
+                case .context: ThemeColor.kText.color(for: scheme)
+                case .removed: ThemeColor.kTextNegative.color(for: scheme)
+                case .added: ThemeColor.kTextPositive.color(for: scheme)
+                }
+            }
+        }
         let kind: Kind
         let text: String
     }
@@ -64,12 +74,33 @@ struct ChatCardLineDiff: Sendable {
 }
 
 struct ChatCardChangeBadge: View {
-    enum Kind { case added, modified, removed }
-    let kind: Kind
-    let label: String
+    let diff: ChatCardLineDiff
+    @Environment(\.colorScheme) private var scheme
+
+    static func summary(_ diff: ChatCardLineDiff, scheme: ColorScheme) -> AttributedString {
+        var text = AttributedString()
+        if diff.additions > 0 {
+            text = AttributedString("+\(diff.additions)")
+            text.foregroundColor = ChatCardLineDiff.Line.Kind.added.color(for: scheme)
+        }
+        if diff.removals > 0 {
+            if diff.additions > 0 {
+                var separator = AttributedString(" / ")
+                separator.foregroundColor = ThemeColor.kTextSubtlest.color(for: scheme)
+                text += separator
+            }
+            var removed = AttributedString("-\(diff.removals)")
+            removed.foregroundColor = ChatCardLineDiff.Line.Kind.removed.color(for: scheme)
+            text += removed
+        }
+        return text
+    }
 
     var body: some View {
-        SettingsStatusBadge(title: label, tone: kind == .added ? .positive : .neutral)
+        Text(Self.summary(diff, scheme: scheme))
+            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+            .fixedSize()
+            .accessibilityIdentifier("chat-card-diff-summary")
     }
 }
 
@@ -83,7 +114,7 @@ struct ChatCardDiffLines: View {
                 let line = diff.lines[index]
                 let added = line.kind == .added
                 let removed = line.kind == .removed
-                let color = (added ? ThemeColor.kTextPositive : removed ? .kTextNegative : .kText).color(for: scheme)
+                let color = line.kind.color(for: scheme)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(verbatim: added ? "+" : removed ? "−" : " ").monospaced().accessibilityHidden(true)
                     Text(verbatim: line.text.isEmpty ? " " : line.text)
@@ -116,13 +147,13 @@ struct ChatCardDiffView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(NSLocalizedString("改动对比", comment: ""))
                     .font(.system(size: 12.5, weight: .semibold))
+                    .fixedSize()
                     .foregroundStyle(ThemeColor.kText.color(for: scheme))
                 if !isComputing, case .lines(let diff) = computedDiff {
-                    if diff.removals > 0 { ChatCardChangeBadge(kind: .removed, label: "−\(diff.removals)") }
-                    if diff.additions > 0 { ChatCardChangeBadge(kind: .added, label: "+\(diff.additions)") }
+                    ChatCardChangeBadge(diff: diff)
                 }
                 if !title.isEmpty {
                     Text(title)
@@ -137,6 +168,7 @@ struct ChatCardDiffView: View {
                     }
                 }
                 .buttonStyle(.pressScale)
+                .fixedSize()
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(ThemeColor.kTextSubtle.color(for: scheme))
                 .padding(.horizontal, 8)

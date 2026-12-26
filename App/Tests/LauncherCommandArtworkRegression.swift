@@ -74,10 +74,27 @@ enum LauncherCommandArtworkRegression {
 
         let sources: [(DataSourceID, Kind)] = [
             (.calendar, .calendar), (.contacts, .contacts), (.snippets, .snippets), (.quicklinks, .quickLinks), (.windowManagement, .windowManagement),
-            (.systemActions, .systemActions), (.askySettings, .calculator), (.clipboard, .clipboard)
+            (.systemActions, .systemActions), (.askySettings, .calculator), (.clipboard, .clipboard),
+            (.memory, .ai), (.notepad, .notepad), (.web, .link), (.plugins, .plugin),
+            (.launcher, .applications), (.conversations, .ai)
         ]
+        var nativeIcons = [DataSourceID: NSImage]()
+        for source in DataSourceID.allCases {
+            if let id = ToolService.dataSourceApplicationBundleID(source) {
+                let icon = await ToolService.loadLauncherPresentation(for: .application(bundleID: id))?.icon
+                guard let image = icon ?? (source == .chrome ? NSImage(named: "Browser-chrome") : nil)
+                else { fatalError("Missing native artwork for \(source)") }
+                nativeIcons[source] = image
+            } else {
+                precondition(sources.contains { $0.0 == source }, "Missing command artwork for \(source)")
+            }
+        }
+        precondition(NSImage(named: "Browser-chrome") != nil)
+        precondition(ConfirmationCenter.dataSource(for: "unrecognized") == nil)
+        precondition(ConfirmationCenter.dataSource(for: "mcp_project") == .plugins)
+        precondition(ConfirmationCenter.dataSource(for: "calculator_evaluate") == .askySettings)
         let tags = AgentCapabilityCatalog.mentionOrder
-            .filter { $0 != .chrome && (AgentCapabilityCatalog.commandIcon(for: $0) != nil
+            .filter { $0 != .chrome && (DataSourceIcon.commandIcon(for: $0) != nil
                 || ToolService.dataSourceApplicationIcon($0) != nil) }
             .map { AgentCapabilityCatalog.tag(for: $0) }
             + ChromeCapability.allCases.map { $0.option.makeTag() }
@@ -133,12 +150,34 @@ enum LauncherCommandArtworkRegression {
                     precondition(visible, "Missing clipboard filter: \(scope)")
                 }
                 for (source, kind) in sources {
+                    guard let name = kind.assetName, let artwork = NSImage(named: name), !artwork.isTemplate
+                    else { fatalError("Missing color artwork for \(source)") }
                     let settings = DataAndMCPSettingsView.sourceIcon(source).frame(width: 24, height: 24)
                     let expected = LauncherFunctionIcon(kind: kind)
                     precondition(
                         pixels(settings, scheme, scale) == pixels(expected, scheme, scale),
                         "Incorrect settings artwork for \(source)"
                     )
+                    if source != .plugins && ToolService.dataSourceApplicationBundleID(source) == nil {
+                        let card = DataSourceIcon(source: source).frame(width: 24, height: 24)
+                        precondition(pixels(card, scheme, scale) == pixels(expected, scheme, scale),
+                                     "Incorrect chat artwork for \(source)")
+                    }
+                }
+                for (source, icon) in nativeIcons {
+                    let card = DataSourceIcon(source: source).frame(width: 24, height: 24)
+                    let expected = Image(nsImage: icon).renderingMode(.original).resizable().scaledToFit()
+                        .frame(width: 24, height: 24)
+                    precondition(pixels(card, scheme, scale) == pixels(expected, scheme, scale),
+                                 "Incorrect native chat artwork for \(source)")
+                }
+                for source in [DataSourceID.plugins, nil] {
+                    let tile = DataSourceIcon(source: source)
+                    let image = NSBitmapImageRep(data: pixels(tile, scheme, scale))!
+                    precondition(image.pixelsWide == 24 * scale && image.pixelsHigh == 24 * scale)
+                    let backing = image.colorAt(x: 3 * scale, y: 12 * scale)!
+                    precondition(backing.alphaComponent > 0 && backing.alphaComponent < 0.5)
+                    precondition(image.colorAt(x: 0, y: 0)!.alphaComponent < backing.alphaComponent)
                 }
                 for tag in tags {
                     for size in [16, Int(AgentMenuLayout.iconSlotWidth)] {
@@ -206,7 +245,7 @@ enum LauncherCommandArtworkRegression {
            CommandLine.arguments.indices.contains(dumpFlag + 1) {
             try dumpRowPreview(to: URL(filePath: CommandLine.arguments[dumpFlag + 1]))
         }
-        print("Verified \(names.count) command icons, \(sources.count) data sources and custom window artwork at 1x and 2x in both appearances")
+        print("Verified \(names.count) command icons, \(sources.count) command sources, \(nativeIcons.count) native sources and custom window artwork at 1x and 2x in both appearances")
     }
 
     private static func verifySettingsSidebar() {
