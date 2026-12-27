@@ -2087,7 +2087,7 @@ enum SettingsRegression {
         defer { SettingsPageSearch.onSearchButton = nil }
         model.settingsRouter.selectTab(.builtIn)
         try await Task.sleep(for: .milliseconds(400))
-        precondition(model.settingsRouter.selectedTab == .chrome)
+        precondition(model.settingsRouter.selectedTab == .chrome && model.settingsRouter.extensionPath == [.builtInWebSearch])
         precondition(keywords().contains("go") && !keywords().contains("ql"))
         try capture("built-in")
         expandSearch?()
@@ -2273,7 +2273,7 @@ enum SettingsRegression {
         }
 
         for (tab, keyword) in [(SettingsTab.systemSettings, "start"), (.settingsPages, "general"),
-                               (.commands, "prev"), (.chrome, "go"), (.quicklinks, "link0")] {
+                               (.commands, "prev"), (.builtIn, "go"), (.quicklinks, "link0")] {
             // SwiftUI can retain the outgoing highlighted card until the next display pass.
             let outgoing = recorders()
             app.settingsRouter.selectTab(tab)
@@ -2281,7 +2281,8 @@ enum SettingsRegression {
             host.layoutSubtreeIfNeeded()
             precondition(recorders().isSubset(of: outgoing), "Mounted command editors during navigation to \(tab)")
             try await waitForRow(keyword)
-            let count = recorders().count
+            // A departing subpage retains its editors during the slide-out transition.
+            let count = recorders().subtracting(outgoing).count
             precondition(count > 0)
             switch tab {
             case .systemSettings:
@@ -2294,7 +2295,7 @@ enum SettingsRegression {
                     app.settingsRouter.triggerHighlight("sys-setting-" + id)
                     try await waitForRow(alias)
                 }
-            case .chrome:
+            case .builtIn:
                 let command = KeywordCommand.builtIn.last!
                 app.settingsRouter.navigate(to: .commands(tab: .builtIn, editCommandID: command.keyword))
                 try await waitForRow(command.keyword)
@@ -2654,8 +2655,7 @@ enum SettingsRegression {
             (.general, []), (.clipboard, ["cb"]), (.windows, ["wm", "sw"]), (.systemActions, ["sa"]),
             (.commands, ["prev", "next", "link", "ai", "menu", "cal", "caln", "cals"]),
             (.calendar, ["cal", "caln", "cals"]),
-            (.colorPicker, ["co", "coh"]), (.chrome, ["bm", "st", LauncherInputState.browserHistoryKeyword]
-                + KeywordCommand.builtIn.map(\.keyword)), (.snippets, ["sn", "snc", "snm"]),
+            (.colorPicker, ["co", "coh"]), (.chrome, ["bm", "st", LauncherInputState.browserHistoryKeyword]), (.snippets, ["sn", "snc", "snm"]),
             (.notepad, ["note", "nc", "ns"]), (.quicklinks, ["ql", "qlc", "gm", "ex"]),
             (.contacts, ["contact", "newcontact", "contacts"]),
             (.calculator, ["math", "unit", "fx", "calc"]),
@@ -2665,9 +2665,8 @@ enum SettingsRegression {
         ]
         for scheme in [ColorScheme.light, .dark] {
             for (tab, keywords) in pages {
-                // Mount every lazy built-in row, including the last recorder below the module header.
                 let height: CGFloat = switch tab {
-                case .chrome: 900 + CGFloat(keywords.count) * SettingsMetrics.singleLineRowHeight
+                case .chrome: 950
                 case .shortcuts, .systemActions: 1000
                 default: 680
                 }
@@ -5065,7 +5064,7 @@ enum SettingsRegression {
         precondition(router.selectedTab == .apps && router.extensionPath.isEmpty && router.commandsTab == .app,
                      "Legacy 'aliases' links must open Apps")
         model.editCommand("go")
-        precondition(router.selectedTab == .chrome && router.extensionPath.isEmpty && router.highlightTargetID == "command-go",
+        precondition(router.selectedTab == .chrome && router.extensionPath == [.builtInWebSearch] && router.highlightTargetID == "command-go",
                      "editCommand('go') must reveal Google in Browser Search")
         model.openSettings(.data, agentRoute: .soul)
         precondition(router.selectedTab == .agent && router.pendingAgentRoute == .soul,
@@ -5209,7 +5208,6 @@ enum SettingsRegression {
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         let searches: [SettingsTab: (String, String)] = [
             .apps: ("command-search", L10n.text("搜索指令或名称")),
-            .chrome: ("command-search", L10n.text("搜索指令或名称")),
             .commands: ("command-search", L10n.text("搜索指令或名称")),
             .quicklinks: ("command-search", L10n.text("搜索指令或名称")),
             .shortcutAliases: ("command-search", L10n.text("搜索指令或名称")),

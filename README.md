@@ -34,7 +34,9 @@ Search, clipboard, and AI in one native macOS launcher.
 
 本地索引遵循 `.gitignore`。同一文件有多个版本时，Asky 结合修改时间和近期使用频率，让新版排在常用旧版之前。用 `{query}` 和 `{clipboard}` 创建快速链接，就能把搜索词或剪贴板内容直接带到常用网站。
 
-在「设置 › 功能 › 浏览器搜索」中管理内置网页和 AI 搜索指令、别名与快捷键。例如，输入 `gh SwiftUI` 即可搜索 GitHub。「搜索打开方式」可跟随系统默认浏览器，也可指定本机浏览器。指定的浏览器卸载后会自动回退到系统默认浏览器。
+在「设置 › 功能 › 浏览器搜索」中打开「内置网页搜索」，即可启用或停用各项网页和 AI 搜索指令，设置别名与快捷键。例如，输入 `gh SwiftUI` 即可搜索 GitHub。
+
+在「浏览器搜索」主页，可将「搜索打开方式」设为系统默认浏览器或指定的本机浏览器。指定的浏览器卸载后会自动回退到系统默认浏览器。
 
 #### 剪贴板、快速预览与计算取色
 
@@ -189,7 +191,9 @@ Press `⌥Space` to find apps, files, contacts, open windows, and menu commands 
 
 The local index respects `.gitignore`. When you save a new revision, Asky weighs modification dates and recent use so the latest file can take the old favorite’s place. Build Quicklinks with `{query}` and `{clipboard}` to send a search term or copied text straight to a website.
 
-Manage built-in web and AI searches, aliases, and shortcuts in **Settings › Features › Browser Search**. For example, type `gh SwiftUI` to search GitHub. Under **Open Searches With**, choose the system default or a browser installed on this Mac. If you uninstall that browser, Asky falls back to the system default.
+In **Settings › Features › Browser Search**, open **Built-in Web Searches** to enable or disable individual web and AI searches and set their aliases and shortcuts. For example, type `gh SwiftUI` to search GitHub.
+
+On the main **Browser Search** page, use **Open Searches With** to choose the system default or a browser installed on this Mac. If you uninstall that browser, Asky falls back to the system default.
 
 #### Clipboard, Quick Preview, and calculations
 

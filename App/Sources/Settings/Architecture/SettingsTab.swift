@@ -228,6 +228,7 @@ enum SettingsExtensionRoute: Hashable {
     case clipboardExcludedApps
     case windowRooms
     case windowTilingCommands
+    case builtInWebSearch
 }
 
 /// Connection destinations retained for existing deep links.

@@ -1,4 +1,3 @@
-import DirectActions
 import Foundation
 import ToolService
 import Observation
@@ -35,10 +34,6 @@ final class SettingsRouter {
     @ObservationIgnored private var highlightClearTask: Task<Void, Never>?
 
     var onNavigationChange: (() -> Void)?
-
-    static var webCommandsTarget: String? {
-        KeywordCommand.builtIn.first.map { "command-" + $0.keyword }
-    }
 
     func selectTab(_ tab: SettingsTab) {
         navigate(to: .tab(tab))
@@ -80,8 +75,7 @@ final class SettingsRouter {
 
         case .tab(let tab, let highlightID):
             if tab == .builtIn {
-                selectedTab = .chrome
-                triggerHighlight(highlightID ?? Self.webCommandsTarget)
+                openFeature([.module(.chrome), .builtInWebSearch], highlightID: highlightID)
                 break
             }
             selectedTab = tab
@@ -98,7 +92,8 @@ final class SettingsRouter {
 
         case .commands(let tab, let editCommandID, let editQuicklinkID, let highlightID):
             selectedTab = tab.sidebarTab
-            triggerHighlight(highlightID ?? (tab == .builtIn ? Self.webCommandsTarget : nil))
+            if tab == .builtIn { extensionPath = [.builtInWebSearch] }
+            triggerHighlight(highlightID)
             if let editCommandID {
                 pendingCommandEditID = editCommandID
                 pendingCommandEditToken = UUID()
@@ -163,7 +158,7 @@ final class SettingsRouter {
     var activePageTitle: String {
         if let selectedPlugin { return selectedPlugin.title }
         switch selectedTab {
-        case .extensions, .search, .clipboard, .shortcuts, .windows, .snippets, .notepad:
+        case .extensions, .search, .clipboard, .shortcuts, .chrome, .windows, .snippets, .notepad:
             if let last = extensionPath.last,
                let title = SettingsExtensionRegistry.routeTitle(for: last) {
                 return title

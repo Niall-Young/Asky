@@ -42,6 +42,16 @@ struct SearchFeatureDescriptor: SettingsExtensionDescriptor {
     let subtitleKey: String
     var iconAsset: String { id.sidebarTab.iconAsset }
 
+    func makeSubpageView(for route: SettingsExtensionRoute, app: AppModel, onBack: @escaping () -> Void) -> AnyView? {
+        guard id == .chrome, route == .builtInWebSearch else { return nil }
+        return AnyView(BuiltInWebSearchSubpage(app: app, onBack: onBack))
+    }
+
+    func subpageTitle(for route: SettingsExtensionRoute) -> String? {
+        guard id == .chrome, route == .builtInWebSearch else { return nil }
+        return L10n.text("内置网页搜索", table: .plugins)
+    }
+
     func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
         if id == .chrome {
             return [
@@ -55,7 +65,7 @@ struct SearchFeatureDescriptor: SettingsExtensionDescriptor {
                 SettingsSearchItem(id: "page-builtIn", title: L10n.text("内置网页搜索", table: .plugins),
                     breadcrumb: title, iconAsset: iconAsset,
                     keywords: [CommandsAndAliasesTab.builtIn.title, "内置指令", "builtIn", "web search"],
-                    destination: .commands(tab: .builtIn))
+                    destination: .extensionPath([.module(.chrome), .builtInWebSearch]))
             ]
         }
         guard id == .colorPicker else { return [] }
@@ -70,32 +80,23 @@ struct SearchFeatureSettingsView: View {
     @Bindable var app: AppModel
     let feature: BuiltInSearchFeature
     @State private var expandedBrowser: SearchBrowser?
-    @State private var query = ""
-    @FocusState private var focusedCommand: String?
-
-    private var search: SettingsPageSearch? {
-        guard feature == .browserSearch else { return nil }
-        return .init(query: $query, prompt: L10n.text("搜索指令或名称"), identifier: "command-search")
-    }
 
     var body: some View {
         let active = app.preferences[keyPath: feature.enabledKey]
-        let filtering = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        SettingsPageScaffold(tab: feature.module.sidebarTab, search: search) {
+        SettingsPageScaffold(tab: feature.module.sidebarTab) {
             SettingsForm {
                 if feature == .browserSearch {
-                    if !filtering {
-                        Section {
-                            Toggle(L10n.text("启用浏览器搜索", table: .plugins),
-                                   isOn: $app.preferences.browserSearchEnabled)
-                                .settingsHighlightTarget("browser-enabled", router: app.settingsRouter)
-                            LabeledContent(L10n.text("搜索打开方式", table: .plugins)) {
-                                BrowserOpenChoice(app: app)
-                            }
-                            .settingsHighlightTarget("browser-open", router: app.settingsRouter)
+                    Section {
+                        Toggle(L10n.text("启用浏览器搜索", table: .plugins),
+                               isOn: $app.preferences.browserSearchEnabled)
+                            .settingsHighlightTarget("browser-enabled", router: app.settingsRouter)
+                        LabeledContent(L10n.text("搜索打开方式", table: .plugins)) {
+                            BrowserOpenChoice(app: app)
                         }
+                        .settingsHighlightTarget("browser-open", router: app.settingsRouter)
+                        webSearchEntry
+                            .accessibilityIdentifier("built-in-web-search-entry")
                     }
-                    webCommands
                 } else if feature == .colorPicker {
                     Section {
                         Toggle(L10n.text("启用"), isOn: $app.preferences[dynamicMember: feature.enabledKey])
@@ -114,7 +115,7 @@ struct SearchFeatureSettingsView: View {
                         }
                     }
                 }
-                if feature == .browserSearch && !filtering {
+                if feature == .browserSearch {
                     Section(L10n.text("浏览器", table: .plugins)) {
                         if active && !app.chromeEnabled {
                             SettingsNavigationRow(
@@ -130,33 +131,25 @@ struct SearchFeatureSettingsView: View {
                         }
                     }
                 }
-                if !filtering {
-                    Section(L10n.text("指令与快捷键")) {
-                        ForEach(feature.commandIDs, id: \.self) { id in
-                            LauncherSearchCommandRow(app: app, commandID: id)
-                                .settingsHighlightID("command-" + id)
-                        }
+                Section(L10n.text("指令与快捷键")) {
+                    ForEach(feature.commandIDs, id: \.self) { id in
+                        LauncherSearchCommandRow(app: app, commandID: id)
+                            .settingsHighlightID("command-" + id)
                     }
-                    .disabled(!active)
-                    .opacity(active ? 1 : 0.5)
                 }
+                .disabled(!active)
+                .opacity(active ? 1 : 0.5)
             }
             .lazyCommandSections(router: feature == .browserSearch ? app.settingsRouter : nil, lazyRows: true)
-            .onChange(of: app.settingsRouter.highlightNonce) { _, _ in query = "" }
         }
     }
 
-    private var webCommands: some View {
-        let entries = CommandsAndAliasesSettingsView.filteredWebCommands(app: app, query: query)
-        return Section(L10n.text("内置网页搜索", table: .plugins)) {
-            if entries.isEmpty {
-                Text(L10n.text("未找到匹配的指令", table: .commands)).foregroundStyle(ThemeColor.kTextSubtle)
-            }
-            ForEach(entries) { command in
-                LauncherSearchCommandRow(app: app, commandID: command.keyword, titleKey: command.name,
-                                         builtIn: true, focus: $focusedCommand)
-                    .settingsHighlightID("command-" + command.keyword)
-            }
+    var webSearchEntry: SettingsNavigationRow<EmptyView> {
+        SettingsNavigationRow(
+            L10n.text("内置网页搜索", table: .plugins),
+            value: L10n.format("已启用 %d 项", app.keywords.commands.count)
+        ) {
+            app.settingsRouter.extensionPath.append(.builtInWebSearch)
         }
     }
 
@@ -171,6 +164,37 @@ struct SearchFeatureSettingsView: View {
             app.settingsToast.showSuccess(L10n.text("已清空"))
         } catch {
             app.settingsToast.showError(L10n.text("无法更新取色历史"))
+        }
+    }
+}
+
+private struct BuiltInWebSearchSubpage: View {
+    @Bindable var app: AppModel
+    let onBack: () -> Void
+    @State private var query = ""
+    @FocusState private var focusedCommand: String?
+
+    var body: some View {
+        let entries = CommandsAndAliasesSettingsView.filteredWebCommands(app: app, query: query)
+        SettingsPageScaffold(
+            search: .init(query: $query, prompt: L10n.text("搜索指令或名称"), identifier: "command-search")
+        ) {
+            SettingsSubpageHeader(title: L10n.text("内置网页搜索", table: .plugins), onBack: onBack)
+        } content: {
+            SettingsForm {
+                Section {
+                    if entries.isEmpty {
+                        Text(L10n.text("未找到匹配的指令", table: .commands)).foregroundStyle(ThemeColor.kTextSubtle)
+                    }
+                    ForEach(entries) { command in
+                        LauncherSearchCommandRow(app: app, commandID: command.keyword, titleKey: command.name,
+                                                 builtIn: true, focus: $focusedCommand)
+                            .settingsHighlightID("command-" + command.keyword)
+                    }
+                }
+            }
+            .lazyCommandSections(router: app.settingsRouter, lazyRows: true)
+            .onChange(of: app.settingsRouter.highlightNonce) { _, _ in query = "" }
         }
     }
 }
