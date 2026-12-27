@@ -231,7 +231,6 @@ private struct PluginSettingsCommandRow: View {
             .toggleStyle(SettingsCheckboxStyle())
             .disabled(parentDisabled)
         }
-        .compactCommandRow(!isRecord)
     }
 
     private func clear() { app.shortcutCoordinator.clearPluginHotKey(id) }

@@ -182,9 +182,10 @@ struct SettingsSidebar: View {
             searchFocused = false
             select()
         } label: {
-            HStack(spacing: 9) {
+            SettingsIconLabel(spacing: 9) {
                 SettingsSidebarIcon(tab: icon)
                 Text(title)
+                    .settingsRowTitle()
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
@@ -257,11 +258,12 @@ struct SettingsSidebar: View {
                         Button {
                             openResult(item)
                         } label: {
-                            HStack(alignment: .center, spacing: 9) {
+                            SettingsIconLabel(spacing: 9) {
                                 SettingsSidebarIcon.searchResult(item.iconAsset)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(item.title)
                                         .font(.system(size: 13.5))
+                                        .settingsRowTitle()
                                         .foregroundStyle(ThemeColor.kText)
                                         .lineLimit(2)
                                         .truncationMode(.middle)

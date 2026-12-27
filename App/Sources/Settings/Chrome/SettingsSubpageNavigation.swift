@@ -32,12 +32,13 @@ struct SettingsNavigationRow<Leading: View>: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                HStack(spacing: SettingsMetrics.listIconSpacing) {
+                SettingsIconLabel {
                     leading()
                     VStack(alignment: .leading, spacing: 3) {
                         Text(title)
                             .font(.system(size: 14))
                             .foregroundStyle(enabled ? ThemeColor.kText.color(for: scheme) : ThemeColor.kTextSubtlest.color(for: scheme))
+                            .settingsRowTitle()
                         if let subtitle, !subtitle.isEmpty {
                             Text(subtitle)
                                 .font(.system(size: SettingsMetrics.rowSubtitleSize))

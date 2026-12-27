@@ -152,7 +152,6 @@ struct SystemSettingCommandRow: View {
                     .padding(.leading, SettingsMetrics.listTextInset)
             }
         }
-        .compactCommandRow()
     }
 }
 

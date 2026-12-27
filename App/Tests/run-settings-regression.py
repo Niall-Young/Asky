@@ -30,6 +30,7 @@ for path in sorted(maps.glob("*.modulemap")):
 for relative in ["swift-cmark/src/include", "swift-cmark/extensions/include"]:
     command += ["-I", str(derived_data / "SourcePackages/checkouts" / relative)]
 test_source = ("VoiceInputRegression.swift" if "--voice-input" in sys.argv else
+               "SettingsCellRegression.swift" if "--cell-layout" in sys.argv else
                "AboutSettingsRegression.swift" if "--about-page" in sys.argv else
                "PluginSettingsRegression.swift" if "--plugin-tabs" in sys.argv else
                "LocalShortcutsRegression.swift" if "--local-shortcuts" in sys.argv or "--shortcut-conflicts" in sys.argv else "SettingsRegression.swift")

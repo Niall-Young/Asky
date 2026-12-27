@@ -185,8 +185,7 @@ private struct MCPToolRow: View {
                     .toggleStyle(SettingsCheckboxStyle())
                     .accessibilityIdentifier("external-mcp-tool-" + tool.exposedToolName)
             }
-            .frame(minHeight: SettingsMetrics.rowMinHeight)
-            .padding(.vertical, 6)
+            .settingsCardRow(horizontalPadding: 0)
         }
     }
 }

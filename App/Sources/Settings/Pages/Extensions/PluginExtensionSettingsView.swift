@@ -181,7 +181,7 @@ struct PluginExtensionSettingsView: View {
             sectionHeader(L10n.text("指令与快捷键"))
             VStack(spacing: 0) {
                 PanelShortcutRow(app: app, panel: .plugins)
-                    .settingsCardRow(compact: true)
+                    .settingsCardRow()
             }
             .settingsCardSurface()
             .clipShape(RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous))
@@ -207,8 +207,7 @@ struct PluginExtensionSettingsView: View {
                 if entries.isEmpty {
                     Text(pluginLabel("未找到匹配的插件"))
                         .foregroundStyle(ThemeColor.kTextSubtle)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(SettingsMetrics.rowHorizontalPadding)
+                        .settingsCardRow()
                         .settingsCardSurface()
                         .accessibilityIdentifier("plugin-no-results")
                 } else {
@@ -301,27 +300,29 @@ struct PluginExtensionSettingsView: View {
         let update = availableUpdates[installed.id]
         let version = entry.versionLabel
         return HStack(spacing: SettingsMetrics.listIconSpacing) {
-            PluginIconPlate(customIcon: icons[installed.repository]?.artwork)
-            VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                HStack(spacing: 6) {
-                    Text(entry.title).fontWeight(.medium).help(entry.title)
-                    if let source = entry.sourceTag {
-                        Text(source)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                            .padding(.horizontal, 5)
-                            .frame(height: 18)
-                            .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 5))
-                            .fixedSize()
+            SettingsIconLabel {
+                PluginIconPlate(customIcon: icons[installed.repository]?.artwork)
+                VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
+                    HStack(spacing: 6) {
+                        Text(entry.title).fontWeight(.medium).settingsRowTitle().help(entry.title)
+                        if let source = entry.sourceTag {
+                            Text(source)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(ThemeColor.kTextSubtle)
+                                .padding(.horizontal, 5)
+                                .frame(height: 18)
+                                .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 5))
+                                .fixedSize()
+                        }
                     }
+                    Text(version)
+                        .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                        .foregroundStyle(ThemeColor.kTextSubtlest)
+                        .truncationMode(.middle)
+                        .help(version)
                 }
-                Text(version)
-                    .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                    .foregroundStyle(ThemeColor.kTextSubtlest)
-                    .truncationMode(.middle)
-                    .help(version)
+                .lineLimit(1)
             }
-            .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 8) {
                 HStack(spacing: 4) {

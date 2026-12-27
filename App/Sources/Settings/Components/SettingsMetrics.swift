@@ -23,6 +23,7 @@ enum SettingsMetrics {
     static let rowHorizontalPadding: CGFloat = 16
     static let rowVerticalPadding: CGFloat = 11
     static let rowMinHeight: CGFloat = 34
+    static let singleLineRowHeight = rowMinHeight + 2 * rowVerticalPadding
     static let rowSpacing: CGFloat = 12
     static let listIconSize: CGFloat = 16
     static let listIconSpacing: CGFloat = 8
@@ -57,6 +58,36 @@ enum SettingsMetrics {
 
 // MARK: - Unified Row & Label Primitives
 
+private extension VerticalAlignment {
+    enum SettingsTitle: AlignmentID {
+        static func defaultValue(in dimensions: ViewDimensions) -> CGFloat {
+            dimensions[VerticalAlignment.center]
+        }
+    }
+
+    static let settingsTitle = VerticalAlignment(SettingsTitle.self)
+}
+
+/// Only the leading artwork follows the title. Trailing controls stay centered in the outer row.
+struct SettingsIconLabel<Content: View>: View {
+    var spacing: CGFloat = SettingsMetrics.listIconSpacing
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        HStack(alignment: .settingsTitle, spacing: spacing, content: content)
+    }
+}
+
+extension View {
+    /// Mark the title itself so its guide propagates through badges and subtitle stacks.
+    func settingsRowTitle() -> some View {
+        alignmentGuide(.settingsTitle) { text in
+            // Subtract the distance spanned by subsequent lines, including any line spacing.
+            (text.height - (text[.lastTextBaseline] - text[.firstTextBaseline])) / 2
+        }
+    }
+}
+
 enum SettingsShortcutLayout {
     case standalone, trailing, column
 }
@@ -67,7 +98,6 @@ extension EnvironmentValues {
 }
 
 /// Reserve the action slot while hidden so hovering never shifts the input columns.
-/// Only single-line callers opt into compact spacing. Rows with a preview use the full card insets.
 struct SettingsCommandRow<Label: View, Controls: View, Checkbox: View>: View {
     let title: String
     let actions: [SettingsMoreMenuItem]
@@ -107,7 +137,7 @@ struct SettingsCommandRow<Label: View, Controls: View, Checkbox: View>: View {
         let useColumn = trailingActions ? hasActions : Checkbox.self != EmptyView.self
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                HStack(spacing: SettingsMetrics.listIconSpacing) {
+                SettingsIconLabel {
                     label
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -158,9 +188,9 @@ struct SettingsListLabel: View {
     let title: String
 
     var body: some View {
-        HStack(spacing: SettingsMetrics.listIconSpacing) {
+        SettingsIconLabel {
             SettingsListGlyph(symbol: symbol)
-            Text(title)
+            Text(title).settingsRowTitle()
         }
     }
 }
@@ -176,6 +206,7 @@ struct SettingsRowLabel: View {
             Text(title)
                 .font(.system(size: SettingsMetrics.rowTitleSize))
                 .foregroundStyle(ThemeColor.kText)
+                .settingsRowTitle()
             if let subtitle, !subtitle.isEmpty {
                 Text(subtitle)
                     .font(.system(size: SettingsMetrics.rowSubtitleSize))
@@ -269,10 +300,11 @@ extension View {
             .accessibilityHidden(true)
     }
 
-    func settingsCardRow(compact: Bool = false) -> some View {
+    /// All card rows use the same insets. Allow wrapped titles and detail lines to grow.
+    func settingsCardRow(horizontalPadding: CGFloat = SettingsMetrics.rowHorizontalPadding) -> some View {
         frame(maxWidth: .infinity, minHeight: SettingsMetrics.rowMinHeight, alignment: .leading)
-            .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
-            .padding(.vertical, compact ? 6 : SettingsMetrics.rowVerticalPadding)
+            .padding(.horizontal, horizontalPadding)
+            .padding(.vertical, SettingsMetrics.rowVerticalPadding)
     }
 }
 

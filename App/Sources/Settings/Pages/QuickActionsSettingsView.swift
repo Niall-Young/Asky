@@ -114,7 +114,7 @@ struct QuickActionsSettingsView: View {
             LauncherFunctionIcon(kind: .quickAction(item.preset))
                 .settingsListIcon()
             VStack(alignment: .leading, spacing: 3) {
-                Text(item.title).lineLimit(1)
+                Text(item.title).lineLimit(1).settingsRowTitle()
                 if let error = app.quickActionHotKeyErrors[item.id] {
                     Text(error).foregroundStyle(ThemeColor.kTextNegative).font(.caption)
                 }

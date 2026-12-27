@@ -377,6 +377,5 @@ struct LauncherSearchCommandRow: View {
             (focus ?? $localFocus).wrappedValue = commandID
             router.pendingCommandEditID = nil
         }
-        .compactCommandRow()
     }
 }

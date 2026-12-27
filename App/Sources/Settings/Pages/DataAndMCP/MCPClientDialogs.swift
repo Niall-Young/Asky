@@ -220,8 +220,10 @@ struct MCPConnectClientDialog: View {
                 let action = connected ? NSLocalizedString("重新连接", comment: "") : NSLocalizedString("连接", comment: "")
                 if preset != MCPClientPreset.allCases.first { SettingsCardDivider() }
                 HStack(spacing: SettingsMetrics.listIconSpacing) {
-                    MCPClientIcon(name: preset.displayName)
-                    Text(preset.displayName)
+                    SettingsIconLabel {
+                        MCPClientIcon(name: preset.displayName)
+                        Text(preset.displayName).settingsRowTitle()
+                    }
                     if connected {
                         SettingsStatusBadge(title: NSLocalizedString("已连接", comment: ""), tone: .positive)
                     }
@@ -229,7 +231,7 @@ struct MCPConnectClientDialog: View {
                     SettingsButton(action) { onConnectPreset(preset) }
                         .accessibilityLabel(action + " " + preset.displayName)
                 }
-                .settingsCardRow(compact: true)
+                .settingsCardRow()
                 .help(preset.displayConfigPath)
             }
         }
@@ -526,7 +528,7 @@ private struct MCPExampleRow: View {
                 Spacer(minLength: 0)
                 SettingsListGlyph(symbol: "copy")
             }
-            .settingsCardRow(compact: true)
+            .settingsCardRow()
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressless)

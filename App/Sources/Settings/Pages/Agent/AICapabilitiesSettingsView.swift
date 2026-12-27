@@ -101,7 +101,6 @@ struct AICapabilitiesSettingsView: View {
                         .help(NSLocalizedString("删除", comment: ""))
                         .accessibilityLabel(NSLocalizedString("删除", comment: "") + " " + cli.command)
                 }
-                .compactCommandRow()
             }
         } header: {
             Text(NSLocalizedString("命令行工具", comment: ""))
@@ -283,7 +282,7 @@ private struct AddCLIDialog: View {
                                     Image(mingCute: "plus", size: SettingsMetrics.rowActionGlyphSize)
                                         .foregroundStyle(ThemeColor.kIconSubtle)
                                 }
-                                .settingsCardRow(compact: true)
+                                .settingsCardRow()
                             }
                             .buttonStyle(SettingsChoiceRowButtonStyle(keyboardHighlighted: false))
                             .accessibilityLabel(NSLocalizedString("添加", comment: "") + " " + command)

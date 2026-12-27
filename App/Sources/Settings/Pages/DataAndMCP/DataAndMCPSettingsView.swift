@@ -184,9 +184,9 @@ struct DataAndMCPSettingsView: View {
                         else { app.settings.enabledSources.remove(id) }
                     }
                 )) {
-                    HStack(spacing: SettingsMetrics.listIconSpacing) {
+                    SettingsIconLabel {
                         Self.sourceIcon(id).settingsListIcon()
-                        Text(label)
+                        Text(label).settingsRowTitle()
                     }
                 }
             }
@@ -544,9 +544,9 @@ struct DataAndMCPSettingsView: View {
                 Section {
                     ForEach(groupSources, id: \.self) { source in
                         Toggle(isOn: mcpCapabilityBinding(source)) {
-                            HStack(spacing: SettingsMetrics.listIconSpacing) {
+                            SettingsIconLabel {
                                 Self.sourceIcon(source).settingsListIcon()
-                                Text(Self.label(for: source))
+                                Text(Self.label(for: source)).settingsRowTitle()
                             }
                             #if DEBUG
                             .background(ChatFormControlMarker(id: "asky-mcp-source-" + source.rawValue))

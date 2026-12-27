@@ -91,21 +91,23 @@ struct LocalAIProviderRow: View {
 
     private var settingsRow: some View {
         HStack(spacing: SettingsMetrics.listIconSpacing) {
-            ModelProviderIcon(image: provider.providerIcon, size: SettingsMetrics.listIconSize)
-                .foregroundStyle(ThemeColor.kIconSubtle)
-            VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                HStack(spacing: SettingsMetrics.rowSpacing) {
-                    Text(provider.title)
-                    if let result, !saved.isEmpty, error == nil {
-                        let title = NSLocalizedString("已连接", comment: "")
-                        let status = [title, result.plan].compactMap { $0 }.joined(separator: "\n")
-                        SettingsStatusBadge(title: title, tone: .positive)
-                            .accessibilityLabel(status)
-                            .help(status)
+            SettingsIconLabel {
+                ModelProviderIcon(image: provider.providerIcon, size: SettingsMetrics.listIconSize)
+                    .foregroundStyle(ThemeColor.kIconSubtle)
+                VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
+                    HStack(spacing: SettingsMetrics.rowSpacing) {
+                        Text(provider.title).settingsRowTitle()
+                        if let result, !saved.isEmpty, error == nil {
+                            let title = NSLocalizedString("已连接", comment: "")
+                            let status = [title, result.plan].compactMap { $0 }.joined(separator: "\n")
+                            SettingsStatusBadge(title: title, tone: .positive)
+                                .accessibilityLabel(status)
+                                .help(status)
+                        }
                     }
-                }
-                if let error {
-                    Text(error).foregroundStyle(ThemeColor.kTextNegative).font(.callout)
+                    if let error {
+                        Text(error).foregroundStyle(ThemeColor.kTextNegative).font(.callout)
+                    }
                 }
             }
             Spacer()

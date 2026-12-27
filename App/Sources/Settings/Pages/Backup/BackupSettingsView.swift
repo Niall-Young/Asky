@@ -291,7 +291,7 @@ struct ConfigurationImportConfirmDialog: View {
     }
 }
 
-private struct BackupToggle: View {
+struct BackupToggle: View {
     let section: BackupSection
     @Binding var selection: Set<BackupSection>
     var detail: String?
@@ -304,7 +304,7 @@ private struct BackupToggle: View {
             }
         )
         Toggle(isOn: selected) {
-            HStack(spacing: 8) {
+            SettingsIconLabel {
                 BackupTile(asset: section.tab.iconAsset)
                 SettingsRowLabel(title: section.title, subtitle: detail)
                 Spacer(minLength: 0)
@@ -343,9 +343,11 @@ private struct BackupExclusion: View {
 
     var body: some View {
         HStack(spacing: SettingsMetrics.listIconSpacing) {
-            BackupTile(asset: asset)
-                .settingsListIcon()
-            Text(L10n.text(title))
+            SettingsIconLabel {
+                BackupTile(asset: asset)
+                    .settingsListIcon()
+                Text(L10n.text(title)).settingsRowTitle()
+            }
             Spacer()
             BackupInfoButton(title: L10n.text(title), detail: L10n.text(detail),
                              identifier: "backup-exclusion-info-" + asset,

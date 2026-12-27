@@ -341,7 +341,6 @@ struct CommandsAndAliasesSettingsView: View {
                         shortcut.recorder(app)
                     }
                     .environment(\.settingsMoreMenuMotion, .quick)
-                    .compactCommandRow()
                     .onTapGesture(count: 2) { app.onOpenLauncherForm?(.quicklink(QuicklinkForm(item))) }
                     .commandLinkMenu(app, url: commandURL)
                     .settingsHighlightTarget("quicklink-\(item.id.uuidString)", router: app.settingsRouter)
@@ -383,7 +382,7 @@ struct CommandsAndAliasesSettingsView: View {
                 }
                 if items.isEmpty { Text(L10n.text("暂无快捷指令", table: .commands)).foregroundStyle(ThemeColor.kTextSubtle) }
                 ForEach(items) { item in
-                    catalogRow(item).compactCommandRow()
+                    catalogRow(item)
                 }
             } header: {
                 Text(kind.title)
