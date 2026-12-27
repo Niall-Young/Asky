@@ -4495,12 +4495,12 @@ enum SettingsRegression {
                 let count = UsageCount(value, locale: locale)
                 precondition(count.display == expected, "Unexpected \(language) count for \(value): \(count.display)")
                 precondition(count.exact == value.formatted(.number.locale(locale)))
-                let text = Text(verbatim: count.display)
-                    .font(.system(size: 42, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                let width = NSHostingView(rootView: text).fittingSize.width
                 let cardWidth = SettingsMetrics.detailMinimumWidth - 2 * SettingsMetrics.contentHorizontalPadding
-                precondition(width * 0.6 <= (cardWidth - 2) / 3 - 12, "Count would truncate: \(count.display)")
+                for font in [UsageNumbers.countFont, Font.system(size: 42, weight: .bold)] {
+                    let text = Text(verbatim: count.display).font(font).monospacedDigit()
+                    let width = NSHostingView(rootView: text).fittingSize.width
+                    precondition(width * 0.6 <= (cardWidth - 2) / 3 - 12, "Count would truncate: \(count.display)")
+                }
             }
         }
     }

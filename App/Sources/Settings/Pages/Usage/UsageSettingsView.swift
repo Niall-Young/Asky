@@ -101,6 +101,14 @@ struct UsageSettingsView: View {
 }
 
 struct UsageNumbers: View {
+    static let countFont: Font = {
+        let size: CGFloat = 42
+        guard let din = NSFont(name: "DINAlternate-Bold", size: size) else {
+            return .system(size: size, weight: .bold)
+        }
+        return Font(din)
+    }()
+
     @Environment(\.colorScheme) private var scheme
     let snapshot: UsageSnapshot
     var interactive = true
@@ -125,7 +133,7 @@ struct UsageNumbers: View {
                 .foregroundStyle(ThemeColor.kTextSubtle)
                 .minimumScaleFactor(0.75)
             Text(verbatim: count.display)
-                .font(.system(size: 42, weight: .bold, design: .rounded))
+                .font(Self.countFont)
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
