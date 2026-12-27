@@ -17,6 +17,7 @@ struct SettingsSearchField: View {
     }
 
     nonisolated static let menuHeight: CGFloat = 44
+    private static let clearButtonSize: CGFloat = 22
     @Binding var query: String
     let focus: FocusState<Bool>.Binding
     let placeholder: String
@@ -24,19 +25,25 @@ struct SettingsSearchField: View {
     var accessibilityLabel: String? = nil
     let surface: Surface
 
+    private var glassTrailingInset: CGFloat {
+        // Center the clear button on the capsule's trailing semicircle.
+        query.isEmpty ? 12 : (SettingsMetrics.controlHeight - Self.clearButtonSize) / 2
+    }
+
     var body: some View {
         Group {
             switch surface {
             case .settings:
                 field(clearIconSize: 16)
-                    .padding(.horizontal, 12)
+                    .padding(.leading, 12)
+                    .padding(.trailing, glassTrailingInset)
                     .frame(height: SettingsMetrics.controlHeight)
                     .nativeGlassBackground(in: Capsule())
             case .page:
                 // The expanding surface owns the glass and the moving magnifier.
                 field(clearIconSize: 16, showsMagnifier: false)
                     .padding(.leading, 36)
-                    .padding(.trailing, 12)
+                    .padding(.trailing, glassTrailingInset)
                     .frame(height: SettingsMetrics.controlHeight)
             case .menu(let inset):
                 field(clearIconSize: 14)
@@ -76,7 +83,7 @@ struct SettingsSearchField: View {
                 } label: {
                     Image(mingCute: "xmark.circle.fill", size: clearIconSize)
                         .foregroundStyle(ThemeColor.kIconSubtle.opacity(surface.clearIconOpacity))
-                        .frame(width: 22, height: 22)
+                        .frame(width: Self.clearButtonSize, height: Self.clearButtonSize)
                         .contentShape(Circle())
                         .glassHoverFeedback(in: Circle())
                 }
