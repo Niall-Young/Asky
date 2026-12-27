@@ -187,6 +187,18 @@ struct CommandLinkDispatcher {
                 model.runSnippet(snippet, direct: !launcher.isVisible)
                 if model.snippetForm != nil { launcher.showCommand() }
             }
+        case .script:
+            guard let uuid = UUID(uuidString: id),
+                  let item = app.scriptCommands.first(where: { $0.id == uuid && $0.isEnabled }),
+                  item.requiresArgument || text.isEmpty else { return nil }
+            return Command(item.title + "\n" + item.effectiveInterpreter, revision: item) {
+                if item.requiresArgument && text.isEmpty {
+                    launcher.showCommand(query: "")
+                    model.enterScript(item, text: "")
+                } else {
+                    app.runScript(item, argument: item.requiresArgument ? text : nil)
+                }
+            }
         case .quicklink:
             guard let uuid = UUID(uuidString: id),
                   let item = preferences.quicklinks.first(where: { $0.id == uuid }),
@@ -232,6 +244,9 @@ struct CommandLinkDispatcher {
                 launcher.showCommand(query: "")
                 model.activeForm = .quicklink(QuicklinkForm(direct: false))
             }
+        case "script-create":
+            guard text.isEmpty else { return nil }
+            return Command(L10n.text("新建快捷脚本")) { app.openScriptEditor() }
         case "contacts-create":
             guard app.isSearchCommandEnabled(id), text.isEmpty else { return nil }
             return Command(L10n.text(ContactsCommand.create.entry.1)) {
@@ -295,7 +310,7 @@ struct CommandLinkDispatcher {
                 return Command(title) {
                     if filter == .windows {
                         launcher.showWindowSearch(query: text)
-                    } else if filter == .notepadSearch || PanelCommand.tools.contains(where: { $0.filter == filter }) {
+                    } else if filter == .notepadSearch || filter == .scriptSearch || PanelCommand.tools.contains(where: { $0.filter == filter }) {
                         launcher.showLauncherFilter(filter, query: text)
                     } else {
                         if filter == .menuItems { launcher.showCommand(query: "") }

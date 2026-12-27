@@ -38,6 +38,16 @@ Search, clipboard, and AI in one native macOS launcher.
 
 在「浏览器搜索」主页，可将「搜索打开方式」设为系统默认浏览器或指定的本机浏览器。指定的浏览器卸载后会自动回退到系统默认浏览器。
 
+#### 快捷脚本
+
+在「设置 › 启动器 › 快捷脚本」编写或导入 Shell、Python、AppleScript 和 Node.js 脚本。导入时会读取 Raycast 的标题、输出模式、首个参数提示和工作目录。试跑时可传入一个临时值，保存脚本时会丢弃它。
+
+在启动器输入「搜索快捷脚本」或默认关键词 `scr`，可在两栏视图中筛选脚本并查看源码。按回车运行、⌘E 编辑、⌘↵ 复制源码，也可以直接输入脚本名称或别名，或按全局快捷键运行。
+
+填了参数提示时，启动器会先收取一段文本，以单个参数传给脚本。结果可以显示为轻提示或可复制的输出面板。
+
+脚本以当前用户的权限运行，请先核对来源。应用内 AI 每次新建或修改脚本都需要你确认，即使已开启完全访问。保存不会执行脚本。导出快捷脚本备份时会包含源码，请勿在脚本里写入密钥。
+
 #### 剪贴板、快速预览与计算取色
 
 - **剪贴板历史**在本机保存文本、图片和文件。离线 OCR 让你凭截图里的一句话找回原图，再以 PNG 或 TIFF 格式粘贴。
@@ -136,12 +146,16 @@ brew install --cask niall-young/asky/asky
 | `asky://system-action/lock-screen` | 锁定屏幕 |
 | `asky://system-setting/trackpad` | 打开触控板设置 |
 | `asky://quicklink/<UUID>?q=Asky` | 带参数打开快速链接 |
+| `asky://script/<UUID>?q=Asky` | 向已启用的快捷脚本传入一个参数 |
+| `asky://command/script-search` | 搜索快捷脚本 |
+| `asky://command/script-create` | 新建快捷脚本 |
+| `asky://settings/scriptCommands` | 打开快捷脚本设置 |
 | `asky://quick-action/<id>` | 对选中文字执行快速操作 |
 | `asky://snippet/<id>` | 展开文本片段 |
 | `asky://shortcut/<name>` | 按名称运行 Apple 快捷指令 |
 | `asky://plugin/<plugin-id>/<command>?q=swift` | 运行已启用的插件指令 |
 
-外部链接不能运行终端命令或退出 Asky。指令携带参数或涉及系统操作时，首次运行需确认。
+在启动器中按 `⇧⌘C` 或从「更多」复制深层链接。外部链接不能直接提交终端命令或退出 Asky。运行已保存的脚本、携带参数的指令或系统操作时，首次使用需要确认。
 
 </details>
 
@@ -200,6 +214,16 @@ The local index respects `.gitignore`. When you save a new revision, Asky weighs
 In **Settings › Features › Browser Search**, open **Built-in Web Searches** to enable or disable individual web and AI searches and set their aliases and shortcuts. For example, type `gh SwiftUI` to search GitHub.
 
 On the main **Browser Search** page, use **Open Searches With** to choose the system default or a browser installed on this Mac. If you uninstall that browser, Asky falls back to the system default.
+
+#### Script Commands
+
+Write or import shell, Python, AppleScript, and Node.js scripts in **Settings › Launcher › Script Commands**. Imports recognize Raycast titles, output modes, first argument placeholders, and working directories. **Test Run** accepts an optional value that is discarded when you save.
+
+In the launcher, enter **Search Script Commands** or the default keyword `scr` to filter the list and preview the selected script. Press Return to run it, ⌘E to edit it, or ⌘↵ to copy its source. You can also run a script by name, alias, or global hotkey.
+
+If you set a placeholder, the launcher asks for text and passes it as a single argument. Choose a brief notification or a panel with copyable output.
+
+Scripts run with your account’s permissions. Review the source before running one. The in-app AI needs your approval each time it creates or edits a script, even with full access. Saving a script does not run it. Script backups include the source code, so keep secrets out of your scripts.
 
 #### Clipboard, Quick Preview, and calculations
 
@@ -299,12 +323,16 @@ Press `⇧⌘C` in the launcher to copy a deep link for Apple Shortcuts or `open
 | `asky://system-action/lock-screen` | Lock the screen |
 | `asky://system-setting/trackpad` | Open Trackpad settings |
 | `asky://quicklink/<UUID>?q=Asky` | Open a Quicklink with a query |
+| `asky://script/<UUID>?q=Asky` | Pass an argument to an enabled Script Command |
+| `asky://command/script-search` | Search Script Commands |
+| `asky://command/script-create` | Create a Script Command |
+| `asky://settings/scriptCommands` | Open Script Commands settings |
 | `asky://quick-action/<id>` | Run a Quick Action on selected text |
 | `asky://snippet/<id>` | Expand a snippet |
 | `asky://shortcut/<name>` | Run an Apple shortcut by name |
 | `asky://plugin/<plugin-id>/<command>?q=swift` | Run an enabled plugin command |
 
-External links cannot run terminal commands or quit Asky. Commands with arguments or system actions require consent on first use.
+Press `⇧⌘C` in the launcher or choose Copy Deep Link from More. External links cannot submit arbitrary terminal commands or quit Asky. Running saved scripts, commands with arguments, or system actions requires consent on first use.
 
 </details>
 

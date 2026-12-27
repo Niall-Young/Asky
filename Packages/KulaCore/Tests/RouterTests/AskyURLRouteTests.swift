@@ -49,7 +49,7 @@ import Testing
         ("usage", .usage),
         ("apps", .apps), ("builtIn", .builtIn), ("systemActions", .systemActions),
         ("systemSettings", .systemSettings), ("system-settings", .systemSettings),
-        ("quicklinks", .quicklinks), ("shortcutAliases", .shortcutAliases),
+        ("quicklinks", .quicklinks), ("scriptCommands", .scriptCommands), ("shortcutAliases", .shortcutAliases),
         ("snippets", .snippets), ("calendar", .calendar), ("windows", .windows), ("calculator", .calculator),
         ("sources", .dataAndMCP), ("mcp", .mcp), ("backup", .backup),
         ("extensions", .extensions),
@@ -201,7 +201,7 @@ import Testing
     func roundTrip(kind: AskyCommandLink.Kind) throws {
         let id: String = switch kind {
         case .plugin: "test_plugin/search"
-        case .windowRoom, .quicklink: UUID().uuidString
+        case .windowRoom, .quicklink, .script: UUID().uuidString
         case .shortcut: "早安 & Coffee #1?"
         default: "example-id"
         }
@@ -212,8 +212,8 @@ import Testing
     }
 
     @Test func parametersAndConsent() throws {
-        for kind in [AskyCommandLink.Kind.command, .quicklink, .plugin] {
-            let id = kind == .plugin ? "my_plugin/search" : kind == .quicklink ? UUID().uuidString : "files"
+        for kind in [AskyCommandLink.Kind.command, .quicklink, .script, .plugin] {
+            let id = kind == .plugin ? "my_plugin/search" : [.quicklink, .script].contains(kind) ? UUID().uuidString : "files"
             let link = AskyCommandLink(kind, id, query: "Swift & 中文 + #1?x=2%")
             let url = try #require(link.url)
             #expect(url.absoluteString.contains("%2B"))
@@ -228,7 +228,7 @@ import Testing
         "contact/id?q=delete", "contact/id/delete", "contact/%00", "command/terminal", "command/quit", "command/exec", "command/files?send=true",
         "command/files?q=a&Q=b", "command/files?q=a%0Ab", "command/files#x",
         "command/files/extra", "plugin/a", "plugin/a/b/c", "plugin/a%2Fb", "plugin/../b",
-        "window-room/missing", "quicklink/123", "window-command/left-half?q=1",
+        "window-room/missing", "quicklink/123", "script/foo", "script/123?q=hello", "window-command/left-half?q=1",
         "system-action/lock-screen?q=x", "snippet/%00", "shortcut/--help", "quick-action/"
     ])
     func rejectsInvalidCommandLinks(_ path: String) {

@@ -38,7 +38,7 @@ class ReporterTests(unittest.TestCase):
 
     def test_suites(self):
         self.assertEqual(stress.selected("p0"), ("clipboard", "launcher", "agent"))
-        self.assertEqual(stress.selected("all"), stress.P0 + ("files", "storage", "screenshot", "plugins", "soak", "ui"))
+        self.assertEqual(stress.selected("all"), stress.P0 + ("files", "storage", "screenshot", "plugins", "soak", "ui", "scripts"))
         for suite in stress.SUITES:
             self.assertEqual(stress.selected(suite), (suite,))
 

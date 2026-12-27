@@ -30,14 +30,20 @@ package enum PluginProcessTree {
                      startSeconds: info.pbi_start_tvsec, startMicroseconds: info.pbi_start_tvusec)
     }
 
-    private static func allEntries() -> [Entry] {
-        let bytes = proc_listpids(UInt32(PROC_ALL_PIDS), 0, nil, 0)
-        guard bytes > 0 else { return [] }
-        // Launches between the sizing and read calls must not truncate the newest descendants.
-        var pids = [pid_t](repeating: 0, count: Int(bytes) / MemoryLayout<pid_t>.size + 128)
-        let filled = proc_listpids(UInt32(PROC_ALL_PIDS), 0, &pids, Int32(pids.count * MemoryLayout<pid_t>.size))
-        guard filled > 0 else { return [] }
-        return pids.compactMap { $0 > 1 && $0 != getpid() ? entry(for: $0) : nil }
+    /// Query the kernel by group or parent. Inspecting every process on the machine
+    /// for each concurrent cancellation can consume the entire TERM grace interval.
+    private static func entries(_ type: UInt32, _ id: pid_t) -> [Entry] {
+        var capacity = 32
+        while true {
+            var pids = [pid_t](repeating: 0, count: capacity)
+            let bytes = Int32(capacity * MemoryLayout<pid_t>.stride)
+            let filled = proc_listpids(type, UInt32(id), &pids, bytes)
+            guard filled > 0 else { return [] }
+            if filled >= bytes { capacity *= 2; continue }
+            return pids.prefix(Int(filled) / MemoryLayout<pid_t>.stride).compactMap { pid in
+                pid > 1 && pid != getpid() ? entry(for: pid) : nil
+            }
+        }
     }
 
     /// Identity of a process as it is right now, used to bind a launch to what it started.
@@ -54,28 +60,37 @@ package enum PluginProcessTree {
             // start-time bound cannot tell a newer unrelated group apart from ours.
             return []
         }
-        let all = allEntries().filter { entry in
-            guard let bound else { return true }
-            return entry.startSeconds > bound.startSeconds
-                || (entry.startSeconds == bound.startSeconds && entry.startMicroseconds >= bound.startMicroseconds)
-        }
-        var byParent: [pid_t: [Entry]] = [:]
-        for snapshot in all { byParent[snapshot.parent, default: []].append(snapshot) }
-        var found: [Entry] = [], seen: Set<pid_t> = [], queue: [pid_t] = []
-        for member in all where (member.group == group || member.parent == group) && member.pid != group {
-            if seen.insert(member.pid).inserted { found.append(member); queue.append(member.pid) }
-        }
-        while let current = queue.first {
-            queue.removeFirst()
-            for child in byParent[current] ?? [] where seen.insert(child.pid).inserted {
-                found.append(child); queue.append(child.pid)
+        var found: [Entry] = []
+        var seen: Set<pid_t> = [group]
+        func append(_ member: Entry) {
+            if let bound {
+                guard member.startSeconds > bound.startSeconds ||
+                    (member.startSeconds == bound.startSeconds && member.startMicroseconds >= bound.startMicroseconds)
+                else { return }
             }
+            if seen.insert(member.pid).inserted { found.append(member) }
+        }
+        for member in entries(UInt32(PROC_PGRP_ONLY), group) where member.group == group {
+            append(member)
+        }
+        // Include children that moved to other groups as well as their descendants.
+        var index = 0
+        var parent = group
+        while true {
+            for child in entries(UInt32(PROC_PPID_ONLY), parent) where child.parent == parent {
+                append(child)
+            }
+            guard index < found.count else { break }
+            parent = found[index].pid
+            index += 1
         }
         return found
     }
 
     private static func isAlive(_ snapshot: Entry) -> Bool {
-        guard let now = entry(for: snapshot.pid) else { return false }
+        // A zombie can disappear from proc_pidinfo before launchd reaps its PID.
+        // Only wait in this case. signal() still requires an exact identity match.
+        guard let now = entry(for: snapshot.pid) else { return kill(snapshot.pid, 0) == 0 }
         return now.startSeconds == snapshot.startSeconds && now.startMicroseconds == snapshot.startMicroseconds
     }
 
@@ -121,7 +136,7 @@ package enum PluginProcessTree {
             escalate()
             for _ in 0..<50 {
                 let remaining = leader.map { members(ofGroup: pid, startedAfter: $0) } ?? []
-                if !process.isRunning && remaining.isEmpty { return }
+                if !process.isRunning && remaining.isEmpty && children.allSatisfy({ !isAlive($0) }) { return }
                 usleep(10_000)
             }
         } else {

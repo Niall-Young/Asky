@@ -255,10 +255,12 @@ struct LauncherView: View {
     }
 
     private var scopeAccessibilityLabel: String {
+        if let title = model.scriptScope?.title { return title }
         if let name = model.quicklinkScope?.name { return name }
         if let title = model.pluginScope?.command.title { return title }
         if model.filter == .colorHistory { return L10n.text("取色历史") }
         if model.filter == .notepadSearch { return L10n.text("搜索笔记") }
+        if model.filter == .scriptSearch { return L10n.text("搜索快捷脚本") }
         if model.filter != .all { return L10n.text(model.filter.title, table: .launcher, comment: "Launcher filter") }
         if model.isTerminalScope { return L10n.text("终端命令") }
         if model.isTabScope { return L10n.text("搜索开启的标签页") }
@@ -271,6 +273,7 @@ struct LauncherView: View {
     }
 
     private var searchFieldPlaceholder: String {
+        if let placeholder = model.scriptScope?.argumentPlaceholder { return placeholder }
         if let placeholder = model.pluginUI?.page?.placeholder { return placeholder }
         if model.filter == .quickLinks { return L10n.text("搜索快速链接") }
         if model.filter == .snippets { return L10n.text("搜索片段名称、关键词或内容", table: .snippets) }
@@ -303,6 +306,8 @@ struct LauncherView: View {
                 TerminalOutputView(session: t, stop: model.stopTerminal)
             } else if let session = model.pluginUI, let page = session.page {
                 PluginContentView(model: model, session: session, page: page)
+            } else if model.filter == .scriptSearch && model.scriptScope == nil {
+                ScriptCommandBrowser(model: model)
             } else if model.filter == .snippets {
                 SnippetBrowser(model: model)
             } else if model.filter == .notepadSearch {
@@ -345,7 +350,9 @@ struct LauncherView: View {
     }
 
     @ViewBuilder private var commandIcon: some View {
-        if let quicklink = model.quicklinkScope {
+        if model.scriptScope != nil {
+            LauncherListGlyph(symbol: ScriptLauncherDomain.listGlyph)
+        } else if let quicklink = model.quicklinkScope {
             QuicklinkArtwork(item: quicklink)
         } else if let entry = model.pluginScope {
             LauncherFunctionIcon(kind: model.pluginIcon(entry))

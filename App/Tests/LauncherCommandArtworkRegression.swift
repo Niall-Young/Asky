@@ -19,6 +19,13 @@ enum LauncherCommandArtworkRegression {
         verifySettingsSidebar()
         try verifySettingsPageArtwork()
         var kinds = AppModel.searchCommands.map { Kind.searchCommand($0.0) }
+        kinds.append(.scriptCreate)
+        precondition(Snippet.listGlyph == "news" && ScriptLauncherDomain.listGlyph == "brackets-angle")
+        for glyph in [Snippet.listGlyph, ScriptLauncherDomain.listGlyph] {
+            precondition(MingCute.hasSymbol(glyph) && MingCute.image(glyph).isTemplate)
+        }
+        precondition(Kind.searchCommand("script-search").assetName == "Launcher-script-search")
+        precondition(Kind.searchCommand("script-create").assetName == "Launcher-script-create")
         kinds += QuickAction.Preset.allCases.map { Kind.quickAction($0) }
         kinds += [.quickAction(nil), .quit, .timeZone, .windowRoom(), .windowRoomCapture, .snippetAsk, .nowPlaying]
         kinds += SystemActionCatalog.all.map(Kind.systemAction)
@@ -254,6 +261,8 @@ enum LauncherCommandArtworkRegression {
         precondition(Set(SettingsTab.allCases.map(\.iconAsset)).count == SettingsTab.allCases.count)
         precondition(SettingsTab.contacts.iconAsset == "SettingsSidebar-contacts" && !SettingsTab.contacts.iconNeedsDarkSurfaceRim)
         precondition(SettingsTab.screenshot.iconAsset == "SettingsSidebar-screenshot" && SettingsTab.screenshot.iconNeedsDarkSurfaceRim)
+        precondition(SettingsTab.scriptCommands.iconAsset == "SettingsSidebar-scriptCommands")
+        precondition(NSImage(named: SettingsTab.scriptCommands.headerIconAsset)?.size == NSSize(width: 48, height: 48))
         precondition(SettingsTab.voiceInput.iconAsset == "SettingsSidebar-VoiceInput")
         let voiceHeader = NSImage(named: SettingsTab.voiceInput.headerIconAsset)
         precondition(voiceHeader?.isTemplate == false && voiceHeader?.size == NSSize(width: 48, height: 48))

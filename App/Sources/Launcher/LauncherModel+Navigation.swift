@@ -102,6 +102,8 @@ extension LauncherModel {
         let text = query ?? (isBrowserHistoryScope ? "" : inputText)
         isClipboardScope = false
         clipboardScopeText = ""
+        scriptScope = nil
+        scriptArgument = ""
         quicklinkScope = nil
         quicklinkText = ""
         pluginScope = nil
@@ -192,6 +194,16 @@ extension LauncherModel {
             update()
             return
         }
+        if let script = scriptScope {
+            scriptScope = nil
+            scriptArgument = ""
+            inputState.replaceRawQuery("", keywords: app.keywords)
+            update()
+            if filter == .scriptSearch, let index = results.firstIndex(where: { $0.target.identifier == script.id.uuidString }) {
+                selection = index
+            }
+            return
+        }
         if quicklinkScope != nil {
             let text = quicklinkText
             quicklinkScope = nil
@@ -255,6 +267,11 @@ extension LauncherModel {
             leaveCommand()
             return true
         }
+        if scriptScope != nil {
+            guard scriptArgument.isEmpty else { return false }
+            leaveCommand()
+            return true
+        }
         if quicklinkScope != nil {
             guard quicklinkText.isEmpty else { return false }
             leaveCommand()
@@ -311,8 +328,27 @@ extension LauncherModel {
         return ToolService.launcherFolder(at: results[selection].target.identifier) != nil
     }
 
+    func isExactTrigger(_ result: SearchResult, query: String) -> Bool {
+        guard result.source == .keyword else { return false }
+        let id = result.target.identifier
+        let trigger: String?
+        switch result.target.kind {
+        case "keyword-match", "quicklink-keyword-match", "launcher-alias", "terminal-command": return true
+        case "snippet": return result.score >= 1000
+        case SettingsPageCommands.resultKind: trigger = app.preferences.settingsPageAliases[id]
+        case "script": trigger = app.preferences.scriptAliases[id]
+        case "search-command": trigger = app.commandKeyword(id)
+        case "plugin-command": trigger = pluginCommands.first { $0.id == id }?.command.keyword
+        case SystemSettingsLauncherDomain.resultKind: trigger = app.preferences.systemSettingAliases[id]
+        case "system-action", "window-command", "window-room", "quick-action": trigger = keyword(for: result)
+        default: return false
+        }
+        return trigger?.caseInsensitiveCompare(query) == .orderedSame
+    }
+
     func keyword(for result: SearchResult) -> String? {
         guard result.source == .keyword else { return nil }
+        if result.target.kind == "script" { return app.preferences.scriptAliases[result.target.identifier] }
         if result.target.kind == "application-menu-item"
             || result.target.kind == "application-menu-permission"
             || result.target.kind == AICapabilitiesLauncherDomain.targetKind {
@@ -365,6 +401,7 @@ extension LauncherModel {
     func commandTag(for result: SearchResult) -> String? {
         let kind = result.target.kind
         let id = result.target.identifier
+        if kind == "script" { return scriptScope == nil ? app.preferences.scriptAliases[id] : nil }
         if kind == "quicklink-expanded"
             || kind == "application-menu-item"
             || kind == "application-menu-permission"
@@ -557,6 +594,8 @@ extension LauncherModel {
             AppModel.commandAliases(for: id)
         case "clipboard":
             ["clipboard", "clipboard history", "search clipboard"]
+        case "script-search":
+            ["search script commands", "scripts", "搜索脚本"]
         case "shortcuts":
             ["shortcut", "shortcuts", "apple shortcuts", "search shortcuts"]
         case "windows":

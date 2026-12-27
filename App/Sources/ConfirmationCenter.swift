@@ -38,7 +38,7 @@ final class ConfirmationCenter {
     }
 
     static func allowsSessionApproval(for request: ConfirmationRequest) -> Bool {
-        isInlineAgentRequest(request) && request.tool != AICapabilityManager.skillRunToolName && !isDeleteTool(request.tool)
+        isInlineAgentRequest(request) && !ScriptTool.requiresApproval(request.tool) && request.tool != AICapabilityManager.skillRunToolName && !isDeleteTool(request.tool)
     }
 
     static func title(for request: ConfirmationRequest) -> String {
@@ -65,6 +65,7 @@ final class ConfirmationCenter {
 
     static func dataSource(for tool: String) -> DataSourceID? {
         switch tool {
+        case let n where ScriptTool(rawValue: n) != nil: return .launcher
         case let n where n.hasPrefix("calendar_"): return .calendar
         case let n where n.hasPrefix("reminders_"): return .reminders
         case let n where n.hasPrefix("notes_"): return .notes

@@ -77,6 +77,8 @@ private enum SnippetLauncherRegression {
 
         // Verify other modules (bookmarks, quicklinks, clipboard) also pair `Search <Module>` first
         // and `Ask <Module> @<handle>` immediately below in the exact same section.
+        // New databases have no bookmark sources. Exercise this command with a synthetic grant.
+        app.browserSearch.bookmarkEnabled = [.chrome]
         let bookmarkModel = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: true)
         bookmarkModel.setFilter(.all, query: "bookmark")
         precondition(bookmarkModel.results.count >= 2)

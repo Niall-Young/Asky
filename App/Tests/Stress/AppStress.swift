@@ -54,8 +54,9 @@ extension AppStress {
             conversation = try await Task.detached { try StressFixtures.conversation(db, full: full) }.value
         }
         let providers = run.suite == "launcher" ? StressProvider.sources.map(StressProvider.init) : []
-        if ["voice", "parallel", "table", "ask"].contains(run.suite) {
+        if ["voice", "parallel", "table", "ask", "scripts"].contains(run.suite) {
             switch run.suite {
+            case "scripts": try await run.scripts(app)
             case "voice": try await run.voice()
             case "parallel": try await run.parallel(app, chunks: full ? 600 : 120, measure: true)
             case "table": try await run.tablePreview()

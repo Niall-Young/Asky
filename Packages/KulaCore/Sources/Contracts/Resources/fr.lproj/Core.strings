@@ -740,3 +740,10 @@
 "memory.search.query" = "Utilisez des mots-clés dans la langue d’origine et en anglais.";
 "memory.resourceName" = "Mémoire personnelle d’Asky";
 "memory.resourceDescription" = "Mémoire à long terme dans MEMORY.md";
+"新建快捷脚本" = "Nouvelle commande de script";
+"编辑快捷脚本" = "Modifier la commande de script";
+"快捷脚本或参数无效" = "Script ou argument non valide";
+"查询本机快捷脚本" = "Lister les commandes de script locales";
+"创建快捷脚本，确认后保存但不执行" = "Créer une commande après confirmation sans l’exécuter";
+"更新快捷脚本，确认后保存但不执行" = "Modifier une commande après confirmation sans l’exécuter";
+"脚本已更改，请重新确认" = "Le script a changé. Veuillez le confirmer à nouveau";

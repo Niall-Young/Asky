@@ -391,6 +391,9 @@ struct LauncherResultSections {
         if result.target.kind == "search-command", ContactsCommand(rawValue: result.target.identifier) != nil {
             return L10n.text("联系人", table: .launcher)
         }
+        if ScriptLauncherDomain.owns(result) || ScriptLauncherDomain.isSearchEntry(result) {
+            return L10n.text("快捷脚本")
+        }
         if result.target.kind == "snippet" ||
             (result.target.kind == "search-command" && SnippetCommand(rawValue: result.target.identifier) != nil) {
             return L10n.text("文本片段")

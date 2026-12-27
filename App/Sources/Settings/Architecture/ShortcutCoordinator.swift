@@ -98,6 +98,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
     case command(id: String, titleKey: String)
     case terminal
     case systemAction(SystemActionID)
+    case script(UUID)
     case quicklink(UUID)
     case shortcutAlias(UUID, String)
     case applications, files, quickLinks, shortcuts, contacts
@@ -119,7 +120,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
     static let featurePanels: [Self] = [.snippets, .notepad, .windowManagement, .systemActions, .plugins]
     static let tools = calculations + [.systemSettings] + featurePanels + [.snippetCreate, .snippetManage]
     static let standalone = (AppModel.standaloneCommands + [NotepadCommand.search.entry, AppModel.quicklinkCreate] + LauncherFilter.commands.filter {
-        BuiltInSearchFeature.owner(of: $0.0) != nil
+        BuiltInSearchFeature.owner(of: $0.0) != nil || $0.0 == LauncherFilter.scriptSearch.rawValue
     }).map { Self.command(id: $0.0, titleKey: $0.1) }
     static let websites = KeywordCommand.builtIn.map { Self.command(id: $0.keyword, titleKey: $0.name) }
     static let calendarCommands = CalendarCommand.allCases.map { Self.command(id: $0.rawValue, titleKey: $0.entry.1) }
@@ -133,6 +134,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
             result += actions.keys.sorted().compactMap { SystemActionID(rawValue: $0).map(Self.systemAction) }
         }
         result += preferences.aliases.compactMap { $0.kind == "shortcut" && $0.hotKey != nil ? .shortcutAlias($0.id, $0.target) : nil }
+        result += preferences.scriptHotKeys.keys.sorted().compactMap { UUID(uuidString: $0).map(Self.script) }
         if let links = preferences.quicklinkHotKeys {
             result += preferences.quicklinks.compactMap { links[$0.id.uuidString] == nil ? nil : .quicklink($0.id) }
         }
@@ -154,6 +156,8 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
             return app.settings.enabledSources.contains(.shortcuts)
                 && !app.preferences.hiddenShortcutNames.contains(name)
                 && app.preferences.aliases.contains { $0.id == uuid && $0.kind == "shortcut" && $0.target == name }
+        case .script(let uuid):
+            return app.scriptCommands.contains { $0.id == uuid && $0.isEnabled }
         case .quicklink(let uuid):
             return app.preferences.quicklinks.contains { $0.id == uuid }
         default:
@@ -163,7 +167,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
 
     var filter: LauncherFilter {
         switch self {
-        case .command, .terminal, .systemAction, .quicklink, .shortcutAlias, .notepad: .all
+        case .command, .terminal, .systemAction, .script, .quicklink, .shortcutAlias, .notepad: .all
         case .applications: .applications
         case .files: .files
         case .quickLinks: .quickLinks
@@ -187,7 +191,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         case .terminal: "terminal"
         case .notepad: "notepad"
         case .systemAction(let action): action.rawValue
-        case .quicklink(let uuid), .shortcutAlias(let uuid, _): uuid.uuidString
+        case .script(let uuid), .quicklink(let uuid), .shortcutAlias(let uuid, _): uuid.uuidString
         case .contactsCreate: ContactsCommand.create.rawValue
         case .contactsManage: ContactsCommand.manage.rawValue
         case .snippetCreate: SnippetCommand.create.rawValue
@@ -205,6 +209,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         case .command(_, let titleKey): L10n.text(titleKey)
         case .terminal: L10n.text("终端指令")
         case .systemAction(let action): L10n.text(SystemActionCatalog.action(for: action).titleKey, table: .systemActions)
+        case .script: L10n.text("快捷脚本")
         case .quicklink: L10n.text("快速链接")
         case .shortcutAlias: L10n.text("快捷指令")
         case .snippets: L10n.text("打开文本片段")
@@ -241,6 +246,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         case .systemSettings: preferences.systemSettingsHotKey
         case .terminal: preferences.terminalHotKey
         case .systemAction: preferences.systemActionHotKeys?[id]
+        case .script: preferences.scriptHotKeys[id]
         case .quicklink: preferences.quicklinkHotKeys?[id]
         case .shortcutAlias(let uuid, _): preferences.aliases.first { $0.id == uuid }?.hotKey
         case .applications, .files, .quickLinks, .shortcuts, .contacts, .contactsCreate, .contactsManage, .command: preferences.searchCommandHotKeys?[id]
@@ -260,6 +266,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         case .systemSettings: preferences.systemSettingsHotKey = shortcut
         case .terminal: preferences.terminalHotKey = shortcut
         case .systemAction: update(&preferences.systemActionHotKeys)
+        case .script: preferences.scriptHotKeys[id] = shortcut
         case .quicklink: update(&preferences.quicklinkHotKeys)
         case .shortcutAlias(let uuid, let name):
             if let index = preferences.aliases.firstIndex(where: { $0.id == uuid && $0.kind == "shortcut" }) {

@@ -1,0 +1,303 @@
+import AppKit
+import Contracts
+import LocalStore
+import Router
+import SwiftUI
+import Theme
+import ToolService
+
+/// Uses the Debug app's real views, never orders a window or registers a system shortcut.
+@main @MainActor
+enum ScriptCommandsRegression {
+    static func main() async throws {
+        precondition(NSApplication.shared.setActivationPolicy(.prohibited))
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        try await interactionChecks(app)
+        let item = ScriptCommand(title: "解析网址", script: """
+            import sys
+            from urllib.parse import urlsplit
+
+            url = urlsplit(sys.argv[1])
+            print("Host    ", url.hostname)
+            print("Path    ", url.path)
+            print("Query   ", url.query)
+            """, interpreter: .python, outputMode: .previewPanel, argumentPlaceholder: "输入网址")
+        for tool in ["scripts_create", "scripts_update"] {
+            let request = ConfirmationRequest(requestID: tool, tool: tool, target: item.title,
+                changes: [item.effectiveInterpreter], argumentsDigest: "fixture", origin: .agent(sessionID: "local"),
+                title: L10n.text("快捷脚本"), details: item.script)
+            let card = ApprovalCardPresentation.build(for: request, title: ConfirmationCenter.title(for: request), remaining: 0)
+            precondition(!ConfirmationCenter.allowsSessionApproval(for: request))
+            precondition(card.commandBlock == item.script && card.headline == item.title && !card.rows.isEmpty)
+        }
+        let rows = [
+            (ScriptCommand(title: "查看工具版本", script: "orca --version"), "ver"),
+            (ScriptCommand(title: "查看磁盘空间", script: "df -h ~", outputMode: .previewPanel), "disk"),
+            (ScriptCommand(title: "统计文本行数", script: "wc -l <<< \"$1\"", argumentPlaceholder: "文本", isEnabled: false), "lines"),
+            (item, "urlp")
+        ]
+        for (script, alias) in rows {
+            try app.scriptStore.upsert(script)
+            _ = try app.commandCoordinator.saveAlias(alias, for: .script(script.id.uuidString)).get()
+        }
+        app.reloadScriptCommands()
+        let shortcut = LauncherActionShortcut(code: 35, modifiers: 6656, label: "⌃⌥⇧ P")
+        PanelCommand.script(item.id).writeHotKey(shortcut, into: &app.preferences)
+        var registrations = 0
+        app.onPanelHotKeyChange = { _, _, _ in registrations += 1; return true }
+        let conflict = app.shortcutCoordinator.applyPanelHotKey(.script(rows[0].0.id), code: shortcut.code,
+                                                                 modifiers: shortcut.modifiers, label: shortcut.label)
+        guard case .rejected = conflict, registrations == 0 else { fatalError("Conflict must precede registration") }
+        app.onPanelHotKeyChange = nil
+        let active = app.shortcutCoordinator.activePreferences
+        precondition(HotKeyManager.bindings(in: active)[.panel(.script(item.id))] == shortcut)
+        precondition(ShortcutCoordinator.conflictingTitle(in: active, for: .panel(.script(rows[0].0.id)),
+                     code: shortcut.code, modifiers: shortcut.modifiers) != nil)
+        var disabled = item
+        disabled.isEnabled = false
+        try app.scriptStore.upsert(disabled)
+        app.reloadScriptCommands()
+        precondition(HotKeyManager.bindings(in: app.shortcutCoordinator.activePreferences)[.panel(.script(item.id))] == nil)
+        try app.scriptStore.upsert(item)
+        app.reloadScriptCommands()
+        try backupChecks(app)
+        app.settingsRouter.selectTab(.scriptCommands)
+        precondition(SettingsSearchIndex.search("urlp", app: app).contains {
+            $0.id == "script-" + item.id.uuidString && $0.iconAsset == "MingCute-brackets_angle"
+        })
+        app.editCommand("script-search")
+        precondition(app.settingsRouter.selectedTab == .scriptCommands &&
+                     app.settingsRouter.highlightTargetID == "command-script-search")
+        app.settingsRouter.selectTab(.scriptCommands)
+        let target = URL(filePath: ProcessInfo.processInfo.environment["ASKY_SCRIPT_IMAGES"] ?? "build")
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        var pages: [NSBitmapImageRep] = [], editors: [NSBitmapImageRep] = [], launcher: [[NSBitmapImageRep]] = []
+        var browsers: [[NSBitmapImageRep]] = []
+        for scheme in [ColorScheme.light, .dark] {
+            NSApp.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            app.preferences.appearance = scheme == .dark ? "dark" : "light"
+            let window = SettingsWindow.make(app: app)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            precondition(app.settingsRouter.selectedTab == .scriptCommands)
+            pages.append(try await snapshot(window))
+            editors.append(try await render(ScriptEditorDialog(app: app, draft: item, editing: true, close: {}).padding(24), scheme))
+            launcher.append(try await launcherChecks(app, item, scheme))
+            browsers.append(try await browserChecks(app, item: item, scheme: scheme))
+        }
+        try save(Array(zip(browsers[0], browsers[1])).map { [$0.0, $0.1] },
+                 to: target.appending(path: "launcher-script-browser-light-dark@2x.png"))
+        try save([pages], to: target.appending(path: "settings-script-commands-light-dark@2x.png"))
+        try save([editors], to: target.appending(path: "script-editor-dialog-light-dark@2x.png"))
+        try save(Array(zip(launcher[0], launcher[1])).map { [$0.0, $0.1] },
+                 to: target.appending(path: "launcher-script-run-light-dark@2x.png"))
+        precondition(!NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
+        print("PASS Script Commands, keyword, conflicts, backup, real launcher execution, preview copy payload and offscreen rendering")
+    }
+
+    static func backupChecks(_ app: AppModel) throws {
+        let backup = ConfigurationBackupService.makeBackup(from: app)
+        let data = try ConfigurationBackupCodec.encode(backup, sections: [.scriptCommands])
+        let scripts = try ConfigurationBackupCodec.decodeAndValidate(data)
+        precondition(scripts.availableSections == [.scriptCommands] && scripts.scriptCommands?.count == 4)
+        let saved = app.scriptCommands
+        let alias = app.preferences.scriptAliases
+        var old = try JSONSerialization.jsonObject(with: ConfigurationBackupCodec.encode(backup)) as! [String: Any]
+        old.removeValue(forKey: "scriptCommands")
+        var prefs = old["preferences"] as! [String: Any]
+        prefs.removeValue(forKey: "scriptAliases")
+        prefs.removeValue(forKey: "scriptHotKeys")
+        old["preferences"] = prefs
+        let legacy = try ConfigurationBackupCodec.decodeAndValidate(JSONSerialization.data(withJSONObject: old))
+        _ = try ConfigurationBackupService.applyImport(legacy, mode: .replace, into: app)
+        precondition(app.scriptCommands == saved && app.preferences.scriptAliases == alias)
+        let empty = try ConfigurationBackupCodec.encode(backup, sections: [.general])
+        let unrelated = try JSONSerialization.jsonObject(with: empty) as! [String: Any]
+        precondition(unrelated["scriptCommands"] == nil)
+        let extra = ScriptCommand(title: "Temporary", script: "exit 0")
+        try app.scriptStore.upsert(extra)
+        app.reloadScriptCommands()
+        _ = try ConfigurationBackupService.applyImport(scripts, mode: .merge, into: app)
+        precondition(app.scriptCommands.count == 5)
+        do {
+            _ = try ConfigurationBackupService.applyImport(scripts, mode: .replace, into: app,
+                                                           beforeCommit: { throw CocoaError(.fileWriteUnknown) })
+            preconditionFailure("Expected rollback")
+        } catch {
+            let after = try app.scriptStore.all()
+            precondition(after.count == 5)
+        }
+        _ = try ConfigurationBackupService.applyImport(scripts, mode: .replace, into: app)
+        precondition(app.scriptCommands.count == 4 && app.preferences.scriptAliases == alias)
+        try app.scriptStore.replaceAll(saved)
+        app.reloadScriptCommands()
+    }
+
+    static func launcherChecks(_ app: AppModel, _ item: ScriptCommand, _ scheme: ColorScheme) async throws -> [NSBitmapImageRep] {
+        let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
+        let presentation = LauncherPresentationState()
+        presentation.isPresented = true
+        presentation.hasExpanded = true
+        presentation.maxShellHeight = 288
+        model.isPresented = true
+        model.query = "lines"
+        precondition(!model.results.contains { $0.target.kind == "script" })
+        model.query = "解析网址"
+        precondition(model.results.contains { $0.target.identifier == item.id.uuidString })
+        model.query = "urlp"
+        precondition(model.results.first?.target.identifier == item.id.uuidString)
+        let dispatcher = CommandLinkDispatcher(app: app, model: model, launcher: LauncherController(model: model),
+                                               performWindowCommand: { _ in preconditionFailure() })
+        let bare = checkCopy(model, row: model.results[0])
+        precondition(bare == .command(.init(.script, item.id.uuidString)))
+        let view = LauncherView(model: model, presentation: presentation)
+            .frame(width: LauncherLayout.toolbarWidth, height: 288)
+            .background(SolidWindowPalette.settingsDialogBackground(scheme), in: RoundedRectangle(cornerRadius: LauncherLayout.shellCornerRadius))
+            .padding(16)
+        precondition(model.primaryLauncherAction?.actionIcon == .glyph(ScriptLauncherDomain.listGlyph))
+        let search = try await render(view, scheme)
+        model.execute(model.results[0], action: .open)
+        precondition(model.scriptScope == item)
+        model.inputText = "https://example.com/docs/intro?lang=zh"
+        let input = try await render(view, scheme)
+        var output: String?
+        app.onScriptOutput = { presentation in
+            guard case let .preview(title, text) = presentation, title == item.title else { fatalError("Wrong preview") }
+            output = text
+        }
+        defer { app.onScriptOutput = nil }
+        guard case .command(let linked) = checkCopy(model, row: model.results[0]),
+              linked.query == model.inputText, linked.kind == .script else { fatalError("Argument deep link") }
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let grants = CommandLinkGrants(defaults: defaults)
+        var prompts = 0
+        let denied = try await dispatcher.authorizedCommand(linked, grants: grants) { _, _, _ in
+            prompts += 1
+            return .alertFirstButtonReturn
+        }
+        precondition(denied == nil && prompts == 1)
+        let approved = try await dispatcher.authorizedCommand(linked, grants: grants) { title, url, query in
+            precondition(title.contains(item.title) && url == linked.url && query == model.inputText)
+            prompts += 1
+            return .alertSecondButtonReturn
+        }
+        precondition(approved != nil && prompts == 2 && grants.labels.isEmpty)
+        if scheme == .light { model.execute(model.results[0], action: .open) }
+        else { approved?.run() }
+        for _ in 0..<100 where output == nil { try await Task.sleep(for: .milliseconds(50)) }
+        guard let output, output.contains("example.com"), output.contains("lang=zh") else { fatalError("launcher execution") }
+        print(output)
+        let state = PreviewChromeState(origin: .launcher)
+        state.configure(title: item.title, text: output)
+        precondition(state.canCopy && state.customCopyText == output)
+        let preview = PreviewWindowChrome(title: item.title, chromeState: state, perform: { _ in }, close: {}) {
+            PreviewPlainText(text: output, highlights: [], label: item.title)
+        }
+        .frame(width: LauncherLayout.toolbarWidth, height: 220)
+        .background(SolidWindowPalette.settingsDialogBackground(scheme), in: RoundedRectangle(cornerRadius: LauncherLayout.shellCornerRadius))
+        .padding(16)
+        let panel = try await render(preview, scheme)
+        model.leaveCommand()
+        model.query = "urlp hello $USER; echo INJECTED"
+        precondition(model.scriptScope == item && model.scriptArgument == "hello $USER; echo INJECTED")
+        model.leaveCommand()
+        model.query = L10n.text("新建快捷脚本")
+        guard let create = model.results.first(where: { $0.target.kind == "script-create" }) else {
+            fatalError("Missing create action")
+        }
+        model.selection = model.results.firstIndex(of: create)!
+        precondition(model.primaryLauncherAction?.actionIcon == .command(.scriptCreate))
+        let createRow = try await render(view, scheme)
+        guard case .command(let editorLink) = checkCopy(model, row: create),
+              let edit = await dispatcher.resolve(editorLink) else { fatalError("Missing editor deep link") }
+        if scheme == .light { model.execute(create, action: .open) } else { edit.run() }
+        precondition(app.settingsRouter.selectedTab == .scriptCommands && app.settingsRouter.createScript)
+        app.settingsRouter.createScript = false
+        model.query = L10n.text("快捷脚本")
+        guard let page = model.results.first(where: {
+            $0.target.kind == SettingsPageCommands.resultKind && $0.target.identifier == SettingsTab.scriptCommands.rawValue
+        }) else { fatalError("Missing settings result") }
+        precondition(checkCopy(model, row: page) == .settings(tab: .scriptCommands))
+        print("PASS ⇧⌘C + More, script / script?q / create / settings, external consent")
+        return [createRow, search, input, panel]
+    }
+
+    static func checkCopy(_ model: LauncherModel, row: SearchResult) -> AskyURLRoute {
+        model.selection = model.results.firstIndex(of: row)!
+        var copied: [URL] = []
+        model.onCopyCommandLink = { copied.append($0) }
+        defer { model.onCopyCommandLink = nil }
+        precondition(model.toggleActionsMenu() && model.isActionsMenuPresented)
+        guard let action = model.filteredSecondaryActions.first(where: {
+            if case .copyCommandLink = $0.kind { return true }
+            return false
+        }), let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.shift, .command],
+                                         timestamp: 0, windowNumber: 0, context: nil, characters: "C",
+                                         charactersIgnoringModifiers: "C", isARepeat: false, keyCode: 8)
+        else { fatalError("Missing copy action for \(row.target)") }
+        model.performLauncherAction(action)
+        precondition(model.handleActionKey(event))
+        guard copied.count == 2, copied[0] == copied[1], case .success(let route) = AskyURLRoute.parse(copied[0])
+        else { fatalError("Mismatched menu and keyboard links") }
+        return route
+    }
+
+    static func render(_ view: some View, _ scheme: ColorScheme) async throws -> NSBitmapImageRep {
+        let host = NSHostingView(rootView: view.background(SolidWindowPalette.settingsWindowBackground(scheme))
+            .environment(\.displayScale, 2).environment(\.colorScheme, scheme))
+        let size = NSSize(width: ceil(host.fittingSize.width), height: ceil(host.fittingSize.height))
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        CATransaction.flush()
+        return try await snapshot(window)
+    }
+
+    static func bitmap(_ size: NSSize) -> NSBitmapImageRep {
+        let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0)!
+        image.size = size
+        return image
+    }
+
+    static func snapshot(_ window: NSWindow) async throws -> NSBitmapImageRep {
+        try await Task.sleep(for: .milliseconds(220))
+        let view = window.contentView!
+        view.layoutSubtreeIfNeeded()
+        precondition(!window.isVisible && !NSApp.isActive)
+        let image = bitmap(view.bounds.size)
+        window.effectiveAppearance.performAsCurrentDrawingAppearance {
+            view.cacheDisplay(in: view.bounds, to: image)
+        }
+        return image
+    }
+
+    static func save(_ rows: [[NSBitmapImageRep]], to url: URL) throws {
+        let size = NSSize(width: rows[0].reduce(0) { $0 + $1.size.width }, height: rows.reduce(0) { $0 + $1[0].size.height })
+        let result = bitmap(size)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: result)
+        var y = size.height
+        for row in rows {
+            y -= row[0].size.height
+            var x: CGFloat = 0
+            for image in row {
+                NSGraphicsContext.current!.cgContext.draw(image.cgImage!, in: CGRect(origin: CGPoint(x: x, y: y), size: image.size))
+                x += image.size.width
+            }
+            precondition(x == size.width)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        try result.representation(using: .png, properties: [:])!.write(to: url)
+        print(url.lastPathComponent, result.pixelsWide, result.pixelsHigh)
+    }
+}

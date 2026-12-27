@@ -8,6 +8,7 @@ import subprocess
 import sys
 import plistlib
 import shutil
+import tempfile
 
 root = Path(__file__).resolve().parents[2]
 derived_data = Path(os.environ.get("ASKY_DERIVED_DATA", os.environ.get("KULAHERE_DERIVED_DATA", root / "build/DerivedData")))
@@ -29,13 +30,16 @@ for path in sorted(maps.glob("*.modulemap")):
     command += ["-Xcc", "-fmodule-map-file=" + str(path)]
 for relative in ["swift-cmark/src/include", "swift-cmark/extensions/include"]:
     command += ["-I", str(derived_data / "SourcePackages/checkouts" / relative)]
-test_source = ("VoiceInputRegression.swift" if "--voice-input" in sys.argv else
+test_source = ("ScriptCommandsRegression.swift" if "--script-commands" in sys.argv else
+               "VoiceInputRegression.swift" if "--voice-input" in sys.argv else
                "MemoryPagesRegression.swift" if "--memory-pages" in sys.argv else
                "SettingsCellRegression.swift" if "--cell-layout" in sys.argv else
                "AboutSettingsRegression.swift" if "--about-page" in sys.argv else
                "PluginSettingsRegression.swift" if "--plugin-tabs" in sys.argv else
                "LocalShortcutsRegression.swift" if "--local-shortcuts" in sys.argv or "--shortcut-conflicts" in sys.argv else "SettingsRegression.swift")
 test_files = [root / "App/Tests" / test_source]
+if "--script-commands" in sys.argv:
+    test_files.append(root / "App/Tests/ScriptInteractionRegression.swift")
 if "--status-menu" in sys.argv:
     # The standard regression linker omits the app entry point. Include its real delegate.
     command += ["-D", "ASKY_STATUS_MENU_TEST"]
@@ -65,4 +69,12 @@ with (bundle / "Info.plist").open("wb") as output:
                   "CFBundleDevelopmentRegion": "zh-Hans", "CFBundlePackageType": "APPL", "LSUIElement": True}, output)
 # Refresh the bundle signature after replacing its executable and resources.
 subprocess.run(["codesign", "--force", "--sign", "-", str(bundle.parent)], check=True)
-subprocess.run([str(executable), *sys.argv[1:]], env=environment, cwd=root, check=True)
+if "--script-commands" in sys.argv:
+    with tempfile.TemporaryDirectory(prefix="asky-script-ui-") as home:
+        environment.update(HOME=home, CFFIXED_USER_HOME=home, TMPDIR=home + "/", XDG_CACHE_HOME=home,
+                           SWIFT_BACKTRACE="enable=no")
+        environment.setdefault("ASKY_SCRIPT_IMAGES", str(root / "build"))
+        subprocess.run([str(executable), *sys.argv[1:], "-AppleLanguages", "(zh-Hans)"],
+                       env=environment, cwd=home, check=True, timeout=90)
+else:
+    subprocess.run([str(executable), *sys.argv[1:]], env=environment, cwd=root, check=True)

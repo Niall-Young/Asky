@@ -213,7 +213,7 @@ struct BackupModelProfileCatalog: Codable, Equatable, Sendable {
 
 /// A single field map controls both what leaves the Mac and what a restore may change.
 enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
-    case general, clipboard, snippets, quicklinks, commands, windows
+    case general, clipboard, snippets, quicklinks, scriptCommands, commands, windows
     case search, calculator, terminal, sources, agent, models
 
     static let all = Set(allCases)
@@ -224,6 +224,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
         case .general: .general
         case .clipboard: .clipboard
         case .snippets: .snippets
+        case .scriptCommands: .scriptCommands
         case .quicklinks: .quicklinks
         case .commands: .builtIn
         case .windows: .windows
@@ -281,6 +282,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
             ["windowManagementEnabled", "windowManagementShowInLauncher", "windowGap", "windowCycleMode",
              "windowWrapsDisplays", "windowKeepsProportions", "windowCommandHotKeys", "disabledWindowCommands",
              "windowCommandAliases", "windowRooms", "windowManagementHotKey"]
+        case .scriptCommands: ["scriptAliases", "scriptHotKeys"]
         case .quicklinks: ["quicklinks", "quicklinkHotKeys"]
         case .terminal: ["terminalHotKey"]
         case .snippets: ["snippetsEnabled", "snippetLayoutSettings", "snippetHotKeys", "snippetAutoExpandEnabled", "snippetsHotKey", "snippetCreateHotKey", "snippetManageHotKey"]
@@ -319,6 +321,7 @@ struct AskyConfigurationBackup: Codable, Equatable, Sendable {
     var appSettings: BackupAppSettings
     var preferences: SettingsPreferences
     var snippets: [Snippet]
+    var scriptCommands: [ScriptCommand]?
     var modelProfiles: BackupModelProfileCatalog
     var aiCapabilities: AICapabilitySettings?
 
@@ -329,6 +332,7 @@ struct AskyConfigurationBackup: Codable, Equatable, Sendable {
         appSettings: BackupAppSettings,
         preferences: SettingsPreferences,
         snippets: [Snippet],
+        scriptCommands: [ScriptCommand]? = [],
         modelProfiles: BackupModelProfileCatalog,
         aiCapabilities: AICapabilitySettings? = nil
     ) {
@@ -338,6 +342,7 @@ struct AskyConfigurationBackup: Codable, Equatable, Sendable {
         self.appSettings = appSettings
         self.preferences = preferences
         self.snippets = snippets
+        self.scriptCommands = scriptCommands
         self.modelProfiles = modelProfiles
         self.aiCapabilities = aiCapabilities
     }
@@ -361,6 +366,7 @@ struct AskyConfigurationBackup: Codable, Equatable, Sendable {
         appVersion = try c.decodeIfPresent(String.self, forKey: .appVersion) ?? ""
         appSettings = try c.decode(BackupAppSettings.self, forKey: .appSettings)
         preferences = try c.decode(SettingsPreferences.self, forKey: .preferences)
+        scriptCommands = try c.decodeIfPresent([ScriptCommand].self, forKey: .scriptCommands)
         snippets = try c.decodeIfPresent([Snippet].self, forKey: .snippets) ?? []
         enum LegacyKey: String, CodingKey { case capabilities = "ai.capabilities" }
         let legacy = try decoder.container(keyedBy: LegacyKey.self)
@@ -462,6 +468,7 @@ enum ConfigurationBackupCodec {
         let preferenceKeys = sections.preferenceKeys
         root["appSettings"] = (root["appSettings"] as? [String: Any])?.filter { settingsKeys.contains($0.key) }
         root["preferences"] = (root["preferences"] as? [String: Any])?.filter { preferenceKeys.contains($0.key) }
+        if !sections.contains(.scriptCommands) { root.removeValue(forKey: "scriptCommands") }
         if !sections.contains(.snippets) { root.removeValue(forKey: "snippets") }
         if !sections.contains(.agent) { root.removeValue(forKey: "aiCapabilities") }
         if !sections.contains(.models) { root.removeValue(forKey: "modelProfiles") }
@@ -562,6 +569,9 @@ enum ConfigurationBackupCodec {
             for key in sections.preferenceKeys.intersection(requiredPrefs) where preferences[key] == nil || preferences[key] is NSNull {
                 throw ConfigurationBackupError.missingRequiredField("preferences." + key)
             }
+            if sections.contains(.scriptCommands), backup.scriptCommands == nil {
+                throw ConfigurationBackupError.missingRequiredField("scriptCommands")
+            }
             if sections.contains(.snippets), root["snippets"] == nil {
                 throw ConfigurationBackupError.missingRequiredField("snippets")
             }
@@ -578,6 +588,22 @@ enum ConfigurationBackupCodec {
         try validateAppSettings(backup.appSettings)
         try validatePreferences(backup.preferences)
         try validateSnippets(backup.snippets)
+        if let scripts = backup.scriptCommands {
+            try validateCollectionCount(scripts.count, field: "scriptCommands")
+            let ids = Set(scripts.map { $0.id.uuidString })
+            guard ids.count == scripts.count, scripts.allSatisfy(\.isValid),
+                  Set(backup.preferences.scriptAliases.keys).isSubset(of: ids),
+                  Set(backup.preferences.scriptHotKeys.keys).isSubset(of: ids) else {
+                throw ConfigurationBackupError.invalidValue("scriptCommands")
+            }
+            for item in scripts {
+                try validateShortString(item.title, field: "scriptCommands.title", allowEmpty: false)
+                try validateContentString(item.script, field: "scriptCommands.script")
+            }
+            for shortcut in backup.preferences.scriptHotKeys.values {
+                try validateCommandShortcut(shortcut, "preferences.scriptHotKeys")
+            }
+        }
         try validateModelProfiles(backup.modelProfiles)
         if let skills = backup.aiCapabilities {
             try validateCollectionCount(skills.skillDirectories.count, field: "aiCapabilities.skillDirectories")
@@ -983,6 +1009,7 @@ enum ConfigurationBackupService {
             appSettings: BackupAppSettings(from: app.settings),
             preferences: app.preferences,
             snippets: app.snippets,
+            scriptCommands: app.scriptCommands,
             modelProfiles: BackupModelProfileCatalog(from: app.modelProfileCatalog),
             aiCapabilities: app.store.codableSetting(AICapabilityManager.settingsKey, as: AICapabilitySettings.self)
         )
@@ -1058,6 +1085,7 @@ enum ConfigurationBackupService {
                 detail = L10n.format("自定义关键词 %d 项\n别名 %d 项", prefs.commandKeywords.count,
                                      prefs.aliases.count + prefs.systemActionAliases.count)
             case .quicklinks: detail = L10n.format("%d 项快速链接", prefs.quicklinks.count)
+            case .scriptCommands: detail = L10n.format("%d 项", backup.scriptCommands?.count ?? 0)
             case .snippets: detail = L10n.format("%d 项文本片段", backup.snippets.count)
             case .windows: detail = L10n.format("%d 个场景布局", prefs.windowRooms.count)
             case .sources: detail = L10n.format("已启用 %d 项", settings.enabledSources.count)
@@ -1136,6 +1164,10 @@ enum ConfigurationBackupService {
 
         do {
             try app.store.replaceSettings(updates, beforeCommit: {
+                if sections.contains(.scriptCommands), let incoming = backup.scriptCommands {
+                    let scripts = mode == .replace ? incoming : mergeByKey(try app.scriptStore.all(), with: incoming, key: \.id)
+                    try app.scriptStore.replaceAll(scripts)
+                }
                 if sections.contains(.snippets) {
                     try app.snippetStore.replaceAll(target.snippets)
                 }
@@ -1145,6 +1177,7 @@ enum ConfigurationBackupService {
             throw ConfigurationBackupError.persistenceFailed(error.localizedDescription)
         }
 
+        if sections.contains(.scriptCommands), backup.scriptCommands != nil { app.reloadScriptCommands() }
         let nextActiveModel = target.modelCatalog.activeProfile?.configuration
         app.applyImportedConfiguration(
             settings: target.settings,
@@ -1180,6 +1213,10 @@ enum ConfigurationBackupService {
             preservingLocalBookmarkAccess: currentSettings.chromeBookmarkFolderAccess
         )
         var targetPreferences = backup.preferences
+        if backup.scriptCommands == nil {
+            targetPreferences.scriptAliases = currentPreferences.scriptAliases
+            targetPreferences.scriptHotKeys = currentPreferences.scriptHotKeys
+        }
         if backup.includesSearchFeatureSwitches != true {
             targetPreferences.colorPickerEnabled = currentPreferences.colorPickerEnabled
             targetPreferences.browserSearchEnabled = currentPreferences.browserSearchEnabled
@@ -1271,6 +1308,8 @@ enum ConfigurationBackupService {
             targetPreferences.settingsPageAliases = currentPreferences.settingsPageAliases.merging(targetPreferences.settingsPageAliases) { _, new in new }
             targetPreferences.settingsPageHotKeys = currentPreferences.settingsPageHotKeys.merging(targetPreferences.settingsPageHotKeys) { _, new in new }
 
+            targetPreferences.scriptAliases = currentPreferences.scriptAliases.merging(targetPreferences.scriptAliases) { _, new in new }
+            targetPreferences.scriptHotKeys = currentPreferences.scriptHotKeys.merging(targetPreferences.scriptHotKeys) { _, new in new }
             targetPreferences.snippetHotKeys = currentPreferences.snippetHotKeys.merging(targetPreferences.snippetHotKeys) { _, new in new }
             targetSnippets = mergeSnippets(currentSnippets, with: backup.snippets)
             targetCatalog = materializeModelCatalog(

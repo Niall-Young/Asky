@@ -1,0 +1,109 @@
+import Carbon.HIToolbox
+import Contracts
+import LocalStore
+import SwiftUI
+import ToolService
+
+enum ScriptOperation: CaseIterable {
+    case edit, copy
+
+    var shortcut: LauncherActionShortcut {
+        switch self {
+        case .edit: .init(code: UInt32(kVK_ANSI_E), modifiers: UInt32(cmdKey), label: "⌘ E")
+        case .copy: .init(code: UInt32(kVK_Return), modifiers: UInt32(cmdKey), label: "⌘ ↵")
+        }
+    }
+
+    var action: LauncherAction {
+        let icon = self == .edit ? "edit-3" : "copy"
+        return LauncherAction(title: self == .edit ? "编辑快捷脚本" : "复制代码", icon: icon, actionIcon: .glyph(icon),
+                              shortcut: shortcut.label, kind: .script(self), table: .localizable)
+    }
+}
+
+extension LauncherModel {
+    func searchScripts() {
+        guard app.isSearchCommandEnabled(filter.rawValue) else { setFilter(.all, query: ""); return }
+        batches = []
+        remainingSearchProviders = 0
+        isSearching = false
+        direct = ScriptLauncherDomain.matches(inputText.trimmingCharacters(in: .whitespacesAndNewlines), in: self)
+        publish()
+    }
+
+    var selectedScript: ScriptCommand? {
+        guard let result = selectedActionResult, result.target.kind == "script" else { return nil }
+        return app.scriptCommands.first { $0.id.uuidString == result.target.identifier && $0.isEnabled }
+    }
+
+    func performScriptOperation(_ operation: ScriptOperation) {
+        guard let script = selectedScript, let result = selectedActionResult else { return }
+        switch operation {
+        case .edit:
+            onHide()
+            app.openScriptEditor(editing: script.id)
+        case .copy:
+            copyLauncherResult(script.script, for: result)
+        }
+    }
+}
+
+struct ScriptCommandBrowser: View {
+    @Bindable var model: LauncherModel
+
+    private struct Row: PluginListRow {
+        let result: SearchResult
+        var id: String { result.target.identifier }
+        var listIcon: PluginIcon? { nil }
+        var listTitle: String { result.title }
+        var listSubtitle: String? { nil }
+        var listGroup: String? { nil }
+    }
+
+    var body: some View {
+        Group {
+            if model.results.isEmpty {
+                SearchEmptyState(title: model.inputText.isEmpty ? L10n.text("暂无启用的快捷脚本") : L10n.text("无匹配结果"))
+            } else {
+                LauncherListDetail {
+                    PluginList(selection: $model.selection, query: model.inputText, submit: { model.submit(.executeSelection) },
+                               rows: model.results.map(Row.init), iconBox: { _ in ScriptLauncherDomain.listGlyph }) { row in
+                        ForEach(ScriptOperation.allCases, id: \.self) { operation in
+                            Button {
+                                guard let index = model.results.firstIndex(of: row.result) else { return }
+                                model.selection = index
+                                model.performLauncherAction(operation.action)
+                            } label: { Text(operation.action.localizedTitle) }
+                        }
+                    }
+                } detail: {
+                    if let script = model.selectedScript {
+                        PluginDetail(text: script.script, metadata: metadata(script), monospaced: true,
+                                     tagSources: ["keyword"]).id(script.id)
+                    }
+                }
+            }
+        }
+        .overlay(alignment: .bottom) { LauncherActionBar(model: model) }
+        .onChange(of: model.app.scriptCommands) { _, _ in model.update() }
+    }
+
+    func metadata(_ script: ScriptCommand) -> [PluginPage.Metadata] {
+        let id = script.id.uuidString
+        let mode = script.outputMode == .previewPanel ? L10n.text("输出面板") : L10n.text("静默轻提示")
+        var rows: [PluginPage.Metadata] = [
+            .init(label: L10n.text("解释器"), value: ScriptEditorDialog.interpreterName(script.effectiveInterpreter)),
+            .init(label: L10n.text("输出模式"), value: mode)
+        ]
+        if script.requiresArgument {
+            rows.append(.init(label: L10n.text("参数提示"), value: script.argumentPlaceholder))
+        }
+        if let keyword = model.app.preferences.scriptAliases[id], !keyword.isEmpty {
+            rows.append(.init(label: L10n.text("关键词"), value: keyword, source: "keyword"))
+        }
+        if let shortcut = model.app.preferences.scriptHotKeys[id] {
+            rows.append(.init(label: L10n.text("快捷键"), value: shortcut.label, keycap: true))
+        }
+        return rows
+    }
+}

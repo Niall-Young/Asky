@@ -430,6 +430,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 ]
             }
         }
+        NotificationCenter.default.addObserver(forName: .askyScriptsDidChangeFromTool, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.model.reloadScriptCommands()
+                if self?.launcher.isVisible == true { self?.launcherModel.update() }
+            }
+        }
         NotificationCenter.default.addObserver(forName: .askySnippetsDidChangeFromTool, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.model.notifySnippetsChangedFromTool()
@@ -835,6 +841,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             launcher.showCommand(query: model.settings.terminalCommandKeyword + " ")
         case .shortcutAlias(_, let name):
             launcherModel.runShortcut(name)
+        case .script(let id):
+            guard let item = model.scriptCommands.first(where: { $0.id == id && $0.isEnabled }) else { return }
+            if item.requiresArgument {
+                launcher.showCommand(query: "")
+                launcherModel.enterScript(item, text: "")
+            } else {
+                model.runScript(item)
+            }
         case .quicklink(let id):
             guard let item = model.preferences.quicklinks.first(where: { $0.id == id }) else { return }
             launcher.showCommand(query: "")
@@ -1333,6 +1347,7 @@ private extension AskyURLSettingsTab {
         case .builtIn: .builtIn
         case .systemActions: .systemActions
         case .systemSettings: .systemSettings
+        case .scriptCommands: .scriptCommands
         case .quicklinks: .quicklinks
         case .shortcutAliases: .shortcutAliases
         case .contacts: .contacts
