@@ -297,23 +297,7 @@ final class ReplyBubbleStream {
     }
 
     static func previewParts(_ source: String) -> [String] {
-        var body = source.trimmingCharacters(in: .whitespacesAndNewlines)
-        if body.hasPrefix("<asky-reaction>") {
-            let reply = AgentReactionReply(body)
-            guard reply.emoji != nil else { return [] }
-            body = reply.text
-        }
-        // Never flash half a protocol delimiter, or raw fields from a pending form.
-        for opener in ["<asky-form", "```asky-form"] {
-            if let range = body.range(of: opener) { body = String(body[..<range.lowerBound]) }
-        }
-        for token in [AgentMessageSplit.marker, "<asky-reaction>", "<asky-form", "```asky-form"] {
-            if let length = (1..<token.count).reversed().first(where: { body.hasSuffix(token.prefix($0)) }) {
-                body.removeLast(length)
-                break
-            }
-        }
-        return AgentMessageSplit.split(body, autoSplitLongProse: false)
+        AgentMessageSplit.preview(source)
     }
 }
 

@@ -27,8 +27,10 @@ for flag, (source, suite) in standalone.items():
         continue
     with tempfile.TemporaryDirectory() as directory:
         binary = Path(directory) / Path(suite).stem
+        contracts = root / "Packages/KulaCore/Sources/Contracts"
+        extra = [contracts / name for name in ("AgentReaction.swift", "AgentReplyProtocol.swift")] if flag == "--chat-form-parser" else []
         subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6", "-D", "DEBUG",
-                        root / "App/Sources" / source, root / "App/Tests" / suite, "-o", binary],
+                        *extra, root / "App/Sources" / source, root / "App/Tests" / suite, "-o", binary],
                        env=environment, cwd=root, check=True)
         subprocess.run([binary], env=environment, cwd=root, check=True)
 if selected:

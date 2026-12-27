@@ -1,4 +1,5 @@
 import AppKit
+import Contracts
 import CoreImage
 import CoreImage.CIFilterBuiltins
 import ImageIO
@@ -12,7 +13,6 @@ import ToolService
 enum ShareCardScope: String, CaseIterable, Identifiable {
     case fullTurn
     case singleBubble
-
     var id: String { rawValue }
 
     var title: String {
@@ -29,7 +29,7 @@ enum ChatShareTurnText {
     static func merged(from items: [ChatItem]) -> String? {
         let parts = items
             .filter { $0.kind == .assistant }
-            .map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .map { AgentReplyProtocol($0.text).storedText.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         guard parts.count >= 2 else { return nil }
         return parts.joined(separator: "\n\n")

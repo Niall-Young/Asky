@@ -440,6 +440,15 @@ enum ChatFormParserRegression {
             }
         }
 
+        let adjacent = "甲<asky-form>{\"id\":\"pick\",\"type\":\"text\",\"label\":\"选择\"}</asky-form>乙"
+        let inlineParts = ChatFormParser.parse(adjacent, streaming: false)
+        precondition(inlineParts.count == 2 && inlineParts.first?.content == .markdown("甲乙"))
+        precondition(ChatFormParser.hasForm(in: adjacent))
+        for invalid in ["<asky-form>broken</asky-form>", "```asky-form\nnot json\n```",
+                        adjacent.replacingOccurrences(of: "选择", with: "<asky-split/>")] {
+            let parts = ChatFormParser.parse(invalid, streaming: false)
+            precondition(parts.allSatisfy { $0.content == .markdown("甲乙") })
+        }
         print("Native forms: every-character streaming, early field rendering, schema validation, invalid/unfinished fallback, code fences and answer validation passed (\(start.duration(to: clock.now)))")
     }
 }

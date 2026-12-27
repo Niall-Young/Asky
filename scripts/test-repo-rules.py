@@ -275,6 +275,98 @@ class CardTemplateRuleTests(unittest.TestCase):
         self.assertEqual([], rules.check_chat_card_templates(self.root))
 
 
+class ProtocolRuleTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        for rel in (rules._PROTOCOL_SOURCE, rules._PROTOCOL_TEST, *rules._PROTOCOL_ROUTES):
+            self.write(rel, (rules.ROOT / rel).read_text(encoding='utf-8'))
+
+    def write(self, rel, text):
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8')
+
+    def errors(self):
+        return rules.check_reply_protocol(self.root)
+
+    def test_e37_registered_prompts_and_safe_routes(self):
+        self.write('Extra/Prompt.swift', 'let p = "<asky-reaction>👍</asky-reaction><think>private</think>"')
+        self.write('Resources/Prompts/form.md', '```asky-form\n{}\n```')
+        self.write('App/Sources/View.swift', '// Text(item.text)\nText(AgentReplyProtocol.visible(item.text))')
+        self.assertEqual(self.errors(), [])
+
+    def test_e37_unknown_tags_and_prompt_containers(self):
+        self.write('Extra/Prompt.swift', 'let p = "<asky-foo>👍</asky-foo><private_task>abc</private_task>"')
+        self.write('Nested/Prompts/rules.txt', '```asky-new_form\nsecret\n```')
+        self.write('Other/Model.swift', 'let p = "</asky-future>"')
+        self.write('Extra/Client.swift', 'let systemPrompt = "<private_block>abc</private_block><no_output/>"')
+        errors = self.errors()
+        self.assertEqual(len(errors), 6, errors)
+        for name in ('asky-foo', 'private_task', 'asky-new_form', 'asky-future', 'private_block', 'no_output'):
+            self.assertTrue(any('[E37]' in e and name in e for e in errors))
+
+    def test_e37_private_regex_and_raw_sinks(self):
+        self.write('App/Sources/Agent/Another.swift', '''let pattern = #"^<asky-reaction>(.*)</asky-reaction>$"#
+            let re = try Regex("<asky-form>")
+            MessageClipboard.copy(item.text)
+            ChatMarkdownView(text: message.text)
+            preview.showCode(text: reply.text)
+        ''')
+        errors = self.errors()
+        self.assertEqual(len(errors), 5, errors)
+        self.assertTrue(all('[E37]' in e for e in errors))
+
+    def test_e37_bypassed_routes_missing_handler_and_missing_test(self):
+        for rel, before, after in [
+            ('App/Sources/Agent/AgentReplyNotifications.swift', 'AgentReplyProtocol.visible(body)', 'body'),
+            ('App/Sources/Agent/ReplyBubbleStream.swift', 'AgentMessageSplit.preview(source)', '[source]'),
+            ('App/Sources/ChatShareCard.swift', 'ChatFormParser.parse(text, streaming: false)', '[text]'),
+            ('App/Sources/ChatMarkdownTableView.swift', 'headers: tableData.headers,', 'headers: raw,'),
+            ('App/Sources/ChatMarkdownView.swift', 'showCode(text: codeContent,', 'showCode(text: raw,'),
+            (rules._PROTOCOL_SOURCE, 'case .reaction:', 'case .think:'),
+            (rules._PROTOCOL_TEST, 'AgentReplyTag.allCases', '[.form]'),
+        ]:
+            path = self.root / rel
+            original = path.read_text(encoding='utf-8')
+            self.write(rel, original.replace(before, after) + '\n// ' + before)
+            self.assertTrue(any(str(rel) in e and '[E37]' in e for e in self.errors()), rel)
+            self.write(rel, original)
+
+    def test_e7_translated_readme_and_nested_guides(self):
+        for rel in ('README.zh-CN.md', 'App/.agent-guides/chat.md', 'Packages/KulaCore/AGENTS.md'):
+            self.write(rel, 'Run scripts/not-present.py and App/Tests/check-localization.py')
+        self.write('App/Tests/check-localization.py', '')
+        errors = rules.check_doc_script_references(self.root)
+        self.assertEqual(len(errors), 3, errors)
+        self.assertTrue(all('scripts/not-present.py' in e for e in errors))
+        self.write('scripts/not-present.py', '')
+        self.assertEqual(rules.check_doc_script_references(self.root), [])
+
+    def test_required_paths_cannot_disappear_silently(self):
+        self.assertEqual(rules.check_rule_targets(rules.ROOT), [])
+        errors = rules.check_rule_targets(self.root)
+        for gate in ('E5', 'E17', 'E28', 'E35', 'E36'):
+            self.assertTrue(any('[' + gate + ']' in e for e in errors), gate)
+
+    def test_relocated_components_and_duplicate_basenames(self):
+        for rel, snippet, check in [
+            ('Packages/KulaCore/Sources/DirectActions/Other/Terminal.swift', 'let p = Process()', rules.check_toolservice_boundary),
+            ('App/Sources/Agent/Bubbles.swift', 'struct X: View { var body: some View { Data(contentsOf: url) } }', rules.check_toolservice_boundary),
+            ('App/Sources/Settings/Plugins/UI.swift', 'executeTool()', rules.check_plugin_settings_isolation),
+            ('App/Sources/Agent/SurfaceWindow.swift', 'NSGlassEffectView()', rules.check_glass_surface_invariants),
+            ('App/Sources/Agent/BrandColor.swift', 'Color(red: 0, green: 0, blue: 0)', rules.check_color_token_discipline),
+            ('App/Sources/SentMessageCards.swift', 'struct SentHeroImageCard: View { image.shadow(radius: 2) }', rules.check_sent_card_invariants),
+            ('App/Sources/HotKeyManager.swift', 'func syncAll() { try HotKey() }', rules.check_shortcut_coordination_invariants),
+            ('App/Sources/AgentModel+AttachmentsAndCards.swift', 'NSWorkspace.shared.open(url)', rules.check_wkwebview_preview_security),
+            ('App/Sources/Launcher/Controls.swift', 'struct ModelPicker: View { let i = k % xs.count }', rules.check_menu_navigation_and_settings_bindings),
+            ('App/Sources/Agent/Row.swift', 'ChatReplyView(active: !model.isRunning)', rules.check_subagent_and_parallel_invariants),
+        ]:
+            self.write(rel, snippet)
+            self.assertTrue(any(rel in e for e in check(self.root)), rel)
+
+
 class RepoRulesTests(unittest.TestCase):
     def test_voice_permissions_require_app_descriptions_and_every_locale(self):
         with tempfile.TemporaryDirectory() as tmp:

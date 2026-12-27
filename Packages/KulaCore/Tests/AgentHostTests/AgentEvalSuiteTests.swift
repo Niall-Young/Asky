@@ -832,7 +832,7 @@ enum EvalScorer {
     }
 
     static func hasReactionTag(in reply: String) -> Bool {
-        reply.range(of: #"<asky-reaction>[^<\n]+</asky-reaction>"#, options: .regularExpression) != nil
+        AgentReplyProtocol(reply).emoji != nil
     }
 }
 

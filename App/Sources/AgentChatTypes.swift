@@ -202,6 +202,7 @@ struct ChatItem: Identifiable, Hashable {
     }
 
     var copyableText: String {
+        if kind == .assistant || kind == .toolNarration { return AgentReplyProtocol.visible(text) }
         let plain = MessagePresentation.copyableText(
             fallback: text, segments: segments,
             quotes: quotes, attachments: attachments,
