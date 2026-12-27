@@ -22,7 +22,7 @@ struct DataSourceIcon: View {
         case .windowManagement: .windowManagement
         case .systemActions: .systemActions
         case .clipboard: .clipboard
-        case .memory, .conversations: .ai
+        case .memory, .conversations: .aiChat
         case .web: .link
         case .plugins: .plugin
         case .notepad: .notepad

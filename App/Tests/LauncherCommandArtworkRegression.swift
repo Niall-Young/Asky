@@ -33,10 +33,12 @@ enum LauncherCommandArtworkRegression {
             precondition(MingCute.hasSymbol(kind.symbol), "Missing fallback for \(name)")
             names.insert(name)
         }
-        // The two display-move commands reuse tiling artwork, and both AI commands share one icon.
-        precondition(names.count == kinds.count - 3)
-        precondition(Kind.searchCommand("newChat").assetName == "Launcher-ai")
+        // The two display-move commands reuse tiling artwork.
+        precondition(names.count == kinds.count - 2)
+        precondition(Kind.searchCommand("newChat").assetName == "Launcher-newChat")
         precondition(Kind.searchCommand("ai").assetName == "Launcher-ai")
+        precondition(Kind.searchCommand("ai") == .ai)
+        precondition(LauncherAction(action: .askAI(prompt: "test"), source: .askAI).actionIcon == .command(.ai))
         precondition(Kind.searchCommand("windowPreviousDisplay").assetName == "Launcher-previous-display")
         precondition(Kind.searchCommand("windowNextDisplay").assetName == "Launcher-next-display")
         precondition(Kind.searchCommand("clipboard").assetName == "Launcher-clipboard")
@@ -75,8 +77,8 @@ enum LauncherCommandArtworkRegression {
         let sources: [(DataSourceID, Kind)] = [
             (.calendar, .calendar), (.contacts, .contacts), (.snippets, .snippets), (.quicklinks, .quickLinks), (.windowManagement, .windowManagement),
             (.systemActions, .systemActions), (.askySettings, .calculator), (.clipboard, .clipboard),
-            (.memory, .ai), (.notepad, .notepad), (.web, .link), (.plugins, .plugin),
-            (.launcher, .applications), (.conversations, .ai)
+            (.memory, .aiChat), (.notepad, .notepad), (.web, .link), (.plugins, .plugin),
+            (.launcher, .applications), (.conversations, .aiChat)
         ]
         var nativeIcons = [DataSourceID: NSImage]()
         for source in DataSourceID.allCases {

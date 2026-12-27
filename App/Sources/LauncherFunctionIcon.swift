@@ -95,6 +95,7 @@ struct LauncherFunctionIcon: View {
         static let quickLinks = Kind("quickLinks", "link", ToolIconPalette.purple)
         static let shortcuts = Kind("shortcuts", "command", ToolIconPalette.pink)
         static let ai = Kind("ai", "sparkles", ToolIconPalette.purple)
+        static let aiChat = Kind("newChat", "sparkles", ToolIconPalette.purple)
         static let calendar = Kind("calendar", "calendar", ToolIconPalette.pink)
         static let calendarCreate = Kind("calendar-create", "calendar", ToolIconPalette.pink)
         static let calendarSearch = Kind("calendar-search", "calendar", ToolIconPalette.pink)
@@ -167,7 +168,8 @@ struct LauncherFunctionIcon: View {
 
         static func searchCommand(_ id: String) -> Self {
             switch id {
-            case "newChat", "ai": .ai
+            case "ai": .ai
+            case "newChat": .aiChat
             case "clipboard": .clipboard
             case "colorPicker": .colorPicker
             case "colorHistory": .colorHistory
