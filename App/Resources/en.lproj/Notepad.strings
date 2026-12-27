@@ -13,7 +13,6 @@
 "无法删除笔记" = "Couldn’t delete note";
 "笔记数据" = "Note Data";
 "已保存笔记" = "Saved Notes";
-"%d 篇笔记" = "%d notes";
 "清空全部笔记" = "Clear All Notes";
 "确定要清空全部 %d 篇笔记吗？此操作无法撤销" = "Are you sure you want to clear all %d notes? This action cannot be undone";
 "清空" = "Clear";

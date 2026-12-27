@@ -13,7 +13,6 @@
 "无法删除笔记" = "Não foi possível excluir a nota";
 "笔记数据" = "Dados das notas";
 "已保存笔记" = "Notas salvas";
-"%d 篇笔记" = "%d notas";
 "清空全部笔记" = "Limpar todas as notas";
 "确定要清空全部 %d 篇笔记吗？此操作无法撤销" = "Tem certeza de que deseja limpar todas as %d notas? Esta ação não pode ser desfeita";
 "清空" = "Limpar";
