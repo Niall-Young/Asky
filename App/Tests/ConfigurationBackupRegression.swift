@@ -261,6 +261,28 @@ enum ConfigurationBackupRegression {
         try require(host.fittingSize.height <= 500, "Backup import must fit in the 520 pt preview window")
     }
 
+    private static func checkBackupSelection() throws {
+        for available in [BackupSection.all, [.general, .models]] {
+            var selected: Set<BackupSection> = [.general]
+            let binding = Binding(get: { selected }, set: { selected = $0 })
+            for expected in [available, [], available] {
+                let link = SettingsDialogLink.backupSelectAll(selection: binding, available: available)
+                try require(link.identifier == "backup-select-all" && link.title == L10n.text(expected.isEmpty ? "取消全选" : "全选"),
+                            "The selection action must describe the next operation")
+                link.action()
+                try require(selected == expected, "Select all must only restore sections available in this backup")
+            }
+        }
+
+        let width = SettingsMetrics.detailMinimumWidth - 2 * SettingsMetrics.contentHorizontalPadding
+        let sizes = [BackupSection.all, [.general], []].map { selection in
+            NSHostingView(rootView: BackupExportHeader(selection: .constant(selection), export: {})
+                .settingsCardRow().frame(width: width)).fittingSize
+        }
+        try require(sizes.allSatisfy { $0 == sizes.first && $0.height <= 2 * SettingsMetrics.singleLineRowHeight },
+                    "Changing selection must keep export actions in one stable header row")
+    }
+
     private static func assertLoginToggle() async {
         let (writes, events) = AsyncStream<Bool>.makeStream()
         let release = DispatchSemaphore(value: 0)
@@ -359,6 +381,7 @@ enum ConfigurationBackupRegression {
         defer { try? FileManager.default.removeItem(at: baseTemp) }
 
         await assertLoginToggle()
+        try checkBackupSelection()
         try checkOnboardingRecorder(root: baseTemp.appendingPathComponent("onboarding"))
         try checkScreenshotSaveDirectory()
         try checkBuiltInMigration(baseTemp)
