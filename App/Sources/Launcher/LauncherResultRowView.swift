@@ -763,7 +763,7 @@ struct ResultRow: View {
 
     @ViewBuilder private var aiExtensionIcon: some View {
         if aiExtensionBundleID != nil {
-            systemIcon(fallback: .ai)
+            systemIcon(fallback: .aiChat)
         } else {
             switch result.target.identifier {
             case "source:snippets":
@@ -773,7 +773,7 @@ struct ResultRow: View {
             case "source:clipboard":
                 LauncherFunctionIcon(kind: .clipboard)
             case "source:quicklinks":
-                LauncherFunctionIcon(kind: .ai)
+                LauncherFunctionIcon(kind: .aiChat)
             case "source:windowManagement":
                 LauncherFunctionIcon(kind: .windowManagement)
             case "source:systemActions":
@@ -786,7 +786,7 @@ struct ResultRow: View {
                 if result.target.identifier.hasPrefix("plugin:") {
                     LauncherFunctionIcon(kind: pluginIcon ?? .plugin)
                 } else {
-                    LauncherFunctionIcon(kind: .ai)
+                    LauncherFunctionIcon(kind: .aiChat)
                 }
             }
         }
