@@ -2690,9 +2690,152 @@ def check_reply_protocol(root: Path) -> list[str]:
     return errors
 
 
+
+_LAUNCHER = 'App/Sources/Launcher/'
+_ROUTER = 'Packages/KulaCore/Sources/Router/'
+_LINK_FILES = (_LAUNCHER + 'CommandLinks.swift', _LAUNCHER + 'CommandLinkDispatcher.swift',
+               _LAUNCHER + 'LauncherModel+Actions.swift', _ROUTER + 'AskyCommandLink.swift',
+               _ROUTER + 'AskyURLRoute.swift', 'Packages/KulaCore/Tests/RouterTests/AskyURLRouteTests.swift',
+               'App/Sources/Settings/Architecture/SettingsTab.swift', 'App/Sources/AskyApp.swift',
+               'App/Tests/LauncherDeepLinkRegression.swift', 'App/Sources/AppModel.swift',
+               _LAUNCHER + 'LauncherTypes.swift', 'Packages/KulaCore/Sources/ScreenshotCore/ScreenshotTypes.swift',
+               'Packages/KulaCore/Sources/Contracts/Search.swift')
+
+
+def check_launcher_deep_links(root: Path) -> list[str]:
+    """E38: every Launcher target needs an explicit policy and every generated route a round trip."""
+    errors = []
+
+    def fail(path, message):
+        errors.append(f'{path}:1: [E38] {message}')
+
+    def read(path):
+        if not (root / path).is_file():
+            fail(path, 'Missing deep link contract.')
+            return ''
+        return _swift_strip_comments((root / path).read_text(encoding='utf-8'))
+
+    links, dispatch, actions, kinds, parser, tests, tabs, handler, native, app, filters, shots, search = map(read, _LINK_FILES)
+    if errors:
+        return errors
+
+    def block(code, pattern):
+        match = re.search(pattern + r'[^{]*\{', code)
+        span = _extract_brace_block(code, match.end() - 1) if match else None
+        return code[span[0]:span[1]] if span else ''
+
+    def enum_values(code, name):
+        body = block(code, rf'\benum\s+{name}\b')
+        values = {}
+        for group in re.findall(r'^ +case\s+([a-zA-Z][^\n:]*)$', body, re.M):
+            for item in group.split(','):
+                key, _, raw = item.strip().partition('=')
+                values[key.strip()] = raw.strip().strip('"') or key.strip()
+        return values
+
+    def exhaustive(path, body, required):
+        cases = re.findall(r'\bcase\s+((?:\.\w+\s*,\s*)*\.\w+)\s*:', body)
+        found = set(re.findall(r'\.(\w+)', ','.join(cases)))
+        if not body or re.search(r'\bdefault\s*:|\bcase\s+_\s*:', body):
+            fail(path, 'Use an exhaustive switch without a catch-all.')
+        for missing in sorted(set(required) - found):
+            fail(path, f'Missing explicit case .{missing}.')
+
+    targets = enum_values(links, 'LauncherLinkTarget')
+    hosts = enum_values(kinds, 'Kind')
+    pages = enum_values(tabs, 'SettingsTab')
+    sources = enum_values(search, 'SearchSource')
+    if not targets or not hosts or not pages or not sources:
+        fail(_LINK_FILES[0], 'Missing target, route or settings registry.')
+    generation = block(links, r'func commandLink\(for')
+    exhaustive(_LINK_FILES[0], generation, targets)
+    exhaustive(_LINK_FILES[0], block(links, r'static func classify\('), sources)
+    exhaustive(_LINK_FILES[0], block(links, r'func commandLinkURL\('), [])
+    allowed_nil = {'settings', 'note', 'terminal', 'clipboard', 'window', 'chromeTab', 'menuItem',
+                   'menuPermission', 'contactPermission', 'calc', 'unit', 'tz', 'fx', 'calculatorHistory', 'colorHistory'}
+    for group in re.findall(r'\bcase\s+((?:\.\w+\s*,\s*)*\.\w+)\s*:\s*(?:return\s+)?nil\b', generation):
+        for name in set(re.findall(r'\.(\w+)', group)) - allowed_nil:
+            fail(_LINK_FILES[0], f'Unexpected nil link for .{name}.')
+    builtins = block(dispatch, r'func resolveBuiltIn\(')
+    commands = set(re.findall(r'\.init\(\.command,\s*"([^"]+)"', generation))
+    for source, start, end in ((app, 'static let standaloneCommands', 'static let quicklinkCreate'),
+                               (app, 'static let searchCommands', 'func commandKeyword'),
+                               (filters, 'static let commands:', 'init?(commandID:')):
+        catalog = source.partition(start)[2].partition(end)[0]
+        if not catalog:
+            fail(_LINK_FILES[0], f'Missing command catalog {start}.')
+        commands.update(re.findall(r'\(\s*"([\w-]+)"\s*,', catalog))
+    destinations = set(re.findall(r'"([\w-]+)"', builtins))
+    if 'LauncherFilter(commandID: id)' in builtins:
+        destinations.update(enum_values(filters, 'LauncherFilter').values())
+    if 'ScreenshotCommand(rawValue: id)' in builtins:
+        destinations.update(enum_values(shots, 'ScreenshotCommand').values())
+    for command in sorted(commands - destinations):
+        fail(_LINK_FILES[1], f'No destination for command/{command}.')
+    resolution = block(dispatch, r'switch link\.kind')
+    exhaustive(_LINK_FILES[1], resolution, hosts)
+    if re.search(r'\bcase\s+[^:\n]+:\s*(?:return\s+)?nil\b', resolution):
+        fail(_LINK_FILES[1], 'Every generated host must have a dispatcher destination.')
+    exhaustive(_LINK_FILES[4], block(parser, r'switch kind'), hosts)
+    exhaustive(_LINK_FILES[5], block(tests, r'func roundTrip\('), hosts)
+    exhaustive(_LINK_FILES[0], block(links, r'var settingsTab:'), pages)
+    if set(pages) != set(enum_values(parser, 'AskyURLSettingsTab')):
+        fail(_LINK_FILES[4], 'Settings URL cases must match SettingsTab including legacy aliases.')
+    for page in pages:
+        if not re.search(rf'case [^:\n]*"{page.lower()}"[^:\n]*:\s*self = \.{page}\b', parser):
+            fail(_LINK_FILES[4], f'Missing settings/{page} parser.')
+        if f'case .{page}: .{page}' not in links:
+            fail(_LINK_FILES[0], f'Incorrect SettingsTab mapping for {page}.')
+
+    # Scan providers as well as the app. Constants cover Self.*Kind and domain-owned names.
+    core = root / 'Packages/KulaCore/Sources'
+    paths = list((root / 'App/Sources').rglob('*.swift'))
+    for folder in ('Search', 'Router', 'Adapters', 'ToolService'):
+        paths.extend((core / folder).rglob('*.swift'))
+    registered = set(targets.values()) | {'bookmark.', 'history.'}
+    for path in paths:
+        source = path.read_text(encoding='utf-8')
+        if 'SearchResult' not in source and 'TargetRef' not in source:
+            continue
+        code = _swift_strip_comments(source)
+        definitions = re.findall(r'\b(?:let|var)\s+(?:resultKind|targetKind|permissionKind|\w+SearchKind)\s*=\s*"([^"]+)"', code)
+        for expression in re.findall(r'\btarget\s*:\s*(?:TargetRef|\.init)\(\s*kind:\s*([^,]+),', code):
+            definitions += re.findall(r'"([^"]+)"', expression)
+        if path.is_relative_to(root / _LAUNCHER) or path.parent == core / 'Search':
+            definitions += re.findall(r'\bTargetRef\(\s*kind:\s*"([^"]+)"', code)
+        definitions += re.findall(r'pluginEntry\([^)]*?\bkind:\s*"([^"]+)"', code)
+        for value in sorted(set(definitions) - registered):
+            fail(path.relative_to(root), f'Classify Launcher target "{value}" in LauncherLinkTarget.')
+
+    for url in re.findall(r'asky://[^"]+', links):
+        if url != r'asky://settings/\(tab.rawValue)':
+            fail(_LINK_FILES[0], f'Use typed, round-tripped routes for {url}.')
+    contracts = (
+        (0, links, ('asky://settings/\\(tab.rawValue)', 'AskyURLRoute.noteURL(id:', 'commandLink(for: result)?.url')),
+        (2, actions, ('matches(.copyCommandLink)', 'matches(.launcherMore)', 'kind: .copyCommandLink(url)',
+                      'if selectedCommandLinkURL != nil { return .menu }', 'guard selectedCommandLinkURL == url')),
+        (3, kinds, ('components.host = kind.rawValue', 'AskyURLRoute.parse(url) == .success(.command(self))')),
+        (4, parser, ('AskyCommandLink.Kind(rawValue: host)', '.command(AskyCommandLink(kind, id, query:',
+                     'case "settings":', 'case "note":')),
+        (5, tests, ('@Test(arguments: AskyCommandLink.Kind.allCases)', 'AskyURLRoute.parse(url.absoluteString)',
+                    '@Test(arguments: AskyURLSettingsTab.allCases)', 'asky://settings/\\(tab.rawValue)', 'AskyURLRoute.noteURL(id: id)', '.success(.note(id: id))')),
+        (7, handler, ('case .command(let link):', 'commandDispatcher.open(link)', 'case .settings(let tab):',
+                      'tab.settingsTab', 'case .note(let id):', 'showNote(id: id)')),
+        (8, native, ('AppModel.searchCommands', 'KeywordCommand.builtIn', 'SettingsPageCommands.allTabs',
+                     'SystemActionCatalog.all', 'SystemSettingCatalog.all', 'WindowTilingCatalog.all',
+                     'AskyURLRoute.parse(', 'dispatcher.resolve(', 'launcher-action-', 'Set(AskyCommandLink.Kind.allCases)')),
+    )
+    for index, code, tokens in contracts:
+        for token in tokens:
+            if token not in code:
+                fail(_LINK_FILES[index], f'Missing deep link contract {token!r}.')
+    return errors
+
+
 # File-specific invariants must not turn green merely because their target moved.
 # Keep partial rule fixtures independent by doing this only at the repository entry point.
 _RULE_TARGETS = {
+    'E38': ' '.join(_LINK_FILES),
     'E1': 'App/Sources Packages/KulaCore/Sources/AgentHost Packages/KulaCore/Sources/DirectActions MCPBridge/Sources',
     'E3': 'App/Sources/Settings/Pages/Extensions',
     'E4': 'App/Sources/SurfaceWindow.swift App/Sources/Launcher App/Sources/QuickActions App/Sources/Agent',
@@ -2775,6 +2918,7 @@ def run_all_checks(root: Path) -> list[str]:
         check_subagent_and_parallel_invariants,
         check_chat_card_templates,
         check_reply_protocol,
+        check_launcher_deep_links,
     ]
     errors: list[str] = []
     for check in checks:
@@ -2790,7 +2934,7 @@ def main() -> int:
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
-    print('PASS: all repository rule checks passed (E1-E37)')
+    print('PASS: all repository rule checks passed (E1-E38)')
     return 0
 
 

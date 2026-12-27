@@ -72,9 +72,9 @@ public enum ShortcutsService {
 
     struct ToolResult { var status: Int32; var stdout: String; var stderr: String }
 
-    static func runTool(_ args: [String]) async throws -> ToolResult {
+    static func runTool(_ args: [String], executable: URL = tool, timeout: TimeInterval = 60) async throws -> ToolResult {
         let p = Process(), out = try CommandPipe(), err = try CommandPipe()
-        p.executableURL = tool
+        p.executableURL = executable
         p.arguments = args
         p.standardInput = FileHandle.nullDevice
         p.standardOutput = out.pipe
@@ -92,11 +92,16 @@ public enum ShortcutsService {
                 DispatchQueue.global(qos: .utility).async {
                     let launched = state.withLock { $0.launched }
                     let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
-                    timer.schedule(deadline: .now() + 60)
+                    timer.schedule(deadline: .now() + timeout)
                     timer.setEventHandler { PluginProcessTree.terminate(p, launched: launched) }
                     timer.resume()
-                    defer { timer.cancel() }
                     p.waitUntilExit()
+                    timer.cancel()
+                    // A wrapper can exit on TERM before its child, or leave a pipe open on success.
+                    // Reap its original group on the blocking queue before reporting completion.
+                    if let launched, !PluginProcessTree.members(ofGroup: p.processIdentifier, startedAfter: launched).isEmpty {
+                        PluginProcessTree.terminate(p, launched: launched, wait: true)
+                    }
                     continuation.resume(returning: ToolResult(status: p.terminationStatus,
                                                                stdout: out.finish(), stderr: err.finish()))
                 }
@@ -108,7 +113,9 @@ public enum ShortcutsService {
                 current.cancelled = true
                 return current.launched
             }
-            PluginProcessTree.terminate(p, launched: launched)
+            DispatchQueue.global(qos: .utility).async {
+                PluginProcessTree.terminate(p, launched: launched)
+            }
         }
     }
 }

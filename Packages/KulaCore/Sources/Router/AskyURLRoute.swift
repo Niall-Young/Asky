@@ -8,6 +8,7 @@ public enum AskyURLSettingsTab: String, CaseIterable, Sendable, Equatable {
     case search, commands, clipboard, terminal
     case apps, builtIn, systemActions, systemSettings, quicklinks, scriptCommands, shortcutAliases, snippets, calendar, contacts, windows, calculator, mcp, backup, usage
     case shortcuts
+    case screenshot, notepad, colorPicker, chrome, aiCapabilities, settingsPages
     case model, quickActions, voiceInput
     case agent
     case dataAndMCP
@@ -53,6 +54,12 @@ public enum AskyURLSettingsTab: String, CaseIterable, Sendable, Equatable {
             self = .dataAndMCP
         case "permissions":
             self = .permissions
+        case "screenshot": self = .screenshot
+        case "notepad": self = .notepad
+        case "colorpicker": self = .colorPicker
+        case "chrome": self = .chrome
+        case "aicapabilities": self = .aiCapabilities
+        case "settingspages": self = .settingsPages
         case "about":
             self = .about
         default:
@@ -169,7 +176,7 @@ public enum AskyURLRoute: Sendable, Equatable {
                   }) else { return .failure(.malformedURL) }
             let id = pathSegments.joined(separator: "/")
             switch kind {
-            case .windowRoom, .quicklink, .script:
+            case .windowRoom, .quicklink, .quicklinkSelection, .script:
                 guard UUID(uuidString: id) != nil else { return .failure(.malformedURL) }
             case .shortcut:
                 guard !id.hasPrefix("-") else { return .failure(.malformedURL) }
@@ -177,15 +184,21 @@ public enum AskyURLRoute: Sendable, Equatable {
                 guard !["terminal", "shell", "quit", "exec"].contains(id.lowercased()) else {
                     return .failure(.unknownRoute(host))
                 }
-            default: break
+            case .systemAction, .windowCommand, .systemSetting, .quickAction, .snippet, .contact,
+                 .plugin, .application, .aiExtension, .fileSearch, .shortcutID: break
             }
             guard queryItems.isEmpty || (
-                [.command, .quicklink, .script, .plugin].contains(kind)
+                ([.command, .quicklink, .quicklinkSelection, .script, .plugin, .aiExtension, .fileSearch].contains(kind)
+                    || (kind == .systemAction && id == "set-volume"))
                     && queryItems.count == 1 && queryItems[0].name.lowercased() == "q"
             ) else { return .failure(.invalidParameter(name: "q")) }
             return validateTextParameter(named: "q", in: queryItems, maxLength: maxSearchQueryLength,
-                                         allowMultiline: false).map {
-                .command(AskyCommandLink(kind, id, query: $0))
+                                         allowMultiline: false).flatMap { query in
+                if kind == .systemAction, !queryItems.isEmpty {
+                    guard let query, let volume = Int(query), (0...100).contains(volume),
+                          String(volume) == query else { return .failure(.invalidParameter(name: "q")) }
+                }
+                return .success(.command(AskyCommandLink(kind, id, query: query)))
             }
         }
 

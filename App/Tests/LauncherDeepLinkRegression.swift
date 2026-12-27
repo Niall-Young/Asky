@@ -1,0 +1,583 @@
+import AppKit
+import Carbon.HIToolbox
+import Contracts
+import DirectActions
+import LocalStore
+import Router
+import ScreenshotCore
+import Search
+import SQLite3
+import SwiftUI
+import ToolService
+
+/// Local events only. No NSWorkspace launches, global input, user stores or pasteboard.
+@main @MainActor
+private enum LauncherDeepLinkRegression {
+    static func main() async {
+        do { try await run() }
+        catch {
+            print("FAIL \(error)")
+            exit(1)
+        }
+    }
+
+    static func run() async throws {
+        try check(NSApplication.shared.setActivationPolicy(.prohibited), "activation policy")
+        NSApp.finishLaunching()
+        AXUIElementSetAttributeValue(AXUIElementCreateApplication(getpid()), "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LocalStore(root: root)
+        let manifest = try JSONDecoder().decode(PluginManifest.self, from: Data(contentsOf:
+            URL(filePath: "examples/plugins/studio/asky-plugin.json")))
+        let plugin = InstalledPlugin(manifest: manifest, repository: root.path, commit: "fixture",
+                                     enabled: true, configuration: [:])
+        store.setCodableSetting("plugins.installed", [plugin])
+        let app = try AppModel(root: root)
+        for feature in BuiltInSearchFeature.allCases { app.preferences[keyPath: feature.enabledKey] = true }
+        app.preferences.contactsEnabled = true
+        app.preferences.disabledSearchCommands = []
+        app.preferences.disabledBuiltInCommands = []
+        app.preferences.windowManagementEnabled = true
+        app.preferences.systemActionsEnabled = true
+        app.preferences.systemSettingsEnabled = true
+        app.preferences.notepadEnabled = true
+        app.preferences.snippetsEnabled = true
+        app.preferences.pluginsEnabled = true
+        app.preferences.quickActions.enabled = true
+        app.preferences.disabledWindowCommands = []
+        app.preferences.disabledSystemActions = []
+        app.preferences.disabledSystemSettings = []
+        app.settings.enabledSources.formUnion([.chrome, .shortcuts, .calendar, .quicklinks])
+        app.settings.fileScopes = [root.path]
+        app.settings.excludedDirectories = []
+        app.browserSearch.enabled = [.safari, .chrome]
+        app.browserSearch.tabsEnabled = [.chrome]
+        app.browserSearch.bookmarkEnabled = [.chrome]
+        var db: OpaquePointer?
+        try check(sqlite3_open(root.appending(path: "History.db").path, &db) == SQLITE_OK, "history")
+        let created = sqlite3_exec(db, """
+            CREATE TABLE history_items(id INTEGER PRIMARY KEY, url TEXT);
+            CREATE TABLE history_visits(history_item, title, visit_time);
+            """, nil, nil, nil)
+        sqlite3_close(db)
+        try check(created == SQLITE_OK, "history schema")
+        app.browserSearch.historyFolders[.safari] = try root.bookmarkData(
+            options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess], includingResourceValuesForKeys: nil, relativeTo: nil)
+        app.browserSearch.historyEnabled = [.safari]
+        await app.refreshBrowserHistoryAccess()
+        try check(app.hasBrowserHistory, "history permission \(app.browserHistoryStates)")
+        try await catalog(app)
+        if CommandLine.arguments.contains("--stress") { try await stress(app, root) }
+        try check(!NSApp.isActive && !NSApp.windows.contains(where: \.isVisible), "ordered window")
+    }
+
+    static func check(_ ok: Bool, _ message: String, line: Int = #line) throws {
+        if !ok { throw NSError(domain: "\(message) line \(line)", code: line) }
+    }
+
+    static func event(_ code: Int, _ flags: NSEvent.ModifierFlags = []) -> NSEvent {
+        NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+                         context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(code))!
+    }
+
+    static func button(_ id: String, in root: NSView) -> NSObject? {
+        var seen = Set<ObjectIdentifier>()
+        func find(_ node: NSObject) -> NSObject? {
+            guard seen.insert(ObjectIdentifier(node)).inserted else { return nil }
+            func read(_ selector: Selector) -> AnyObject? {
+                guard node.responds(to: selector) else { return nil }
+                return node.perform(selector)?.takeUnretainedValue()
+            }
+            // SwiftUI may propagate the enclosing menu identifier to every row.
+            let identifier = read(#selector(NSAccessibilityProtocol.accessibilityIdentifier)) as? String
+            if identifier == id || identifier == "launcher-actions-menu",
+               read(#selector(NSAccessibilityProtocol.accessibilityLabel)) as? String == L10n.text("复制深层链接"),
+               node.responds(to: #selector(NSAccessibilityProtocol.accessibilityPerformPress)) { return node }
+            let children = read(#selector(NSAccessibilityProtocol.accessibilityChildren)) as? [NSObject] ?? []
+            for child in children { if let result = find(child) { return result } }
+            if let view = node as? NSView {
+                for child in view.subviews { if let result = find(child) { return result } }
+            }
+            return nil
+        }
+        return find(root)
+    }
+
+    static func catalog(_ app: AppModel) async throws {
+        var opened = [URL]()
+        let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: true,
+                                  applicationOpener: { opened.append($0) }, transientCopier: { _ in false },
+                                  urlOpener: { opened.append($0); return true },
+                                  resolveWebBrowser: { $0 == "missing" ? nil : URL(filePath: "/missing.app") },
+                                  quicklinkTargetOpener: { _, _ in throw CocoaError(.fileNoSuchFile) },
+                                  clipboardTextProvider: { "" })
+        let controller = LauncherController(model: model)
+        await model.pluginCatalogTask?.value
+        model.contactsPermission = { .authorized }
+        let grants = CommandLinkGrants(defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        var delivered: String?
+        model.onOpenNewChat = { delivered = "newChat" }
+        model.onOpenNotepad = { delivered = $0.rawValue }
+        model.onExecuteScreenshot = { command, _, _ in delivered = command.rawValue }
+        let dispatcher = CommandLinkDispatcher(app: app, model: model, launcher: controller,
+            contactLookup: { id in
+                var result = SearchResult(source: .contact, target: .init(kind: "contact", identifier: id),
+                                          title: "Alex", actions: [.open], score: 1)
+                result.contact = .init(phones: [], emails: [], thumbnailImageData: nil)
+                return result
+            }, shortcutNames: { ["Morning", "A/B + 中文"] }, performWindowCommand: { delivered = $0.rawValue })
+        let panel = LauncherPanel()
+        panel.setContentSize(NSSize(width: 350, height: 560))
+        panel.onActionKey = { model.handleActionKey($0) }
+        panel.onEscape = { model.leaveCommand() }
+        model.onHide = {}
+        model.isPresented = true
+        defer { panel.close() }
+        var copied = [URL]()
+        model.onCopyCommandLink = { copied.append($0) }
+        var count = 0
+        var cancelled = 0
+        var executed = 0
+        var seen = Set<AskyCommandLink.Kind>()
+        func row(_ kind: String, _ id: String, _ source: SearchSource = .keyword,
+                 _ action: ResultAction = .open) -> SearchResult {
+            SearchResult(source: source, target: TargetRef(kind: kind, identifier: id),
+                         title: id, actions: [action], score: 100)
+        }
+        @discardableResult
+        func verify(_ result: SearchResult) async throws -> AskyURLRoute {
+            let label = "\(result.target)"
+            model.results = [result]
+            model.selection = 0
+            copied = []
+            panel.sendEvent(event(kVK_ANSI_C, [.shift, .command]))
+            try check(copied.count == 1, "shortcut \(label)")
+            panel.sendEvent(event(kVK_ANSI_K, .command))
+            try check(model.isActionsMenuPresented, "menu \(label)")
+            let actions = model.filteredSecondaryActions
+            let indices = actions.indices.filter { if case .copyCommandLink = actions[$0].kind { true } else { false } }
+            try check(indices.count == 1, "copy count \(label)")
+            let host = NSHostingView(rootView: LauncherActionsMenu(model: model, menuActions: actions))
+            let container = NSView(frame: NSRect(x: 0, y: 0, width: 350, height: 640))
+            panel.contentView = container
+            host.frame = container.bounds
+            container.addSubview(host)
+            container.layoutSubtreeIfNeeded()
+            host.layoutSubtreeIfNeeded()
+            let id = "launcher-action-\(indices[0])"
+            for i in 0..<60 {
+                if button(id, in: container) != nil { break }
+                if i == 1, let image = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                    host.cacheDisplay(in: host.bounds, to: image)
+                }
+                try await Task.sleep(for: .milliseconds(15))
+            }
+            guard let control = button(id, in: container) else {
+                throw NSError(domain: "Missing \(id) \(label) \(host.bounds) menu=\(model.isActionsMenuPresented)", code: 1)
+            }
+            _ = control.perform(#selector(NSAccessibilityProtocol.accessibilityPerformPress))
+            for _ in 0..<12 where copied.count == 1 { try await Task.sleep(for: .milliseconds(10)) }
+            panel.contentView = nil
+            try check(copied.count == 2 && copied[0] == copied[1] && !model.isActionsMenuPresented, "press \(label)")
+            panel.sendEvent(event(kVK_ANSI_K, .command))
+            for _ in 0..<indices[0] { panel.sendEvent(event(kVK_DownArrow)) }
+            let current = model.filteredSecondaryActions
+            guard model.isActionsMenuPresented, current.indices.contains(model.actionSelection),
+                  case .copyCommandLink(let target) = current[model.actionSelection].kind, target == copied.first
+            else { throw NSError(domain: "Unsafe Return \(label)", code: 1) }
+            panel.sendEvent(event(kVK_Return))
+            try check(copied.count == 3 && copied.last == copied.first, "menu keyboard \(label)")
+            let route = try AskyURLRoute.parse(copied[0].absoluteString).get()
+            if case .command(let link) = route {
+                try check(await dispatcher.resolve(link) != nil, "unresolved \(label) \(link)")
+                if CommandLinkDispatcher.requiresConsent(link) {
+                    let denied = try await dispatcher.authorizedCommand(link, grants: grants) { _, url, _ in
+                        if url == copied.first { cancelled += 1 }
+                        return .alertFirstButtonReturn
+                    }
+                    try check(denied == nil, "denial \(label)")
+                }
+                // Only execute injected callbacks. Never activate a panel or run a system command.
+                if link.kind == .windowCommand || (link.kind == .command && (
+                    ["newChat", "notepad", "notepad-create"].contains(link.id) || ScreenshotCommand(rawValue: link.id) != nil
+                )) {
+                    delivered = nil
+                    let approved = try await dispatcher.authorizedCommand(link, grants: grants) { _, _, _ in .alertSecondButtonReturn }
+                    approved?.run()
+                    try check(delivered == link.id, "delivery \(label)")
+                    executed += 1
+                }
+                seen.insert(link.kind)
+            }
+            try check(!NSApp.isActive && !panel.isVisible, "focus")
+            count += 1
+            return route
+        }
+        var contact = row("contact", "alex", .contact)
+        contact.contact = .init(phones: [], emails: [], thumbnailImageData: nil)
+        try await verify(contact)
+        let sample = app.store.root.appending(path: "domain-a.txt")
+        try Data().write(to: sample)
+        model.files.localIndex.configure(scopes: [app.store.root], excluded: [], allowProtectedFolders: true, respectGitignore: false)
+        for _ in 0..<200 where !model.files.localIndex.hasReadySnapshot { try await Task.sleep(for: .milliseconds(30)) }
+        guard let fixture = await model.files.search("domain-a.txt", limit: 5).first else {
+            throw NSError(domain: "File fixture missing, ready=\(model.files.localIndex.hasReadySnapshot) root=\(app.store.root)", code: 1)
+        }
+        try await verify(fixture)
+        model.setFilter(.files, query: sample.path)
+        try check(try await verify(fixture) == .command(.init(.command, "files", query: fixture.target.identifier)),
+                  "absolute path must preserve the exact location")
+        model.leaveCommand()
+        let pages = SettingsPagesLauncherDomain().rootSearchResults(for: "settings", pinyinQuery: nil, in: model)
+        try check(pages.count == SettingsPageCommands.allTabs.count, "settings count")
+        for item in pages + [row("settings-page", SettingsTab.builtIn.rawValue)] {
+            guard case .settings(let tab) = try await verify(item) else { throw CocoaError(.coderInvalidValue) }
+            try check(tab?.settingsTab.rawValue == item.target.identifier, "wrong page")
+        }
+        for (id, _, _) in AppModel.searchCommands {
+            let route = try await verify(row("search-command", id))
+            try check(route == .command(.init(.command, id)), id)
+        }
+        for (term, id) in [("Search Snippets", "snippets"), ("new note", "notepad-create"),
+                           ("管理片段", "snippet-manage"), ("搜索笔记", "notepad-search")] {
+            try check(model.matchSearchCommands(for: term, pinyinQuery: nil).contains { $0.target.identifier == id },
+                      "missing alias \(term)")
+        }
+        for item in SystemActionCatalog.all {
+            let id = item.id.rawValue
+            try check(try await verify(row("system-action", id)) == .command(.init(.systemAction, id)), id)
+        }
+        for item in SystemSettingCatalog.all {
+            let id = item.id.rawValue
+            try check(try await verify(row("system-setting", id)) == .command(.init(.systemSetting, id)), id)
+        }
+        for item in WindowTilingCatalog.all {
+            let id = item.id.rawValue
+            try check(try await verify(row("window-command", id)) == .command(.init(.windowCommand, id)), id)
+        }
+        let room = WindowRoom(name: "Work")
+        app.preferences.windowRooms = [room]
+        try await verify(row("window-room", room.id.uuidString))
+        try await verify(row("window-room-capture", "capture"))
+        try await verify(QuitAskyCommand.result)
+        try await verify(row("terminal-command", ">"))
+        try await verify(row("app", "/System/Applications/Calculator.app", .app))
+        try await verify(row("launcher-alias", "/System/Applications/Calculator.app"))
+        try await verify(row("launcher-alias", "Morning", .keyword, .runShortcut(name: "Morning")))
+        for name in ["Morning", "A/B + 中文"] {
+            try await verify(row("shortcut", name, .shortcut, .runShortcut(name: name)))
+        }
+        let morning = AskyCommandLink(.shortcut, "Morning")
+        let enabled = await dispatcher.resolve(morning)
+        app.settings.enabledSources.remove(.shortcuts)
+        let locate = await dispatcher.resolve(morning)
+        try check(locate != nil && enabled?.revision != locate?.revision, "shortcut grant escalation")
+        app.settings.enabledSources.insert(.shortcuts)
+        for item in QuickActionsLauncherDomain().rootSearchResults(for: "quick actions", pinyinQuery: nil, in: model) {
+            try await verify(item)
+        }
+        let extensions = AICapabilitiesLauncherDomain().rootSearchResults(for: "@", pinyinQuery: nil, in: model)
+        try check(!extensions.isEmpty, "no AI extensions")
+        for item in extensions {
+            try await verify(item)
+        }
+        let plugins = await app.tools.plugins.launcherCommands()
+        for item in plugins { try await verify(model.pluginEntry(item, kind: "plugin-command")) }
+        if let item = plugins.first(where: { $0.command.mode == .view }) {
+            model.pluginScope = item
+            model.pluginText = "项目 A+B"
+            model.pluginUI = PluginUISession(item, model: model)
+            try check(try await verify(row("plugin-page", "page")) == .command(.init(.plugin, item.id, query: "项目 A+B")), "plugin scope")
+            panel.sendEvent(event(kVK_Escape))
+            try check(model.pluginScope == nil && model.pluginUI == nil, "leave plugin")
+        }
+        let snippet = Snippet(name: "Sample", content: "private")
+        app.upsertSnippet(snippet)
+        try await verify(row("snippet", snippet.id))
+        let note = try app.notepadModel.store.createNote(content: "Launcher probe", now: Date())
+        await app.notepadModel.prepareForShow()
+        model.setFilter(.notepadSearch, query: "Launcher probe")
+        guard let noteRow = model.results.first else { throw NSError(domain: "missing note", code: 1) }
+        try check(try await verify(noteRow) == .note(id: note.id), "note")
+        panel.sendEvent(event(kVK_Escape))
+        try await verify(row("script-create", "script-create"))
+        let argument = "C++ 中文 & % # / 🦊"
+        for placeholder in [nil, "query"] {
+            let script = ScriptCommand(title: "Sample", script: "true", argumentPlaceholder: placeholder)
+            try app.scriptStore.upsert(script)
+            app.reloadScriptCommands()
+            try await verify(ScriptLauncherDomain.row(script))
+            if script.requiresArgument {
+                model.enterScript(script, text: argument)
+                guard let result = model.results.first else { throw NSError(domain: "missing script", code: 1) }
+                try check(try await verify(result) == .command(.init(.script, script.id.uuidString, query: argument)), "script")
+                panel.sendEvent(event(kVK_Escape))
+                try check(model.scriptScope == nil, "leave script")
+            }
+        }
+        for template in ["https://example.org", "https://example.org?q={query}", "asky://settings/general"] {
+            let item = Quicklink(name: "Test", template: template)
+            app.preferences.quicklinks = [item]
+            try await verify(row("quicklink", item.id.uuidString))
+            if item.supportsQuery {
+                model.enterQuicklink(item, text: argument)
+                guard let result = model.results.first else { throw NSError(domain: "missing quicklink", code: 1) }
+                try check(try await verify(result) == .command(.init(.quicklink, item.id.uuidString, query: argument)), "quicklink")
+                panel.sendEvent(event(kVK_Escape))
+                try check(model.quicklinkScope == nil, "leave quicklink")
+            }
+        }
+        model.setFilter(.quickLinks, query: "")
+        let ask = row("scoped-ask-ai", "ask", .askAI, .askAI(prompt: argument))
+        try check(try await verify(ask) == .command(.init(.aiExtension, "source:quicklinks", query: argument)), "scoped AI")
+        model.leaveCommand()
+        model.query = "set volume 57%"
+        try check(try await verify(row("system-action", "set-volume")) == .command(.init(.systemAction, "set-volume", query: "57")), "volume")
+        for command in KeywordCommand.builtIn {
+            model.enterScopedCommand(command.keyword, query: argument)
+            guard let result = model.results.first else { throw NSError(domain: command.name, code: 1) }
+            try check(try await verify(result) == .command(.init(.command, command.keyword, query: argument)), command.name)
+            for browser in ["missing", "removed"] {
+                app.webSearchBrowserID = browser
+                opened = []
+                try check(model.selectedActionResult?.target.kind == "url", "unexpected browser action")
+                panel.sendEvent(event(kVK_Return))
+                for _ in 0..<50 where opened.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+                try check(opened.count == 1 && opened.first == command.url(for: argument), browser)
+            }
+            model.leaveCommand()
+        }
+        try await verify(row("ai", "ask", .askAI, .askAI(prompt: argument)))
+        try await verify(row("url", "https://example.org", .link))
+        try await verify(row("bookmark.chrome", "https://example.org/bookmark", .bookmark))
+        for (kind, source) in [("file-search", SearchSource.file), ("bookmark-search", .bookmark),
+                               ("tab-search", .chromeTab), ("browser-history-search", .browserHistory)] {
+            try await verify(row(kind, argument, source))
+        }
+        let stale = row("search-command", "ai")
+        model.results = [stale]
+        panel.sendEvent(event(kVK_ANSI_K, .command))
+        guard let copy = model.filteredSecondaryActions.first(where: {
+            if case .copyCommandLink = $0.kind { return true }
+            return false
+        }) else { throw NSError(domain: "no stale action", code: 1) }
+        model.results = [row("search-command", "clipboard")]
+        copied = []
+        model.performLauncherAction(copy)
+        try check(copied.isEmpty, "stale action copied")
+        let appLink = AskyCommandLink(.application, AskyCommandLink.catalogID("/System/Applications/Calculator.app"))
+        opened = []
+        let denied = try await dispatcher.authorizedCommand(appLink, grants: grants) { _, _, _ in .alertFirstButtonReturn }
+        try check(denied == nil && opened.isEmpty, "cancelled app")
+        let allowed = try await dispatcher.authorizedCommand(appLink, grants: grants) { _, _, _ in .alertSecondButtonReturn }
+        allowed?.run()
+        for _ in 0..<50 where opened.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        try check(opened.first?.path == "/System/Applications/Calculator.app" && grants.labels.isEmpty, "once-only app")
+        do {
+            _ = try await dispatcher.authorizedCommand(appLink, grants: grants) { _, _, _ in
+                app.preferences.hideApplication(path: "/System/Applications/Calculator.app")
+                return .alertSecondButtonReturn
+            }
+            throw NSError(domain: "Hidden app retained consent", code: 1)
+        } catch CommandLinkDispatcher.Failure.unavailable {}
+        for target in ["terminal", "clipboard", "calc", "unit", "tz", "fx", "application-window", "chromeTab"] {
+            try check(model.commandLinkURL(for: row(target, "private")) == nil, target)
+        }
+        try check(await dispatcher.resolve(.init(.application, "/tmp/untrusted.app")) == nil, "path injection")
+        try check(await dispatcher.resolve(.init(.command, "terminal-entry", query: "echo blocked")) == nil, "terminal injection")
+        try check(seen == Set(AskyCommandLink.Kind.allCases), "missing hosts \(seen)")
+        print("PASS \(cancelled) consent cancellations, \(executed) delivered callbacks, \(seen.count) hosts, \(plugins.count) plugin commands")
+        print("PASS \(count) menu presses + keyboard copies + menu Return, \(pages.count) settings, \(AppModel.searchCommands.count) commands, \(SystemActionCatalog.all.count) system actions, \(SystemSettingCatalog.all.count) panes, \(WindowTilingCatalog.all.count) tiling, \(KeywordCommand.builtIn.count * 2) browser fallbacks")
+    }
+}
+
+private struct DelayedProvider: SearchProvider {
+    let source = SearchSource.file
+    func search(_ query: String, limit: Int) async -> [SearchResult] {
+        // Deliberately complete even after cancellation.
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global().asyncAfter(deadline: .now() + (query == "latest" ? 0.005 : 0.15)) {
+                continuation.resume(returning: ())
+            }
+        }
+        return [SearchResult(source: source, target: .init(kind: "file", identifier: "/fixture/" + query),
+                             title: query, actions: [.open], score: 100)]
+    }
+}
+
+extension LauncherDeepLinkRegression {
+    static func stress(_ app: AppModel, _ root: URL) async throws {
+        for cancel in [true, false] {
+            let (started, signal) = AsyncStream.makeStream(of: Void.self)
+            let (release, finish) = AsyncStream.makeStream(of: Void.self)
+            let shortcuts = ShortcutsProvider {
+                signal.yield()
+                for await _ in release { break }
+                return []
+            }
+            let old = Task { await shortcuts.search("", limit: 10) }
+            for await _ in started { break }
+            shortcuts.replaceNames(["new"])
+            if cancel { old.cancel() }
+            finish.finish()
+            _ = await old.value
+            try check(shortcuts.searchCached("", limit: 10)?.first?.title == "new", "late shortcut list")
+        }
+        var handedOff = 0
+        let model = LauncherModel(app: app, searchProviders: [DelayedProvider()], chromeBookmarkAccessAllowed: false,
+                                  terminalOpener: { _, _, _ in
+                                      handedOff += 1
+                                      try await Task.sleep(for: .seconds(2))
+                                  },
+                                  transientCopier: { _ in false }, resultCopier: { _ in true }, clipboardTextProvider: { "" })
+        await model.pluginCatalogTask?.value
+        model.isPresented = true
+        let panel = LauncherPanel()
+        panel.onActionKey = { model.handleActionKey($0) }
+        panel.onEscape = { model.leaveCommand() }
+        defer { panel.close() }
+        let presentation = LauncherPresentationState()
+        presentation.isPresented = true
+        presentation.hasExpanded = true
+        presentation.maxShellHeight = 480
+        panel.setContentSize(NSSize(width: LauncherLayout.toolbarWidth, height: 480))
+        let host = NSHostingView(rootView: LauncherView(model: model, presentation: presentation))
+        panel.contentView = host
+        host.layoutSubtreeIfNeeded()
+        func find(_ view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.delegate is LauncherSearchField.Coordinator { return field }
+            for child in view.subviews { if let field = find(child) { return field } }
+            return nil
+        }
+        guard let field = find(host), panel.makeFirstResponder(field), let editor = field.currentEditor() as? NSTextView
+        else { throw NSError(domain: "Missing field editor", code: 1) }
+        func type(_ text: String) {
+            editor.insertText(text, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        }
+        type("obsolete")
+        try await Task.sleep(for: .milliseconds(105))
+        let values = ["混输 Mix🦊", "[", "*", "\\", "(", "%_", "file 测试", "go ABC", "ai 🐟", String(repeating: "a", count: 2000)]
+        var durations = [Double](), edits = [Double](), layouts = [Double]()
+        for index in 0..<100 {
+            let start = ProcessInfo.processInfo.systemUptime
+            if model.hasScope { panel.sendEvent(event(kVK_Escape)) }
+            type(values[index % values.count])
+            editor.deleteBackward(nil)
+            let edited = ProcessInfo.processInfo.systemUptime
+            host.layoutSubtreeIfNeeded()
+            let end = ProcessInfo.processInfo.systemUptime
+            edits.append((edited - start) * 1000)
+            layouts.append((end - edited) * 1000)
+            durations.append((end - start) * 1000)
+            if index % 10 == 0 { await Task.yield() }
+        }
+        if model.hasScope { panel.sendEvent(event(kVK_Escape)) }
+        type("latest")
+        try await Task.sleep(for: .milliseconds(450))
+        try check(model.inputText == "latest" && model.results.filter { $0.source == .file }.map(\.title) == ["latest"],
+                  "late delivery \(model.inputText) \(model.results.map(\.title))")
+        durations.sort()
+        print("Edit p50=\(edits.sorted()[49]) p95=\(edits.sorted()[94]) long-input mean=\(stride(from: 9, to: 100, by: 10).map { edits[$0] }.reduce(0, +) / 10) ms")
+        print("Layout p50=\(layouts.sorted()[49]) p95=\(layouts.sorted()[94]) ms")
+        try check(durations[99] < 1000 && model.inputRevision >= 100, "input stalled")
+        print("Input 100 insert/delete pairs revisions=\(model.inputRevision) p50=\(durations[49]) p95=\(durations[94]) max=\(durations[99]) ms")
+        model.setFilter(.files, query: "")
+        let sample = SearchResult(source: .file, target: .init(kind: "file", identifier: "/fixture/item"),
+                                  title: "item", actions: [.open], score: 1)
+        model.results = (0..<3).map { i in
+            var row = sample
+            row.target.identifier += String(i)
+            return row
+        }
+        panel.sendEvent(event(kVK_UpArrow))
+        try check(model.selection == 2, "up wrap")
+        panel.sendEvent(event(kVK_DownArrow))
+        try check(model.selection == 0, "down wrap")
+        model.move(Int.max)
+        try check(model.selection == 2, "large delta")
+        model.move(Int.min)
+        try check(model.selection == 0, "large negative delta")
+        for _ in 0..<100 { panel.sendEvent(event(kVK_DownArrow)) }
+        try check(model.selection == 1, "down boundary")
+        for _ in 0..<100 { panel.sendEvent(event(kVK_UpArrow)) }
+        try check(model.selection == 0, "up boundary")
+        panel.sendEvent(event(kVK_ANSI_K, .command))
+        try check(model.isActionsMenuPresented, "More")
+        panel.sendEvent(event(kVK_ANSI_K, .command))
+        try check(!model.isActionsMenuPresented, "close More")
+        panel.sendEvent(event(kVK_ANSI_K, .command))
+        panel.sendEvent(event(kVK_UpArrow))
+        try check(model.actionSelection == model.filteredSecondaryActions.count - 1, "menu up wrap")
+        panel.sendEvent(event(kVK_DownArrow))
+        try check(model.actionSelection == 0, "menu down wrap")
+        panel.sendEvent(event(kVK_Escape))
+        try check(!model.isActionsMenuPresented && model.filter == .files, "escape level 1")
+        panel.sendEvent(event(kVK_Escape))
+        try check(!model.hasScope, "escape level 2")
+        panel.contentView = nil
+        for i in 0..<100 {
+            model.query = "> pwd"
+            try check(model.isTerminalScope, "terminal entry")
+            model.runTerminal("pwd")
+            let task = model.terminalTask
+            if i.isMultiple(of: 2) {
+                for _ in 0..<100 where handedOff == i / 2 { await Task.yield() }
+            }
+            model.reset()
+            await task?.value
+            try check(task?.isCancelled == true && model.terminalTask == nil && model.status == nil, "terminal handoff")
+        }
+        try check(handedOff == 50, "terminal cancellation before and after handoff")
+        let coordinator = app.shortcutCoordinator
+        var probes = 0
+        app.onHotKeyChange = { _, _ in probes += 1; return true }
+        defer { app.onHotKeyChange = nil }
+        for index in 0..<100 {
+            let code = UInt32(index.isMultiple(of: 2) ? kVK_F16 : kVK_F17)
+            let mask = UInt32(cmdKey | optionKey | controlKey | shiftKey)
+            try check(coordinator.applyGlobal(.launcher, code: code, modifiers: mask, label: "Test") == .accepted, "register")
+            try check(coordinator.applyGlobal(.agent, code: code, modifiers: mask, label: "Test") != .accepted, "conflict")
+            coordinator.clearGlobal(.launcher)
+        }
+        try check(probes == 100, "registration probes")
+        let huge = String(repeating: "9", count: 2000)
+        for value in ["1/0", "1e308*1e308", "sqrt(-1)", huge + "+1"] {
+            try check(Calculator.evaluate(value) == nil, "invalid expression")
+        }
+        try check(UnitConverter.convert(huge + " km to m") == nil && CurrencyQuery.parse(huge + " USD to CNY") == nil, "overflow")
+        try check(TimeZoneConverter.parse("UTC 8 to Tokyo") != nil && TimeZoneConverter.parse("UTC+999:99") == nil, "time zone")
+        try check(UnitConverter.convert("1 km to m")?.value == 1000 && CurrencyQuery.parse("1 USD to CNY") != nil, "units")
+        print("PASS navigation 200 keys, terminal cancel 100, hotkey coordinator 100 bind/conflict/clear cycles, numeric boundaries")
+        func descriptors() throws -> Int { try FileManager.default.contentsOfDirectory(atPath: "/dev/fd").count }
+        let provider = SpotlightProvider(timeout: .milliseconds(100), settings: { ([root], []) })
+        let apps = model.apps
+        _ = await apps.search("Calculator", limit: 5)
+        _ = await provider.search("domain-a", limit: 2)
+        let before = try descriptors()
+        for batch in 0..<10 {
+            let tasks = (0..<10).map { i in
+                Task { await provider.search("file-\(batch)-\(i)", limit: 5) }
+            }
+            let enumerations = (0..<10).map { _ in
+                Task { try await ToolService.searchLauncherFolder(root, query: "", excluded: []) }
+            }
+            let applications = (0..<10).map { i in
+                Task { await apps.search(i.isMultiple(of: 2) ? "Calc" : "计算", limit: 5) }
+            }
+            try await Task.sleep(for: .milliseconds(5))
+            for task in tasks { task.cancel() }
+            for task in enumerations { task.cancel() }
+            for task in applications { task.cancel() }
+            for task in applications { _ = await task.value }
+            for task in tasks { _ = await task.value }
+            for task in enumerations {
+                do { _ = try await task.value } catch is CancellationError {}
+            }
+        }
+        try await Task.sleep(for: .milliseconds(500))
+        let after = try descriptors()
+        print("Spotlight 100 + folder 100 + apps 100 cancellation requests fd \(before) -> \(after)")
+        try check(after <= before + 2, "descriptor growth")
+    }
+}

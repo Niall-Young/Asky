@@ -88,7 +88,10 @@ struct PluginList<Row: PluginListRow, Menu: View>: View {
                 .padding(.top, LauncherLayout.listTopPadding)
                 .padding(.bottom, LauncherLayout.listBottomPadding + LauncherLayout.actionBarHeight)
             }
-            .onChange(of: selection, initial: true) { _, index in
+            .onChange(of: selection, initial: true) { previous, index in
+                // A fresh list already starts at the top. A deferred origin scroll can undo
+                // the first user scroll while SwiftUI finishes laying out the new page.
+                if previous == 0 && index == 0 { return }
                 let fromPointer = pointerSelection == index
                 pointerSelection = nil
                 if fromPointer { return }

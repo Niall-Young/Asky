@@ -1,4 +1,5 @@
 import AppKit
+import Router
 import Search
 
 /// Live Spotlight acceptance against the indexed parent of this checkout.
@@ -108,7 +109,10 @@ private enum LauncherFileSearchRegression {
                         }) {
                             try await Task.sleep(for: .milliseconds(20))
                         }
-                        precondition(model.results.contains { $0.source == .file && $0.target.identifier == directPath })
+                        guard let directHit = model.results.first(where: { $0.source == .file && $0.target.identifier == directPath }),
+                              let url = model.commandLinkURL(for: directHit),
+                              AskyURLRoute.parse(url) == .success(.command(.init(.command, "files", query: directPath)))
+                        else { throw NSError(domain: "LiveFileSearch", code: 14) }
                         precondition(!NSApp.isActive)
                     }
                     controller?.hide()

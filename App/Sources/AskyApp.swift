@@ -1282,7 +1282,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func performExternalURLRoute(_ route: AskyURLRoute) {
-        guard !handlingCommandLink else { return }
+        guard !handlingCommandLink else {
+            WindowRoomHUD.shared.show(L10n.text("指令不可用或已停用"), kind: .warning)
+            return
+        }
         switch route {
         case .note(let id):
             notepadWindow.showNote(id: id)
@@ -1332,42 +1335,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             message = L10n.text("无法识别该 Asky 链接")
         }
         WindowRoomHUD.shared.show(message, kind: .warning)
-    }
-}
-
-private extension AskyURLSettingsTab {
-    var settingsTab: SettingsTab {
-        switch self {
-        case .general: .general
-        case .iCloudSync: .iCloudSync
-        case .voiceInput: .voiceInput
-        case .search: .search
-        case .commands: .commands
-        case .apps: .apps
-        case .builtIn: .builtIn
-        case .systemActions: .systemActions
-        case .systemSettings: .systemSettings
-        case .scriptCommands: .scriptCommands
-        case .quicklinks: .quicklinks
-        case .shortcutAliases: .shortcutAliases
-        case .contacts: .contacts
-        case .snippets: .snippets
-        case .calendar: .calendar
-        case .windows: .windows
-        case .calculator: .calculator
-        case .mcp: .mcp
-        case .usage: .usage
-        case .backup: .backup
-        case .clipboard: .clipboard
-        case .terminal: .terminal
-        case .extensions: .extensions
-        case .shortcuts: .shortcuts
-        case .quickActions: .quickActions
-        case .model: .model
-        case .agent: .agent
-        case .dataAndMCP: .dataAndMCP
-        case .permissions: .permissions
-        case .about: .about
-        }
     }
 }

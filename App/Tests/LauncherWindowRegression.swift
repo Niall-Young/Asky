@@ -1441,6 +1441,10 @@ enum LauncherWindowRegression {
             try require(model.activeForm?.handle(key(kVK_Escape), model: model) == true && model.activeForm == nil && hides == 0,
                         "Escape from \(keyword) should return to launcher")
         }
+        app.preferences.windowManagementEnabled = false
+        model.executeWindowRoomCapture()
+        try require(model.activeForm == nil, "Disabled window management must not open capture")
+        app.preferences.windowManagementEnabled = true
         model.executeWindowRoomCapture()
         try require(model.activeForm != nil && model.activeForm?.handle(key(kVK_Escape), model: model) == true &&
                     model.activeForm == nil && hides == 0,
@@ -1485,14 +1489,14 @@ enum LauncherWindowRegression {
             SearchResult(source: .askAI, target: TargetRef(kind: "test", identifier: "orca"),
                          title: "AI", actions: [.askAI(prompt: "orca")], score: 1),
         ]
-        guard case .direct(let action) = model.secondaryActionPresentation,
-              case .copyCommandLink(let url) = action.kind else {
+        guard case .menu = model.secondaryActionPresentation,
+              let action = model.secondaryActions.first, case .copyCommandLink(let url) = action.kind else {
             throw NSError(domain: "LauncherWindowRegression", code: 1,
-                          userInfo: [NSLocalizedDescriptionKey: "Bookmark search must expose Copy Deep Link directly"])
+                          userInfo: [NSLocalizedDescriptionKey: "Bookmark search must expose Copy Deep Link in More"])
         }
         try require(url == model.commandLink(for: model.results[0])?.url &&
                     action.shortcut == app.preferences.shortcut(.copyCommandLink).label,
-                    "Direct action must preserve the selected command URL and shortcut")
+                    "Menu action must preserve the selected command URL and shortcut")
         try require(action.actionIcon == .glyph("copy") && SnippetOperation.copy.action.actionIcon == action.actionIcon,
                     "Copy Deep Link and Copy Expanded Text must share the copy icon")
         try require(SnippetOperation.edit.action.actionIcon == .glyph("edit-3") &&
@@ -1508,7 +1512,7 @@ enum LauncherWindowRegression {
         let finder = LauncherAction(action: .revealInFinder, source: .file)
         try require(LauncherActionsMenu.icon(for: finder) == .application(bundleID: "com.apple.finder"),
                     "Reveal in Finder must keep the target application logo in More")
-        try require(!model.toggleActionsMenu() && !model.isActionsMenuPresented, "No single-item More menu")
+        try require(model.toggleActionsMenu() && model.isActionsMenuPresented, "Deep links must always be available in More")
         model.selection = 1
         try require(model.toggleActionsMenu() && model.isActionsMenuPresented, "Two actions must keep More")
         model.selection = 2
@@ -3173,9 +3177,11 @@ enum LauncherWindowRegression {
             let lists = all.sorted {
                 $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY
             }.prefix(count)
-            if !search {
-                // Let the form finish scrolling to its initial field before moving it.
+            if !search || name == "clipboard" {
+                // ClipboardWindow explicitly scrolls on appearance. Wait for that or the form's
+                // initial focus scroll. PluginList must accept the first scroll immediately.
                 try await Task.sleep(for: .milliseconds(450))
+                view.layoutSubtreeIfNeeded()
             }
             for (index, list) in lists.enumerated() {
                 let rect = list.convert(list.bounds, to: nil)
