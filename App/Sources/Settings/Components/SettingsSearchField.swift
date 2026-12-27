@@ -7,6 +7,13 @@ struct SettingsSearchField: View {
         case settings
         case page
         case menu(horizontalInset: CGFloat)
+
+        var clearIconOpacity: Double {
+            switch self {
+            case .settings, .page: 0.5
+            case .menu: 1
+            }
+        }
     }
 
     nonisolated static let menuHeight: CGFloat = 44
@@ -68,7 +75,7 @@ struct SettingsSearchField: View {
                     focus.wrappedValue = true
                 } label: {
                     Image(mingCute: "xmark.circle.fill", size: clearIconSize)
-                        .foregroundStyle(ThemeColor.kIconSubtle)
+                        .foregroundStyle(ThemeColor.kIconSubtle.opacity(surface.clearIconOpacity))
                         .frame(width: 22, height: 22)
                         .contentShape(Circle())
                         .glassHoverFeedback(in: Circle())
