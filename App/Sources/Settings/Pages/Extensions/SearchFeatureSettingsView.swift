@@ -143,12 +143,12 @@ private struct BrowserSearchRow: View {
                         expandedBrowser = expanded ? nil : browser
                     }
                 } label: {
-                    HStack(spacing: SettingsMetrics.listIconSpacing) {
+                    SettingsIconLabel {
                         Image("Browser-" + browser.rawValue)
                             .renderingMode(.original)
                             .resizable()
                             .settingsListIcon()
-                        Text(browser == .chrome ? "Chrome" : browser.name)
+                        Text(browser == .chrome ? "Chrome" : browser.name).settingsRowTitle()
                         if selected && app.chromeEnabled {
                             Image(mingCute: "chevron.right", size: 13)
                                 .rotationEffect(.degrees(expanded ? 90 : 0))

@@ -62,20 +62,10 @@ struct SystemActionsSettingsView: View {
                         onCustomize: { activeDialog = .menuBarItems }
                     )
 
-                    Toggle(isOn: $app.preferences.systemActionsNowPlayingEnabled) {
-                        HStack(spacing: SettingsMetrics.listIconSpacing) {
-                            LauncherFunctionIcon(kind: .nowPlaying)
-                                .settingsListIcon()
-                            SettingsRowLabel(
-                                title: L10n.text("正在播放小组件", table: .systemActions),
-                                subtitle: L10n.text("在系统动作面板与媒体搜索顶部显示当前播放曲目及控制按钮", table: .systemActions),
-                                subtitleColor: .kTextSubtle
-                            )
-                        }
-                    }
-                    .disabled(!enabled)
-                    .opacity(enabled ? 1 : 0.5)
-                    .accessibilityIdentifier("system-actions-now-playing-enabled")
+                    SystemActionsNowPlayingToggle(isOn: $app.preferences.systemActionsNowPlayingEnabled)
+                        .disabled(!enabled)
+                        .opacity(enabled ? 1 : 0.5)
+                        .accessibilityIdentifier("system-actions-now-playing-enabled")
                 }
 
                 if enabled {
@@ -133,6 +123,24 @@ struct SystemActionsSettingsView: View {
                 SystemActionsMenuBarConfigDialog(app: app) { activeDialog = nil }
             case nil:
                 EmptyView()
+            }
+        }
+    }
+}
+
+struct SystemActionsNowPlayingToggle: View {
+    @Binding var isOn: Bool
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            SettingsIconLabel {
+                LauncherFunctionIcon(kind: .nowPlaying)
+                    .settingsListIcon()
+                SettingsRowLabel(
+                    title: L10n.text("正在播放小组件", table: .systemActions),
+                    subtitle: L10n.text("在系统动作面板与媒体搜索顶部显示当前播放曲目及控制按钮", table: .systemActions),
+                    subtitleColor: .kTextSubtle
+                )
             }
         }
     }
@@ -214,7 +222,6 @@ struct SystemActionSettingsRow: View {
             .help(L10n.text("在启动器中显示此系统动作", table: .systemActions))
             .accessibilityIdentifier("system-action-enabled-" + action.id.rawValue)
         }
-        .compactCommandRow()
     }
 }
 
@@ -250,6 +257,7 @@ struct SystemActionConfigDialog: View {
     let action: SystemAction
     let close: () -> Void
     @State private var draft: SystemActionConfigDraft
+    @Environment(\.displayScale) private var displayScale
     @State private var excludedAppInfo: [String: (name: String, icon: NSImage)] = [:]
 
     init(app: AppModel, action: SystemAction, close: @escaping () -> Void) {
@@ -321,11 +329,12 @@ struct SystemActionConfigDialog: View {
                 VStack(spacing: 0) {
                     ForEach(Array(draft.excludedApps.sorted().enumerated()), id: \.element) { index, bundleID in
                         if index > 0 { SettingsCardDivider() }
-                        excludedAppRow(bundleID: bundleID).settingsCardRow(compact: true)
+                        excludedAppRow(bundleID: bundleID).settingsCardRow()
                     }
                 }
             }
-            .frame(height: min(150, CGFloat(draft.excludedApps.count) * 47))
+            .frame(height: min(150, CGFloat(draft.excludedApps.count) * SettingsMetrics.singleLineRowHeight
+                + CGFloat(draft.excludedApps.count - 1) / displayScale))
         }
     }
 
@@ -658,7 +667,7 @@ struct SystemActionsMenuBarConfigDialog: View {
             .toggleStyle(SettingsCheckboxStyle())
             .accessibilityIdentifier("system-actions-menubar-pick-" + action.id.rawValue)
         }
-        .settingsCardRow(compact: true)
+        .settingsCardRow()
     }
 }
 

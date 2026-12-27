@@ -20,7 +20,7 @@ struct TerminalExtensionSettingsView: View {
                     SettingsCommandRow(title: L10n.text("终端指令"), error: keywordError ?? shortcut.error) {
                         CommandIcon(terminalIcon: ToolService.launcherTerminalIcon(selectedTerminal))
                             .settingsListIcon()
-                        Text(NSLocalizedString("触发指令", comment: ""))
+                        Text(NSLocalizedString("触发指令", comment: "")).settingsRowTitle()
                     } controls: {
                         SettingsKeywordField(
                             placeholder: LauncherInputState.defaultTerminalKeyword, accessibilityLabel: L10n.text("触发指令"),
@@ -37,7 +37,6 @@ struct TerminalExtensionSettingsView: View {
                         }
                         shortcut.recorder(app)
                     }
-                    .compactCommandRow()
                 }
                 Section(NSLocalizedString("终端", comment: "")) {
                     LabeledContent(NSLocalizedString("执行命令的终端", comment: "")) {

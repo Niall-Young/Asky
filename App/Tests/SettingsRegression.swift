@@ -2380,8 +2380,8 @@ enum SettingsRegression {
                 precondition(recorders.contains { $0.label == "⌃⇧ F" && (64...72).contains($0.bounds.width) })
                 let frames = recorders.map { $0.convert($0.bounds, to: host) }.sorted { $0.midY < $1.midY }
                 for (first, second) in zip(frames, frames.dropFirst()) {
-                    precondition(abs(second.midY - first.midY - 46) <= 1 && abs(second.minX - first.minX) <= 1,
-                                 "Command rows must be compact and aligned: \(frames)")
+                    precondition(abs(second.midY - first.midY - SettingsMetrics.singleLineRowHeight) <= 1 && abs(second.minX - first.minX) <= 1,
+                                 "Command rows must use the standard height and align: \(frames)")
                 }
                 for field in fields {
                     let rect = field.convert(field.bounds, to: host)
@@ -2511,7 +2511,7 @@ enum SettingsRegression {
                         precondition(menu == nil, "Feature pages must not offer command resets")
                     }
                 }
-                let minimumHeight = SettingsMetrics.rowMinHeight + 2 * SettingsMetrics.rowVerticalPadding
+                let minimumHeight = SettingsMetrics.singleLineRowHeight
                 precondition(abs(snippetCenters[1] - snippetCenters[0]) >= minimumHeight,
                              "Snippet previews need the full vertical insets of a settings row")
             }
@@ -2635,8 +2635,13 @@ enum SettingsRegression {
         ]
         for scheme in [ColorScheme.light, .dark] {
             for (tab, keywords) in pages {
-                let size = NSSize(width: SettingsMetrics.detailMinimumWidth,
-                                  height: [.builtIn, .shortcuts, .systemActions].contains(tab) ? 1000 : 680)
+                // Mount every lazy built-in row, including the last recorder below the module header.
+                let height: CGFloat = switch tab {
+                case .builtIn: 420 + CGFloat(keywords.count) * SettingsMetrics.singleLineRowHeight
+                case .shortcuts, .systemActions: 1000
+                default: 680
+                }
+                let size = NSSize(width: SettingsMetrics.detailMinimumWidth, height: height)
                 app.settingsRouter.selectedTab = tab
                 let name = tab.rawValue
                 let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
@@ -2719,7 +2724,7 @@ enum SettingsRegression {
                         precondition(menu.convert(menu.bounds, to: host).minX > recorder.convert(recorder.bounds, to: host).maxX)
                         if keyword == "gm", let next = fields.first(where: { $0.stringValue == "ex" }) {
                             let spacing = abs(next.convert(next.bounds, to: host).midY - rect.midY)
-                            precondition(abs(spacing - 46) <= 1, "Quicklinks must use compact rows")
+                            precondition(abs(spacing - SettingsMetrics.singleLineRowHeight) <= 1, "Quicklinks must use the standard row height")
                         }
                     } else if tab == .shortcuts && (hasDefault || !recorder.label.isEmpty) {
                         guard let menu else { fatalError("Missing reset menu for \(keyword)") }

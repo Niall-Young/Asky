@@ -138,7 +138,7 @@ private struct RoomShortcutWidth: PreferenceKey {
     }
 }
 
-private struct WindowRoomSettingsRow: View {
+struct WindowRoomSettingsRow: View {
     @Bindable var app: AppModel
     let room: WindowRoom
     let enabled: Bool
@@ -162,6 +162,7 @@ private struct WindowRoomSettingsRow: View {
 
                 VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
                     Text(room.name)
+                        .settingsRowTitle()
                         .font(.system(size: SettingsMetrics.rowTitleSize))
                         .foregroundStyle(ThemeColor.kText)
                         .lineLimit(1)

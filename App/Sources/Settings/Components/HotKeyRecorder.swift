@@ -57,7 +57,6 @@ struct SettingsShortcutRow: View {
                     .foregroundStyle(ThemeColor.kTextSubtlest)
             }
         }
-        .compactCommandRow()
     }
 }
 

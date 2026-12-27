@@ -114,6 +114,5 @@ private struct SettingsPageCommandRow: View {
                     .padding(.leading, SettingsMetrics.listTextInset)
             }
         }
-        .compactCommandRow()
     }
 }

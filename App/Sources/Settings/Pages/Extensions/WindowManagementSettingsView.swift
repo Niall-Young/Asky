@@ -318,7 +318,6 @@ struct WindowCommandSettingsRow: View {
                     .padding(.leading, SettingsMetrics.listTextInset)
             }
         }
-        .compactCommandRow()
     }
 }
 

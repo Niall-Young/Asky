@@ -187,20 +187,23 @@ struct WindowRoomEditorDialog: View {
         let item = items[index]
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
-                WindowRoomAppIcon(bundleID: item.bundleIdentifier, path: item.applicationPath)
+                SettingsIconLabel(spacing: 10) {
+                    WindowRoomAppIcon(bundleID: item.bundleIdentifier, path: item.applicationPath)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.applicationName)
-                        .font(.system(size: 13.5, weight: .medium))
-                        .foregroundStyle(ThemeColor.kText)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    if let hint = item.windowTitleHint, !hint.isEmpty, hint != item.applicationName {
-                        Text(hint)
-                            .font(.system(size: 12))
-                            .foregroundStyle(ThemeColor.kTextSubtlest)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.applicationName)
+                            .settingsRowTitle()
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(ThemeColor.kText)
                             .lineLimit(1)
                             .truncationMode(.middle)
+                        if let hint = item.windowTitleHint, !hint.isEmpty, hint != item.applicationName {
+                            Text(hint)
+                                .font(.system(size: 12))
+                                .foregroundStyle(ThemeColor.kTextSubtlest)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
                     }
                 }
 

@@ -100,6 +100,7 @@ struct SnippetsExtensionSettingsView: View {
             SettingsListGlyph(symbol: Snippet.listGlyph)
             VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
                 Text(snippet.name)
+                    .settingsRowTitle()
                     .font(.system(size: SettingsMetrics.rowTitleSize))
                     .foregroundStyle(snippet.enabled ? ThemeColor.kText : ThemeColor.kTextSubtle)
                     .lineLimit(1)
