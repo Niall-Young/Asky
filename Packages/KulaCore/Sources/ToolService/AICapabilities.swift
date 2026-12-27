@@ -154,7 +154,7 @@ public actor AICapabilityManager {
         return result
     }
 
-    private static func skillFile(_ relative: String, in root: URL) -> URL? {
+    fileprivate static func skillFile(_ relative: String, in root: URL) -> URL? {
         let target = root.appendingPathComponent(relative).resolvingSymlinksInPath().standardizedFileURL
         guard !relative.hasPrefix("/"), target.path.hasPrefix(root.path + "/"),
               (try? target.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { return nil }
@@ -198,7 +198,7 @@ public actor AICapabilityManager {
     public func definitions() -> [ToolDefinition] {
         let names = skills().filter(\.enabled).prefix(Self.maxCatalogSkills).map(\.name)
         guard !names.isEmpty else { return [] }
-        return [Self.skillReadDefinition(names: names), Self.skillRunDefinition]
+        return [Self.skillReadDefinition(names: names), Self.skillRunDefinition(names: names)]
     }
 
     static func skillReadDefinition(names: [String]) -> ToolDefinition {
@@ -217,16 +217,17 @@ public actor AICapabilityManager {
             source: .plugins, effect: .read, confirmation: .never, externallyExposable: true)
     }
 
-    static let skillRunDefinition = ToolDefinition(
+    static func skillRunDefinition(names: [String]) -> ToolDefinition {
+        ToolDefinition(
             name: skillRunToolName,
             summary: CoreLocalization.text("在已启用的技能目录中运行本机命令，参数按数组传入，不经过 Shell"),
             inputSchema: [
                 "type": "object",
                 "properties": [
-                    "name": ["type": "string", "description": "已启用的技能名称"],
-                    "command": ["type": "string", "description": "可执行文件名，不含路径"],
-                    "args": ["type": "array", "items": ["type": "string"], "description": "传给程序的参数，不含程序名本身"],
-                    "cwd": ["type": "string", "description": "可选工作目录，绝对路径或以 ~ 开头，默认技能目录"],
+                    "name": ["type": "string", "enum": .array(names.map(JSONValue.string))],
+                    "command": ["type": "string", "description": "PATH 中的程序名或技能内可执行脚本的相对路径，不含参数"],
+                    "args": ["type": "array", "items": ["type": "string"], "description": "每个参数单独一项，解释器的首个参数可为脚本相对路径，无参数传 []"],
+                    "cwd": ["type": "string", "description": "省略或传 . 表示技能目录，也可指定绝对路径或以 ~/ 开头的路径"],
                     "timeoutSeconds": ["type": "integer", "minimum": 1, "maximum": .number(Double(maxTimeout))]
                 ],
                 "required": ["name", "command", "args"],
@@ -234,6 +235,7 @@ public actor AICapabilityManager {
             ],
             source: .terminal, effect: .write, writeKind: .handoff,
             confirmation: .always, externallyExposable: false)
+    }
 
     public func adapter(named name: String, origin: CallerOrigin) -> (any ToolAdapter)? {
         if case .launcher = origin { return nil }
@@ -247,7 +249,11 @@ public actor AICapabilityManager {
     public func guidance() -> [String] {
         let skills = skills().filter(\.enabled).prefix(Self.maxCatalogSkills)
         guard !skills.isEmpty else { return [] }
-        var lines = ["已安装技能目录（Skill）。这里只列出名称与用途，需要时先调用 \(Self.skillReadToolName) 读取完整说明再按说明操作，同一会话读过的无需重复读取。需要执行技能命令时使用 \(Self.skillRunToolName)，将参数拆成数组："]
+        var lines = [
+            "使用以下技能前，先用 \(Self.skillReadToolName) 按名称读取 SKILL.md，同一会话读过的无需重复读取。",
+            "按说明运行本机 CLI 或技能脚本时，用同一 name 调用 \(Self.skillRunToolName)。默认在技能目录执行，省略 cwd。不要传整行 Shell 命令。",
+            #"例如 CLI 传 command="my-cli", args=["--help"]，脚本传 command="python3", args=["scripts/check.py","--help"]。"#
+        ]
         lines += skills.map { "- \($0.name)：\($0.summary.isEmpty ? "（无描述）" : $0.summary)" }
         return [lines.joined(separator: "\n")]
     }
@@ -294,11 +300,18 @@ private struct SkillRunAdapter: ToolAdapter {
             throw ToolError(.invalidArguments, CoreLocalization.text("命令参数过长"))
         }
         await LocalAIProcess.loadLoginPath.value
-        guard let executable = AICapabilityManager.resolve(command) else {
+        let executable: URL
+        if let program = AICapabilityManager.resolve(command) {
+            executable = program
+        } else if command.contains("/"), !command.contains("\0"), !command.split(separator: "/").contains(".."),
+                  let script = AICapabilityManager.skillFile(command, in: skill.directory),
+                  FileManager.default.isExecutableFile(atPath: script.path) {
+            executable = script
+        } else {
             throw ToolError(.unavailable, CoreLocalization.format("未找到可执行程序：%@", command))
         }
         var cwd = skill.directory
-        if let path = arguments["cwd"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !path.isEmpty {
+        if let path = arguments["cwd"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !path.isEmpty, path != "." {
             let url = AICapabilityManager.expand(path)
             var isDirectory: ObjCBool = false
             guard path.hasPrefix("/") || path.hasPrefix("~"),
@@ -314,10 +327,10 @@ private struct SkillRunAdapter: ToolAdapter {
     }
 
     static func display(_ command: String, _ args: [String]) -> String {
-        ([command] + args.map { arg in
+        ([command] + args).map { arg in
             arg.isEmpty || arg.contains(where: { $0.isWhitespace || "\"'$`\\|&;<>()*?".contains($0) })
                 ? "'" + arg.replacingOccurrences(of: "'", with: "'\\''") + "'" : arg
-        }).joined(separator: " ")
+        }.joined(separator: " ")
     }
 
     func preview(_ arguments: JSONValue) async throws -> ConfirmationPreview {

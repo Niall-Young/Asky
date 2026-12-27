@@ -152,6 +152,44 @@ import LocalStore
         #expect(start.duration(to: .now) < .seconds(5))
     }
 
+    @Test func skillRunUsesEnabledNamesAndSkillRelativeScripts() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let skills = root.appending(path: "skills")
+        let folder = skills.appending(path: "demo")
+        let path = "scripts/status"
+        try makeSkill(skills, folder: "demo", body: "Check status.",
+                      extra: [path: "#!/bin/sh\ncat ./status.txt\n", "status.txt": "ready"])
+        try makeSkill(skills, folder: "off", body: "Disabled.")
+        let fm = FileManager.default
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.appending(path: path).path)
+        try fm.createSymbolicLink(at: folder.appending(path: "scripts/outside"), withDestinationURL: URL(fileURLWithPath: "/bin/echo"))
+        let service = ToolService(store: try LocalStore(inMemoryWithRoot: root), policy: {
+            PolicySnapshot(enabledSources: [.terminal, .plugins], approvalMode: .fullAccess)
+        }, presenter: { _ in .rejected })
+        await service.capabilities.update(.init(skillDirectories: [skills.path], disabledSkills: ["off"]))
+        let definitions = await service.capabilities.definitions()
+        #expect(definitions.map(\.name) == ["skill_read", "skill_run"])
+        for definition in definitions {
+            #expect(definition.inputSchema["properties"]?["name"]?["enum"] == ["demo"])
+        }
+        let guidance = await service.capabilities.guidance().joined()
+        #expect(guidance.contains("SKILL.md") && guidance.contains("skill_run") && guidance.contains("scripts/"))
+        let agent = CallerOrigin.agent(sessionID: "test")
+        let commands: [(String, [JSONValue])] = [("sh", [.string(path)]), (path, []), ("./" + path, [])]
+        for (command, args) in commands {
+            let result = await service.submit(req("skill_run", ["name": "demo", "command": .string(command),
+                                                               "args": .array(args), "cwd": "."], origin: agent))
+            #expect(result.output?["stdout"] == "ready")
+        }
+        for command in ["../bin/sh", "/bin/sh", "scripts/outside", "./status.txt", "sh scripts/status"] {
+            let result = await service.submit(req("skill_run", ["name": "demo", "command": .string(command), "args": .array([])], origin: agent))
+            #expect(result.error?.code == .unavailable)
+        }
+        let disabled = await service.submit(req("skill_run", ["name": "off", "command": "echo", "args": .array([])], origin: agent))
+        #expect(disabled.error?.code == .targetNotFound)
+    }
+
     @Test func cancellingTerminalApprovalStopsSkillCommand() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
