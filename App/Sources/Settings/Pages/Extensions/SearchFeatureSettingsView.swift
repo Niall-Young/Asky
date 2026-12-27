@@ -1,3 +1,4 @@
+import DirectActions
 import ScreenshotCore
 import SwiftUI
 import Theme
@@ -42,6 +43,21 @@ struct SearchFeatureDescriptor: SettingsExtensionDescriptor {
     var iconAsset: String { id.sidebarTab.iconAsset }
 
     func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
+        if id == .chrome {
+            return [
+                SettingsSearchItem(id: "browser-enabled", title: L10n.text("启用浏览器搜索", table: .plugins),
+                    breadcrumb: title, iconAsset: iconAsset, keywords: SearchBrowser.keywords,
+                    destination: .tab(.chrome, highlightID: "browser-enabled")),
+                SettingsSearchItem(id: "browser-open", title: L10n.text("搜索打开方式", table: .plugins),
+                    breadcrumb: title, iconAsset: iconAsset,
+                    keywords: [L10n.text("系统默认浏览器", table: .plugins), "默认浏览器", "default browser", "open with"],
+                    destination: .tab(.chrome, highlightID: "browser-open")),
+                SettingsSearchItem(id: "page-builtIn", title: L10n.text("内置网页搜索", table: .plugins),
+                    breadcrumb: title, iconAsset: iconAsset,
+                    keywords: [CommandsAndAliasesTab.builtIn.title, "内置指令", "builtIn", "web search"],
+                    destination: .commands(tab: .builtIn))
+            ]
+        }
         guard id == .colorPicker else { return [] }
         return [SettingsSearchItem(id: "color-format", title: L10n.text("默认色值格式"),
                                    breadcrumb: title, iconAsset: iconAsset,
@@ -54,15 +70,38 @@ struct SearchFeatureSettingsView: View {
     @Bindable var app: AppModel
     let feature: BuiltInSearchFeature
     @State private var expandedBrowser: SearchBrowser?
+    @State private var query = ""
+    @FocusState private var focusedCommand: String?
+
+    private var search: SettingsPageSearch? {
+        guard feature == .browserSearch else { return nil }
+        return .init(query: $query, prompt: L10n.text("搜索指令或名称"), identifier: "command-search")
+    }
 
     var body: some View {
         let active = app.preferences[keyPath: feature.enabledKey]
-        SettingsPageScaffold(tab: feature.module.sidebarTab) {
+        let filtering = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        SettingsPageScaffold(tab: feature.module.sidebarTab, search: search) {
             SettingsForm {
-                Section {
-                    Toggle(feature == .browserSearch ? L10n.text("启用浏览器搜索", table: .plugins) : L10n.text("启用"),
-                           isOn: $app.preferences[dynamicMember: feature.enabledKey])
-                    if feature == .colorPicker {
+                if feature == .browserSearch {
+                    if !filtering {
+                        Section {
+                            Toggle(isOn: $app.preferences.browserSearchEnabled) {
+                                browserLabel(.chrome, L10n.text("启用浏览器搜索", table: .plugins))
+                            }
+                            .settingsHighlightTarget("browser-enabled", router: app.settingsRouter)
+                            LabeledContent {
+                                BrowserOpenChoice(app: app)
+                            } label: {
+                                browserLabel(.builtIn, L10n.text("搜索打开方式", table: .plugins))
+                            }
+                            .settingsHighlightTarget("browser-open", router: app.settingsRouter)
+                        }
+                    }
+                    webCommands
+                } else if feature == .colorPicker {
+                    Section {
+                        Toggle(L10n.text("启用"), isOn: $app.preferences[dynamicMember: feature.enabledKey])
                         LabeledContent(L10n.text("默认色值格式")) {
                             SettingsChoice(selection: $app.preferences.screenColorFormat,
                                            options: ScreenColorFormat.allCases.map { ($0, $0.rawValue) })
@@ -78,7 +117,7 @@ struct SearchFeatureSettingsView: View {
                         }
                     }
                 }
-                if feature == .browserSearch {
+                if feature == .browserSearch && !filtering {
                     Section(L10n.text("浏览器", table: .plugins)) {
                         if active && !app.chromeEnabled {
                             SettingsNavigationRow(
@@ -94,13 +133,39 @@ struct SearchFeatureSettingsView: View {
                         }
                     }
                 }
-                Section(L10n.text("指令与快捷键")) {
-                    ForEach(feature.commandIDs, id: \.self) { id in
-                        LauncherSearchCommandRow(app: app, commandID: id)
+                if !filtering {
+                    Section(L10n.text("指令与快捷键")) {
+                        ForEach(feature.commandIDs, id: \.self) { id in
+                            LauncherSearchCommandRow(app: app, commandID: id)
+                                .settingsHighlightID("command-" + id)
+                        }
                     }
+                    .disabled(!active)
+                    .opacity(active ? 1 : 0.5)
                 }
-                .disabled(!active)
-                .opacity(active ? 1 : 0.5)
+            }
+            .lazyCommandSections(router: feature == .browserSearch ? app.settingsRouter : nil, lazyRows: true)
+            .onChange(of: app.settingsRouter.highlightNonce) { _, _ in query = "" }
+        }
+    }
+
+    private func browserLabel(_ tab: SettingsTab, _ title: String) -> some View {
+        SettingsIconLabel {
+            SettingsSidebarIcon(tab: tab, size: SettingsMetrics.listIconSize)
+            Text(title).settingsRowTitle()
+        }
+    }
+
+    private var webCommands: some View {
+        let entries = CommandsAndAliasesSettingsView.filteredWebCommands(app: app, query: query)
+        return Section(L10n.text("内置网页搜索", table: .plugins)) {
+            if entries.isEmpty {
+                Text(L10n.text("未找到匹配的指令", table: .commands)).foregroundStyle(ThemeColor.kTextSubtle)
+            }
+            ForEach(entries) { command in
+                LauncherSearchCommandRow(app: app, commandID: command.keyword, titleKey: command.name,
+                                         builtIn: true, focus: $focusedCommand)
+                    .settingsHighlightID("command-" + command.keyword)
             }
         }
     }
@@ -117,6 +182,32 @@ struct SearchFeatureSettingsView: View {
         } catch {
             app.settingsToast.showError(L10n.text("无法更新取色历史"))
         }
+    }
+}
+
+private struct BrowserOpenChoice: View {
+    @Bindable var app: AppModel
+    @State private var browsers: [WebSearchBrowser] = []
+    @State private var icons: [String: NSImage] = [:]
+    @State private var refresh = 0
+
+    var body: some View {
+        // SettingsChoice displays the first option if a saved application has disappeared.
+        SettingsChoice(selection: $app.webSearchBrowserID,
+                       options: [("", L10n.text("系统默认浏览器", table: .plugins))] + browsers.map { ($0.bundleID, $0.name) },
+                       images: icons)
+            .accessibilityIdentifier("browser-open-choice")
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                refresh += 1
+            }
+            .task(id: refresh) {
+                let installed = await WebSearchBrowser.installed()
+                guard !Task.isCancelled else { return }
+                browsers = installed
+                icons = Dictionary(uniqueKeysWithValues: installed.map {
+                    ($0.bundleID, ToolService.launcherIcon(filePath: $0.url.path))
+                })
+            }
     }
 }
 

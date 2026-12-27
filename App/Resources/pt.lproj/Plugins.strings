@@ -32,6 +32,9 @@
 "「%@」已关闭" = "“%@” está desativado";
 "打开数据来源" = "Abrir fontes de dados";
 "启用浏览器搜索" = "Ativar busca no navegador";
+"搜索打开方式" = "Abrir pesquisas com";
+"系统默认浏览器" = "Navegador padrão do sistema";
+"内置网页搜索" = "Pesquisas integradas na web";
 "启用插件" = "Ativar plugins";
 "暂无已启用的插件" = "Nenhum plugin ativado";
 "历史记录搜索" = "Pesquisa no histórico";

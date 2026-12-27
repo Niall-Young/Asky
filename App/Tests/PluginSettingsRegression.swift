@@ -1,5 +1,6 @@
 import Adapters
 import AppKit
+import DirectActions
 import Router
 import Search
 import SwiftUI
@@ -82,7 +83,13 @@ private enum PluginSettingsRegression {
         defer { if let monitor { NSEvent.removeMonitor(monitor) } }
         Task { @MainActor in
             do {
+                if offscreen && CommandLine.arguments.contains("--web-search") {
+                    try await checkWebSearch()
+                    try await captureBrowserSettings()
+                    exit(0)
+                }
                 if offscreen && CommandLine.arguments.contains("--search-features") {
+                    try await checkWebSearch()
                     try await checkSearchFeatures()
                     print("Built-in search features, shortcut, settings, AI and MCP checks passed")
                     exit(0)
@@ -167,6 +174,140 @@ private enum PluginSettingsRegression {
                     "Stale authorization updated a reselected browser")
     }
 
+    static func checkWebSearch() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let router = app.settingsRouter
+        app.preferences.browserSearchEnabled = false
+        app.preferences.disabledBuiltInCommands = []
+        app.preferences.commandKeywords["gh"] = "gitfind"
+        app.preferences.settingsPageAliases = ["builtIn": "oldweb", "chrome": "newweb"]
+        app.preferences.settingsPageHotKeys["builtIn"] = .init(code: 106, modifiers: 6912, label: "⌃⌥⇧⌘ F16")
+        try require(app.shortcutCoordinator.activePreferences.settingsPageHotKeys["builtIn"] != nil, "Legacy page hotkey")
+        for (query, target) in [("YouTube", "command-yt"), ("GitHub 搜索", "command-gh"), ("gitfind", "command-gh"),
+                                ("内置指令", "command-go"), ("默认浏览器", "browser-open"),
+                                (L10n.text("系统默认浏览器", table: .plugins), "browser-open")] {
+            guard let item = SettingsSearchIndex.search(query, app: app).first else {
+                throw CocoaError(.coderValueNotFound)
+            }
+            router.navigate(to: item.destination)
+            try require(router.selectedTab == .chrome && router.highlightTargetID == target, "Search target for \(query)")
+        }
+
+        var opens: [(URL, URL?)] = []
+        let browser = URL(filePath: "/Applications/Fixture.app")
+        let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: true,
+            urlOpener: { opens.append(($0, nil)); return true },
+            resolveWebBrowser: { $0 == "missing" ? nil : browser },
+            quicklinkTargetOpener: { url, application in
+                if app.webSearchBrowserID == "removed-during-open" { throw CocoaError(.fileNoSuchFile) }
+                opens.append((url, application))
+            }, clipboardTextProvider: { "" })
+        let domain = SettingsPagesLauncherDomain()
+        for alias in ["oldweb", "newweb"] {
+            let results = domain.rootSearchResults(for: alias, pinyinQuery: nil, in: model)
+            try require(results.count == 1 && results[0].title == SettingsTab.chrome.title, "Page alias \(alias)")
+            model.execute(results[0], action: .open)
+            try require(router.selectedTab == .chrome && (router.highlightTargetID != nil) == (alias == "oldweb"), "Page redirect")
+        }
+        let links = CommandLinkDispatcher(app: app, model: model, launcher: LauncherController(model: model),
+                                          performWindowCommand: { _ in })
+        for id in ["", "fixture", "missing", "removed-during-open"] {
+            app.webSearchBrowserID = id
+            for command in KeywordCommand.builtIn {
+                let query = "swift + 中文"
+                let count = opens.count
+                try require(await links.resolve(.init(.command, command.keyword)) != nil, "Website link \(command.keyword)")
+                model.query = app.commandKeyword(command.keyword) + " " + query
+                model.submit(.executeSelection)
+                try await until { opens.count == count + 1 }
+                try require(opens.last?.0 == command.url(for: query) && opens.last?.1 == (id == "fixture" ? browser : nil),
+                            "Return must route \(command.keyword) using \(id)")
+            }
+        }
+        app.webSearchBrowserID = "fixture"
+        let reopened = try AppModel(root: root)
+        try require(reopened.webSearchBrowserID == "fixture" && reopened.commandKeyword("gh") == "gitfind", "Persistence")
+        let explicit = "/Applications/Explicit.app"
+        for path in [nil, explicit] {
+            let count = opens.count
+            model.openQuicklink(Quicklink(name: "Web", template: "https://example.org/?q={query}", applicationPath: path),
+                                query: "test")
+            try await until { opens.count == count + 1 }
+            try require(opens.last?.1?.path == (path ?? browser.path), "Quicklink override")
+        }
+        model.openQuicklink(Quicklink(name: "File", template: "~/Documents"), query: "")
+        try require(opens.last?.0.isFileURL == true && opens.last?.1 == nil, "File must bypass browser")
+        app.preferences.browserSearchEnabled = true
+        app.settings.enabledSources.insert(.chrome)
+        app.browserSearch.bookmarkEnabled = [.chrome]
+        model.chromeConfigurationChanged()
+        try require(model.canSearchBookmarks, "Expected authorized bookmark fixture")
+        let bookmarkURL = URL(string: "https://example.org/fixture")!
+        let bookmark = SearchResult(source: .bookmark, target: .init(kind: "bookmark.chrome", identifier: bookmarkURL.absoluteString),
+                                    title: "Fixture", actions: [.openURL(bookmarkURL)])
+        model.results = [bookmark]
+        let count = opens.count
+        model.execute(bookmark, action: bookmark.primaryAction)
+        try await until { opens.count == count + 1 }
+        try require(opens.last?.0 == bookmarkURL && opens.last?.1 == browser, "Bookmark should use selected browser")
+        app.preferences.disabledBuiltInCommands.insert("gh")
+        try require(await links.resolve(.init(.command, "gh")) == nil, "Disabled web link")
+        print("Web commands, legacy settings routes, browser selection, fallback and Quicklinks passed")
+    }
+
+    static func captureBrowserSettings() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let browsers = await WebSearchBrowser.installed()
+        print("Installed browsers:", browsers.map(\.name))
+        let selected = browsers.first { $0.bundleID == SearchBrowser.safari.bundleID } ?? browsers.first
+        let expected = [L10n.text("系统默认浏览器", table: .plugins)] + browsers.map(\.name)
+        for theme in ["light", "dark"] {
+            app.preferences.appearance = theme
+            app.settingsRouter.selectTab(.chrome)
+            let window = SettingsWindow.make(app: app)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            window.setContentSize(NSSize(width: SettingsMetrics.windowWidth, height: 1770))
+            let view = window.contentView!
+            func picker() -> SettingsChoiceAnchorView? {
+                descendants(view).compactMap { $0 as? SettingsChoiceAnchorView }.first { $0.itemTitles == expected }
+            }
+            for id in ["", selected?.bundleID, "missing"].compactMap({ $0 }) {
+                let index = browsers.firstIndex { $0.bundleID == id }.map { $0 + 1 } ?? 0
+                try await until {
+                    view.layoutSubtreeIfNeeded()
+                    return picker() != nil
+                }
+                if id == "missing" { app.webSearchBrowserID = id }
+                else { picker()?.selectItem(at: index) }
+                try require(app.webSearchBrowserID == id && WebSearchBrowser.selection(in: app.store) == id, "Picker persistence")
+                try await until {
+                    view.layoutSubtreeIfNeeded()
+                    return picker()?.selectedIndex == index &&
+                        descendants(view).filter { $0 is HotKeyRecorderField }.count ==
+                        KeywordCommand.builtIn.count + BuiltInSearchFeature.browserSearch.commandIDs.count
+                }
+                try require(!window.isVisible && !NSApp.isActive, "Browser settings must stay offscreen")
+                if id == "missing" { continue }
+                try await Task.sleep(for: .milliseconds(180))
+                view.layoutSubtreeIfNeeded()
+                let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width * 2),
+                    pixelsHigh: Int(view.bounds.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                    isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+                bitmap.size = view.bounds.size
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                let state = id.isEmpty ? "default" : "selected"
+                try bitmap.representation(using: .png, properties: [:])!.write(
+                    to: URL(filePath: "build/browser-\(state)-\(theme)@2x.png"))
+            }
+        }
+        print("Browser settings and 2x previews passed")
+    }
+
     static func checkSearchFeatures() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -239,7 +380,11 @@ private enum PluginSettingsRegression {
                 app.settingsRouter.navigate(to: app.searchCommandDestination(id))
                 try require(app.settingsRouter.selectedTab == feature.module.sidebarTab, "Wrong destination for \(id)")
             }
+            var rowIDs = feature.commandIDs
             if feature == .browserSearch {
+                rowIDs += KeywordCommand.builtIn.map(\.keyword)
+                window.setContentSize(NSSize(width: SettingsMetrics.windowWidth, height: 1800))
+                app.settingsRouter.selectTab(.chrome)
                 try require(app.browserSearch.enabled == [.chrome], "Default sources")
                 app.browserSearch.enabled = Set(SearchBrowser.allCases)
                 for browser in SearchBrowser.allCases {
@@ -261,14 +406,14 @@ private enum PluginSettingsRegression {
                     content.layoutSubtreeIfNeeded()
                     let views = descendants(content)
                     let keywords = views.compactMap { $0 as? NSTextField }.filter(\.isEditable).map(\.stringValue)
-                    return views.filter { $0 is HotKeyRecorderField }.count == feature.commandIDs.count
-                        && feature.commandIDs.allSatisfy { keywords.contains(app.commandKeyword($0)) }
+                    return views.filter { $0 is HotKeyRecorderField }.count == rowIDs.count
+                        && rowIDs.allSatisfy { keywords.contains(app.commandKeyword($0)) }
                 }
                 try require(!window.isVisible && !window.isKeyWindow, "Settings must stay offscreen")
                 let views = descendants(content)
                 let fields = views.compactMap { $0 as? NSTextField }.filter(\.isEditable)
                 let recorders = views.compactMap { $0 as? HotKeyRecorderField }
-                try require(recorders.count == feature.commandIDs.count, "Unexpected shortcut row")
+                try require(recorders.count == rowIDs.count, "Unexpected shortcut row")
                 for id in feature.commandIDs {
                     let keyword = app.commandKeyword(id)
                     try require(fields.contains { $0.stringValue == keyword }, "Missing keyword \(keyword)")

@@ -34,6 +34,8 @@ Search, clipboard, and AI in one native macOS launcher.
 
 本地索引遵循 `.gitignore`。同一文件有多个版本时，Asky 结合修改时间和近期使用频率，让新版排在常用旧版之前。用 `{query}` 和 `{clipboard}` 创建快速链接，就能把搜索词或剪贴板内容直接带到常用网站。
 
+在「设置 › 功能 › 浏览器搜索」中管理内置网页和 AI 搜索指令、别名与快捷键。例如，输入 `gh SwiftUI` 即可搜索 GitHub。「搜索打开方式」可跟随系统默认浏览器，也可指定本机浏览器。指定的浏览器卸载后会自动回退到系统默认浏览器。
+
 #### 剪贴板、快速预览与计算取色
 
 - **剪贴板历史**在本机保存文本、图片和文件。离线 OCR 让你凭截图里的一句话找回原图，再以 PNG 或 TIFF 格式粘贴。
@@ -57,7 +59,8 @@ Search, clipboard, and AI in one native macOS launcher.
 - **[文本片段](docs/snippets.md)**　在双栏编辑器中编写富文本、设置标签和动态占位符。按标签筛选常用回复，或在其他应用里输入关键词自动展开。
 - **截图与「截图问 AI」**　用 `capa` 直接截取当前外部应用窗口并带入 AI 对话。截图可冻结多屏、吸附窗口、放大像素，支持自动识别固定顶栏和底栏的长截图 `capl`、贴图置顶 `capp` 和离线取字 `capo`。用箭头、步骤编号或马赛克标注，再从 25 套渐变、内置壁纸和自选图片中挑选背景。
 - **日历**显示今天起的日程和下一场会议倒计时，也支持新建日程。用**窗口管理**的分屏命令排列窗口，保存为场景后即可一键恢复多个窗口的布局。
-- **系统动作**让你从原生液态玻璃菜单栏面板切换外观、调节音量和控制播放。**浏览器搜索**无需扩展，可在本机只读搜索 Chrome、Safari、Dia 和 ego(lite) 的标签页、书签与近 90 天历史。
+- **系统动作**让你从原生液态玻璃菜单栏面板切换外观、调节音量和控制播放。
+- **浏览器搜索**无需扩展，可在本机只读搜索 Chrome、Safari、Dia 和 ego(lite) 的标签页、书签与近 90 天历史。
 
 #### iCloud 同步、备份与隐私
 
@@ -186,6 +189,8 @@ Press `⌥Space` to find apps, files, contacts, open windows, and menu commands 
 
 The local index respects `.gitignore`. When you save a new revision, Asky weighs modification dates and recent use so the latest file can take the old favorite’s place. Build Quicklinks with `{query}` and `{clipboard}` to send a search term or copied text straight to a website.
 
+Manage built-in web and AI searches, aliases, and shortcuts in **Settings › Features › Browser Search**. For example, type `gh SwiftUI` to search GitHub. Under **Open Searches With**, choose the system default or a browser installed on this Mac. If you uninstall that browser, Asky falls back to the system default.
+
 #### Clipboard, Quick Preview, and calculations
 
 - **Clipboard history** keeps text, images, and files on your Mac. Find a screenshot by a phrase inside it with offline OCR, then paste it as PNG or TIFF.
@@ -209,7 +214,8 @@ Connect a local CLI such as Codex, Claude Code, Cursor, or OpenCode 2, or use an
 - **[Snippets](docs/snippets.md)** combines a rich-text editor with tags and dynamic placeholders. Filter by tag or type a keyword to expand a snippet in another app.
 - **Screenshots and Ask AI** bring the active window into a chat draft with `capa`. Freeze all displays, snap to windows, magnify pixels, or capture a scrolling page with fixed header and footer detection (`capl`). Pin (`capp`), extract text offline (`capo`), or add arrows, numbered steps, and blur over a choice of 25 gradients, wallpapers, or custom backgrounds.
 - **Calendar** shows events from today onward, counts down to the next one, and lets you add events. Use **Window Management** to tile windows and save a layout as a Window Room to restore it in one action.
-- **System Actions** put appearance, volume, and playback controls in a native Liquid Glass menu bar panel. **Browser Search** finds tabs, bookmarks, and the last 90 days of history locally in Chrome, Safari, Dia, and ego(lite) with read-only access and no extensions.
+- **System Actions** put appearance, volume, and playback controls in a native Liquid Glass menu bar panel.
+- **Browser Search** finds tabs, bookmarks, and the last 90 days of history locally in Chrome, Safari, Dia, and ego(lite) with read-only access and no extensions.
 
 #### iCloud sync, backup, and privacy
 

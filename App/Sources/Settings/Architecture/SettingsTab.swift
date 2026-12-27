@@ -23,7 +23,7 @@ enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
     var tabs: [SettingsTab] {
         switch self {
         case .core: [.general, .shortcuts, .permissions, .iCloudSync]
-        case .launcher: [.apps, .builtIn, .commands, .systemActions, .systemSettings, .settingsPages, .quicklinks, .shortcutAliases]
+        case .launcher: [.apps, .commands, .systemActions, .systemSettings, .settingsPages, .quicklinks, .shortcutAliases]
         case .features: [.clipboard, .screenshot, .snippets, .notepad, .calendar, .contacts, .colorPicker, .chrome, .search, .windows, .calculator, .terminal]
         case .intelligence: [.model, .quickActions, .agent, .voiceInput, .aiCapabilities, .dataAndMCP, .mcp]
         case .system: [.extensions, .usage, .backup, .about]
@@ -33,6 +33,9 @@ enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
 
 /// Top-level Settings sidebar destinations.
 enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
+    // Keep the former page ID decodable for backups, saved hotkeys and deep links.
+    static var allCases: [SettingsTab] { SettingsSidebarGroup.allCases.flatMap(\.tabs) }
+
     case general = "advanced"
     case apps, builtIn, commands, systemActions, systemSettings, quicklinks, shortcutAliases
     case clipboard, screenshot, snippets, notepad, calendar, contacts, colorPicker, chrome, search, windows, calculator, terminal, mcp, backup, usage
@@ -110,7 +113,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .snippets: L10n.text("输入简短的关键词，自动展开常用文本")
         case .notepad: L10n.text("用快捷键呼出浮窗，快速记录和搜索多篇 Markdown 笔记")
         case .colorPicker: L10n.text("拾取屏幕上的颜色，按指定格式复制色值")
-        case .chrome: L10n.text("在启动器中搜索浏览器书签、已打开的标签页和历史记录")
+        case .chrome: L10n.text("在启动器中搜索网页、书签、已打开的标签页和历史记录")
         case .search: L10n.text("搜索 Mac 上的文件和文件夹，选择要索引的目录")
         case .windows: L10n.text("快速排列窗口，保存并恢复常用布局")
         case .calculator: L10n.text("在启动器中做计算，换算单位、货币和时区")
@@ -262,7 +265,7 @@ enum CommandsAndAliasesTab: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .app: .apps
         case .shortcut: .shortcutAliases
-        case .builtIn: .builtIn
+        case .builtIn: .chrome
         case .search: .commands
         case .quicklinks: .quicklinks
         }

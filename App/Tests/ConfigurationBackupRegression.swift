@@ -472,6 +472,8 @@ enum ConfigurationBackupRegression {
         srcPrefs.terminalHotKey = .init(code: 22, modifiers: 4608, label: "⌃⇧ 6")
         srcPrefs.systemActionHotKeys = [SystemActionID.darkMode.rawValue: .init(code: 26, modifiers: 4608, label: "⌃⇧ 7")]
         srcPrefs.disabledBuiltInCommands = ["bd", "wb"]
+        srcPrefs.settingsPageAliases = ["builtIn": "webcommands", "chrome": "browser"]
+        srcPrefs.settingsPageHotKeys["builtIn"] = .init(code: 106, modifiers: 6912, label: "⌃⌥⇧⌘ F16")
         srcPrefs.disabledSearchCommands = ["tabs"]
         srcPrefs.windowManagementEnabled = true
         srcPrefs.windowManagementShowInLauncher = false
@@ -666,6 +668,10 @@ enum ConfigurationBackupRegression {
         try require(reopenedTarget.preferences.pluginHotKeys == srcPrefs.pluginHotKeys, "plugin shortcut mismatch")
         try require(reopenedTarget.preferences.terminalHotKey == srcPrefs.terminalHotKey, "terminal shortcut mismatch")
         try require(reopenedTarget.preferences.systemActionHotKeys == srcPrefs.systemActionHotKeys, "system action shortcuts mismatch")
+        try require(reopenedTarget.preferences.settingsPageAliases == srcPrefs.settingsPageAliases &&
+                    reopenedTarget.preferences.settingsPageHotKeys == srcPrefs.settingsPageHotKeys &&
+                    reopenedTarget.preferences.disabledBuiltInCommands == srcPrefs.disabledBuiltInCommands &&
+                    reopenedTarget.commandKeyword("go") == "gg", "Web commands and legacy settings bindings must round-trip")
         try require(reopenedTarget.preferences.searchCommandHotKeys == srcPrefs.searchCommandHotKeys, "search shortcuts must persist across restart")
         try require(reopenedTarget.preferences.calculationHotKeys == srcPrefs.calculationHotKeys, "currency shortcut must persist across restart")
         try require(reopenedTarget.preferences.quicklinks == srcPrefs.quicklinks, "quicklinks must persist across restart")

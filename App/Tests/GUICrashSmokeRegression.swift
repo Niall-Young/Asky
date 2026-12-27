@@ -224,8 +224,11 @@ enum GUICrashSmokeRegression {
         })
         precondition(SettingsSidebarGroup.intelligence.tabs.contains(.voiceInput))
         precondition(SettingsSearchIndex.search("ASR", app: app).contains { $0.destination == .tab(.voiceInput) })
+        precondition(!SettingsTab.allCases.contains(.builtIn) && !SettingsPageCommands.allTabs.contains(.builtIn))
+        app.settingsRouter.navigate(legacyTabID: "builtIn")
+        precondition(app.settingsRouter.selectedTab == .chrome && app.settingsRouter.highlightTargetID == "command-go")
         for tab in SettingsTab.allCases {
-            app.settingsRouter.selectedTab = tab
+            app.settingsRouter.selectTab(tab)
             pumpRunLoop(0.04)
             window.contentView?.layoutSubtreeIfNeeded()
             if tab == .voiceInput {

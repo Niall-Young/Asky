@@ -87,7 +87,14 @@ struct SettingsPagesLauncherDomain: LauncherDomainHandler {
         let group = SettingsPageCommands.groupTitle
         let showAll = SettingsPageCommands.groupTriggers.contains { $0.caseInsensitiveCompare(query) == .orderedSame }
             || (query.count >= 2 && group.localizedCaseInsensitiveContains(query))
-        return SettingsPageCommands.allTabs.compactMap { tab in
+        // An old alias can coexist with a separate Browser Search alias. Keep both bindings.
+        var tabs = SettingsPageCommands.allTabs
+        let legacy = app.preferences.settingsPageAlias(.builtIn)
+        if !showAll && (SettingsTab.builtIn.title.localizedStandardContains(query)
+            || (!legacy.isEmpty && legacy.localizedStandardContains(query))) {
+            tabs.append(.builtIn)
+        }
+        return tabs.compactMap { tab in
             guard app.preferences.isSettingsPageCommandVisible(tab) else { return nil }
             let title = tab.title
             let alias = app.preferences.settingsPageAlias(tab)
@@ -100,7 +107,7 @@ struct SettingsPagesLauncherDomain: LauncherDomainHandler {
             return SearchResult(
                 source: .keyword,
                 target: TargetRef(kind: SettingsPageCommands.resultKind, identifier: tab.rawValue),
-                title: title,
+                title: tab == .builtIn ? SettingsTab.chrome.title : title,
                 subtitle: group,
                 actions: [.open],
                 score: exact ? 1000 : (title.caseInsensitiveCompare(query) == .orderedSame ? 90 : 60)

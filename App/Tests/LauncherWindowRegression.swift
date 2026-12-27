@@ -2010,13 +2010,16 @@ enum LauncherWindowRegression {
             settings.historyEnabled = [.safari]
             return try settings.history(chromeAccess: nil)
         })
-        var opened: [(URL, URL)] = []
+        var opened: [URL] = []
+        var targeted: [(URL, URL)] = []
+        let application = URL(filePath: "/Applications/Fixture.app")
         var copied: [String] = []
         let model = LauncherModel(app: app, searchProviders: [provider],
             transientCopier: { copied.append($0); return true },
             resultCopier: { _ in preconditionFailure("History copy must be transient") },
-            urlOpener: { _ in preconditionFailure("History must use the original browser") },
-            quicklinkTargetOpener: { opened.append(($0, $1)) })
+            urlOpener: { opened.append($0); return true },
+            resolveWebBrowser: { $0 == "fixture" ? application : nil },
+            quicklinkTargetOpener: { targeted.append(($0, $1)) })
         app.onChromeConfigurationChange = { [weak model] in model?.chromeConfigurationChanged() }
         model.onAskAI = { _ in preconditionFailure("History cannot reach AI") }
         model.onAskAIHandoff = { _ in preconditionFailure("History cannot reach AI") }
@@ -2096,9 +2099,13 @@ enum LauncherWindowRegression {
         model.submit(.executeSelection)
         try await Task.sleep(for: .milliseconds(200))
         try require(ActivityStore(app.store).count() == activityCount, "History actions must not create activity records")
-        try require(copied == [row.subtitle, row.subtitle] && opened.count == 1 && opened.first?.0.absoluteString == row.subtitle &&
-                    opened.first?.1 == NSWorkspace.shared.urlForApplication(withBundleIdentifier: SearchBrowser.safari.bundleID),
-                    "Expected transient copy and source-browser open")
+        try require(copied == [row.subtitle, row.subtitle] && opened.count == 1 && opened.first?.absoluteString == row.subtitle,
+                    "Expected transient copy and default-browser open")
+        app.webSearchBrowserID = "fixture"
+        model.submit(.executeSelection)
+        for _ in 0..<40 where targeted.isEmpty { try await Task.sleep(for: .milliseconds(25)) }
+        try require(targeted.count == 1 && targeted.first?.0.absoluteString == row.subtitle && targeted.first?.1 == application
+                    && ActivityStore(app.store).count() == activityCount, "Selected browser must preserve history privacy")
         app.browserSearch.historyEnabled.remove(.safari)
         try require(!model.isBrowserHistoryScope && !model.results.contains(row), "Disable clears visible results")
         try require(!model.handleActionKey(copyKey), "Disabled history must not intercept Command-C")
@@ -2119,7 +2126,7 @@ enum LauncherWindowRegression {
         model.execute(current, action: current.primaryAction)
         for _ in 0..<40 where model.isBrowserHistoryScope { try await Task.sleep(for: .milliseconds(50)) }
         try require(!model.isBrowserHistoryScope && !model.canSearchBrowserHistory, "Lost permission must invalidate the scope")
-        try require(copied.count == 2 && opened.count == 1, "Stale results must block opening and copying")
+        try require(copied.count == 2 && opened.count == 1 && targeted.count == 1, "Stale results must block opening and copying")
         try await checkCombinedBrowserHistory()
         print("Combined browser history, scope, isolation, authorization, open and copy passed")
     }

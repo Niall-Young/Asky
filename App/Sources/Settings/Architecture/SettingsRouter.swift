@@ -1,3 +1,4 @@
+import DirectActions
 import Foundation
 import ToolService
 import Observation
@@ -34,6 +35,10 @@ final class SettingsRouter {
     @ObservationIgnored private var highlightClearTask: Task<Void, Never>?
 
     var onNavigationChange: (() -> Void)?
+
+    static var webCommandsTarget: String? {
+        KeywordCommand.builtIn.first.map { "command-" + $0.keyword }
+    }
 
     func selectTab(_ tab: SettingsTab) {
         navigate(to: .tab(tab))
@@ -74,6 +79,11 @@ final class SettingsRouter {
             triggerHighlight(highlightID)
 
         case .tab(let tab, let highlightID):
+            if tab == .builtIn {
+                selectedTab = .chrome
+                triggerHighlight(highlightID ?? Self.webCommandsTarget)
+                break
+            }
             selectedTab = tab
             if tab == .shortcuts, let highlightID {
                 shortcutScope = highlightID.hasPrefix("hotkey-local-") ? .local : .global
@@ -88,7 +98,7 @@ final class SettingsRouter {
 
         case .commands(let tab, let editCommandID, let editQuicklinkID, let highlightID):
             selectedTab = tab.sidebarTab
-            triggerHighlight(highlightID)
+            triggerHighlight(highlightID ?? (tab == .builtIn ? Self.webCommandsTarget : nil))
             if let editCommandID {
                 pendingCommandEditID = editCommandID
                 pendingCommandEditToken = UUID()

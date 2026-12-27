@@ -463,6 +463,12 @@ final class AppModel {
         onOpenSettings?()
     }
 
+    var webSearchBrowserID: String {
+        didSet {
+            if oldValue != webSearchBrowserID { WebSearchBrowser.save(webSearchBrowserID, in: store) }
+        }
+    }
+
     var browserSearch: BrowserSearchSettings {
         didSet {
             guard oldValue != browserSearch else { return }
@@ -839,12 +845,6 @@ final class AppModel {
     @ObservationIgnored var onSettingsChange: (() -> Void)?
     @ObservationIgnored var onModelAuthenticationFinished: (() -> Void)?
     @ObservationIgnored var onModelAuthenticationStarted: (() -> Void)?
-    /// Stable preset identities keep enablement independent of custom trigger tokens.
-    var keywords: KeywordRegistry {
-        KeywordRegistry(disabledCommands: preferences.disabledBuiltInCommands,
-                        triggerKeywords: preferences.commandKeywords)
-    }
-
     var isNotepadMenuBarIconVisible: Bool {
         preferences.notepadEnabled && preferences.showNotepadMenuBarIcon
     }
@@ -955,6 +955,7 @@ final class AppModel {
         try SettingsPreferences.migrateBuiltInFeatures(in: store)
         self.store = store
         self.memoryMaintenanceHealth = MemoryMaintenanceHealthStore(store).snapshot()
+        self.webSearchBrowserID = WebSearchBrowser.selection(in: store)
         if let saved = store.codableSetting(BrowserSearchSettings.key, as: BrowserSearchSettings.self) {
             self.browserSearch = saved
         } else {

@@ -12,10 +12,13 @@ struct SettingsPageCommandsView: View {
 
     private var groups: [(group: SettingsSidebarGroup, tabs: [SettingsTab])] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let available = Set(SettingsPageCommands.allTabs)
+        let hasLegacyBinding = !app.preferences.settingsPageAlias(.builtIn).isEmpty
+            || app.preferences.settingsPageHotKey(.builtIn) != nil
         return SettingsSidebarGroup.allCases.compactMap { group in
-            let tabs = group.tabs.filter { tab in
-                guard available.contains(tab) else { return false }
+            var entries = group.tabs
+            if group == .features && hasLegacyBinding { entries.append(.builtIn) }
+            let tabs = entries.filter { tab in
+                guard tab != .settingsPages else { return false }
                 guard !term.isEmpty else { return true }
                 let alias = app.preferences.settingsPageAlias(tab)
                 return tab.title.localizedStandardContains(term)
