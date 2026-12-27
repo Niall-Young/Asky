@@ -841,7 +841,7 @@
 "查找并复用之前复制的文字、图片和文件" = "Find and reuse text, images and files you copied earlier";
 "输入简短的关键词，自动展开常用文本" = "Expand short keywords into text you use often";
 "拾取屏幕上的颜色，按指定格式复制色值" = "Pick a color on screen and copy it in your preferred format";
-"在启动器中搜索浏览器书签、已打开的标签页和历史记录" = "Search bookmarks, open tabs, and browser history in the launcher";
+"在启动器中搜索网页、书签、已打开的标签页和历史记录" = "Search the web, bookmarks, open tabs, and history in the launcher";
 "搜索 Mac 上的文件和文件夹，选择要索引的目录" = "Find files on your Mac and choose which folders to index";
 "快速排列窗口，保存并恢复常用布局" = "Arrange windows and save layouts to restore later";
 "在启动器中做计算，换算单位、货币和时区" = "Calculate and convert units, currencies and time zones";
@@ -1339,7 +1339,6 @@
 "无法读取使用情况" = "Couldn’t load usage data";
 "创建快速链接" = "Create Quicklink";
 "搜索浏览器历史记录" = "Search Browser History";
-"无法在 %@ 中打开链接" = "Couldn’t open the link in %@";
 "查看、搜索和新建日程" = "View, search and create events";
 "启用日历" = "Enable Calendar";
 "搜索日程" = "Search Events";

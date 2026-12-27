@@ -74,6 +74,10 @@ final class SettingsRouter {
             triggerHighlight(highlightID)
 
         case .tab(let tab, let highlightID):
+            if tab == .builtIn {
+                openFeature([.module(.chrome), .builtInWebSearch], highlightID: highlightID)
+                break
+            }
             selectedTab = tab
             if tab == .shortcuts, let highlightID {
                 shortcutScope = highlightID.hasPrefix("hotkey-local-") ? .local : .global
@@ -88,6 +92,7 @@ final class SettingsRouter {
 
         case .commands(let tab, let editCommandID, let editQuicklinkID, let highlightID):
             selectedTab = tab.sidebarTab
+            if tab == .builtIn { extensionPath = [.builtInWebSearch] }
             triggerHighlight(highlightID)
             if let editCommandID {
                 pendingCommandEditID = editCommandID
@@ -153,7 +158,7 @@ final class SettingsRouter {
     var activePageTitle: String {
         if let selectedPlugin { return selectedPlugin.title }
         switch selectedTab {
-        case .extensions, .search, .clipboard, .shortcuts, .windows, .snippets, .notepad:
+        case .extensions, .search, .clipboard, .shortcuts, .chrome, .windows, .snippets, .notepad:
             if let last = extensionPath.last,
                let title = SettingsExtensionRegistry.routeTitle(for: last) {
                 return title

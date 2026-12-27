@@ -51,7 +51,7 @@ struct CommandsAndAliasesSettingsView: View {
         }
     }
 
-    private var filteredBuiltInCommands: [KeywordCommand] {
+    static func filteredWebCommands(app: AppModel, query: String) -> [KeywordCommand] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { return KeywordCommand.builtIn }
         return KeywordCommand.builtIn.filter {
@@ -140,7 +140,7 @@ struct CommandsAndAliasesSettingsView: View {
             ScrollViewReader { proxy in
                 SettingsForm {
                     let searches = isSearching || selectedTab == .search ? filteredSearchCommands : []
-                    let builtIns = isSearching || selectedTab == .builtIn ? filteredBuiltInCommands : []
+                    let builtIns = isSearching ? Self.filteredWebCommands(app: app, query: query) : []
                     let links = isSearching || selectedTab == .quicklinks ? filteredQuicklinks : []
                     if isSearching && searches.isEmpty && builtIns.isEmpty
                         && links.isEmpty && apps.isEmpty && actions.isEmpty && !loadingShortcuts {
@@ -151,7 +151,7 @@ struct CommandsAndAliasesSettingsView: View {
                     if isSearching || selectedTab == .search {
                         searchCommandsSection(searches)
                     }
-                    if isSearching || selectedTab == .builtIn {
+                    if isSearching {
                         builtInCommandsSection(builtIns)
                     }
                     if !isSearching && selectedTab == .quicklinks {

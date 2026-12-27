@@ -32,6 +32,9 @@
 "「%@」已关闭" = "“%@” is off";
 "打开数据来源" = "Open Data Sources";
 "启用浏览器搜索" = "Enable Browser Search";
+"搜索打开方式" = "Open Searches With";
+"系统默认浏览器" = "System Default Browser";
+"内置网页搜索" = "Built-in Web Searches";
 "启用插件" = "Enable Plugins";
 "暂无已启用的插件" = "No enabled plugins";
 "历史记录搜索" = "History search";

@@ -272,10 +272,8 @@ extension LauncherModel {
                         self?.status = L10n.text("无法使用指定应用打开快速链接，请检查应用或链接是否有效")
                     }
                 }
-            } else if urlOpener(resolution.url) {
-                onHide()
             } else {
-                status = L10n.text("无法打开快速链接，请检查目标地址或应用是否可用")
+                openSearchURL(resolution.url, failure: L10n.text("无法打开快速链接，请检查目标地址或应用是否可用"))
             }
         }
     }

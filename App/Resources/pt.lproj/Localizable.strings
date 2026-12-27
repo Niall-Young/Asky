@@ -841,7 +841,7 @@
 "查找并复用之前复制的文字、图片和文件" = "Encontre e reutilize textos, imagens e arquivos copiados";
 "输入简短的关键词，自动展开常用文本" = "Expanda palavras-chave curtas em textos de uso frequente";
 "拾取屏幕上的颜色，按指定格式复制色值" = "Selecione uma cor na tela e copie o valor no formato escolhido";
-"在启动器中搜索浏览器书签、已打开的标签页和历史记录" = "Pesquise favoritos, abas abertas e histórico do navegador no inicializador";
+"在启动器中搜索网页、书签、已打开的标签页和历史记录" = "Pesquise na web, nos favoritos, nas abas abertas e no histórico pelo inicializador";
 "搜索 Mac 上的文件和文件夹，选择要索引的目录" = "Busque arquivos no Mac e escolha as pastas a indexar";
 "快速排列窗口，保存并恢复常用布局" = "Organize janelas e salve layouts para restaurá-los depois";
 "在启动器中做计算，换算单位、货币和时区" = "Faça cálculos e converta unidades, moedas e fusos horários";
@@ -1339,7 +1339,6 @@
 "无法读取使用情况" = "Não foi possível carregar os dados de uso";
 "创建快速链接" = "Criar link rápido";
 "搜索浏览器历史记录" = "Pesquisar no histórico do navegador";
-"无法在 %@ 中打开链接" = "Não foi possível abrir o link em %@";
 "查看、搜索和新建日程" = "Ver, buscar e criar eventos";
 "启用日历" = "Ativar Calendário";
 "搜索日程" = "Buscar eventos";

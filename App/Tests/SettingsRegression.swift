@@ -2087,7 +2087,7 @@ enum SettingsRegression {
         defer { SettingsPageSearch.onSearchButton = nil }
         model.settingsRouter.selectTab(.builtIn)
         try await Task.sleep(for: .milliseconds(400))
-        precondition(model.settingsRouter.commandsTab == .builtIn)
+        precondition(model.settingsRouter.selectedTab == .chrome && model.settingsRouter.extensionPath == [.builtInWebSearch])
         precondition(keywords().contains("go") && !keywords().contains("ql"))
         try capture("built-in")
         expandSearch?()
@@ -2102,7 +2102,7 @@ enum SettingsRegression {
         editor.selectAll(nil)
         editor.insertText("搜索")
         try await Task.sleep(for: .milliseconds(400))
-        precondition(keywords().contains("ql") && keywords().contains("go"), "search must include both groups")
+        precondition(!keywords().contains("ql") && keywords().contains("go"), "Only web commands belong on this page")
         try capture("global-search")
         editor.selectAll(nil)
         editor.insertText("no-command-matches-179259")
@@ -2281,7 +2281,8 @@ enum SettingsRegression {
             host.layoutSubtreeIfNeeded()
             precondition(recorders().isSubset(of: outgoing), "Mounted command editors during navigation to \(tab)")
             try await waitForRow(keyword)
-            let count = recorders().count
+            // A departing subpage retains its editors during the slide-out transition.
+            let count = recorders().subtracting(outgoing).count
             precondition(count > 0)
             switch tab {
             case .systemSettings:
@@ -2654,8 +2655,7 @@ enum SettingsRegression {
             (.general, []), (.clipboard, ["cb"]), (.windows, ["wm", "sw"]), (.systemActions, ["sa"]),
             (.commands, ["prev", "next", "link", "ai", "menu", "cal", "caln", "cals"]),
             (.calendar, ["cal", "caln", "cals"]),
-            (.colorPicker, ["co", "coh"]), (.chrome, ["bm", "st", LauncherInputState.browserHistoryKeyword]),
-            (.builtIn, KeywordCommand.builtIn.map(\.keyword)), (.snippets, ["sn", "snc", "snm"]),
+            (.colorPicker, ["co", "coh"]), (.chrome, ["bm", "st", LauncherInputState.browserHistoryKeyword]), (.snippets, ["sn", "snc", "snm"]),
             (.notepad, ["note", "nc", "ns"]), (.quicklinks, ["ql", "qlc", "gm", "ex"]),
             (.contacts, ["contact", "newcontact", "contacts"]),
             (.calculator, ["math", "unit", "fx", "calc"]),
@@ -2665,9 +2665,8 @@ enum SettingsRegression {
         ]
         for scheme in [ColorScheme.light, .dark] {
             for (tab, keywords) in pages {
-                // Mount every lazy built-in row, including the last recorder below the module header.
                 let height: CGFloat = switch tab {
-                case .builtIn: 420 + CGFloat(keywords.count) * SettingsMetrics.singleLineRowHeight
+                case .chrome: 950
                 case .shortcuts, .systemActions: 1000
                 default: 680
                 }
@@ -4475,7 +4474,9 @@ enum SettingsRegression {
                 try await Task.sleep(for: .milliseconds(150))
                 let image = capture()
                 let title = contrast(image, in: compact)
-                let hero = contrast(image, in: CGRect(x: 210, y: max(0, 136 - CGFloat(offset)), width: 148, height: 25))
+                // Sample the right half of the centered title so long pinned titles stay outside the probe.
+                let hero = contrast(image, in: CGRect(x: detailView().bounds.midX, y: max(0, 136 - CGFloat(offset)),
+                                                      width: 74, height: 25))
                 print("Handoff \(appearance) \(offset) pt, compact \(title), hero \(hero)")
                 try image.representation(using: .png, properties: [:])!.write(
                     to: URL(filePath: "build/settings-compact-title-\(appearance)-\(offset).png"))
@@ -5065,8 +5066,8 @@ enum SettingsRegression {
         precondition(router.selectedTab == .apps && router.extensionPath.isEmpty && router.commandsTab == .app,
                      "Legacy 'aliases' links must open Apps")
         model.editCommand("go")
-        precondition(router.selectedTab == .builtIn && router.extensionPath.isEmpty && router.commandsTab == .builtIn,
-                     "editCommand('go') must route into Built-in commands tab")
+        precondition(router.selectedTab == .chrome && router.extensionPath == [.builtInWebSearch] && router.highlightTargetID == "command-go",
+                     "editCommand('go') must reveal Google in Browser Search")
         model.openSettings(.data, agentRoute: .soul)
         precondition(router.selectedTab == .agent && router.pendingAgentRoute == .soul,
                      "openSettings(.data, agentRoute: .soul) must route to Agent + Soul")
@@ -5209,7 +5210,6 @@ enum SettingsRegression {
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         let searches: [SettingsTab: (String, String)] = [
             .apps: ("command-search", L10n.text("搜索指令或名称")),
-            .builtIn: ("command-search", L10n.text("搜索指令或名称")),
             .commands: ("command-search", L10n.text("搜索指令或名称")),
             .quicklinks: ("command-search", L10n.text("搜索指令或名称")),
             .shortcutAliases: ("command-search", L10n.text("搜索指令或名称")),

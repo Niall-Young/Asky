@@ -141,7 +141,7 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
     }
 
     /// Long catalogs load by row. Grouped commands keep each card together for focus and sizing.
-    func lazyCommandSections(router: SettingsRouter, lazyRows: Bool = false) -> Self {
+    func lazyCommandSections(router: SettingsRouter?, lazyRows: Bool = false) -> Self {
         var form = self
         form.commandRouter = router
         form.lazyRows = lazyRows

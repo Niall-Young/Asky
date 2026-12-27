@@ -36,6 +36,7 @@ final class LauncherModel {
     let transientCopier: @MainActor (String) -> Bool
     let resultCopier: @MainActor (String) -> Bool
     let urlOpener: @MainActor (URL) -> Bool
+    let resolveWebBrowser: @Sendable (String) async -> URL?
     let quicklinkTargetOpener: @MainActor (URL, URL) async throws -> Void
     let clipboardTextProvider: @MainActor () -> String
 
@@ -348,11 +349,15 @@ final class LauncherModel {
          transientCopier: @escaping @MainActor (String) -> Bool = { ClipboardAccess.copyTransient($0) },
          resultCopier: @escaping @MainActor (String) -> Bool = { ToolService.copyCalculatorResult($0) },
          urlOpener: @escaping @MainActor (URL) -> Bool = { ToolService.openLauncherURL($0) },
+         resolveWebBrowser: @escaping @Sendable (String) async -> URL? = { id in
+             WebSearchBrowser.resolve(id, in: await WebSearchBrowser.installed())
+         },
          quicklinkTargetOpener: @escaping @MainActor (URL, URL) async throws -> Void = { try await ToolService.openLauncherTarget($0, withApplicationAt: $1) },
          clipboardTextProvider: @escaping @MainActor () -> String = { ClipboardAccess.currentText() }) {
         self.app = app
         self.applicationOpener = applicationOpener
         self.urlOpener = urlOpener
+        self.resolveWebBrowser = resolveWebBrowser
         self.transientCopier = transientCopier
         self.resultCopier = resultCopier
         self.quicklinkTargetOpener = quicklinkTargetOpener
@@ -1667,16 +1672,8 @@ final class LauncherModel {
         case .openURL(let url):
             if r.source == .bookmark, let browser = SearchBrowser.source(for: r) {
                 guard app.browserSearch.bookmarkSources.contains(browser), canSearchBookmarks else { return }
-                Task {
-                    guard let application = NSWorkspace.shared.urlForApplication(withBundleIdentifier: browser.bundleID) else {
-                        status = L10n.text("无法打开链接，请检查网址或默认浏览器。")
-                        return
-                    }
-                    do { try await quicklinkTargetOpener(url, application); onHide() }
-                    catch { status = L10n.text("无法打开链接，请检查网址或默认浏览器。") }
-                }
-            } else if urlOpener(url) { onHide() }
-            else { status = L10n.text("无法打开链接，请检查网址或默认浏览器。") }
+            }
+            openSearchURL(url, result: r.source == .bookmark ? r : nil)
         case .runTerminal(let command):
             runTerminal(command)
         case .runShortcut(let name):
@@ -1692,7 +1689,7 @@ final class LauncherModel {
 
     // Re-probe before acting on a previously displayed URL. Neither action goes through ActivityStore.
     private func executeHistoryResult(_ result: SearchResult, action: ResultAction) {
-        guard let browser = SearchBrowser.source(for: result), let url = LauncherWebURL.parse(result.target.identifier),
+        guard SearchBrowser.source(for: result) != nil, let url = LauncherWebURL.parse(result.target.identifier),
               result.actions.contains(action), results.contains(result), !hasStaleResults else { return }
         let revision = inputRevision
         Task {
@@ -1702,14 +1699,7 @@ final class LauncherModel {
             case .copy(let text) where text == url.absoluteString:
                 copyLauncherResult(text, for: result)
             case .openURL(let target) where target == url:
-                do {
-                    guard let application = NSWorkspace.shared.urlForApplication(withBundleIdentifier: browser.bundleID)
-                        else { throw CocoaError(.fileNoSuchFile) }
-                    try await quicklinkTargetOpener(url, application)
-                    if isCurrentAction(revision) { onHide() }
-                } catch {
-                    if isCurrentAction(revision) { status = L10n.format("无法在 %@ 中打开链接", browser.name) }
-                }
+                openSearchURL(url, result: result)
             default: break
             }
         }

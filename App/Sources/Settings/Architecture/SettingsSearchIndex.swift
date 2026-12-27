@@ -155,7 +155,7 @@ enum SettingsSearchIndex {
         // MARK: Feature pages and plugins (declaratively contributed by each extension descriptor)
         items += SettingsExtensionRegistry.searchItems(app: app, hubBreadcrumb: SettingsTab.extensions.title)
 
-        for tab in [SettingsTab.apps, .shortcutAliases, .builtIn, .calculator, .contacts] {
+        for tab in [SettingsTab.apps, .shortcutAliases, .calculator, .contacts] {
             let group = tab == .calculator || tab == .contacts ? SettingsSidebarGroup.features : .launcher
             items.append(SettingsSearchItem(
                 id: "page-" + tab.id, title: tab.title, breadcrumb: group.title,

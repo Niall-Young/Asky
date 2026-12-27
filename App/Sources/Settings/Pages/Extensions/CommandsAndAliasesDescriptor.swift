@@ -86,8 +86,8 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
             items.append(SettingsSearchItem(
                 id: "cmd-builtin-\(cmd.keyword)",
                 title: L10n.text(cmd.name),
-                breadcrumb: "\(crumb) › \(CommandsAndAliasesTab.builtIn.title)",
-                iconAsset: SettingsTab.builtIn.iconAsset,
+                breadcrumb: "\(SettingsTab.chrome.title) › \(L10n.text("内置网页搜索", table: .plugins))",
+                iconAsset: SettingsTab.chrome.iconAsset,
                 keywords: [cmd.keyword, cmd.name, keyword, "快捷键", "hotkey", "shortcut", app.preferences.searchCommandHotKeys?[cmd.keyword]?.label ?? ""],
                 destination: .commands(tab: .builtIn, editCommandID: cmd.keyword)
             ))
