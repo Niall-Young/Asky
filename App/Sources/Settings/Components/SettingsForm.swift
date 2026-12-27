@@ -52,8 +52,27 @@ extension View {
     }
 }
 
+private extension View {
+    func settingsPageOrigin(_ scroll: SettingsPageScrollState?) -> some View {
+        onGeometryChange(for: CGFloat.self) {
+            SettingsPageLayout.fadeHeight(offset: -$0.frame(in: .scrollView).minY)
+        } action: { height in
+            scroll?.fadeHeight = height
+        }
+    }
+
+    @ViewBuilder func settingsPageMask(_ scroll: SettingsPageScrollState?) -> some View {
+        if let scroll {
+            mask { SettingsTopEdgeFade(scroll: scroll) }
+        } else {
+            self
+        }
+    }
+}
+
 struct SettingsScrollView<Content: View>: View {
     var topInset: CGFloat = 0
+    var pageScroll: SettingsPageScrollState?
     @ViewBuilder var content: () -> Content
     @State private var indicatorTarget = ScrollIndicatorTarget()
 
@@ -63,18 +82,20 @@ struct SettingsScrollView<Content: View>: View {
                 .settingsScrollContent()
                 .background(ScrollIndicatorProbe(target: indicatorTarget))
         }
+        .settingsPageMask(pageScroll)
         .settingsScrollIndicator(topInset: topInset, target: indicatorTarget)
     }
 }
 
 /// Shared page margins for section lists and standalone document editors.
 struct SettingsPageScrollView<Content: View>: View {
+    @Environment(SettingsPageScrollState.self) private var scroll: SettingsPageScrollState?
     @Environment(\.settingsScrollTopInset) private var topInset
     @Environment(\.settingsModuleHeader) private var moduleHeader
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        SettingsScrollView(topInset: topInset) {
+        SettingsScrollView(topInset: topInset, pageScroll: scroll) {
             VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
                 moduleHeader
                 content()
@@ -83,6 +104,7 @@ struct SettingsPageScrollView<Content: View>: View {
             .padding(.horizontal, SettingsMetrics.contentHorizontalPadding)
             .padding(.top, topInset + SettingsMetrics.contentTopSpacing)
             .padding(.bottom, SettingsMetrics.contentBottomSpacing)
+            .settingsPageOrigin(scroll)
         }
     }
 }
@@ -101,6 +123,7 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
     private let slideIndex: Int?
     private var commandRouter: SettingsRouter?
     private var lazyRows = false
+    @Environment(SettingsPageScrollState.self) private var scroll: SettingsPageScrollState?
     /// Set by `SettingsPageScaffold` so content starts below a header it scrolls beneath.
     @Environment(\.settingsScrollTopInset) private var topInset
     @Environment(\.settingsModuleHeader) private var moduleHeader
@@ -140,6 +163,7 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
                     if topInset > 0 {
                         Color.clear
                             .frame(height: topInset)
+                            .settingsPageOrigin(scroll)
                             .listRowInsets(EdgeInsets())
                             .listRowBackground(Color.clear)
                     }
@@ -165,6 +189,7 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
                 .environment(\.defaultMinListRowHeight, SettingsMetrics.singleLineRowHeight)
                 .scrollIndicators(.never)
                 .scrollContentBackground(.hidden)
+                .settingsPageMask(scroll)
             }
         }
         .font(.system(size: 14))

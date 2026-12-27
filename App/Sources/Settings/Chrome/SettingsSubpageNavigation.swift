@@ -170,17 +170,32 @@ struct SettingsWindowCloseButton: View {
 
 /// Shared metrics for Settings pages whose content scrolls beneath a pinned header.
 enum SettingsPageLayout {
-    static let headerHeight: CGFloat = 52
-    /// Height of the band below the header where scrolling content dissolves into the canvas.
-    static let topFadeHeight: CGFloat = 14
+    static let headerHeight = SettingsMetrics.headerHeight
+    static let topFadeHeight: CGFloat = 40
+
+    static func smoothstep(_ fraction: CGFloat) -> CGFloat {
+        let t = min(max(fraction, 0), 1)
+        return t * t * (3 - 2 * t)
+    }
+
+    /// Start inside the empty top margin so the first icon or row is fully visible at rest.
+    static func fadeHeight(offset: CGFloat) -> CGFloat {
+        let margin = SettingsMetrics.contentTopSpacing
+        return margin + (topFadeHeight - margin) * smoothstep(offset / topFadeHeight)
+    }
+
+    /// Use the title's leading edge, independent of subtitle wrapping or the height of the form.
+    static func titleProgress(top: CGFloat) -> CGFloat {
+        smoothstep(1 - (top - headerHeight) / topFadeHeight)
+    }
 }
 
-/// Tracks the module title inside the scrolling header so the pinned title bar can take over once it is covered.
-private struct SettingsModuleTitleBounds: PreferenceKey {
-    static let defaultValue: Anchor<CGRect>? = nil
-    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
-        value = nextValue() ?? value
-    }
+/// One instance per page, including each level in a navigation stack. Only the mask and
+/// the two title views observe changes, and the values stop changing outside the fade.
+@Observable @MainActor
+final class SettingsPageScrollState {
+    var fadeHeight = SettingsPageLayout.fadeHeight(offset: 0)
+    var titleProgress: CGFloat = 0
 }
 
 private struct SettingsScrollTopInsetKey: EnvironmentKey {
@@ -198,38 +213,22 @@ extension EnvironmentValues {
     }
 }
 
-/// Solid-then-fading backdrop behind the pinned page header: content scrolling up dissolves into
-/// the Settings canvas instead of stopping at a divider line, matching the AI window's top edge.
+/// Only the scroll content is masked. The indicator and pinned controls remain fully opaque.
 struct SettingsTopEdgeFade: View {
-    var fadeHeight: CGFloat
-    @Environment(\.colorScheme) private var scheme
+    let scroll: SettingsPageScrollState
 
-    init(fadeHeight: CGFloat = SettingsPageLayout.topFadeHeight) {
-        self.fadeHeight = fadeHeight
+    private static let stops = (0...6).map { index in
+        let t = CGFloat(index) / 6
+        return Gradient.Stop(color: .black.opacity(SettingsPageLayout.smoothstep(t)), location: t)
     }
 
-    private static let fadeCurve: [(progress: CGFloat, opacity: CGFloat)] = [
-        (0.00, 1.00),
-        (0.18, 0.90),
-        (0.38, 0.68),
-        (0.58, 0.40),
-        (0.76, 0.16),
-        (0.90, 0.04),
-        (1.00, 0.00),
-    ]
-
     var body: some View {
-        let base = SolidWindowPalette.settingsWindowBackground(scheme)
-        let total = SettingsPageLayout.headerHeight + max(fadeHeight, 0)
-        let solidRatio = SettingsPageLayout.headerHeight / total
-        let fadeRatio = 1 - solidRatio
-        let stops: [Gradient.Stop] = [.init(color: base, location: 0)] + Self.fadeCurve.map {
-            .init(color: base.opacity($0.opacity), location: solidRatio + $0.progress * fadeRatio)
+        VStack(spacing: 0) {
+            Color.clear.frame(height: SettingsPageLayout.headerHeight)
+            LinearGradient(stops: Self.stops, startPoint: .top, endPoint: .bottom)
+                .frame(height: scroll.fadeHeight)
+            Color.black
         }
-        LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
-            .frame(height: total)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
     }
 }
 
@@ -239,6 +238,7 @@ struct SettingsModuleHeader: View {
     let tab: SettingsTab
     let title: String
     let subtitle: String
+    @Environment(SettingsPageScrollState.self) private var scroll: SettingsPageScrollState?
 
     var body: some View {
         VStack(spacing: 12) {
@@ -260,11 +260,17 @@ struct SettingsModuleHeader: View {
                     .font(.system(size: 20, weight: .medium))
                     .foregroundStyle(ThemeColor.kText)
                     .accessibilityAddTraits(.isHeader)
-                    .anchorPreference(key: SettingsModuleTitleBounds.self, value: .bounds) { $0 }
+                    .onGeometryChange(for: CGFloat.self) {
+                        SettingsPageLayout.titleProgress(top: $0.frame(in: .scrollView).minY)
+                    } action: { progress in
+                        scroll?.titleProgress = progress
+                    }
                 Text(subtitle)
                     .font(.system(size: SettingsMetrics.rowTitleSize))
                     .foregroundStyle(ThemeColor.kTextSubtlest)
             }
+            .opacity(1 - (scroll?.titleProgress ?? 0))
+            .accessibilityHidden((scroll?.titleProgress ?? 0) >= 0.5)
         }
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
@@ -293,8 +299,7 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
     private let iconAction: SettingsPageIconAction?
     @ViewBuilder var header: Header
     @ViewBuilder var content: Content
-    @State private var moduleTitleCovered = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var scroll = SettingsPageScrollState()
 
     init(tab: SettingsTab, title: String? = nil, subtitle: String? = nil,
          search: SettingsPageSearch? = nil, share: (() -> Void)? = nil, iconAction: SettingsPageIconAction? = nil,
@@ -324,20 +329,7 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
             .environment(\.settingsModuleHeader, moduleHeader)
             .environment(\.settingsScrollTopInset, SettingsPageLayout.headerHeight)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlayPreferenceValue(SettingsModuleTitleBounds.self) { anchor in
-                GeometryReader { geometry in
-                    let covered = isModuleTitleCovered(anchor, in: geometry)
-                    Color.clear
-                        .onChange(of: covered, initial: true) { _, isCovered in
-                            moduleTitleCovered = isCovered
-                        }
-                }
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-            }
-            .overlay(alignment: .top) {
-                SettingsTopEdgeFade()
-            }
+            .environment(scroll)
             .overlay(alignment: .top) {
                 HStack(spacing: 0) {
                     headerSlot
@@ -394,51 +386,38 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
                 header.frame(maxWidth: .infinity)
                 SettingsCompactModuleTitle(
                     title: moduleHeader.title,
-                    visible: moduleTitleCovered,
-                    trailingPadding: search == nil && iconAction == nil ? 56 : 12,
-                    reduceMotion: reduceMotion
+                    scroll: scroll,
+                    trailingPadding: search == nil && iconAction == nil ? 56 : 12
                 )
             }
         } else {
             header.frame(maxWidth: .infinity)
         }
     }
-
-    private func isModuleTitleCovered(_ anchor: Anchor<CGRect>?, in geometry: GeometryProxy) -> Bool {
-        guard moduleHeader != nil, let anchor else { return false }
-        // The title is gone once it dissolves into the top fade band beneath the pinned bar.
-        return geometry[anchor].maxY <= SettingsPageLayout.headerHeight + SettingsPageLayout.topFadeHeight
-    }
 }
 
-/// Pinned title that takes over when the scrolling module header passes beneath the top bar.
-/// It rises from below the bar's bottom edge so the header text appears to scroll up into place.
+/// The same scroll sample fades both titles. A separate time-based animation would lag on reversal.
 private struct SettingsCompactModuleTitle: View {
     let title: String
-    let visible: Bool
+    let scroll: SettingsPageScrollState
     let trailingPadding: CGFloat
-    let reduceMotion: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ZStack {
-            if visible {
-                Text(title)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(ThemeColor.kText)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, SettingsMetrics.contentHorizontalPadding)
-                    .padding(.trailing, trailingPadding)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("settings-compact-module-title")
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: SettingsPageLayout.headerHeight)
-        .clipped()
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: visible)
-        .allowsHitTesting(false)
+        let progress = scroll.titleProgress
+        Text(title)
+            .font(.system(size: SettingsMetrics.pageTitleSize, weight: .medium))
+            .foregroundStyle(ThemeColor.kText)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, SettingsMetrics.contentHorizontalPadding)
+            .padding(.trailing, trailingPadding)
+            .opacity(progress)
+            .offset(y: reduceMotion ? 0 : 3 * (1 - progress))
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("settings-compact-module-title")
+            .accessibilityHidden(progress < 0.5)
+            .allowsHitTesting(false)
     }
 }
 

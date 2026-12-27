@@ -4402,9 +4402,19 @@ enum SettingsRegression {
     }
 
     private static func assertModuleTitleCollapse(_ model: AppModel) async throws {
-        model.settingsRouter.selectedTab = .windows
+        let bar = SettingsPageLayout.headerHeight
+        let band = SettingsPageLayout.topFadeHeight
+        precondition(SettingsPageLayout.fadeHeight(offset: -10) <= SettingsMetrics.contentTopSpacing)
+        precondition(SettingsPageLayout.fadeHeight(offset: 0) <= SettingsMetrics.contentTopSpacing)
+        precondition(band >= 36 && SettingsPageLayout.fadeHeight(offset: 80) == band)
+        precondition(SettingsPageLayout.titleProgress(top: bar + band) == 0)
+        precondition(SettingsPageLayout.titleProgress(top: bar + band / 2) == 0.5)
+        precondition(SettingsPageLayout.titleProgress(top: bar) == 1)
+
+        model.settingsRouter.selectedTab = .calculator
         let window = SettingsWindow.make(app: model)
         window.isReleasedWhenClosed = false
+        window.setContentSize(SettingsWindow.minimumSize)
         defer { window.close() }
         let content = window.contentView!
 
@@ -4421,63 +4431,63 @@ enum SettingsRegression {
                 preconditionFailure("Missing detail scroll view")
             }
             let maximum = max(0, document.bounds.height - scroll.contentView.bounds.height)
-            let clamped = min(max(0, offset), maximum)
-            let y = document.isFlipped ? clamped : maximum - clamped
+            precondition(offset <= maximum, "Insufficient scroll travel: \(maximum)")
+            let y = document.isFlipped ? offset : maximum - offset
             scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
             scroll.reflectScrolledClipView(scroll.contentView)
             content.layoutSubtreeIfNeeded()
         }
         func capture() -> NSBitmapImageRep {
             content.layoutSubtreeIfNeeded()
+            precondition(!window.isVisible && !NSApp.isActive)
             guard let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds) else {
                 fatalError("capture failed")
             }
             content.cacheDisplay(in: content.bounds, to: bitmap)
             return bitmap
         }
-        /// Count pixels in the leading side of the pinned top bar that differ from the canvas background.
-        func titlePixels(in bitmap: NSBitmapImageRep) -> Int {
+        // Measure text contrast against the canvas so two nonzero but faint titles cannot pass.
+        func contrast(_ bitmap: NSBitmapImageRep, in region: CGRect) -> CGFloat {
             let scale = CGFloat(bitmap.pixelsWide) / content.bounds.width
             let detailX = detailView().convert(detailView().bounds, to: content).minX
-            func rgb(_ x: CGFloat, _ y: CGFloat) -> (CGFloat, CGFloat, CGFloat) {
-                let color = bitmap.colorAt(x: Int((x * scale).rounded()), y: Int((y * scale).rounded()))!
-                    .usingColorSpace(.sRGB)!
-                return (color.redComponent, color.greenComponent, color.blueComponent)
+            func brightness(_ x: CGFloat, _ y: CGFloat) -> CGFloat {
+                bitmap.colorAt(x: Int((detailX + x) * scale), y: Int(y * scale))!
+                    .usingColorSpace(.sRGB)!.brightnessComponent
             }
-            let background = rgb(detailX + 320, 26)
-            var count = 0
-            for y in stride(from: CGFloat(10), through: 42, by: 1) {
-                for x in stride(from: detailX + 16, through: detailX + 270, by: 1) {
-                    let pixel = rgb(x, y)
-                    if abs(pixel.0 - background.0) + abs(pixel.1 - background.1) + abs(pixel.2 - background.2) > 0.25 {
-                        count += 1
-                    }
+            let background = brightness(320, 26)
+            var peak: CGFloat = 0
+            for y in stride(from: region.minY, to: region.maxY, by: 1) {
+                for x in stride(from: region.minX, to: region.maxX, by: 1) {
+                    peak = max(peak, abs(brightness(x, y) - background))
                 }
             }
-            return count
+            return peak
         }
 
+        let compact = CGRect(x: 24, y: 10, width: 160, height: 32)
         for appearance in ["light", "dark"] {
             model.preferences.appearance = appearance
             window.appearance = NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua)
             try await Task.sleep(for: .milliseconds(400))
-            precondition(titlePixels(in: capture()) == 0,
-                         "Compact title must stay hidden while the module header is visible")
-            setScrollOffset(60)
-            try await Task.sleep(for: .milliseconds(350))
-            precondition(titlePixels(in: capture()) == 0,
-                         "Compact title must wait until the header title is covered")
-            setScrollOffset(220)
-            try await Task.sleep(for: .milliseconds(450))
-            let scrolled = capture()
-            precondition(titlePixels(in: scrolled) > 30,
-                         "Compact title must appear once the module header scrolls beneath the top bar")
-            try scrolled.representation(using: .png, properties: [:])!.write(
-                to: URL(filePath: "build/settings-compact-title-\(appearance).png"))
+            var previous: CGFloat = 0
+            for offset in [0, 45, 64, 80, 110, 160] {
+                setScrollOffset(CGFloat(offset))
+                try await Task.sleep(for: .milliseconds(150))
+                let image = capture()
+                let title = contrast(image, in: compact)
+                let hero = contrast(image, in: CGRect(x: 210, y: max(0, 136 - CGFloat(offset)), width: 148, height: 25))
+                print("Handoff \(appearance) \(offset) pt, compact \(title), hero \(hero)")
+                try image.representation(using: .png, properties: [:])!.write(
+                    to: URL(filePath: "build/settings-compact-title-\(appearance)-\(offset).png"))
+                precondition(title + 0.02 >= previous, "Pinned title lost contrast during upward scroll")
+                previous = title
+                if offset == 0 { precondition(title < 0.02 && hero > 0.6) }
+                if offset == 64 { precondition((0.25...0.65).contains(title) && (0.2...0.65).contains(hero)) }
+                if offset >= 80 { precondition(title > 0.65 && hero < 0.08) }
+            }
             setScrollOffset(0)
-            try await Task.sleep(for: .milliseconds(450))
-            precondition(titlePixels(in: capture()) == 0,
-                         "Compact title must disappear when the module header scrolls back into view")
+            try await Task.sleep(for: .milliseconds(150))
+            precondition(contrast(capture(), in: compact) < 0.02, "Pinned title remained after scrolling back")
         }
     }
 
