@@ -23,11 +23,25 @@ final class PluginProcessControl: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         if timedOut { throw ToolError(.timeout, CoreLocalization.text("进程执行超时")) }
         if cancelled { throw CancellationError() }
+        var before = timeval()
+        gettimeofday(&before, nil)
         try process.run()
-        let identity = PluginProcessTree.identity(of: process.processIdentifier)
+        let identity = Self.launchBound(process.processIdentifier, before: before)
         processes.append(Registration(process: process, identity: identity))
         return identity
     }
+
+    /// A fast shell can already be reaped when Process.run returns. In that case only,
+    /// keep the pre-spawn lower bound for its still-live group. Every member is checked
+    /// against its own start time before signalling. A new leader invalidates the bound.
+    static func launchBound(_ pid: pid_t, before: timeval) -> PluginProcessTree.Entry? {
+        if let entry = PluginProcessTree.identity(of: pid) { return entry }
+        guard pid > 1, pid != getpgrp(), before.tv_sec > 0,
+              kill(pid, 0) == -1, errno == ESRCH, killpg(pid, 0) == 0 else { return nil }
+        return PluginProcessTree.Entry(pid: pid, parent: getpid(), group: pid,
+                                       startSeconds: UInt64(before.tv_sec), startMicroseconds: UInt64(before.tv_usec))
+    }
+
     func unregister(_ process: Process) {
         lock.lock(); defer { lock.unlock() }
         processes.removeAll { $0.process === process }
@@ -71,6 +85,16 @@ final class PluginProcessControl: @unchecked Sendable {
             if let identity { PluginProcessTree.signal([identity], SIGTERM) }
             else if p.isRunning { p.terminate() }
             PluginProcessTree.signal(tree, SIGTERM)
+            // A shell blocked on a TERM-resistant foreground child defers its trap.
+            // Reap those children first, leaving the leader time to run the handler
+            // before the final group rescan also collects anything the trap launches.
+            if let identity {
+                DispatchQueue.global().asyncAfter(deadline: .now() + 0.35) {
+                    guard p.isRunning else { return }
+                    let remaining = PluginProcessTree.members(ofGroup: pid, startedAfter: identity)
+                    PluginProcessTree.signal(remaining, SIGKILL)
+                }
+            }
             DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) {
                 // Rescan with the same launch identity before escalating to SIGKILL so grandchildren
                 // spawned inside a TERM trap cannot escape; recycled pids are still excluded.

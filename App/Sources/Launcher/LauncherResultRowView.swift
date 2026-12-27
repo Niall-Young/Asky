@@ -584,6 +584,7 @@ struct ResultRow: View {
             }
             return L10n.text("命令", table: .launcher, comment: "Result type")
         }
+        if result.target.kind == "script" { return L10n.text("快捷脚本") }
         if result.target.kind == "snippet" {
             return L10n.text("文本片段", table: .launcher, comment: "Result type")
         }
@@ -674,7 +675,9 @@ struct ResultRow: View {
                   let cmd = WindowTilingCatalog.command(rawValue: result.target.identifier) {
             LauncherFunctionIcon(kind: .windowTiling(cmd))
         } else if result.target.kind == "snippet" {
-            LauncherFunctionIcon(kind: .snippets)
+            LauncherListGlyph(symbol: Snippet.listGlyph)
+        } else if result.target.kind == "script" {
+            LauncherListGlyph(symbol: ScriptLauncherDomain.listGlyph)
         } else if result.target.kind == "window-room-capture" {
             LauncherFunctionIcon(kind: .windowRoomCapture)
         } else if result.target.kind == "window-room" {
@@ -687,8 +690,8 @@ struct ResultRow: View {
             LauncherSystemArtwork.systemSetting(pane)
         } else if result.target.kind == SettingsPageCommands.resultKind {
             LauncherFunctionIcon(kind: .settingsPage(result.target.identifier))
-        } else if ScriptLauncherDomain.owns(result) {
-            LauncherFunctionIcon(kind: .script)
+        } else if result.target.kind == "script-create" {
+            LauncherFunctionIcon(kind: .searchCommand(result.target.kind))
         } else if result.target.kind == "search-command" {
             LauncherFunctionIcon(kind: .searchCommand(result.target.identifier))
         } else if result.target.kind == LauncherModel.fileSearchKind {

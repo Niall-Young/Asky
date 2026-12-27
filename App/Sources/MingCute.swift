@@ -11,6 +11,8 @@ enum MingCute {
         "xmark.circle.fill": "MingCute-filled-close_circle",
         "checkmark": "MingCute-check",
         "checklist": "MingCute-list_check",
+        "brackets-angle": "MingCute-brackets_angle",
+        "news": "MingCute-news",
         "list-check-3": "MingCute-list_check_3",
         "pin": "MingCute-pin",
         "tag": "MingCute-tag",

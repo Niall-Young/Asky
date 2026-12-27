@@ -7,42 +7,61 @@ extension Notification.Name {
     static let askyScriptsDidChangeFromTool = Notification.Name("asky.scriptsDidChangeFromTool")
 }
 
+enum ScriptPresentation: Equatable {
+    case preview(title: String, text: String)
+    case toast(String, success: Bool)
+}
+
 extension AppModel {
-    func openScriptEditor() {
-        settingsRouter.createScript = true
+    func openScriptEditor(editing id: UUID? = nil) {
+        settingsRouter.editScriptID = id
+        settingsRouter.createScript = id == nil
         openSettings(.tab(.scriptCommands))
     }
 
-    func runScript(_ command: ScriptCommand, argument: String? = nil) {
+    func runScript(_ command: ScriptCommand, argument: String? = nil, completion: (() -> Void)? = nil) {
         Task {
+            defer { completion?() }
             do {
                 let result = try await ScriptCommandRunner.run(command, argument: argument)
-                #if DEBUG
-                if let onScriptOutput { onScriptOutput(command, result); return }
-                #endif
                 let failure = L10n.format("脚本退出码 %d", Int(result.exitCode))
                 let success = L10n.format("已执行：%@", command.title)
                 let ok = result.exitCode == 0
                 if command.outputMode == .previewPanel {
-                    ContentPreviewWindow.quick.showCode(text: result.text.isEmpty ? (ok ? success : failure) : result.text,
-                                                        language: nil, title: ok ? command.title : command.title + " (" + failure + ")")
+                    presentScript(.preview(title: ok ? command.title : command.title + " (" + failure + ")",
+                                           text: result.text.isEmpty ? (ok ? success : failure) : result.text))
                 } else {
                     let message = ok ? result.summary ?? success : result.summary.map { failure + ": " + $0 } ?? failure
-                    WindowRoomHUD.shared.show(message, kind: ok ? .success : .error)
+                    presentScript(.toast(message, success: ok))
                 }
             } catch {
-                #if DEBUG
-                if onScriptOutput != nil { assertionFailure(error.localizedDescription); return }
-                #endif
-                WindowRoomHUD.shared.show(error.localizedDescription, kind: .error)
+                presentScript(.toast(error.localizedDescription, success: false))
             }
+        }
+    }
+
+    private func presentScript(_ presentation: ScriptPresentation) {
+        #if DEBUG
+        if let onScriptOutput { onScriptOutput(presentation); return }
+        #endif
+        switch presentation {
+        case let .preview(title, text):
+            ContentPreviewWindow.quick.showCode(text: text, language: nil, title: title)
+        case let .toast(message, success):
+            WindowRoomHUD.shared.show(message, kind: success ? .success : .error)
         }
     }
 }
 
 struct ScriptLauncherDomain: LauncherDomainHandler {
+    nonisolated static let listGlyph = "brackets-angle"
+
     nonisolated static func owns(_ result: SearchResult) -> Bool {
         result.target.kind == "script" || result.target.kind == "script-create"
+    }
+
+    nonisolated static func isSearchEntry(_ result: SearchResult) -> Bool {
+        result.target.kind == "search-command" && result.target.identifier == LauncherFilter.scriptSearch.rawValue
     }
 
     static func row(_ item: ScriptCommand) -> SearchResult {
@@ -50,16 +69,20 @@ struct ScriptLauncherDomain: LauncherDomainHandler {
                      title: item.title, actions: [.open], score: 100)
     }
 
-    func rootSearchResults(for query: String, pinyinQuery: [UInt8]?, in model: LauncherModel) -> [SearchResult] {
-        guard !query.isEmpty else { return [] }
+    static func matches(_ query: String, in model: LauncherModel) -> [SearchResult] {
         let prefs = model.app.preferences
-        var rows = model.app.scriptCommands.compactMap { item -> SearchResult? in
+        return model.app.scriptCommands.compactMap { item -> SearchResult? in
             guard item.isEnabled else { return nil }
             let alias = prefs.scriptAliases[item.id.uuidString] ?? ""
-            guard item.title.localizedStandardContains(query) || alias.localizedStandardContains(query)
+            guard query.isEmpty || item.title.localizedStandardContains(query) || alias.localizedStandardContains(query)
                     || PinyinMatcher.matches(query, in: item.title) else { return nil }
             return Self.row(item)
         }
+    }
+
+    func rootSearchResults(for query: String, pinyinQuery: [UInt8]?, in model: LauncherModel) -> [SearchResult] {
+        guard !query.isEmpty else { return [] }
+        var rows = Self.matches(query, in: model)
         let title = L10n.text("新建快捷脚本")
         if title.localizedStandardContains(query) || "New Script Command".localizedStandardContains(query)
             || PinyinMatcher.matches(query, in: title) {
@@ -72,12 +95,14 @@ struct ScriptLauncherDomain: LauncherDomainHandler {
     func primaryAction(for result: SearchResult, action: ResultAction, in model: LauncherModel) -> LauncherAction? {
         guard Self.owns(result) else { return nil }
         return LauncherAction(title: result.target.kind == "script" ? "运行" : "新建快捷脚本", icon: "play",
-                              actionIcon: .command(.script), shortcut: model.actionPreferences.shortcut(.execute).label,
+                              actionIcon: result.target.kind == "script" ? .glyph(Self.listGlyph) : .command(.scriptCreate),
+                              shortcut: model.actionPreferences.shortcut(.execute).label,
                               kind: .result(action), table: .localizable)
     }
 
     func secondaryActions(for result: SearchResult, in model: LauncherModel) -> [LauncherAction]? {
-        Self.owns(result) ? [] : nil
+        guard Self.owns(result) else { return nil }
+        return result.target.kind == "script" ? ScriptOperation.allCases.map(\.action) : []
     }
 
     func execute(_ result: SearchResult, action: ResultAction, in model: LauncherModel) -> Bool {

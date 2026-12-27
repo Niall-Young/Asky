@@ -391,6 +391,9 @@ struct LauncherResultSections {
         if result.target.kind == "search-command", ContactsCommand(rawValue: result.target.identifier) != nil {
             return L10n.text("联系人", table: .launcher)
         }
+        if ScriptLauncherDomain.owns(result) || ScriptLauncherDomain.isSearchEntry(result) {
+            return L10n.text("快捷脚本")
+        }
         if result.target.kind == "snippet" ||
             (result.target.kind == "search-command" && SnippetCommand(rawValue: result.target.identifier) != nil) {
             return L10n.text("文本片段")
@@ -417,7 +420,6 @@ struct LauncherResultSections {
             return L10n.text("搜索指令")
         }
         if ["keyword-match", "quicklink-keyword-match", "launcher-alias"].contains(result.target.kind) { return L10n.text("别名匹配") }
-        if ScriptLauncherDomain.owns(result) { return L10n.text("快捷脚本") }
         if ["quicklink", "quicklink-expanded"].contains(result.target.kind) { return L10n.text("快速链接") }
         switch result.source {
         case .app, .link, .bookmark: return title(.app)

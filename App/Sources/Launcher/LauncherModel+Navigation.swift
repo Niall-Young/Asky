@@ -194,11 +194,14 @@ extension LauncherModel {
             update()
             return
         }
-        if scriptScope != nil {
+        if let script = scriptScope {
             scriptScope = nil
             scriptArgument = ""
             inputState.replaceRawQuery("", keywords: app.keywords)
             update()
+            if filter == .scriptSearch, let index = results.firstIndex(where: { $0.target.identifier == script.id.uuidString }) {
+                selection = index
+            }
             return
         }
         if quicklinkScope != nil {
@@ -591,6 +594,8 @@ extension LauncherModel {
             AppModel.commandAliases(for: id)
         case "clipboard":
             ["clipboard", "clipboard history", "search clipboard"]
+        case "script-search":
+            ["search script commands", "scripts", "搜索脚本"]
         case "shortcuts":
             ["shortcut", "shortcuts", "apple shortcuts", "search shortcuts"]
         case "windows":

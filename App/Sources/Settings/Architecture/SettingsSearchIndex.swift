@@ -87,7 +87,7 @@ enum SettingsSearchIndex {
         for item in app.scriptCommands {
             let id = item.id.uuidString
             items.append(SettingsSearchItem(id: "script-" + id, title: item.title, breadcrumb: scripts.title,
-                iconAsset: scripts.iconAsset, keywords: [app.preferences.scriptAliases[id] ?? "", app.preferences.scriptHotKeys[id]?.label ?? ""],
+                iconAsset: MingCute.assets[ScriptLauncherDomain.listGlyph]!, keywords: [app.preferences.scriptAliases[id] ?? "", app.preferences.scriptHotKeys[id]?.label ?? ""],
                 destination: .tab(.scriptCommands, highlightID: "script-" + id)))
         }
 

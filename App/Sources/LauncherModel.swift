@@ -1032,6 +1032,7 @@ final class LauncherModel {
         if filter == .menuItems { searchMenuItems(); return }
         if filter == .colorHistory { searchColorHistory(); return }
         if filter == .snippets { searchSnippets(); return }
+        if filter == .scriptSearch { searchScripts(); return }
         if filter == .notepadSearch { searchNotes(); return }
         if filter == .quickLinks { searchQuicklinks(); return }
         if filter == .windowManagement { searchWindowManagement(); return }
@@ -1446,7 +1447,7 @@ final class LauncherModel {
             closeActionsMenu()
         }
         if merged.isEmpty { closeActionsMenu() }
-        if filter != .all && filter != .windows && filter != .menuItems && filter != .snippets { merged = Array(merged.prefix(filter.displayLimit)) }
+        if filter != .all && filter != .windows && filter != .menuItems && filter != .snippets && filter != .scriptSearch { merged = Array(merged.prefix(filter.displayLimit)) }
         if results != merged { results = merged }
         selection = min(selection, max(0, results.count - 1))
         prefetchSiteIcons()
@@ -1865,7 +1866,7 @@ final class LauncherModel {
                 }
                 return nil
             }
-        case .applications, .files, .contacts, .menuItems, .systemSettings, .plugins, .notepadSearch:
+        case .applications, .files, .contacts, .menuItems, .systemSettings, .plugins, .notepadSearch, .scriptSearch:
             return nil
         }
     }

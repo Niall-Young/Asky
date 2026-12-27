@@ -1808,6 +1808,8 @@
 "长期记忆" = "Memoria a largo plazo";
 "快捷脚本" = "Comandos de script";
 "通过关键词或快捷键运行本机脚本" = "Ejecuta scripts locales con palabras clave o atajos de teclado";
+"搜索快捷脚本" = "Buscar comandos de script";
+"暂无启用的快捷脚本" = "No hay comandos de script activados";
 "新建快捷脚本" = "Nuevo comando de script";
 "编辑快捷脚本" = "Editar comando de script";
 "删除快捷脚本" = "Eliminar comando de script";
@@ -1817,6 +1819,8 @@
 "静默轻提示" = "Aviso breve";
 "输出面板" = "Panel de salida";
 "参数提示" = "Pista del argumento";
+"例如：输入要解析的网址" = "Ej.: Introduce la URL que quieres analizar";
+"可选，仅在试跑时传入" = "Valor opcional solo para la prueba";
 "试跑参数" = "Argumento de prueba";
 "试跑" = "Probar";
 "可选" = "Opcional";

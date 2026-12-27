@@ -83,19 +83,28 @@ struct SettingsDialogHeader: View {
 }
 
 struct SettingsDialogLink: View {
+    enum Style { case link, button(loading: Bool) }
     let title: String
     let identifier: String
     var disabled: Bool = false
+    var style: Style = .link
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Text(title)
-                .foregroundStyle(disabled ? ThemeColor.kTextSubtlest : ThemeColor.kText)
-                .frame(height: AppDialogLayout.cardButtonHeight)
-                .contentShape(Rectangle())
+        Group {
+            switch style {
+            case .button(let loading):
+                SettingsButton(title, isLoading: loading, minimumWidth: 76, action: action)
+            case .link:
+                Button(action: action) {
+                    Text(title)
+                        .foregroundStyle(disabled ? ThemeColor.kTextSubtlest : ThemeColor.kText)
+                        .frame(height: AppDialogLayout.cardButtonHeight)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.pressless)
+            }
         }
-        .buttonStyle(.pressless)
         .disabled(disabled)
         .accessibilityIdentifier(identifier)
     }

@@ -10,10 +10,11 @@ import ToolService
 @main @MainActor
 enum ScriptCommandsRegression {
     static func main() async throws {
-        NSApplication.shared.setActivationPolicy(.prohibited)
+        precondition(NSApplication.shared.setActivationPolicy(.prohibited))
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
+        try await interactionChecks(app)
         let item = ScriptCommand(title: "解析网址", script: """
             import sys
             from urllib.parse import urlsplit
@@ -63,11 +64,19 @@ enum ScriptCommandsRegression {
         app.reloadScriptCommands()
         try backupChecks(app)
         app.settingsRouter.selectTab(.scriptCommands)
-        precondition(SettingsSearchIndex.search("urlp", app: app).contains { $0.id == "script-" + item.id.uuidString })
+        precondition(SettingsSearchIndex.search("urlp", app: app).contains {
+            $0.id == "script-" + item.id.uuidString && $0.iconAsset == "MingCute-brackets_angle"
+        })
+        app.editCommand("script-search")
+        precondition(app.settingsRouter.selectedTab == .scriptCommands &&
+                     app.settingsRouter.highlightTargetID == "command-script-search")
+        app.settingsRouter.selectTab(.scriptCommands)
         let target = URL(filePath: ProcessInfo.processInfo.environment["ASKY_SCRIPT_IMAGES"] ?? "build")
         try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
         var pages: [NSBitmapImageRep] = [], editors: [NSBitmapImageRep] = [], launcher: [[NSBitmapImageRep]] = []
+        var browsers: [[NSBitmapImageRep]] = []
         for scheme in [ColorScheme.light, .dark] {
+            NSApp.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
             app.preferences.appearance = scheme == .dark ? "dark" : "light"
             let window = SettingsWindow.make(app: app)
             window.isReleasedWhenClosed = false
@@ -76,7 +85,10 @@ enum ScriptCommandsRegression {
             pages.append(try await snapshot(window))
             editors.append(try await render(ScriptEditorDialog(app: app, draft: item, editing: true, close: {}).padding(24), scheme))
             launcher.append(try await launcherChecks(app, item, scheme))
+            browsers.append(try await browserChecks(app, item: item, scheme: scheme))
         }
+        try save(Array(zip(browsers[0], browsers[1])).map { [$0.0, $0.1] },
+                 to: target.appending(path: "launcher-script-browser-light-dark@2x.png"))
         try save([pages], to: target.appending(path: "settings-script-commands-light-dark@2x.png"))
         try save([editors], to: target.appending(path: "script-editor-dialog-light-dark@2x.png"))
         try save(Array(zip(launcher[0], launcher[1])).map { [$0.0, $0.1] },
@@ -144,16 +156,18 @@ enum ScriptCommandsRegression {
             .frame(width: LauncherLayout.toolbarWidth, height: 288)
             .background(SolidWindowPalette.settingsDialogBackground(scheme), in: RoundedRectangle(cornerRadius: LauncherLayout.shellCornerRadius))
             .padding(16)
+        precondition(model.primaryLauncherAction?.actionIcon == .glyph(ScriptLauncherDomain.listGlyph))
         let search = try await render(view, scheme)
         model.execute(model.results[0], action: .open)
         precondition(model.scriptScope == item)
         model.inputText = "https://example.com/docs/intro?lang=zh"
         let input = try await render(view, scheme)
         var output: String?
-        app.onScriptOutput = { command, result in
-            precondition(command == item && result.exitCode == 0)
-            output = result.text
+        app.onScriptOutput = { presentation in
+            guard case let .preview(title, text) = presentation, title == item.title else { fatalError("Wrong preview") }
+            output = text
         }
+        defer { app.onScriptOutput = nil }
         guard case .command(let linked) = checkCopy(model, row: model.results[0]),
               linked.query == model.inputText, linked.kind == .script else { fatalError("Argument deep link") }
         let suite = UUID().uuidString
@@ -195,6 +209,9 @@ enum ScriptCommandsRegression {
         guard let create = model.results.first(where: { $0.target.kind == "script-create" }) else {
             fatalError("Missing create action")
         }
+        model.selection = model.results.firstIndex(of: create)!
+        precondition(model.primaryLauncherAction?.actionIcon == .command(.scriptCreate))
+        let createRow = try await render(view, scheme)
         guard case .command(let editorLink) = checkCopy(model, row: create),
               let edit = await dispatcher.resolve(editorLink) else { fatalError("Missing editor deep link") }
         if scheme == .light { model.execute(create, action: .open) } else { edit.run() }
@@ -206,7 +223,7 @@ enum ScriptCommandsRegression {
         }) else { fatalError("Missing settings result") }
         precondition(checkCopy(model, row: page) == .settings(tab: .scriptCommands))
         print("PASS ⇧⌘C + More, script / script?q / create / settings, external consent")
-        return [search, input, panel]
+        return [createRow, search, input, panel]
     }
 
     static func checkCopy(_ model: LauncherModel, row: SearchResult) -> AskyURLRoute {
@@ -238,6 +255,9 @@ enum ScriptCommandsRegression {
         defer { window.close() }
         window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        CATransaction.flush()
         return try await snapshot(window)
     }
 
@@ -255,7 +275,9 @@ enum ScriptCommandsRegression {
         view.layoutSubtreeIfNeeded()
         precondition(!window.isVisible && !NSApp.isActive)
         let image = bitmap(view.bounds.size)
-        view.cacheDisplay(in: view.bounds, to: image)
+        window.effectiveAppearance.performAsCurrentDrawingAppearance {
+            view.cacheDisplay(in: view.bounds, to: image)
+        }
         return image
     }
 

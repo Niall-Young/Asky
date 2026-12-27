@@ -421,6 +421,34 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
         #expect(await waitUntilGone(lateDescendant, attempts: 20))
         #expect(await waitUntilGone(p.processIdentifier, attempts: 20))
     }
+    @Test func alreadyReapedShellStillHasABoundedGroup() async throws {
+        let marker = FileManager.default.temporaryDirectory.appending(path: "asky-reaped-\(UUID()).pid")
+        defer { try? FileManager.default.removeItem(at: marker) }
+        let process = Process()
+        process.executableURL = URL(filePath: "/bin/sh")
+        process.arguments = ["-c", pipeHoldingScript(marker)]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        var before = timeval()
+        gettimeofday(&before, nil)
+        try process.run()
+        // Force the lookup race deterministically instead of relying on a fast scheduler.
+        for _ in 0..<100 where process.isRunning { try await Task.sleep(for: .milliseconds(10)) }
+        let pid = process.processIdentifier
+        let child = try descendantPID(marker)
+        #expect(!process.isRunning && kill(pid, 0) == -1)
+        #expect(getpgid(child) == pid)
+        let bound = try #require(PluginProcessControl.launchBound(pid, before: before))
+        try await blockingWork {
+            PluginProcessTree.terminate(process, launched: bound, wait: true)
+        }
+        let result = kill(child, 0)
+        let failure = errno
+        #expect(result == -1)
+        #expect(failure == ESRCH)
+        #expect(PluginProcessControl.launchBound(pid, before: before) == nil)
+    }
+
     @Test func aGroupWhoseLeaderIsNoLongerOursIsSkippedEntirely() async throws {
         let marker = FileManager.default.temporaryDirectory.appending(path: "asky-leader-\(UUID().uuidString).pid")
         defer { try? FileManager.default.removeItem(at: marker) }

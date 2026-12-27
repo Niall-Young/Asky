@@ -40,7 +40,11 @@ Search, clipboard, and AI in one native macOS launcher.
 
 #### 快捷脚本
 
-在「设置 › 启动器 › 快捷脚本」编写或导入 Shell、Python、AppleScript 和 Node.js 脚本。导入时会读取 Raycast 的标题、输出模式、首个参数提示和工作目录。输入脚本名称或别名，或按全局快捷键即可运行。填了参数提示时，启动器会先收取一段文本，以单个参数传给脚本。结果可以显示为轻提示或可复制的输出面板。
+在「设置 › 启动器 › 快捷脚本」编写或导入 Shell、Python、AppleScript 和 Node.js 脚本。导入时会读取 Raycast 的标题、输出模式、首个参数提示和工作目录。试跑时可传入一个临时值，保存脚本时会丢弃它。
+
+在启动器输入「搜索快捷脚本」或默认关键词 `scr`，可在两栏视图中筛选脚本并查看源码。按回车运行、⌘E 编辑、⌘↵ 复制源码，也可以直接输入脚本名称或别名，或按全局快捷键运行。
+
+填了参数提示时，启动器会先收取一段文本，以单个参数传给脚本。结果可以显示为轻提示或可复制的输出面板。
 
 脚本以当前用户的权限运行，请先核对来源。应用内 AI 每次新建或修改脚本都需要你确认，即使已开启完全访问。保存不会执行脚本。导出快捷脚本备份时会包含源码，请勿在脚本里写入密钥。
 
@@ -143,6 +147,7 @@ brew install --cask niall-young/asky/asky
 | `asky://system-setting/trackpad` | 打开触控板设置 |
 | `asky://quicklink/<UUID>?q=Asky` | 带参数打开快速链接 |
 | `asky://script/<UUID>?q=Asky` | 向已启用的快捷脚本传入一个参数 |
+| `asky://command/script-search` | 搜索快捷脚本 |
 | `asky://command/script-create` | 新建快捷脚本 |
 | `asky://settings/scriptCommands` | 打开快捷脚本设置 |
 | `asky://quick-action/<id>` | 对选中文字执行快速操作 |
@@ -212,7 +217,11 @@ On the main **Browser Search** page, use **Open Searches With** to choose the sy
 
 #### Script Commands
 
-Write or import shell, Python, AppleScript, and Node.js scripts in **Settings › Launcher › Script Commands**. Imports recognize Raycast titles, output modes, first argument placeholders, and working directories. Run a script by name, alias, or global hotkey. If you set a placeholder, the launcher asks for text and passes it as a single argument. Choose a brief notification or a panel with copyable output.
+Write or import shell, Python, AppleScript, and Node.js scripts in **Settings › Launcher › Script Commands**. Imports recognize Raycast titles, output modes, first argument placeholders, and working directories. **Test Run** accepts an optional value that is discarded when you save.
+
+In the launcher, enter **Search Script Commands** or the default keyword `scr` to filter the list and preview the selected script. Press Return to run it, ⌘E to edit it, or ⌘↵ to copy its source. You can also run a script by name, alias, or global hotkey.
+
+If you set a placeholder, the launcher asks for text and passes it as a single argument. Choose a brief notification or a panel with copyable output.
 
 Scripts run with your account’s permissions. Review the source before running one. The in-app AI needs your approval each time it creates or edits a script, even with full access. Saving a script does not run it. Script backups include the source code, so keep secrets out of your scripts.
 
@@ -315,6 +324,7 @@ Press `⇧⌘C` in the launcher to copy a deep link for Apple Shortcuts or `open
 | `asky://system-setting/trackpad` | Open Trackpad settings |
 | `asky://quicklink/<UUID>?q=Asky` | Open a Quicklink with a query |
 | `asky://script/<UUID>?q=Asky` | Pass an argument to an enabled Script Command |
+| `asky://command/script-search` | Search Script Commands |
 | `asky://command/script-create` | Create a Script Command |
 | `asky://settings/scriptCommands` | Open Script Commands settings |
 | `asky://quick-action/<id>` | Run a Quick Action on selected text |

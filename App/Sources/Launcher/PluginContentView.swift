@@ -75,6 +75,7 @@ struct PluginDetail: View {
     let text: String
     var metadata: [PluginPage.Metadata] = []
     var metadataLineLimit = 1
+    var monospaced = false
     var markdown = false
     /// Metadata sources rendered as tag pills instead of plain text.
     var chipSources: Set<String> = []
@@ -96,7 +97,11 @@ struct PluginDetail: View {
                         .padding(.horizontal, GlassWindowLayout.contentInset)
                         .padding(.bottom, 8)
                 }
-                content.textStyle(.resultPrimary).textSelection(.enabled)
+                Group {
+                    if monospaced { content.font(.system(size: 13, design: .monospaced)) }
+                    else { content.textStyle(.resultPrimary) }
+                }
+                    .textSelection(.enabled)
                     .environment(\.openURL, OpenURLAction { _ in .discarded })
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     .padding(.horizontal, GlassWindowLayout.contentInset)

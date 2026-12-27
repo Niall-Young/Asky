@@ -91,7 +91,8 @@ struct LauncherFunctionIcon: View {
         static let browserHistory = Kind("browserHistory", "arrow.counterclockwise", ToolIconPalette.blue)
         static let bookmark = Kind("bookmark", "bookmark", ToolIconPalette.orange)
         static let link = Kind("link", "link", ToolIconPalette.teal)
-        static let script = Kind(nil, "chevron.left.forwardslash.chevron.right", ToolIconPalette.teal)
+        static let scriptSearch = Kind("script-search", "brackets-angle", ToolIconPalette.red)
+        static let scriptCreate = Kind("script-create", "chevron.left.forwardslash.chevron.right", ToolIconPalette.red)
         static let quicklinkCreate = Kind("quicklink-create", "link", ToolIconPalette.purple)
         static let quickLinks = Kind("quickLinks", "link", ToolIconPalette.purple)
         static let shortcuts = Kind("shortcuts", "command", ToolIconPalette.pink)
@@ -197,6 +198,8 @@ struct LauncherFunctionIcon: View {
             case "link": .link
             case "quickLinks": .quickLinks
             case "quicklink-create": .quicklinkCreate
+            case "script-search": .scriptSearch
+            case "script-create": .scriptCreate
             case "calendar": .calendar
             case "calendar-create": .calendarCreate
             case "calendar-search": .calendarSearch

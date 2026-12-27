@@ -154,6 +154,8 @@ final class AppModel {
             return .tab(.calculator, highlightID: "command-\(id)")
         case "contacts", "contacts-create", "contacts-manage":
             return .tab(.contacts, highlightID: "command-\(id)")
+        case "script-search":
+            return .tab(.scriptCommands, highlightID: "command-script-search")
         case "snippets", "snippet-create", "snippet-manage":
             return .extensionModule(.snippets, highlightID: "command-\(id)")
         case "notepad", "notepad-create", "notepad-search":
@@ -182,7 +184,7 @@ final class AppModel {
         if Self.quicklinkCommandIDs.contains(id) || BuiltInSearchFeature.owner(of: id) != nil { return false }
         switch id {
         case "newChat", "clipboard", "files", "calculator", "conversion", "currency", "calculatorHistory", "snippets", "snippet-create", "snippet-manage", "notepad", "notepad-create", "notepad-search", "windowManagement", "systemActions", "systemSettings", "plugins",
-             "applications", "shortcuts", "contacts", "contacts-create", "contacts-manage":
+             "applications", "shortcuts", "contacts", "contacts-create", "contacts-manage", "script-search":
             return false
         case "windows": return false
         default:
@@ -239,7 +241,7 @@ final class AppModel {
 
     // Standalone regression harnesses inject fake registrations without starting AppDelegate.
     #if DEBUG
-    @ObservationIgnored var onScriptOutput: ((ScriptCommand, ScriptCommandRunner.Output) -> Void)?
+    @ObservationIgnored var onScriptOutput: ((ScriptPresentation) -> Void)?
     @ObservationIgnored var onHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onWindowSearchHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onClipboardHotKeyChange: ((UInt32, UInt32) -> Bool)?

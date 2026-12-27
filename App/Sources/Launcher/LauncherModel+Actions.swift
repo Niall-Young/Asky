@@ -94,6 +94,11 @@ extension LauncherModel {
                 return true
             }
         }
+        if selectedActionResult?.target.kind == "script",
+           let operation = ScriptOperation.allCases.first(where: { $0.shortcut.matches(event) }) {
+            if !event.isARepeat { performLauncherAction(operation.action) }
+            return true
+        }
         if let operation = snippetOperations.first(where: { $0.shortcut.matches(event) }),
            selectedActionResult?.target.kind == "snippet" || filter == .snippets {
             if !event.isARepeat { performSnippetOperation(operation) }
@@ -364,7 +369,7 @@ extension LauncherModel {
             if hasScope && currentAICapabilityTag(includingSelection: false) != nil { return .menu }
             return .direct(LauncherAction(title: "关闭窗口", icon: "xmark", shortcut: nil, kind: .closeWindow, group: .process))
         }
-        if (ScriptLauncherDomain.owns(result) || kind == SettingsPageCommands.resultKind),
+        if (ScriptLauncherDomain.owns(result) || ScriptLauncherDomain.isSearchEntry(result) || kind == SettingsPageCommands.resultKind),
            commandLinkURL(for: result) != nil { return .menu }
         if result.actions.count > 2 { return .menu }
         // Ranked commands have both a deep link and pinning controls.
@@ -578,6 +583,8 @@ extension LauncherModel {
             }
         }
         switch action.kind {
+        case .script(let operation):
+            performScriptOperation(operation)
         case .calendar(let operation):
             performCalendarOperation(operation)
         case .createContact:

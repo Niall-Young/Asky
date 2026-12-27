@@ -260,6 +260,7 @@ struct LauncherView: View {
         if let title = model.pluginScope?.command.title { return title }
         if model.filter == .colorHistory { return L10n.text("取色历史") }
         if model.filter == .notepadSearch { return L10n.text("搜索笔记") }
+        if model.filter == .scriptSearch { return L10n.text("搜索快捷脚本") }
         if model.filter != .all { return L10n.text(model.filter.title, table: .launcher, comment: "Launcher filter") }
         if model.isTerminalScope { return L10n.text("终端命令") }
         if model.isTabScope { return L10n.text("搜索开启的标签页") }
@@ -305,6 +306,8 @@ struct LauncherView: View {
                 TerminalOutputView(session: t, stop: model.stopTerminal)
             } else if let session = model.pluginUI, let page = session.page {
                 PluginContentView(model: model, session: session, page: page)
+            } else if model.filter == .scriptSearch && model.scriptScope == nil {
+                ScriptCommandBrowser(model: model)
             } else if model.filter == .snippets {
                 SnippetBrowser(model: model)
             } else if model.filter == .notepadSearch {
@@ -348,7 +351,7 @@ struct LauncherView: View {
 
     @ViewBuilder private var commandIcon: some View {
         if model.scriptScope != nil {
-            LauncherFunctionIcon(kind: .script)
+            LauncherListGlyph(symbol: ScriptLauncherDomain.listGlyph)
         } else if let quicklink = model.quicklinkScope {
             QuicklinkArtwork(item: quicklink)
         } else if let entry = model.pluginScope {

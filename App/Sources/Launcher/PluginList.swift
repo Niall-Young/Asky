@@ -11,7 +11,7 @@ protocol PluginListRow: Identifiable where ID == String {
 }
 
 extension Snippet: PluginListRow {
-    static let listGlyph = "list-check-3"
+    static let listGlyph = "news"
 
     var listIcon: PluginIcon? { nil }
     var listTitle: String { name }
@@ -24,6 +24,18 @@ extension PluginPage.Item: PluginListRow {
     var listTitle: String { title }
     var listSubtitle: String? { subtitle }
     var listGroup: String? { section }
+}
+
+struct LauncherListGlyph: View {
+    let symbol: String
+
+    var body: some View {
+        Image(mingCute: symbol, size: 18)
+            .foregroundStyle(ThemeColor.kIconSubtle)
+            .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
+            .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 6))
+            .accessibilityHidden(true)
+    }
 }
 
 struct LauncherListDetail<ListContent: View, Detail: View>: View {
@@ -103,11 +115,7 @@ struct PluginList<Row: PluginListRow, Menu: View>: View {
                     .foregroundStyle(ThemeColor.kIcon)
                     .accessibilityHidden(true)
             } else if let boxSymbol {
-                Image(mingCute: boxSymbol, size: 18)
-                    .foregroundStyle(ThemeColor.kIconSubtle)
-                    .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
-                    .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 6))
-                    .accessibilityHidden(true)
+                LauncherListGlyph(symbol: boxSymbol)
             }
             Text(item.listTitle)
                 .font(LauncherTypography.rowTitle)
@@ -149,6 +157,7 @@ struct PluginList<Row: PluginListRow, Menu: View>: View {
                 menu(item)
             }
             .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("plugin-list-" + item.id)
             .accessibilityAddTraits(selected ? [.isSelected, .isButton] : [.isButton])
             .accessibilityAction { selection = index; submit() }
     }
