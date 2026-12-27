@@ -222,6 +222,10 @@ enum GUICrashSmokeRegression {
         precondition(SettingsSearchIndex.search(L10n.text("配置分屏指令与快捷键"), app: app).contains {
             $0.id == "windows-commands" && $0.destination == .extensionPath([.module(.windows), .windowTilingCommands])
         })
+        precondition(SettingsSearchIndex.search("SKILL.md", app: app).contains { $0.destination == .tab(.aiCapabilities) })
+        let cliMatches = SettingsSearchIndex.search("cli", app: app)
+        precondition(!cliMatches.contains { $0.destination == .tab(.aiCapabilities) })
+        precondition(cliMatches.contains { $0.destination == .extensionModule(.terminal) })
         precondition(SettingsSidebarGroup.intelligence.tabs.contains(.voiceInput))
         precondition(SettingsSearchIndex.search("ASR", app: app).contains { $0.destination == .tab(.voiceInput) })
         precondition(!SettingsTab.allCases.contains(.builtIn) && !SettingsPageCommands.allTabs.contains(.builtIn))

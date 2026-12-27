@@ -75,9 +75,9 @@ Asky 使用 SwiftUI 和 AppKit 构建，支持 8 种界面语言与 macOS 26+ �
 ### 插件、Skills 与双向 MCP
 
 - **插件**可从本地或 GitHub Release 安装和更新，发布包通过 SHA-256 校验。[API v4](docs/plugin-ui.md) 将 TSX 组件渲染为原生界面，[API v2](docs/plugins.md) 支持原生可执行插件。浏览[全部示例](examples/plugins/)，从[静态列表](examples/plugins/symbols/symbols.json)、[交互表单](examples/plugins/studio/src/index.tsx)或 [Swift 插件](examples/plugins/native-echo/asky-plugin.json)开始。
-- **本机 Skills 与 CLI**　Asky 自动发现 `~/.agents/skills`、`~/.codex/skills` 和 `~/.claude/skills` 下的技能，按需读取 `SKILL.md`。可分别授权 `gh`、`orca`、`lark-cli` 等命令。Asky 根据参数识别只读操作，直接调用程序，无需 Shell。
+- **本机 Skills**　Asky 自动发现 `~/.agents/skills`、`~/.codex/skills` 和 `~/.claude/skills` 下的技能，按需读取 `SKILL.md`。在「设置 › AI 能力」中管理目录和技能开关。已启用的技能可按智能体执行权限调用本机命令，Asky 会从登录 Shell 的 PATH 和常用安装目录查找程序。
 - **接入外部 MCP**　内置 AI 可通过 stdio、Streamable HTTP 或 SSE 调用工具。远程服务支持 OAuth，令牌保存在钥匙串。启用超过 24 个工具时，Asky 按需检索加载。
-- **向外提供 Asky 能力**　通过 `asky-mcp` 一键连接 Claude Code、Claude Desktop、Cursor、Codex 或 OpenCode。按客户端管理五组权限，涵盖内容与效率、操控与状态、个人敏感数据、扩展与命令行，以及 Apple 与系统原生能力。所有外部写操作均需在 Asky 原生弹窗中确认。
+- **向外提供 Asky 能力**　通过 `asky-mcp` 一键连接 Claude Code、Claude Desktop、Cursor、Codex 或 OpenCode。按客户端管理五组权限，涵盖内容与效率、操控与状态、个人敏感数据、扩展与联网，以及 Apple 与系统原生能力。所有外部写操作均需在 Asky 原生弹窗中确认。
 
 ### 安装与快速配置
 
@@ -236,9 +236,9 @@ Built with SwiftUI and AppKit, Asky supports eight interface languages and Liqui
 ### Plugins, Skills & MCP
 
 - **Plugins** install and update locally or from GitHub Releases with SHA-256 verification. [API v4](docs/plugin-ui.md) renders TSX components as native views. [API v2](docs/plugins.md) runs native executables. Explore [all examples](examples/plugins/), including a [static list](examples/plugins/symbols/symbols.json), [interactive forms](examples/plugins/studio/src/index.tsx), and a [Swift plugin](examples/plugins/native-echo/asky-plugin.json).
-- **Local Skills and CLIs** are available to the assistant. Asky scans `~/.agents/skills`, `~/.codex/skills`, and `~/.claude/skills`, reading each `SKILL.md` on demand. Authorize commands such as `gh`, `orca`, or `lark-cli` individually. Asky checks arguments for read-only operations and passes them directly to the executable without a shell.
+- **Local Skills.** Asky scans `~/.agents/skills`, `~/.codex/skills`, and `~/.claude/skills`, reading each `SKILL.md` on demand. Manage folders and enable skills in Settings › AI Capabilities. Skill commands follow the agent’s approval settings. Asky finds executables in your login shell’s PATH and common installation folders.
 - **Connect external MCP servers** over stdio, Streamable HTTP, or SSE. Remote servers support OAuth with tokens stored in Keychain. When more than 24 tools are enabled, Asky looks them up on demand.
-- **Expose Asky to other clients** through `asky-mcp`. Connect Claude Code, Claude Desktop, Cursor, Codex, or OpenCode in one click. Grant each client access across five groups covering productivity, controls and status, sensitive data, extensions and CLI tools, and Apple apps and system services. Every external write requires confirmation in a native Asky dialog.
+- **Expose Asky to other clients** through `asky-mcp`. Connect Claude Code, Claude Desktop, Cursor, Codex, or OpenCode in one click. Grant each client access across five groups covering productivity, controls and status, sensitive data, extensions and web access, and Apple apps and system services. Every external write requires confirmation in a native Asky dialog.
 
 ### Installation & Setup
 

@@ -598,7 +598,7 @@
 "技能未启用或不存在：%@" = "Skill is disabled or missing: %@";
 "技能文件不存在或路径无效：%@" = "Skill file is missing or the path is invalid: %@";
 "读取已安装技能的完整说明或其附带文件" = "Read the full instructions of an installed skill or one of its files";
-"运行本机命令行工具 %@。参数按 argv 数组传入，不经过 shell，不支持管道、重定向或通配符；不确定用法时先运行 --help 或读取对应技能" = "Run the local command-line tool %@. Pass arguments as an argv array; no shell, pipes, redirection or globbing. If unsure, run --help or read the related skill first";
+"在已启用的技能目录中运行本机命令，参数按数组传入，不经过 Shell" = "Run a local command in an enabled skill’s folder. Pass arguments as an array without a shell";
 "命令参数必须是字符串数组" = "Command arguments must be an array of strings";
 "命令参数过长" = "Command arguments are too long";
 "工作目录不存在：%@" = "Working directory does not exist: %@";
@@ -623,7 +623,7 @@
 "会话：%@" = "Conversation: %@";
 "修改已有快速链接的名称、链接模板或关键词" = "Update an existing Quicklink's name, template, or keyword";
 "列出 Asky 中近期保存的 AI 对话会话列表" = "List recent AI conversations saved in Asky";
-"列出 Asky 已安装的插件、已启用技能（Skills）及已授权命令行工具清单" = "List installed Asky plugins, enabled Skills, and authorized CLI tools";
+"列出 Asky 已安装的插件和技能" = "List installed Asky plugins and skills";
 "列出或按关键词搜索 Asky 内置记事本中的所有笔记" = "List or search notes in Asky's built-in Notepad";
 "删除指定的 Asky 记事本笔记" = "Delete a specified Asky Notepad note";
 "删除指定的快速链接" = "Delete a specified Quicklink";

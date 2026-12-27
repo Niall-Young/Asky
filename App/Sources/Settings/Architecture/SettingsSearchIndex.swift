@@ -249,7 +249,7 @@ enum SettingsSearchIndex {
         items.append(SettingsSearchItem(
             id: "ai-capabilities", title: SettingsTab.aiCapabilities.title,
             breadcrumb: SettingsSidebarGroup.intelligence.title, iconAsset: SettingsTab.aiCapabilities.iconAsset,
-            keywords: ["AI", "skill", "skills", "cli", "技能", "命令行", "lark-cli", "orca", "飞书"],
+            keywords: ["AI", "skill", "skills", "SKILL.md", loc("技能目录"), loc("添加技能目录"), loc("已发现的技能")],
             destination: .tab(.aiCapabilities)
         ))
         let modelCrumb = SettingsTab.model.title

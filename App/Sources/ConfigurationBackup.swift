@@ -320,6 +320,7 @@ struct AskyConfigurationBackup: Codable, Equatable, Sendable {
     var preferences: SettingsPreferences
     var snippets: [Snippet]
     var modelProfiles: BackupModelProfileCatalog
+    var aiCapabilities: AICapabilitySettings?
 
     init(
         schemaVersion: Int = 1,
@@ -328,7 +329,8 @@ struct AskyConfigurationBackup: Codable, Equatable, Sendable {
         appSettings: BackupAppSettings,
         preferences: SettingsPreferences,
         snippets: [Snippet],
-        modelProfiles: BackupModelProfileCatalog
+        modelProfiles: BackupModelProfileCatalog,
+        aiCapabilities: AICapabilitySettings? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.exportedAt = exportedAt
@@ -337,6 +339,7 @@ struct AskyConfigurationBackup: Codable, Equatable, Sendable {
         self.preferences = preferences
         self.snippets = snippets
         self.modelProfiles = modelProfiles
+        self.aiCapabilities = aiCapabilities
     }
 
     init(from decoder: Decoder) throws {
@@ -359,6 +362,10 @@ struct AskyConfigurationBackup: Codable, Equatable, Sendable {
         appSettings = try c.decode(BackupAppSettings.self, forKey: .appSettings)
         preferences = try c.decode(SettingsPreferences.self, forKey: .preferences)
         snippets = try c.decodeIfPresent([Snippet].self, forKey: .snippets) ?? []
+        enum LegacyKey: String, CodingKey { case capabilities = "ai.capabilities" }
+        let legacy = try decoder.container(keyedBy: LegacyKey.self)
+        aiCapabilities = try c.decodeIfPresent(AICapabilitySettings.self, forKey: .aiCapabilities)
+            ?? legacy.decodeIfPresent(AICapabilitySettings.self, forKey: .capabilities)
         modelProfiles = try c.decodeIfPresent(BackupModelProfileCatalog.self, forKey: .modelProfiles) ?? BackupModelProfileCatalog()
     }
 }
@@ -456,6 +463,7 @@ enum ConfigurationBackupCodec {
         root["appSettings"] = (root["appSettings"] as? [String: Any])?.filter { settingsKeys.contains($0.key) }
         root["preferences"] = (root["preferences"] as? [String: Any])?.filter { preferenceKeys.contains($0.key) }
         if !sections.contains(.snippets) { root.removeValue(forKey: "snippets") }
+        if !sections.contains(.agent) { root.removeValue(forKey: "aiCapabilities") }
         if !sections.contains(.models) { root.removeValue(forKey: "modelProfiles") }
         return try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
     }
@@ -571,6 +579,13 @@ enum ConfigurationBackupCodec {
         try validatePreferences(backup.preferences)
         try validateSnippets(backup.snippets)
         try validateModelProfiles(backup.modelProfiles)
+        if let skills = backup.aiCapabilities {
+            try validateCollectionCount(skills.skillDirectories.count, field: "aiCapabilities.skillDirectories")
+            for path in skills.skillDirectories {
+                try validateSafePath(path, field: "aiCapabilities.skillDirectories")
+            }
+            try validateStringSet(Set(skills.disabledSkills), field: "aiCapabilities.disabledSkills")
+        }
     }
 
     private static func validateAppSettings(_ settings: BackupAppSettings) throws {
@@ -968,7 +983,8 @@ enum ConfigurationBackupService {
             appSettings: BackupAppSettings(from: app.settings),
             preferences: app.preferences,
             snippets: app.snippets,
-            modelProfiles: BackupModelProfileCatalog(from: app.modelProfileCatalog)
+            modelProfiles: BackupModelProfileCatalog(from: app.modelProfileCatalog),
+            aiCapabilities: app.store.codableSetting(AICapabilityManager.settingsKey, as: AICapabilitySettings.self)
         )
     }
 
@@ -1096,6 +1112,14 @@ enum ConfigurationBackupService {
         do {
             if !sections.settingsKeys.isEmpty { try write(target.settings, for: AppSettings.key) }
             if !sections.preferenceKeys.isEmpty { try write(target.preferences, for: SettingsPreferences.key) }
+            if sections.contains(.agent), var skills = backup.aiCapabilities {
+                let key = AICapabilityManager.settingsKey
+                if mode == .merge, let current = app.store.codableSetting(key, as: AICapabilitySettings.self) {
+                    skills.skillDirectories = mergeUnique(current.skillDirectories, with: skills.skillDirectories)
+                    skills.disabledSkills = mergeUnique(current.disabledSkills, with: skills.disabledSkills)
+                }
+                try write(skills, for: key)
+            }
             if sections.contains(.models) {
                 try write(target.modelCatalog, for: ModelSettings.profilesKey)
                 if let config = target.modelCatalog.activeProfile?.configuration {

@@ -6,23 +6,26 @@ import DirectActions
 /// Confined to a worker queue. Short poll intervals bound cancellation even if the CLI
 /// never reads its stdin or ignores SIGTERM. Callers opting into stderr must drain it and scrub diagnostics.
 package final class LocalAIProcess {
-    package static var searchPath: [String] {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let inherited = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
-        let nodeBins = ["/.nvm/versions/node", "/.local/share/fnm/node-versions", "/Library/Application Support/fnm/node-versions"]
-            .flatMap { root -> [String] in
-                let versions = (try? FileManager.default.contentsOfDirectory(atPath: home + root)) ?? []
-                return versions.sorted { $0.compare($1, options: .numeric) == .orderedDescending }
-                    .map { home + root + "/" + $0 + (root.contains("fnm") ? "/installation/bin" : "/bin") }
-            }
-        return inherited.filter { $0.hasPrefix("/") } + [
-            home + "/.local/bin", home + "/.opencode/bin", home + "/.bun/bin",
-            home + "/.npm-global/bin", "/opt/homebrew/bin", "/usr/local/bin",
-            "/Applications/Codex.app/Contents/Resources", "/Applications/ChatGPT.app/Contents/Resources",
-            home + "/.volta/bin", home + "/.cargo/bin", home + "/.local/share/uv/bin",
-            "/usr/bin", "/bin"
-        ] + nodeBins
+    // Interactive login reads .zshrc as well as the profile. Ignore banners and logout output.
+    static let loadLoginPath = Task.detached(priority: .utility) {
+        let shell = ProcessInfo.processInfo.environment["SHELL"] ?? ""
+        let paths = await probeLoginPath(shell: shell.hasPrefix("/") ? shell : "/bin/zsh")
+        TerminalRunner.loginDirectories.withLock { $0 = paths }
     }
+
+    static func probeLoginPath(shell: String, environment: [String: String] = TerminalRunner.sanitizedEnvironment()) async -> [String] {
+        let bash = shell.hasSuffix("/bash") ? #"if [ -r "$HOME/.bashrc" ]; then . "$HOME/.bashrc"; fi; "# : ""
+        let command = bash + #"/usr/bin/printf '\0'; /usr/bin/printenv PATH; /usr/bin/printf '\0'"#
+        guard let result = try? await PluginProcess.command(shell, ["-ilc", command],
+            cwd: FileManager.default.homeDirectoryForCurrentUser, seconds: 1.5, environment: environment),
+            result.exitCode == 0 else { return [] }
+        let fields = result.stdout.components(separatedBy: "\0")
+        guard fields.count >= 3 else { return [] }
+        return fields[fields.count - 2].split(separator: "\n").first?.split(separator: ":")
+            .filter { $0.hasPrefix("/") }.map(String.init) ?? []
+    }
+
+    package static var searchPath: [String] { TerminalRunner.searchPath }
 
     package let workspace: URL
     let executable: URL

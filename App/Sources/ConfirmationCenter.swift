@@ -38,7 +38,7 @@ final class ConfirmationCenter {
     }
 
     static func allowsSessionApproval(for request: ConfirmationRequest) -> Bool {
-        isInlineAgentRequest(request) && !isDeleteTool(request.tool)
+        isInlineAgentRequest(request) && request.tool != AICapabilityManager.skillRunToolName && !isDeleteTool(request.tool)
     }
 
     static func title(for request: ConfirmationRequest) -> String {
@@ -80,6 +80,7 @@ final class ConfirmationCenter {
         case let n where n.hasPrefix("notepad_"): return .notepad
         case let n where n.hasPrefix("memory_"): return .memory
         case let n where n.hasPrefix("maps_"): return .maps
+        case AICapabilityManager.skillRunToolName: return .terminal
         case let n where n.hasPrefix("cli_"): return .terminal
         case let n where n.hasPrefix("mcp_"), let n where n.hasPrefix("plugin_"): return .plugins
         case "web_search", "web_read_page": return .web

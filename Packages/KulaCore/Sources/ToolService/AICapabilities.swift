@@ -3,109 +3,12 @@ import Contracts
 import DirectActions
 import LocalStore
 
-/// How Asky's own AI may run an authorized command-line tool.
-public enum CLIApprovalPolicy: String, Codable, Sendable, CaseIterable {
-    /// Every run shows a native confirmation.
-    case confirm
-    /// Runs directly when the user explicitly asked for it; AI-initiated runs still confirm.
-    case explicitDirect
-    /// Always runs without confirmation. Only for tools the user trusts to be read-only.
-    case direct
-}
-
-public struct AuthorizedCLI: Codable, Sendable, Hashable, Identifiable {
-    public var id: String { command }
-    /// Bare executable name, resolved on Asky's search path at run time (never a shell string).
-    public var command: String
-    public var policy: CLIApprovalPolicy
-    public var enabled: Bool
-    /// Extra environment variable names the user explicitly forwards to this CLI.
-    /// Credential-like names (`ASKY_*`, `*_TOKEN`, `*_SECRET`, `*_API_KEY`, `DYLD_*`) are always stripped.
-    public var allowedEnvKeys: [String]
-    /// Extra argv prefixes the user marks as read-only for this CLI (e.g. `["project", "list"]`).
-    public var readOnlyArgumentPrefixes: [[String]]
-
-    public init(command: String, policy: CLIApprovalPolicy = .confirm, enabled: Bool = true,
-                allowedEnvKeys: [String] = [], readOnlyArgumentPrefixes: [[String]] = []) {
-        self.command = command
-        self.policy = policy
-        self.enabled = enabled
-        self.allowedEnvKeys = allowedEnvKeys
-        self.readOnlyArgumentPrefixes = readOnlyArgumentPrefixes
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case command, policy, enabled, allowedEnvKeys, readOnlyArgumentPrefixes
-    }
-
-    // Settings saved before these fields existed must keep decoding.
-    public init(from decoder: Decoder) throws {
-        let fields = try decoder.container(keyedBy: CodingKeys.self)
-        command = try fields.decode(String.self, forKey: .command)
-        policy = try fields.decodeIfPresent(CLIApprovalPolicy.self, forKey: .policy) ?? .confirm
-        enabled = try fields.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
-        allowedEnvKeys = try fields.decodeIfPresent([String].self, forKey: .allowedEnvKeys) ?? []
-        readOnlyArgumentPrefixes = try fields.decodeIfPresent([[String]].self, forKey: .readOnlyArgumentPrefixes) ?? []
-    }
-}
-
-/// Zero-latency local check that recognises purely read-only argv shapes so they can run
-/// without a confirmation prompt. Anything unknown keeps the configured approval policy.
-public enum CLIReadOnlyArguments {
-    /// Single-flag invocations that only print help or version information.
-    public static let informationalFlags: Set<String> = ["--help", "-h", "--version", "-V", "-v", "version", "help"]
-
-    /// Built-in read-only subcommand prefixes per executable name.
-    public static let builtInPrefixes: [String: [[String]]] = [
-        "git": [["status"], ["log"], ["diff"], ["show"], ["blame"], ["rev-parse"], ["ls-files"], ["describe"]],
-        "gh": [["pr", "view"], ["pr", "list"], ["pr", "status"], ["pr", "diff"], ["pr", "checks"],
-               ["issue", "view"], ["issue", "list"], ["issue", "status"],
-               ["repo", "view"], ["run", "list"], ["run", "view"], ["auth", "status"]],
-        "orca": [["list"], ["status"]],
-    ]
-
-    /// Options that can write files, open a browser or execute helpers even under a read-only subcommand.
-    static let sideEffectOptions: [String] = [
-        "--output", "--ext-diff", "--textconv", "--exec", "--web", "-w", "--edit", "--delete", "--force",
-    ]
-
-    public static func isReadOnly(command: String, arguments: [String], extraPrefixes: [[String]] = []) -> Bool {
-        let name = (command as NSString).lastPathComponent.lowercased()
-        if arguments.count == 1, informationalFlags.contains(arguments[0]) { return true }
-        // `<subcommand words> --help` prints help without executing the subcommand.
-        if let last = arguments.last, last == "--help" || last == "-h",
-           arguments.count <= 4, arguments.dropLast().allSatisfy(isPlainWord) {
-            return true
-        }
-        guard !arguments.isEmpty,
-              !arguments.contains(where: hasSideEffectOption) else { return false }
-        let prefixes = (builtInPrefixes[name] ?? []) + extraPrefixes.filter { !$0.isEmpty }
-        return prefixes.contains { prefix in
-            arguments.count >= prefix.count && zip(prefix, arguments).allSatisfy { $0 == $1 }
-        }
-    }
-
-    private static func isPlainWord(_ argument: String) -> Bool {
-        !argument.isEmpty && !argument.hasPrefix("-") && !argument.contains("=")
-            && argument.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
-    }
-
-    private static func hasSideEffectOption(_ argument: String) -> Bool {
-        sideEffectOptions.contains { option in
-            argument == option || argument.hasPrefix(option + "=")
-        }
-    }
-}
-
 public struct AICapabilitySettings: Codable, Sendable, Hashable {
     public var skillDirectories: [String]
     public var disabledSkills: [String]
-    public var clis: [AuthorizedCLI]
-    public init(skillDirectories: [String] = [],
-                disabledSkills: [String] = [], clis: [AuthorizedCLI] = []) {
+    public init(skillDirectories: [String] = [], disabledSkills: [String] = []) {
         self.skillDirectories = skillDirectories
         self.disabledSkills = disabledSkills
-        self.clis = clis
     }
 }
 
@@ -118,15 +21,13 @@ public struct AISkill: Sendable, Hashable, Identifiable {
     public var enabled: Bool
 }
 
-/// Lets Asky's AI reuse the skills and command-line tools already on this Mac without
+/// Lets Asky's AI reuse the skills already on this Mac without
 /// dedicated plugins. Only a short catalogue enters the prompt; full skill text is read on demand.
 public actor AICapabilityManager {
     public static let settingsKey = "ai.capabilities"
     public static let skillReadToolName = "skill_read"
-    public static let cliToolPrefix = "cli_"
+    public static let skillRunToolName = "skill_run"
     public static let defaultSkillDirectories = ["~/.agents/skills", "~/.codex/skills", "~/.claude/skills"]
-    /// Common tools offered as one-click suggestions when installed but not yet authorized.
-    public static let suggestedCommands = ["lark-cli", "orca", "gh", "ffmpeg", "yt-dlp", "jq"]
     static let maxCatalogSkills = 80
     static let maxSummaryCharacters = 160
     static let maxSkillBytes = 64 * 1024
@@ -139,9 +40,8 @@ public actor AICapabilityManager {
 
     public init(store: LocalStore) { self.store = store }
 
-    /// Capability tools are offered to Asky's own AI only: never to the launcher or external MCP.
     public static func owns(_ toolName: String) -> Bool {
-        toolName == skillReadToolName || toolName.hasPrefix(cliToolPrefix)
+        toolName == skillReadToolName || toolName == skillRunToolName
     }
 
     // MARK: settings
@@ -156,6 +56,7 @@ public actor AICapabilityManager {
 
     /// The app saves the default skill folders on first launch; the core never scans the home folder on its own.
     public nonisolated func seedDefaultsIfNeeded() {
+        _ = LocalAIProcess.loadLoginPath
         guard store.codableSetting(Self.settingsKey, as: AICapabilitySettings.self) == nil else { return }
         store.setCodableSetting(Self.settingsKey, AICapabilitySettings(skillDirectories: Self.defaultSkillDirectories))
     }
@@ -166,9 +67,12 @@ public actor AICapabilityManager {
 
     /// Absolute path of an executable on Asky's search path, or nil when not installed.
     public nonisolated static func resolve(_ command: String) -> URL? {
+        resolve(command, in: LocalAIProcess.searchPath)
+    }
+
+    static func resolve(_ command: String, in paths: [String]) -> URL? {
         guard isValidCommandName(command) else { return nil }
-        var seen = Set<String>()
-        for directory in LocalAIProcess.searchPath where seen.insert(directory).inserted {
+        for directory in paths {
             let url = URL(fileURLWithPath: directory).appendingPathComponent(command)
             if FileManager.default.isExecutableFile(atPath: url.path),
                (try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true {
@@ -291,26 +195,10 @@ public actor AICapabilityManager {
 
     // MARK: tools
 
-    static func toolName(for command: String) -> String {
-        let slug = command.lowercased().map { $0.isLetter && $0.isASCII || $0.isNumber && $0.isASCII ? String($0) : "_" }.joined()
-        return cliToolPrefix + String(slug.prefix(48))
-    }
-
-    private func enabledCLIs() -> [(tool: String, cli: AuthorizedCLI)] {
-        var used = Set<String>()
-        return settings().clis.filter(\.enabled).compactMap { cli in
-            guard Self.isValidCommandName(cli.command) else { return nil }
-            let name = Self.toolName(for: cli.command)
-            guard used.insert(name).inserted else { return nil }
-            return (name, cli)
-        }
-    }
-
     public func definitions() -> [ToolDefinition] {
-        var defs = enabledCLIs().map { Self.cliDefinition($0.tool, $0.cli) }
         let names = skills().filter(\.enabled).prefix(Self.maxCatalogSkills).map(\.name)
-        if !names.isEmpty { defs.append(Self.skillReadDefinition(names: Array(names))) }
-        return defs
+        guard !names.isEmpty else { return [] }
+        return [Self.skillReadDefinition(names: names), Self.skillRunDefinition]
     }
 
     static func skillReadDefinition(names: [String]) -> ToolDefinition {
@@ -329,60 +217,39 @@ public actor AICapabilityManager {
             source: .plugins, effect: .read, confirmation: .never, externallyExposable: true)
     }
 
-    static func cliDefinition(_ tool: String, _ cli: AuthorizedCLI) -> ToolDefinition {
-        let direct = cli.policy == .direct
-        return ToolDefinition(
-            name: tool,
-            summary: CoreLocalization.format("运行本机命令行工具 %@。参数按 argv 数组传入，不经过 shell，不支持管道、重定向或通配符；不确定用法时先运行 --help 或读取对应技能", cli.command),
+    static let skillRunDefinition = ToolDefinition(
+            name: skillRunToolName,
+            summary: CoreLocalization.text("在已启用的技能目录中运行本机命令，参数按数组传入，不经过 Shell"),
             inputSchema: [
                 "type": "object",
                 "properties": [
+                    "name": ["type": "string", "description": "已启用的技能名称"],
+                    "command": ["type": "string", "description": "可执行文件名，不含路径"],
                     "args": ["type": "array", "items": ["type": "string"], "description": "传给程序的参数，不含程序名本身"],
-                    "cwd": ["type": "string", "description": "可选工作目录，绝对路径或以 ~ 开头，默认用户主目录"],
+                    "cwd": ["type": "string", "description": "可选工作目录，绝对路径或以 ~ 开头，默认技能目录"],
                     "timeoutSeconds": ["type": "integer", "minimum": 1, "maximum": .number(Double(maxTimeout))]
                 ],
-                "required": ["args"],
+                "required": ["name", "command", "args"],
                 "additionalProperties": false
             ],
-            source: .terminal,
-            effect: direct ? .read : .write,
-            writeKind: direct ? nil : .handoff,
-            confirmation: direct ? .never : (cli.policy == .explicitDirect ? .explicitDirectOtherwiseConfirm : .always),
-            externallyExposable: true)
-    }
+            source: .terminal, effect: .write, writeKind: .handoff,
+            confirmation: .always, externallyExposable: false)
 
     public func adapter(named name: String, origin: CallerOrigin) -> (any ToolAdapter)? {
-        switch origin {
-        case .agent, .mcp: break
-        case .launcher: return nil
-        }
-        if name == Self.skillReadToolName {
-            let names = skills().filter(\.enabled).prefix(Self.maxCatalogSkills).map(\.name)
-            guard !names.isEmpty else { return nil }
-            return SkillReadAdapter(definition: Self.skillReadDefinition(names: Array(names)), manager: self)
-        }
-        guard let match = enabledCLIs().first(where: { $0.tool == name }) else { return nil }
-        return CLIAdapter(definition: Self.cliDefinition(match.tool, match.cli), command: match.cli.command,
-                          allowedEnvKeys: match.cli.allowedEnvKeys,
-                          readOnlyPrefixes: match.cli.readOnlyArgumentPrefixes)
+        if case .launcher = origin { return nil }
+        guard let definition = definitions().first(where: { $0.name == name }) else { return nil }
+        if name == Self.skillReadToolName { return SkillReadAdapter(definition: definition, manager: self) }
+        guard case .agent = origin else { return nil }
+        return SkillRunAdapter(definition: definition, manager: self)
     }
 
     /// Compact catalogue for the system prompt. Full skill text is loaded with `skill_read`.
     public func guidance() -> [String] {
-        var blocks: [String] = []
         let skills = skills().filter(\.enabled).prefix(Self.maxCatalogSkills)
-        if !skills.isEmpty {
-            var lines = ["已安装技能目录（Skill）。这里只列出名称与用途，需要时先调用 \(Self.skillReadToolName) 读取完整说明再按说明操作，同一会话读过的无需重复读取："]
-            lines += skills.map { "- \($0.name)：\($0.summary.isEmpty ? "（无描述）" : $0.summary)" }
-            blocks.append(lines.joined(separator: "\n"))
-        }
-        let clis = enabledCLIs()
-        if !clis.isEmpty {
-            var lines = ["已授权的本机命令行工具。用对应工具直接运行，参数为 argv 数组，不经过 shell；技能里给出的命令写法须拆成数组传入："]
-            lines += clis.map { "- \($0.cli.command) → \($0.tool)" }
-            blocks.append(lines.joined(separator: "\n"))
-        }
-        return blocks
+        guard !skills.isEmpty else { return [] }
+        var lines = ["已安装技能目录（Skill）。这里只列出名称与用途，需要时先调用 \(Self.skillReadToolName) 读取完整说明再按说明操作，同一会话读过的无需重复读取。需要执行技能命令时使用 \(Self.skillRunToolName)，将参数拆成数组："]
+        lines += skills.map { "- \($0.name)：\($0.summary.isEmpty ? "（无描述）" : $0.summary)" }
+        return [lines.joined(separator: "\n")]
     }
 }
 
@@ -395,31 +262,11 @@ private struct SkillReadAdapter: ToolAdapter {
     }
 }
 
-struct CLIAdapter: ToolAdapter {
+private struct SkillRunAdapter: ToolAdapter {
     let definition: ToolDefinition
-    let command: String
-    var allowedEnvKeys: [String] = []
-    var readOnlyPrefixes: [[String]] = []
+    let manager: AICapabilityManager
     var executionTimeout: Duration? { .seconds(AICapabilityManager.maxTimeout + 10) }
     var deduplicatesArguments: Bool { false }
-
-    /// Read-only argv shapes skip the confirmation prompt; everything else keeps the configured policy.
-    func isReadOnlyInvocation(_ arguments: JSONValue) -> Bool {
-        guard let raw = arguments["args"]?.arrayValue else { return false }
-        let args = raw.compactMap(\.stringValue)
-        guard args.count == raw.count else { return false }
-        return CLIReadOnlyArguments.isReadOnly(command: command, arguments: args, extraPrefixes: readOnlyPrefixes)
-    }
-
-    /// Minimal child environment: a safe allowlist plus user-forwarded keys, never Asky credentials.
-    static func environment(executable: URL, allowedEnvKeys: [String],
-                            source: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {
-        var environment = TerminalRunner.sanitizedEnvironment(from: source, allowedKeys: allowedEnvKeys)
-        environment["PATH"] = ([executable.deletingLastPathComponent().path] + LocalAIProcess.searchPath).joined(separator: ":")
-        environment["NO_COLOR"] = "1"
-        environment["TERM"] = "dumb"
-        return environment
-    }
 
     struct Invocation {
         var executable: URL
@@ -428,7 +275,12 @@ struct CLIAdapter: ToolAdapter {
         var timeout: Int
     }
 
-    func invocation(_ arguments: JSONValue) throws -> Invocation {
+    func invocation(_ arguments: JSONValue) async throws -> Invocation {
+        let name = arguments["name"]?.stringValue ?? ""
+        guard let skill = await manager.skills().first(where: { $0.enabled && $0.name == name }) else {
+            throw ToolError(.targetNotFound, CoreLocalization.format("技能未启用或不存在：%@", name))
+        }
+        let command = arguments["command"]?.stringValue ?? ""
         guard let raw = arguments["args"]?.arrayValue else {
             throw ToolError(.invalidArguments, CoreLocalization.text("命令参数必须是字符串数组"))
         }
@@ -441,10 +293,11 @@ struct CLIAdapter: ToolAdapter {
         guard args.count <= 256, args.reduce(0, { $0 + $1.utf8.count }) <= 64 * 1024 else {
             throw ToolError(.invalidArguments, CoreLocalization.text("命令参数过长"))
         }
+        await LocalAIProcess.loadLoginPath.value
         guard let executable = AICapabilityManager.resolve(command) else {
             throw ToolError(.unavailable, CoreLocalization.format("未找到可执行程序：%@", command))
         }
-        var cwd = FileManager.default.homeDirectoryForCurrentUser
+        var cwd = skill.directory
         if let path = arguments["cwd"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !path.isEmpty {
             let url = AICapabilityManager.expand(path)
             var isDirectory: ObjCBool = false
@@ -468,17 +321,20 @@ struct CLIAdapter: ToolAdapter {
     }
 
     func preview(_ arguments: JSONValue) async throws -> ConfirmationPreview {
-        let call = try invocation(arguments)
+        let call = try await invocation(arguments)
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let cwd = call.cwd.path.hasPrefix(home) ? "~" + call.cwd.path.dropFirst(home.count) : call.cwd.path
-        return ConfirmationPreview(target: Self.display(command, call.args),
+        return ConfirmationPreview(target: Self.display(call.executable.path, call.args),
                                    changes: [CoreLocalization.format("工作目录：%@", String(cwd))],
-                                   title: CoreLocalization.format("运行 %@", command))
+                                   title: CoreLocalization.format("运行 %@", call.executable.lastPathComponent))
     }
 
     func execute(_ arguments: JSONValue) async throws -> AdapterOutput {
-        let call = try invocation(arguments)
-        let environment = Self.environment(executable: call.executable, allowedEnvKeys: allowedEnvKeys)
+        let call = try await invocation(arguments)
+        var environment = TerminalRunner.sanitizedEnvironment()
+        environment["PATH"] = LocalAIProcess.searchPath.joined(separator: ":")
+        environment["NO_COLOR"] = "1"
+        environment["TERM"] = "dumb"
         let result = try await PluginProcess.command(call.executable.path, call.args, cwd: call.cwd,
                                                      seconds: Double(call.timeout), environment: environment)
         let stdout = Self.clip(result.stdout, AICapabilityManager.maxStdoutBytes)

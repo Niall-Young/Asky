@@ -598,7 +598,7 @@
 "技能未启用或不存在：%@" = "Skill désactivé ou introuvable : %@";
 "技能文件不存在或路径无效：%@" = "Fichier de skill introuvable ou chemin invalide : %@";
 "读取已安装技能的完整说明或其附带文件" = "Lire les instructions complètes d’un skill installé ou l’un de ses fichiers";
-"运行本机命令行工具 %@。参数按 argv 数组传入，不经过 shell，不支持管道、重定向或通配符；不确定用法时先运行 --help 或读取对应技能" = "Exécute l’outil local %@. Passez les arguments sous forme de tableau argv ; pas de shell, de pipes, de redirections ni de jokers. En cas de doute, lancez --help ou lisez le skill associé";
+"在已启用的技能目录中运行本机命令，参数按数组传入，不经过 Shell" = "Exécute une commande locale dans le dossier d’une compétence activée. Passe les arguments sous forme de tableau sans shell";
 "命令参数必须是字符串数组" = "Les arguments doivent être un tableau de chaînes";
 "命令参数过长" = "Les arguments sont trop longs";
 "工作目录不存在：%@" = "Le dossier de travail n’existe pas : %@";
@@ -623,7 +623,7 @@
 "会话：%@" = "Conversation : %@";
 "修改已有快速链接的名称、链接模板或关键词" = "Modifie le nom, le modèle ou le mot-clé d'un lien rapide existant";
 "列出 Asky 中近期保存的 AI 对话会话列表" = "Liste les conversations IA récentes enregistrées dans Asky";
-"列出 Asky 已安装的插件、已启用技能（Skills）及已授权命令行工具清单" = "Liste les extensions installées, compétences activées et outils CLI autorisés dans Asky";
+"列出 Asky 已安装的插件和技能" = "Répertorie les extensions et compétences installées dans Asky";
 "列出或按关键词搜索 Asky 内置记事本中的所有笔记" = "Liste ou recherche des notes dans le Bloc-notes intégré d'Asky";
 "删除指定的 Asky 记事本笔记" = "Supprime une note spécifiée du Bloc-notes d'Asky";
 "删除指定的快速链接" = "Supprime un lien rapide spécifié";

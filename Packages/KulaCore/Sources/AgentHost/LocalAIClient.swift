@@ -3,7 +3,7 @@ import Foundation
 import os
 import ToolService
 
-/// One private working directory per probe or completion. Never invoke a login shell.
+/// One private working directory per probe or completion. Launch the provider directly.
 struct LocalAIClient: Sendable {
     let provider: LocalAIProvider
     let executable: URL?
@@ -80,13 +80,7 @@ struct LocalAIClient: Sendable {
     static func locate(_ provider: LocalAIProvider) -> URL? {
         let names = provider == .cursor ? ["cursor-agent", "agent"] : [provider.rawValue]
         for name in names {
-            for directory in LocalAIProcess.searchPath {
-                let url = URL(fileURLWithPath: directory).appendingPathComponent(name)
-                if FileManager.default.isExecutableFile(atPath: url.path), url.isFileURL,
-                   (try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true {
-                    return url
-                }
-            }
+            if let url = AICapabilityManager.resolve(name) { return url }
         }
         return nil
     }

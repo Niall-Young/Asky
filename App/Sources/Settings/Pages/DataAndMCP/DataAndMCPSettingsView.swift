@@ -153,7 +153,6 @@ struct DataAndMCPSettingsView: View {
         (.plugins, NSLocalizedString("插件与技能", comment: "")),
         (.web, NSLocalizedString("联网搜索", comment: "")),
         (.maps, NSLocalizedString("路线时间", comment: "")),
-        (.terminal, NSLocalizedString("授权命令行", comment: "")),
         (.calendar, NSLocalizedString("日历", comment: "")),
         (.reminders, NSLocalizedString("提醒事项", comment: "")),
         (.notes, NSLocalizedString("备忘录", comment: "")),
@@ -163,7 +162,7 @@ struct DataAndMCPSettingsView: View {
         (.shortcuts, NSLocalizedString("快捷指令", comment: "")),
     ]
 
-    private static let dataSourcesTabExclusions: Set<DataSourceID> = [.plugins, .web, .terminal]
+    private static let dataSourcesTabExclusions: Set<DataSourceID> = [.plugins, .web]
 
     private var notesFoldersSummary: String {
         if app.settings.notesFolders.isEmpty {
@@ -391,10 +390,10 @@ struct DataAndMCPSettingsView: View {
         ),
         MCPCapabilityGroup(
             id: "extensions",
-            titleKey: "扩展、联网与命令行",
+            titleKey: "扩展与联网",
             detailKey: nil,
             isSensitive: false,
-            sources: [.plugins, .web, .maps, .terminal]
+            sources: [.plugins, .web, .maps]
         ),
         MCPCapabilityGroup(
             id: "appleNative",

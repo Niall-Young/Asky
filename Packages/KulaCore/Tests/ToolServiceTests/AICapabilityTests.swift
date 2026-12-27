@@ -104,28 +104,71 @@ import LocalStore
         #expect(value["content"] == "local")
     }
 
-    @Test func extremeCLITimeoutsAreBounded() throws {
-        let definition = AICapabilityManager.cliDefinition("cli_echo", .init(command: "echo", policy: .confirm))
-        let adapter = CLIAdapter(definition: definition, command: "echo")
-        for n in [1e30, -1e30, Double.nan, .infinity, -.infinity] {
-            let call = try adapter.invocation(["args": [], "timeoutSeconds": .number(n)])
-            #expect(call.timeout == (n.isFinite ? (n > 0 ? AICapabilityManager.maxTimeout : 1) : AICapabilityManager.defaultTimeout))
-        }
+    @Test func legacyCapabilitiesIgnoreOldCommandGrantsWithoutResettingSkills() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LocalStore(root: root)
+        let manager = AICapabilityManager(store: store)
+        let legacy = #"{"skillDirectories":["~/Skills"],"disabledSkills":["old"],"clis":[{"command":"echo","policy":"direct"},{"policy":"unknown"}]}"#
+        store.setSetting(AICapabilityManager.settingsKey, legacy)
+        manager.seedDefaultsIfNeeded()
+        let saved = await manager.settings()
+        #expect(saved == AICapabilitySettings(skillDirectories: ["~/Skills"], disabledSkills: ["old"]))
+        #expect(!AICapabilityManager.owns("cli_echo"))
+        #expect(await manager.guidance().allSatisfy { !$0.contains("cli_echo") })
+        await manager.update(saved)
+        #expect(store.setting(AICapabilityManager.settingsKey)?.contains("clis") == false)
     }
 
-    @Test func cancelTerminalRequestsIncludesDynamicallyResolvedCLI() async throws {
-        let store = try LocalStore(inMemoryWithRoot: FileManager.default.temporaryDirectory)
+    @Test func loginPathReadsInteractiveStartupAndResolvesExecutableSymlinks() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let bin = root.appending(path: "custom bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: bin.appending(path: "demo-cli"), withDestinationURL: URL(filePath: "/bin/echo"))
+        try "echo banner; echo warning >&2; export PATH=\"\(bin.path):.:relative::/usr/bin:/bin\"".write(
+            to: root.appending(path: ".zshrc"), atomically: true, encoding: .utf8)
+        let env = ["HOME": root.path, "ZDOTDIR": root.path, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]
+        let paths = await LocalAIProcess.probeLoginPath(shell: "/bin/zsh", environment: env)
+        #expect(paths == [bin.path, "/usr/bin", "/bin"])
+        #expect(AICapabilityManager.resolve("demo-cli", in: paths)?.lastPathComponent == "demo-cli")
+        #expect(AICapabilityManager.resolve("../bin/sh", in: paths) == nil)
+        #expect(await LocalAIProcess.probeLoginPath(shell: "/nonexistent", environment: env).isEmpty)
+        await LocalAIProcess.loadLoginPath.value
+        let merged = LocalAIProcess.searchPath
+        #expect(Set(merged).count == merged.count)
+        #expect(merged.contains(FileManager.default.homeDirectoryForCurrentUser.path + "/go/bin"))
+        #expect(merged.contains("/opt/homebrew/bin"))
+    }
+
+    @Test func loginPathTimesOutAndDiscardsPartialOutput() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try "/bin/sleep 20".write(to: root.appending(path: ".zshrc"), atomically: true, encoding: .utf8)
+        let start = ContinuousClock.now
+        let paths = await LocalAIProcess.probeLoginPath(shell: "/bin/zsh", environment: ["ZDOTDIR": root.path, "HOME": root.path])
+        #expect(paths.isEmpty)
+        #expect(start.duration(to: .now) < .seconds(5))
+    }
+
+    @Test func cancellingTerminalApprovalStopsSkillCommand() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try makeSkill(root, folder: "demo", body: "Use echo.")
         let (prompt, prompts) = AsyncStream<Void>.makeStream()
         let (resume, decisions) = AsyncStream<Void>.makeStream()
-        let service = ToolService(store: store, policy: { PolicySnapshot(enabledSources: []) }, presenter: { _ in
+        let service = ToolService(store: try LocalStore(inMemoryWithRoot: root),
+                                  policy: { PolicySnapshot(enabledSources: []) }, presenter: { _ in
             prompts.yield(())
             for await _ in resume { break }
             return .approved
         })
-        await service.capabilities.update(.init(skillDirectories: [], clis: [.init(command: "echo", policy: .confirm)]))
+        await service.capabilities.update(.init(skillDirectories: [root.path]))
         let pending = Task {
             defer { prompts.finish() }
-            return await service.submit(req("cli_echo", ["args": ["hello"]], origin: .agent(sessionID: "s")))
+            return await service.submit(req("skill_run", ["name": "demo", "command": "echo", "args": ["hello"]],
+                                            origin: .agent(sessionID: "s")))
         }
         for await _ in prompt { break }
         await service.cancelRequests(for: .terminal)
@@ -135,78 +178,37 @@ import LocalStore
         #expect(result.output == nil)
     }
 
-    @Test func externalCLIsRequireWriteAccessAndApproval() throws {
+    @Test func skillCommandRequiresEnabledSkillAndApprovalAndNeverExposesToMCP() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let service = try makeService(root)
-        let def = AICapabilityManager.cliDefinition("cli_echo", .init(command: "echo", policy: .direct))
-        let instance = MCPInstance(name: "test", enabled: true, readOnly: true, sources: [def.source])
-        var policy = PolicySnapshot(enabledSources: [def.source], mcpInstances: [instance.id: instance])
-        let origin = CallerOrigin.mcp(instanceID: instance.id)
-        #expect(service.exposureError(def, origin: origin, policy: policy)?.code == .permissionDenied)
-        policy.mcpInstances[instance.id]?.readOnly = false
-        #expect(service.exposureError(def, origin: origin, policy: policy) == nil)
-        #expect(service.needsConfirmation(def, ActionRequest(tool: def.name, arguments: [:], origin: origin, intent: .explicitRequest)))
-    }
-
-    @Test func directCLIFromWritableMCPStillReachesPresenter() async throws {
-        let store = try LocalStore(inMemoryWithRoot: FileManager.default.temporaryDirectory)
-        let instance = MCPInstance(name: "test", enabled: true, readOnly: false, sources: [.terminal])
+        try makeSkill(root, folder: "demo", body: "Use echo.")
+        let store = try LocalStore(inMemoryWithRoot: root)
+        let instance = MCPInstance(name: "test", enabled: true, readOnly: false, sources: [.terminal, .plugins])
         let service = ToolService(store: store, policy: {
-            PolicySnapshot(enabledSources: [.terminal], mcpInstances: [instance.id: instance])
+            PolicySnapshot(enabledSources: [.terminal, .plugins], mcpInstances: [instance.id: instance])
         }, presenter: { _ in .rejected })
-        await service.capabilities.update(.init(skillDirectories: [], clis: [.init(command: "echo", policy: .direct)]))
-        let result = await service.submit(ActionRequest(tool: "cli_echo", arguments: ["args": ["test"]],
-            origin: .mcp(instanceID: instance.id), intent: .explicitRequest))
-        #expect(result.error?.code == .userRejected)
-    }
-
-    @Test func cliDefinitionsFollowTheApprovalPolicy() {
-        let confirm = AICapabilityManager.cliDefinition("cli_lark_cli", .init(command: "lark-cli", policy: .confirm))
-        #expect(confirm.effect == .write && confirm.confirmation == .always && confirm.externallyExposable)
-        let explicit = AICapabilityManager.cliDefinition("cli_x", .init(command: "x", policy: .explicitDirect))
-        #expect(explicit.confirmation == .explicitDirectOtherwiseConfirm)
-        let direct = AICapabilityManager.cliDefinition("cli_x", .init(command: "x", policy: .direct))
-        #expect(direct.effect == .read && direct.confirmation == .never && direct.externallyExposable)
-        #expect(AICapabilityManager.toolName(for: "lark-cli") == "cli_lark_cli")
-        #expect(!AICapabilityManager.isValidCommandName("rm -rf"))
-        #expect(!AICapabilityManager.isValidCommandName("../bin/sh"))
-        #expect(AICapabilityManager.isValidCommandName("yt-dlp"))
-    }
-
-    @Test func authorizedCLIRunsWithoutAShellAndOnlyForAsky() async throws {
-        let root = FileManager.default.temporaryDirectory.appending(path: "asky-cli-" + UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let service = try makeService(root)
-        await service.capabilities.update(.init(skillDirectories: [], clis: [
-            .init(command: "echo", policy: .direct), .init(command: "false", policy: .direct)
-        ]))
         let agent = CallerOrigin.agent(sessionID: "s")
-        let names = await service.definitions(for: agent).map(\.name)
-        #expect(names.contains("cli_echo") && !names.contains("skill_read"))
-
-        let echoed = await service.submit(ActionRequest(tool: "cli_echo", arguments: ["args": ["hi", "$HOME", "a;b"]],
-                                                        origin: agent, intent: .explicitRequest))
-        #expect(echoed.status == .completed)
-        #expect(echoed.output?["stdout"] == "hi $HOME a;b\n")
-
-        let failed = await service.submit(ActionRequest(tool: "cli_false", arguments: ["args": []], origin: agent, intent: .explicitRequest))
-        #expect(failed.status == .failed)
-
-        let launcher = await service.submit(ActionRequest(tool: "cli_echo", arguments: ["args": ["x"]], origin: .launcher, intent: .explicitRequest))
-        #expect(launcher.status != .completed)
-        #expect(await service.definitions(for: .launcher).allSatisfy { !AICapabilityManager.owns($0.name) })
-        #expect(await service.definitions(for: .mcp(instanceID: "any")).allSatisfy { !AICapabilityManager.owns($0.name) })
-    }
-
-    @Test func confirmPolicyAsksBeforeRunning() async throws {
-        let root = FileManager.default.temporaryDirectory.appending(path: "asky-cli-" + UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let service = try makeService(root)
-        await service.capabilities.update(.init(skillDirectories: [], clis: [.init(command: "echo", policy: .confirm)]))
-        let result = await service.submit(ActionRequest(tool: "cli_echo", arguments: ["args": ["hi"]],
-                                                        origin: .agent(sessionID: "s"), intent: .explicitRequest))
-        #expect(result.status == .rejected)
-        #expect(result.output == nil)
+        let args: JSONValue = ["name": "demo", "command": "echo", "args": ["hi", "$HOME", "a;b"]]
+        let request = ActionRequest(tool: "skill_run", arguments: args, origin: agent, intent: .explicitRequest)
+        #expect(await service.submit(request).status == .failed)
+        await service.capabilities.update(.init(skillDirectories: [root.path]))
+        #expect(await service.definitions(for: agent).map(\.name).contains("skill_run"))
+        for origin in [CallerOrigin.launcher, .mcp(instanceID: instance.id)] {
+            #expect(await service.definitions(for: origin).allSatisfy { $0.name != "skill_run" })
+            #expect(await service.capabilities.adapter(named: "skill_run", origin: origin) == nil)
+        }
+        let denied = await service.submit(req("skill_run", args, origin: agent))
+        #expect(denied.error?.code == .userRejected)
+        let single = ToolService(store: store, policy: { PolicySnapshot(enabledSources: [.terminal]) },
+                                 presenter: { _ in .approvedForSession })
+        #expect(await single.submit(req("skill_run", args, origin: agent)).status == .completed)
+        #expect(await single.hasSessionApproval(sessionID: "s", toolName: "skill_run") == false)
+        let allowed = ToolService(store: store, policy: {
+            PolicySnapshot(enabledSources: [.terminal], approvalMode: .fullAccess)
+        }, presenter: { _ in .rejected })
+        let result = await allowed.submit(req("skill_run", args, origin: agent))
+        #expect(result.output?["stdout"] == "hi $HOME a;b\n")
+        await allowed.capabilities.update(.init(skillDirectories: [root.path], disabledSkills: ["demo"]))
+        #expect(await allowed.definitions(for: agent).allSatisfy { $0.name != "skill_run" })
     }
 }

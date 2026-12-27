@@ -121,7 +121,7 @@ struct TerminalExtensionDescriptor: SettingsExtensionDescriptor {
                 title: L10n.text("执行命令的终端"),
                 breadcrumb: moduleBreadcrumb(hubBreadcrumb: hubBreadcrumb),
                 iconAsset: iconAsset,
-                keywords: ["终端", "工作目录", "触发指令", "terminal", "shell", app.settings.terminalCommandKeyword, app.preferences.terminalHotKey?.label ?? "", "快捷键"],
+                keywords: ["终端", "工作目录", "触发指令", "terminal", "shell", "cli", "命令行", app.settings.terminalCommandKeyword, app.preferences.terminalHotKey?.label ?? "", "快捷键"],
                 destination: .extensionModule(.terminal)
             ),
         ]

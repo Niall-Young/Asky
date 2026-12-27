@@ -13,6 +13,28 @@ public enum TerminalEvent: Sendable, Equatable {
 /// Runs an explicit, user-submitted command (never from AI without per-command authorization).
 /// Output beyond `memoryLimit` bytes is streamed to a file; only a tail is kept in memory.
 public final class TerminalRunner: Sendable {
+    package static let loginDirectories = OSAllocatedUnfairLock(initialState: [String]())
+
+    package static var searchPath: [String] {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let inherited = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
+        let nodeBins = ["/.nvm/versions/node", "/.local/share/fnm/node-versions", "/Library/Application Support/fnm/node-versions"]
+            .flatMap { root -> [String] in
+                let versions = (try? FileManager.default.contentsOfDirectory(atPath: home + root)) ?? []
+                return versions.sorted { $0.compare($1, options: .numeric) == .orderedDescending }
+                    .map { home + root + "/" + $0 + (root.contains("fnm") ? "/installation/bin" : "/bin") }
+            }
+        let paths = loginDirectories.withLock { $0 } + inherited + [
+            home + "/.local/bin", home + "/go/bin", home + "/.opencode/bin", home + "/.bun/bin",
+            home + "/.npm-global/bin", "/opt/homebrew/bin", "/usr/local/bin",
+            "/Applications/Codex.app/Contents/Resources", "/Applications/ChatGPT.app/Contents/Resources",
+            home + "/.volta/bin", home + "/.cargo/bin", home + "/.local/share/uv/bin",
+            "/usr/bin", "/bin"
+        ] + nodeBins
+        var seen = Set<String>()
+        return paths.filter { $0.hasPrefix("/") && seen.insert($0).inserted }
+    }
+
     public static let interactiveCommands: Set<String> = [
         "vim", "vi", "nvim", "nano", "emacs", "top", "htop", "less", "more", "man", "ssh", "sftp", "ftp",
         "python", "python3", "node", "irb", "sqlite3", "mysql", "psql", "watch", "tmux", "screen", "claude",
@@ -157,7 +179,9 @@ public final class TerminalRunner: Sendable {
             p.arguments = ["-c", command]
             p.currentDirectoryURL = workingDirectory
             // Never forward Asky's full process environment (credentials, DYLD hooks) to a user shell.
-            p.environment = environment ?? Self.sanitizedEnvironment()
+            var env = environment ?? Self.sanitizedEnvironment()
+            if environment == nil { env["PATH"] = Self.searchPath.joined(separator: ":") }
+            p.environment = env
             p.standardInput = FileHandle.nullDevice
             let out = Pipe(), err = Pipe()
             p.standardOutput = out

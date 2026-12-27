@@ -122,7 +122,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .quickActions: L10n.text("选中文字，快速翻译、改写或总结")
         case .voiceInput: L10n.text("设置语音快捷键、识别模型和光效")
         case .agent: L10n.text("自定义智能体的个性、记忆和执行权限")
-        case .aiCapabilities: L10n.text("选择 AI 可以使用的技能和命令行工具")
+        case .aiCapabilities: L10n.text("管理技能目录，选择 AI 可以使用的技能")
         case .dataAndMCP: L10n.text("选择 AI 和工具可以访问的数据来源")
         case .mcp: L10n.text("连接外部 MCP 服务，并管理其他应用对 Asky 的访问权限")
         case .extensions: L10n.text("安装和更新插件，为 Asky 添加新功能")
