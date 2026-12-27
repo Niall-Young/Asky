@@ -46,7 +46,7 @@ import ToolService
                 return ["opened": true, "newConversation": .bool(startNew), "conversationID": .string(convID ?? "")]
             },
             runtimeStatus: { ["appVersion": "2.0.0", "mcpListening": true] },
-            pluginsCatalog: { ["plugins": .array([]), "skills": .array([["name": "demo", "enabled": true]]), "clis": .array([])] }
+            pluginsCatalog: { ["plugins": .array([]), "skills": .array([["name": "demo", "enabled": true]])] }
         )
         return (store, config, quicklinksBox, openedBox)
     }

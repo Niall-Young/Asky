@@ -1738,20 +1738,17 @@ final class AppModel {
                 let listening = await MainActor.run { host.isMCPListening()?() ?? false }
                 let installedPlugins = await tools.plugins.installed()
                 let skills = await tools.capabilities.skills()
-                let clis = await tools.capabilities.settings().clis
                 return [
                     "appVersion": .string(version),
                     "mcpListening": .bool(listening),
                     "enabledSources": .array(p.activeSources(in: s.enabledSources).map(\.rawValue).sorted().map(JSONValue.string)),
                     "pluginsCount": .number(Double(installedPlugins.count)),
                     "enabledSkillsCount": .number(Double(skills.filter(\.enabled).count)),
-                    "enabledCLIsCount": .number(Double(clis.filter(\.enabled).count)),
                 ]
             },
             pluginsCatalog: {
                 let installedPlugins = await tools.plugins.installed()
                 let skills = await tools.capabilities.skills()
-                let clis = await tools.capabilities.settings().clis
                 let pluginRows: [JSONValue] = installedPlugins.map { plugin in
                     let toolNames = plugin.manifest.tools.map { "plugin_\(plugin.id)__\($0.name)" }
                     return [
@@ -1770,17 +1767,9 @@ final class AppModel {
                         "enabled": .bool(skill.enabled),
                     ]
                 }
-                let cliRows: [JSONValue] = clis.map { cli in
-                    [
-                        "command": .string(cli.command),
-                        "enabled": .bool(cli.enabled),
-                        "policy": .string(cli.policy.rawValue),
-                    ]
-                }
                 return [
                     "plugins": .array(pluginRows),
                     "skills": .array(skillRows),
-                    "clis": .array(cliRows),
                 ]
             }
         )

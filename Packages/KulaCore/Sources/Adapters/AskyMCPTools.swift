@@ -1003,7 +1003,7 @@ public struct PluginsListTool: ToolAdapter {
     public var definition: ToolDefinition {
         ToolDefinition(
             name: "plugins_list",
-            summary: CoreLocalization.text("列出 Asky 已安装的插件、已启用技能（Skills）及已授权命令行工具清单"),
+            summary: CoreLocalization.text("列出 Asky 已安装的插件和技能"),
             inputSchema: Args.schema([:], required: []),
             source: .plugins,
             effect: .read,
@@ -1014,7 +1014,7 @@ public struct PluginsListTool: ToolAdapter {
 
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
         guard let catalog = config.pluginsCatalog else {
-            return AdapterOutput(output: ["plugins": .array([]), "skills": .array([]), "clis": .array([])])
+            return AdapterOutput(output: ["plugins": .array([]), "skills": .array([])])
         }
         return AdapterOutput(output: await catalog())
     }

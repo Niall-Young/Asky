@@ -380,6 +380,24 @@ enum ConfigurationBackupRegression {
         let minimalRoot = baseTemp.appendingPathComponent("minimal", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: baseTemp) }
 
+        let skillsApp = try AppModel(root: baseTemp.appending(path: "skills"))
+        let skillsData = try ConfigurationBackupService.exportData(from: skillsApp, sections: [.agent])
+        var legacySkills = try JSONSerialization.jsonObject(with: skillsData) as! [String: Any]
+        legacySkills["aiCapabilities"] = nil
+        legacySkills["ai.capabilities"] = ["skillDirectories": ["~/Skills"], "disabledSkills": ["demo"],
+                                  "clis": [["command": "echo", "policy": "direct"]]] as [String: Any]
+        let restored = try ConfigurationBackupCodec.decodeAndValidate(JSONSerialization.data(withJSONObject: legacySkills))
+        try ConfigurationBackupService.applyImport(restored, mode: .replace, into: skillsApp)
+        let roundTrip = try ConfigurationBackupService.exportData(from: skillsApp, sections: [.agent])
+        let skills = try ConfigurationBackupCodec.decodeAndValidate(roundTrip).aiCapabilities
+        try require(skills == AICapabilitySettings(skillDirectories: ["~/Skills"], disabledSkills: ["demo"]),
+                    "Legacy CLI data must not reset skill directories or disabled skills")
+        try require(!String(decoding: roundTrip, as: UTF8.self).contains("\"clis\""), "Legacy grants leaked into export")
+        legacySkills["ai.capabilities"] = nil
+        let absent = try ConfigurationBackupCodec.decodeAndValidate(JSONSerialization.data(withJSONObject: legacySkills))
+        try ConfigurationBackupService.applyImport(absent, mode: .replace, into: skillsApp)
+        try require(ConfigurationBackupService.makeBackup(from: skillsApp).aiCapabilities == skills, "Missing skills cleared local settings")
+
         await assertLoginToggle()
         try checkBackupSelection()
         try checkOnboardingRecorder(root: baseTemp.appendingPathComponent("onboarding"))
@@ -897,6 +915,7 @@ enum ConfigurationBackupRegression {
             try require(Set(settings.keys).isSubset(of: section.settingsKeys), "settings leakage in \(section)")
             try require(Set(preferences.keys).isSubset(of: section.preferenceKeys), "preferences leakage in \(section)")
             try require((root["snippets"] != nil) == (section == .snippets), "snippet leakage")
+            try require((root["aiCapabilities"] != nil) == (section == .agent), "skill settings leakage")
             try require((root["modelProfiles"] != nil) == (section == .models), "model leakage")
             try require(projectedSettings.isDisjoint(with: section.settingsKeys) &&
                         projectedPreferences.isDisjoint(with: section.preferenceKeys), "overlapping field ownership")

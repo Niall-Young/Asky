@@ -246,7 +246,7 @@ enum ChatCardCatalogRegression {
         let tools: [DataSourceID: String] = [
             .calendar: "calendar_create_event", .reminders: "reminders_create", .notes: "notes_create",
             .contacts: "contacts_search", .chrome: "chrome_activate_tab", .shortcuts: "shortcuts_run",
-            .messages: "messages_prepare_draft", .terminal: "cli_run", .memory: "memory_correct",
+            .messages: "messages_prepare_draft", .terminal: "skill_run", .memory: "memory_correct",
             .clipboard: "clipboard_copy", .maps: "maps_search_places", .plugins: "mcp_project__create",
             .web: "web_search", .snippets: "snippets_create", .quicklinks: "quicklinks_delete",
             .windowManagement: "window_tile", .systemActions: "system_actions_confirm_run",
@@ -349,7 +349,7 @@ enum ChatCardCatalogRegression {
                 card("记忆 · 删除确认", "memory_forget", "记忆「偏好晚间通知」", ["删除这一行"])
             ]),
             Section("权限审批  /  命令与外部请求", [
-                card("终端 · 命令与工作目录", "cli_run", "swift test --filter CalendarTests", ["工作目录：~/Projects/Calendar"], title: "运行命令？"),
+                card("终端 · 命令与工作目录", "skill_run", "swift test --filter CalendarTests", ["工作目录：~/Projects/Calendar"], title: "运行命令？"),
                 card("MCP · 外部请求与参数", "mcp_project", "项目管理", ["名称：日程优化", "负责人：小林", "优先级：高"], external: true, title: "创建任务？"),
                 card("快捷指令 · 输入", "shortcuts_run", "快捷指令「整理周报」", ["输入：本周评审纪要"]),
                 card("浏览器 · 标签与页面地址", "chrome_activate_tab", "", ["切换到「Asky 文档」", "https://asky.work/docs"])

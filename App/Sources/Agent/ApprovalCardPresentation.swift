@@ -51,7 +51,7 @@ struct ApprovalCardPresentation: Sendable {
         let rawTarget = cleanWhitespace(request.target)
         var pendingCalendarName: String?
 
-        if request.tool.hasPrefix("cli_") {
+        if request.tool == "skill_run" || request.tool.hasPrefix("cli_") {
             commandBlock = rawTarget
         } else if request.tool == "calendar_create_event" {
             let calendarName = extractBracketedValue(from: rawTarget) ?? stripMiddleDotPrefix(rawTarget)

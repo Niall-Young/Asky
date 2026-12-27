@@ -220,15 +220,9 @@ public actor ToolService {
             return .failure(request.requestID, .unknownTool, CoreLocalization.format("未知工具：%@", String(describing: request.tool)))
         }
         let def = adapter.definition
-        let isReadOnlyCLI: Bool
-        if case .agent = request.origin, let cliAdapter = adapter as? CLIAdapter {
-            isReadOnlyCLI = cliAdapter.isReadOnlyInvocation(request.arguments)
-        } else {
-            isReadOnlyCLI = false
-        }
         let backgroundRead = request.isSubagentRequest
         if backgroundRead && (!def.agentExposable || def.effect != .read || def.confirmation != .never
-            || (adapter is CLIAdapter && !isReadOnlyCLI) || def.name.hasSuffix("_subtask") || def.name.hasSuffix("_subagent")
+            || def.name.hasSuffix("_subtask") || def.name.hasSuffix("_subagent")
             || needsConfirmation(def, request) || ["research_subtask", "ask_user", "tool_output_read", "soul_update",
                 "file_create", "memory_save", "memory_correct", "memory_forget"].contains(def.name)) {
             return .failure(request.requestID, .permissionDenied, CoreLocalization.text("agent.subtask.denied"), status: .rejected)
@@ -265,7 +259,7 @@ public actor ToolService {
         if let err = exposureError(def, origin: request.origin, policy: policy()) {
             return .failure(request.requestID, err.code, err.message, status: .rejected)
         }
-        if isReadOnlyCLI || (def.effect == .read && !needsConfirmation(def, request)) {
+        if def.effect == .read && !needsConfirmation(def, request) {
             return await MemoryWriteContext.$allowsHistory.withValue(p.enabledSources.contains(.conversations)) {
                 await runRead(adapter, request)
             }
@@ -323,7 +317,7 @@ public actor ToolService {
 
     private nonisolated static func sessionApprovalKey(for def: ToolDefinition, origin: CallerOrigin) -> SessionApprovalKey? {
         guard case .agent(let sessionID) = origin,
-              def.writeKind != .delete else { return nil }
+              def.writeKind != .delete, def.name != AICapabilityManager.skillRunToolName else { return nil }
         return SessionApprovalKey(sessionID: sessionID, toolName: def.name)
     }
 
@@ -534,7 +528,7 @@ public actor ToolService {
             }
             // External MCP callers fall through to standard per-instance `.conversations` policy checks.
         }
-        // Skills and authorized CLIs stay available to Asky's AI and opt-in MCP instances.
+        // Only the read tool can be shared with opt-in MCP instances.
         if AICapabilityManager.owns(def.name) {
             if case .agent = origin { return nil }
             if case .launcher = origin {
@@ -557,19 +551,14 @@ public actor ToolService {
             guard inst.sources.contains(def.source) else {
                 return ToolError(.permissionDenied, CoreLocalization.format("该实例未获准访问 %@", String(describing: def.source.rawValue)))
             }
-            if inst.readOnly && (def.effect == .write || Self.isCLI(def)) {
+            if inst.readOnly && def.effect == .write {
                 return ToolError(.permissionDenied, CoreLocalization.text("该实例为只读"))
             }
             return nil
         }
     }
 
-    private nonisolated static func isCLI(_ def: ToolDefinition) -> Bool {
-        AICapabilityManager.owns(def.name) && def.name != AICapabilityManager.skillReadToolName
-    }
-
     nonisolated func needsConfirmation(_ def: ToolDefinition, _ request: ActionRequest) -> Bool {
-        if case .mcp = request.origin, Self.isCLI(def) { return true }
         switch def.confirmation {
         case .never: return false
         case .explicitDirectOtherwiseConfirm:

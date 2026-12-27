@@ -171,7 +171,7 @@ extension NativeAgentEngine {
         sessionFile: String?
     ) {
         guard let sessionFile, !modelCallID.isEmpty else { return }
-        // Web tools have their own `NativeWebContext` prose budgeter; spill non-web tools (cli_*, mcp_*, plugin_*, etc.).
+        // Web tools have their own `NativeWebContext` prose budgeter; spill non-web tools (skill_run, mcp_*, plugin_*, etc.).
         guard !["web_search", "web_read_page", "ask_user",
                 NativeRuntime.toolOutputReadToolName,
                 NativeRuntime.researchSubtaskToolName].contains(toolName) else {

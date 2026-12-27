@@ -119,7 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 NSApp.activate()
                 _ = await AppDialog.present(reference, for: previewWindow)
                 let previews: [(String, CallerOrigin)] = [
-                    ("cli_lark_cli", .agent(sessionID: "preview")),
+                    ("skill_run", .agent(sessionID: "preview")),
                     ("calendar_update_event", .agent(sessionID: "preview")),
                     ("messages_prepare_draft", .agent(sessionID: "preview")),
                     ("notes_append", .mcp(instanceID: "preview"))
@@ -127,16 +127,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 for (tool, origin) in previews {
                     let decision = await confirmations.present(ConfirmationRequest(
                         requestID: UUID().uuidString, tool: tool,
-                        target: tool == "cli_lark_cli" ? #"lark-cli wiki spaces node-create --data '{"title":"示例"}'"#
+                        target: tool == "skill_run" ? #"lark-cli wiki spaces node-create --data '{"title":"示例"}'"#
                             : tool == "calendar_update_event" ? "日程「产品评审」"
                             : tool == "messages_prepare_draft" ? "小李" : "备忘录「项目想法」",
-                        changes: tool == "cli_lark_cli" ? ["工作目录：~"]
+                        changes: tool == "skill_run" ? ["工作目录：~"]
                             : tool == "calendar_update_event" ? ["地点：3 号会议室 → 5 号会议室"]
                             : tool == "messages_prepare_draft" ? ["草稿：我周末来看你。"]
                             : ["追加：下周先完成登录页面。"],
                         note: "这是预览，点击确认不会执行真实操作",
                         argumentsDigest: "preview", origin: origin,
-                        title: tool == "cli_lark_cli" ? "运行 lark-cli" : nil))
+                        title: tool == "skill_run" ? "运行 lark-cli" : nil))
                     print("confirmation-preview \(tool): \(decision.rawValue)")
                 }
                 for title in ["安装可信插件", "安装新版本？", "图片下载失败"] {
