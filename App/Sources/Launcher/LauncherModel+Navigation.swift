@@ -80,6 +80,32 @@ extension LauncherModel {
 
     static let defaultExpandedAppLimit = 8
 
+    func move(_ delta: Int) {
+        func destination(_ current: Int, count: Int) -> Int {
+            if delta == -1 && current == 0 { return count - 1 }
+            if delta == 1 && current == count - 1 { return 0 }
+            return current + min(max(delta, -current), count - 1 - current)
+        }
+        if isActionsMenuPresented {
+            let count = filteredSecondaryActions.count
+            guard count > 0 else {
+                actionSelection = 0
+                return
+            }
+            actionSelection = destination(actionSelection, count: count)
+            actionScrollRevision &+= 1
+            return
+        }
+        guard !results.isEmpty else { return }
+        if let sections = groupedResultSections {
+            let order = sections.groups.flatMap(\.indices)
+            guard let position = order.firstIndex(of: selection) else { return }
+            selection = order[destination(position, count: order.count)]
+        } else {
+            selection = destination(selection, count: results.count)
+        }
+    }
+
     func toggleTypeMenu() {
         guard showsFileTypeFilter else { return }
         if typeMenu.isPresented { typeMenu.close(); return }
@@ -532,8 +558,8 @@ extension LauncherModel {
                 } else if command.rawTitle.localizedStandardContains(trimmed)
                     || command.localizedTitle.localizedStandardContains(trimmed)
                     || matcher.matchesKeywordPrefix(keyword)
-                    || snippetCommand?.matchesAlias(trimmed) == true
-                    || notepadCommand?.matchesAlias(trimmed) == true
+                    || snippetCommand.map({ matcher.matches(in: $0.aliases) }) == true
+                    || notepadCommand.map({ matcher.matches(in: $0.aliases) }) == true
                     || calendarCommand.map({ matcher.matches(in: $0.aliases) }) == true
                     || matchesBuiltInCommandAlias(id: command.id, matcher: matcher) {
                     categoryName = true
@@ -938,6 +964,7 @@ extension LauncherModel {
         guard !pendingApplicationLaunch else { return }
         pendingApplicationLaunch = true
         let launchQuery = currentUsageQuery
+        let revision = inputRevision
         searchTask?.cancel()
         coordinator.cancel()
         onWillHide()
@@ -948,6 +975,7 @@ extension LauncherModel {
         // view tree. The launch must survive reset(), and never write into a
         // later search session if Launch Services reports a delayed failure.
         Task { [onHide, applicationOpener] in
+            defer { if self.inputRevision == revision { self.pendingApplicationLaunch = false } }
             onHide()
             Task.detached(priority: .userInitiated) {
                 apps.recordLaunch(path: url.path, title: result.title, query: launchQuery)
@@ -1030,9 +1058,10 @@ extension LauncherModel {
         let application = terminalApplication
         let revision = inputRevision
         terminalTask = Task {
+            defer { if !Task.isCancelled { terminalTask = nil } }
             guard isCurrentAction(revision) else { return }
             do {
-                try await ToolService.openLauncherTerminal(command: command, workingDirectory: cwd, application: application)
+                try await terminalOpener(command, cwd, application)
                 guard isCurrentAction(revision) else { return }
                 onHide()
             } catch {

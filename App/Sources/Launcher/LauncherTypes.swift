@@ -14,26 +14,35 @@ final class ShortcutsProvider: SearchProvider, @unchecked Sendable {
     private var entries: [(name: String, prepared: FuzzyMatch.PreparedCandidate)]?
     private var loadedAt: ContinuousClock.Instant?
     private var hiddenNames: Set<String> = []
+    private var generation: UInt64 = 0
+    private let loadNames: @Sendable () async -> [String]
+
+    init(loadNames: @escaping @Sendable () async -> [String] = { await ToolService.listLauncherShortcuts() }) {
+        self.loadNames = loadNames
+    }
 
     func setHiddenNames(_ names: Set<String>) {
         lock.withLock { hiddenNames = names }
     }
 
     @discardableResult
-    func replaceNames(_ names: [String]) -> [(name: String, prepared: FuzzyMatch.PreparedCandidate)] {
+    func replaceNames(_ names: [String], ifCurrent revision: UInt64? = nil) -> [(name: String, prepared: FuzzyMatch.PreparedCandidate)] {
         var seen = Set<String>()
         let prepared = names.filter { seen.insert($0).inserted }.map { ($0, FuzzyMatch.PreparedCandidate($0)) }
-        lock.withLock {
+        return lock.withLock {
+            if let revision, generation != revision || Task.isCancelled { return entries ?? [] }
+            generation &+= 1
             entries = prepared
             loadedAt = .now
+            return prepared
         }
-        return prepared
     }
 
     private static let ttl: Duration = .seconds(60)
 
     func invalidate() {
         lock.withLock {
+            generation &+= 1
             entries = nil
             loadedAt = nil
         }
@@ -54,13 +63,15 @@ final class ShortcutsProvider: SearchProvider, @unchecked Sendable {
     func search(_ query: String, limit: Int) async -> [SearchResult] {
         let normalizedQuery = FuzzyMatch.normalize(query)
         guard limit > 0 else { return [] }
-        var all = lock.withLock { () -> [(name: String, prepared: FuzzyMatch.PreparedCandidate)]? in
-            guard let entries, let loadedAt, loadedAt.duration(to: .now) < Self.ttl else { return nil }
-            return entries
+        let (revision, cached) = lock.withLock {
+            (generation, loadedAt.map { $0.duration(to: .now) < Self.ttl } == true ? entries : nil)
         }
+        var all = cached
         if all == nil {
-            let names = await ToolService.listLauncherShortcuts()
-            all = replaceNames(names)
+            let names = await loadNames()
+            // A cancelled CLI call returns an empty list. Never cache it over newer results.
+            guard !Task.isCancelled else { return [] }
+            all = replaceNames(names, ifCurrent: revision)
         }
         return rank(all ?? [], query: query, normalizedQuery: normalizedQuery, limit: limit)
     }

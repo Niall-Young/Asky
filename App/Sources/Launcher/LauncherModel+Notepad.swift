@@ -20,8 +20,8 @@ enum NotepadCommand: String, CaseIterable, Sendable {
         }
     }
 
-    func matchesAlias(_ query: String) -> Bool {
-        let aliases: [String] = switch self {
+    var aliases: [String] {
+        switch self {
         case .open:
             ["note", "notes", "notepad", "记事本", "笔记", "便签"]
         case .create:
@@ -29,7 +29,10 @@ enum NotepadCommand: String, CaseIterable, Sendable {
         case .search:
             ["搜索笔记", "查找笔记", "search notes", "find note", "notepad"]
         }
-        return BuiltInCommandMatcher.matches(query: query, in: aliases)
+    }
+
+    func matchesAlias(_ query: String) -> Bool {
+        BuiltInCommandMatcher.matches(query: query, in: aliases)
     }
 }
 
@@ -70,7 +73,7 @@ enum NotepadSearchOperation: String, CaseIterable {
         switch self {
         case .create: .init(code: UInt32(kVK_ANSI_N), modifiers: UInt32(cmdKey), label: "⌘ N")
         case .pin: .init(code: UInt32(kVK_ANSI_P), modifiers: UInt32(cmdKey | shiftKey), label: "⇧⌘ P")
-        case .copyMarkdown: .init(code: UInt32(kVK_ANSI_C), modifiers: UInt32(cmdKey | shiftKey), label: "⇧⌘ C")
+        case .copyMarkdown: .init(code: UInt32(kVK_ANSI_M), modifiers: UInt32(cmdKey | shiftKey), label: "⇧⌘ M")
         case .copyText: .init(code: UInt32(kVK_ANSI_T), modifiers: UInt32(cmdKey | optionKey), label: "⌥⌘ T")
         case .copyLink: .init(code: UInt32(kVK_ANSI_D), modifiers: UInt32(cmdKey | shiftKey), label: "⇧⌘ D")
         case .addToChat: .init(code: UInt32(kVK_ANSI_J), modifiers: UInt32(cmdKey), label: "⌘ J")
@@ -135,7 +138,7 @@ struct NotepadLauncherDomain: LauncherDomainHandler {
 
     func secondaryActions(for result: SearchResult, in model: LauncherModel) -> [LauncherAction]? {
         guard result.target.kind == Self.targetKind, let note = model.selectedNotepadNote else { return nil }
-        return model.notepadSearchOperations(for: note).map { $0.action(pinned: note.isPinned) }
+        return model.notepadSearchOperations(for: note).filter { $0 != .copyLink }.map { $0.action(pinned: note.isPinned) }
     }
 
     func performLauncherAction(_ action: LauncherAction, for result: SearchResult?, in model: LauncherModel) -> Bool {

@@ -29,6 +29,8 @@ struct CommandLinkDispatcher {
     let app: AppModel
     let model: LauncherModel
     let launcher: LauncherController
+    var contactLookup: (@Sendable (String) throws -> SearchResult?)?
+    var shortcutNames: @Sendable () async -> [String] = { await ToolService.listLauncherShortcuts() }
     let performWindowCommand: (WindowTilingCommandID) -> Void
 
     /// Resolve a second time after the dialog. Changing a target while it is open
@@ -102,6 +104,13 @@ struct CommandLinkDispatcher {
         return await AppDialog.present(alert)
     }
 
+    private struct ApplicationRevision: Encodable, Sendable {
+        let path: String
+        let resolvedPath: String
+        let bundleID: String
+        let modificationDate: Date?
+    }
+
     func resolve(_ link: AskyCommandLink) async -> Command? {
         let id = link.id
         let text = link.query ?? ""
@@ -109,6 +118,47 @@ struct CommandLinkDispatcher {
         switch link.kind {
         case .command:
             return resolveBuiltIn(id, text: text)
+        case .application:
+            let provider = model.apps
+            let aliases = preferences.aliases.filter { $0.kind == "app" && preferences.isAliasEnabled($0) }.map(\.target)
+            let entry = await Task.detached(priority: .userInitiated) { () -> ApplicationRevision? in
+                let catalog = provider.applicationCatalog()
+                let path = catalog.first { AskyCommandLink.catalogID($0.path) == id }?.path
+                    ?? aliases.first { AskyCommandLink.catalogID($0) == id }
+                guard let path, path.hasSuffix(".app"), let bundle = Bundle(path: path),
+                      let bundleID = bundle.bundleIdentifier, let executable = bundle.executableURL else { return nil }
+                return ApplicationRevision(path: path, resolvedPath: executable.resolvingSymlinksInPath().path,
+                    bundleID: bundleID, modificationDate: try? executable.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+            }.value
+            guard let entry, !app.preferences.isApplicationHidden(path: entry.path) else { return nil }
+            let path = entry.path
+            let result = SearchResult(source: .app, target: TargetRef(kind: "app", identifier: path),
+                                      title: (path as NSString).lastPathComponent, actions: [.open], score: 100)
+            return Command(result.title + "\n" + path, revision: entry) {
+                model.openApplication(result)
+            }
+        case .fileSearch:
+            // Only locate an exact hit in the configured search provider. Never open a supplied path.
+            guard app.isSearchCommandEnabled("files"), !text.isEmpty, !text.contains("/"),
+                  let hit = await model.files.search(text, limit: LauncherFilter.categoryLimit).first(where: {
+                      AskyCommandLink.catalogID($0.target.identifier) == id
+                  }) else { return nil }
+            return Command(hit.title, revision: hit.target.identifier) {
+                launcher.showLauncherFilter(.files, query: text)
+                model.searchTask?.cancel()
+                model.coordinator.cancel()
+                model.isSearching = false
+                model.remainingSearchProviders = 0
+                model.batches = []
+                model.direct = [hit]
+                model.selection = 0
+                model.publish()
+            }
+        case .aiExtension:
+            guard let item = AICapabilitiesLauncherDomain.entries(in: model).first(where: { $0.id == id }) else { return nil }
+            return Command(item.askTitle) {
+                launcher.showSearch(query: item.handleDisplay + (text.isEmpty ? "" : " " + text))
+            }
         case .windowCommand:
             guard app.preferences.windowManagementEnabled, let item = WindowTilingCatalog.command(rawValue: id),
                   preferences.isWindowCommandVisibleInLauncher(item.id) else { return nil }
@@ -170,8 +220,10 @@ struct CommandLinkDispatcher {
         case .contact:
             guard model.canAccessContacts, text.isEmpty else { return nil }
             let bridge = app.native.contacts
+            let lookup = contactLookup
             guard let result = try? await Task.detached(priority: .userInitiated, operation: {
-                try bridge.launcherContact(id: id)
+                if let lookup { return try lookup(id) }
+                return try bridge.launcherContact(id: id)
             }).value, model.canAccessContacts else { return nil }
             // Keep private display names out of stored command link grants.
             return Command(L10n.text("搜索联系人"), revision: id) {
@@ -199,6 +251,14 @@ struct CommandLinkDispatcher {
                     app.runScript(item, argument: item.requiresArgument ? text : nil)
                 }
             }
+        case .quicklinkSelection:
+            guard let uuid = UUID(uuidString: id),
+                  let item = preferences.quicklinks.first(where: { $0.id == uuid }),
+                  item.supportsQuery || text.isEmpty else { return nil }
+            return Command(item.name, revision: item) {
+                launcher.showCommand(query: "")
+                model.enterQuicklink(item, text: text)
+            }
         case .quicklink:
             guard let uuid = UUID(uuidString: id),
                   let item = preferences.quicklinks.first(where: { $0.id == uuid }),
@@ -223,11 +283,16 @@ struct CommandLinkDispatcher {
                     model.runPlugin(entry)
                 }
             }
-        case .shortcut:
-            guard !app.preferences.hiddenShortcutNames.contains(id),
-                  app.settings.enabledSources.contains(.shortcuts), await ToolService.listLauncherShortcuts().contains(id) else { return nil }
-            return Command(L10n.text("快捷指令") + " › " + id) {
-                model.runShortcut(id)
+        case .shortcut, .shortcutID:
+            guard let name = await shortcutNames().first(where: {
+                      link.kind == .shortcut ? $0 == id : AskyCommandLink.catalogID($0) == id
+                  }), !app.preferences.hiddenShortcutNames.contains(name) else { return nil }
+            // Launcher search remains available when external execution is disabled.
+            // A grant to locate a shortcut must not become permission to run it later.
+            let canRun = app.settings.enabledSources.contains(.shortcuts) && !name.hasPrefix("-")
+            return Command(L10n.text("快捷指令") + " › " + name, revision: [name, canRun ? "run" : "locate"]) {
+                if canRun { model.runShortcut(name) }
+                else { launcher.showLauncherFilter(.shortcuts, query: name) }
             }
         }
     }
@@ -243,6 +308,15 @@ struct CommandLinkDispatcher {
             return Command(L10n.text(AppModel.quicklinkCreate.1)) {
                 launcher.showCommand(query: "")
                 model.activeForm = .quicklink(QuicklinkForm(direct: false))
+            }
+        case "quit-asky":
+            guard text.isEmpty else { return nil }
+            return Command(QuitAskyCommand.result.title) { launcher.showSearch(query: "asky") }
+        case "terminal-entry":
+            guard text.isEmpty else { return nil }
+            return Command(L10n.text("终端指令")) {
+                launcher.showCommand(query: "")
+                model.execute(row("terminal-command", app.settings.terminalCommandKeyword, ""), action: .open)
             }
         case "script-create":
             guard text.isEmpty else { return nil }
@@ -283,7 +357,7 @@ struct CommandLinkDispatcher {
         if let entry = AppModel.searchCommands.first(where: { $0.0 == id }) {
             guard app.isSearchCommandEnabled(id),
                   id != "browserHistory" || app.hasBrowserHistory,
-                  id != "bookmark" || app.hasBrowserBookmarks else { return nil }
+                  id != "bookmark" || model.canSearchBookmarks else { return nil }
             let title = L10n.text(entry.1)
             if let calendar = CalendarCommand(rawValue: id) {
                 return Command(title) {
@@ -334,6 +408,7 @@ struct CommandLinkDispatcher {
                     model.executeSearchCommand(row("search-command", id, title))
                 }
             }
+            guard id == "link" || id == "ai" else { return nil }
             return scopedCommand(id, title, text)
         }
         guard let preset = KeywordCommand.builtIn.first(where: { $0.keyword == id }),
@@ -342,8 +417,6 @@ struct CommandLinkDispatcher {
     }
 
     private func scopedCommand(_ id: String, _ title: String, _ text: String) -> Command? {
-        let token = app.commandKeyword(id)
-        guard !token.isEmpty, !token.contains(where: \.isWhitespace) else { return nil }
         return Command(title) {
             launcher.showCommand(query: "")
             model.enterScopedCommand(id, query: text)

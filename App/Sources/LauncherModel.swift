@@ -34,6 +34,7 @@ final class LauncherModel {
     static let fileSearchKind = "file-search"
 
     let applicationOpener: @MainActor (URL) async throws -> Void
+    let terminalOpener: @MainActor (String, URL, LauncherTerminalApplication) async throws -> Void
     #if DEBUG
     @ObservationIgnored var onCopyCommandLink: ((URL) -> Void)?
     #endif
@@ -356,6 +357,9 @@ final class LauncherModel {
 
     init(app: AppModel, searchProviders: [any SearchProvider]? = nil, chromeBookmarkAccessAllowed: Bool? = nil,
          applicationOpener: @escaping @MainActor (URL) async throws -> Void = { try await ToolService.openLauncherApplication($0) },
+         terminalOpener: @escaping @MainActor (String, URL, LauncherTerminalApplication) async throws -> Void = {
+             try await ToolService.openLauncherTerminal(command: $0, workingDirectory: $1, application: $2)
+         },
          transientCopier: @escaping @MainActor (String) -> Bool = { ClipboardAccess.copyTransient($0) },
          resultCopier: @escaping @MainActor (String) -> Bool = { ToolService.copyCalculatorResult($0) },
          urlOpener: @escaping @MainActor (URL) -> Bool = { ToolService.openLauncherURL($0) },
@@ -366,6 +370,7 @@ final class LauncherModel {
          clipboardTextProvider: @escaping @MainActor () -> String = { ClipboardAccess.currentText() }) {
         self.app = app
         self.applicationOpener = applicationOpener
+        self.terminalOpener = terminalOpener
         self.urlOpener = urlOpener
         self.resolveWebBrowser = resolveWebBrowser
         self.transientCopier = transientCopier
@@ -1514,27 +1519,6 @@ final class LauncherModel {
             results,
             sectionOverrides: isShowingDefaultExpandedResults ? defaultExpandedSectionOverrides : [:]
         )
-    }
-
-    func move(_ delta: Int) {
-        if isActionsMenuPresented {
-            let count = filteredSecondaryActions.count
-            guard count > 0 else {
-                actionSelection = 0
-                return
-            }
-            actionSelection = min(max(actionSelection + delta, 0), count - 1)
-            actionScrollRevision &+= 1
-            return
-        }
-        guard !results.isEmpty else { return }
-        if let sections = groupedResultSections {
-            let order = sections.groups.flatMap(\.indices)
-            guard let position = order.firstIndex(of: selection) else { return }
-            selection = order[min(max(position + delta, 0), order.count - 1)]
-        } else {
-            selection = min(max(selection + delta, 0), results.count - 1)
-        }
     }
 
     /// Return executes the selection; ⌘Return explicitly submits to AI.

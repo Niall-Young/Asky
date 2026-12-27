@@ -20,13 +20,12 @@ enum SnippetCommand: String, CaseIterable {
         }
     }
 
-    func matchesAlias(_ query: String) -> Bool {
-        let aliases: [String] = switch self {
+    var aliases: [String] {
+        switch self {
         case .search: ["搜索片段", "Search Snippets"]
         case .create: ["新建片段", "创建片段", "创建文本片段", "Create Snippet", "New Snippet", "snippets", L10n.text("新建片段", table: .snippets)]
         case .manage: ["管理片段", "Manage Snippets"]
         }
-        return BuiltInCommandMatcher.matches(query: query, in: aliases)
     }
 }
 

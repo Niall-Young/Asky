@@ -201,14 +201,32 @@ import Testing
     func roundTrip(kind: AskyCommandLink.Kind) throws {
         let id: String = switch kind {
         case .plugin: "test_plugin/search"
-        case .windowRoom, .quicklink, .script: UUID().uuidString
+        case .windowRoom, .quicklink, .quicklinkSelection, .script: UUID().uuidString
         case .shortcut: "早安 & Coffee #1?"
-        default: "example-id"
+        case .command, .snippet, .contact, .application, .shortcutID, .aiExtension, .fileSearch,
+             .windowCommand, .systemAction, .systemSetting, .quickAction: "example-id"
         }
         let link = AskyCommandLink(kind, id)
         let url = try #require(link.url)
         #expect(AskyURLRoute.parse(url.absoluteString) == .success(.command(link)))
         #expect(link.requiresConsent == (kind != .command))
+    }
+
+    @Test(arguments: AskyURLSettingsTab.allCases)
+    func settingsRoundTrip(tab: AskyURLSettingsTab) {
+        #expect(AskyURLRoute.parse("asky://settings/\(tab.rawValue)") == .success(.settings(tab: tab)))
+    }
+
+    @Test func volume() {
+        for volume in 0...100 {
+            let link = AskyCommandLink(.systemAction, "set-volume", query: String(volume))
+            #expect(link.url.flatMap { try? AskyURLRoute.parse($0).get() } == .command(link))
+        }
+        for raw in ["-1", "101", "", "1.5", "abc", "1&q=2"] {
+            if case .success = AskyURLRoute.parse("asky://system-action/set-volume?q=" + raw) {
+                Issue.record("Invalid volume accepted")
+            }
+        }
     }
 
     @Test func parametersAndConsent() throws {

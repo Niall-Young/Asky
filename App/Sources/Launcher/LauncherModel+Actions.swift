@@ -53,6 +53,17 @@ extension LauncherModel {
             guard isActionsMenuPresented else { return false }
             closeActionsMenu(); return true
         }
+        if matches(.copyCommandLink), let url = selectedCommandLinkURL {
+            if !event.isARepeat {
+                closeActionsMenu()
+                copyCommandLink(url)
+            }
+            return true
+        }
+        if matches(.launcherMore) {
+            if !event.isARepeat { toggleActionsMenu() }
+            return true
+        }
         if let pluginUI, !isActionsMenuPresented {
             let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
             if pluginUI.page?.type == "grid", flags.isEmpty,
@@ -108,17 +119,6 @@ extension LauncherModel {
            let operation = NotepadSearchOperation.allCases.first(where: { $0.shortcut.matches(event) }),
            operation == .create || selectedNotepadNote != nil {
             if !event.isARepeat { performNotepadSearchOperation(operation) }
-            return true
-        }
-        if matches(.copyCommandLink), let result = selectedActionResult, let url = commandLinkURL(for: result) {
-            if !event.isARepeat {
-                closeActionsMenu()
-                copyCommandLink(url)
-            }
-            return true
-        }
-        if matches(.launcherMore) {
-            if !event.isARepeat { toggleActionsMenu() }
             return true
         }
         if let result = selectedActionResult, result.target.kind == "application-window" {
@@ -345,6 +345,7 @@ extension LauncherModel {
                 ? .menu : .none
         }
         if let pluginUI {
+            if selectedCommandLinkURL != nil { return .menu }
             if pluginUI.actions.count > 2 { return .menu }
             return pluginUI.launcherAction(1).map(SecondaryActionPresentation.direct) ?? .none
         }
@@ -359,7 +360,7 @@ extension LauncherModel {
             (result.source == .file && result.actions.contains(.revealInFinder)) {
             return .menu
         }
-        if result.source == .browserHistory {
+        if result.source == .browserHistory && kind != Self.browserHistorySearchKind {
             return historyCopyAction(for: result).map(SecondaryActionPresentation.direct) ?? .none
         }
         if kind == "application-window" {
@@ -369,12 +370,7 @@ extension LauncherModel {
             if hasScope && currentAICapabilityTag(includingSelection: false) != nil { return .menu }
             return .direct(LauncherAction(title: "关闭窗口", icon: "xmark", shortcut: nil, kind: .closeWindow, group: .process))
         }
-        if (ScriptLauncherDomain.owns(result) || ScriptLauncherDomain.isSearchEntry(result) || kind == SettingsPageCommands.resultKind),
-           commandLinkURL(for: result) != nil { return .menu }
-        if result.actions.count > 2 { return .menu }
-        // Ranked commands have both a deep link and pinning controls.
-        if searchProviders == nil, !hasAnswerCard, usageIdentity(for: result) != nil,
-           commandLinkURL(for: result) != nil { return .menu }
+        if result.actions.count > 2 || selectedCommandLinkURL != nil { return .menu }
         let actions = additionalActions(for: result, startingWith: standardResultActions(for: result))
         guard let first = actions.first else { return .none }
         return actions.count == 1 ? .direct(first) : .menu
@@ -387,9 +383,25 @@ extension LauncherModel {
                               shortcut: actionPreferences.shortcut(.askAI).label, kind: .askAIScoped, table: .launcher)
     }
 
+    var selectedCommandLinkURL: URL? {
+        guard !hasStaleResults else { return nil }
+        if pluginUI != nil { return pluginScopeLink?.url }
+        return selectedActionResult.flatMap { commandLinkURL(for: $0) }
+    }
+
+    private func linkAction(_ url: URL) -> LauncherAction {
+        LauncherAction(title: "复制深层链接", icon: "copy",
+                       shortcut: actionPreferences.shortcut(.copyCommandLink).label,
+                       kind: .copyCommandLink(url), table: .localizable, group: .configure)
+    }
+
     var secondaryActions: [LauncherAction] {
         if let calendarBrowser { return calendarActions(calendarBrowser) }
-        if let pluginUI { return pluginUI.actions.indices.dropFirst().compactMap { pluginUI.launcherAction($0) } }
+        if let pluginUI {
+            var actions = pluginUI.actions.indices.dropFirst().compactMap { pluginUI.launcherAction($0) }
+            if let url = selectedCommandLinkURL { actions.append(linkAction(url)) }
+            return actions
+        }
         guard let result = selectedActionResult, result.primaryAction != nil else {
             return emptySelectionAction.map { [$0] } ?? []
         }
@@ -426,10 +438,7 @@ extension LauncherModel {
             actions.insert(scopedGrouped, at: actions.firstIndex(where: trailingGroupIndex) ?? actions.endIndex)
         }
         if let url = commandLinkURL(for: result) {
-            let copy = LauncherAction(title: "复制深层链接", icon: "copy",
-                                      shortcut: actionPreferences.shortcut(.copyCommandLink).label,
-                                      kind: .copyCommandLink(url), table: .localizable,
-                                      group: .configure)
+            let copy = linkAction(url)
             actions.insert(copy, at: actions.firstIndex(where: trailingGroupIndex) ?? actions.endIndex)
         }
         let pinAndRanking = rankingAndPinActions(for: result)
@@ -612,7 +621,7 @@ extension LauncherModel {
                 submitScopedAskAI(prompt: text, tag: tag)
             }
         case .copyCommandLink(let url):
-            guard let result, commandLinkURL(for: result) == url else { return }
+            guard selectedCommandLinkURL == url else { return }
             copyCommandLink(url)
         case .editCommand(let id):
             guard let result, builtInCommandIDs[result.id] == id else { return }

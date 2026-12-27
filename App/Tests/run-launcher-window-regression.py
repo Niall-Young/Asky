@@ -8,6 +8,7 @@ import subprocess
 import sys
 import plistlib
 import shutil
+import tempfile
 
 root = Path(__file__).resolve().parents[2]
 derived_data = Path(os.environ.get("ASKY_DERIVED_DATA", str(root / "build/DerivedData")))
@@ -36,6 +37,9 @@ test_source = ("PluginLauncherRegression.swift" if "--plugins" in sys.argv else
                "LauncherFilterSearchRegression.swift" if "--filter-search" in sys.argv else
                "LauncherFileSearchRegression.swift" if "--file-search" in sys.argv else
                "LauncherFolderRegression.swift" if "--folders" in sys.argv else "LauncherWindowRegression.swift")
+if "--deep-links" in sys.argv:
+    test_source = "LauncherDeepLinkRegression.swift"
+    command += ["-j", "2"]
 if "--screenshot-annotation" in sys.argv:
     test_source = "ScreenshotAnnotationRegression.swift"
     command += ["-j", "4"]
@@ -96,7 +100,7 @@ executable = bundle / "MacOS/LauncherWindowRegression"
 executable.unlink(missing_ok=True)
 shutil.copy2(binary, executable)
 shutil.copy2(products / "Asky.app/Contents/Resources/Assets.car", bundle / "Resources/Assets.car")
-if "--file-preview" in sys.argv or "--calendar" in sys.argv or "--color-picker" in sys.argv or "--plugin-ui" in sys.argv or "--forms" in sys.argv or "--empty-search" in sys.argv or "--plugins" in sys.argv or "--snippets" in sys.argv or "--quick-actions" in sys.argv:
+if "--deep-links" in sys.argv or "--file-preview" in sys.argv or "--calendar" in sys.argv or "--color-picker" in sys.argv or "--plugin-ui" in sys.argv or "--forms" in sys.argv or "--empty-search" in sys.argv or "--plugins" in sys.argv or "--snippets" in sys.argv or "--quick-actions" in sys.argv:
     for language in ("en", "zh-Hans"):
         source = root / "App/Resources" / (language + ".lproj")
         shutil.copytree(source, bundle / "Resources" / source.name, dirs_exist_ok=True)
@@ -108,4 +112,9 @@ if "--plugin-ui" in sys.argv:
         subprocess.run([root / "PluginSDK/bin/asky-plugin.mjs", "build", root / "examples/plugins" / example], check=True)
     shutil.copytree(products / "Asky.app/Contents/XPCServices", bundle / "XPCServices", dirs_exist_ok=True)
     subprocess.run(["codesign", "--force", "-s", "-", str(bundle.parent)], check=True)
-subprocess.run([str(executable), *sys.argv[1:]], env=environment, cwd=root, check=True)
+if "--deep-links" in sys.argv:
+    with tempfile.TemporaryDirectory(prefix="Asky-Link-") as home:
+        environment.update(HOME=home, CFFIXED_USER_HOME=home, TMPDIR=home)
+        subprocess.run([str(executable), *sys.argv[1:]], env=environment, cwd=root, check=True, timeout=180)
+else:
+    subprocess.run([str(executable), *sys.argv[1:]], env=environment, cwd=root, check=True)

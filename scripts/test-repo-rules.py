@@ -22,6 +22,53 @@ rules = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rules)
 
 
+class LauncherLinkTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        for path in rules._LINK_FILES:
+            dest = self.root / path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text((SCRIPTS_DIR.parent / path).read_text())
+
+    def test_valid_routes(self):
+        self.assertEqual(rules.check_launcher_deep_links(self.root), [])
+
+    def test_omissions(self):
+        for index, before, after in (
+            (0, 'switch target {', 'switch target { default: return nil'),
+            (0, 'return .init(.snippet, id)', 'return nil'),
+            (0, 'return .init(.command, "files", query: id)', 'return .init(.command, "ghost", query: id)'),
+            (9, '("newChat",', '("future",'),
+            (0, 'case .systemSetting:', 'case .unused:'),
+            (0, 'asky://settings/', 'asky://unhandled/'),
+            (1, 'case .windowCommand:', 'case .missing:'),
+            (1, 'case .windowCommand:', 'case .windowCommand: return nil'),
+            (12, 'case app, file,', 'case future, app, file,'),
+            (2, 'matches(.copyCommandLink)', 'false'),
+            (3, 'case shortcut, application', 'case shortcut, application, future'),
+            (4, 'case "screenshot":', 'case "missing":'),
+            (4, 'case "note":', 'case "removed":'),
+            (5, 'AskyCommandLink.Kind.allCases', '[]'),
+            (5, 'case .plugin:', 'case .missing:'),
+            (7, 'commandDispatcher.open(link)', 'return'),
+            (8, 'SystemActionCatalog.all', '[]'),
+        ):
+            with self.subTest(before=before):
+                path = self.root / rules._LINK_FILES[index]
+                text = path.read_text()
+                self.assertIn(before, text)
+                path.write_text(text.replace(before, after))
+                self.assertTrue(rules.check_launcher_deep_links(self.root))
+                path.write_text(text)
+
+    def test_new_result(self):
+        path = self.root / rules._LAUNCHER / 'NewResult.swift'
+        path.write_text('SearchResult(source: .keyword, target: TargetRef(kind: "new-command", identifier: id))')
+        self.assertTrue(any('new-command' in error for error in rules.check_launcher_deep_links(self.root)))
+
+
 class SigningTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
