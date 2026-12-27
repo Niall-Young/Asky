@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import SwiftUI
 import Adapters
 @testable import AgentHost
@@ -40,6 +41,7 @@ enum SettingsRegression {
         let preview = CommandLine.arguments.contains("--preview")
         let keywordFocus = CommandLine.arguments.contains("--keyword-focus")
         let dialogSurfaces = CommandLine.arguments.contains("--dialog-surfaces")
+        let mcpDialogs = CommandLine.arguments.contains("--mcp-dialogs")
         let permissionRows = CommandLine.arguments.contains("--permission-rows")
         let buttonStates = CommandLine.arguments.contains("--button-states")
         let cardInsets = CommandLine.arguments.contains("--card-insets")
@@ -48,7 +50,7 @@ enum SettingsRegression {
         let editorIME = CommandLine.arguments.contains("--editor-ime")
         let offscreen = editorIME || CommandLine.arguments.contains("--usage") || lazyCommands || commandRows || CommandLine.arguments.contains("--command-reset")
             || CommandLine.arguments.contains("--module-title-collapse")
-            || keywordFocus || dialogSurfaces || buttonStates || cardInsets || permissionRows
+            || keywordFocus || dialogSurfaces || mcpDialogs || buttonStates || cardInsets || permissionRows
             || CommandLine.arguments.contains("--window-mode") || CommandLine.arguments.contains("--model-check-only")
             || CommandLine.arguments.contains("--architecture") || CommandLine.arguments.contains("--toast")
             || CommandLine.arguments.contains("--reopen-anchors")
@@ -87,6 +89,19 @@ enum SettingsRegression {
                 }
                 if cardInsets {
                     try await assertCardInsets()
+                    exit(0)
+                }
+                if mcpDialogs {
+                    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+                    defer { try? FileManager.default.removeItem(at: root) }
+                    let model = try AppModel(root: root)
+                    let window = SettingsEditingWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
+                    for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+                        window.appearance = NSAppearance(named: appearance)
+                        try await assertMCPDialogs(model, in: window)
+                        precondition(!window.isVisible && !NSApp.isActive)
+                    }
+                    print("Offscreen MCP dialogs, application identity and credential reissue passed in light and dark")
                     exit(0)
                 }
                 if dialogSurfaces {
@@ -3372,6 +3387,43 @@ enum SettingsRegression {
         precondition(cancel.tag == NSApplication.ModalResponse.alertSecondButtonReturn.rawValue)
     }
 
+    private static func assertMCPClientPicker(_ model: AppModel) async throws -> (MCPClientDraft, MCPInstance) {
+        let panel = MCPConnectClientDialog.makeApplicationPanel()
+        precondition(!panel.isVisible && panel.directoryURL?.path == "/Applications")
+        precondition(panel.canChooseFiles && !panel.canChooseDirectories && !panel.allowsMultipleSelection)
+        precondition(!panel.treatsFilePackagesAsDirectories)
+        precondition(panel.allowedContentTypes == [.applicationBundle, .application, .unixExecutable])
+
+        var draft = MCPClientDraft(name: "  cli-agent  ")
+        let cli = draft.instance(allowWrite: false, sources: [])
+        precondition(cli.name == "cli-agent" && cli.appPath == nil && cli.bundleIdentifier == nil && cli.readOnly)
+        draft.name = " "
+        draft.select(URL(filePath: "/usr/bin/true"))
+        precondition(draft.name == "true" && draft.application?.bundleIdentifier == nil)
+        draft.select(URL(filePath: "/Applications/Windsurf.app"))
+        precondition(draft.name == "Windsurf")
+        draft.name = "asky-windsurf"
+        let appURL = URL(filePath: ProcessInfo.processInfo.environment["ASKY_MCP_SNAPSHOT_APP"] ?? "/System/Applications/TextEdit.app")
+        draft.select(appURL)
+        guard let selected = draft.application, let id = selected.bundleIdentifier else { fatalError("Missing app metadata") }
+        precondition(draft.name == "asky-windsurf" && !selected.displayName.lowercased().hasSuffix(".app"))
+        precondition(id == Bundle(url: appURL)?.bundleIdentifier)
+        let missing = "/missing-\(UUID()).app"
+        let moved = await MCPClientArtwork(path: missing, bundleIdentifier: id).load()
+        let unavailable = await MCPClientArtwork(path: missing, bundleIdentifier: nil).load()
+        precondition(moved?.icon != nil && unavailable?.icon == nil)
+
+        // Register against the isolated store without starting an MCP server or writing client files.
+        let settings = DataAndMCPSettingsView(app: model)
+        let (first, oldCredential) = try settings.registerClient(draft.instance(allowWrite: false, sources: []), replacing: [])
+        let (_, credential) = try settings.registerClient(first, replacing: [first])
+        precondition(model.gateway.authenticate(oldCredential) == nil)
+        guard let saved = model.gateway.authenticate(credential) else { fatalError("Missing reissued client") }
+        precondition(saved.name == "asky-windsurf" && saved.appPath == appURL.path && saved.bundleIdentifier == id)
+        precondition(saved.readOnly && saved.enabled)
+        return (draft, saved)
+    }
+
     private static func assertMCPDialogs(_ model: AppModel, in window: NSWindow) async throws {
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         func mount(_ content: some View) async throws -> NSView {
@@ -3383,7 +3435,18 @@ enum SettingsRegression {
             precondition(!window.isVisible)
             return host
         }
-        func checkTabs(_ content: some View, sequence: [Int]) async throws {
+        let scheme: ColorScheme = window.appearance?.name == .darkAqua ? .dark : .light
+        func snapshot(_ view: NSView, _ name: String) throws {
+            guard CommandLine.arguments.contains("--snapshots") else { return }
+            let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width * 2),
+                pixelsHigh: Int(view.bounds.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            bitmap.size = view.bounds.size
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            try bitmap.representation(using: .png, properties: [:])!.write(
+                to: URL(filePath: "build/external-mcp-\(name)-\(scheme).png"))
+        }
+        func checkTabs(_ content: some View, sequence: [Int], customSnapshot: String? = nil) async throws {
             let host = try await mount(content)
             let size = host.fittingSize
             for index in sequence {
@@ -3394,17 +3457,10 @@ enum SettingsRegression {
                 try await Task.sleep(for: .milliseconds(100))
                 host.layoutSubtreeIfNeeded()
                 precondition(tabs.selectedIndex == index && host.fittingSize == size, "MCP dialog resized on tab change")
+                if index == 1, let customSnapshot { try snapshot(host, customSnapshot) }
             }
         }
 
-        let scheme: ColorScheme = window.appearance?.name == .darkAqua ? .dark : .light
-        func snapshot(_ view: NSView, _ name: String) throws {
-            guard CommandLine.arguments.contains("--snapshots") else { return }
-            let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
-            view.cacheDisplay(in: view.bounds, to: bitmap)
-            try bitmap.representation(using: .png, properties: [:])!.write(
-                to: URL(filePath: "build/external-mcp-\(name)-\(scheme).png"))
-        }
         let desktop = ExternalMCPServerConfig(name: "Figma Desktop", kind: .remote, url: "http://127.0.0.1:3845/mcp")
         let local = ExternalMCPServerConfig(name: "Local", kind: .local, command: "npx", args: Array(repeating: "arg", count: 20))
         for server in [desktop, local] {
@@ -3482,10 +3538,27 @@ enum SettingsRegression {
             }
         }
 
-        try await checkTabs(MCPConnectClientDialog(
-            app: model, connectedNames: [], onConnectPreset: { _ in fatalError() },
-            onConnectCustom: { _, _ in fatalError() }, close: {}
-        ), sequence: [1, 0])
+        let (draft, saved) = try await assertMCPClientPicker(model)
+        defer { try? MCPInstanceStore(model.store).delete(saved.id) }
+        for (initial, snapshotName) in [(MCPClientDraft(), "dialog-empty"), (draft, "dialog-selected-renamed")] {
+            try await checkTabs(MCPConnectClientDialog(
+                app: model, connectedNames: [], onConnectPreset: { _ in fatalError() },
+                onConnectCustom: { _, _ in fatalError() }, close: {}, draft: initial
+            ).environment(\.colorScheme, scheme), sequence: [1, 0], customSnapshot: snapshotName)
+        }
+        if CommandLine.arguments.contains("--snapshots") {
+            let list = try await mount(SettingsForm {
+                Section(NSLocalizedString("已连接的应用", comment: "")) {
+                    SettingsListAddRow(NSLocalizedString("连接应用", comment: "")) {}
+                    MCPConnectedAppRow(instance: saved, onInspect: {}, onToggleReadOnly: {}, onReconnect: nil,
+                                       onReissue: {}, onDisconnect: {})
+                }
+            }
+            .frame(width: SettingsMetrics.detailMinimumWidth, height: 192)
+            .background(SolidWindowPalette.settingsWindowBackground(scheme))
+            .environment(\.colorScheme, scheme))
+            try snapshot(list, "connected-list-app-icon")
+        }
         for name in ["123", "OpenCode", "Codex"] {
             let instance = MCPInstance(name: name, enabled: true)
             let row = try await mount(MCPConnectedAppRow(

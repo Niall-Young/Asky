@@ -1289,14 +1289,19 @@ public struct ReminderStore: Sendable {
 public struct MCPInstance: Sendable, Hashable, Identifiable, Codable {
     public var id: String
     public var name: String
+    public var appPath: String?
+    public var bundleIdentifier: String?
     public var enabled: Bool
     public var readOnly: Bool
     public var sources: [DataSourceID]
     public var createdAt: Date
     public init(id: String = UUID().uuidString, name: String, enabled: Bool = false, readOnly: Bool = true,
-                sources: [DataSourceID] = [], createdAt: Date = Date()) {
+                sources: [DataSourceID] = [], createdAt: Date = Date(),
+                appPath: String? = nil, bundleIdentifier: String? = nil) {
         self.id = id
         self.name = name
+        self.appPath = appPath
+        self.bundleIdentifier = bundleIdentifier
         self.enabled = enabled
         self.readOnly = readOnly
         self.sources = sources
@@ -1311,15 +1316,20 @@ public struct MCPInstanceStore: Sendable {
     /// Stores only the credential hash; the credential itself lives in Keychain / the client config.
     public func save(_ i: MCPInstance, credentialHash: String) throws {
         try db.run("""
-            INSERT INTO mcp_instances(id, name, enabled, read_only, sources, credential_hash, created_at) VALUES(?,?,?,?,?,?,?)
+            INSERT INTO mcp_instances(id, name, enabled, read_only, sources, credential_hash, created_at, app_path, bundle_identifier)
+            VALUES(?,?,?,?,?,?,?,?,?)
             ON CONFLICT(id) DO UPDATE SET name = excluded.name, enabled = excluded.enabled, read_only = excluded.read_only,
-              sources = excluded.sources, credential_hash = excluded.credential_hash
-            """, [i.id, i.name, i.enabled, i.readOnly, JSONText.encode(i.sources), credentialHash, i.createdAt])
+              sources = excluded.sources, credential_hash = excluded.credential_hash,
+              app_path = excluded.app_path, bundle_identifier = excluded.bundle_identifier
+            """, [i.id, i.name, i.enabled, i.readOnly, JSONText.encode(i.sources), credentialHash, i.createdAt,
+                  i.appPath, i.bundleIdentifier])
     }
 
     public func update(_ i: MCPInstance) throws {
-        try db.run("UPDATE mcp_instances SET name = ?, enabled = ?, read_only = ?, sources = ? WHERE id = ?",
-                   [i.name, i.enabled, i.readOnly, JSONText.encode(i.sources), i.id])
+        try db.run("""
+            UPDATE mcp_instances SET name = ?, enabled = ?, read_only = ?, sources = ?,
+              app_path = ?, bundle_identifier = ? WHERE id = ?
+            """, [i.name, i.enabled, i.readOnly, JSONText.encode(i.sources), i.appPath, i.bundleIdentifier, i.id])
     }
 
     public func all() -> [MCPInstance] {
@@ -1335,6 +1345,7 @@ public struct MCPInstanceStore: Sendable {
     static func decode(_ r: Row) -> MCPInstance {
         MCPInstance(id: r.string("id") ?? "", name: r.string("name") ?? "", enabled: r.bool("enabled"),
                     readOnly: r.bool("read_only"), sources: JSONText.decode(r.string("sources"), as: [DataSourceID].self) ?? [],
-                    createdAt: r.date("created_at") ?? .distantPast)
+                    createdAt: r.date("created_at") ?? .distantPast,
+                    appPath: r.string("app_path"), bundleIdentifier: r.string("bundle_identifier"))
     }
 }
