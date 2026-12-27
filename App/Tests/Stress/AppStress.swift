@@ -31,6 +31,11 @@ enum AppStress {
         #endif
         if run.suite == "interaction" {
             try await run.interaction(app)
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["ASKY_VISUAL_STRESS"] == "1" {
+                try await VisualToolsStress.run(app)
+            }
+            #endif
             try run.export()
             return
         }
@@ -134,7 +139,7 @@ private func scrollView(_ view: NSView) -> NSScrollView? {
 }
 
 @MainActor
-private func scroll(_ window: NSPanel, step: Int) throws {
+func scroll(_ window: NSPanel, step: Int) throws {
     guard let view = window.contentView, let scroll = scrollView(view), let doc = scroll.documentView else {
         throw StressFailure("Scrollable document missing")
     }

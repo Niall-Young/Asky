@@ -89,11 +89,11 @@ extension LauncherWindowsTests {
         #expect(snapshot.isMinimized(settingsID))
         try await ToolService.activateLauncherWindow(settingsID, in: snapshot)
         #expect(presented === settings)
-        let updated = try ToolService.minimizeLauncherWindow(aiID, in: snapshot)
+        let updated = try await ToolService.minimizeLauncherWindow(aiID, in: snapshot)
         #expect(updated.isMinimized(aiID) && ai.minimized)
         try await ToolService.activateLauncherWindow(aiID, in: updated)
         #expect(presented === ai)
-        try ToolService.closeLauncherWindow(settingsID, in: updated)
+        try await ToolService.closeLauncherWindow(settingsID, in: updated)
         #expect(await ToolService.waitForLauncherWindowClosed(settingsID, in: updated))
         await #expect(throws: WindowSearchError.unavailable) {
             try await ToolService.activateLauncherWindow(settingsID, in: updated)

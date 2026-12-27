@@ -317,15 +317,15 @@ public struct WindowRoomRuntime: Sendable {
     public var connectedScreens: @MainActor @Sendable () -> [WindowRoomScreen]
     public var isAppRunning: @MainActor @Sendable (_ bundleID: String) -> Bool
     public var launchApp: @MainActor @Sendable (_ bundleID: String, _ fallbackPath: String?) async -> Bool
-    public var windowsForApp: @MainActor @Sendable (_ bundleID: String) -> [WindowRoomLiveWindow]
-    public var prepareWindow: @MainActor @Sendable (_ bundleID: String, _ windowID: String) -> Void
+    public var windowsForApp: @MainActor @Sendable (_ bundleID: String) async -> [WindowRoomLiveWindow]
+    public var prepareWindow: @MainActor @Sendable (_ bundleID: String, _ windowID: String) async -> Void
     public var writeWindowFrame: @MainActor @Sendable (
         _ bundleID: String,
         _ windowID: String,
         _ placement: WindowRoomResolvedPlacement,
         _ currentFrame: CGRect,
         _ canResize: Bool
-    ) -> Bool
+    ) async -> Bool
     public var hideOtherApps: @MainActor @Sendable (_ keptBundleIDs: Set<String>) -> Int
     public var sleep: @Sendable (_ duration: Duration) async throws -> Void
 
@@ -334,15 +334,15 @@ public struct WindowRoomRuntime: Sendable {
         connectedScreens: @escaping @MainActor @Sendable () -> [WindowRoomScreen],
         isAppRunning: @escaping @MainActor @Sendable (_ bundleID: String) -> Bool,
         launchApp: @escaping @MainActor @Sendable (_ bundleID: String, _ fallbackPath: String?) async -> Bool,
-        windowsForApp: @escaping @MainActor @Sendable (_ bundleID: String) -> [WindowRoomLiveWindow],
-        prepareWindow: @escaping @MainActor @Sendable (_ bundleID: String, _ windowID: String) -> Void,
+        windowsForApp: @escaping @MainActor @Sendable (_ bundleID: String) async -> [WindowRoomLiveWindow],
+        prepareWindow: @escaping @MainActor @Sendable (_ bundleID: String, _ windowID: String) async -> Void,
         writeWindowFrame: @escaping @MainActor @Sendable (
             _ bundleID: String,
             _ windowID: String,
             _ placement: WindowRoomResolvedPlacement,
             _ currentFrame: CGRect,
             _ canResize: Bool
-        ) -> Bool,
+        ) async -> Bool,
         hideOtherApps: @escaping @MainActor @Sendable (_ keptBundleIDs: Set<String>) -> Int,
         sleep: @escaping @Sendable (_ duration: Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
@@ -413,7 +413,8 @@ public struct WindowRoomOrchestrator: Sendable {
         var bundlesToLaunch: [(bundleID: String, fallbackPath: String?)] = []
         for bundleID in orderedBundleIDs {
             let running = runtime.isAppRunning(bundleID)
-            let existingWindows = running ? runtime.windowsForApp(bundleID) : []
+            try Task.checkCancellation()
+            let existingWindows = running && room.autoLaunchMissingApps ? await runtime.windowsForApp(bundleID) : []
             if !running {
                 if room.autoLaunchMissingApps {
                     let fallbackPath = itemsByBundle[bundleID]?.compactMap(\.applicationPath).first
@@ -458,11 +459,14 @@ public struct WindowRoomOrchestrator: Sendable {
         // so one slow app never blocks the rest indefinitely.
         if !launchedBundleIDs.isEmpty {
             let deadline = ContinuousClock.now + perAppLaunchTimeout
-            var waiting = launchedBundleIDs.filter { runtime.windowsForApp($0).isEmpty }
+            var waiting = launchedBundleIDs
             while !waiting.isEmpty && ContinuousClock.now < deadline {
-                try Task.checkCancellation()
-                try await runtime.sleep(pollInterval)
-                waiting = waiting.filter { runtime.windowsForApp($0).isEmpty }
+                for id in waiting {
+                    try Task.checkCancellation()
+                    if !(await runtime.windowsForApp(id)).isEmpty { waiting.remove(id) }
+                    if ContinuousClock.now >= deadline { break }
+                }
+                if !waiting.isEmpty && ContinuousClock.now < deadline { try await runtime.sleep(pollInterval) }
             }
         }
 
@@ -487,7 +491,8 @@ public struct WindowRoomOrchestrator: Sendable {
                 continue
             }
 
-            let candidates = runtime.windowsForApp(bundleID)
+            try Task.checkCancellation()
+            let candidates = await runtime.windowsForApp(bundleID)
             let matched = WindowRoomEngine.matchWindows(items: groupItems, candidates: candidates)
             let wasLaunched = launchedBundleIDs.contains(bundleID)
 
@@ -514,10 +519,12 @@ public struct WindowRoomOrchestrator: Sendable {
                     continue
                 }
 
-                runtime.prepareWindow(bundleID, candidate.windowID)
+                try Task.checkCancellation()
+                await runtime.prepareWindow(bundleID, candidate.windowID)
                 let wantsResize = resolved.resizes
                 let effectiveCanResize = wantsResize && candidate.canResize
-                let wrote = runtime.writeWindowFrame(
+                try Task.checkCancellation()
+                let wrote = await runtime.writeWindowFrame(
                     bundleID,
                     candidate.windowID,
                     resolved,

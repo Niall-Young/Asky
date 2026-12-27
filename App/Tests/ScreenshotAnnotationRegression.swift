@@ -1141,6 +1141,7 @@ private enum ScreenshotAnnotationRegression {
         click(anchor, count: 2)
         precondition(activeEditor().selectedRange() == NSRange(location: 0, length: longText.utf16.count))
         precondition(activeEditor().frame.width == 120)
+        activeEditor().insertText("discard this edit", replacementRange: activeEditor().selectedRange())
         activeEditor().cancelOperation(nil)
         precondition(!canvas.isEditingText && session.document.selected == pointText)
 

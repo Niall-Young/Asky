@@ -58,7 +58,8 @@ def compile_bundle(cache, configuration):
     binary = bundle / "Contents/MacOS/Stress"
     stamp = cache / "fingerprint"
     fingerprint = hashlib.sha256(repr(command).encode())
-    for p in inputs + maps + resources + [Path(__file__)]:
+    helpers = [products / "asky-ocr"] if configuration == "Debug" and os.getenv("ASKY_VISUAL_STRESS") == "1" else []
+    for p in inputs + maps + resources + helpers + [Path(__file__)]:
         fingerprint.update(f"{p}:{p.stat().st_size}:{p.stat().st_mtime_ns}".encode())
     if stamp.exists() and stamp.read_text() == fingerprint.hexdigest() and binary.exists():
         return bundle
@@ -69,6 +70,8 @@ def compile_bundle(cache, configuration):
     binary.parent.mkdir(parents=True)
     command += [str(p) for p in inputs] + ["-lsqlite3", "-lcurl", "-lxml2", "-o", str(binary)]
     subprocess.run(command, check=True, cwd=ROOT)
+    for helper in helpers:
+        shutil.copy2(helper, binary.parent / helper.name)
     dest = bundle / "Contents/Resources"
     dest.mkdir()
     for p in resources:

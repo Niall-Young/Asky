@@ -22,16 +22,44 @@ enum LauncherWindowZOrder {
     }
 }
 
+/// AX messaging is synchronous. Serialize external calls on a dedicated queue,
+/// leaving AppKit window access and application activation on MainActor.
+struct WindowAXHandle: @unchecked Sendable {
+    let application: AXUIElement
+    let window: AXUIElement
+
+    private static let queue = DispatchQueue(label: "app.asky.window-ax", qos: .userInitiated)
+
+    static func run<T: Sendable>(_ body: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { continuation in
+            queue.async { continuation.resume(returning: body()) }
+        }
+    }
+
+    func read<T: Sendable>(_ body: @escaping @Sendable (AXUIElement) -> T) async -> T {
+        await Self.run { body(window) }
+    }
+
+    func write(frame: CGRect, current: CGRect, canResize: Bool, bounds: CGRect,
+               anchor: WindowTilingAnchor, voiceOver: Bool) async -> CGRect? {
+        await Self.run {
+            let restore = canResize && !voiceOver ? AXWindowHelper.suppressEnhancedUserInterface(on: application) : {}
+            defer { restore() }
+            return AXWindowHelper.writeFrame(frame, to: window, current: current,
+                canResize: canResize, destinationBounds: bounds, anchor: anchor)
+        }
+    }
+}
+
 /// Low-level Accessibility helpers modeled after Tinycast's `AXWindowAccess` & `WindowMover`.
-@MainActor
 enum AXWindowHelper {
     static let messagingTimeout: Float = 1.0
     static let sweepTimeout: Float = 0.2
     static let fullScreenPollMessagingTimeout: Float = 0.5
     static let clampTolerance: CGFloat = 2
-    static let fullScreenAttribute = "AXFullScreen" as CFString
-    static let fullScreenButtonAttribute = "AXFullScreenButton" as CFString
-    static let enhancedUIAttribute = "AXEnhancedUserInterface" as CFString
+    static var fullScreenAttribute: CFString { "AXFullScreen" as CFString }
+    static var fullScreenButtonAttribute: CFString { "AXFullScreenButton" as CFString }
+    static var enhancedUIAttribute: CFString { "AXEnhancedUserInterface" as CFString }
     static let fullScreenSettleDelay = Duration.milliseconds(750)
     static let fullScreenPollInterval = Duration.milliseconds(100)
     static let fullScreenTimeout = Duration.seconds(2)
@@ -59,6 +87,7 @@ enum AXWindowHelper {
     }
 
     static func isEligibleMoveTarget(_ window: AXUIElement) -> Bool {
+        guard AXUIElementSetMessagingTimeout(window, messagingTimeout) == .success else { return false }
         guard string(window, kAXRoleAttribute) == (kAXWindowRole as String) else { return false }
         if bool(window, kAXMinimizedAttribute) == true { return false }
         return frame(of: window) != nil
@@ -140,7 +169,6 @@ enum AXWindowHelper {
     /// Temporarily clears `AXEnhancedUserInterface` (never while VoiceOver is active) so Chrome/Electron
     /// apps do not lag or reject cross-display resize/move calls.
     static func suppressEnhancedUserInterface(on application: AXUIElement) -> () -> Void {
-        guard !NSWorkspace.shared.isVoiceOverEnabled else { return {} }
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(application, enhancedUIAttribute, &value) == .success,
               (value as? Bool) == true else { return {} }
@@ -204,27 +232,31 @@ enum AXWindowHelper {
             return result == .success ? .sent : .unconfirmed
         }
         guard let button = element(window, fullScreenButtonAttribute as String),
+              AXUIElementSetMessagingTimeout(button, messagingTimeout) == .success,
               AXUIElementPerformAction(button, kAXPressAction as CFString) == .success else { return nil }
         return .sent
     }
 
-    static func confirmFullScreen(
-        _ request: FullScreenRequest, on window: AXUIElement, wanted: Bool
+    @MainActor static func confirmFullScreen(
+        _ request: FullScreenRequest, on handle: WindowAXHandle, wanted: Bool
     ) async -> Bool {
         guard request == .unconfirmed else { return true }
-        AXUIElementSetMessagingTimeout(window, fullScreenPollMessagingTimeout)
-        defer { AXUIElementSetMessagingTimeout(window, messagingTimeout) }
         let deadline = ContinuousClock.now + fullScreenTimeout
         while ContinuousClock.now < deadline {
-            if fullScreenState(window) == wanted { return true }
+            let state = await handle.read { element in
+                AXUIElementSetMessagingTimeout(element, fullScreenPollMessagingTimeout)
+                defer { AXUIElementSetMessagingTimeout(element, messagingTimeout) }
+                return fullScreenState(element)
+            }
+            if state == wanted { return true }
             do { try await Task.sleep(for: fullScreenPollInterval) } catch { return false }
         }
         return false
     }
 
-    static func fullScreenOccupiedDisplays(
+    @MainActor static func fullScreenOccupiedDisplays(
         displays: [CGRect], geometry: AXDisplayGeometry, excluding source: Int
-    ) -> Set<Int> {
+    ) async -> Set<Int> {
         var occupied: Set<Int> = []
         let ownPID = getpid()
 
@@ -237,6 +269,14 @@ enum AXWindowHelper {
             }
         }
 
+        return await WindowAXHandle.run { [occupied] in
+            externalOccupiedDisplays(displays: displays, excluding: source, occupied: occupied, ownPID: ownPID)
+        }
+    }
+
+    private static func externalOccupiedDisplays(displays: [CGRect], excluding source: Int,
+                                                 occupied initial: Set<Int>, ownPID: pid_t) -> Set<Int> {
+        var occupied = initial
         // Narrow candidate PIDs using per-app layer-0 on-screen bounds union per display (no kCGWindowName read).
         // Aggregating per PID catches Chrome's immersive fullscreen (which splits toolbar and content into
         // separate layer-0 windows) as well as notch/menu-bar insets and Split View tiles.
@@ -289,19 +329,20 @@ enum AXWindowHelper {
         return occupied
     }
 
-    static func moveExternalWindow(
+    @MainActor static func moveExternalWindow(
         _ window: AXUIElement, in application: AXUIElement, direction: Int,
-        revalidate: (() throws -> Void)? = nil
+        revalidate: (() async throws -> Void)? = nil
     ) async throws {
         guard direction == -1 || direction == 1, NSScreen.screens.count > 1 else {
             throw WindowSearchError.unavailable
         }
-        AXUIElementSetMessagingTimeout(window, messagingTimeout)
-        let wasFullScreen = fullScreenState(window) == true
+        guard AXUIElementSetMessagingTimeout(window, messagingTimeout) == .success else { throw WindowSearchError.unavailable }
+        let ax = WindowAXHandle(application: application, window: window)
+        let wasFullScreen = await ax.read { fullScreenState($0) == true }
 
         // Verify a non-fullscreen destination exists before touching fullscreen state.
-        func resolveDisplayPlan() throws -> (current: CGRect, displays: [CGRect], source: Int, target: Int, destinationVisible: CGRect, desired: CGRect) {
-            guard let original = frame(of: window) else { throw WindowSearchError.unavailable }
+        func resolveDisplayPlan() async throws -> (current: CGRect, displays: [CGRect], source: Int, target: Int, destinationVisible: CGRect, desired: CGRect) {
+            guard let original = await ax.read({ frame(of: $0) }) else { throw WindowSearchError.unavailable }
             let screens = NSScreen.screens
             guard screens.count > 1 else { throw WindowSearchError.unavailable }
             let geometry = AXDisplayGeometry(screens: screens)
@@ -309,7 +350,7 @@ enum AXWindowHelper {
             guard let source = LauncherWindowDisplayLayout.source(for: original, displays: displays) else {
                 throw WindowSearchError.unavailable
             }
-            let occupied = fullScreenOccupiedDisplays(displays: displays, geometry: geometry, excluding: source)
+            let occupied = await fullScreenOccupiedDisplays(displays: displays, geometry: geometry, excluding: source)
             guard let target = LauncherWindowDisplayLayout.target(
                 for: original, displays: displays, direction: direction, excluded: occupied
             ) else {
@@ -323,32 +364,25 @@ enum AXWindowHelper {
             return (original, displays, source, target, destinationVisible, desired)
         }
 
-        _ = try resolveDisplayPlan()
+        _ = try await resolveDisplayPlan()
 
         if wasFullScreen {
-            guard let request = requestFullScreen(false, on: window) else {
+            guard let request = await ax.read({ requestFullScreen(false, on: $0) }) else {
                 throw WindowSearchError.fullScreenDisplayMove
             }
-            guard await confirmFullScreen(request, on: window, wanted: false) else {
+            guard await confirmFullScreen(request, on: ax, wanted: false) else {
                 throw WindowSearchError.fullScreenDisplayMove
             }
             try await Task.sleep(for: fullScreenSettleDelay)
-            try revalidate?()
+            try await revalidate?()
         }
 
-        let plan = try resolveDisplayPlan()
-        guard isSettable(kAXPositionAttribute, on: window) else { throw WindowSearchError.unavailable }
-        let canResize = isSettable(kAXSizeAttribute, on: window)
-
-        let restoreEnhancedUI = canResize ? suppressEnhancedUserInterface(on: application) : {}
-        let applied: CGRect?
-        do {
-            defer { restoreEnhancedUI() }
-            applied = writeFrame(
-                plan.desired, to: window, current: plan.current,
-                canResize: canResize, destinationBounds: plan.destinationVisible
-            )
-        }
+        let plan = try await resolveDisplayPlan()
+        let capabilities = await ax.read { (isSettable(kAXPositionAttribute, on: $0), isSettable(kAXSizeAttribute, on: $0)) }
+        try Task.checkCancellation()
+        guard capabilities.0 else { throw WindowSearchError.unavailable }
+        let applied = await ax.write(frame: plan.desired, current: plan.current, canResize: capabilities.1,
+            bounds: plan.destinationVisible, anchor: .centered, voiceOver: NSWorkspace.shared.isVoiceOverEnabled)
         guard let applied else { throw WindowSearchError.unavailable }
 
         // Confirm the window landed on the destination display (without rejecting app min-size/grid snaps).
@@ -356,8 +390,8 @@ enum AXWindowHelper {
         if !landed {
             for _ in 0..<8 {
                 try await Task.sleep(for: .milliseconds(80))
-                try revalidate?()
-                if let actual = frame(of: window),
+                try await revalidate?()
+                if let actual = await ax.read({ frame(of: $0) }),
                    LauncherWindowDisplayLayout.source(for: actual, displays: plan.displays) == plan.target {
                     landed = true
                     break
@@ -367,18 +401,18 @@ enum AXWindowHelper {
         guard landed else { throw WindowSearchError.unavailable }
 
         if wasFullScreen {
-            _ = requestFullScreen(true, on: window)
+            _ = await ax.read { requestFullScreen(true, on: $0) }
         }
     }
 
-    static func moveOwnWindow(_ window: NSWindow, direction: Int) async throws {
+    @MainActor static func moveOwnWindow(_ window: NSWindow, direction: Int) async throws {
         guard direction == -1 || direction == 1, window.isVisible, window.isMovable else {
             throw WindowSearchError.unavailable
         }
         let screens = NSScreen.screens
         guard screens.count > 1 else { throw WindowSearchError.unavailable }
 
-        func resolvePlan() throws -> (geometry: AXDisplayGeometry, targetVisible: CGRect, desired: CGRect) {
+        func resolvePlan() async throws -> (geometry: AXDisplayGeometry, targetVisible: CGRect, desired: CGRect) {
             let liveScreens = NSScreen.screens
             guard liveScreens.count > 1 else { throw WindowSearchError.unavailable }
             let geometry = AXDisplayGeometry(screens: liveScreens)
@@ -387,7 +421,7 @@ enum AXWindowHelper {
             guard let source = LauncherWindowDisplayLayout.source(for: current, displays: displays) else {
                 throw WindowSearchError.unavailable
             }
-            let occupied = fullScreenOccupiedDisplays(displays: displays, geometry: geometry, excluding: source)
+            let occupied = await fullScreenOccupiedDisplays(displays: displays, geometry: geometry, excluding: source)
             guard let target = LauncherWindowDisplayLayout.target(
                 for: current, displays: displays, direction: direction, excluded: occupied
             ) else {
@@ -401,7 +435,7 @@ enum AXWindowHelper {
             return (geometry, targetVisible, desired)
         }
 
-        _ = try resolvePlan()
+        _ = try await resolvePlan()
         let wasFullScreen = window.styleMask.contains(.fullScreen)
         if wasFullScreen {
             window.toggleFullScreen(nil)
@@ -413,7 +447,7 @@ enum AXWindowHelper {
             try await Task.sleep(for: fullScreenSettleDelay)
         }
 
-        let plan = try resolvePlan()
+        let plan = try await resolvePlan()
         let canResize = window.styleMask.contains(.resizable)
         let currentAX = plan.geometry.flip(window.frame)
         var targetAX = canResize
@@ -489,7 +523,7 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
     }
 
     private enum Target {
-        case external(pid_t, AXUIElement)
+        case external(pid_t, AXUIElement, fullScreen: Bool?)
         case own(OwnWindow)
     }
 
@@ -596,6 +630,7 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
         kAXCloseButtonAttribute as CFString,
         kAXMinimizedAttribute as CFString,
         kAXMinimizeButtonAttribute as CFString,
+        AXWindowHelper.fullScreenAttribute,
     ] as CFArray
 
     private static func captureApp(pid: pid_t, name: String, path: String, rank: Int) -> CapturedAppWindows {
@@ -610,10 +645,10 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
         var targets: [String: Target] = [:]
         for window in windows {
             if Task.isCancelled { break }
-            AXUIElementSetMessagingTimeout(window, 0.2)
+            guard AXUIElementSetMessagingTimeout(window, AXWindowHelper.sweepTimeout) == .success else { continue }
             var valuesRef: CFArray?
             guard AXUIElementCopyMultipleAttributeValues(window, windowAttributeNames, [], &valuesRef) == .success,
-                  let values = valuesRef as? [AnyObject], values.count >= 6 else { continue }
+                  let values = valuesRef as? [AnyObject], values.count >= 7 else { continue }
             guard (values[0] as? String) == kAXWindowRole else { continue }
             let title = values[1] as? String ?? ""
             let subrole = values[2] as? String
@@ -637,7 +672,7 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
                 appRank: rank,
                 processIdentifier: pid
             ))
-            targets[id] = .external(pid, window)
+            targets[id] = .external(pid, window, fullScreen: values[6] as? Bool)
         }
         return CapturedAppWindows(entries: entries, targets: targets)
     }
@@ -710,76 +745,75 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
         return window
     }
 
-    @MainActor func validatedTarget(_ id: String) throws -> (NSRunningApplication, AXUIElement) {
-        guard AXIsProcessTrusted() else { throw WindowSearchError.accessibility }
-        guard case .external(let pid, let window) = targets[id], let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else {
-            throw WindowSearchError.unavailable
-        }
-        // Revalidate by AX identity; never fall back to another window in the same app.
-        let application = AXWindowHelper.application(for: pid)
-        guard AXWindowHelper.windows(in: application).contains(where: { CFEqual($0, window) }) else {
-            throw WindowSearchError.unavailable
-        }
-        return (app, window)
+    @MainActor private func validatedHandle(_ id: String) async throws -> WindowAXHandle {
+        let (app, window) = try await validatedExternalTarget(id)
+        return WindowAXHandle(application: AXWindowHelper.application(for: app.processIdentifier), window: window)
     }
 
-    @MainActor fileprivate func close(_ id: String) throws {
+    @MainActor fileprivate func close(_ id: String) async throws {
         if let window = try ownWindow(id) {
             window.close()
             return
         }
-        let (_, window) = try validatedTarget(id)
-        guard let button = AXWindowHelper.element(window, kAXCloseButtonAttribute),
-              AXUIElementPerformAction(button, kAXPressAction as CFString) == .success else {
-            throw WindowSearchError.unavailable
+        let handle = try await validatedHandle(id)
+        let closed = await handle.read { element in
+            guard let button = AXWindowHelper.element(element, kAXCloseButtonAttribute),
+                  AXUIElementSetMessagingTimeout(button, AXWindowHelper.messagingTimeout) == .success else { return false }
+            return AXUIElementPerformAction(button, kAXPressAction as CFString) == .success
         }
+        guard closed else { throw WindowSearchError.unavailable }
     }
 
     @MainActor fileprivate func waitUntilClosed(_ id: String, timeout: Duration) async -> Bool {
         if isOwnWindow(id) { return (try? ownWindow(id)) == nil }
         let deadline = ContinuousClock.now + timeout
-        while ContinuousClock.now < deadline {
-            if (try? validatedTarget(id)) == nil { return true }
+        repeat {
+            guard !Task.isCancelled else { return false }
+            if (try? await validatedExternalTarget(id)) == nil { return !Task.isCancelled }
+            guard ContinuousClock.now < deadline else { return false }
             do { try await Task.sleep(for: .milliseconds(100)) } catch { return false }
-        }
-        return (try? validatedTarget(id)) == nil
+        } while true
     }
 
-    @MainActor fileprivate func minimize(_ id: String) throws -> LauncherWindowSnapshot {
+    @MainActor fileprivate func minimize(_ id: String) async throws -> LauncherWindowSnapshot {
         if let window = try ownWindow(id) {
             guard !window.isMiniaturized, window.styleMask.contains(.miniaturizable),
                   !window.styleMask.contains(.fullScreen) else { throw WindowSearchError.unavailable }
             window.miniaturize(nil)
             return markingMinimized(id)
         }
-        let (_, window) = try validatedTarget(id)
-        guard AXWindowHelper.bool(window, kAXMinimizedAttribute) != true,
-              AXWindowHelper.fullScreenState(window) != true,
-              AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanTrue) == .success else {
-            throw WindowSearchError.unavailable
+        let handle = try await validatedHandle(id)
+        let minimized = await handle.read { window in
+            AXWindowHelper.bool(window, kAXMinimizedAttribute) != true &&
+                AXWindowHelper.fullScreenState(window) != true &&
+                AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanTrue) == .success
         }
+        guard minimized else { throw WindowSearchError.unavailable }
         return markingMinimized(id)
     }
 
-    @MainActor fileprivate func hideApplication(_ id: String) throws {
-        let (app, _) = try validatedTarget(id)
+    @MainActor fileprivate func hideApplication(_ id: String) async throws {
+        let (app, _) = try await validatedExternalTarget(id)
         if !app.hide() {
-            let application = AXWindowHelper.application(for: app.processIdentifier)
-            guard AXUIElementSetAttributeValue(application, kAXHiddenAttribute as CFString, kCFBooleanTrue) == .success else {
-                throw WindowSearchError.unavailable
+            let pid = app.processIdentifier
+            let hidden = await WindowAXHandle.run {
+                let application = AXWindowHelper.application(for: pid)
+                return AXUIElementSetAttributeValue(application, kAXHiddenAttribute as CFString, kCFBooleanTrue) == .success
             }
+            guard hidden else { throw WindowSearchError.unavailable }
         }
     }
 
-    @MainActor fileprivate func quitApplication(_ id: String) throws {
-        let (app, _) = try validatedTarget(id)
+    @MainActor fileprivate func quitApplication(_ id: String) async throws {
+        let (app, _) = try await validatedExternalTarget(id)
         guard app.terminate() else { throw WindowSearchError.unavailable }
     }
 
     @MainActor fileprivate func fullScreenState(_ id: String) throws -> Bool {
         if let window = try ownWindow(id) { return window.styleMask.contains(.fullScreen) }
-        let (_, window) = try validatedTarget(id)
-        guard let state = AXWindowHelper.fullScreenState(window) else { throw WindowSearchError.unavailable }
+        // Opening an action menu must never wait on a remote application. Minimize
+        // checks this again on the AX queue immediately before changing the window.
+        guard case .external(_, _, let state?) = targets[id] else { throw WindowSearchError.unavailable }
         return state
     }
 
@@ -789,25 +823,40 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
             try await activate(id)
             return try await AXWindowHelper.moveOwnWindow(window, direction: direction)
         }
-        let (_, preWindow) = try validatedTarget(id)
-        if AXWindowHelper.bool(preWindow, kAXMinimizedAttribute) != true,
-           let frame = AXWindowHelper.frame(of: preWindow) {
+        let (preApp, preWindow) = try await validatedExternalTarget(id)
+        let ax = WindowAXHandle(application: AXWindowHelper.application(for: preApp.processIdentifier), window: preWindow)
+        let frame = await ax.read { AXWindowHelper.bool($0, kAXMinimizedAttribute) == true ? nil : AXWindowHelper.frame(of: $0) }
+        if let frame {
             let screens = NSScreen.screens
             let geometry = AXDisplayGeometry(screens: screens)
             let displays = screens.map { geometry.flip($0.frame) }
             if let source = LauncherWindowDisplayLayout.source(for: frame, displays: displays) {
-                let occupied = AXWindowHelper.fullScreenOccupiedDisplays(displays: displays, geometry: geometry, excluding: source)
+                let occupied = await AXWindowHelper.fullScreenOccupiedDisplays(displays: displays, geometry: geometry, excluding: source)
                 if LauncherWindowDisplayLayout.target(for: frame, displays: displays, direction: direction, excluded: occupied) == nil {
                     throw occupied.isEmpty ? WindowSearchError.unavailable : WindowSearchError.targetDisplayFullScreen
                 }
             }
         }
         try await activate(id)
-        let (app, window) = try validatedTarget(id)
+        let (app, window) = try await validatedExternalTarget(id)
         let application = AXWindowHelper.application(for: app.processIdentifier)
         try await AXWindowHelper.moveExternalWindow(window, in: application, direction: direction) {
-            _ = try self.validatedTarget(id)
+            _ = try await self.validatedExternalTarget(id)
         }
+    }
+
+    @MainActor func validatedExternalTarget(_ id: String) async throws -> (NSRunningApplication, AXUIElement) {
+        guard AXIsProcessTrusted() else { throw WindowSearchError.accessibility }
+        guard case .external(let pid, let window, _) = targets[id], let app = NSRunningApplication(processIdentifier: pid),
+              !app.isTerminated else { throw WindowSearchError.unavailable }
+        let ax = WindowAXHandle(application: AXWindowHelper.application(for: pid), window: window)
+        let valid = await WindowAXHandle.run {
+            AXUIElementSetMessagingTimeout(ax.window, AXWindowHelper.messagingTimeout) == .success &&
+                AXWindowHelper.windows(in: ax.application).contains { CFEqual($0, ax.window) }
+        }
+        try Task.checkCancellation()
+        guard valid, !app.isTerminated else { throw WindowSearchError.unavailable }
+        return (app, window)
     }
 
     @MainActor func activate(_ id: String) async throws {
@@ -816,30 +865,34 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
             target.present(window)
             return
         }
-        let (app, window) = try validatedTarget(id)
-        let pid = app.processIdentifier
-        let application = AXWindowHelper.application(for: pid)
-        if AXWindowHelper.bool(window, kAXMinimizedAttribute) == true {
-            guard AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse) == .success else {
-                throw WindowSearchError.unavailable
-            }
+        let (app, window) = try await validatedExternalTarget(id)
+        let ax = WindowAXHandle(application: AXWindowHelper.application(for: app.processIdentifier), window: window)
+        let restored = await ax.read { element in
+            AXWindowHelper.bool(element, kAXMinimizedAttribute) != true ||
+                AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString, kCFBooleanFalse) == .success
         }
+        try Task.checkCancellation()
+        guard restored, !app.isTerminated else { throw WindowSearchError.unavailable }
         app.unhide()
-        // Belt and braces with `activate()`: an accessory-policy app's request can occasionally be ignored.
-        AXUIElementSetAttributeValue(application, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        await WindowAXHandle.run {
+            _ = AXUIElementSetAttributeValue(ax.application, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        }
+        try Task.checkCancellation()
         guard app.activate(options: []) else { throw WindowSearchError.unavailable }
-        // Restoring a minimized window is animated; AXRaise can temporarily fail until it finishes.
-        var raised = false
+        // A minimized window may still be animating. Never retry a timed-out process ten times.
         for _ in 0..<10 {
             try Task.checkCancellation()
-            if AXUIElementPerformAction(window, kAXRaiseAction as CFString) == .success {
-                raised = true
-                break
+            let result = await ax.read { AXUIElementPerformAction($0, kAXRaiseAction as CFString) }
+            if result == .success {
+                await WindowAXHandle.run {
+                    _ = AXUIElementSetAttributeValue(ax.application, kAXFocusedWindowAttribute as CFString, ax.window)
+                }
+                return
             }
+            guard result != .cannotComplete else { break }
             try await Task.sleep(for: .milliseconds(100))
         }
-        guard raised else { throw WindowSearchError.unavailable }
-        AXUIElementSetAttributeValue(application, kAXFocusedWindowAttribute as CFString, window)
+        throw WindowSearchError.unavailable
     }
 }
 
@@ -869,13 +922,18 @@ extension ToolService {
         guard processIdentifier != getpid(),
               let app = NSRunningApplication(processIdentifier: processIdentifier),
               !app.isTerminated else { throw WindowSearchError.unavailable }
-        let application = AXWindowHelper.application(for: processIdentifier)
-        guard let window = AXWindowHelper.targetWindow(in: application) else {
-            throw WindowSearchError.unavailable
+        let ax = await WindowAXHandle.run { () -> WindowAXHandle? in
+            let application = AXWindowHelper.application(for: processIdentifier)
+            guard let window = AXWindowHelper.targetWindow(in: application) else { return nil }
+            return WindowAXHandle(application: application, window: window)
         }
-        AXUIElementSetAttributeValue(application, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        try Task.checkCancellation()
+        guard let ax, !app.isTerminated else { throw WindowSearchError.unavailable }
+        await WindowAXHandle.run {
+            _ = AXUIElementSetAttributeValue(ax.application, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        }
         _ = app.activate(options: [])
-        try await AXWindowHelper.moveExternalWindow(window, in: application, direction: direction)
+        try await AXWindowHelper.moveExternalWindow(ax.window, in: ax.application, direction: direction)
     }
 
     /// Moves one of Asky's own visible, movable windows to the previous (`-1`) or next (`1`) display.
@@ -894,8 +952,8 @@ extension ToolService {
 }
 
 extension ToolService {
-    @MainActor public static func closeLauncherWindow(_ id: String, in snapshot: LauncherWindowSnapshot) throws {
-        try snapshot.close(id)
+    @MainActor public static func closeLauncherWindow(_ id: String, in snapshot: LauncherWindowSnapshot) async throws {
+        try await snapshot.close(id)
     }
 
     @MainActor public static func waitForLauncherWindowClosed(
@@ -904,16 +962,16 @@ extension ToolService {
         await snapshot.waitUntilClosed(id, timeout: timeout)
     }
 
-    @MainActor public static func minimizeLauncherWindow(_ id: String, in snapshot: LauncherWindowSnapshot) throws -> LauncherWindowSnapshot {
-        try snapshot.minimize(id)
+    @MainActor public static func minimizeLauncherWindow(_ id: String, in snapshot: LauncherWindowSnapshot) async throws -> LauncherWindowSnapshot {
+        try await snapshot.minimize(id)
     }
 
-    @MainActor public static func hideLauncherWindowApplication(_ id: String, in snapshot: LauncherWindowSnapshot) throws {
-        try snapshot.hideApplication(id)
+    @MainActor public static func hideLauncherWindowApplication(_ id: String, in snapshot: LauncherWindowSnapshot) async throws {
+        try await snapshot.hideApplication(id)
     }
 
-    @MainActor public static func quitLauncherWindowApplication(_ id: String, in snapshot: LauncherWindowSnapshot) throws {
-        try snapshot.quitApplication(id)
+    @MainActor public static func quitLauncherWindowApplication(_ id: String, in snapshot: LauncherWindowSnapshot) async throws {
+        try await snapshot.quitApplication(id)
     }
 
     @MainActor public static func launcherWindowFullScreenState(_ id: String, in snapshot: LauncherWindowSnapshot) throws -> Bool {

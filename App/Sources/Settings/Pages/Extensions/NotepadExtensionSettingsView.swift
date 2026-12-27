@@ -63,7 +63,10 @@ struct NotepadExtensionSettingsView: View {
             alert.addButton(withTitle: L10n.text("清空", table: .notepad)).hasDestructiveAction = true
             alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
             guard await AppDialog.present(alert, for: window) == .alertFirstButtonReturn else { return }
-            app.notepadModel.clearAllNotes()
+            guard app.notepadModel.clearAllNotes() else {
+                app.settingsToast.showError(L10n.text("无法删除笔记", table: .notepad))
+                return
+            }
             app.settingsToast.showSuccess(L10n.text("已清空全部笔记", table: .notepad))
         }
     }

@@ -558,21 +558,23 @@ final class NotepadModel {
         }
     }
 
-    func clearAllNotes() {
+    @discardableResult
+    func clearAllNotes() -> Bool {
         clearToast()
-        pendingPins.removeAll()
-        saveTask?.cancel()
-        saveTask = nil
-        pendingNote = nil
-        editor?.discardPendingEdit()
         do {
             try store.clearAllNotes()
             saveQueue.async { [store] in try? store.setLastSelectedNoteID(nil) }
             images.clear()
         } catch {
             NSLog("Notepad clearAllNotes failed: %@", error.localizedDescription)
-            return
+            return false
         }
+        // Retain dirty text and pending pins until the deletion transaction commits.
+        pendingPins.removeAll()
+        saveTask?.cancel()
+        saveTask = nil
+        pendingNote = nil
+        editor?.discardPendingEdit()
         notes = []
         backStack.removeAll()
         forwardStack.removeAll()
@@ -585,6 +587,7 @@ final class NotepadModel {
         editorDocumentNonce &+= 1
         editorFocusNonce &+= 1
         onLocalMutation?()
+        return true
     }
 
     // MARK: - Window Frame Persistence

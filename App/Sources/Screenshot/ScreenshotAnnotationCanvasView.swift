@@ -73,6 +73,7 @@ final class ScreenshotAnnotationSession {
 
 private final class AnnotationTextView: NSTextView {
     var finish: (() -> Void)?
+    var discard: (() -> Void)?
 
     override func cursorUpdate(with event: NSEvent) {
         guard !ActionArrowCursor.applyIfCovered(event, in: window) else { return }
@@ -104,7 +105,7 @@ private final class AnnotationTextView: NSTextView {
     }
 
     override func cancelOperation(_ sender: Any?) {
-        if hasMarkedText() { super.cancelOperation(sender) } else { finish?() }
+        if hasMarkedText() { super.cancelOperation(sender) } else { discard?() }
     }
 }
 
@@ -483,6 +484,7 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextViewDelegate {
         addSubview(input)
         layoutTextEditor()
         input.finish = { [weak self] in self?.commitText() }
+        input.discard = { [weak self] in self?.endText(commit: false) }
         input.delegate = self
         window?.makeFirstResponder(input)
         input.selectAll(nil)
@@ -530,7 +532,9 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextViewDelegate {
     func textDidChange(_ notification: Notification) { layoutTextEditor() }
     func textDidEndEditing(_ notification: Notification) { commitText() }
 
-    func commitText() {
+    func commitText() { endText(commit: true) }
+
+    private func endText(commit: Bool) {
         guard let field, var item = editing else { return }
         NotificationCenter.default.removeObserver(self, name: NSTextView.didChangeSelectionNotification, object: field)
         item.text = field.string
@@ -538,6 +542,8 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextViewDelegate {
         editing = nil
         field.delegate = nil
         field.removeFromSuperview()
+        defer { session.changed() }
+        guard commit else { return }
         if !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let rect = item.textRect
             let x = max(viewport.minX, min(rect.minX, viewport.maxX - rect.width))
@@ -547,6 +553,5 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextViewDelegate {
         } else {
             session.document.delete(id: item.id)
         }
-        session.changed()
     }
 }

@@ -125,11 +125,6 @@ struct ClipboardListDetail: View {
                 loadedState = .unavailable
                 return
             }
-            if let cached = ClipboardAccess.cachedThumbnail(at: path, maxPixelSize: 1600) {
-                loadedKey = key
-                loadedState = .loaded(cached)
-                return
-            }
             let thumbnail = await ClipboardAccess.thumbnail(at: path, maxPixelSize: 1600)
             guard !Task.isCancelled else { return }
             loadedKey = key

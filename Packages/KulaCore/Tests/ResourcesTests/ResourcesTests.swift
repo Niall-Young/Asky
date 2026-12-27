@@ -108,6 +108,28 @@ import Foundation
         #expect(cached.width == loaded.width && cached.height == loaded.height)
     }
 
+    @Test func warmedThumbnailsFollowReplacementCorruptionAndDeletion() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let service = ThumbnailService()
+        for side in [160, 1600] {
+            try makePNG(width: 400, height: 200, to: url)
+            let landscape = try #require(await service.thumbnail(for: url, maxPixelSize: side))
+            #expect(landscape.width > landscape.height)
+            try makePNG(width: 200, height: 400, to: url)
+            let portrait = try #require(await service.thumbnail(for: url, maxPixelSize: side))
+            #expect(portrait.height > portrait.width)
+            try Data([137, 80, 78, 71]).write(to: url)
+            #expect(await service.thumbnail(for: url, maxPixelSize: side) == nil)
+            #expect(service.cachedThumbnail(for: url, maxPixelSize: side) == nil)
+            try makePNG(width: 400, height: 200, to: url)
+            _ = try #require(await service.thumbnail(for: url, maxPixelSize: side))
+            try FileManager.default.removeItem(at: url)
+            #expect(await service.thumbnail(for: url, maxPixelSize: side) == nil)
+            #expect(service.cachedThumbnail(for: url, maxPixelSize: side) == nil)
+        }
+    }
+
     @Test func purgePreviewsDropsLargeBitmapsWhileKeepingRowThumbnails() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).png")
         defer { try? FileManager.default.removeItem(at: url) }

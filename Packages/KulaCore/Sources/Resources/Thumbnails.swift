@@ -1,4 +1,5 @@
 import Foundation
+import os
 import ImageIO
 import CoreGraphics
 import UniformTypeIdentifiers
@@ -8,6 +9,7 @@ import UniformTypeIdentifiers
 public final class ThumbnailService: Sendable {
     public struct Thumbnail: @unchecked Sendable {
         public let image: CGImage
+        fileprivate let source: FileVersion
         public var cost: Int { image.bytesPerRow * image.height }
     }
 
@@ -18,6 +20,23 @@ public final class ThumbnailService: Sendable {
     public let cache: CostLRUCache<String, Thumbnail>
     public let previewCache: CostLRUCache<String, Thumbnail>
     private let limiter: ConcurrencyLimiter
+    private let generation = OSAllocatedUnfairLock(initialState: UInt64(0))
+
+    fileprivate struct FileVersion: Equatable, Sendable {
+        let inode: ino_t
+        let size: off_t
+        let seconds: Int
+        let nanoseconds: Int
+
+        init?(_ url: URL) {
+            var info = stat()
+            guard url.isFileURL, fstatat(AT_FDCWD, url.path, &info, 0) == 0 else { return nil }
+            inode = info.st_ino
+            size = info.st_size
+            seconds = info.st_ctimespec.tv_sec
+            nanoseconds = info.st_ctimespec.tv_nsec
+        }
+    }
 
     public init(budget: Int = Budgets.imageCacheBytes, concurrency: Int = Budgets.decodeConcurrency) {
         let rowBudget = min(budget, 8 * 1024 * 1024)
@@ -42,29 +61,52 @@ public final class ThumbnailService: Sendable {
     public func thumbnail(for url: URL, maxPixelSize: Int) async -> CGImage? {
         let key = Self.cacheKey(for: url, maxPixelSize: maxPixelSize)
         let target = tier(for: maxPixelSize)
-        if let hit = target.value(for: key) { return hit.image }
-        let image: CGImage? = await limiter.withPermit {
-            if Task.isCancelled { return nil }
-            if let hit = target.value(for: key) { return hit.image }
-            return await withCheckedContinuation { continuation in
+        let requested = generation.withLock { $0 }
+        // Synchronous lookups supply an immediate first frame only. Revalidate
+        // file identity on the decode queue, even for a warm image.
+        let result: Thumbnail? = try? await limiter.withCancellablePermit {
+            await withCheckedContinuation { continuation in
                 DispatchQueue.global(qos: .userInitiated).async {
-                    continuation.resume(returning: Self.decode(url: url, maxPixelSize: maxPixelSize))
+                    guard let version = FileVersion(url) else {
+                        continuation.resume(returning: nil)
+                        return
+                    }
+                    if let hit = target.value(for: key), hit.source == version {
+                        continuation.resume(returning: hit)
+                        return
+                    }
+                    guard let image = Self.decode(url: url, maxPixelSize: maxPixelSize),
+                          FileVersion(url) == version else {
+                        continuation.resume(returning: nil)
+                        return
+                    }
+                    continuation.resume(returning: Thumbnail(image: image, source: version))
                 }
             }
         }
-        guard let image, !Task.isCancelled else { return nil }
-        let t = Thumbnail(image: image)
-        target.insert(t, for: key, cost: t.cost)
-        return image
+        guard !Task.isCancelled else { return nil }
+        // A decode finishing after the panel closes must not refill a purged tier.
+        generation.withLock { current in
+            guard current == requested else { return }
+            if let result { target.insert(result, for: key, cost: result.cost) }
+            else { target.remove(key) }
+        }
+        return result?.image
     }
 
     public func purgePreviews() {
-        previewCache.removeAll()
+        generation.withLock {
+            $0 &+= 1
+            previewCache.removeAll()
+        }
     }
 
     public func purgeAll() {
-        previewCache.removeAll()
-        cache.removeAll()
+        generation.withLock {
+            $0 &+= 1
+            previewCache.removeAll()
+            cache.removeAll()
+        }
     }
 
     public static func decode(url: URL, maxPixelSize: Int) -> CGImage? {

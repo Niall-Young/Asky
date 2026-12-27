@@ -115,14 +115,14 @@ import ToolService
                         }
                         print("PASS: default Shift Left and custom Shift Command Right move real windows; old binding stops firing")
                     }
-                    try ToolService.closeLauncherWindow(rows[0].target.identifier, in: snapshot)
+                    try await ToolService.closeLauncherWindow(rows[0].target.identifier, in: snapshot)
                     try await Task.sleep(for: .milliseconds(400))
                     do {
                         try await ToolService.activateLauncherWindow(rows[0].target.identifier, in: snapshot)
                         throw NSError(domain: "WindowSearchLiveRegression-stale-target-accepted", code: 3)
                     } catch WindowSearchError.unavailable {}
                     do {
-                        try ToolService.closeLauncherWindow(rows[0].target.identifier, in: snapshot)
+                        try await ToolService.closeLauncherWindow(rows[0].target.identifier, in: snapshot)
                         throw NSError(domain: "WindowSearchLiveRegression-stale-close-accepted", code: 4)
                     } catch WindowSearchError.unavailable {}
                     print("PASS: live same-title windows stay distinct, exact focus switches between both, minimized restoration, closed target rejected")

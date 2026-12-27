@@ -128,7 +128,7 @@ final class ClipboardController {
 
     private var refreshTimer: Timer?
     private var searchTask: Task<Void, Never>?
-    @ObservationIgnored private var payloadTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var payloadTask: Task<Void, Never>?
     @ObservationIgnored private var previewWarmup: Task<Void, Never>?
     private var searchGeneration = 0
     private var pendingDeletionIDs: Set<String> = []
@@ -189,6 +189,7 @@ final class ClipboardController {
     private var keepingOpenForPaste = false
     var openedDirectly = true
     private let pasteTargetProvider: @MainActor () -> ClipboardPasteTarget
+    private let imagePasteboard: NSPasteboard?
     private let revealInFinder: @MainActor ([URL]) -> Void
     private(set) var hasPasteTarget = false
     var onAskAIHandoff: ((AgentDraftHandoff) -> Void)?
@@ -367,7 +368,9 @@ final class ClipboardController {
 
     init(app: AppModel,
          pasteTargetProvider: @escaping @MainActor () -> ClipboardPasteTarget = ClipboardPasteTarget.capture,
+         imagePasteboard: NSPasteboard? = nil,
          revealInFinder: @escaping @MainActor ([URL]) -> Void = ToolService.revealInFinder) {
+        self.imagePasteboard = imagePasteboard
         self.app = app
         self.pasteTargetProvider = pasteTargetProvider
         self.revealInFinder = revealInFinder
@@ -973,15 +976,45 @@ final class ClipboardController {
     /// Release keyboard focus for the original app before dispatching its paste shortcut.
     func pasteSelection(keepingOpen: Bool = false, as format: PasteFormat = .original) {
         guard let item = selectedItem else { return }
-        withOriginal(item) { $0.paste($1, keepingOpen: keepingOpen, as: format) }
+        copyForAction(item, as: format) { controller, copied in
+            controller.paste(copied: copied, keepingOpen: keepingOpen)
+        }
     }
 
-    private func paste(_ item: ClipboardItem, keepingOpen: Bool, as format: PasteFormat) {
-        let copied = switch format {
-        case .original: ClipboardAccess.copy(item)
-        case .plainText: ClipboardAccess.copyPlainText(item)
-        case .image(let encoding): ClipboardAccess.copy(item, as: encoding)
+    private func copyForAction(_ item: ClipboardItem, as format: PasteFormat,
+                               completion: @escaping @MainActor (ClipboardController, Bool) -> Void) {
+        guard item.kind == .image else {
+            withOriginal(item) { controller, original in
+                let copied = switch format {
+                case .original: ClipboardAccess.copy(original)
+                case .plainText: ClipboardAccess.copyPlainText(original)
+                case .image: false
+                }
+                completion(controller, copied)
+            }
+            return
         }
+        payloadTask?.cancel()
+        let encoding: ClipboardImageFormat?
+        switch format {
+        case .original: encoding = nil
+        case .image(let requested): encoding = requested
+        case .plainText: completion(self, false); return
+        }
+        let selectionAtRequest = selectedItem?.id
+        let board = imagePasteboard ?? .general
+        let changeCount = board.changeCount
+        payloadTask = Task { [weak self] in
+            let prepared = await ClipboardAccess.prepareImage(item, as: encoding)
+            guard let self, !Task.isCancelled else { return }
+            self.payloadTask = nil
+            guard self.selectedItem?.id == selectionAtRequest, board.changeCount == changeCount,
+                  self.items.contains(where: { $0.id == item.id && $0.contentHash == item.contentHash }) else { return }
+            completion(self, prepared?.write(to: board) ?? false)
+        }
+    }
+
+    private func paste(copied: Bool, keepingOpen: Bool) {
         guard copied else {
             refresh()
             status = StatusToast(message: NSLocalizedString("无法复制：原始内容已不可用", comment: ""), kind: .error)
@@ -1060,7 +1093,7 @@ final class ClipboardController {
     }
 
     func copy(_ item: ClipboardItem) {
-        withOriginal(item) { $0.finishCopy(ClipboardAccess.copy($1)) }
+        copyForAction(item, as: .original) { $0.finishCopy($1) }
     }
 
     func copy(_ text: String, from item: ClipboardItem) {
@@ -1448,6 +1481,9 @@ private struct ClipboardListView: View, Equatable {
 
     let controller: ClipboardController
     @State private var pointerSelectedID: String?
+    /// The opening scroll runs at most once. A repeated `onAppear` after the rows already
+    /// mounted would pull a fast first-load scroll back to the top and re-fire row appearances.
+    @State private var didApplyOpeningScroll = false
 
     var body: some View {
         let selectedID = controller.selectedItem?.id
@@ -1482,8 +1518,16 @@ private struct ClipboardListView: View, Equatable {
                     else if let selectedID { proxy.scrollTo(selectedID, anchor: .center) }
                 }
                 .onAppear {
-                    if controller.selection == 0 { proxy.scrollTo("clipboard-list-origin", anchor: .top) }
-                    else if let item = controller.selectedItem { proxy.scrollTo(item.id, anchor: .center) }
+                    guard !didApplyOpeningScroll else { return }
+                    didApplyOpeningScroll = true
+                    if controller.selection == 0 {
+                        // Rows can mount before this callback and already page the tail. Scrolling to
+                        // the origin then yanks a fresh fast scroll back and churns row appearances.
+                        guard !controller.isLoading else { return }
+                        proxy.scrollTo("clipboard-list-origin", anchor: .top)
+                    } else if let item = controller.selectedItem {
+                        proxy.scrollTo(item.id, anchor: .center)
+                    }
                 }
             }
             .frame(width: showsDetail ? 272 : nil)
@@ -1626,11 +1670,6 @@ private struct ClipboardHistoryRow: View, Equatable {
             guard let path = thumbPath else {
                 loadedKey = key
                 loadedImage = nil
-                return
-            }
-            if let cached = ClipboardAccess.cachedThumbnail(at: path, maxPixelSize: 160) {
-                loadedKey = key
-                loadedImage = cached
                 return
             }
             let thumbnail = await ClipboardAccess.thumbnail(at: path, maxPixelSize: 160)
