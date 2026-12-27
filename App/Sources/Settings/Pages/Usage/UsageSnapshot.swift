@@ -16,13 +16,10 @@ struct UsageCount {
             display = exact
             return
         }
-        // Keep one decimal in the first ten-thousands unit, then allow three significant digits.
-        let usesMyriad = ["zh", "ja", "ko"].contains(locale.language.languageCode?.identifier ?? "")
-        let digits = usesMyriad && value < 100_000 ? 2 : 3
-        let compact = value.formatted(number.notation(.compactName).grouping(.never)
-            .precision(.significantDigits(1...digits)).rounded(rule: .toNearestOrAwayFromZero))
-        // Some locales stop adding compact units at trillions.
-        display = compact.count <= 8 ? compact : value.formatted(number.notation(.scientific).precision(.significantDigits(1...3)))
+        // Keep K/M/B/T consistent across languages. Only full counts use the app locale.
+        display = value.formatted(number.locale(Locale(identifier: "en_US"))
+            .notation(.compactName).grouping(.never)
+            .precision(.significantDigits(1...3)).rounded(rule: .toNearestOrAwayFromZero))
     }
 }
 

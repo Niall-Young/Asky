@@ -4482,27 +4482,18 @@ enum SettingsRegression {
     }
 
     private static func assertUsageCounts() {
-        let values = [0, 770, 9_999, 10_000, 12_345, 12_500, 999_999, 1_234_567, 123_456_789, 1_200_000_000]
-        let cases = [
-            "zh-Hans": ["0", "770", "9,999", "1万", "1.2万", "1.3万", "100万", "123万", "1.23亿", "12亿"],
-            "en": ["0", "770", "9,999", "10K", "12.3K", "12.5K", "1M", "1.23M", "123M", "1.2B"],
+        let compact: [(Int, String)] = [
+            (10_000, "10K"), (12_345, "12.3K"), (12_500, "12.5K"), (123_456, "123K"),
+            (999_499, "999K"), (999_500, "1M"), (999_999, "1M"), (1_234_567, "1.23M"),
+            (99_999_999, "100M"), (123_456_789, "123M"), (999_999_999, "1B"),
+            (1_200_000_000, "1.2B"), (999_999_999_999, "1T"), (Int.max, "9220000T"),
         ]
-        for (language, expected) in cases {
-            let locale = Locale(identifier: language)
-            precondition(values.map { UsageCount($0, locale: locale).display } == expected)
-            precondition(UsageCount(123_456_789, locale: locale).exact == "123,456,789")
-        }
-        for (language, unit) in ["zh-Hant": "萬", "ja": "万", "ko": "만", "es": "mil", "pt": "mil", "fr": "k"] {
-            let locale = Locale(identifier: language)
-            let count = UsageCount(12_345, locale: locale)
-            precondition(count.display.hasSuffix(unit))
-            precondition(count.display.contains(["es", "pt", "fr"].contains(language) ? "12,3" : "1.2"))
-            precondition(count.exact == 12_345.formatted(.number.locale(locale)))
-        }
         for language in ["zh-Hans", "zh-Hant", "ja", "ko", "en", "es", "pt", "fr"] {
             let locale = Locale(identifier: language)
-            for value in values + [99_999_999, 999_999_999, Int.max] {
+            let small = [0, 770, 9_850, 9_999].map { ($0, $0.formatted(.number.locale(locale))) }
+            for (value, expected) in small + compact {
                 let count = UsageCount(value, locale: locale)
+                precondition(count.display == expected, "Unexpected \(language) count for \(value): \(count.display)")
                 precondition(count.exact == value.formatted(.number.locale(locale)))
                 let text = Text(verbatim: count.display)
                     .font(.system(size: 42, weight: .bold, design: .rounded))
