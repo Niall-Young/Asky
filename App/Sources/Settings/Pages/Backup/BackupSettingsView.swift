@@ -15,27 +15,20 @@ struct BackupSettingsView: View {
         SettingsPageScaffold(tab: .backup) {
             SettingsForm {
                 Section(L10n.text("导出")) {
-                    HStack {
-                        SettingsRowLabel(title: L10n.text("导出备份"), subtitle: L10n.text("将所选项目保存到一个 JSON 文件"))
-                        Spacer()
-                        SettingsButton(L10n.text("导出…"), action: exportConfiguration)
-                            .disabled(exportSections.isEmpty)
-                            .accessibilityIdentifier("general-export-configuration")
-                    }
-                    .settingsHighlightTarget("general-backup", router: app.settingsRouter)
+                    BackupExportHeader(selection: $exportSections, export: exportConfiguration)
+                        .settingsHighlightTarget("general-backup", router: app.settingsRouter)
 
-                    VStack(alignment: .leading, spacing: 14) {
-                        LazyVGrid(
-                            columns: [GridItem(.flexible(), spacing: 40), GridItem(.flexible())],
-                            alignment: .leading,
-                            spacing: 12
-                        ) {
-                            ForEach(BackupSection.allCases) { section in
-                                BackupToggle(section: section, selection: $exportSections)
-                            }
+                    LazyVGrid(
+                        columns: [GridItem(.flexible(), spacing: 40), GridItem(.flexible())],
+                        alignment: .leading,
+                        spacing: 12
+                    ) {
+                        ForEach(BackupSection.allCases) { section in
+                            BackupToggle(section: section, selection: $exportSections)
                         }
-                        BackupSelectAll(selection: $exportSections, available: BackupSection.all)
                     }
+                    // 11 pt row inset + 6 pt around each tile, trimmed to match the 16 pt side insets.
+                    .padding(.vertical, -1)
                 }
 
                 Section(L10n.text("导入")) {
@@ -225,7 +218,8 @@ struct ConfigurationImportConfirmDialog: View {
             primaryDisabled: selection.isEmpty,
             primaryAction: onConfirm,
             cancelTitle: NSLocalizedString("取消", comment: ""),
-            close: close
+            close: close,
+            leadingLink: .backupSelectAll(selection: $selection, available: preview.backup.availableSections)
         ) {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -259,7 +253,6 @@ struct ConfigurationImportConfirmDialog: View {
                 }
                 .labeledContentStyle(SettingsLabelStyle())
 
-                BackupSelectAll(selection: $selection, available: preview.backup.availableSections)
                 SettingsDialogCard {
                     SettingsScrollView {
                         VStack(spacing: 0) {
@@ -317,21 +310,35 @@ struct BackupToggle: View {
     }
 }
 
-private struct BackupSelectAll: View {
+struct BackupExportHeader: View {
     @Binding var selection: Set<BackupSection>
-    let available: Set<BackupSection>
+    let export: () -> Void
 
     var body: some View {
-        let all = selection == available
-        let select = L10n.text("全选")
-        let deselect = L10n.text("取消全选")
-        let width = [select, deselect].map {
-            ceil(($0 as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 14)]).width) + 24
-        }.max()
-        SettingsButton(all ? deselect : select, minimumWidth: width) {
-            selection = all ? [] : available
+        HStack(spacing: SettingsMetrics.rowSpacing) {
+            SettingsRowLabel(title: L10n.text("导出备份"), subtitle: L10n.text("将所选项目保存到一个 JSON 文件"))
+            Spacer(minLength: 0)
+            // Reserve both localized widths so changing selection never reflows the subtitle.
+            ZStack(alignment: .trailing) {
+                Text(L10n.text("全选")).hidden()
+                Text(L10n.text("取消全选")).hidden()
+                SettingsDialogLink.backupSelectAll(selection: $selection, available: BackupSection.all)
+            }
+            .font(.system(size: SettingsMetrics.rowTitleSize))
+            .fixedSize()
+            SettingsButton(L10n.text("导出…"), action: export)
+                .disabled(selection.isEmpty)
+                .accessibilityIdentifier("general-export-configuration")
         }
-        .accessibilityIdentifier("backup-select-all")
+    }
+}
+
+extension SettingsDialogLink {
+    static func backupSelectAll(selection: Binding<Set<BackupSection>>, available: Set<BackupSection>) -> Self {
+        let all = selection.wrappedValue == available
+        return Self(title: all ? L10n.text("取消全选") : L10n.text("全选"), identifier: "backup-select-all") {
+            selection.wrappedValue = all ? [] : available
+        }
     }
 }
 
