@@ -139,9 +139,7 @@ struct ExternalMCPRow: View {
     var body: some View {
         SettingsNavigationRow(server.name, value: summary ?? mcpEnabledSummary(server.enabled), action: action) {
             if let path = server.applicationPath(in: paths) {
-                let size = SettingsMetrics.listIconSize
-                ModelProviderIcon(image: ToolService.launcherIcon(filePath: path), size: size * 1.25)
-                    .frame(width: size, height: size)
+                MCPClientIcon(name: server.name, appPath: path)
             } else {
                 SettingsListGlyph(asset: SettingsTab.mcp.iconAsset)
             }

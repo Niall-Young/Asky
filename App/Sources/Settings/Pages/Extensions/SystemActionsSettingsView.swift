@@ -19,10 +19,12 @@ struct SystemActionsSettingsView: View {
 
     private var enabled: Bool { app.preferences.systemActionsEnabled }
 
+    private static let groups = SystemActionCatalog.grouped()
+
     private var filteredGroups: [(group: SystemActionGroup, actions: [SystemAction])] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !term.isEmpty else { return SystemActionCatalog.grouped(SystemActionCatalog.all) }
-        return SystemActionCatalog.grouped(SystemActionCatalog.all).compactMap { section in
+        guard !term.isEmpty else { return Self.groups }
+        return Self.groups.compactMap { section in
             let matches = section.actions.filter { action in
                 let localized = L10n.text(action.titleKey, table: .systemActions)
                 let alias = app.preferences.systemActionAlias(action.id)
@@ -100,6 +102,7 @@ struct SystemActionsSettingsView: View {
                                     aliasFocus: $focusedAlias,
                                     onConfigure: { activeDialog = .actionConfig(action) }
                                 )
+                                .equatable()
                                 .commandLinkMenu(app, .systemAction, action.id.rawValue)
                                 .settingsHighlightTarget("sys-action-\(action.id.rawValue)", router: app.settingsRouter)
                             }
@@ -162,14 +165,40 @@ extension AppModel {
     }
 }
 
-struct SystemActionSettingsRow: View {
-    @Bindable var app: AppModel
+struct SystemActionSettingsRow: View, Equatable {
+    let app: AppModel
     let action: SystemAction
     let featureEnabled: Bool
     var aliasFocus: FocusState<SystemActionID?>.Binding
     var onConfigure: () -> Void
 
-    private var isEnabled: Bool { app.preferences.isSystemActionEnabled(action.id) }
+    // Snapshot the row's display inputs at the ForEach boundary. Toggling Now
+    // Playing should not update unrelated AppKit shortcut recorders.
+    private let isEnabled: Bool
+    private let alias: String
+    private let shortcut: CommandShortcut
+    private let shortcutLabel: String
+    private let shortcutStatus: String
+
+    init(app: AppModel, action: SystemAction, featureEnabled: Bool,
+         aliasFocus: FocusState<SystemActionID?>.Binding, onConfigure: @escaping () -> Void) {
+        self.app = app
+        self.action = action
+        self.featureEnabled = featureEnabled
+        self.aliasFocus = aliasFocus
+        self.onConfigure = onConfigure
+        isEnabled = app.preferences.isSystemActionEnabled(action.id)
+        alias = app.preferences.systemActionAlias(action.id)
+        shortcut = CommandShortcut(app: app, panel: .systemAction(action.id))
+        shortcutLabel = shortcut.label
+        shortcutStatus = shortcut.status
+    }
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.app === rhs.app && lhs.action == rhs.action && lhs.featureEnabled == rhs.featureEnabled
+            && lhs.isEnabled == rhs.isEnabled && lhs.alias == rhs.alias
+            && lhs.shortcutLabel == rhs.shortcutLabel && lhs.shortcutStatus == rhs.shortcutStatus
+    }
 
     static func hasConfigurableParameters(_ action: SystemAction) -> Bool {
         if action.supportsConfirmationToggle { return true }
@@ -189,9 +218,11 @@ struct SystemActionSettingsRow: View {
     }
 
     var body: some View {
+        #if ASKY_UI_STRESS
+        let _ = UIBodyCounts.record(action.id.rawValue)
+        #endif
         let title = L10n.text(action.titleKey, table: .systemActions)
         let detail = L10n.text(action.detailKey, table: .systemActions)
-        let shortcut = CommandShortcut(app: app, panel: .systemAction(action.id))
         SettingsCommandRow(title: title, actions: rowActions, editing: aliasFocus.wrappedValue == action.id, error: shortcut.error) {
             HStack(spacing: SettingsMetrics.listIconSpacing) {
                 LauncherFunctionIcon(kind: .systemAction(action))
@@ -204,7 +235,7 @@ struct SystemActionSettingsRow: View {
             SettingsKeywordField(
                 placeholder: L10n.text("关键词"), accessibilityLabel: L10n.text("关键词"),
                 identifier: "system-action-alias-" + action.id.rawValue,
-                initialValue: app.preferences.systemActionAlias(action.id),
+                initialValue: alias,
                 width: SettingsMetrics.keywordInputWidth, focus: aliasFocus, focusValue: action.id
             ) { app.commandCoordinator.saveAlias($0, for: .systemAction(action.id.rawValue)) }
             .disabled(!featureEnabled || !isEnabled)

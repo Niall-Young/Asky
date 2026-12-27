@@ -24,6 +24,22 @@ enum AppStress {
         let run = try StressRun()
         defer { try? FileManager.default.removeItem(at: run.root) }
         let app = try AppModel(root: run.root)
+        if run.suite == "interaction" {
+            try await run.interaction(app)
+            try run.export()
+            return
+        }
+        #if DEBUG
+        try await runDebugSuites(run, app)
+        #else
+        throw StressFailure("Release only supports the interaction workload")
+        #endif
+    }
+}
+
+#if DEBUG
+extension AppStress {
+    static func runDebugSuites(_ run: StressRun, _ app: AppModel) async throws {
         let full = run.full
         let db = app.store
         if run.suite == "soak" || run.suite == "mixed" {
@@ -433,3 +449,4 @@ extension StressRun {
         _ = teardown(note)
     }
 }
+#endif

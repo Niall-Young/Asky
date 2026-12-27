@@ -44,7 +44,9 @@ private enum ScreenshotAnnotationRegression {
         checkPinEditing()
         try await checkOverlayConcurrencyAndCleanup()
         try await checkAskAICommandAndCaptureFlow()
-        try await checkScreenshotHUDSilence()
+        if !CommandLine.arguments.contains("--skip-clipboard") {
+            try await checkScreenshotHUDSilence()
+        }
         try await checkBeautifyPreferences()
         try await checkWallpaperPreview()
         checkOCR()
@@ -1208,7 +1210,15 @@ private enum ScreenshotAnnotationRegression {
                                                 defaultBeautifySettings: style) { changes.append($0) }
         precondition(session.settings == style && !session.settings.isActive)
         session.setPanel(.beautify)
-        precondition(changes.isEmpty && session.settings.isActive)
+        precondition(changes.isEmpty && session.settings.isActive && session.isActive)
+        @MainActor final class ChromeProbe { var changed = false }
+        let chrome = ChromeProbe()
+        withObservationTracking {
+            _ = session.isActive
+            _ = session.backdrop
+        } onChange: {
+            MainActor.assumeIsolated { chrome.changed = true }
+        }
         session.settings.padding = 95
         session.settings.cornerRadius = 4
         session.settings.shadowIntensity = 0.2
@@ -1216,7 +1226,9 @@ private enum ScreenshotAnnotationRegression {
         session.settings.aspectRatio = .ratio16x9
         session.settings.position = .topRight
         session.settings.wallpaperBlur = 13
+        precondition(!chrome.changed, "Slider values must not invalidate toolbar or swatches")
         session.settings.backdrop = .artisticWallpaper(.roseQuartz)
+        precondition(chrome.changed && session.backdrop == .artisticWallpaper(.roseQuartz))
         precondition(changes.isEmpty)
         session.flushPreferences()
         precondition(changes == [session.settings.preferredStyle])
@@ -1964,6 +1976,10 @@ private enum ScreenshotAnnotationRegression {
         let attachmentCountBeforeErrors = agentModel.attachments.count
         let presentedBeforeErrors = harness.presentedCount
 
+        // The prior attachment can be visible before AX enrichment finishes.
+        // End that launch so coalescing cannot swallow the next independent case.
+        screenshotCoordinator.dismissTransientUI()
+
         // 4a. No eligible external windows (e.g. all minimized/hidden).
         WindowRoomHUD.shared.dismiss()
         harness.resolvedTargetApp = nil
@@ -2050,13 +2066,14 @@ private enum ScreenshotAnnotationRegression {
         let agent = AgentWindowController(model: AgentModel(app: app), presentation: WindowPresentation())
 
         var createdPins: [OffscreenPin] = []
-        var shouldFailCapture = false
+        @MainActor final class CaptureState { var shouldFail = false }
+        let capture = CaptureState()
         let coordinator = ScreenshotCoordinator(
             app: app,
             agentWindow: agent,
             checkScreenRecordingPermission: { true },
             captureDisplays: { _, _ in
-                if shouldFailCapture {
+                if capture.shouldFail {
                     throw ScreenshotCaptureError.captureFailed
                 }
                 return []
@@ -2163,7 +2180,7 @@ private enum ScreenshotAnnotationRegression {
                      "save failure must still present an error HUD")
 
         WindowRoomHUD.shared.dismiss()
-        shouldFailCapture = true
+        capture.shouldFail = true
         coordinator.execute(.area, afterHidingLauncher: false)
         for _ in 0..<20 where WindowRoomHUD.shared.current == nil {
             await Task.yield()

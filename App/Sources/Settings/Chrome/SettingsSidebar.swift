@@ -2,6 +2,23 @@ import SwiftUI
 import Theme
 import ToolService
 
+/// Reading the preferences struct observes every toggle. Keep that dependency
+/// outside the sidebar so editing a command cannot rebuild all destinations.
+private struct SettingsChromeObserver: View {
+    let app: AppModel
+    let updateChrome: () -> Void
+
+    var body: some View {
+        Color.clear
+            .allowsHitTesting(false)
+            .onChange(of: app.settingsRouter.selectedPlugin?.id) { _, _ in updateChrome() }
+            .onChange(of: app.settingsRouter.selectedTab) { _, _ in updateChrome() }
+            .onChange(of: app.settingsRouter.extensionPath) { _, _ in updateChrome() }
+            .onChange(of: app.settingsRouter.dataAndMCPPath) { _, _ in updateChrome() }
+            .onChange(of: app.preferences.appearance) { _, _ in updateChrome() }
+    }
+}
+
 /// Grouped navigation and global search (⌘F).
 struct SettingsSidebar: View {
     private static let searchBottomPadding: CGFloat = 10
@@ -12,7 +29,6 @@ struct SettingsSidebar: View {
     let updateChrome: () -> Void
 
     @State private var plugins: [InstalledPlugin] = []
-    @State private var hoveredTab: String?
     @State private var indicatorTarget = ScrollIndicatorTarget()
     @FocusState private var searchFocused: Bool
     @Environment(\.colorScheme) private var scheme
@@ -32,6 +48,9 @@ struct SettingsSidebar: View {
     private var usesTransparency: Bool { !reduceTransparency && contrast == .standard }
 
     var body: some View {
+        #if ASKY_UI_STRESS
+        let _ = UIBodyCounts.sidebar += 1
+        #endif
         GeometryReader { bounds in
             let compact = bounds.size.height - Self.headerInset < 566
             ScrollViewReader { proxy in
@@ -81,16 +100,10 @@ struct SettingsSidebar: View {
         .onChange(of: app.uiPlugins.map(\.id), initial: true) { _, ids in
             if let id = router.selectedPlugin?.id, !ids.contains(id) { router.selectTab(.extensions) }
         }
-        .onChange(of: router.selectedPlugin?.id) { _, _ in updateChrome() }
-        .onChange(of: router.selectedTab) { _, _ in
-            updateChrome()
-        }
-        .onChange(of: router.extensionPath) { _, _ in updateChrome() }
-        .onChange(of: router.dataAndMCPPath) { _, _ in updateChrome() }
         .onChange(of: router.focusSearchNonce) { _, _ in
             searchFocused = true
         }
-        .onChange(of: app.preferences.appearance) { _, _ in updateChrome() }
+        .background { SettingsChromeObserver(app: app, updateChrome: updateChrome) }
     }
 
     private var header: some View {
@@ -177,41 +190,14 @@ struct SettingsSidebar: View {
 
     private func sidebarRow(id: String, title: String, icon: SettingsTab, isSelected: Bool,
                             compact: Bool, proxy: ScrollViewProxy, select: @escaping () -> Void) -> some View {
-        let isHovered = hoveredTab == id && !isSelected
-        return Button {
+        Button {
             searchFocused = false
             select()
         } label: {
-            SettingsIconLabel(spacing: 9) {
-                SettingsSidebarIcon(tab: icon)
-                Text(title)
-                    .settingsRowTitle()
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-            }
-            .font(.system(size: SettingsMetrics.rowTitleSize, weight: isSelected ? .medium : .regular))
-            .foregroundStyle(isSelected ? ThemeColor.kText : ThemeColor.kTextSubtle)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .frame(minHeight: compact ? 29 : 33)
-            .background(
-                isSelected
-                    ? SolidWindowPalette.sidebarSelected(scheme)
-                    : (isHovered ? SolidWindowPalette.sidebarHover(scheme) : Color.clear),
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-            )
-            .contentShape(Rectangle())
+            SettingsSidebarLabel(title: title, icon: icon, isSelected: isSelected, compact: compact)
         }
         .buttonStyle(.pressless)
         .sidebarHeaderBlur(inset: Self.headerInset)
-        .onHover { hovering in
-            if hovering {
-                hoveredTab = id
-            } else if hoveredTab == id {
-                hoveredTab = nil
-            }
-        }
         .accessibilityLabel(title)
         .accessibilityIdentifier("settings-sidebar-\(id)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -287,6 +273,41 @@ struct SettingsSidebar: View {
             }
             .padding(.top, 4)
         }
+    }
+}
+
+/// Hover never invalidates sibling destinations. Selection changes only alter
+/// the inputs of the old and new labels.
+private struct SettingsSidebarLabel: View {
+    let title: String
+    let icon: SettingsTab
+    let isSelected: Bool
+    let compact: Bool
+    @State private var hovered = false
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        SettingsIconLabel(spacing: 9) {
+            SettingsSidebarIcon(tab: icon)
+            Text(title)
+                .settingsRowTitle()
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .font(.system(size: SettingsMetrics.rowTitleSize, weight: isSelected ? .medium : .regular))
+        .foregroundStyle(isSelected ? ThemeColor.kText : ThemeColor.kTextSubtle)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .frame(minHeight: compact ? 29 : 33)
+        .background(
+            isSelected
+                ? SolidWindowPalette.sidebarSelected(scheme)
+                : (hovered ? SolidWindowPalette.sidebarHover(scheme) : Color.clear),
+            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+        )
+        .contentShape(Rectangle())
+        .onHover { hovered = $0 }
     }
 }
 

@@ -11,25 +11,27 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[3]
 DERIVED = ROOT / "build/DerivedData"
-PRODUCTS = DERIVED / "Build/Products/Debug"
 SHARED = ROOT / "Packages/KulaCore/Sources/asky-stress"
 
 
-def build():
-    cache = ROOT / "build/stress-runner"
+def build(configuration="Debug"):
+    cache = ROOT / "build/stress-runner" / configuration
     cache.mkdir(parents=True, exist_ok=True)
     with (cache / "build.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        return compile_bundle(cache)
+        return compile_bundle(cache, configuration)
 
 
-def compile_bundle(cache):
-    if not (PRODUCTS / "Search.o").exists():
-        sys.exit("Build Asky Debug in build/DerivedData first (see README).")
+def compile_bundle(cache, configuration):
+    products = DERIVED / "Build/Products" / configuration
+    optimization = "-O" if configuration == "Release" else "-Onone"
+    if not (products / "Search.o").exists():
+        sys.exit(f"Build Asky {configuration} in build/DerivedData first (see README).")
     developer = Path(os.environ["DEVELOPER_DIR"]) / "Platforms/MacOSX.platform/Developer"
     sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True).strip()
-    command = ["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6", "-whole-module-optimization", "-Onone", "-num-threads", "6",
-               "-target", platform.machine() + "-apple-macos26.0", "-I", str(PRODUCTS), "-sdk", sdk,
+    command = ["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6", "-whole-module-optimization", optimization,
+               "-D", "ASKY_UI_STRESS", "-num-threads", "2", "-j2",
+               "-target", platform.machine() + "-apple-macos26.0", "-I", str(products), "-sdk", sdk,
                "-external-plugin-path", f"{developer}/usr/lib/swift/host/plugins#{developer}/usr/bin/swift-plugin-server"]
     maps = sorted((DERIVED / "Build/Intermediates.noindex/GeneratedModuleMaps").glob("*.modulemap"))
     for path in maps:
@@ -37,11 +39,20 @@ def compile_bundle(cache):
     for folder in ["src", "extensions"]:
         command += ["-I", str(DERIVED / "SourcePackages/checkouts/swift-cmark" / folder / "include")]
     inputs = [p for p in sorted((ROOT / "App/Sources").rglob("*.swift")) if p.stem != "AskyApp"]
-    inputs += sorted(Path(__file__).parent.glob("*.swift"))
-    inputs += [SHARED / name for name in ("StressMetrics.swift", "StressFixtures.swift", "StressForms.swift")]
-    inputs += sorted(PRODUCTS.glob("*.o"))
-    resources = [PRODUCTS / "Asky.app/Contents/Resources/Assets.car", PRODUCTS / "KulaCore_Contracts.bundle",
-                 PRODUCTS / "SwiftMath_SwiftMath.bundle"]
+    if configuration == "Release":
+        # The voice suite needs @testable ToolService, unavailable in signed Release builds.
+        inputs += [Path(__file__).parent / name for name in ("AppStress.swift", "InteractionStress.swift")]
+        inputs.append(SHARED / "StressMetrics.swift")
+    else:
+        inputs += sorted(Path(__file__).parent.glob("*.swift"))
+        inputs += [SHARED / name for name in ("StressMetrics.swift", "StressFixtures.swift", "StressForms.swift")]
+    inputs += sorted(products.glob("*.o"))
+    resources = [products / "Asky.app/Contents/Resources/Assets.car", products / "KulaCore_Contracts.bundle",
+                 products / "SwiftMath_SwiftMath.bundle"]
+    if configuration == "Debug":
+        command += ["-D", "DEBUG"]
+    resources += sorted((products / "Asky.app/Contents/Resources").glob("*.lproj"))
+    resources += [products / "Asky.app/Contents/Resources/ThirdParty"]
     # Cache only the build artifact. Each invocation copies it to a private run directory.
     bundle = cache / "Stress.app"
     binary = bundle / "Contents/MacOS/Stress"
@@ -56,7 +67,7 @@ def compile_bundle(cache):
     if bundle.exists():
         shutil.rmtree(bundle)
     binary.parent.mkdir(parents=True)
-    command += [str(p) for p in inputs] + ["-lsqlite3", "-lcurl", "-o", str(binary)]
+    command += [str(p) for p in inputs] + ["-lsqlite3", "-lcurl", "-lxml2", "-o", str(binary)]
     subprocess.run(command, check=True, cwd=ROOT)
     dest = bundle / "Contents/Resources"
     dest.mkdir()

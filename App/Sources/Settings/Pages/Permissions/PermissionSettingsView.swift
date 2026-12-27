@@ -48,11 +48,14 @@ final class PermissionSettingsModel {
         let currentRevision = revision
         activeReads += 1
         defer { activeReads -= 1 }
+        var snapshot = states
         for permission in permissions {
             let state = await readState(permission)
             guard revision == currentRevision, requesting == nil, !Task.isCancelled else { return }
-            states[permission] = state
+            snapshot[permission] = state
         }
+        // One notification for an entire refresh, none for unchanged polls.
+        if snapshot != states { states = snapshot }
     }
 }
 

@@ -7,6 +7,7 @@ struct ScreenshotBeautifyInspector: View {
     @Bindable var beauty: ScreenshotBeautifySession
     let canvas: ScreenshotAnnotationCanvasView
     @State private var group: Group = .gradients
+    @State private var controlsReady = false
     @State private var hovered: ScreenshotBackdropStyle?
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 3), count: 5)
 
@@ -36,39 +37,56 @@ struct ScreenshotBeautifyInspector: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
             Divider()
-            AskyScrollView {
-                VStack(alignment: .leading, spacing: 9) {
-                    segments(Group.allCases, selection: $group) { $0.title }
-                    library
-                    Divider()
-                    Text(L10n.text("画布比例")).fontWeight(.medium)
-                    segments(ScreenshotCanvasAspectRatio.allCases, selection: $beauty.settings.aspectRatio) {
-                        $0 == .auto ? L10n.text("自动") : $0.rawValue
-                    }
-                    BeautifyPositionPicker(selection: $beauty.settings.position)
-                    Divider()
-                    VStack(spacing: 6) {
-                        BeautifySlider(L10n.text("内边距"), $beauty.settings.padding, 160)
-                        BeautifySlider(L10n.text("内圆角"), $beauty.settings.cornerRadius, 48)
-                        BeautifySlider(L10n.text("阴影强度"), $beauty.settings.shadowIntensity, 1, step: 0.01)
-                        BeautifySlider(L10n.text("阴影模糊"), $beauty.settings.shadowBlur, 80)
-                        if beauty.settings.backdrop.supportsBlur {
-                            BeautifySlider(L10n.text("背景柔焦"), blur, 30)
-                        }
-                    }
-                }
-                .padding(14)
+            if controlsReady {
+                controls
+            } else {
+                Spacer(minLength: 0)
             }
         }
         .foregroundStyle(ThemeColor.kText)
         .font(.system(size: 12))
         .onAppear { syncGroup() }
-        .task { await beauty.store.refreshSystemWallpapers() }
-        .onChange(of: beauty.settings.backdrop) { syncGroup() }
+        .task {
+            // Submit the stage and panel frame before mounting the swatches,
+            // tooltips and sliders during the panel's entrance transition.
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            controlsReady = true
+        }
+        .task(id: group) {
+            if group == .wallpapers { await beauty.store.refreshSystemWallpapers() }
+        }
+        .onChange(of: beauty.backdrop) { syncGroup() }
+    }
+
+    private var controls: some View {
+        AskyScrollView {
+            VStack(alignment: .leading, spacing: 9) {
+                segments(Group.allCases, selection: $group) { $0.title }
+                library
+                Divider()
+                Text(L10n.text("画布比例")).fontWeight(.medium)
+                segments(ScreenshotCanvasAspectRatio.allCases, selection: $beauty.settings.aspectRatio) {
+                    $0 == .auto ? L10n.text("自动") : $0.rawValue
+                }
+                BeautifyPositionPicker(selection: $beauty.settings.position)
+                Divider()
+                VStack(spacing: 6) {
+                    BeautifySlider(L10n.text("内边距"), $beauty.settings.padding, 160)
+                    BeautifySlider(L10n.text("内圆角"), $beauty.settings.cornerRadius, 48)
+                    BeautifySlider(L10n.text("阴影强度"), $beauty.settings.shadowIntensity, 1, step: 0.01)
+                    BeautifySlider(L10n.text("阴影模糊"), $beauty.settings.shadowBlur, 80)
+                    if beauty.backdrop.supportsBlur {
+                        BeautifySlider(L10n.text("背景柔焦"), blur, 30)
+                    }
+                }
+            }
+            .padding(14)
+        }
     }
 
     private func syncGroup() {
-        switch beauty.settings.backdrop {
+        switch beauty.backdrop {
         case .gradient, .none: group = .gradients
         case .desktopWallpaper, .bundledWallpaper, .systemWallpaper, .artisticWallpaper: group = .wallpapers
         case .solid, .grid: group = .colors
@@ -170,7 +188,7 @@ struct ScreenshotBeautifyInspector: View {
 
     private var customColor: Binding<Color> {
         Binding {
-            if case .solid(let rgb) = beauty.settings.backdrop { return Color(cgColor: rgb.cgColor) }
+            if case .solid(let rgb) = beauty.backdrop { return Color(cgColor: rgb.cgColor) }
             return Color(cgColor: ScreenshotRGBColor(hex: 0xffffff).cgColor)
         } set: { value in
             guard let c = NSColor(value).usingColorSpace(.sRGB) else { return }
@@ -205,7 +223,7 @@ struct ScreenshotBeautifyInspector: View {
     }
 
     private func artwork(_ draw: @escaping (CGContext, CGRect) -> Void) -> some View {
-        Canvas(opaque: true) { context, size in
+        Canvas(opaque: true, rendersAsynchronously: true) { context, size in
             context.withCGContext { ctx in
                 ctx.translateBy(x: 0, y: size.height)
                 ctx.scaleBy(x: 1, y: -1)
@@ -223,7 +241,7 @@ struct ScreenshotBeautifyInspector: View {
 
     private func swatch<Content: View>(_ style: ScreenshotBackdropStyle, title: String,
                                        @ViewBuilder content: () -> Content) -> some View {
-        let selected = beauty.settings.backdrop == style
+        let selected = beauty.backdrop == style
         let shape = RoundedRectangle(cornerRadius: 8)
         return Button {
             var settings = beauty.settings

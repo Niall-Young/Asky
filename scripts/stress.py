@@ -20,7 +20,8 @@ from build_app import build
 
 P0 = ("clipboard", "launcher", "agent")
 SUITES = {"clipboard": ["clipboard"], "launcher": ["launcher"], "agent": ["stream", "emoji", "transcript", "parallel", "voice"],
-          "files": [], "storage": [], "screenshot": ["table", "ask"], "plugins": [], "soak": ["windows", "mixed"]}
+          "files": [], "storage": [], "screenshot": ["table", "ask"], "plugins": [], "soak": ["windows", "mixed"],
+          "ui": ["interaction"]}
 # Earlier reports have no measurements for these additions within existing suites.
 ADDED_IN_047 = ("agent.engine.forms.", "agent.engine.subagents", "agent.app.parallel.", "agent.app.voice.",
                 "storage.engine.sync.", "screenshot.app.table.", "screenshot.app.ask.", "soak.app.mixed.")
@@ -59,7 +60,7 @@ def cleanup_session(sid):
     return groups
 
 
-def run(binary, tier, group, layer, case):
+def run(binary, tier, group, layer, case, artifacts=None):
     prefix = f"{group}.{layer}" + (f".{case}" if layer == "app" else "")
     print("Running", prefix, flush=True)
     with tempfile.TemporaryDirectory(prefix="asky-stress-") as tmp:
@@ -82,6 +83,10 @@ def run(binary, tier, group, layer, case):
                 survivors = cleanup_session(proc.pid) if group in ("plugins", "screenshot") else set()
         if survivors:
             raise RuntimeError(f"{prefix} leaked process groups {survivors}")
+        if artifacts and not proc.returncode:
+            artifacts.mkdir(parents=True, exist_ok=True)
+            for path in Path(tmp).glob("beautify-*.png"):
+                shutil.copy2(path, artifacts / path.name)
         lines = [line for line in stdout.splitlines() if line.startswith("ASKY_STRESS ")]
         if proc.returncode or len(lines) != 1:
             raise RuntimeError(f"{prefix} failed ({proc.returncode})\n{stdout[-1500:]}")
@@ -98,7 +103,7 @@ def metrics(row):
     data = dict(row["latency"], peakMB=row["peakMB"], deltaMB=row["deltaMB"])
     if "hitch" in row:
         data["hitchMaxMs"] = row["hitch"]["maxMs"]
-    for key in ("stale", "slopeMBPerCycle", "mainWakesPerSec", "cpuPercent", "peakConcurrent"):
+    for key in ("stale", "slopeMBPerCycle", "mainWakesPerSec", "cpuPercent", "peakConcurrent", "formBodies", "rowRebuilds"):
         if key in row["details"]:
             data[key] = row["details"][key]
     return data
@@ -225,6 +230,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tier", choices=["quick", "full"], default="quick")
     parser.add_argument("--suite", default="all", help="all, p0 or comma-separated suite names")
+    parser.add_argument("--app-configuration", choices=["Debug", "Release"], default="Debug")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--compare", type=Path)
     parser.add_argument("--enforce-budgets", action="store_true")
@@ -241,23 +247,27 @@ def main():
         groups = selected(args.suite)
     except ValueError as exc:
         parser.error(str(exc))
+    if args.app_configuration == "Release":
+        if groups != ("ui",):
+            parser.error("--app-configuration Release requires --suite ui")
+        report["system"]["build"]["app"] = "Release objects + swiftc -O"
     scratch = ROOT / "build/stress-runner/core"
-    if any(g != "soak" for g in groups):
+    if any(g not in ("soak", "ui") for g in groups):
         subprocess.run(["swift", "build", "--scratch-path", str(scratch), "-c", "release",
                         "--product", "asky-stress"], cwd=CORE, check=True)
     if "screenshot" in groups:
         subprocess.run(["swift", "build", "--scratch-path", str(scratch), "-c", "release",
                         "--product", "asky-ocr"], cwd=CORE, check=True)
     engine = scratch / "release/asky-stress"
-    bundle = build() if any(SUITES[g] for g in groups) else None
+    bundle = build(args.app_configuration) if any(SUITES[g] for g in groups) else None
     report["suiteSeconds"] = {}
     start = time.monotonic()
     for group in groups:
         begin = time.monotonic()
-        if group != "soak":
+        if group not in ("soak", "ui"):
             report["scenarios"].extend(run(engine, args.tier, group, "engine", group))
         for case in SUITES[group]:
-            report["scenarios"].extend(run(bundle, args.tier, group, "app", case))
+            report["scenarios"].extend(run(bundle, args.tier, group, "app", case, dest if group == "ui" else None))
         report["suiteSeconds"][group] = time.monotonic() - begin
     report["elapsedSeconds"] = time.monotonic() - start
     assess(report, budgets, baseline)

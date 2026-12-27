@@ -149,6 +149,9 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
     }
 
     var body: some View {
+        #if ASKY_UI_STRESS
+        let _ = UIBodyCounts.forms += 1
+        #endif
         ScrollViewReader { proxy in
             form.environment(\.settingsScrollProxy, proxy)
         }

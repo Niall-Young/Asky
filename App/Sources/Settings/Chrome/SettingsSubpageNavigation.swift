@@ -238,7 +238,6 @@ struct SettingsModuleHeader: View {
     let tab: SettingsTab
     let title: String
     let subtitle: String
-    @Environment(SettingsPageScrollState.self) private var scroll: SettingsPageScrollState?
 
     var body: some View {
         VStack(spacing: 12) {
@@ -254,22 +253,7 @@ struct SettingsModuleHeader: View {
                     // The full-size exports include the white canvas outside the tile.
                     .clipShape(RoundedRectangle(cornerRadius: Self.iconSize / 4, style: .circular))
             }
-            VStack(spacing: 6) {
-                Text(title)
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(ThemeColor.kText)
-                    .accessibilityAddTraits(.isHeader)
-                    .onGeometryChange(for: CGFloat.self) {
-                        SettingsPageLayout.titleProgress(top: $0.frame(in: .scrollView).minY)
-                    } action: { progress in
-                        scroll?.titleProgress = progress
-                    }
-                Text(subtitle)
-                    .font(.system(size: SettingsMetrics.rowTitleSize))
-                    .foregroundStyle(ThemeColor.kTextSubtlest)
-            }
-            .opacity(1 - (scroll?.titleProgress ?? 0))
-            .accessibilityHidden((scroll?.titleProgress ?? 0) >= 0.5)
+            SettingsModuleTitle(title: title, subtitle: subtitle)
         }
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
@@ -277,6 +261,32 @@ struct SettingsModuleHeader: View {
         .padding(.bottom, 20)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings-module-\(tab.rawValue)")
+    }
+}
+
+/// Only the text participates in the handoff. The module artwork stays static.
+private struct SettingsModuleTitle: View {
+    let title: String
+    let subtitle: String
+    @Environment(SettingsPageScrollState.self) private var scroll: SettingsPageScrollState?
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Text(title)
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(ThemeColor.kText)
+                .accessibilityAddTraits(.isHeader)
+                .onGeometryChange(for: CGFloat.self) {
+                    SettingsPageLayout.titleProgress(top: $0.frame(in: .scrollView).minY)
+                } action: { progress in
+                    scroll?.titleProgress = progress
+                }
+            Text(subtitle)
+                .font(.system(size: SettingsMetrics.rowTitleSize))
+                .foregroundStyle(ThemeColor.kTextSubtlest)
+        }
+        .opacity(1 - (scroll?.titleProgress ?? 0))
+        .accessibilityHidden((scroll?.titleProgress ?? 0) >= 0.5)
     }
 }
 
@@ -403,6 +413,9 @@ private struct SettingsCompactModuleTitle: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        #if ASKY_UI_STRESS
+        let _ = UIBodyCounts.titles += 1
+        #endif
         let progress = scroll.titleProgress
         Text(title)
             .font(.system(size: SettingsMetrics.pageTitleSize, weight: .medium))
