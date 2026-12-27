@@ -103,7 +103,7 @@ def metrics(row):
     data = dict(row["latency"], peakMB=row["peakMB"], deltaMB=row["deltaMB"])
     if "hitch" in row:
         data["hitchMaxMs"] = row["hitch"]["maxMs"]
-    for key in ("stale", "slopeMBPerCycle", "mainWakesPerSec", "cpuPercent", "peakConcurrent", "formBodies", "rowRebuilds"):
+    for key in ("stale", "slopeMBPerCycle", "mainWakesPerSec", "cpuPercent", "peakConcurrent", "formBodies", "rowRebuilds", "sidebarBodies"):
         if key in row["details"]:
             data[key] = row["details"][key]
     return data

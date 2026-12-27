@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import ScreenshotCore
 import SwiftUI
 
@@ -15,17 +16,47 @@ enum UIBodyCounts {
     static func record(_ id: String) { rows[id, default: 0] += 1 }
 }
 
+/// Separate synchronous SwiftUI work from display/commit waits. The latency
+/// budget still covers the whole submission, including any scheduling delay.
+private struct InteractionSample {
+    let wall, mutation, layout, display, flush, cpu: Double
+}
+
+private extension StressProbe {
+    func interactionRow(_ name: String, _ samples: [InteractionSample],
+                        _ counts: [String: Double] = [:]) async throws -> StressRow {
+        var details = counts
+        let phases: [(String, KeyPath<InteractionSample, Double>)] = [
+            ("mutation", \.mutation), ("layout", \.layout), ("display", \.display),
+            ("flush", \.flush), ("mainCPU", \.cpu)
+        ]
+        for (key, path) in phases {
+            let metrics = StressMetrics(samples.map { $0[keyPath: path] })
+            details[key + "P50Ms"] = metrics.p50Ms
+            details[key + "P95Ms"] = metrics.p95Ms
+        }
+        return try await finish(name, samples.map(\.wall), details)
+    }
+}
+
 extension StressRun {
     /// Measure synchronous main-thread work through layout, display and CA submission.
     /// Forcing a bitmap capture here would bypass the editor's layer-backed fast path.
-    private func submit(_ window: NSWindow, _ change: () -> Void = {}) -> Double {
+    private func submit(_ window: NSWindow, _ change: () -> Void = {}) -> InteractionSample {
         precondition(Thread.isMainThread && !window.isVisible && !NSApp.isActive)
+        let cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         let start = Tick.now
         change()
+        let mutation = elapsed(start)
         window.contentView!.layoutSubtreeIfNeeded()
+        let laidOut = elapsed(start)
         window.displayIfNeeded()
+        let displayed = elapsed(start)
         CATransaction.flush()
-        return elapsed(start)
+        let wall = elapsed(start)
+        return InteractionSample(wall: wall, mutation: mutation, layout: laidOut - mutation,
+                                 display: displayed - laidOut, flush: wall - displayed,
+                                 cpu: Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - cpu) / 1e6)
     }
 
     func interaction(_ app: AppModel) async throws {
@@ -40,12 +71,12 @@ extension StressRun {
             for tab in [SettingsTab.chrome, .windows, .permissions, .systemActions] {
                 let probe = StressProbe(ping: true)
                 let startForms = UIBodyCounts.forms
-                let ms = submit(window) { app.settingsRouter.selectTab(tab) }
+                let sample = submit(window) { app.settingsRouter.selectTab(tab) }
                 let forms = UIBodyCounts.forms - startForms
                 guard app.settingsRouter.selectedTab == tab, forms > 0 else {
                     throw StressFailure("No synchronous layout for \(tab.rawValue)")
                 }
-                rows.append(try await probe.finish("\(tab.rawValue).\(visit)", [ms]))
+                rows.append(try await probe.interactionRow("\(tab.rawValue).\(visit)", [sample]))
                 // Let deferred command rows and permission reads settle between tabs.
                 try await Task.sleep(for: .milliseconds(180))
                 _ = submit(window)
@@ -56,7 +87,7 @@ extension StressRun {
         let toggles = (0..<10).map { _ in
             submit(window) { app.preferences.systemActionsNowPlayingEnabled.toggle() }
         }
-        rows.append(try await changes.finish("toggle", toggles,
+        rows.append(try await changes.interactionRow("toggle", toggles,
             ["sidebarBodies": Double(UIBodyCounts.sidebar - sidebar)]))
         try await Task.sleep(for: .milliseconds(150))
         try await scrollActions(window)
@@ -81,7 +112,7 @@ extension StressRun {
         let forms = UIBodyCounts.forms
         let titles = UIBodyCounts.titles
         let mounted = UIBodyCounts.rows
-        var values: [Double] = []
+        var values: [InteractionSample] = []
         for index in 1...60 {
             values.append(submit(window) {
                 scroll.contentView.scroll(to: CGPoint(x: 0, y: index * 2))
@@ -93,7 +124,7 @@ extension StressRun {
         guard scroll.contentView.bounds.minY >= 119, UIBodyCounts.titles > titles else {
             throw StressFailure("Scroll did not drive the compact header")
         }
-        rows.append(try await probe.finish("scroll", values, [
+        rows.append(try await probe.interactionRow("scroll", values, [
             "formBodies": Double(UIBodyCounts.forms - forms), "rowRebuilds": Double(rebuilt),
             "mountedRows": Double(mounted.count), "titleBodies": Double(UIBodyCounts.titles - titles)
         ]))
@@ -113,11 +144,11 @@ extension StressRun {
         guard beauty.settings.isActive, UIBodyCounts.previews > before else {
             throw StressFailure("Beautify preview missing")
         }
-        rows.append(try await probe.finish("beautify.open", [first]))
+        rows.append(try await probe.interactionRow("beautify.open", [first]))
         try await Task.sleep(for: .milliseconds(450))
         let drag = StressProbe(ping: true)
         let start = UIBodyCounts.previews
-        var values: [Double] = []
+        var values: [InteractionSample] = []
         for index in 1...60 {
             values.append(submit(editor) {
                 beauty.settings.padding = Double(index + 64)
@@ -125,7 +156,7 @@ extension StressRun {
             try await Task.sleep(for: .milliseconds(8))
         }
         guard UIBodyCounts.previews - start >= 60 else { throw StressFailure("Skipped preview frames") }
-        rows.append(try await drag.finish("beautify.padding", values))
+        rows.append(try await drag.interactionRow("beautify.padding", values))
         beauty.settings.padding = 64
         let settings = beauty.settings
         let folder = root.deletingLastPathComponent()

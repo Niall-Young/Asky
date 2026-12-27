@@ -52,6 +52,20 @@ class ReporterTests(unittest.TestCase):
         self.assertEqual(row["violations"], ["p95Ms"])
         self.assertEqual(set(current["scenarios"][1]["violations"]), {"p95Ms", "formBodies", "rowRebuilds"})
 
+    def test_interaction_regressions_below_absolute_latency_limits(self):
+        def sample(scroll, sidebar):
+            data = report(7)
+            row = data["scenarios"][0]
+            row["name"] = "ui.app.interaction.scroll"
+            row["latency"]["p50Ms"] = scroll
+            data["scenarios"].append(dict(row, name="ui.app.interaction.toggle", details={"sidebarBodies": sidebar}))
+            return data
+
+        current = sample(6, 10)
+        stress.assess(current, self.budgets, sample(1.3, 0))
+        self.assertEqual(current["scenarios"][1]["violations"], ["sidebarBodies"])
+        self.assertEqual({c["metric"] for c in current["changes"] if c["regression"]}, {"p50Ms", "sidebarBodies"})
+
     def test_suite_lists_and_limits(self):
         self.assertEqual(stress.selected("agent,storage,screenshot,soak"), ("agent", "storage", "screenshot", "soak"))
         for invalid in ("agent,agent", "agent,", "agent,all", "p0,soak", "unknown"):

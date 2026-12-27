@@ -29,6 +29,7 @@ struct SettingsSidebar: View {
     let updateChrome: () -> Void
 
     @State private var plugins: [InstalledPlugin] = []
+    @State private var hoveredTab: String?
     @State private var indicatorTarget = ScrollIndicatorTarget()
     @FocusState private var searchFocused: Bool
     @Environment(\.colorScheme) private var scheme
@@ -190,14 +191,41 @@ struct SettingsSidebar: View {
 
     private func sidebarRow(id: String, title: String, icon: SettingsTab, isSelected: Bool,
                             compact: Bool, proxy: ScrollViewProxy, select: @escaping () -> Void) -> some View {
-        Button {
+        let isHovered = hoveredTab == id && !isSelected
+        return Button {
             searchFocused = false
             select()
         } label: {
-            SettingsSidebarLabel(title: title, icon: icon, isSelected: isSelected, compact: compact)
+            SettingsIconLabel(spacing: 9) {
+                SettingsSidebarIcon(tab: icon)
+                Text(title)
+                    .settingsRowTitle()
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: SettingsMetrics.rowTitleSize, weight: isSelected ? .medium : .regular))
+            .foregroundStyle(isSelected ? ThemeColor.kText : ThemeColor.kTextSubtle)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .frame(minHeight: compact ? 29 : 33)
+            .background(
+                isSelected
+                    ? SolidWindowPalette.sidebarSelected(scheme)
+                    : (isHovered ? SolidWindowPalette.sidebarHover(scheme) : Color.clear),
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            )
+            .contentShape(Rectangle())
         }
         .buttonStyle(.pressless)
         .sidebarHeaderBlur(inset: Self.headerInset)
+        .onHover { hovering in
+            if hovering {
+                hoveredTab = id
+            } else if hoveredTab == id {
+                hoveredTab = nil
+            }
+        }
         .accessibilityLabel(title)
         .accessibilityIdentifier("settings-sidebar-\(id)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -273,41 +301,6 @@ struct SettingsSidebar: View {
             }
             .padding(.top, 4)
         }
-    }
-}
-
-/// Hover never invalidates sibling destinations. Selection changes only alter
-/// the inputs of the old and new labels.
-private struct SettingsSidebarLabel: View {
-    let title: String
-    let icon: SettingsTab
-    let isSelected: Bool
-    let compact: Bool
-    @State private var hovered = false
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        SettingsIconLabel(spacing: 9) {
-            SettingsSidebarIcon(tab: icon)
-            Text(title)
-                .settingsRowTitle()
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-        }
-        .font(.system(size: SettingsMetrics.rowTitleSize, weight: isSelected ? .medium : .regular))
-        .foregroundStyle(isSelected ? ThemeColor.kText : ThemeColor.kTextSubtle)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 4)
-        .frame(minHeight: compact ? 29 : 33)
-        .background(
-            isSelected
-                ? SolidWindowPalette.sidebarSelected(scheme)
-                : (hovered ? SolidWindowPalette.sidebarHover(scheme) : Color.clear),
-            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-        )
-        .contentShape(Rectangle())
-        .onHover { hovered = $0 }
     }
 }
 
