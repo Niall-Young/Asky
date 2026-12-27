@@ -247,10 +247,49 @@ private func copyBytes(from source: Int32, to destination: Int32) {
     shutdown(destination, SHUT_WR)
 }
 
+/// A blocking accept loop holds the fixture and a global worker forever,
+/// even if the async block entered it via weak self. Only accept ready sockets.
+private final class FixtureListener {
+    let port: UInt16
+    private let source: DispatchSourceRead
+
+    init() throws {
+        let fd = try openLoopbackListener()
+        guard fcntl(fd, F_SETFL, O_NONBLOCK) == 0 else {
+            close(fd)
+            throw URLError(.cannotConnectToHost)
+        }
+        port = boundPort(of: fd)
+        source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .global())
+        source.setCancelHandler { close(fd) }
+    }
+
+    func start(_ acceptClient: @escaping @Sendable (Int32) -> Void) {
+        let fd = source.handle
+        source.setEventHandler {
+            let client = accept(Int32(fd), nil, nil)
+            guard client >= 0 else { return }
+            guard fcntl(client, F_SETFL, 0) == 0 else { close(client); return }
+            limitSocketWait(client)
+            acceptClient(client)
+        }
+        source.activate()
+    }
+
+    deinit { source.cancel() }
+}
+
+private func limitSocketWait(_ fd: Int32) {
+    var timeout = timeval(tv_sec: 5, tv_usec: 0)
+    for option in [SO_RCVTIMEO, SO_SNDTIMEO] {
+        setsockopt(fd, SOL_SOCKET, option, &timeout, socklen_t(MemoryLayout<timeval>.size))
+    }
+}
+
 /// Minimal loopback HTTP server: it records exactly what arrived on the wire and replays a
 /// scripted answer, so the transport's own bytes can be asserted offline.
 private final class LoopbackServer: @unchecked Sendable {
-    private let listenFD: Int32
+    private let listener: FixtureListener
     private let lock = NSLock()
     private var requestHeads: [String] = []
     private var connections = 0
@@ -258,26 +297,23 @@ private final class LoopbackServer: @unchecked Sendable {
 
     init(responder: @escaping @Sendable (Int, String) -> Data?) throws {
         self.responder = responder
-        let fd = try openLoopbackListener()
-        listenFD = fd
-        port = boundPort(of: fd)
-        DispatchQueue.global().async { [weak self] in self?.acceptLoop() }
+        listener = try FixtureListener()
+        listener.start { [weak self] client in
+            guard let self else { close(client); return }
+            self.accepted(client)
+        }
     }
 
-    var port: UInt16
+    var port: UInt16 { listener.port }
     var recordedRequestHeads: [String] { lock.withLock { requestHeads } }
     var connectionCount: Int { lock.withLock { connections } }
 
-    private func acceptLoop() {
-        while true {
-            let client = accept(listenFD, nil, nil)
-            if client < 0 { break }
-            let index: Int = lock.withLock {
-                connections += 1
-                return connections - 1
-            }
-            DispatchQueue.global().async { [weak self] in self?.handle(client, index: index) }
+    private func accepted(_ client: Int32) {
+        let index: Int = lock.withLock {
+            connections += 1
+            return connections - 1
         }
+        DispatchQueue.global().async { self.handle(client, index: index) }
     }
 
     private func handle(_ client: Int32, index: Int) {
@@ -297,7 +333,7 @@ private final class LoopbackServer: @unchecked Sendable {
 /// Fake HTTP proxy: it records the request line it received, answers plain requests directly and
 /// opens a tunnel to a local upstream for CONNECT requests.
 private final class LoopbackProxyServer: @unchecked Sendable {
-    private let listenFD: Int32
+    private let listener: FixtureListener
     private let lock = NSLock()
     private var requestHeads: [String] = []
     private let upstreamPort: UInt16?
@@ -306,21 +342,18 @@ private final class LoopbackProxyServer: @unchecked Sendable {
     init(upstreamPort: UInt16? = nil, directResponse: Data = Data()) throws {
         self.upstreamPort = upstreamPort
         self.directResponse = directResponse
-        let fd = try openLoopbackListener()
-        listenFD = fd
-        port = boundPort(of: fd)
-        DispatchQueue.global().async { [weak self] in self?.acceptLoop() }
+        listener = try FixtureListener()
+        listener.start { [weak self] client in
+            guard let self else { close(client); return }
+            self.accepted(client)
+        }
     }
 
-    var port: UInt16
+    var port: UInt16 { listener.port }
     var recordedRequestHeads: [String] { lock.withLock { requestHeads } }
 
-    private func acceptLoop() {
-        while true {
-            let client = accept(listenFD, nil, nil)
-            if client < 0 { break }
-            DispatchQueue.global().async { [weak self] in self?.handle(client) }
-        }
+    private func accepted(_ client: Int32) {
+        DispatchQueue.global().async { self.handle(client) }
     }
 
     private func handle(_ client: Int32) {
@@ -343,6 +376,7 @@ private final class LoopbackProxyServer: @unchecked Sendable {
     }
 
     private func relay(_ client: Int32, _ upstream: Int32) {
+        limitSocketWait(upstream)
         let group = DispatchGroup()
         group.enter()
         DispatchQueue.global().async {
@@ -354,38 +388,36 @@ private final class LoopbackProxyServer: @unchecked Sendable {
             copyBytes(from: upstream, to: client)
             group.leave()
         }
-        group.wait()
-        close(client)
-        close(upstream)
+        group.notify(queue: .global()) {
+            close(client)
+            close(upstream)
+        }
     }
 }
 
 /// Fake SOCKS5 proxy: it records the connect request (address type and address bytes) and then
 /// answers with a canned HTTP response.
 private final class LoopbackSOCKS5Server: @unchecked Sendable {
-    private let listenFD: Int32
+    private let listener: FixtureListener
     private let lock = NSLock()
     private var connectRequests: [[UInt8]] = []
     private let response: Data
 
     init(response: Data) throws {
         self.response = response
-        let fd = try openLoopbackListener()
-        listenFD = fd
-        port = boundPort(of: fd)
-        DispatchQueue.global().async { [weak self] in self?.acceptLoop() }
+        listener = try FixtureListener()
+        listener.start { [weak self] client in
+            guard let self else { close(client); return }
+            self.accepted(client)
+        }
     }
 
-    var port: UInt16
+    var port: UInt16 { listener.port }
     /// The raw connect request: version, command, reserved, address type and the address bytes.
     var recordedConnectRequests: [[UInt8]] { lock.withLock { connectRequests } }
 
-    private func acceptLoop() {
-        while true {
-            let client = accept(listenFD, nil, nil)
-            if client < 0 { break }
-            DispatchQueue.global().async { [weak self] in self?.handle(client) }
-        }
+    private func accepted(_ client: Int32) {
+        DispatchQueue.global().async { self.handle(client) }
     }
 
     private func handle(_ client: Int32) {
@@ -415,20 +447,13 @@ private final class LoopbackSOCKS5Server: @unchecked Sendable {
 
 @discardableResult
 private func runProcess(_ executable: String, _ arguments: [String]) throws -> String {
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: executable)
-    process.arguments = arguments
-    let pipe = Pipe()
-    process.standardOutput = pipe
-    process.standardError = pipe
-    try process.run()
-    let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-    process.waitUntilExit()
-    guard process.terminationStatus == 0 else {
+    let result = try PluginProcess.commandSync(executable, arguments, cwd: nil, seconds: 10,
+                                               control: PluginProcessControl())
+    guard result.exitCode == 0 else {
         throw URLError(.cannotConnectToHost,
-                       userInfo: [NSLocalizedDescriptionKey: "\(executable) failed: \(output)"])
+                       userInfo: [NSLocalizedDescriptionKey: "\(executable) failed: \(result.stderr)"])
     }
-    return output
+    return result.stdout
 }
 
 /// Self-signed certificate generated on the fly; it is the trust anchor for the TLS cases.
@@ -467,6 +492,7 @@ private struct TLSCertificateFixture {
 /// Loopback TLS server driven by the system openssl; it logs the negotiated server name.
 private final class OpenSSLTLSServer: @unchecked Sendable {
     private let process: Process
+    private let control = PluginProcessControl()
     private let logURL: URL
     private let directory: URL
     let port: UInt16
@@ -483,7 +509,7 @@ private final class OpenSSLTLSServer: @unchecked Sendable {
                               "-key", certificate.keyPath, "-www", "-tlsextdebug"]
         process.standardOutput = handle
         process.standardError = handle
-        try process.run()
+        try control.launch(process)
         self.process = process
         self.logURL = logURL
     }
@@ -505,7 +531,7 @@ private final class OpenSSLTLSServer: @unchecked Sendable {
     }
 
     func stop() {
-        if process.isRunning { process.terminate() }
+        control.cancel()
         // The certificate and the log live in the system temporary directory and go away with it.
         try? FileManager.default.removeItem(at: directory)
     }

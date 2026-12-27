@@ -337,20 +337,19 @@ private final class CommandProcess: Sendable {
         process.standardOutput = output.pipe
         process.standardError = error.pipe
         guard state.withLock({ $0.stop == nil }) else { throw CancellationError() }
-        try process.run()
-        let identity = PluginProcessTree.identity(of: process.processIdentifier)
+        let identity = try PluginProcessTree.launch(process)
         let alreadyStopped = state.withLock {
             $0.launched = true
             $0.identity = identity
             return $0.stop != nil
         }
         if alreadyStopped { terminate(launched: identity) }
-        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
-        timer.schedule(deadline: .now() + min(spec.timeout, 60))
-        timer.setEventHandler { [weak self] in self?.stop(.timedOut) }
-        timer.resume()
-        defer { timer.cancel() }
-        process.waitUntilExit()
+        let deadline = ContinuousClock.now + .seconds(min(spec.timeout, 60))
+        while process.isRunning && state.withLock({ $0.stop == nil }) {
+            if ContinuousClock.now >= deadline { stop(.timedOut); break }
+            usleep(10_000)
+        }
+        PluginProcessTree.terminate(process, launched: identity, wait: true)
         let stdout = output.finish(), stderr = error.finish()
         switch state.withLock({ $0.stop }) {
         case .cancelled: throw CancellationError()

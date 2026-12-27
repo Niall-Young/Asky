@@ -218,8 +218,7 @@ public final class TerminalRunner: Sendable {
                 }
                 try process.withLock { current in
                     if let current { Self.stop(current.process, launched: current.launched) }
-                    try p.run()
-                    let identity = PluginProcessTree.identity(of: p.processIdentifier)
+                    let identity = try PluginProcessTree.launch(p)
                     record.launched = identity
                     current = ActiveProcess(process: p, launched: identity)
                 }

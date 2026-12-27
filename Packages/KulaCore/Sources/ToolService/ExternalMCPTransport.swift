@@ -174,8 +174,8 @@ private final class MCPStdio: ExternalMCPTransport, @unchecked Sendable {
         cancelled.withLock { $0 = true }
         await withCheckedContinuation { reply in
             queue.async {
-                self.errors.fileHandleForReading.readabilityHandler = nil
                 self.process.cleanup()
+                self.errors.fileHandleForReading.readabilityHandler = nil
                 reply.resume()
             }
         }
@@ -201,6 +201,8 @@ private final class MCPStdio: ExternalMCPTransport, @unchecked Sendable {
                         let raw = diagnostics.withLock { String(decoding: $0, as: UTF8.self) }
                         let detail = secrets.redacting(raw).trimmingCharacters(in: .whitespacesAndNewlines).suffix(320)
                         let reason = mcpConnectionError.message + (detail.isEmpty ? "" : "\n\(detail)")
+                        process.cleanup()
+                        errors.fileHandleForReading.readabilityHandler = nil
                         reply.resume(throwing: ToolError(.adapterFailure, reason))
                     }
                 }

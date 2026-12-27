@@ -79,43 +79,30 @@ public enum ShortcutsService {
         p.standardInput = FileHandle.nullDevice
         p.standardOutput = out.pipe
         p.standardError = err.pipe
-        let state = OSAllocatedUnfairLock(
-            initialState: (cancelled: false, launched: Optional<PluginProcessTree.Entry>.none)
-        )
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
         return try await withTaskCancellationHandler {
-            try state.withLock { current in
-                guard !current.cancelled else { throw CancellationError() }
-                try p.run()
-                current.launched = PluginProcessTree.identity(of: p.processIdentifier)
-            }
-            let result = await withCheckedContinuation { (continuation: CheckedContinuation<ToolResult, Never>) in
+            let result = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<ToolResult, Error>) in
                 DispatchQueue.global(qos: .utility).async {
-                    let launched = state.withLock { $0.launched }
-                    let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
-                    timer.schedule(deadline: .now() + timeout)
-                    timer.setEventHandler { PluginProcessTree.terminate(p, launched: launched) }
-                    timer.resume()
-                    p.waitUntilExit()
-                    timer.cancel()
-                    // A wrapper can exit on TERM before its child, or leave a pipe open on success.
-                    // Reap its original group on the blocking queue before reporting completion.
-                    if let launched, !PluginProcessTree.members(ofGroup: p.processIdentifier, startedAfter: launched).isEmpty {
-                        PluginProcessTree.terminate(p, launched: launched, wait: true)
+                    guard !cancelled.withLock({ $0 }) else { return continuation.resume(throwing: CancellationError()) }
+                    let launched: PluginProcessTree.Entry?
+                    do { launched = try PluginProcessTree.launch(p) }
+                    catch { return continuation.resume(throwing: error) }
+                    let deadline = ContinuousClock.now + .milliseconds(Int(max(1, timeout * 1000)))
+                    while p.isRunning && !cancelled.withLock({ $0 }) && ContinuousClock.now < deadline {
+                        usleep(10_000)
                     }
-                    continuation.resume(returning: ToolResult(status: p.terminationStatus,
-                                                               stdout: out.finish(), stderr: err.finish()))
+                    // Reap the whole group before reporting, so no descendant keeps the pipes open.
+                    // A timeout ends as the killed wrapper's non-zero status, never as a thrown error.
+                    PluginProcessTree.terminate(p, launched: launched, wait: true)
+                    let stdout = out.finish(), stderr = err.finish()
+                    if cancelled.withLock({ $0 }) { continuation.resume(throwing: CancellationError()) }
+                    else { continuation.resume(returning: ToolResult(status: p.terminationStatus, stdout: stdout, stderr: stderr)) }
                 }
             }
             try Task.checkCancellation()
             return result
         } onCancel: {
-            let launched = state.withLock { current -> PluginProcessTree.Entry? in
-                current.cancelled = true
-                return current.launched
-            }
-            DispatchQueue.global(qos: .utility).async {
-                PluginProcessTree.terminate(p, launched: launched)
-            }
+            cancelled.withLock { $0 = true }
         }
     }
 }

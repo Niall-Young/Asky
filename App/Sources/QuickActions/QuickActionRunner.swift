@@ -5,6 +5,16 @@ import SwiftUI
 import ToolService
 import Translation
 
+@MainActor
+protocol QuickActionSelection {
+    var text: String { get }
+    var keepFocused: NSRunningApplication? { get }
+    var canReplace: Bool { get }
+    func replace(with result: String) async -> Bool
+}
+
+extension ClipboardPasteTarget.Selection: QuickActionSelection {}
+
 @MainActor @Observable
 final class QuickActionRunner {
     private var task: Task<Void, Never>?
@@ -12,7 +22,22 @@ final class QuickActionRunner {
     private let outsideClick = OutsideClickDismissal()
     private var anchor = NSRect.zero
     private weak var app: AppModel?
-    private var selection: ClipboardPasteTarget.Selection?
+    private var selection: (any QuickActionSelection)?
+    #if DEBUG
+    // Exercise the normal generation, keyboard and dismissal paths without
+    // reading the system selection or installing a global keyboard tap.
+    @ObservationIgnored private var replay: (NativeModelClient, (QuickActionPanel) -> Void)?
+
+    func runOffscreen(_ action: QuickAction, selection: any QuickActionSelection, app: AppModel,
+                      client: NativeModelClient, mounted: @escaping (QuickActionPanel) -> Void) {
+        dismiss()
+        self.app = app
+        self.action = action
+        self.selection = selection
+        replay = (client, mounted)
+        generate(replace: action.replacesSelection)
+    }
+    #endif
     private(set) var action = QuickAction()
     private(set) var result = ""
     private(set) var message = ""
@@ -126,18 +151,7 @@ final class QuickActionRunner {
                         return fail(L10n.text("请检查 Apple 翻译的语言包或切换到 AI 模型", table: .quickActions), recovery: .quickActions)
                     }
                 } else {
-                    let choice = settings.modelChoice(for: action)
-                    if let profile = app.modelProfileCatalog.profiles.first(where: { $0.id == choice.profileID }),
-                       let provider = profile.configuration.localProvider,
-                       let name = choice.modelName, name != profile.configuration.modelName {
-                        await app.loadLocalModels(for: provider)
-                        try Task.checkCancellation()
-                    }
-                    guard let cfg = app.configuration(for: choice) else {
-                        return fail(L10n.text("尚未配置模型"), recovery: choice.profileID.isEmpty ? .model : .quickActions)
-                    }
-                    let config = try await app.launchConfiguration(for: cfg,
-                        effort: action.profileID.isEmpty ? settings.effort : nil)
+                    guard let (client, config) = try await model(for: action, settings: settings, app: app) else { return }
                     try Task.checkCancellation()
                     let prompt = action.preset == .translate
                         ? "Translate the text to \(settings.targetLanguage). Preserve formatting and line breaks."
@@ -154,7 +168,7 @@ final class QuickActionRunner {
                     }
                     defer { continuation.finish(); preview.cancel() }
                     output = try await withTaskCancellationHandler {
-                        try await NativeModelClient().transform(config: config, instructions: prompt, selection: selection.text) {
+                        try await client.transform(config: config, instructions: prompt, selection: selection.text) {
                             continuation.yield($0)
                         }
                     } onCancel: { continuation.finish(); preview.cancel() }
@@ -177,6 +191,29 @@ final class QuickActionRunner {
                 fail(NativeModelError.userMessage(for: error), recovery: .model)
             }
         }
+    }
+
+    private func model(for action: QuickAction, settings: QuickActionSettings, app: AppModel) async throws
+        -> (NativeModelClient, RuntimeLaunchConfig)? {
+        #if DEBUG
+        if let replay {
+            return (replay.0, RuntimeLaunchConfig(baseURL: "https://example.test/v1", model: "mock", apiKey: "mock"))
+        }
+        #endif
+        let choice = settings.modelChoice(for: action)
+        if let profile = app.modelProfileCatalog.profiles.first(where: { $0.id == choice.profileID }),
+           let provider = profile.configuration.localProvider,
+           let name = choice.modelName, name != profile.configuration.modelName {
+            await app.loadLocalModels(for: provider)
+            try Task.checkCancellation()
+        }
+        guard let cfg = app.configuration(for: choice) else {
+            fail(L10n.text("尚未配置模型"), recovery: choice.profileID.isEmpty ? .model : .quickActions)
+            return nil
+        }
+        let config = try await app.launchConfiguration(for: cfg,
+            effort: action.profileID.isEmpty ? settings.effort : nil)
+        return (NativeModelClient(), config)
     }
 
     func replaceSelection() {
@@ -228,6 +265,9 @@ final class QuickActionRunner {
         comparing = false
         changes = nil
         selection = nil
+        #if DEBUG
+        replay = nil
+        #endif
         action = QuickAction()
         running = false
         insertWhenReady = false
@@ -264,6 +304,9 @@ final class QuickActionRunner {
         self.panel = panel
         resize(to: size)
         panel.contentView?.layoutSubtreeIfNeeded()
+        #if DEBUG
+        if let replay { replay.1(panel); return }
+        #endif
         panel.displayIfNeeded()
         panel.show(keepingFocusOn: selection?.keepFocused)
         guard self.panel === panel else { return }

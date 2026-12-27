@@ -47,32 +47,26 @@ struct ExternalMCPOAuthTests {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
         process.arguments = ["-c", Self.mock, mode, port.path, log.path]
-        let (exited, signal) = AsyncStream<Void>.makeStream()
-        process.terminationHandler = { _ in signal.finish() }
-        try process.run()
-        defer { if process.isRunning { process.terminate() } }
-        for _ in 0..<250 where !FileManager.default.fileExists(atPath: port.path) {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        let number = try String(contentsOf: port, encoding: .utf8)
-        let store = try LocalStore(inMemoryWithRoot: root)
-        let secrets = InMemoryExternalMCPSecretStore()
-        let manager = ExternalMCPManager(store: store, secrets: secrets)
-        let url = "http://127.0.0.1:\(number)/mcp"
-        var entry = ParsedExternalMCPServer(config: .init(name: "mock", kind: .remote, url: url))
-        if mode == "static" {
-            let json = #"{"name":"mock","url":"\#(url)","oauth":{"clientId":"static","clientSecret":"static-secret","scopes":["custom"]}}"#
-            entry = try #require(ExternalMCPConfigJSON.parse(json).first)
-        }
-        try await manager.save([entry])
-        let fixture = Fixture(manager: manager, secrets: secrets, store: store, config: entry.config, log: log)
-        #expect(await fixture.needsAuthorization())
-        do { try await run(fixture) }
-        catch { await manager.disconnectAll(); throw error }
-        await manager.disconnectAll()
-        if process.isRunning { process.terminate() }
-        try await withTimeout(.seconds(5)) {
-            for await _ in exited {}
+        try await withMockServer(process) {
+            for _ in 0..<250 where !FileManager.default.fileExists(atPath: port.path) {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            let number = try String(contentsOf: port, encoding: .utf8)
+            let store = try LocalStore(inMemoryWithRoot: root)
+            let secrets = InMemoryExternalMCPSecretStore()
+            let manager = ExternalMCPManager(store: store, secrets: secrets)
+            let url = "http://127.0.0.1:\(number)/mcp"
+            var entry = ParsedExternalMCPServer(config: .init(name: "mock", kind: .remote, url: url))
+            if mode == "static" {
+                let json = #"{"name":"mock","url":"\#(url)","oauth":{"clientId":"static","clientSecret":"static-secret","scopes":["custom"]}}"#
+                entry = try #require(ExternalMCPConfigJSON.parse(json).first)
+            }
+            try await manager.save([entry])
+            let fixture = Fixture(manager: manager, secrets: secrets, store: store, config: entry.config, log: log)
+            #expect(await fixture.needsAuthorization())
+            do { try await run(fixture) }
+            catch { await manager.disconnectAll(); throw error }
+            await manager.disconnectAll()
         }
     }
 

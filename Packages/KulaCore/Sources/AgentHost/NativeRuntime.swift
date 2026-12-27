@@ -155,6 +155,8 @@ public final class NativeRuntime: RuntimeProcess, Sendable {
         }
     }
 
+    deinit { commands.finish() }
+
     func detachSession(_ id: String) async -> [JSONValue] {
         codex.forget([id])
         claude.forget([id])
@@ -178,7 +180,7 @@ public final class NativeRuntime: RuntimeProcess, Sendable {
     }
     public func write(_ data: Data) throws { commands.yield(data) }
     public func closeInput() { commands.finish() }
-    public func terminate(force: Bool) { commands.finish(); Task { await engine.stop() } }
+    public func terminate(force: Bool) { commands.finish(); Task { await engine.stop(force: force) } }
     public func waitForExit() async -> Int32 { await engine.waitForExit() }
 
     static let maxPreToolNarrationCharacters = 140
@@ -303,6 +305,8 @@ actor NativeAgentEngine {
     var exitWaiters: [CheckedContinuation<Int32, Never>] = []
     var stopped = false
     var stopping = false
+    private var providersClosed = false
+    private var forced = false
 
     init(
         storage: AgentSessionStorage,
@@ -403,6 +407,7 @@ actor NativeAgentEngine {
                     if sessionActiveTasks[sid]?.isEmpty == true { sessionActiveTasks[sid] = nil }
                     runningGroups[id] = nil
                     overlapped.remove(id)
+                    finishStopIfReady()
                 }
             case "steer":
                 guard let taskID = value["taskID"]?.stringValue else { throw NativeModelError.failure(.unknown) }
@@ -444,15 +449,25 @@ actor NativeAgentEngine {
         }
     }
 
-    func stop() async {
+    func stop(force: Bool = false) async {
         guard !stopped else { return }
-        if stopping { _ = await waitForExit(); return }
-        stopping = true
-        let active = Array(jobs.values)
-        for id in Array(jobs.keys) { cancel(id) }
-        await codex.shutdown()
-        await claude.shutdown()
-        for job in active { await job.value }
+        forced = forced || force
+        if !stopping {
+            stopping = true
+            for id in Array(jobs.keys) { cancel(id) }
+            async let codexClosed: Void = codex.shutdown()
+            async let claudeClosed: Void = claude.shutdown()
+            _ = await (codexClosed, claudeClosed)
+            providersClosed = true
+        }
+        finishStopIfReady()
+        if !stopped { _ = await waitForExit() }
+    }
+
+    // Always close the CLI queues. After the host's forced deadline, a model
+    // transport ignoring cancellation must not hold the event stream open.
+    private func finishStopIfReady() {
+        guard providersClosed, !stopped, forced || jobs.isEmpty else { return }
         config = nil; tools = []; guidance = []; promptConfig = .default
         pendingSteers.removeAll()
         stopped = true
@@ -1333,6 +1348,7 @@ actor NativeAgentEngine {
                 }
             }
         } catch {
+            guard !stopped else { return }
             messages = AgentSessionStorage.repair(messages, skipped: Task.isCancelled)
             if ownsSessionFile, let flushed = try? await laneCoordinator.commitLane(id, messages: messages) {
                 file = flushed

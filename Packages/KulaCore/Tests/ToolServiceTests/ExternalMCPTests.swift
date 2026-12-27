@@ -5,6 +5,17 @@ import Testing
 import os
 @testable import ToolService
 
+/// Reap before removing the fixture directory, even on early return or cancellation.
+func withMockServer(_ process: Process, run: () async throws -> Void) async throws {
+    let control = PluginProcessControl()
+    let identity = try await blockingWork { try control.launch(process) }
+    let result: Result<Void, Error>
+    do { result = .success(try await run()) } catch { result = .failure(error) }
+    try await blockingWork { PluginProcessTree.terminate(process, launched: identity, wait: true) }
+    #expect(!process.isRunning)
+    try result.get()
+}
+
 struct ExternalMCPTests {
     @Test func untrustedReadHintAndRedaction() throws {
         let secrets = ExternalMCPServerSecrets(env: ["DEBUG": "1", "MODE": "production", "FLAG": "false",
@@ -197,20 +208,11 @@ struct ExternalMCPTests {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
         process.arguments = [script.path, mode, portFile.path]
-        let (exited, signal) = AsyncStream<Void>.makeStream()
-        process.terminationHandler = { _ in signal.finish() }
-        try process.run()
         // A synchronous Foundation wait can hang the test executor after the child exits.
-        // The fixture has its own process group. Bound cleanup even when a request fails.
-        defer {
-            let pid = process.processIdentifier
-            if process.isRunning, pid > 1, getpgid(pid) == pid { killpg(pid, SIGKILL) }
-        }
-        try await exerciseHTTP(mode, dir: dir, portFile: portFile)
-        let pid = process.processIdentifier
-        if process.isRunning, pid > 1, getpgid(pid) == pid { killpg(pid, SIGTERM) }
-        try await withTimeout(.seconds(5)) {
-            for await _ in exited {}
+        // Launch and reap through the production process-tree path: the whole fixture group
+        // is collected with a bounded wait, even when a request fails.
+        try await withMockServer(process) {
+            try await exerciseHTTP(mode, dir: dir, portFile: portFile)
         }
     }
 

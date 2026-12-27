@@ -48,6 +48,16 @@ private actor ParallelModelScript {
                 return NativeCompletion(calls: [["id": "lookup", "type": "function",
                     "function": ["name": "calendar_list_calendars", "arguments": "{}"]]])
             }
+            if text.hasSuffix("interactive calendar form") {
+                return NativeCompletion(text: """
+                    <asky-form>
+                    {"title":"Planning"}
+                    {"id":"title","type":"text","label":"Title","required":true}
+                    {"id":"when","type":"radio","label":"Time","options":["AM","PM"],"required":true}
+                    {"id":"who","type":"multi","label":"Team","options":["Design","Support"],"required":true}
+                    </asky-form>
+                    """)
+            }
             return NativeCompletion(text: """
                 <asky-form>
                 {"title":"Meeting"}
@@ -88,6 +98,11 @@ enum ParallelLanesRegression {
     static func main() async {
         NSApplication.shared.setActivationPolicy(.prohibited)
         do {
+            if CommandLine.arguments.contains("--interactions") {
+                try await run(interactive: true)
+                print("PASS offline Agent controls and panel teardown")
+                return
+            }
             try await streamingAndWaiting()
             try await run()
             print("PASS parallel lanes, targeted correction, cold form and clarification resume")
@@ -235,7 +250,7 @@ enum ParallelLanesRegression {
         print("PASS parallel live deltas, split replies, overlapping finishes and long-wait narration")
     }
 
-    static func run() async throws {
+    static func run(interactive: Bool = false) async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
@@ -255,6 +270,11 @@ enum ParallelLanesRegression {
         app.replaceAgentForTesting(host)
         let model = AgentModel(app: app)
         let snapshots = SuspendedTaskStore(app.store)
+        if interactive {
+            try await exerciseControls(model: model, snapshots: snapshots)
+            await host.shutdown()
+            return
+        }
         model.submitPrompt("calendar form")
         let released = { [weak original = model.latestLane] in original == nil }
         try await until { !model.isRunning && !model.isCleaningHistory && released() }
