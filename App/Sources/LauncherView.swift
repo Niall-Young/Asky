@@ -255,6 +255,7 @@ struct LauncherView: View {
     }
 
     private var scopeAccessibilityLabel: String {
+        if let title = model.scriptScope?.title { return title }
         if let name = model.quicklinkScope?.name { return name }
         if let title = model.pluginScope?.command.title { return title }
         if model.filter == .colorHistory { return L10n.text("取色历史") }
@@ -271,6 +272,7 @@ struct LauncherView: View {
     }
 
     private var searchFieldPlaceholder: String {
+        if let placeholder = model.scriptScope?.argumentPlaceholder { return placeholder }
         if let placeholder = model.pluginUI?.page?.placeholder { return placeholder }
         if model.filter == .quickLinks { return L10n.text("搜索快速链接") }
         if model.filter == .snippets { return L10n.text("搜索片段名称、关键词或内容", table: .snippets) }
@@ -345,7 +347,9 @@ struct LauncherView: View {
     }
 
     @ViewBuilder private var commandIcon: some View {
-        if let quicklink = model.quicklinkScope {
+        if model.scriptScope != nil {
+            LauncherFunctionIcon(kind: .script)
+        } else if let quicklink = model.quicklinkScope {
             QuicklinkArtwork(item: quicklink)
         } else if let entry = model.pluginScope {
             LauncherFunctionIcon(kind: model.pluginIcon(entry))

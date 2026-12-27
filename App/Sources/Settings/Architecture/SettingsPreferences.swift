@@ -165,6 +165,8 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var systemSettingAliases: [String: String] = [:]
     var systemSettingHotKeys: [String: LauncherActionShortcut] = [:]
     var systemSettingsHotKey: LauncherActionShortcut? = nil
+    var scriptAliases: [String: String] = [:]
+    var scriptHotKeys: [String: LauncherActionShortcut] = [:]
     /// Launcher aliases, global hotkeys and launcher visibility for opening individual Settings pages, keyed by `SettingsTab.rawValue`.
     var settingsPageAliases: [String: String] = [:]
     var settingsPageHotKeys: [String: LauncherActionShortcut] = [:]
@@ -424,6 +426,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         case systemActionEjectScope, systemActionsNowPlayingEnabled
         case systemSettingsEnabled, disabledSystemSettings, systemSettingAliases
         case systemSettingHotKeys, systemSettingsHotKey
+        case scriptAliases, scriptHotKeys
         case settingsPageAliases, settingsPageHotKeys, disabledSettingsPageCommands
         case menuSearchHotKey, snippetsHotKey, snippetCreateHotKey, snippetManageHotKey
         case windowManagementHotKey, systemActionsHotKey
@@ -556,6 +559,8 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         systemSettingAliases = try c.decodeIfPresent([String: String].self, forKey: .systemSettingAliases) ?? [:]
         systemSettingHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .systemSettingHotKeys) ?? [:]
         systemSettingsHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .systemSettingsHotKey) ?? d.systemSettingsHotKey
+        scriptAliases = try c.decodeIfPresent([String: String].self, forKey: .scriptAliases) ?? [:]
+        scriptHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .scriptHotKeys) ?? [:]
         settingsPageAliases = try c.decodeIfPresent([String: String].self, forKey: .settingsPageAliases) ?? [:]
         settingsPageHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .settingsPageHotKeys) ?? [:]
         disabledSettingsPageCommands = try c.decodeIfPresent(Set<String>.self, forKey: .disabledSettingsPageCommands) ?? []
@@ -687,6 +692,8 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         try c.encode(systemSettingAliases, forKey: .systemSettingAliases)
         try c.encode(systemSettingHotKeys, forKey: .systemSettingHotKeys)
         try c.encodeIfPresent(systemSettingsHotKey, forKey: .systemSettingsHotKey)
+        try c.encode(scriptAliases, forKey: .scriptAliases)
+        try c.encode(scriptHotKeys, forKey: .scriptHotKeys)
         try c.encode(settingsPageAliases, forKey: .settingsPageAliases)
         try c.encode(settingsPageHotKeys, forKey: .settingsPageHotKeys)
         try c.encode(disabledSettingsPageCommands, forKey: .disabledSettingsPageCommands)

@@ -3,6 +3,19 @@ import Contracts
 import LocalStore
 import os
 
+public enum ScriptTool: String, Sendable {
+    case list = "scripts_list"
+    case create = "scripts_create"
+    case update = "scripts_update"
+
+    // Only the approved call inherits this value. Re-resolve the draft under the database lock.
+    @TaskLocal package static var approvedPreview: ConfirmationPreview?
+
+    public static func requiresApproval(_ name: String) -> Bool {
+        name == create.rawValue || name == update.rawValue
+    }
+}
+
 /// What an adapter returns after a successful write or read.
 public struct AdapterOutput: Sendable, Hashable {
     public var output: JSONValue
@@ -66,7 +79,7 @@ extension ToolAdapter {
 public enum ApprovalMode: String, Sendable, Codable, CaseIterable {
     /// Only operations the confirmation rules flag as risky ask the user.
     case autoReview
-    /// Agent writes run without suggestions or confirmations.
+    /// Agent writes skip ordinary approval rules. Executable script changes still require confirmation.
     case fullAccess
 }
 
@@ -284,13 +297,14 @@ public actor ToolService {
         let sessionKey = Self.sessionApprovalKey(for: def, origin: request.origin)
         let alreadyApprovedForSession = sessionKey.map { sessionApprovedTools.contains($0) } ?? false
 
+        let confirmScript = ScriptTool.requiresApproval(def.name)
         let requiresMemoryRequest = def.source == .memory && def.effect == .write
-        if def.confirmation != .never && request.intent == .aiSuggested &&
+        if !confirmScript && def.confirmation != .never && request.intent == .aiSuggested &&
             (requiresMemoryRequest || (!fullAccess && !alreadyApprovedForSession)) {
             return ExecutionResult(requestID: request.requestID, status: .suggestion, confirmation: confirmation)
         }
 
-        if !fullAccess && !alreadyApprovedForSession && needsConfirmation(def, request) {
+        if confirmScript || (!fullAccess && !alreadyApprovedForSession && needsConfirmation(def, request)) {
             if Task.isCancelled { return failure(request, CancellationError()) }
             persist(request, status: .awaitingConfirmation, result: nil)
             let decision = await requestConfirmation(confirmation, sessionKey: sessionKey)
@@ -312,12 +326,17 @@ public actor ToolService {
                                                        confirmation: confirmation))
             }
         }
+        if confirmScript {
+            return await ScriptTool.$approvedPreview.withValue(preview) {
+                await runWrite(adapter, request)
+            }
+        }
         return await runWrite(adapter, request)
     }
 
     private nonisolated static func sessionApprovalKey(for def: ToolDefinition, origin: CallerOrigin) -> SessionApprovalKey? {
         guard case .agent(let sessionID) = origin,
-              def.writeKind != .delete, def.name != AICapabilityManager.skillRunToolName else { return nil }
+              !ScriptTool.requiresApproval(def.name), def.writeKind != .delete, def.name != AICapabilityManager.skillRunToolName else { return nil }
         return SessionApprovalKey(sessionID: sessionID, toolName: def.name)
     }
 
@@ -516,6 +535,11 @@ public actor ToolService {
         if ExternalMCPManager.owns(def.name) {
             if case .agent = origin { return nil }
             return ToolError(.notExposed, CoreLocalization.text("该工具不向 AI 以外的调用方开放"))
+        }
+        if ScriptTool(rawValue: def.name) != nil {
+            guard case .agent = origin else {
+                return ToolError(.notExposed, CoreLocalization.text("该工具不向 AI 以外的调用方开放"))
+            }
         }
         if def.name == FileCreateTool.toolName {
             if case .agent = origin { return nil }

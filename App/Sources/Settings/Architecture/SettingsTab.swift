@@ -23,7 +23,7 @@ enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
     var tabs: [SettingsTab] {
         switch self {
         case .core: [.general, .shortcuts, .permissions, .iCloudSync]
-        case .launcher: [.apps, .commands, .systemActions, .systemSettings, .settingsPages, .quicklinks, .shortcutAliases]
+        case .launcher: [.apps, .commands, .systemActions, .systemSettings, .settingsPages, .quicklinks, .scriptCommands, .shortcutAliases]
         case .features: [.clipboard, .screenshot, .snippets, .notepad, .calendar, .contacts, .colorPicker, .chrome, .search, .windows, .calculator, .terminal]
         case .intelligence: [.model, .quickActions, .agent, .voiceInput, .aiCapabilities, .dataAndMCP, .mcp]
         case .system: [.extensions, .usage, .backup, .about]
@@ -37,7 +37,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
     static var allCases: [SettingsTab] { SettingsSidebarGroup.allCases.flatMap(\.tabs) }
 
     case general = "advanced"
-    case apps, builtIn, commands, systemActions, systemSettings, quicklinks, shortcutAliases
+    case apps, builtIn, commands, systemActions, systemSettings, quicklinks, scriptCommands, shortcutAliases
     case clipboard, screenshot, snippets, notepad, calendar, contacts, colorPicker, chrome, search, windows, calculator, terminal, mcp, backup, usage
     case extensions
     case settingsPages
@@ -60,6 +60,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .builtIn: CommandsAndAliasesTab.builtIn.title
         case .commands: CommandsAndAliasesTab.search.title
         case .quicklinks: CommandsAndAliasesTab.quicklinks.title
+        case .scriptCommands: L10n.text("快捷脚本")
         case .shortcutAliases: CommandsAndAliasesTab.shortcut.title
         case .windows: SettingsPage.windows.title
         case .systemActions: SettingsPage.systemActions.title
@@ -105,6 +106,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .systemSettings: L10n.text("从启动器直接打开 macOS 的各项系统设置")
         case .settingsPages: L10n.text("用别名或快捷键直达 Asky 的设置页面")
         case .quicklinks: L10n.text("创建自定义链接，快速打开网页或发起搜索")
+        case .scriptCommands: L10n.text("通过关键词或快捷键运行本机脚本")
         case .shortcutAliases: L10n.text("在启动器中搜索并运行 Mac 上的快捷指令")
         case .clipboard: L10n.text("查找并复用之前复制的文字、图片和文件")
         case .screenshot: L10n.text("区域、窗口与长图截图，支持标注、贴图、取字和 AI 联动")
@@ -152,6 +154,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .commands: "MingCute-list_check"
         case .builtIn: SettingsPage.keywords.iconAsset
         case .quicklinks: "MingCute-link"
+        case .scriptCommands: sidebarIconAsset
         case .shortcutAliases: "MingCute-layers"
         case .calculator: "Calculator"
         case .usage, .notepad, .calendar, .contacts, .screenshot, .iCloudSync, .voiceInput: sidebarIconAsset

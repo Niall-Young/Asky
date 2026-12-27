@@ -25,6 +25,14 @@ public enum Schema {
         END;
         """
 
+    private static let scriptsDDL = """
+        CREATE TABLE IF NOT EXISTS script_commands (
+            id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, script TEXT NOT NULL,
+            interpreter TEXT NOT NULL, output_mode TEXT NOT NULL, argument_placeholder TEXT,
+            working_directory TEXT, enabled INTEGER NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL
+        );
+        """
+
     public static let migrations: [String] = [
         // v1
         """
@@ -305,6 +313,8 @@ public enum Schema {
         """,
         // v20: zero-residency suspended asky-form / clarification task snapshots.
         suspendedTasksDDL + "\n" + suspendedTasksCleanup,
+        // v21: local script commands
+        scriptsDDL,
     ]
 
     public static func migrate(_ db: Database) throws {
@@ -454,6 +464,7 @@ public enum Schema {
                 }
             }
 
+            try db.execute(scriptsDDL)
             try db.execute(suspendedTasksDDL)
             if conversationsExisted {
                 try db.execute(suspendedTasksCleanup)

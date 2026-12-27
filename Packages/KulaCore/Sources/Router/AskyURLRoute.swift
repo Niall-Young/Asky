@@ -6,7 +6,7 @@ public enum AskyURLSettingsTab: String, CaseIterable, Sendable, Equatable {
     case iCloudSync
     case extensions
     case search, commands, clipboard, terminal
-    case apps, builtIn, systemActions, systemSettings, quicklinks, shortcutAliases, snippets, calendar, contacts, windows, calculator, mcp, backup, usage
+    case apps, builtIn, systemActions, systemSettings, quicklinks, scriptCommands, shortcutAliases, snippets, calendar, contacts, windows, calculator, mcp, backup, usage
     case shortcuts
     case model, quickActions, voiceInput
     case agent
@@ -31,6 +31,7 @@ public enum AskyURLSettingsTab: String, CaseIterable, Sendable, Equatable {
         case "systemactions": self = .systemActions
         case "systemsettings", "system-settings": self = .systemSettings
         case "quicklinks": self = .quicklinks
+        case "scriptcommands": self = .scriptCommands
         case "shortcutaliases": self = .shortcutAliases
         case "contacts": self = .contacts
         case "snippets": self = .snippets
@@ -168,7 +169,7 @@ public enum AskyURLRoute: Sendable, Equatable {
                   }) else { return .failure(.malformedURL) }
             let id = pathSegments.joined(separator: "/")
             switch kind {
-            case .windowRoom, .quicklink:
+            case .windowRoom, .quicklink, .script:
                 guard UUID(uuidString: id) != nil else { return .failure(.malformedURL) }
             case .shortcut:
                 guard !id.hasPrefix("-") else { return .failure(.malformedURL) }
@@ -179,7 +180,7 @@ public enum AskyURLRoute: Sendable, Equatable {
             default: break
             }
             guard queryItems.isEmpty || (
-                [.command, .quicklink, .plugin].contains(kind)
+                [.command, .quicklink, .script, .plugin].contains(kind)
                     && queryItems.count == 1 && queryItems[0].name.lowercased() == "q"
             ) else { return .failure(.invalidParameter(name: "q")) }
             return validateTextParameter(named: "q", in: queryItems, maxLength: maxSearchQueryLength,

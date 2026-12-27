@@ -79,6 +79,18 @@ enum SettingsSearchIndex {
     private static func buildItems(app: AppModel) -> [SettingsSearchItem] {
         var items: [SettingsSearchItem] = []
 
+        let scripts = SettingsTab.scriptCommands
+        items.append(SettingsSearchItem(id: "script-commands", title: scripts.title,
+            breadcrumb: SettingsSidebarGroup.launcher.title, iconAsset: scripts.iconAsset,
+            keywords: ["Script Commands", "Raycast", "shell", "python", L10n.text("导入脚本…"), L10n.text("新建快捷脚本")],
+            destination: .tab(.scriptCommands)))
+        for item in app.scriptCommands {
+            let id = item.id.uuidString
+            items.append(SettingsSearchItem(id: "script-" + id, title: item.title, breadcrumb: scripts.title,
+                iconAsset: scripts.iconAsset, keywords: [app.preferences.scriptAliases[id] ?? "", app.preferences.scriptHotKeys[id]?.label ?? ""],
+                destination: .tab(.scriptCommands, highlightID: "script-" + id)))
+        }
+
         // MARK: General
         let generalCrumb = SettingsTab.general.title
         items += [

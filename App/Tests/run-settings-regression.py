@@ -29,7 +29,8 @@ for path in sorted(maps.glob("*.modulemap")):
     command += ["-Xcc", "-fmodule-map-file=" + str(path)]
 for relative in ["swift-cmark/src/include", "swift-cmark/extensions/include"]:
     command += ["-I", str(derived_data / "SourcePackages/checkouts" / relative)]
-test_source = ("VoiceInputRegression.swift" if "--voice-input" in sys.argv else
+test_source = ("ScriptCommandsRegression.swift" if "--script-commands" in sys.argv else
+               "VoiceInputRegression.swift" if "--voice-input" in sys.argv else
                "MemoryPagesRegression.swift" if "--memory-pages" in sys.argv else
                "SettingsCellRegression.swift" if "--cell-layout" in sys.argv else
                "AboutSettingsRegression.swift" if "--about-page" in sys.argv else

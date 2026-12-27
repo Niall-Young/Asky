@@ -1,5 +1,6 @@
 import Contracts
 import Foundation
+import ToolService
 
 struct ApprovalScheduleBlock: Sendable {
     var title: String
@@ -205,7 +206,9 @@ struct ApprovalCardPresentation: Sendable {
             appendNoteRow(rawNote, append: appendRow)
         }
 
-        if let rawDetails = request.details?.trimmingCharacters(in: .whitespacesAndNewlines), !rawDetails.isEmpty {
+        if ScriptTool.requiresApproval(request.tool) {
+            commandBlock = request.details
+        } else if let rawDetails = request.details?.trimmingCharacters(in: .whitespacesAndNewlines), !rawDetails.isEmpty {
             let lines = rawDetails
                 .components(separatedBy: .newlines)
                 .flatMap { splitMiddleDotSegments($0) }

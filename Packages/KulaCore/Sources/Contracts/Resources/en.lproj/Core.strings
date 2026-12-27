@@ -740,3 +740,10 @@
 "memory.search.query" = "Search with both original-language keywords and English concepts.";
 "memory.resourceName" = "Asky personal memory";
 "memory.resourceDescription" = "Long-term memory in MEMORY.md";
+"新建快捷脚本" = "New Script Command";
+"编辑快捷脚本" = "Edit Script Command";
+"快捷脚本或参数无效" = "Invalid script command or argument";
+"查询本机快捷脚本" = "List local script commands";
+"创建快捷脚本，确认后保存但不执行" = "Create a script command after confirmation without running it";
+"更新快捷脚本，确认后保存但不执行" = "Update a script command after confirmation without running it";
+"脚本已更改，请重新确认" = "The script changed. Please confirm it again";

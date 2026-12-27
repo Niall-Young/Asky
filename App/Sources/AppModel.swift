@@ -239,6 +239,7 @@ final class AppModel {
 
     // Standalone regression harnesses inject fake registrations without starting AppDelegate.
     #if DEBUG
+    @ObservationIgnored var onScriptOutput: ((ScriptCommand, ScriptCommandRunner.Output) -> Void)?
     @ObservationIgnored var onHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onWindowSearchHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onClipboardHotKeyChange: ((UInt32, UInt32) -> Bool)?
@@ -389,6 +390,7 @@ final class AppModel {
                 || preferences.terminalHotKey != oldValue.terminalHotKey
                 || preferences.systemActionHotKeys != oldValue.systemActionHotKeys
                 || preferences.disabledSystemActions != oldValue.disabledSystemActions
+                || preferences.scriptHotKeys != oldValue.scriptHotKeys
                 || preferences.quicklinkHotKeys != oldValue.quicklinkHotKeys
                 || preferences.quicklinks != oldValue.quicklinks
                 || preferences.aliases != oldValue.aliases
@@ -831,6 +833,14 @@ final class AppModel {
     }
 
     var clipboardStore: ClipboardStore { ClipboardStore(store, retention: settings.clipboardRetention) }
+    var scriptStore: ScriptCommandStore { ScriptCommandStore(store) }
+    private(set) var scriptCommands: [ScriptCommand] = [] { didSet { syncHotKeys() } }
+
+    func reloadScriptCommands() {
+        do { scriptCommands = try scriptStore.all() }
+        catch { WindowRoomHUD.shared.show(error.localizedDescription, kind: .error) }
+    }
+
     var snippetStore: SnippetStore { SnippetStore(store) }
     private(set) var snippetsRevision = 0 { didSet { syncHotKeys() } }
 
@@ -973,6 +983,7 @@ final class AppModel {
         let store = try LocalStore(root: root)
         try SettingsPreferences.migrateBuiltInFeatures(in: store)
         self.store = store
+        self.scriptCommands = try ScriptCommandStore(store).all()
         self.memoryMaintenanceHealth = MemoryMaintenanceHealthStore(store).snapshot()
         self.webSearchBrowserID = WebSearchBrowser.selection(in: store)
         if let saved = store.codableSetting(BrowserSearchSettings.key, as: BrowserSearchSettings.self) {
@@ -1666,6 +1677,11 @@ final class AppModel {
                     "general": .object(general),
                     "sources": .array(sources),
                 ]
+            },
+            onScriptsChanged: {
+                Task { @MainActor in
+                    NotificationCenter.default.post(name: .askyScriptsDidChangeFromTool, object: nil)
+                }
             },
             onSnippetsChanged: {
                 Task { @MainActor in

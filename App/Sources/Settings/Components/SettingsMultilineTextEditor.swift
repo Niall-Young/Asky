@@ -143,6 +143,7 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
     /// When true the editor keeps its proposed height and scrolls inside instead of expanding.
     var scrollsContent = false
     /// Enables attributed editing (bold, italic, underline, strikethrough, links) for snippet content.
+    var monospaced = false
     var richText = false
     var styleRuns: Binding<[SnippetTextStyleRun]?>? = nil
     var onStyleStateChange: ((SnippetTextStyle) -> Void)? = nil
@@ -391,7 +392,7 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
         updateTypography: Bool,
         coordinator: Coordinator
     ) {
-        let font = NSFont.systemFont(ofSize: 14)
+        let font = monospaced ? NSFont.monospacedSystemFont(ofSize: 13, weight: .regular) : NSFont.systemFont(ofSize: 14)
         let color = NSColor(ThemeColor.kText.color(for: colorScheme))
         let paragraph = Self.paragraphStyle
         let attributes: [NSAttributedString.Key: Any] = [

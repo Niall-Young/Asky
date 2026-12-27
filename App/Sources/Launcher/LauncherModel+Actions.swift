@@ -105,7 +105,7 @@ extension LauncherModel {
             if !event.isARepeat { performNotepadSearchOperation(operation) }
             return true
         }
-        if matches(.copyCommandLink), let result = selectedActionResult, let url = commandLink(for: result)?.url {
+        if matches(.copyCommandLink), let result = selectedActionResult, let url = commandLinkURL(for: result) {
             if !event.isARepeat {
                 closeActionsMenu()
                 copyCommandLink(url)
@@ -364,10 +364,12 @@ extension LauncherModel {
             if hasScope && currentAICapabilityTag(includingSelection: false) != nil { return .menu }
             return .direct(LauncherAction(title: "关闭窗口", icon: "xmark", shortcut: nil, kind: .closeWindow, group: .process))
         }
+        if (ScriptLauncherDomain.owns(result) || kind == SettingsPageCommands.resultKind),
+           commandLinkURL(for: result) != nil { return .menu }
         if result.actions.count > 2 { return .menu }
         // Ranked commands have both a deep link and pinning controls.
         if searchProviders == nil, !hasAnswerCard, usageIdentity(for: result) != nil,
-           commandLink(for: result) != nil { return .menu }
+           commandLinkURL(for: result) != nil { return .menu }
         let actions = additionalActions(for: result, startingWith: standardResultActions(for: result))
         guard let first = actions.first else { return .none }
         return actions.count == 1 ? .direct(first) : .menu
@@ -418,7 +420,7 @@ extension LauncherModel {
             )
             actions.insert(scopedGrouped, at: actions.firstIndex(where: trailingGroupIndex) ?? actions.endIndex)
         }
-        if let url = commandLink(for: result)?.url {
+        if let url = commandLinkURL(for: result) {
             let copy = LauncherAction(title: "复制深层链接", icon: "copy",
                                       shortcut: actionPreferences.shortcut(.copyCommandLink).label,
                                       kind: .copyCommandLink(url), table: .localizable,
@@ -603,7 +605,7 @@ extension LauncherModel {
                 submitScopedAskAI(prompt: text, tag: tag)
             }
         case .copyCommandLink(let url):
-            guard let result, commandLink(for: result)?.url == url else { return }
+            guard let result, commandLinkURL(for: result) == url else { return }
             copyCommandLink(url)
         case .editCommand(let id):
             guard let result, builtInCommandIDs[result.id] == id else { return }

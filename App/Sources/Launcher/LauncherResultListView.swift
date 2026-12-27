@@ -417,6 +417,7 @@ struct LauncherResultSections {
             return L10n.text("搜索指令")
         }
         if ["keyword-match", "quicklink-keyword-match", "launcher-alias"].contains(result.target.kind) { return L10n.text("别名匹配") }
+        if ScriptLauncherDomain.owns(result) { return L10n.text("快捷脚本") }
         if ["quicklink", "quicklink-expanded"].contains(result.target.kind) { return L10n.text("快速链接") }
         switch result.source {
         case .app, .link, .bookmark: return title(.app)

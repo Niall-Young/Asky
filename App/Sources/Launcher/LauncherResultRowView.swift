@@ -687,6 +687,8 @@ struct ResultRow: View {
             LauncherSystemArtwork.systemSetting(pane)
         } else if result.target.kind == SettingsPageCommands.resultKind {
             LauncherFunctionIcon(kind: .settingsPage(result.target.identifier))
+        } else if ScriptLauncherDomain.owns(result) {
+            LauncherFunctionIcon(kind: .script)
         } else if result.target.kind == "search-command" {
             LauncherFunctionIcon(kind: .searchCommand(result.target.identifier))
         } else if result.target.kind == LauncherModel.fileSearchKind {

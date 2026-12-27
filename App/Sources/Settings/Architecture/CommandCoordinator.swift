@@ -6,7 +6,7 @@ import ToolService
 enum KeywordOwner: Equatable {
     case launcher(String), terminal, alias(UUID), quicklink(UUID), room(UUID), quickAction(String)
     case windowCommand(String), systemAction(String), systemSetting(String), settingsPage(String)
-    case plugin(String), snippet(String?)
+    case script(String), plugin(String), snippet(String?)
 }
 
 @MainActor
@@ -38,6 +38,7 @@ struct CommandCoordinator {
         if let problem = validateKeyword(value, for: owner) { return .failure(.invalid(problem)) }
         let alias = value.isEmpty ? nil : value
         switch owner {
+        case .script(let id): app.preferences.scriptAliases[id] = alias
         case .windowCommand(let id): app.preferences.windowCommandAliases[id] = alias
         case .systemAction(let id): app.preferences.systemActionAliases[id] = alias
         case .systemSetting(let id): app.preferences.systemSettingAliases[id] = alias

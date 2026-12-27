@@ -91,6 +91,7 @@ struct LauncherFunctionIcon: View {
         static let browserHistory = Kind("browserHistory", "arrow.counterclockwise", ToolIconPalette.blue)
         static let bookmark = Kind("bookmark", "bookmark", ToolIconPalette.orange)
         static let link = Kind("link", "link", ToolIconPalette.teal)
+        static let script = Kind(nil, "chevron.left.forwardslash.chevron.right", ToolIconPalette.teal)
         static let quicklinkCreate = Kind("quicklink-create", "link", ToolIconPalette.purple)
         static let quickLinks = Kind("quickLinks", "link", ToolIconPalette.purple)
         static let shortcuts = Kind("shortcuts", "command", ToolIconPalette.pink)

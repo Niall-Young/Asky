@@ -19,6 +19,7 @@ final class SettingsRouter {
     var pendingAgentRoute: AgentSettingsDeepLink?
     var pendingCommandEditID: String?
     var pendingCommandEditToken = UUID()
+    var createScript = false
     var pendingQuicklinkEditID: UUID?
     var pendingQuicklinkEditToken = UUID()
     var pendingAppAliasTarget: String?
@@ -135,7 +136,7 @@ final class SettingsRouter {
             return SettingsExtensionID.commands.descriptor.legacyTabID(router: self)
         case .search, .clipboard, .screenshot, .terminal, .windows, .snippets, .notepad, .calendar, .contacts, .chrome, .colorPicker, .systemActions, .systemSettings, .calculator, .backup, .mcp, .quickActions, .aiCapabilities:
             return selectedTab.rawValue
-        case .settingsPages, .usage, .iCloudSync, .voiceInput:
+        case .scriptCommands, .settingsPages, .usage, .iCloudSync, .voiceInput:
             return selectedTab.rawValue
         case .extensions:
             return SettingsExtensionRegistry.legacyTabID(for: extensionPath.first, router: self)

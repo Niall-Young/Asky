@@ -16,6 +16,7 @@ final class LauncherModel {
         ApplicationsLauncherDomain(),
         QuickActionsLauncherDomain(),
         QuicklinksLauncherDomain(),
+        ScriptLauncherDomain(),
         PluginsLauncherDomain(),
         WindowManagementLauncherDomain(),
         MenuSearchLauncherDomain(),
@@ -33,6 +34,9 @@ final class LauncherModel {
     static let fileSearchKind = "file-search"
 
     let applicationOpener: @MainActor (URL) async throws -> Void
+    #if DEBUG
+    @ObservationIgnored var onCopyCommandLink: ((URL) -> Void)?
+    #endif
     let transientCopier: @MainActor (String) -> Bool
     let resultCopier: @MainActor (String) -> Bool
     let urlOpener: @MainActor (URL) -> Bool
@@ -45,6 +49,8 @@ final class LauncherModel {
     var showsFileTypeFilter: Bool { filter == .files || folderScope != nil }
     var filter = LauncherFilter.all
     var filterText = ""
+    var scriptScope: ScriptCommand?
+    var scriptArgument = ""
     var quicklinkScope: Quicklink?
     var quicklinkText = ""
 
@@ -190,7 +196,7 @@ final class LauncherModel {
             update()
             return true
         }
-        return enterQuicklinkCommand(value) || enterPluginCommand(value) || enterCategoryCommand(value)
+        return enterScriptCommand(value) || enterQuicklinkCommand(value) || enterPluginCommand(value) || enterCategoryCommand(value)
     }
 
     private func prepareCommandChoices(_ value: String) -> Bool {
@@ -225,12 +231,16 @@ final class LauncherModel {
     }
 
     var query: String {
-        get { isClipboardScope ? clipboardScopeText : quicklinkScope != nil ? quicklinkText : pluginScope != nil ? pluginText : folderScope != nil ? folderText : filter == .all ? inputState.rawQuery : filterText }
+        get {
+            if scriptScope != nil { return scriptArgument }
+            return isClipboardScope ? clipboardScopeText : quicklinkScope != nil ? quicklinkText : pluginScope != nil ? pluginText : folderScope != nil ? folderText : filter == .all ? inputState.rawQuery : filterText
+        }
         set {
             let newValue = CompletionTextField.searchText(newValue)
             if inputState.hasScope { inputState.leaveCommand() }
             if enterRootCommand(newValue) { return }
             if isClipboardScope { clipboardScopeText = newValue }
+            else if scriptScope != nil { scriptArgument = newValue }
             else if quicklinkScope != nil { quicklinkText = newValue }
             else if pluginScope != nil { pluginText = newValue }
             else if folderScope != nil { folderText = newValue }
@@ -538,7 +548,7 @@ final class LauncherModel {
 
     private func refreshFileRowsInPlace() {
         guard filter == .all || filter == .files,
-              folderScope == nil, quicklinkScope == nil, pluginScope == nil, !isClipboardScope,
+              folderScope == nil, scriptScope == nil, quicklinkScope == nil, pluginScope == nil, !isClipboardScope,
               !inputState.hasScope, inputState.pendingKeyword == nil,
               filter.includes(.file), searchSources.contains(.file),
               !isShowingDefaultExpandedResults else { return }
@@ -590,7 +600,7 @@ final class LauncherModel {
             guard allowed != self.chromeBookmarkAccessAllowed else { return }
             self.chromeBookmarkAccessAllowed = allowed
             self.configureProviders()
-            guard self.quicklinkScope == nil, self.pluginScope == nil else { return }
+            guard self.scriptScope == nil, self.quicklinkScope == nil, self.pluginScope == nil else { return }
             let rawQuery = self.query
             if self.filter == .all, self.folderScope == nil, !self.isBrowserHistoryScope {
                 self.inputState.replaceRawQuery(rawQuery, keywords: self.app.keywords,
@@ -740,6 +750,8 @@ final class LauncherModel {
         typeMenu.close()
         fileType = .all
         inputRevision += 1
+        scriptScope = nil
+        scriptArgument = ""
         quicklinkScope = nil
         quicklinkText = ""
         pluginCatalogTask?.cancel()
@@ -902,7 +914,7 @@ final class LauncherModel {
         (isMenuSearch && menuSearchOpenedDirectly)
             || filterOpenedDirectly
     }
-    var hasScope: Bool { isClipboardScope || quicklinkScope != nil || pluginScope != nil || filter != .all || folderScope != nil || inputState.hasScope }
+    var hasScope: Bool { isClipboardScope || scriptScope != nil || quicklinkScope != nil || pluginScope != nil || filter != .all || folderScope != nil || inputState.hasScope }
     var showsBackButton: Bool {
         isClipboardScope || filter != .all || folderScope != nil || isTabScope || isBookmarkScope || isBrowserHistoryScope || pluginScope != nil
     }
@@ -934,11 +946,15 @@ final class LauncherModel {
     }
 
     var inputText: String {
-        get { isClipboardScope ? clipboardScopeText : quicklinkScope != nil ? quicklinkText : pluginScope != nil ? pluginText : folderScope != nil ? folderText : filter == .all ? inputState.text : filterText }
+        get {
+            if scriptScope != nil { return scriptArgument }
+            return isClipboardScope ? clipboardScopeText : quicklinkScope != nil ? quicklinkText : pluginScope != nil ? pluginText : folderScope != nil ? folderText : filter == .all ? inputState.text : filterText
+        }
         set {
             let newValue = CompletionTextField.searchText(newValue)
             if enterRootCommand(newValue) { return }
             if isClipboardScope { clipboardScopeText = newValue }
+            else if scriptScope != nil { scriptArgument = newValue }
             else if quicklinkScope != nil { quicklinkText = newValue }
             else if pluginScope != nil { pluginText = newValue }
             else if folderScope != nil { folderText = newValue }
@@ -1002,6 +1018,7 @@ final class LauncherModel {
             publish()
             return
         }
+        if let scope = scriptScope { updateScriptScope(scope); return }
         if let scope = quicklinkScope { updateQuicklinkScope(scope); return }
         if let scope = pluginScope { updatePluginScope(scope); return }
         if let folder = folderScope { searchFolder(folder); return }
@@ -1312,23 +1329,6 @@ final class LauncherModel {
         }
     }
 
-    private func isExactTrigger(_ result: SearchResult, query: String) -> Bool {
-        guard result.source == .keyword else { return false }
-        let id = result.target.identifier
-        let trigger: String?
-        switch result.target.kind {
-        case "keyword-match", "quicklink-keyword-match", "launcher-alias", "terminal-command": return true
-        case "snippet": return result.score >= 1000
-        case SettingsPageCommands.resultKind: trigger = app.preferences.settingsPageAliases[id]
-        case "search-command": trigger = app.commandKeyword(id)
-        case "plugin-command": trigger = pluginCommands.first { $0.id == id }?.command.keyword
-        case SystemSettingsLauncherDomain.resultKind: trigger = app.preferences.systemSettingAliases[id]
-        case "system-action", "window-command", "window-room", "quick-action": trigger = keyword(for: result)
-        default: return false
-        }
-        return trigger?.caseInsensitiveCompare(query) == .orderedSame
-    }
-
     private func isPriorityMatch(_ result: SearchResult, query: String) -> Bool {
         switch result.target.kind {
         case "keyword-match", "quicklink-keyword-match", "launcher-alias": true
@@ -1400,7 +1400,7 @@ final class LauncherModel {
                 generic[result.source, default: []].append(result)
             } else if rootSearch && !explicitAIQuery && isExactTrigger(result, query: trimmed) {
                 triggers.append(result)
-            } else if !isShowingDefaultExpandedResults && (kind == "search-command" || kind == "plugin-command"
+            } else if !isShowingDefaultExpandedResults && (kind == "search-command" || kind == "script" || kind == "script-create" || kind == "plugin-command"
                         || (explicitAIQuery && kind == AICapabilitiesLauncherDomain.targetKind)) {
                 commands.append(result)
             } else if isPriorityMatch(result, query: trimmed) {

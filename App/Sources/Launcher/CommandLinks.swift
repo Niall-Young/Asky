@@ -12,6 +12,14 @@ extension Quicklink {
 }
 
 extension LauncherModel {
+    func commandLinkURL(for result: SearchResult) -> URL? {
+        if result.target.kind == SettingsPageCommands.resultKind,
+           result.target.identifier == SettingsTab.scriptCommands.rawValue {
+            return URL(string: "asky://settings/scriptCommands")
+        }
+        return commandLink(for: result)?.url
+    }
+
     func commandLink(for result: SearchResult) -> AskyCommandLink? {
         let id = result.target.identifier
         if isAIScope, result.source == .askAI { return .init(.command, "ai", query: inputText) }
@@ -25,6 +33,9 @@ extension LauncherModel {
             return .init(.quicklink, item.id.uuidString, query: quicklinkScope?.id == item.id ? quicklinkText : nil)
         }
         switch result.target.kind {
+        case "script":
+            return .init(.script, id, query: scriptScope?.id.uuidString == id ? scriptArgument : nil)
+        case "script-create": return .init(.command, id)
         case "contact":
             guard result.contact != nil, canAccessContacts else { return nil }
             return .init(.contact, id)
@@ -48,6 +59,9 @@ extension LauncherModel {
     }
 
     func copyCommandLink(_ url: URL) {
+        #if DEBUG
+        if let onCopyCommandLink { onCopyCommandLink(url); return }
+        #endif
         let copied = selectedActionResult?.contact != nil
             ? transientCopier(url.absoluteString)
             : ToolService.copyPluginText(url.absoluteString)
