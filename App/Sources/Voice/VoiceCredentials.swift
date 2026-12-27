@@ -8,10 +8,9 @@ struct VoiceCredentials: Sendable {
         [provider.rawValue, profile.url.absoluteString, profile.appID].joined(separator: "\n")
     }
 
-    private static let store = Keychain(service: "app.kulahere.voice")
-
-    static func contains(_ provider: VoiceProvider, profile: VoiceServiceProfile) async -> Bool {
-        await withCheckedContinuation { continuation in
+    static func contains(_ provider: VoiceProvider, profile: VoiceServiceProfile, root: URL) async -> Bool {
+        let store = Keychain(service: "app.kulahere.voice", root: root)
+        return await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 continuation.resume(returning: store.contains(account: account(provider, profile)))
             }
@@ -21,8 +20,8 @@ struct VoiceCredentials: Sendable {
     private let read: @Sendable (String) throws -> String?
     private let write: @Sendable (String, String) throws -> Void
 
-    init() {
-        let keychain = Self.store
+    init(root: URL) {
+        let keychain = Keychain(service: "app.kulahere.voice", root: root)
         read = { try keychain.read(account: $0, allowInteraction: false) }
         write = { try keychain.set($0, account: $1) }
     }
@@ -82,7 +81,7 @@ extension AppModel {
             return try VoiceTranscriptionClient(provider: provider, profile: target, key: key)
         case .dedicated:
             guard let profile = settings.connection else { throw TranscriptionError.configuration }
-            let key = draftKey.isEmpty ? try await VoiceCredentials().key(for: settings.provider, profile: profile) : draftKey
+            let key = draftKey.isEmpty ? try await VoiceCredentials(root: store.root).key(for: settings.provider, profile: profile) : draftKey
             return try VoiceTranscriptionClient(provider: settings.provider, profile: profile, key: key)
         }
     }

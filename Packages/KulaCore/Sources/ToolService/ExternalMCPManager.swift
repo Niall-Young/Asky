@@ -20,7 +20,7 @@ public actor ExternalMCPManager {
     public init(store: LocalStore, secrets: (any ExternalMCPSecretStore)? = nil, directExposureLimit: Int = 24) {
         catalog = ExternalMCPToolCatalog(directExposureLimit: directExposureLimit)
         self.store = store
-        secretStore = secrets ?? KeychainExternalMCPSecretStore()
+        secretStore = secrets ?? KeychainExternalMCPSecretStore(keychain: Keychain(root: store.root))
         state.servers = store.codableSetting(Self.settingsKey, as: [ExternalMCPServerConfig].self) ?? []
         for config in state.servers { state.statuses[config.id] = config.enabled ? .disconnected : .disabled }
     }

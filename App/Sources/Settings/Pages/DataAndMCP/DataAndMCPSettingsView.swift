@@ -98,6 +98,7 @@ struct DataAndMCPSettingsView: View {
                                                                      authorizing: state.authorizing)) {
                                 app.settingsRouter.dataAndMCPPath.append(.editExternalMCP(id: server.id))
                             }
+                            .accessibilityIdentifier("edit-external-mcp-" + server.id)
                         }
                     }
                     Section {
@@ -108,6 +109,7 @@ struct DataAndMCPSettingsView: View {
                                 .frame(width: SettingsMetrics.listIconSize, height: SettingsMetrics.listIconSize)
                                 .accessibilityHidden(true)
                         }
+                        .accessibilityIdentifier("settings-asky-mcp")
                     }
                 }
             }
@@ -207,6 +209,7 @@ struct DataAndMCPSettingsView: View {
             ) {
                 app.settingsRouter.dataAndMCPPath.append(.notesFolders)
             }
+            .accessibilityIdentifier("settings-notes-folders")
         }
 
         Section(NSLocalizedString("情境提醒", comment: "")) {
@@ -483,7 +486,7 @@ struct DataAndMCPSettingsView: View {
         }
 
         Section {
-            SettingsListAddRow(NSLocalizedString("连接应用", comment: "")) {
+            SettingsListAddRow(NSLocalizedString("连接应用", comment: ""), identifier: "mcp-connect") {
                 showingConnectDialog = true
             }
             .settingsDialog(isPresented: showingConnectDialog) {

@@ -41,12 +41,14 @@ struct SearchExtensionSettingsView: View {
                     ) {
                         app.settingsRouter.extensionPath.append(.searchIncludedFolders)
                     }
+                    .accessibilityIdentifier("settings-searchIncludedFolders")
                     SettingsNavigationRow(
                         NSLocalizedString("忽略规则", comment: ""),
                         value: String(format: NSLocalizedString("%d 项", comment: ""), app.settings.excludedDirectories.count)
                     ) {
                         app.settingsRouter.extensionPath.append(.searchExcludedDirectories)
                     }
+                    .accessibilityIdentifier("settings-searchExcludedDirectories")
                     Toggle(NSLocalizedString("遵循 .gitignore 与 .ignore", comment: ""), isOn: $app.settings.respectsGitignore)
                         .settingsHighlightTarget("search-respect-gitignore", router: app.settingsRouter)
                 }

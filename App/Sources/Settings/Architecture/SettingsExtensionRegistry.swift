@@ -124,7 +124,8 @@ enum SettingsExtensionRegistry {
                 breadcrumb: group?.title ?? hubBreadcrumb,
                 iconAsset: descriptor.iconAsset,
                 keywords: [descriptor.titleKey, descriptor.subtitleKey, descriptor.subtitle, descriptor.id.rawValue]
-                    + (descriptor.id == .chrome ? SearchBrowser.keywords : []),
+                    + (descriptor.id == .chrome ? SearchBrowser.keywords : [])
+                    + (descriptor.id == .terminal ? ["cli", "shell", "命令行"] : []),
                 destination: .extensionModule(descriptor.id)
             ))
             items += descriptor.searchItems(app: app, hubBreadcrumb: hubBreadcrumb)

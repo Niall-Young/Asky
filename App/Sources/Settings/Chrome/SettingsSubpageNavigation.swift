@@ -194,6 +194,9 @@ enum SettingsPageLayout {
 /// the two title views observe changes, and the values stop changing outside the fade.
 @Observable @MainActor
 final class SettingsPageScrollState {
+    #if DEBUG
+    static var didMount: ((SettingsTab?, SettingsPageScrollState) -> Void)?
+    #endif
     var fadeHeight = SettingsPageLayout.fadeHeight(offset: 0)
     var titleProgress: CGFloat = 0
 }
@@ -329,6 +332,11 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
             .environment(\.settingsScrollTopInset, SettingsPageLayout.headerHeight)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .environment(scroll)
+            #if DEBUG
+            .onAppear {
+                SettingsPageScrollState.didMount?(moduleHeader?.tab, scroll)
+            }
+            #endif
             .overlay(alignment: .top) {
                 HStack(spacing: 0) {
                     headerSlot
@@ -459,6 +467,7 @@ struct SettingsSubpageHeader: View {
                 .buttonStyle(GlassCircleButtonStyle())
                 .help(NSLocalizedString("返回", comment: ""))
                 .accessibilityLabel(NSLocalizedString("返回", comment: ""))
+                .accessibilityIdentifier("settings-subpage-back")
 
                 Text(title)
                     .font(.system(size: 16, weight: .medium))

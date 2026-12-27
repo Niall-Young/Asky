@@ -114,7 +114,7 @@ struct VoiceInputSettingsView: View {
             .task(id: settings) {
                 hasKey = false
                 guard let profile = settings.connection else { return }
-                let found = await VoiceCredentials.contains(provider, profile: profile)
+                let found = await VoiceCredentials.contains(provider, profile: profile, root: app.store.root)
                 if !Task.isCancelled { hasKey = found }
             }
         actions
@@ -153,7 +153,7 @@ struct VoiceInputSettingsView: View {
                     let client = try await app.transcriptionClient(next, draftKey: fields.key)
                     try await client.checkConnection()
                 } else if let profile = next.connection {
-                    _ = try await VoiceCredentials().key(for: next.provider, profile: profile, saving: fields.key)
+                    _ = try await VoiceCredentials(root: app.store.root).key(for: next.provider, profile: profile, saving: fields.key)
                 }
                 guard !Task.isCancelled, original == settings, draft == fields else { return }
                 if !test {

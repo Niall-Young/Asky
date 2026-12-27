@@ -132,10 +132,22 @@ public struct MemorySyncAdapter: Sendable {
         var applied = false
         var needsFollowUp = false
 
+        let domain = CloudSyncDomain.memory.rawValue
+        // Retain acknowledged legacy deletions as a watermark across fetch batches.
+        for deletion in deleted where deletion.domain == .memory && Self.isLegacyFile(deletion.entityID) {
+            if let prior = try metadata.tombstone(entityType: domain, entityID: deletion.entityID),
+               prior.deletedAt > deletion.deletedAt { continue }
+            try metadata.recordDeletion(entityType: domain, entityID: deletion.entityID,
+                                        deletedAt: deletion.deletedAt, recordName: deletion.recordName)
+            try metadata.markTombstoneSynced(entityType: domain, entityID: deletion.entityID)
+        }
+
         for record in changed where record.domain == .memory {
             guard let remote = try? JSONDecoder().decode(MemoryFileSyncPayload.self, from: record.payload),
                   remote.fileName == record.entityID else { continue }
             if Self.isLegacyFile(remote.fileName) {
+                if let deletion = try metadata.tombstone(entityType: domain, entityID: remote.fileName),
+                   deletion.deletedAt >= remote.updatedAt { continue }
                 try memoryFolder.absorbLegacyCloudDocument(remote.content, name: remote.fileName)
                 try metadata.recordDeletion(entityType: CloudSyncDomain.memory.rawValue, entityID: remote.fileName,
                                             recordName: record.recordName)
@@ -148,6 +160,7 @@ public struct MemorySyncAdapter: Sendable {
 
             let localFile = readDiskFile(named: remote.fileName)
             let localMeta = try metadata.record(entityType: CloudSyncDomain.memory.rawValue, entityID: remote.fileName)
+            if let localMeta, !localMeta.dirty, localMeta.localUpdatedAt > remote.updatedAt { continue }
             let remoteHash = remote.contentHash()
 
             if localMeta?.dirty == true,
@@ -231,12 +244,6 @@ public struct MemorySyncAdapter: Sendable {
                 )
                 applied = true
             }
-        }
-
-        for deletion in deleted where deletion.domain == .memory {
-            guard Self.isLegacyFile(deletion.entityID) else { continue }
-            try metadata.removeRecord(entityType: CloudSyncDomain.memory.rawValue, entityID: deletion.entityID)
-            try metadata.clearTombstone(entityType: CloudSyncDomain.memory.rawValue, entityID: deletion.entityID)
         }
 
         return (applied, needsFollowUp)

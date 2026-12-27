@@ -144,14 +144,15 @@ enum StatusMenuRegression {
 
         let clock = ContinuousClock()
         func measure(_ label: String, limit: Duration, action: () -> Void) {
-            let samples = (0..<100).map { _ in clock.measure(action) }.sorted()
-            print("\(label): median \(samples[49]), p95 \(samples[94]), max \(samples[99])")
-            precondition(samples[94] < limit, "\(label) exceeded \(limit)")
+            let samples = (0..<200).map { _ in clock.measure(action) }.sorted()
+            let row = "\(label) n=200, median \(samples[99]), p95 \(samples[189]), max \(samples[199])\n"
+            FileHandle.standardOutput.write(Data(row.utf8))
+            precondition(samples[189] < limit, "\(label) exceeded \(limit)")
         }
         measure("Build", limit: .milliseconds(5)) {
             _ = delegate.makeStatusMenu(model: app, login: login)
         }
-        measure("menuNeedsUpdate", limit: .milliseconds(2)) {
+        measure("menuNeedsUpdate", limit: .milliseconds(1)) {
             delegate.menuNeedsUpdate(menu)
         }
         measure("AppKit update and layout", limit: .milliseconds(5)) {
@@ -159,10 +160,15 @@ enum StatusMenuRegression {
             menu.update()
             _ = menu.size
         }
+        for critical in [false, true, true, false] {
+            delegate.handleMemoryPressure(critical: critical)
+            await Task.yield()
+            delegate.menuNeedsUpdate(menu)
+        }
         precondition(menu.items.elementsEqual(items, by: { $0 === $1 }))
         precondition(items[8].submenu === approval && items[9].submenu === appearance)
         precondition(queries.withLock { $0 } == 1)
         precondition(!NSApp.isActive)
-        print("PASS: Status menus and shortcuts")
+        print("PASS status menus, shortcuts and four memory pressure notifications")
     }
 }

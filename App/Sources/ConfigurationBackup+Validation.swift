@@ -1,8 +1,46 @@
 import Foundation
+import MCPGateway
 import ToolService
 import DirectActions
 
 extension ConfigurationBackupCodec {
+    private static let maxCollectionCount = 2_000
+
+    static func validateCollectionCount(_ count: Int, field: String) throws {
+        guard count <= maxCollectionCount else {
+            throw ConfigurationBackupError.invalidValue(field)
+        }
+    }
+
+    static func validateApplicationSelections(_ backup: AskyConfigurationBackup) throws {
+        if let browser = backup.webSearchBrowserID {
+            try validateShortString(browser, field: "webSearchBrowserID", allowEmpty: true)
+        }
+        if backup.availableSections.contains(.mcp), backup.mcpApplications == nil {
+            throw ConfigurationBackupError.missingRequiredField("mcpApplications")
+        }
+        if let clients = backup.mcpApplications {
+            try validateCollectionCount(clients.count, field: "mcpApplications")
+            var ids = Set<String>()
+            for client in clients {
+                guard UUID(uuidString: client.id) != nil, ids.insert(client.id).inserted,
+                      MCPClientPreset.match(instanceName: client.name) == nil else {
+                    throw ConfigurationBackupError.invalidValue("mcpApplications")
+                }
+                try validateShortString(client.name, field: "mcpApplications.name", allowEmpty: false)
+                if let path = client.appPath {
+                    try validateSafePath(path, field: "mcpApplications.appPath")
+                    guard path.hasPrefix("/"), path.lowercased().hasSuffix(".app") else {
+                        throw ConfigurationBackupError.invalidValue("mcpApplications.appPath")
+                    }
+                }
+                if let bundle = client.bundleIdentifier {
+                    try validateShortString(bundle, field: "mcpApplications.bundleIdentifier", allowEmpty: false)
+                }
+            }
+        }
+    }
+
     static func validateCommandShortcut(_ shortcut: LauncherActionShortcut, _ field: String) throws {
         guard (shortcut.code <= 127 && !shortcut.modifierFlags.isEmpty)
                 || DoubleTapModifier(keyCode: shortcut.code, modifiers: shortcut.modifiers) != nil else {

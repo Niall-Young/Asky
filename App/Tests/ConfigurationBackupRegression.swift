@@ -25,10 +25,13 @@ enum ConfigurationBackupRegression {
 
     static func main() {
         let application = NSApplication.shared
-        application.setActivationPolicy(.accessory)
+        application.setActivationPolicy(.prohibited)
         Task { @MainActor in
             do {
+                try require(Keychain().isIsolated, "Backup regression requires isolated credentials")
                 try await run()
+                try require(Keychain.systemOperationCount == 0, "Backup regression called Security")
+                print("PASS backup system credential operations = 0")
                 print("ConfigurationBackup native regression passed")
                 exit(0)
             } catch {
@@ -526,7 +529,20 @@ enum ConfigurationBackupRegression {
         srcPrefs.systemActionsMenuBarItems = [SystemActionID.darkMode.rawValue, SystemActionID.keepAwake.rawValue]
         srcPrefs.disabledSystemActions = [SystemActionID.emptyTrash.rawValue]
         srcPrefs.systemActionAliases = [SystemActionID.darkMode.rawValue: "dm"]
+        let script = ScriptCommand(title: "Example", script: "print(42)", interpreter: .python,
+                                   outputMode: .previewPanel, argumentPlaceholder: "URL", workingDirectory: "/tmp",
+                                   isEnabled: false, createdAt: fixedDate, updatedAt: fixedDate)
+        try sourceApp.scriptStore.upsert(script)
+        sourceApp.reloadScriptCommands()
+        srcPrefs.scriptAliases[script.id.uuidString] = "example"
+        srcPrefs.scriptHotKeys[script.id.uuidString] = .init(code: 35, modifiers: 6656, label: "⌃⌥⇧ P")
         sourceApp.preferences = srcPrefs
+        sourceApp.webSearchBrowserID = "org.example.Browser"
+        let customClient = MCPInstance(name: "Work alias", enabled: true, readOnly: false, sources: [.notepad],
+                                 appPath: "/Applications/Example.app", bundleIdentifier: "org.example.Client")
+        try MCPInstanceStore(sourceApp.store).save(customClient, credentialHash: "never-export-this")
+        sourceApp.store.setCodableSetting(AICapabilityManager.settingsKey,
+            AICapabilitySettings(skillDirectories: ["~/Skills"], disabledSkills: ["demo"]))
 
         let snippet1 = Snippet(
             id: "snip-1",
@@ -577,8 +593,37 @@ enum ConfigurationBackupRegression {
         try require(!exportedText.contains("supersecret"), "URL credentials must be stripped on export")
         try require(exportedText.contains("https://api.openai.com/v1"), "sanitized baseURL must be preserved")
 
+        try require(!exportedText.contains("never-export-this"), "MCP credential leaked")
+        let fresh = try AppModel(root: baseTemp.appending(path: "new-store"))
+        let fullPreview = try ConfigurationBackupService.previewImport(from: exportedData, sourceFileName: "all.json", currentApp: fresh)
+        try ConfigurationBackupService.applyImport(fullPreview.backup, mode: .replace, into: fresh,
+                                                    selection: Set(fullPreview.summaryItems.map(\.id)))
+        func verifyNewFields(_ app: AppModel) throws {
+            let snapshot = ConfigurationBackupService.makeBackup(from: app)
+            try require(snapshot.webSearchBrowserID == "org.example.Browser" && WebSearchBrowser.selection(in: app.store) == snapshot.webSearchBrowserID,
+                        "lost browser selection")
+            try require(snapshot.scriptCommands == fullPreview.backup.scriptCommands && snapshot.scriptCommands?.count == 1 &&
+                        snapshot.preferences.scriptAliases == srcPrefs.scriptAliases && snapshot.preferences.scriptHotKeys == srcPrefs.scriptHotKeys,
+                        "lost script or bindings")
+            try require(snapshot.preferences.disabledBuiltInCommands == srcPrefs.disabledBuiltInCommands &&
+                        snapshot.preferences.commandKeywords == srcPrefs.commandKeywords &&
+                        snapshot.preferences.searchCommandHotKeys == srcPrefs.searchCommandHotKeys, "lost web commands")
+            try require(snapshot.aiCapabilities == skills, "lost skills")
+            let clients = MCPInstanceStore(app.store).all()
+            try require(clients.count == 1 && clients[0].readOnly && !clients[0].enabled && clients[0].sources.isEmpty &&
+                        snapshot.mcpApplications == [BackupMCPApplication(customClient)!], "incorrect MCP application or access")
+        }
+        try verifyNewFields(try AppModel(root: fresh.store.root))
+        var legacy = try JSONSerialization.jsonObject(with: exportedData) as! [String: Any]
+        legacy.removeValue(forKey: "webSearchBrowserID")
+        legacy.removeValue(forKey: "mcpApplications")
+        let oldFile = try ConfigurationBackupCodec.decodeAndValidate(JSONSerialization.data(withJSONObject: legacy))
+        try ConfigurationBackupService.applyImport(oldFile, mode: .replace, into: fresh)
+        try verifyNewFields(fresh)
+
         // 3. Preview & replace-import into target AppModel with its own local bookmark + legacy credentialRef.
         let targetApp = try AppModel(root: targetRoot)
+        try targetApp.keychain.set("target-only", account: "model-api-key")
         let localBookmarkSentinel = Data("TARGET-LOCAL-BOOKMARK-DO-NOT-CLEAR".utf8)
         targetApp.settings.chromeBookmarkFolderAccess = localBookmarkSentinel
         targetApp.settings.mcpEnabled = false
@@ -667,6 +712,8 @@ enum ConfigurationBackupRegression {
         try require(targetApp.modelProfileCatalog.profiles.count == 2, "model profiles count mismatch")
         try require(targetApp.modelProfileCatalog.activeID == "prof-openai", "active model profile ID mismatch")
         let importedClaude = targetApp.modelProfileCatalog.profiles.first { $0.id == "prof-claude" }
+        let preservedCredential = try targetApp.keychain.read(account: "model-api-key")
+        try require(preservedCredential == "target-only" && !fresh.keychain.contains(account: "model-api-key"), "Credential crossed stores")
         try require(importedClaude?.configuration.credentialRef == "model-api-key",
                     "existing local credentialRef must be preserved for matching profile ID")
         let importedOpenAI = targetApp.modelProfileCatalog.profiles.first { $0.id == "prof-openai" }
@@ -882,7 +929,24 @@ enum ConfigurationBackupRegression {
         try require(minimalApp.settings == snapshotSettingsBeforeErrors && minimalApp.preferences == snapshotPrefsBeforeErrors,
                     "rejected files must leave existing configuration untouched")
 
+        var badClient = legacy
+        let badApp = ["name": customClient.name, "id": customClient.id, "appPath": "/tmp/../Example.app"]
+        badClient["mcpApplications"] = [badApp]
+        try assertRejects(JSONSerialization.data(withJSONObject: badClient), "MCP parent traversal") {
+            $0 == .invalidValue("mcpApplications.appPath")
+        }
+        badClient["mcpApplications"] = Array(repeating: ["name": customClient.name, "id": customClient.id], count: 2)
+        try assertRejects(JSONSerialization.data(withJSONObject: badClient), "duplicate MCP ID") {
+            $0 == .invalidValue("mcpApplications")
+        }
+        let localClient = MCPInstance(id: customClient.id, name: "Local", enabled: true, sources: [.notepad])
+        let localClients = MCPInstanceStore(mergeApp.store)
+        try localClients.save(localClient, credentialHash: "keep-local")
+        try ConfigurationBackupService.applyImport(preview.backup, mode: .replace, into: mergeApp, selection: [.mcp])
+        try require(localClients.instance(credentialHash: "keep-local")?.name == "Local", "MCP identity overwritten")
+
         // 8. Atomic rollback when SQLite commit fails.
+        minimalApp.webSearchBrowserID = "org.example.Before"
         do {
             _ = try ConfigurationBackupService.applyImport(preview.backup, mode: .replace, into: minimalApp) {
                 throw SimulatedCommitError()
@@ -899,6 +963,10 @@ enum ConfigurationBackupRegression {
         try require(reopenedAfterRollback.settings == snapshotSettingsBeforeErrors && reopenedAfterRollback.preferences == snapshotPrefsBeforeErrors,
                     "failed commit must leave SQLite state rolled back")
 
+        try require(reopenedAfterRollback.webSearchBrowserID == "org.example.Before" &&
+                    MCPInstanceStore(reopenedAfterRollback.store).all().isEmpty &&
+                    reopenedAfterRollback.scriptCommands.isEmpty, "application selections or scripts survived rollback")
+
         // 9. Every partial file contains only its own fields and can be restored in isolation.
         let partialApp = try AppModel(root: baseTemp.appendingPathComponent("partial"))
         partialApp.settings.chromeBookmarkFolderAccess = localBookmarkSentinel
@@ -914,6 +982,9 @@ enum ConfigurationBackupRegression {
             try require(root["schemaVersion"] as? Int == 2, "selective backups need a new schema")
             try require(Set(settings.keys).isSubset(of: section.settingsKeys), "settings leakage in \(section)")
             try require(Set(preferences.keys).isSubset(of: section.preferenceKeys), "preferences leakage in \(section)")
+            try require((root["mcpApplications"] != nil) == (section == .mcp), "MCP application leakage")
+            try require((root["webSearchBrowserID"] != nil) == (section == .commands), "browser selection leakage")
+            try require((root["scriptCommands"] != nil) == (section == .scriptCommands), "script leakage")
             try require((root["snippets"] != nil) == (section == .snippets), "snippet leakage")
             try require((root["aiCapabilities"] != nil) == (section == .agent), "skill settings leakage")
             try require((root["modelProfiles"] != nil) == (section == .models), "model leakage")
@@ -952,7 +1023,9 @@ enum ConfigurationBackupRegression {
                 let rhs = try ConfigurationBackupCodec.decodeAndValidate(right)
                 try require(lhs == rhs, "restoring \(section) changed \(other)")
             }
+            print("SECTION \(section.rawValue) settings=\(section.settingsKeys.sorted()) preferences=\(section.preferenceKeys.sorted())")
         }
+        try verifyNewFields(partialApp)
         // Synthesized CodingKeys mirror stored property names, including nil optionals omitted by JSONEncoder.
         func checkCoverage(_ value: Any, keys: Set<String>, machineBoundKeys: Set<String>) throws {
             let stored = Set(Mirror(reflecting: value).children.compactMap(\.label))

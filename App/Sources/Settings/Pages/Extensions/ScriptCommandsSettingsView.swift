@@ -22,7 +22,9 @@ struct ScriptCommandsSettingsView: View {
                     SettingsListAddRow(L10n.text("新建快捷脚本"), identifier: "script-create") {
                         editor = ScriptCommand()
                     }
+                    .settingsHighlightTarget("script-create", router: app.settingsRouter)
                     SettingsListAddRow(L10n.text("导入脚本…"), identifier: "script-import", action: selectFile)
+                        .settingsHighlightTarget("script-import", router: app.settingsRouter)
                 }
                 if !app.scriptCommands.isEmpty {
                     Section {

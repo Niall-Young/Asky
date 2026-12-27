@@ -138,12 +138,12 @@ public struct SnippetSyncAdapter: Sendable {
         var needsFollowUp = false
 
         for record in changed where record.domain == .snippets {
-            guard let remote = try? JSONDecoder().decode(SnippetSyncPayload.self, from: record.payload) else {
+            guard let remote = try? JSONDecoder().decode(SnippetSyncPayload.self, from: record.payload),
+                  remote.id == record.entityID else {
                 continue
             }
 
-            if let tombstone = try metadata.tombstone(entityType: CloudSyncDomain.snippets.rawValue, entityID: remote.id),
-               !tombstone.synced {
+            if let tombstone = try metadata.tombstone(entityType: CloudSyncDomain.snippets.rawValue, entityID: remote.id) {
                 if tombstone.deletedAt >= remote.updatedAt {
                     continue
                 }
@@ -153,6 +153,7 @@ public struct SnippetSyncAdapter: Sendable {
             let local = snippetStore.snippet(id: remote.id)
             let localMeta = try metadata.record(entityType: CloudSyncDomain.snippets.rawValue, entityID: remote.id)
 
+            if let localMeta, !localMeta.dirty, localMeta.localUpdatedAt > remote.updatedAt { continue }
             if localMeta?.dirty == true,
                let remoteTag = record.changeTag ?? CloudSyncSystemFields.changeTag(from: record.systemFields),
                let localTag = CloudSyncSystemFields.changeTag(from: localMeta?.systemFields),
@@ -216,17 +217,19 @@ public struct SnippetSyncAdapter: Sendable {
         }
 
         for deletion in deleted where deletion.domain == .snippets {
+            if let prior = try metadata.tombstone(entityType: CloudSyncDomain.snippets.rawValue, entityID: deletion.entityID),
+               prior.deletedAt > deletion.deletedAt { continue }
             let local = snippetStore.snippet(id: deletion.entityID)
-            let localMeta = try metadata.record(entityType: CloudSyncDomain.snippets.rawValue, entityID: deletion.entityID)
-            if let local, localMeta?.dirty == true, local.updatedAt > deletion.deletedAt {
+            if let local, local.updatedAt > deletion.deletedAt {
                 continue
             }
             if local != nil {
                 try snippetStore.deleteSyncedSnippet(id: deletion.entityID)
                 applied = true
             }
-            try metadata.removeRecord(entityType: CloudSyncDomain.snippets.rawValue, entityID: deletion.entityID)
-            try metadata.clearTombstone(entityType: CloudSyncDomain.snippets.rawValue, entityID: deletion.entityID)
+            try metadata.recordDeletion(entityType: CloudSyncDomain.snippets.rawValue, entityID: deletion.entityID,
+                                        deletedAt: deletion.deletedAt, recordName: deletion.recordName)
+            try metadata.markTombstoneSynced(entityType: CloudSyncDomain.snippets.rawValue, entityID: deletion.entityID)
         }
 
         return (applied, needsFollowUp)

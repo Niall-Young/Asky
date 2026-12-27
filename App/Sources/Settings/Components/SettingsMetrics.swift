@@ -541,6 +541,9 @@ private struct SettingsHighlightTargetModifier: ViewModifier {
                 await Task.yield()
                 guard !Task.isCancelled, isActiveTarget else { return }
                 proxy?.scrollTo(id, anchor: .center)
+                #if DEBUG
+                router.didMountHighlight?(id, router.highlightNonce)
+                #endif
             }
     }
 }

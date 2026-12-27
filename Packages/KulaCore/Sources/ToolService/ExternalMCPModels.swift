@@ -148,13 +148,14 @@ public protocol ExternalMCPSecretStore: Sendable {
 }
 
 struct KeychainExternalMCPSecretStore: ExternalMCPSecretStore {
+    let keychain: Keychain
     private let account = "external-mcp.secrets.v1"
     func load() throws -> [String: ExternalMCPServerSecrets] {
-        guard let json = try Keychain().read(account: account) else { return [:] }
+        guard let json = try keychain.read(account: account, allowInteraction: false) else { return [:] }
         return try JSONDecoder().decode([String: ExternalMCPServerSecrets].self, from: Data(json.utf8))
     }
     func save(_ secrets: [String: ExternalMCPServerSecrets]) throws {
-        try Keychain().set(String(decoding: JSONEncoder().encode(secrets), as: UTF8.self), account: account)
+        try keychain.set(String(decoding: JSONEncoder().encode(secrets), as: UTF8.self), account: account)
     }
 }
 

@@ -37,6 +37,7 @@ struct TerminalExtensionSettingsView: View {
                         }
                         shortcut.recorder(app)
                     }
+                    .settingsHighlightTarget("terminal-keyword", router: app.settingsRouter)
                 }
                 Section(NSLocalizedString("终端", comment: "")) {
                     LabeledContent(NSLocalizedString("执行命令的终端", comment: "")) {
@@ -50,9 +51,11 @@ struct TerminalExtensionSettingsView: View {
                                 ToolService.launcherTerminalIcon(terminal).map { (terminal.rawValue, $0) }
                             }))
                     }
+                    .settingsHighlightTarget("terminal-settings", router: app.settingsRouter)
                     SettingsTextField(NSLocalizedString("工作目录", comment: ""), text: $workingDirectoryDraft)
                         .focused($focus, equals: "workingDirectory")
                         .onSubmit { commitWorkingDirectory() }
+                        .settingsHighlightTarget("terminal-directory", router: app.settingsRouter)
                 }
             }
         }
@@ -121,8 +124,20 @@ struct TerminalExtensionDescriptor: SettingsExtensionDescriptor {
                 title: L10n.text("执行命令的终端"),
                 breadcrumb: moduleBreadcrumb(hubBreadcrumb: hubBreadcrumb),
                 iconAsset: iconAsset,
-                keywords: ["终端", "工作目录", "触发指令", "terminal", "shell", "cli", "命令行", app.settings.terminalCommandKeyword, app.preferences.terminalHotKey?.label ?? "", "快捷键"],
-                destination: .extensionModule(.terminal)
+                keywords: ["终端", "terminal", "shell", "cli", "命令行"],
+                destination: .extensionModule(.terminal, highlightID: "terminal-settings")
+            ),
+            SettingsSearchItem(
+                id: "terminal-keyword", title: L10n.text("触发指令"),
+                breadcrumb: moduleBreadcrumb(hubBreadcrumb: hubBreadcrumb), iconAsset: iconAsset,
+                keywords: [app.settings.terminalCommandKeyword, app.preferences.terminalHotKey?.label ?? "", "快捷键"],
+                destination: .extensionModule(.terminal, highlightID: "terminal-keyword")
+            ),
+            SettingsSearchItem(
+                id: "terminal-directory", title: L10n.text("工作目录"),
+                breadcrumb: moduleBreadcrumb(hubBreadcrumb: hubBreadcrumb), iconAsset: iconAsset,
+                keywords: ["working directory", "cwd"],
+                destination: .extensionModule(.terminal, highlightID: "terminal-directory")
             ),
         ]
     }

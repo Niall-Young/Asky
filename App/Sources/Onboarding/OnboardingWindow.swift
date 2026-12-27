@@ -33,7 +33,9 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     private let app: AppModel
     private let launcher: LauncherController
     private var window: SettingsEditingWindow?
-    private var flow = OnboardingFlow()
+    private(set) var flow = OnboardingFlow()
+    var onPermissionRequest: ((SystemPermission) -> Void)?
+    var onFinish: ((NSWindow) -> Void)?
     private let entrance = OnboardingEntrance()
 
     init(app: AppModel, launcher: LauncherController) {
@@ -49,6 +51,18 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
             presentation.show(window, level: .floating)
             return
         }
+        let window = makeWindow()
+        presentation.show(window, level: .floating) { [weak self] window, alpha in
+            if let self, self.window === window, self.flow.step == .welcome,
+               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                self.entrance.start(window: window, flow: self.flow)
+            }
+            window.alphaValue = alpha
+        }
+    }
+
+    func makeWindow() -> NSWindow {
+        if let window { return window }
         // Compile in parallel with window setup so the first frame can use Metal.
         _ = OnboardingMetal.shared
         flow = OnboardingFlow()
@@ -68,7 +82,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         window.routesRecorderClicks = true
         window.onReturn = { [weak self] in self?.navigate(.next) }
         let view = OnboardingView(app: app, flow: flow, navigate: { [weak self] in self?.navigate($0) },
-                                  close: { [weak self] in self?.close() })
+                                  close: { [weak self] in self?.close() }, onPermissionRequest: onPermissionRequest)
         let host = NSHostingView(rootView: view)
         host.sizingOptions = []
         // The custom header occupies the full-size window's transparent title bar.
@@ -83,13 +97,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
             window.setFrame(window.constrainFrameRect(target, to: screen), display: false)
         }
         self.window = window
-        presentation.show(window, level: .floating) { [weak self] window, alpha in
-            if let self, self.window === window, self.flow.step == .welcome,
-               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                self.entrance.start(window: window, flow: self.flow)
-            }
-            window.alphaValue = alpha
-        }
+        return window
     }
 
     static func initialFrame(size: CGSize, visible: CGRect) -> CGRect {
@@ -140,7 +148,8 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         window.makeFirstResponder(nil)
         window.delegate = nil
         self.window = nil
-        launcher.showSearchFromOnboarding(window)
+        if let onFinish { onFinish(window) }
+        else { launcher.showSearchFromOnboarding(window) }
     }
 }
 
@@ -152,6 +161,7 @@ struct OnboardingView: View {
     let flow: OnboardingFlow
     let navigate: (OnboardingFlow.Action) -> Void
     let close: () -> Void
+    var onPermissionRequest: ((SystemPermission) -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var pageAnimation: Animation? {
@@ -189,10 +199,10 @@ struct OnboardingView: View {
                 OnboardingTitle(title: L10n.text("设置系统权限", table: .onboarding), detail: L10n.text("按需授权，也可以稍后在设置中开启", table: .onboarding))
                 VStack(spacing: 0) {
                     OnboardingPermissionRow(permission: .accessibility,
-                        detail: L10n.text("自动粘贴、窗口分屏与搜索、片段展开和快速替换", table: .onboarding), toast: app.settingsToast)
+                        detail: L10n.text("自动粘贴、窗口分屏与搜索、片段展开和快速替换", table: .onboarding), toast: app.settingsToast, onRequest: onPermissionRequest)
                     Divider().padding(.leading, OnboardingPermissionRow.textInset)
                     OnboardingPermissionRow(permission: .fullDiskAccess,
-                        detail: L10n.text("索引桌面、文稿和下载文件夹，方便本地搜索", table: .onboarding), toast: app.settingsToast)
+                        detail: L10n.text("索引桌面、文稿和下载文件夹，方便本地搜索", table: .onboarding), toast: app.settingsToast, onRequest: onPermissionRequest)
                 }
                 .padding(.horizontal, 20)
                 .onboardingCard()
@@ -225,6 +235,7 @@ struct OnboardingView: View {
         }
         .overlay(alignment: .trailing) {
             navigationButton("xmark", title: L10n.text("关闭"), action: close)
+                .accessibilityIdentifier("onboarding-close")
                 .padding(.trailing, 12)
         }
         .frame(height: Self.headerHeight)
@@ -258,6 +269,7 @@ struct OnboardingView: View {
                 navigationButton("chevron.left", title: L10n.text("上一步", table: .onboarding)) {
                     navigate(.back)
                 }
+                .accessibilityIdentifier("onboarding-back")
             }
             Spacer()
             Button { navigate(.next) } label: {
@@ -267,6 +279,7 @@ struct OnboardingView: View {
                     .frame(minWidth: 114, minHeight: 40)
             }
             .buttonStyle(OnboardingButtonStyle(prominent: true))
+            .accessibilityIdentifier("onboarding-next")
         }
         .font(.system(size: 13, weight: .medium))
         .buttonStyle(.pressless)
@@ -369,6 +382,7 @@ private struct OnboardingPermissionRow: View {
     let permission: SystemPermission
     let detail: String
     let toast: SettingsToastModel
+    let onRequest: ((SystemPermission) -> Void)?
     @State private var model = PermissionSettingsModel()
     @Environment(\.colorScheme) private var scheme
 
@@ -393,6 +407,7 @@ private struct OnboardingPermissionRow: View {
                     SettingsStatusBadge(title: L10n.text("已授权"), tone: .positive)
                 } else {
                     OnboardingAction(title: L10n.text("去授权")) {
+                        if let onRequest { onRequest(permission); return }
                         if permission == .accessibility {
                             PermissionAuthorizationWindow.shared.show(permission, colorScheme: scheme)
                         } else {
@@ -401,6 +416,7 @@ private struct OnboardingPermissionRow: View {
                             catch { toast.showError(error.localizedDescription) }
                         }
                     }
+                    .accessibilityIdentifier(permission == .accessibility ? "onboarding-accessibility" : "onboarding-full-disk")
                 }
             } else {
                 SettingsActivityIndicator()
@@ -408,7 +424,8 @@ private struct OnboardingPermissionRow: View {
         }
         .padding(.vertical, 16)
         .onPermissionRefresh(poll: permission != .fullDiskAccess) {
-            await model.refresh([permission])
+            if onRequest != nil { model.states[permission] = .denied }
+            else { await model.refresh([permission]) }
         }
     }
 }
@@ -444,6 +461,7 @@ private struct OnboardingAIView: View {
                 .frame(height: 34)
             }
             .buttonStyle(OnboardingButtonStyle())
+            .accessibilityIdentifier("onboarding-add-provider")
         }
         .settingsDialog(isPresented: editing) {
             ModelProfileEditorDialog(app: app, initialProfileID: nil, onSaved: { _ in

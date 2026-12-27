@@ -76,7 +76,9 @@ Search, clipboard, and AI in one native macOS launcher.
 
 #### iCloud 同步、备份与隐私
 
-开启 iCloud 同步后，Asky 通过 CloudKit 或 iCloud 云盘在多台 Mac 间双向同步笔记与配图、文本片段、AI 记忆、人设及通用设置。每次只同步变更内容，笔记发生冲突时自动保留副本。另可将 12 类配置备份为 JSON。
+开启 iCloud 同步后，Asky 通过 CloudKit 或 iCloud 云盘在多台 Mac 间双向同步笔记与配图、文本片段、AI 记忆、人设及通用设置。每次只同步变更内容，笔记发生冲突时自动保留副本。
+
+JSON 备份支持 14 类配置，包括快捷脚本、网页搜索指定的浏览器和自定义 MCP 应用的名称、路径及标识。恢复后，新增的 MCP 应用默认停用，需要重新授权。
 
 「设置 → 使用情况」和分享图中的统计数字达到 10,000 后，所有语言都统一使用 K、M、B、T 缩写。在设置中，将指针悬停在 `123M` 这样的数字上可查看精确值，悬停在 20 周热力图的日期格上可查看当天的启动器呼出次数和 AI 提问次数。
 
@@ -177,6 +179,8 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 
 Debug 构建后，运行 `python3 App/Tests/run-settings-regression.py --status-menu` 可离屏验证菜单栏的菜单项、快捷键和勾选状态，并测量主菜单构建、刷新和布局耗时。
 
+用 `python3 App/Tests/run-settings-regression.py --settings-interactions` 离屏点击设置侧栏、搜索结果、二级页和欢迎引导。用 `python3 App/Tests/run-configuration-backup-regression.py` 验证全部和部分配置恢复。两项测试都使用隔离的内存凭据。
+
 运行 `./scripts/check.sh --app` 可追加 Debug 构建、验签和离屏测试，覆盖回复协议、表情角标与 AI 卡片。资源紧张时可用 `ASKY_BUILD_JOBS=3 ASKY_SERIAL_TESTS=1 ./scripts/check.sh --app` 限制构建并发并串行运行 KulaCore 测试。
 
 已有 Debug 构建时，单独运行 `python3 App/Tests/run-agent-reply-regression.py --card-catalog`，可在 `build/` 下生成浅色和深色的 AI 对话卡片图鉴，并生成图标与改动统计特写 `ai-card-logos-diff-fixed.png` 和模板总图 `ai-card-system-spec-sheet.png`。总图展示顶栏图标组、标题、底部按钮和五种正文布局。
@@ -253,7 +257,9 @@ Connect a local CLI such as Codex, Claude Code, Cursor, or OpenCode 2, or use an
 
 #### iCloud sync, backup, and privacy
 
-Opt in to incremental, two-way sync over CloudKit or iCloud Drive for notes and images, snippets, AI memory and persona, and shared settings. Conflicting notes get separate copies. Back up 12 categories of settings to JSON.
+Opt in to incremental, two-way sync over CloudKit or iCloud Drive for notes and images, snippets, AI memory and persona, and shared settings. Conflicting notes get separate copies.
+
+JSON backups cover 14 categories, including scripts, the browser selected for web searches, and names, paths and identifiers for custom MCP apps. Newly restored MCP apps start disabled and require fresh authorization.
 
 Settings → Usage and shared images use K, M, B, and T for counts of 10,000 or more in every language. In Settings, hover over a count such as `123M` to see the exact number. Hover over a day on the 20-week heatmap to see how often you opened the launcher and how many questions you asked AI that day.
 
@@ -353,6 +359,8 @@ Run `./scripts/check.sh` for repository rules, code health, diff review, the MCP
 Build Release in the same DerivedData directory, then run `./scripts/run-stress.sh --suite ui --app-configuration Release` to measure screenshot beautification, Settings navigation, toggles and scrolling offscreen.
 
 After a Debug build, run `python3 App/Tests/run-settings-regression.py --status-menu` to check menu bar items, shortcuts, and checkmarks offscreen and measure how long the main status menu takes to build, refresh, and lay out.
+
+Run `python3 App/Tests/run-settings-regression.py --settings-interactions` to exercise the Settings sidebar, search results, subpages and onboarding offscreen. Run `python3 App/Tests/run-configuration-backup-regression.py` to check full and selective restores. Both tests use isolated in-memory credentials.
 
 Run `./scripts/check.sh --app` to also build and verify the signed Debug app and test reply protocols, reaction badges and AI cards offscreen. On busy machines, use `ASKY_BUILD_JOBS=3 ASKY_SERIAL_TESTS=1 ./scripts/check.sh --app` to limit build concurrency and run KulaCore tests serially.
 

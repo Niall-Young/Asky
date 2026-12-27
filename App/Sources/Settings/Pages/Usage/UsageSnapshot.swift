@@ -10,6 +10,7 @@ struct UsageCount {
     let exact: String
 
     init(_ value: Int, locale: Locale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? Locale.current.identifier)) {
+        let value = max(0, value)
         let number = IntegerFormatStyle<Int>.number.locale(locale)
         exact = value.formatted(number)
         guard value >= 10_000 else {
@@ -47,8 +48,13 @@ enum UsagePeriod: CaseIterable {
     }
 }
 
+private func usageSum(_ lhs: Int, _ rhs: Int) -> Int {
+    let (sum, overflow) = max(0, lhs).addingReportingOverflow(max(0, rhs))
+    return overflow ? .max : sum
+}
+
 extension UsageDay {
-    var total: Int { launcher + questions }
+    var total: Int { usageSum(launcher, questions) }
 
     var usageMetrics: [TooltipMetric] {
         [TooltipMetric(label: L10n.text("总数"), value: total.formatted()),
@@ -77,18 +83,23 @@ struct UsageSnapshot {
         self.today = today
         let lower = period.start(ending: today, calendar: calendar)
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: today)!
-        let totals = records.filter { $0.date >= lower && $0.date < tomorrow }
-        launches = totals.reduce(0) { $0 + $1.launcher }
-        questions = totals.reduce(0) { $0 + $1.questions }
+        var byDay: [Date: UsageDay] = [:]
+        for record in records where record.date < tomorrow && record.total > 0 {
+            let date = calendar.startOfDay(for: record.date)
+            var day = byDay[date] ?? UsageDay(date: date)
+            day.launcher = usageSum(day.launcher, record.launcher)
+            day.questions = usageSum(day.questions, record.questions)
+            byDay[date] = day
+        }
+        let totals = byDay.values.filter { $0.date >= lower }
+        launches = totals.reduce(0) { usageSum($0, $1.launcher) }
+        questions = totals.reduce(0) { usageSum($0, $1.questions) }
         activeDays = totals.count
 
         let weekday = (calendar.component(.weekday, from: today) + 5) % 7
         let offset = weekday + (Self.weeks - 1 + page * Self.weeks) * 7
         let first = calendar.date(byAdding: .day, value: -offset, to: today)!
-        canGoBack = records.contains { $0.date < first }
-        let end = calendar.date(byAdding: .day, value: Self.weeks * 7, to: first)!
-        let visible = records.filter { $0.date >= first && $0.date < min(end, tomorrow) }
-        let byDay = Dictionary(uniqueKeysWithValues: visible.map { (calendar.startOfDay(for: $0.date), $0) })
+        canGoBack = byDay.keys.contains { $0 < first }
         days = (0..<(Self.weeks * 7)).map { index in
             let date = calendar.date(byAdding: .day, value: index, to: first)!
             return UsageDay(date: date, launcher: byDay[date]?.launcher ?? 0, questions: byDay[date]?.questions ?? 0)

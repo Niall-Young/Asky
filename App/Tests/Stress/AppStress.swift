@@ -23,7 +23,12 @@ enum AppStress {
     static func execute() async throws {
         let run = try StressRun()
         defer { try? FileManager.default.removeItem(at: run.root) }
+        guard Keychain().isIsolated else { throw StressFailure("Stress requires isolated credentials") }
         let app = try AppModel(root: run.root)
+        guard app.keychain.isIsolated else { throw StressFailure("Live credentials in stress store") }
+        #if DEBUG
+        defer { precondition(Keychain.systemOperationCount == 0, "Stress reached Security") }
+        #endif
         if run.suite == "interaction" {
             try await run.interaction(app)
             try run.export()

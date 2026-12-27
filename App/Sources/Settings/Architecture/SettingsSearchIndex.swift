@@ -24,14 +24,15 @@ enum SettingsSearchIndex {
         for plugin in plugins {
             let hasPage = plugin.manifest.apiVersion == 4
             if hasPage {
-                func addRow(_ key: String, title: String, keywords: [String] = []) {
+                func addRow(_ key: String, title: String, keywords: [String] = [], reveal: String? = nil) {
                     let id = "plugin-field/" + plugin.id + "/" + key
                     items.append(SettingsSearchItem(id: id, title: title, breadcrumb: plugin.manifest.name,
                         iconAsset: SettingsTab.extensions.iconAsset, keywords: keywords,
-                        destination: .pluginSettings(id: plugin.id, title: plugin.manifest.name, highlightID: id)))
+                        destination: .pluginSettings(id: plugin.id, title: plugin.manifest.name, highlightID: reveal.map { "plugin-field/" + plugin.id + "/" + $0 } ?? id)))
                 }
                 for field in plugin.manifest.configuration ?? [] {
-                    addRow(field.key, title: field.label)
+                    let prerequisite = field.visibleWhen.flatMap { plugin.configuration[$0]?.boolValue == true ? nil : $0 }
+                    addRow(field.key, title: field.label, reveal: prerequisite)
                 }
                 for command in plugin.manifest.commands ?? [] {
                     let shortcut = app.preferences.pluginHotKeys[plugin.id + "/" + command.name]?.label
@@ -76,7 +77,7 @@ enum SettingsSearchIndex {
         NSLocalizedString(key, comment: "")
     }
 
-    private static func buildItems(app: AppModel) -> [SettingsSearchItem] {
+    static func buildItems(app: AppModel) -> [SettingsSearchItem] {
         var items: [SettingsSearchItem] = []
 
         let scripts = SettingsTab.scriptCommands
@@ -89,6 +90,11 @@ enum SettingsSearchIndex {
             items.append(SettingsSearchItem(id: "script-" + id, title: item.title, breadcrumb: scripts.title,
                 iconAsset: MingCute.assets[ScriptLauncherDomain.listGlyph]!, keywords: [app.preferences.scriptAliases[id] ?? "", app.preferences.scriptHotKeys[id]?.label ?? ""],
                 destination: .tab(.scriptCommands, highlightID: "script-" + id)))
+        }
+
+        for (id, title) in [("script-create", L10n.text("新建快捷脚本")), ("script-import", L10n.text("导入脚本…"))] {
+            items.append(SettingsSearchItem(id: id, title: title, breadcrumb: scripts.title, iconAsset: scripts.iconAsset,
+                                            keywords: ["script"], destination: .tab(.scriptCommands, highlightID: id)))
         }
 
         // MARK: General
@@ -264,6 +270,16 @@ enum SettingsSearchIndex {
             keywords: ["AI", "skill", "skills", "SKILL.md", loc("技能目录"), loc("添加技能目录"), loc("已发现的技能")],
             destination: .tab(.aiCapabilities)
         ))
+        items.append(SettingsSearchItem(
+            id: "agent-instructions", title: loc("自定义提示词"), breadcrumb: SettingsTab.agent.title,
+            iconAsset: SettingsTab.agent.iconAsset, keywords: ["custom instructions", "prompt"],
+            destination: .tab(.agent, highlightID: "agent-instructions")
+        ))
+        items.append(SettingsSearchItem(
+            id: "skill-directories", title: loc("技能目录"), breadcrumb: SettingsTab.aiCapabilities.title,
+            iconAsset: SettingsTab.aiCapabilities.iconAsset, keywords: [loc("添加技能目录"), "skill directories"],
+            destination: .tab(.aiCapabilities, highlightID: "skill-directories")
+        ))
         let modelCrumb = SettingsTab.model.title
         items.append(SettingsSearchItem(
             id: "model-config",
@@ -271,7 +287,7 @@ enum SettingsSearchIndex {
             breadcrumb: modelCrumb,
             iconAsset: SettingsTab.model.iconAsset,
             keywords: ["API Key", "模型能力", "供应商", "model", "provider", "openai", "claude", "gemini", "deepseek"],
-            destination: .tab(.model)
+            destination: .tab(.model, highlightID: "model-config")
         ))
 
         items.append(SettingsSearchItem(
@@ -391,7 +407,7 @@ enum SettingsSearchIndex {
                 breadcrumb: aboutCrumb,
                 iconAsset: SettingsTab.about.iconAsset,
                 keywords: ["版本", "自动更新", "检查更新", "开源", "GitHub", "update", "version"],
-                destination: .tab(.about)
+                destination: .tab(.about, highlightID: "about-updates")
             ),
             SettingsSearchItem(
                 id: "about-author",
@@ -403,6 +419,14 @@ enum SettingsSearchIndex {
             ),
         ]
 
+        // A breadcrumb match can fall outside the first 24 results. Every sidebar
+        // title needs an exact match, including pages with only field-level entries.
+        for group in SettingsSidebarGroup.allCases {
+            for tab in group.tabs where !items.contains(where: { $0.title == tab.title && $0.iconAsset == tab.iconAsset }) {
+                items.append(SettingsSearchItem(id: "sidebar-" + tab.id, title: tab.title, breadcrumb: group.title,
+                                                iconAsset: tab.iconAsset, keywords: [tab.id], destination: .tab(tab)))
+            }
+        }
         return items
     }
 }

@@ -521,8 +521,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func handleMemoryPressure(critical: Bool) {
-        launcher.hide()
+    func handleMemoryPressure(critical: Bool) {
+        launcher?.hide()
         notepadWindow?.releaseIfHidden()
         ClipboardAccess.purgeAllCaches()
         ToolService.purgeIconCaches()
@@ -538,7 +538,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ChatMarkdownCaches.purge()
             Task { await ChatImageService.shared.purgeDataCache() }
         }
-        if !agentWindow.isVisible {
+        if let agentWindow, !agentWindow.isVisible {
             agentWindow.releaseIfIdle()
         }
     }
