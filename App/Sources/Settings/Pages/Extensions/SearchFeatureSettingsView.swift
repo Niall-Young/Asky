@@ -86,14 +86,11 @@ struct SearchFeatureSettingsView: View {
                 if feature == .browserSearch {
                     if !filtering {
                         Section {
-                            Toggle(isOn: $app.preferences.browserSearchEnabled) {
-                                browserLabel(.chrome, L10n.text("启用浏览器搜索", table: .plugins))
-                            }
-                            .settingsHighlightTarget("browser-enabled", router: app.settingsRouter)
-                            LabeledContent {
+                            Toggle(L10n.text("启用浏览器搜索", table: .plugins),
+                                   isOn: $app.preferences.browserSearchEnabled)
+                                .settingsHighlightTarget("browser-enabled", router: app.settingsRouter)
+                            LabeledContent(L10n.text("搜索打开方式", table: .plugins)) {
                                 BrowserOpenChoice(app: app)
-                            } label: {
-                                browserLabel(.builtIn, L10n.text("搜索打开方式", table: .plugins))
                             }
                             .settingsHighlightTarget("browser-open", router: app.settingsRouter)
                         }
@@ -146,13 +143,6 @@ struct SearchFeatureSettingsView: View {
             }
             .lazyCommandSections(router: feature == .browserSearch ? app.settingsRouter : nil, lazyRows: true)
             .onChange(of: app.settingsRouter.highlightNonce) { _, _ in query = "" }
-        }
-    }
-
-    private func browserLabel(_ tab: SettingsTab, _ title: String) -> some View {
-        SettingsIconLabel {
-            SettingsSidebarIcon(tab: tab, size: SettingsMetrics.listIconSize)
-            Text(title).settingsRowTitle()
         }
     }
 
