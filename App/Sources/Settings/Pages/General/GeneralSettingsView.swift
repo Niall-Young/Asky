@@ -23,17 +23,21 @@ final class LaunchAtLoginModel {
     }
 
     func refresh() {
-        guard pending == nil else { return }
-        refreshTask?.cancel()
+        // Launch, activation and Settings can overlap during a single system query.
+        guard pending == nil, refreshTask == nil else { return }
         refreshTask = Task { [query] in
-            let current = await Task.detached(priority: .userInitiated, operation: query).value
+            let current = await withCheckedContinuation { continuation in
+                DispatchQueue.global(qos: .utility).async { continuation.resume(returning: query()) }
+            }
             guard !Task.isCancelled else { return }
+            refreshTask = nil
             status = current
         }
     }
 
     func setEnabled(_ enabled: Bool, completion: @escaping (LaunchAtLoginStatus, String?) -> Void) {
         refreshTask?.cancel()
+        refreshTask = nil
         let writing = pending != nil
         pending = enabled
         self.completion = completion
@@ -164,9 +168,6 @@ struct LaunchAtLoginRow: View {
         }
         .toggleStyle(.settingsSwitch)
         .onAppear { login.refresh() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            login.refresh()
-        }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
             login.refresh()
         }

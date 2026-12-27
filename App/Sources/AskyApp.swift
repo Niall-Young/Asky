@@ -9,7 +9,9 @@ import Contracts
 import Router
 import ScreenshotCore
 
+#if !ASKY_STATUS_MENU_TEST
 @main
+#endif
 @MainActor
 enum AskyMain {
     static func main() {
@@ -19,6 +21,35 @@ enum AskyMain {
         app.setActivationPolicy(.accessory)
         app.run()
         _ = delegate
+    }
+}
+
+/// Build once. During tracking AppKit only needs changed checkmarks and key equivalents.
+@MainActor
+final class StatusMenu: NSMenu {
+    private var updates: [() -> Void] = []
+
+    func bind(_ item: NSMenuItem, checked: @escaping () -> Bool) {
+        updates.append {
+            let state: NSControl.StateValue = checked() ? .on : .off
+            if item.state != state { item.state = state }
+        }
+    }
+
+    func bind(_ item: NSMenuItem, shortcut: @escaping () -> LauncherActionShortcut?) {
+        var previous: LauncherActionShortcut?
+        updates.append {
+            let current = shortcut()
+            guard current != previous else { return }
+            previous = current
+            let key = current?.menuKeyEquivalent ?? ""
+            item.keyEquivalent = key
+            item.keyEquivalentModifierMask = key.isEmpty ? [] : current?.modifierFlags ?? []
+        }
+    }
+
+    func refresh() {
+        for update in updates { update() }
     }
 }
 
@@ -39,6 +70,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var reminders: ProactiveReminders!
     private var activeWindowRoomRestoreTask: Task<Void, Never>?
     private var statusItem: NSStatusItem?
+    private lazy var notepadMenu = makeNotepadStatusMenu(model: model)
+    private lazy var systemActionsMenu = makeSystemActionsStatusMenu()
     private var notepadStatusItem: NSStatusItem?
     private var systemActionsStatusItem: NSStatusItem?
     #if DEBUG
@@ -143,6 +176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ])
         do { try model.initializeLaunchAtLogin() }
         catch { NSLog("Unable to initialize launch at login: %@", error.localizedDescription) }
+        LaunchAtLoginModel.shared.refresh()
         AppAppearance.apply(model.preferences.appearance)
         appearanceObserver = AppAppearanceObserver { [weak self] in
             guard let self else { return }
@@ -626,6 +660,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        if model != nil { LaunchAtLoginModel.shared.refresh() }
         snippetExpander?.refreshPermissionState()
         model?.cloudSync.handleAppDidBecomeActive()
         Task { [weak self] in await self?.model?.refreshBrowserHistoryAccess() }
@@ -920,6 +955,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Menu bar
 
+    static let statusPressEvents: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
+
     private func installStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         let icon = NSImage(named: "StatusIcon")
@@ -928,9 +965,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         icon?.accessibilityDescription = "Asky"
         item.button?.image = icon
         item.button?.setAccessibilityLabel("Asky")
-        let menu = NSMenu()
-        menu.delegate = self
+        let menu = makeStatusMenu(model: model)
         item.menu = menu
+        // Warm AppKit's first key-equivalent layout before the first press.
+        _ = menu.size
         item.isVisible = model.preferences.showMenuBarIcon
         statusItem = item
     }
@@ -947,7 +985,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.button?.setAccessibilityLabel(label)
         item.button?.target = self
         item.button?.action = #selector(handleNotepadStatusItemClick(_:))
-        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        item.button?.sendAction(on: Self.statusPressEvents)
+        _ = notepadMenu.size
         item.isVisible = model.isNotepadMenuBarIconVisible
         notepadStatusItem = item
     }
@@ -964,7 +1003,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.button?.setAccessibilityLabel(label)
         item.button?.target = self
         item.button?.action = #selector(handleSystemActionsStatusItemClick(_:))
-        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        item.button?.sendAction(on: Self.statusPressEvents)
+        _ = systemActionsMenu.size
         item.isVisible = model.isSystemActionsMenuBarIconVisible
         systemActionsStatusItem = item
         systemActionsMenuBar = SystemActionsMenuBarController(
@@ -979,51 +1019,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func handleSystemActionsStatusItemClick(_ sender: NSStatusBarButton) {
         guard model.preferences.systemActionsEnabled else { return }
-        if let event = NSApp.currentEvent,
-           event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
+        if Self.opensStatusMenu(NSApp.currentEvent) {
             systemActionsMenuBar.hide()
-            presentSystemActionsStatusMenu(from: sender)
+            presentStatusMenu(systemActionsMenu, for: systemActionsStatusItem, from: sender)
             return
         }
         systemActionsMenuBar.toggle()
     }
 
-    private func presentSystemActionsStatusMenu(from button: NSStatusBarButton) {
-        guard let item = systemActionsStatusItem else { return }
-        let menu = NSMenu()
-        menu.delegate = self
-        let toggleItem = menu.addItem(
-            withTitle: L10n.text("打开开关面板", table: .systemActions),
-            action: #selector(openSystemActionsPanelFromStatusBar),
-            keyEquivalent: ""
-        )
-        toggleItem.target = self
-        hideAutomaticImage(toggleItem)
-        let searchItem = menu.addItem(
-            withTitle: L10n.text("在启动器中搜索系统动作", table: .systemActions),
-            action: #selector(openSystemActionsSearchFromStatusBar),
-            keyEquivalent: ""
-        )
-        searchItem.target = self
-        hideAutomaticImage(searchItem)
-        menu.addItem(.separator())
-        let customizeItem = menu.addItem(
-            withTitle: L10n.text("自定义开关项…", table: .systemActions),
-            action: #selector(openSystemActionsSettingsFromStatusBar),
-            keyEquivalent: ""
-        )
-        customizeItem.target = self
-        hideAutomaticImage(customizeItem)
-        let hideItem = menu.addItem(
-            withTitle: L10n.text("隐藏菜单栏图标", table: .systemActions),
-            action: #selector(hideSystemActionsStatusItem),
-            keyEquivalent: ""
-        )
-        hideItem.target = self
-        hideAutomaticImage(hideItem)
+    static func opensStatusMenu(_ event: NSEvent?) -> Bool {
+        guard let event else { return false }
+        return event.type == .rightMouseDown || event.modifierFlags.contains(.control)
+    }
+
+    private func presentStatusMenu(_ menu: NSMenu, for item: NSStatusItem?, from button: NSStatusBarButton) {
+        guard let item else { return }
         item.menu = menu
         button.performClick(nil)
         item.menu = nil
+    }
+
+    func makeSystemActionsStatusMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.delegate = self
+        add(menu, "打开开关面板", #selector(openSystemActionsPanelFromStatusBar), table: .systemActions)
+        add(menu, "在启动器中搜索系统动作", #selector(openSystemActionsSearchFromStatusBar), table: .systemActions)
+        menu.addItem(.separator())
+        add(menu, "自定义开关项…", #selector(openSystemActionsSettingsFromStatusBar), table: .systemActions)
+        add(menu, "隐藏菜单栏图标", #selector(hideSystemActionsStatusItem), table: .systemActions)
+        return menu
     }
 
     @objc private func openSystemActionsPanelFromStatusBar() {
@@ -1045,37 +1069,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func handleNotepadStatusItemClick(_ sender: NSStatusBarButton) {
         guard model.preferences.notepadEnabled else { return }
-        if let event = NSApp.currentEvent,
-           event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
-            presentNotepadStatusMenu(from: sender)
+        if Self.opensStatusMenu(NSApp.currentEvent) {
+            presentStatusMenu(notepadMenu, for: notepadStatusItem, from: sender)
             return
         }
         notepadWindow.toggle()
     }
 
-    private func presentNotepadStatusMenu(from button: NSStatusBarButton) {
-        guard let item = notepadStatusItem else { return }
-        let menu = NSMenu()
+    func makeNotepadStatusMenu(model: AppModel) -> StatusMenu {
+        let menu = StatusMenu()
         menu.delegate = self
-        if let shortcut = model.preferences.notepadHotKey {
-            add(menu, "打开记事本", #selector(openNotepadFromStatusBar), shortcut: shortcut)
-        } else {
-            add(menu, "打开记事本", #selector(openNotepadFromStatusBar))
-        }
+        menu.bind(add(menu, "打开记事本", #selector(openNotepadFromStatusBar)), shortcut: { model.preferences.notepadHotKey })
         add(menu, "新建笔记", #selector(createNoteFromStatusBar))
         add(menu, "搜索笔记", #selector(searchNotesFromStatusBar))
         menu.addItem(.separator())
         add(menu, "设置…", #selector(openNotepadSettingsFromStatusBar))
-        let hideItem = menu.addItem(
-            withTitle: L10n.text("隐藏菜单栏图标", table: .notepad),
-            action: #selector(hideNotepadStatusItem),
-            keyEquivalent: ""
-        )
-        hideItem.target = self
-        hideAutomaticImage(hideItem)
-        item.menu = menu
-        button.performClick(nil)
-        item.menu = nil
+        add(menu, "隐藏菜单栏图标", #selector(hideNotepadStatusItem), table: .notepad)
+        menu.refresh()
+        return menu
     }
 
     @objc private func openNotepadFromStatusBar() {
@@ -1107,29 +1118,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// Rebuilt on every open so check marks and shortcuts always mirror the current settings.
     func menuNeedsUpdate(_ menu: NSMenu) {
-        guard menu === statusItem?.menu else { return }
-        menu.removeAllItems()
-        add(menu, "打开启动器", #selector(openLauncher), shortcut: model.preferences.launcherHotKey)
-        add(menu, "搜索窗口", #selector(openWindowSearch), shortcut: model.preferences.windowSearchHotKey)
-        add(menu, "剪贴板历史", #selector(openClipboard), shortcut: model.preferences.clipboardHotKey)
-        add(menu, "AI 对话", #selector(openAgent), shortcut: model.preferences.agentHotKey)
+        (menu as? StatusMenu)?.refresh()
+    }
+
+    func makeStatusMenu(model: AppModel, login: LaunchAtLoginModel = .shared) -> StatusMenu {
+        let menu = StatusMenu()
+        menu.delegate = self
+        menu.bind(add(menu, "打开启动器", #selector(openLauncher)), shortcut: { model.preferences.launcherHotKey })
+        menu.bind(add(menu, "搜索窗口", #selector(openWindowSearch)), shortcut: { model.preferences.windowSearchHotKey })
+        menu.bind(add(menu, "剪贴板历史", #selector(openClipboard)), shortcut: { model.preferences.clipboardHotKey })
+        menu.bind(add(menu, "AI 对话", #selector(openAgent)), shortcut: { model.preferences.agentHotKey })
         menu.addItem(.separator())
-        add(menu, "记录剪贴板历史", #selector(toggleClipboardRecording), on: model.settings.clipboardEnabled)
-        add(menu, "允许 AI 搜索公开网页", #selector(toggleWebSearch), on: model.settings.webSearchEnabled != false)
-        add(menu, "主动提醒", #selector(toggleProactiveReminders), on: model.settings.proactiveReminders)
+        menu.bind(add(menu, "记录剪贴板历史", #selector(toggleClipboardRecording)), checked: { model.settings.clipboardEnabled })
+        menu.bind(add(menu, "允许 AI 搜索公开网页", #selector(toggleWebSearch)), checked: { model.settings.webSearchEnabled != false })
+        menu.bind(add(menu, "主动提醒", #selector(toggleProactiveReminders)), checked: { model.settings.proactiveReminders })
         let approval = submenu(menu, "AI 审批模式")
-        let mode = model.settings.approvalMode ?? .autoReview
         for (option, title) in [(ApprovalMode.autoReview, "自动审批"), (.fullAccess, "完全访问")] {
-            add(approval, title, #selector(selectApprovalMode(_:)), on: mode == option).representedObject = option.rawValue
+            let item = add(approval, title, #selector(selectApprovalMode(_:)))
+            item.representedObject = option.rawValue
+            menu.bind(item, checked: { (model.settings.approvalMode ?? .autoReview) == option })
         }
         let appearance = submenu(menu, "外观")
         for (value, title) in [("system", "跟随系统"), ("light", "浅色"), ("dark", "深色")] {
-            add(appearance, title, #selector(selectAppearance(_:)), on: model.preferences.appearance == value).representedObject = value
+            let item = add(appearance, title, #selector(selectAppearance(_:)))
+            item.representedObject = value
+            menu.bind(item, checked: { model.preferences.appearance == value })
         }
-        add(menu, "登录时启动", #selector(toggleLaunchAtLogin(_:)),
-            on: LaunchAtLoginModel.shared.pending ?? ToolService.launchAtLoginEnabled)
+        menu.bind(add(menu, "登录时启动", #selector(toggleLaunchAtLogin(_:))), checked: { login.isEnabled })
         #if DEBUG
         add(menu, "预览提醒卡片", #selector(previewReminderBanner))
         add(menu, "预览欢迎引导", #selector(previewOnboarding), table: .onboarding)
@@ -1139,6 +1155,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         let quit = menu.addItem(withTitle: NSLocalizedString("退出 Asky", comment: ""), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         hideAutomaticImage(quit)
+        menu.refresh()
+        return menu
     }
 
     /// macOS 27 auto-attaches SF Symbols to items whose (English) titles it recognizes, e.g. "Settings…".
@@ -1148,20 +1166,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @discardableResult
     private func add(_ menu: NSMenu, _ title: String, _ action: Selector, key: String = "",
-                     modifiers: NSEvent.ModifierFlags? = nil, on: Bool? = nil,
                      table: AppStringsTable = .localizable) -> NSMenuItem {
         let item = menu.addItem(withTitle: L10n.text(title, table: table), action: action, keyEquivalent: key)
-        if let modifiers { item.keyEquivalentModifierMask = modifiers }
         item.target = self
-        if let on { item.state = on ? .on : .off }
         hideAutomaticImage(item)
         return item
-    }
-
-    @discardableResult
-    private func add(_ menu: NSMenu, _ title: String, _ action: Selector, shortcut: LauncherActionShortcut) -> NSMenuItem {
-        let key = shortcut.menuKeyEquivalent
-        return add(menu, title, action, key: key, modifiers: key.isEmpty ? [] : shortcut.modifierFlags)
     }
 
     private func submenu(_ menu: NSMenu, _ title: String) -> NSMenu {
