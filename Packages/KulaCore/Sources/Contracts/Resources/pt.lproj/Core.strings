@@ -1,4 +1,4 @@
-"%@ · ↩ 复制" = "%@ · ↩ Copiar";
+"%@  ↩ 复制" = "%@  ↩ Copiar";
 "%@ 未安装，请在设置 › 指令 › 终端中重新选择。" = "%@ não está instalado. Escolha outro terminal em Ajustes › Comandos › Terminal.";
 "%@%@" = "%@ %@";
 "%@授权请求失败：%@。请打开 Asky 设置 › 系统权限。" = "Não foi possível solicitar acesso a %@: %@. Abra Ajustes do Asky › Permissões do Sistema.";
@@ -73,7 +73,7 @@
 "删除" = "Apagar";
 "删除失败：%@" = "Falha ao apagar: %@";
 "删除日程（需用户确认；重复日程须传 occurrence 指定场次，仅删除本次）" = "Apagar um evento (requer confirmação; eventos recorrentes exigem occurrence e apenas essa ocorrência é apagada)";
-"剪贴板 · %@" = "Área de Transferência · %@";
+"剪贴板" = "Área de Transferência";
 "协议版本不匹配" = "Versão do protocolo incompatível";
 "协议错误：%@" = "Erro de protocolo: %@";
 "参数 %@ 不是有效日期时间" = "O parâmetro %@ não é uma data e hora válida";

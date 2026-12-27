@@ -78,8 +78,9 @@ struct LauncherCalendarSchedule: View {
                         Text(event.calendar)
                     }
                     if !event.location.isEmpty {
-                        if !event.calendar.isEmpty { Text("·") }
                         Text(event.location)
+                            .foregroundStyle(ThemeColor.kTextSubtlest)
+                            .padding(.leading, event.calendar.isEmpty ? 0 : 6)
                     }
                 }
                 .font(.system(size: 13)).foregroundStyle(ThemeColor.kTextSubtle).lineLimit(1)
@@ -212,9 +213,9 @@ extension LauncherCalendarEvent {
         let relative = delta < 3600
             ? formatter.localizedString(from: DateComponents(minute: max(1, Int(ceil(delta / 60)))))
             : formatter.localizedString(for: start, relativeTo: now)
-        if allDay { return L10n.text("全天") + " · " + relative }
+        if allDay { return "\(L10n.text("全天")) (\(relative))" }
         if Calendar.current.isDate(start, inSameDayAs: now) { return relative }
-        return start.formatted(.dateTime.month().day()) + " · " + relative
+        return "\(start.formatted(.dateTime.month().day())) (\(relative))"
     }
 }
 
@@ -233,18 +234,23 @@ struct CalendarPageButton: View {
             ProgressView().controlSize(.small)
         } else {
             Button { form.requestPage(direction) } label: {
-                Text(title).font(LauncherTypography.sectionHeader)
-                    .foregroundStyle(ThemeColor.kTextSubtle)
+                HStack(spacing: 10) {
+                    if let error = form.pageErrors[direction] {
+                        Text(error)
+                        Text(L10n.text("重试")).foregroundStyle(ThemeColor.kText)
+                    } else {
+                        Text(direction == .earlier ? L10n.text("加载更早的日程") : L10n.text("加载更晚的日程"))
+                        if let boundary = form.emptyBoundary(direction) {
+                            Text(boundary.formatted(date: .abbreviated, time: .omitted))
+                                .foregroundStyle(ThemeColor.kText)
+                        }
+                    }
+                }
+                .font(LauncherTypography.sectionHeader)
+                .foregroundStyle(ThemeColor.kTextSubtle)
             }
             .buttonStyle(.pressless)
             .disabled(form.pageRequest != nil)
         }
-    }
-
-    private var title: String {
-        if let error = form.pageErrors[direction] { return error + " · " + L10n.text("重试") }
-        let label = direction == .earlier ? L10n.text("加载更早的日程") : L10n.text("加载更晚的日程")
-        guard let boundary = form.emptyBoundary(direction) else { return label }
-        return label + " · " + boundary.formatted(date: .abbreviated, time: .omitted)
     }
 }

@@ -1037,9 +1037,9 @@ enum ConfigurationBackupService {
             switch section {
             case .general:
                 let count = prefs.localShortcuts.count + (prefs.menuSearchHotKey == nil ? 0 : 1)
-                detail = L10n.format("启动器 %@ · 附加自定义快捷键 %d 项", prefs.hotKeyLabel, count)
+                detail = L10n.format("启动器 %@\n附加自定义快捷键 %d 项", prefs.hotKeyLabel, count)
             case .commands:
-                detail = L10n.format("自定义关键词 %d 项 · 别名 %d 项", prefs.commandKeywords.count,
+                detail = L10n.format("自定义关键词 %d 项\n别名 %d 项", prefs.commandKeywords.count,
                                      prefs.aliases.count + prefs.systemActionAliases.count)
             case .quicklinks: detail = L10n.format("%d 项快速链接", prefs.quicklinks.count)
             case .snippets: detail = L10n.format("%d 项文本片段", backup.snippets.count)
@@ -1047,10 +1047,10 @@ enum ConfigurationBackupService {
             case .sources: detail = L10n.format("已启用 %d 项", settings.enabledSources.count)
             case .models: detail = L10n.format("%d 项（不含 API Key）", backup.modelProfiles.profiles.count)
             case .search: detail = L10n.format("%d 个文件夹", settings.fileScopes.count)
-            case .calculator: detail = prefs.defaultCurrencyCode + " · " + prefs.defaultTimeZoneIdentifier
+            case .calculator: detail = prefs.defaultCurrencyCode + "\n" + prefs.defaultTimeZoneIdentifier
             case .terminal: detail = settings.terminalApplicationID ?? L10n.text("跟随系统")
             case .clipboard: detail = L10n.text(settings.clipboardEnabled ? "已开启" : "已关闭")
-            case .agent: detail = L10n.text("执行权限") + " · " + L10n.text(settings.approvalMode == .fullAccess ? "完全访问权限" : "自动审批")
+            case .agent: detail = L10n.format("%@：%@", L10n.text("执行权限"), L10n.text(settings.approvalMode == .fullAccess ? "完全访问权限" : "自动审批"))
             }
             return ConfigurationBackupSummaryItem(id: section, detail: detail)
         }

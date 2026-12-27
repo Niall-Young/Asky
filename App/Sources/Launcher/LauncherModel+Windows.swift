@@ -296,8 +296,8 @@ extension LauncherModel {
             var rows: [SearchResult] = []
             for room in app.preferences.windowRooms {
                 let countLabel = L10n.format("%d 个窗口", room.items.count)
-                let appSummary = room.uniqueApplicationNames.prefix(3).joined(separator: "、")
-                let subtitle = appSummary.isEmpty ? countLabel : "\(countLabel) · \(appSummary)"
+                let appSummary = ListFormatter.localizedString(byJoining: Array(room.uniqueApplicationNames.prefix(3)))
+                let subtitle = appSummary.isEmpty ? countLabel : L10n.format("%@：%@", countLabel, appSummary)
                 rows.append(SearchResult(
                     source: .keyword,
                     target: TargetRef(kind: "window-room", identifier: room.id.uuidString),
@@ -390,8 +390,8 @@ extension LauncherModel {
         for match in roomMatches {
             let room = match.room
             let countLabel = L10n.format("%d 个窗口", room.items.count)
-            let appSummary = room.uniqueApplicationNames.prefix(3).joined(separator: "、")
-            let subtitle = appSummary.isEmpty ? countLabel : "\(countLabel) · \(appSummary)"
+            let appSummary = ListFormatter.localizedString(byJoining: Array(room.uniqueApplicationNames.prefix(3)))
+            let subtitle = appSummary.isEmpty ? countLabel : L10n.format("%@：%@", countLabel, appSummary)
             results.append(SearchResult(
                 source: .keyword,
                 target: TargetRef(kind: "window-room", identifier: room.id.uuidString),

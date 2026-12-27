@@ -30,9 +30,20 @@ for language in languages:
             errors.append(f"{path.relative_to(root)}: duplicate keys {duplicate}")
         # Check displayed copy, since existing lookup keys can contain punctuation.
         for key, value in pairs:
+            if re.search(r"\s[·•]\s", value):
+                errors.append(f"{path.relative_to(root)}: middle-dot field separator in display text for {key!r}")
             if value.rstrip().endswith(("…", "...")):
                 errors.append(f"{path.relative_to(root)}: trailing ellipsis in display text for {key!r}")
         catalogs[language][path.stem] = dict(pairs)
+
+    labels = catalogs[language]["Localizable"]
+    for table, heading, row in [
+        ("Localizable", "iCloud 同步", "启用 iCloud 同步"),
+        ("Localizable", "终端指令", "触发指令"),
+        ("WindowManagement", "分屏指令与快捷键", "配置分屏指令与快捷键"),
+    ]:
+        if catalogs[language][table].get(heading) == labels.get(row):
+            errors.append(f"{language}: repeated Settings heading and first row for {heading!r}")
 
 base_tables = catalogs["zh-Hans"].keys()
 for language in languages:

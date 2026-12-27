@@ -31,7 +31,7 @@
 "删除快速链接" = "Eliminar enlace rápido";
 "执行系统操作" = "Ejecutar acción del sistema";
 "待发追问" = "Seguimiento en cola";
-"待发追问 · %d" = "Seguimiento en cola · %d";
+"待发追问 %d" = "Seguimiento en cola %d";
 "立即转向" = "Redirigir ahora";
 "立即发送" = "Enviar ahora";
 "移除待发追问" = "Quitar seguimiento en cola";
@@ -534,7 +534,6 @@
 "询问 AI：%@" = "Preguntar a la IA: %@";
 "运行：%@" = "Ejecutar: %@";
 "↩ 在终端中运行" = "↩ Ejecutar en Terminal";
-"%@ · ↩ 复制" = "%@ · ↩ Copiar";
 
 "不传入任何内容" = "sin ninguna entrada";
 "时间为%@" = "programado para %@";
@@ -593,13 +592,12 @@
 "快捷指令 %@：%@" = "Atajo %@: %@";
 "快捷指令 %@ 失败：%@" = "Error en el atajo %@: %@";
 
-"Asky · 情境提醒" = "Asky · Recordatorio contextual";
 "15 分钟后" = "En 15 minutos";
 "产品讨论会" = "Reunión de producto";
-"14:30 – 15:30 · 3 号会议室\n上次会议约定要带上新版原型，记得提前准备。" = "14:30 – 15:30 · Sala 3\nLleva el prototipo actualizado tal como se acordó en la última reunión.";
+"14:30 – 15:30\n3 号会议室\n上次会议约定要带上新版原型，记得提前准备。" = "14:30 – 15:30\nSala 3\nLleva el prototipo actualizado tal como se acordó en la última reunión.";
 "日程：产品讨论会 14:30" = "Evento: Reunión de producto a las 14:30";
 "记忆：上次会议约定带新版原型" = "Memoria: Llevar el prototipo actualizado según lo acordado";
-"Asky · 出行提醒" = "Asky · Recordatorio de viaje";
+"出行提醒" = "Recordatorio de viaje";
 "该出发了" = "Hora de salir";
 "去往望京 SOHO 预计 28 分钟，路况较平时拥堵。" = "El trayecto a Wangjing SOHO dura unos 28 minutos. Hay más tráfico de lo habitual.";
 "日程：望京 SOHO 拜访 10:30" = "Evento: Visita a Wangjing SOHO a las 10:30";
@@ -943,7 +941,7 @@
 "正在回复自己" = "Respondiendo a ti mismo";
 "正在回复 Asky" = "Respondiendo a Asky";
 "正在回复" = "Respondiendo";
-"引用内容 · %d" = "Contenido citado · %d";
+"引用内容 %d" = "Contenido citado %d";
 "引用内容" = "Contenido citado";
 "请处理粘贴的文本内容" = "Procesa el texto pegado";
 "请结合引用内容回答" = "Responde según el contenido citado";
@@ -1077,8 +1075,8 @@
 "配置文件版本（v%d）高于当前 Asky 支持的最高版本（v%d），请先更新 Asky" = "La versión de configuración (v%d) es superior a la máxima compatible con este Asky (v%d). Actualiza Asky primero";
 "配置文件内容校验未通过：%@" = "Error al validar la configuración: %@";
 "写入配置失败，已自动回滚至导入前状态：%@" = "No se pudo guardar la configuración; se revirtió al estado anterior: %@";
-"启动器 %@ · 附加自定义快捷键 %d 项" = "Lanzador %@ · %d atajos personalizados";
-"自定义关键词 %d 项 · 别名 %d 项" = "%d palabras clave personalizadas · %d alias";
+"启动器 %@\n附加自定义快捷键 %d 项" = "Lanzador %@\n%d atajos personalizados";
+"自定义关键词 %d 项\n别名 %d 项" = "%d palabras clave personalizadas\n%d alias";
 "%d 项快速链接" = "%d enlaces rápidos";
 "%d 项文本片段" = "%d fragmentos de texto";
 "已开启" = "Activado";
@@ -1764,9 +1762,11 @@
 "备份旧数据并重建启动" = "Hacer copia y reconstruir";
 "在访达中打开数据文件夹" = "Mostrar carpeta de datos en Finder";
 "iCloud 同步" = "Sincronización con iCloud";
+"启用 iCloud 同步" = "Activar la sincronización con iCloud";
+"配置分屏指令与快捷键" = "Configurar comandos de mosaico y atajos";
+"上次同步" = "Última sincronización";
+"待上传" = "Cargas pendientes";
 "通过 iCloud 在多台 Mac 之间自动同步所选数据" = "Sincroniza automáticamente los datos seleccionados entre tus Mac mediante iCloud";
-"上次同步：%@" = "Última sincronización: %@";
-"上次同步：%@ · %d 项待上传" = "Última sincronización: %@ · %d pendientes";
 "%d 项变更等待同步" = "%d cambios pendientes de sincronizar";
 "立即同步" = "Sincronizar ahora";
 "正在同步" = "Sincronizando";

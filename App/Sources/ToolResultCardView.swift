@@ -76,7 +76,7 @@ struct ToolResultCardView: View {
     // MARK: - Calendar
 
     private var calendarEventContent: some View {
-        let parts = splitSubtitleParts(displayCard.subtitle)
+        let parts = ToolResultCard.subtitleSegments(displayCard.subtitle)
         let firstPart = parts.first
         let isAllDay = firstPart.map(Self.isAllDayLabel) ?? false
         let location = displayCard.metadata.first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -119,7 +119,7 @@ struct ToolResultCardView: View {
 
     @ViewBuilder
     private var reminderContent: some View {
-        let parts = splitSubtitleParts(displayCard.subtitle)
+        let parts = ToolResultCard.subtitleSegments(displayCard.subtitle)
         if !displayCard.title.isEmpty {
             ChatCardScheduleRow(
                 title: displayCard.title,
@@ -172,7 +172,7 @@ struct ToolResultCardView: View {
     // MARK: - Maps (Routes & Places)
 
     private var mapRoutesContent: some View {
-        ChatCardRouteList(headline: displayCard.headline, rows: displayCard.rows, segments: splitSubtitleParts)
+        ChatCardRouteList(headline: displayCard.headline, rows: displayCard.rows, segments: ToolResultCard.subtitleSegments)
     }
 
     private var mapPlacesContent: some View {
@@ -214,14 +214,6 @@ struct ToolResultCardView: View {
     }
 
     // MARK: - Shared Visuals & Parsing Helpers
-
-    private func splitSubtitleParts(_ raw: String?) -> [String] {
-        guard let raw else { return [] }
-        return raw
-            .components(separatedBy: " · ")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-    }
 
     private func resolveScheduleDateTime(for row: ToolResultCard.DetailRow) -> (time: String?, date: String?) {
         if let date = row.dateLabel, !date.isEmpty {

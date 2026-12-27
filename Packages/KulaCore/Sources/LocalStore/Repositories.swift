@@ -302,7 +302,7 @@ public struct MessageCapabilityTag: Sendable, Hashable, Codable, Identifiable {
 
     public var badgeText: String {
         if let contextTitle, !contextTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return "\(title) · \(contextTitle)"
+            return "\(title) › \(contextTitle)"
         }
         return title
     }

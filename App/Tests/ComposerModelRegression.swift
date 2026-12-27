@@ -159,7 +159,7 @@ enum ComposerModelRegression {
         localProfile.configuration.localProvider = .codex
         localProfile.configuration.modelName = "gpt-5.6-luna"
         precondition(localProfile.menuTitle == "GPT 5.6 Luna")
-        precondition(localProfile.menuDetails == "gpt-5.6-luna · Codex")
+        precondition(localProfile.menuDetails == "gpt-5.6-luna\nCodex")
         localProfile.configuration.localProvider = nil
         localProfile.provider = "custom"
         precondition(localProfile.menuTitle == "gpt-5.6-luna")

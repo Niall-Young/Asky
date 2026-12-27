@@ -6,7 +6,7 @@ extension ExternalMCPTool {
         var result = ""
         var space = false
         var remaining = 280
-        for part in [serverName, " · ", remoteName, " — ", description] {
+        for part in [serverName, " › ", remoteName, " — ", description] {
             for character in part {
                 if character.isWhitespace {
                     space = !result.isEmpty

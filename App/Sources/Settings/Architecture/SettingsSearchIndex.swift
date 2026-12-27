@@ -132,10 +132,10 @@ enum SettingsSearchIndex {
             ),
             SettingsSearchItem(
                 id: "icloud-sync",
-                title: SettingsTab.iCloudSync.title,
+                title: loc("启用 iCloud 同步"),
                 breadcrumb: SettingsSidebarGroup.core.title,
                 iconAsset: SettingsTab.iCloudSync.iconAsset,
-                keywords: ["iCloud", "icloud", "云同步", "同步", "sync", "多设备", "CloudKit"],
+                keywords: [SettingsTab.iCloudSync.title, "Enable iCloud Sync", "iCloud", "云同步", "同步", "sync", "多设备", "CloudKit"],
                 destination: .tab(.iCloudSync, highlightID: "icloud-sync")
             ),
         ]

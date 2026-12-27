@@ -1190,9 +1190,9 @@ enum MermaidPieLayout {
             let legendText: String
             if model.showData {
                 let num = slice.value.rounded() == slice.value ? String(Int(slice.value)) : String(format: "%.1f", slice.value)
-                legendText = "\(slice.label) (\(num) · \(pctFormatted))"
+                legendText = "\(slice.label)  \(num) (\(pctFormatted))"
             } else {
-                legendText = "\(slice.label) · \(pctFormatted)"
+                legendText = "\(slice.label) (\(pctFormatted))"
             }
             let textSize = measurer.measure(legendText, role: .node, maxWidth: 220)
             let textRect = CGRect(x: legendX + 20, y: legendY, width: textSize.width + 6, height: max(18, textSize.height))

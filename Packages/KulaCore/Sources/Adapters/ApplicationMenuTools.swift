@@ -185,7 +185,7 @@ public struct ApplicationMenuClickTool: ToolAdapter {
             ? (resolved.app.bundleIdentifier ?? "\(resolved.snapshot.processIdentifier)")
             : resolved.snapshot.applicationName
         return ConfirmationPreview(
-            target: "\(appLabel) · \(resolved.entry.fullPath)",
+            target: appLabel,
             changes: [resolved.entry.fullPath]
         )
     }

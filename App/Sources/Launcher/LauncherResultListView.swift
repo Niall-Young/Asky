@@ -449,14 +449,10 @@ private struct NowPlayingLauncherCard: View {
     @State private var hoveredButton: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var subtitle: String {
-        let stateLabel = snapshot.isPlaying
+    private var stateLabel: String {
+        snapshot.isPlaying
             ? L10n.text("正在播放", table: .systemActions)
             : L10n.text("已暂停", table: .systemActions)
-        if let artist = snapshot.artist, !artist.isEmpty {
-            return "\(artist) · \(snapshot.appName) · \(stateLabel)"
-        }
-        return "\(snapshot.appName) · \(stateLabel)"
     }
 
     var body: some View {
@@ -476,10 +472,17 @@ private struct NowPlayingLauncherCard: View {
                             .font(LauncherTypography.rowTitleMedium)
                             .foregroundStyle(ThemeColor.kText)
                             .lineLimit(1)
-                        Text(subtitle)
-                            .font(LauncherTypography.rowSubtitle)
-                            .foregroundStyle(ThemeColor.kTextSubtlest)
-                            .lineLimit(1)
+                        HStack(spacing: 8) {
+                            if let artist = snapshot.artist, !artist.isEmpty {
+                                Text(artist).foregroundStyle(ThemeColor.kTextSubtle)
+                            }
+                            Text(snapshot.appName)
+                            Spacer(minLength: 0)
+                            Text(stateLabel).foregroundStyle(ThemeColor.kText).fixedSize()
+                        }
+                        .font(LauncherTypography.rowSubtitle)
+                        .foregroundStyle(ThemeColor.kTextSubtlest)
+                        .lineLimit(1)
                     }
                     Spacer(minLength: 8)
                 }

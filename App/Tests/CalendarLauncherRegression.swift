@@ -106,7 +106,7 @@ private enum CalendarLauncherRegression {
             precondition(request.tool == "calendar_list_calendars" && request.origin == .launcher)
             return .init(requestID: "list", status: .completed, output: [readOnly, work, home])
         }
-        precondition(form.calendars.calendarOptions.map { $0.1 } == ["Team · Office", "Team · Home"])
+        precondition(form.calendars.calendarOptions.map { $0.1 } == ["Team (Office)", "Team (Home)"])
         precondition(form.calendarID.isEmpty && !form.canSubmit)
         await form.load(enabled: true) { _ in .init(requestID: "list", status: .completed, output: [work, preferred]) }
         precondition(form.calendarID == "primary")
@@ -358,7 +358,7 @@ private enum CalendarLauncherRegression {
         form.filter.query = "Office"
         precondition(form.filter.matches == [.tag("work")])
         press(kVK_Return)
-        precondition(form.filterTitle == "Team · Office")
+        precondition(form.filterTitle == "Team (Office)")
         form.filter.query = "Other"
         press(kVK_Return)
         press(kVK_Escape)

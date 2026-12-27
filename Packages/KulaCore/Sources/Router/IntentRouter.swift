@@ -106,7 +106,7 @@ public struct IntentRouter: Sendable {
             let v = c.formattedValue(groupingSeparator: useNumberGroupingSeparator)
             let display = c.display(groupingSeparator: useNumberGroupingSeparator)
             return [SearchResult(source: .conversion, target: TargetRef(kind: "unit", identifier: display),
-                                 title: "\(v) \(c.toSymbol)", subtitle: CoreLocalization.format("%@ · ↩ 复制", String(describing: display)), actions: [.copy(v)], score: 100)]
+                                 title: "\(v) \(c.toSymbol)", subtitle: CoreLocalization.format("%@  ↩ 复制", String(describing: display)), actions: [.copy(v)], score: 100)]
         case .keyword(let cmd, let q):
             guard let url = cmd.url(for: q) else { return [] }
             return [SearchResult(source: .keyword, target: TargetRef(kind: "url", identifier: url.absoluteString),

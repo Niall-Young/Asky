@@ -530,7 +530,7 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
         }.map { entry in
             let subtitle: String
             if entry.isMinimized, let minimizedLabel, !minimizedLabel.isEmpty {
-                subtitle = entry.application.isEmpty ? minimizedLabel : "\(entry.application) · \(minimizedLabel)"
+                subtitle = entry.application.isEmpty ? minimizedLabel : "\(entry.application) (\(minimizedLabel))"
             } else {
                 subtitle = entry.application
             }

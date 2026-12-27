@@ -200,7 +200,7 @@ private final class MCPStdio: ExternalMCPTransport, @unchecked Sendable {
                         cancelled.withLock { $0 = true }
                         let raw = diagnostics.withLock { String(decoding: $0, as: UTF8.self) }
                         let detail = secrets.redacting(raw).trimmingCharacters(in: .whitespacesAndNewlines).suffix(320)
-                        let reason = mcpConnectionError.message + (detail.isEmpty ? "" : " · \(detail)")
+                        let reason = mcpConnectionError.message + (detail.isEmpty ? "" : "\n\(detail)")
                         reply.resume(throwing: ToolError(.adapterFailure, reason))
                     }
                 }

@@ -54,7 +54,7 @@ struct ModelSettingsView: View {
                         ),
                         message: pendingDelete.map {
                             $0.configuration.localProvider != nil
-                            ? $0.providerDisplayName + " · " + $0.configuration.modelName
+                            ? $0.providerDisplayName + "\n" + $0.configuration.modelName
                             : String(
                                 format: NSLocalizedString("将移除「%@」（%@）及其保存在钥匙串中的 API Key", comment: ""),
                                 $0.configuration.modelName,
@@ -117,14 +117,14 @@ struct ModelSettingsView: View {
         guard !manual || checks[profile.id] == nil else { return }
         checks[profile.id] = token
         let name = profile.configuration.modelName
-        let loading = manual ? app.settingsToast.showLoading(name + " · " + L10n.text("检查中…")) : nil
+        let loading = manual ? app.settingsToast.showLoading(name + "\n" + L10n.text("检查中…")) : nil
         defer {
             if let loading { app.settingsToast.dismiss(id: loading) }
             if checks[profile.id] == token { checks[profile.id] = nil }
         }
         func showError(_ message: String) {
             if manual {
-                app.settingsToast.showError(name + " · " + message)
+                app.settingsToast.showError(name + "\n" + message)
             } else if catalog.activeID == profile.id {
                 app.settingsToast.showError(message)
             }
@@ -185,7 +185,7 @@ struct ModelSettingsView: View {
             message = L10n.format("%@ 不支持%@", name, ListFormatter.localizedString(byJoining: unsupported))
         }
         if !unchecked.isEmpty {
-            message += " · " + L10n.text("未检查") + " " + ListFormatter.localizedString(byJoining: unchecked)
+            message += "\n" + L10n.format("%@：%@", L10n.text("未检查"), ListFormatter.localizedString(byJoining: unchecked))
         }
         return StatusToast(message: message, kind: .warning)
     }

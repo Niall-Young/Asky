@@ -313,7 +313,7 @@ final class AgentModel {
     func quoteBannerTitle(for quote: MessageQuote, index: Int) -> String {
         if let displayName = quote.lineQuoteDisplayName {
             if let lineLabel = quote.lineRangeLabel {
-                return "\(displayName) · \(lineLabel)"
+                return L10n.format("%@：%@", displayName, lineLabel)
             }
             return displayName
         }
@@ -328,7 +328,7 @@ final class AgentModel {
         let selectionCount = quotes.filter { $0.kind == .selection && !$0.isFileLineQuote }.count
         if selectionCount > 1 {
             let selectionIndex = quotes.prefix(index + 1).filter { $0.kind == .selection && !$0.isFileLineQuote }.count
-            return String(format: NSLocalizedString("引用内容 · %d", comment: ""), selectionIndex)
+            return String(format: NSLocalizedString("引用内容 %d", comment: ""), selectionIndex)
         }
         return NSLocalizedString("引用内容", comment: "")
     }

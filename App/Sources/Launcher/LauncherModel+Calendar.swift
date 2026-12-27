@@ -49,7 +49,7 @@ extension Array where Element == MessageCalendarChoice {
         let groups = Dictionary(grouping: self, by: \.name)
         return map { choice in
             let distinguish = !choice.account.isEmpty && groups[choice.name]?.contains { $0.account != choice.account } == true
-            return (choice.id, distinguish ? choice.name + " · " + choice.account : choice.name)
+            return (choice.id, distinguish ? "\(choice.name) (\(choice.account))" : choice.name)
         }
     }
 }
@@ -152,7 +152,7 @@ struct LauncherCalendarEvent {
         title = value["title"]?.stringValue ?? ""
         allDay = value["allDay"]?.boolValue == true
         calendar = [value["calendar"], value["account"]].compactMap { $0?.stringValue }
-            .filter { !$0.isEmpty }.joined(separator: " · ")
+            .filter { !$0.isEmpty }.joined(separator: " › ")
         location = value["location"]?.stringValue ?? ""
         notes = value["notes"]?.stringValue ?? ""
     }
@@ -161,9 +161,9 @@ struct LauncherCalendarEvent {
         let last = allDay ? end.addingTimeInterval(-1) : end
         let sameDay = Calendar.current.isDate(start, inSameDayAs: last)
         let first = start.formatted(date: .abbreviated, time: allDay ? .omitted : .shortened)
-        if allDay && sameDay { return first + " · " + L10n.text("全天") }
+        if allDay && sameDay { return "\(first) (\(L10n.text("全天")))" }
         let finish = last.formatted(date: sameDay ? .omitted : .abbreviated, time: allDay ? .omitted : .shortened)
-        return first + " – " + finish + (allDay ? " · " + L10n.text("全天") : "")
+        return first + " – " + finish + (allDay ? " (\(L10n.text("全天")))" : "")
     }
 
     var details: String {

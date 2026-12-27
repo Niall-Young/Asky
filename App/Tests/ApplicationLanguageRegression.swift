@@ -182,7 +182,14 @@ enum ApplicationLanguageRegression {
                 }
                 precondition(CoreLocalization.text("未获得日历完全访问权限") == coreAtLaunch)
                 try await checkOtherInterfaces(english: english, app: model)
+                let enableSync = english ? "Enable iCloud Sync" : "启用 iCloud 同步"
+                precondition(SettingsSearchIndex.search(enableSync, app: model).contains {
+                    $0.title == enableSync && $0.destination == .tab(.iCloudSync, highlightID: "icloud-sync")
+                })
                 model.preferences.disabledBuiltInCommands = []
+                // Fresh profiles have no browser sources. Enable the two fixture providers below.
+                model.browserSearch.tabsEnabled = [.chrome]
+                model.browserSearch.bookmarkEnabled = [.chrome]
                 let launcher = LauncherModel(app: model, searchProviders: [LanguageBrowserProvider(source: .chromeTab), LanguageBrowserProvider(source: .bookmark)], chromeBookmarkAccessAllowed: true)
                 for (trigger, expected) in [("st", "Search Open Tabs"), ("bm", "Search bookmarks"), ("link", "Open link"), ("ai", "Ask AI")] {
                     launcher.query = trigger

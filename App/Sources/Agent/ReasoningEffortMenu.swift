@@ -117,7 +117,7 @@ struct ReasoningEffortPicker: View {
                     .allowsHitTesting(!isHiddenForOverlay)
                     .help(active.menuDetails)
                     .accessibilityLabel(NSLocalizedString("思考强度", comment: ""))
-                    .accessibilityValue(active.menuDetails + " · " + effort.localizedTitle)
+                    .accessibilityValue(active.menuDetails + "\n" + effort.localizedTitle)
                     .anchorPreference(key: ReasoningEffortMenuAnchorKey.self, value: .bounds) { $0 }
                     .accessibilityIdentifier("reasoning-effort-trigger")
                 } else {

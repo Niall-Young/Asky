@@ -438,8 +438,12 @@ struct ToolResultCardTests {
             metadata: ["备注"],
             action: .init(kind: .openReminders, label: "查看提醒事项")
         ).normalizedForDisplay(calendar: fixedCalendar)
-        #expect(customListReminder.subtitle == "11月26日 周四 · 工作")
+        #expect(customListReminder.subtitle == "11月26日 周四\n工作")
         #expect(customListReminder.metadata.isEmpty)
+        #expect(ToolResultCard.subtitleSegments("Nov 30, Mon\nDesign · Review") == ["Nov 30, Mon", "Design · Review"])
+        let undated = ToolResultCard(id: "undated", kind: .reminder, source: .reminders,
+                                     categoryTitle: "提醒事项", headline: "交周报", subtitle: "设计 · 工作")
+        #expect(undated.normalizedForDisplay().subtitle == "设计 · 工作")
 
         let legacyMemory = ToolResultCard(
             id: "mem-legacy",
@@ -529,7 +533,7 @@ struct ToolResultCardTests {
             action: .init(kind: .openCalendar, label: "查看日历", target: "2026-11-28T00:00:00+08:00")
         ).normalizedForDisplay(calendar: fixedCalendar)
         #expect(legacyAllDay.headline == "11月28日 周六")
-        #expect(legacyAllDay.subtitle == "全天 · 生日")
+        #expect(legacyAllDay.subtitle == "全天\n生日")
 
         let legacyReminderList = ToolResultCard(
             id: "remlist-legacy",
@@ -567,7 +571,7 @@ struct ToolResultCardTests {
         let calCard = ToolResultCard.from(tool: "calendar_create_event", result: calResult, calendar: fixedCalendar, language: "en")
         #expect(calCard?.categoryTitle == "Work Calendar")
         #expect(calCard?.headline == "14:30 – 15:30")
-        #expect(calCard?.subtitle == "Nov 30, Mon · Work")
+        #expect(calCard?.subtitle == "Nov 30, Mon\nWork")
         #expect(calCard?.action?.label == "View Calendar")
 
         let allDayResult = ExecutionResult(
@@ -583,7 +587,7 @@ struct ToolResultCardTests {
         )
         let allDayCard = ToolResultCard.from(tool: "calendar_create_event", result: allDayResult, calendar: fixedCalendar, language: "en")
         #expect(allDayCard?.headline == "Nov 28, Sat")
-        #expect(allDayCard?.subtitle == "All Day · Work")
+        #expect(allDayCard?.subtitle == "All Day\nWork")
 
         let remResult = ExecutionResult(
             requestID: "req-en-rem",
@@ -598,7 +602,7 @@ struct ToolResultCardTests {
         let remCard = ToolResultCard.from(tool: "reminders_create", result: remResult, calendar: fixedCalendar, language: "en")
         #expect(remCard?.categoryTitle == "Work Reminders")
         #expect(remCard?.headline == "09:00")
-        #expect(remCard?.subtitle == "Nov 30, Mon · Work")
+        #expect(remCard?.subtitle == "Nov 30, Mon\nWork")
         #expect(remCard?.action?.label == "View Reminders")
 
         let routeResult = ExecutionResult(
@@ -615,7 +619,7 @@ struct ToolResultCardTests {
         let routeCard = ToolResultCard.from(tool: "maps_routes", result: routeResult, calendar: fixedCalendar, language: "en")
         #expect(routeCard?.categoryTitle == "Routes")
         #expect(routeCard?.rows.first?.title == "Drive")
-        #expect(routeCard?.rows.first?.subtitle == "28.5 km · Leave at 14:20")
+        #expect(routeCard?.rows.first?.subtitle == "28.5 km\nLeave at 14:20")
         #expect(routeCard?.rows.first?.trailing == "40 min")
     }
 
@@ -631,7 +635,7 @@ struct ToolResultCardTests {
             subtitle: "11月25日 周三",
             metadata: ["会议室 A"]
         )
-        #expect(eventCard.summaryText == "工作日程 · 项目周会\n14:00 – 15:00 · 11月25日 周三\n会议室 A")
+        #expect(eventCard.summaryText == "工作日程\n项目周会\n14:00 – 15:00\n11月25日 周三\n会议室 A")
 
         let noteCard = ToolResultCard(
             id: "n-1",
@@ -641,7 +645,7 @@ struct ToolResultCardTests {
             headline: "asky",
             title: "定时任务"
         )
-        #expect(noteCard.summaryText == "备忘录 · asky\n定时任务")
+        #expect(noteCard.summaryText == "备忘录\nasky\n定时任务")
 
         let routeCard = ToolResultCard(
             id: "r-1",
@@ -653,6 +657,6 @@ struct ToolResultCardTests {
                 .init(title: "驾车", subtitle: "12.3 km", trailing: "25 分钟")
             ]
         )
-        #expect(routeCard.summaryText == "路线 · 家 → 公司\n- 驾车 · 12.3 km · 25 分钟")
+        #expect(routeCard.summaryText == "路线\n家 → 公司\n- 驾车\n  12.3 km\n  25 分钟")
     }
 }

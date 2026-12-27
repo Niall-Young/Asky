@@ -164,7 +164,7 @@ actor MCPHTTP: ExternalMCPTransport {
         }
         guard (200..<300).contains(http.statusCode) else {
             if http.statusCode == 404 || http.statusCode == 410 { closed = true }
-            throw ToolError(.adapterFailure, "MCP · HTTP \(http.statusCode)")
+            throw ToolError(.adapterFailure, "MCP HTTP \(http.statusCode)")
         }
         if let id = http.value(forHTTPHeaderField: "Mcp-Session-Id") { sessionID = id }
         guard let id = message["id"] else { return nil }

@@ -195,7 +195,7 @@ public struct TimeZoneEndpoint: Sendable, Equatable {
     public var badgeText: String? {
         let day = TimeZonePresentation.dayOffsetText(dayOffset)
         switch (differenceText, day) {
-        case (let diff?, let d?): return "\(diff) · \(d)"
+        case (let diff?, let d?): return "\(diff) (\(d))"
         case (let diff?, nil): return diff
         case (nil, let d?): return d
         case (nil, nil): return nil

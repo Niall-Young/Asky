@@ -154,11 +154,15 @@ struct WindowRoomCaptureView: View {
                             SettingsStatusBadge(title: NSLocalizedString("全屏", comment: ""), tone: .warning)
                         }
                     }
-                    Text("\(candidate.displayName) · \(candidate.normalizedRect.percentSummary)")
-                        .font(.system(size: 12))
-                        .foregroundStyle(ThemeColor.kTextSubtlest)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                    HStack(spacing: 10) {
+                        Text(candidate.displayName).foregroundStyle(ThemeColor.kTextSubtlest)
+                            .truncationMode(.middle)
+                        Spacer(minLength: 0)
+                        Text(candidate.normalizedRect.percentSummary).foregroundStyle(ThemeColor.kText)
+                            .monospacedDigit()
+                    }
+                    .font(.system(size: 12))
+                    .lineLimit(1)
                 }
 
                 Spacer(minLength: 0)
