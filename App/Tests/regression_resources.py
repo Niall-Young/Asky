@@ -1,4 +1,4 @@
-"""Keep the SwiftPM localization bundle beside native regression executables."""
+"""Stage shared resources for native regression executables."""
 import platform
 import shutil
 from pathlib import Path
@@ -10,6 +10,10 @@ def copy_core_resources(products, destination):
         raise SystemExit("Build the Debug app first: KulaCore_Contracts.bundle is missing.")
     destination.mkdir(parents=True, exist_ok=True)
     shutil.copytree(source, destination / source.name, dirs_exist_ok=True)
+    if destination.name == "Resources":
+        font_dir = Path("ThirdParty/DINish")
+        shutil.copytree(products / "Asky.app/Contents/Resources" / font_dir,
+                        destination / font_dir, dirs_exist_ok=True)
 
 
 def built_app_link_args(root, derived_data, products, sources, test_files):

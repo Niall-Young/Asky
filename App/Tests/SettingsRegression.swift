@@ -4482,6 +4482,19 @@ enum SettingsRegression {
     }
 
     private static func assertUsageCounts() {
+        let countFont = UsageNumbers.countFont
+        let directory = Bundle.main.resourceURL!.appending(path: "ThirdParty/DINish")
+        let source = CTFontCopyAttribute(countFont, kCTFontURLAttribute) as? URL
+        precondition(countFont.fontName == "DINish-Bold" && countFont.pointSize == 42)
+        precondition(source?.standardizedFileURL == directory.appending(path: "DINish-Bold.ttf").standardizedFileURL)
+        let license = CTFontCopyName(countFont, kCTFontLicenseNameKey) as String?
+        precondition(license?.contains("SIL Open Font License, Version 1.1") == true)
+        let licenseFile = try? String(contentsOf: directory.appending(path: "OFL.txt"), encoding: .utf8)
+        precondition(licenseFile?.contains("SIL OPEN FONT LICENSE Version 1.1") == true)
+        // The two-byte fsType field starts at offset 8 of the OpenType OS/2 table.
+        let os2 = CTFontCopyTable(countFont, CTFontTableTag(kCTFontTableOS2), []) as Data?
+        precondition(os2?.dropFirst(8).prefix(2).elementsEqual([0, 0]) == true)
+
         let compact: [(Int, String)] = [
             (10_000, "10K"), (12_345, "12.3K"), (12_500, "12.5K"), (123_456, "123K"),
             (999_499, "999K"), (999_500, "1M"), (999_999, "1M"), (1_234_567, "1.23M"),
@@ -4496,7 +4509,7 @@ enum SettingsRegression {
                 precondition(count.display == expected, "Unexpected \(language) count for \(value): \(count.display)")
                 precondition(count.exact == value.formatted(.number.locale(locale)))
                 let cardWidth = SettingsMetrics.detailMinimumWidth - 2 * SettingsMetrics.contentHorizontalPadding
-                for font in [UsageNumbers.countFont, Font.system(size: 42, weight: .bold)] {
+                for font in [Font(countFont), Font.system(size: 42, weight: .bold)] {
                     let text = Text(verbatim: count.display).font(font).monospacedDigit()
                     let width = NSHostingView(rootView: text).fittingSize.width
                     precondition(width * 0.6 <= (cardWidth - 2) / 3 - 12, "Count would truncate: \(count.display)")

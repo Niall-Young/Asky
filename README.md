@@ -167,6 +167,8 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 | [`examples/plugins/`](examples/plugins/) | API v4 界面与 API v2 原生插件示例 |
 | [`docs/films/pulse/`](docs/films/pulse/) | 宣传片动画、原创配乐与渲染说明 |
 
+使用统计及其分享图中的数字采用 [DINish Bold 4.007](https://github.com/playbeing/dinish/releases/tag/v4.007)，字体随应用分发，遵循 [SIL Open Font License 1.1](App/Resources/ThirdParty/DINish/OFL.txt)。
+
 [使用指南](https://asky.work/docs) · [开发与发布](docs/development.md) · [参与贡献](CONTRIBUTING.md) · [MIT 许可证](LICENSE) · [返回顶部 ↑](#top)
 
 ---
@@ -316,5 +318,7 @@ The 2× close-up `ai-card-form-padding-fixed.png` compares single-choice, multip
 | [`PluginSupport/`](PluginSupport/) | Compatibility scripts for API v1 JavaScript plugins |
 | [`examples/plugins/`](examples/plugins/) | API v4 UI and API v2 native plugin examples |
 | [`docs/films/pulse/`](docs/films/pulse/) | Product film animation, original score, and rendering guide |
+
+Counts in Usage and its shared images appear in [DINish Bold 4.007](https://github.com/playbeing/dinish/releases/tag/v4.007), bundled under the [SIL Open Font License 1.1](App/Resources/ThirdParty/DINish/OFL.txt).
 
 [User guide](https://asky.work/docs) · [Development and releases](docs/development.md#english) · [Contributing](CONTRIBUTING.md#english) · [MIT License](LICENSE) · [Back to top ↑](#top)

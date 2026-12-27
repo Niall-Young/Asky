@@ -1,4 +1,5 @@
 import Combine
+import CoreText
 import LocalStore
 import SwiftUI
 import Theme
@@ -101,13 +102,19 @@ struct UsageSettingsView: View {
 }
 
 struct UsageNumbers: View {
-    static let countFont: Font = {
+    static let countFont = loadCountFont(in: .main)
+
+    static func loadCountFont(in bundle: Bundle) -> NSFont {
         let size: CGFloat = 42
-        guard let din = NSFont(name: "DINAlternate-Bold", size: size) else {
-            return .system(size: size, weight: .bold)
+        guard let url = bundle.url(forResource: "DINish-Bold", withExtension: "ttf", subdirectory: "ThirdParty/DINish"),
+              let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
+              let descriptor = descriptors.first else {
+            return .systemFont(ofSize: size, weight: .bold)
         }
-        return Font(din)
-    }()
+        // Register once per process. Use the bundled descriptor even if another version is installed.
+        CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        return CTFontCreateWithFontDescriptor(descriptor, size, nil)
+    }
 
     @Environment(\.colorScheme) private var scheme
     let snapshot: UsageSnapshot
@@ -133,7 +140,7 @@ struct UsageNumbers: View {
                 .foregroundStyle(ThemeColor.kTextSubtle)
                 .minimumScaleFactor(0.75)
             Text(verbatim: count.display)
-                .font(Self.countFont)
+                .font(Font(Self.countFont))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
