@@ -64,6 +64,7 @@ public struct SettingsSyncAdapter: Sendable {
             let remote = decoded.sanitized
             let remoteHash = remote.canonicalContentHash()
             let localMeta = try metadata.record(entityType: CloudSyncDomain.settings.rawValue, entityID: Self.entityID)
+            if let localMeta, !localMeta.dirty, localMeta.localUpdatedAt > remote.updatedAt { continue }
             let localExport = await bridge.exportWhitelistedSettings()?.sanitized
 
             if let localExport,

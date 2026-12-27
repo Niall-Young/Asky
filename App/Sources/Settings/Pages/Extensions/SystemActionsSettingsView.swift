@@ -55,6 +55,7 @@ struct SystemActionsSettingsView: View {
                         isOn: $app.preferences.systemActionsEnabled
                     )
                     .accessibilityIdentifier("system-actions-enabled")
+                    .settingsHighlightTarget("system-actions-enabled", router: app.settingsRouter)
 
                     SystemActionsMenuBarSettingsRow(
                         app: app,
@@ -111,8 +112,11 @@ struct SystemActionsSettingsView: View {
             }
             .lazyCommandSections(router: app.settingsRouter)
         }
-        .onChange(of: app.settingsRouter.highlightNonce) { _, _ in
+        .onChange(of: app.settingsRouter.highlightNonce, initial: true) { _, _ in
             query = ""
+            if app.settingsRouter.highlightTargetID == "system-actions-menubar-items" {
+                activeDialog = .menuBarItems
+            }
         }
         .settingsDialog(isPresented: activeDialog != nil) {
             switch activeDialog {
@@ -415,7 +419,7 @@ private struct SystemActionsMenuBarSettingsRow: View {
                     action: onCustomize
                 )
                 .accessibilityIdentifier("system-actions-menubar-customize-button")
-                .settingsHighlightTarget("system-actions-menubar-items", router: app.settingsRouter, showsHighlight: false)
+                .settingsHighlightTarget("system-actions-menubar-items", router: app.settingsRouter)
                 .transition(.opacity)
             }
         }
@@ -682,6 +686,7 @@ struct SystemActionsExtensionDescriptor: SettingsExtensionDescriptor {
 
     func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
         let crumb = moduleBreadcrumb(hubBreadcrumb: hubBreadcrumb)
+        let menuBarIconTarget = app.preferences.systemActionsEnabled ? "system-actions-menubar-icon" : "system-actions-enabled"
         let menuBarItems: [SettingsSearchItem] = [
             SettingsSearchItem(
                 id: "system-actions-menubar-icon",
@@ -690,7 +695,7 @@ struct SystemActionsExtensionDescriptor: SettingsExtensionDescriptor {
                 iconAsset: iconAsset,
                 keywords: ["system", "switch", "menu bar", "status bar", "icon", "one switch", "ghostcook",
                            "系统动作", "开关", "菜单栏", "图标", "浮层"],
-                destination: .extensionModule(.systemActions, highlightID: "system-actions-menubar-icon")
+                destination: .extensionModule(.systemActions, highlightID: menuBarIconTarget)
             ),
             SettingsSearchItem(
                 id: "system-actions-menubar-items",
@@ -699,7 +704,8 @@ struct SystemActionsExtensionDescriptor: SettingsExtensionDescriptor {
                 iconAsset: iconAsset,
                 keywords: ["system", "switch", "menu bar", "customize", "order",
                            "系统动作", "菜单栏", "开关项", "自定义", "排序"],
-                destination: .extensionModule(.systemActions, highlightID: "system-actions-menubar-items")
+                destination: .extensionModule(.systemActions, highlightID: app.isSystemActionsMenuBarIconVisible
+                    ? "system-actions-menubar-items" : menuBarIconTarget)
             ),
         ]
         return menuBarItems + SystemActionCatalog.all.map { action in

@@ -684,8 +684,12 @@ struct PluginConfigurationEditor: View {
                         .padding(.leading, SettingsMetrics.rowHorizontalPadding)
                         .padding(.vertical, 8)
                 }
-                fieldRow(field).settingsCardRow()
-                    .id("plugin-field/" + plugin.id + "/" + field.key)
+                if let app {
+                    fieldRow(field).settingsCardRow()
+                        .settingsHighlightTarget("plugin-field/" + plugin.id + "/" + field.key, router: app.settingsRouter)
+                } else {
+                    fieldRow(field).settingsCardRow()
+                }
             }
         }
     }

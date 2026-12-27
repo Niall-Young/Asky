@@ -110,7 +110,7 @@ final class AppModel {
     @ObservationIgnored var onSearchAppsFromTool: (@MainActor @Sendable (String, Int) async -> [JSONValue])? {
         didSet { toolHostBox.setSearchApps(onSearchAppsFromTool) }
     }
-    let keychain = Keychain()
+    let keychain: Keychain
     let confirmations: ConfirmationCenter
     let exchange: ExchangeRateService
     let terminal: TerminalRunner
@@ -980,6 +980,7 @@ final class AppModel {
     }
 
     init(root: URL = LocalStore.defaultRoot, voiceInputController: VoiceInputController = .init()) throws {
+        self.keychain = Keychain(root: root)
         self.voiceInputController = voiceInputController
         AppDialogPresenter.installIfNeeded()
         let store = try LocalStore(root: root)

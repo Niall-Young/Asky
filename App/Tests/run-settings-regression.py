@@ -30,7 +30,8 @@ for path in sorted(maps.glob("*.modulemap")):
     command += ["-Xcc", "-fmodule-map-file=" + str(path)]
 for relative in ["swift-cmark/src/include", "swift-cmark/extensions/include"]:
     command += ["-I", str(derived_data / "SourcePackages/checkouts" / relative)]
-test_source = ("ScriptCommandsRegression.swift" if "--script-commands" in sys.argv else
+test_source = ("SettingsInteractionRegression.swift" if "--settings-interactions" in sys.argv else
+               "ScriptCommandsRegression.swift" if "--script-commands" in sys.argv else
                "VoiceInputRegression.swift" if "--voice-input" in sys.argv else
                "MemoryPagesRegression.swift" if "--memory-pages" in sys.argv else
                "SettingsCellRegression.swift" if "--cell-layout" in sys.argv else
@@ -69,7 +70,13 @@ with (bundle / "Info.plist").open("wb") as output:
                   "CFBundleDevelopmentRegion": "zh-Hans", "CFBundlePackageType": "APPL", "LSUIElement": True}, output)
 # Refresh the bundle signature after replacing its executable and resources.
 subprocess.run(["codesign", "--force", "--sign", "-", str(bundle.parent)], check=True)
-if "--script-commands" in sys.argv:
+if "--settings-interactions" in sys.argv:
+    with tempfile.TemporaryDirectory(prefix="asky-settings-ui-") as home:
+        environment.update(HOME=home, CFFIXED_USER_HOME=home, TMPDIR=home + "/", XDG_CACHE_HOME=home,
+                           SWIFT_BACKTRACE="enable=no")
+        subprocess.run([str(executable), *sys.argv[1:], "-AppleLanguages", "(zh-Hans)"],
+                       env=environment, cwd=home, check=True, timeout=900)
+elif "--script-commands" in sys.argv:
     with tempfile.TemporaryDirectory(prefix="asky-script-ui-") as home:
         environment.update(HOME=home, CFFIXED_USER_HOME=home, TMPDIR=home + "/", XDG_CACHE_HOME=home,
                            SWIFT_BACKTRACE="enable=no")

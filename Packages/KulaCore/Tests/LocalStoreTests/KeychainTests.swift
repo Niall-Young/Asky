@@ -1,7 +1,7 @@
 import Testing
 import Foundation
 import Contracts
-import LocalStore
+@testable import LocalStore
 import Security
 
 @Suite struct KeychainTests {
@@ -14,6 +14,23 @@ import Security
         #expect(Keychain.KeychainError.status(errSecInteractionNotAllowed).requiresAuthentication)
         #expect(!Keychain.KeychainError.status(errSecUserCanceled).requiresAuthentication)
         #expect(Keychain.KeychainError.status(errSecNotAvailable).localizedDescription.contains(String(errSecNotAvailable)))
+    }
+
+    @Test func testProcessesAndTemporaryStoresNeverReachSecurity() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let store = Keychain(root: root)
+        let other = Keychain(root: root.appending(path: "other"))
+        try #require(store.isIsolated && other.isIsolated && Keychain().isIsolated)
+        for n in 0..<200 {
+            try store.set("synthetic-\(n)", account: "model")
+            #expect(try Keychain(root: root).read(account: "model", allowInteraction: true) == "synthetic-\(n)")
+            #expect(!other.contains(account: "model"))
+            store.delete(account: "model")
+            #expect(!store.contains(account: "model"))
+        }
+        #if DEBUG
+        #expect(Keychain.systemOperationCount == 0)
+        #endif
     }
 
     @Test func metadataAndNoninteractiveReadsUseOnlyTheRequestedAccount() throws {
@@ -36,25 +53,15 @@ import Security
         let service = "app.asky.tests.\(UUID().uuidString)"
         let keychain = Keychain(service: service)
         defer { keychain.delete(account: "model") }
-        let legacy: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: "model",
-            kSecValueData as String: Data("legacy-synthetic".utf8),
-        ]
-        #expect(SecItemAdd(legacy as CFDictionary, nil) == errSecSuccess)
+        try #require(keychain.isIsolated)
+        keychain.seedLegacy("legacy-synthetic", account: "model")
         #expect(keychain.contains(account: "model"))
         #expect(try keychain.read(account: "model", allowInteraction: false) == "legacy-synthetic")
 
         // Remove only the fixture: further reads must come from the migrated item.
-        let legacyQuery: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: "model",
-        ]
-        #expect(SecItemDelete(legacyQuery as CFDictionary) == errSecSuccess)
+        keychain.seedLegacy(nil, account: "model")
         #expect(try keychain.read(account: "model", allowInteraction: false) == "legacy-synthetic")
-        #expect(SecItemAdd(legacy as CFDictionary, nil) == errSecSuccess)
+        keychain.seedLegacy("legacy-synthetic", account: "model")
         try keychain.set("new-synthetic", account: "model")
         try keychain.set("updated-synthetic", account: "model")
         #expect(try keychain.read(account: "model", allowInteraction: false) == "updated-synthetic")

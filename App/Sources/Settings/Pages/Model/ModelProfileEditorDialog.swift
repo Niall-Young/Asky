@@ -6,6 +6,10 @@ import Theme
 import ToolService
 
 struct ModelProfileEditorDialog: View {
+    #if DEBUG
+    // Pre-fill an isolated, offline regression. Save still follows the real button action.
+    @MainActor static var offlineFixture: (model: String, key: String)?
+    #endif
     let app: AppModel
     let initialProfileID: String?
     let onSaved: (ModelProfile) -> Void
@@ -106,6 +110,13 @@ struct ModelProfileEditorDialog: View {
             guard !loaded else { return }
             loaded = true
             loadDraftFromSavedProfile()
+            #if DEBUG
+            if app.keychain.isIsolated, let fixture = Self.offlineFixture {
+                draft.changeAddress("https://example.invalid/v1")
+                draft.setModels([fixture.model])
+                key = fixture.key
+            }
+            #endif
         }
     }
 

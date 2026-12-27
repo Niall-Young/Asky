@@ -45,6 +45,7 @@ struct ClipboardExtensionSettingsView: View {
                     ) {
                         app.settingsRouter.extensionPath.append(.clipboardExcludedApps)
                     }
+                    .accessibilityIdentifier("settings-clipboardExcludedApps")
                 }
             }
         }

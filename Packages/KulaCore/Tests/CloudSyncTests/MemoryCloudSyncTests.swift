@@ -51,6 +51,56 @@ struct MemoryCloudSyncTests {
         return (base, server, storeA, storeB, memoryA, memoryB, coordA, coordB)
     }
 
+    @Test func twoOfflineEditsSurviveConcurrentRetry() async throws {
+        let pair = try await makePair()
+        defer { try? FileManager.default.removeItem(at: pair.base) }
+        await pair.server.setOffline(true)
+        try pair.memoryA.add("Orion prefers green")
+        try pair.memoryB.add("Vega prefers blue")
+        await pair.coordA.syncNow()
+        await pair.coordB.syncNow()
+        #expect(await pair.server.snapshotRecords().isEmpty)
+        await pair.server.setOffline(false)
+        async let first: Void = pair.coordA.syncNow()
+        async let second: Void = pair.coordB.syncNow()
+        _ = await (first, second)
+        for _ in 0..<3 {
+            await pair.coordA.syncNow()
+            await pair.coordB.syncNow()
+        }
+        #expect(pair.memoryA.read() == pair.memoryB.read())
+        #expect(pair.memoryA.read().contains("Orion") && pair.memoryA.read().contains("Vega"))
+        await pair.coordA.stop()
+        await pair.coordB.stop()
+    }
+
+    @Test func reorderedAndCorruptRecordsCannotRollBackCoreFiles() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LocalStore(root: root)
+        let folder = MarkdownMemoryFolder(store)
+        let adapter = MemorySyncAdapter(memoryFolder: folder, metadata: CloudSyncMetadataStore(store))
+        func record(_ name: String, _ version: Int, corrupt: Bool = false) throws -> CloudSyncRecord {
+            let time = Date(timeIntervalSince1970: Double(1_800_000_000 + version))
+            let payload = MemoryFileSyncPayload(fileName: name, content: "- fact v\(version)\n", updatedAt: time)
+            return CloudSyncRecord(recordName: name, recordType: CloudSyncDomain.memory.recordType, domain: .memory,
+                                   entityID: name, updatedAt: time, payload: corrupt ? Data([255]) : try JSONEncoder().encode(payload))
+        }
+        let legacy = try record("past.md", 1)
+        let deletion = CloudSyncRecordDeletion(recordName: legacy.recordName, domain: .memory, entityID: legacy.entityID,
+                                               deletedAt: legacy.updatedAt.addingTimeInterval(1))
+        try adapter.applyRemoteChanges(changed: [], deleted: [deletion])
+        for name in ["SOUL.md", "MEMORY.md"] {
+            let latest = try record(name, 100)
+            try adapter.applyRemoteChanges(changed: [latest], deleted: [])
+            let burst = try (1...99).reversed().map { try record(name, $0) } + [record(name, 101, corrupt: true), legacy]
+            let result = try adapter.applyRemoteChanges(changed: burst, deleted: [])
+            #expect(!result.applied && !result.needsFollowUpPush)
+        }
+        #expect(folder.read().contains("fact v100") && folder.readSoul().contains("fact v100"))
+        #expect(try adapter.collectOutboundChanges().deletions.isEmpty)
+    }
+
     @Test func journalStaysLocal() throws {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: base) }

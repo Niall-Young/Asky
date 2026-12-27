@@ -4647,6 +4647,19 @@ enum SettingsRegression {
                        UsageDay(date: date(-7), launcher: 4),
                        UsageDay(date: date(-6), questions: 3),
                        UsageDay(date: now, launcher: 10, questions: 2)]
+        let leap = calendar.date(from: DateComponents(year: 2024, month: 2, day: 29, hour: 12))!
+        let extreme = UsageSnapshot(records: [
+            UsageDay(date: leap, launcher: .max, questions: .min),
+            UsageDay(date: calendar.startOfDay(for: leap), launcher: 1, questions: .max),
+            UsageDay(date: leap.addingTimeInterval(-86400), launcher: 1, questions: 2),
+            UsageDay(date: leap.addingTimeInterval(-172800), launcher: -1),
+            UsageDay(date: leap.addingTimeInterval(86400), launcher: 10)
+        ], period: .year, page: 0, now: leap, calendar: calendar)
+        precondition(UsageCount(.min).display == UsageCount(0).display)
+        precondition(extreme.activeDays == 2 && extreme.launches == .max && extreme.questions == .max)
+        precondition(extreme.days[136].total == .max && extreme.level(extreme.days[136]) == 4)
+        precondition(extreme.days[137].total == 0 && extreme.days[134].launcher == 0)
+        precondition(ChatShareCardRenderer.renderPNG(usage: extreme, appearance: ShareCardAppearance.allCases[0]) != nil)
         let week = UsageSnapshot(records: records, period: .week, page: 0, now: now, calendar: calendar)
         precondition(week.launches == 10 && week.questions == 5 && week.activeDays == 2)
         precondition(week.days.count == 140 && calendar.component(.weekday, from: week.days[0].date) == 2)

@@ -106,6 +106,7 @@ struct AgentPersonalizationSection: View {
                     .disabled(!hasUnsavedChanges)
                 }
             }
+            .settingsHighlightTarget("agent-instructions", router: app.settingsRouter)
             .onAppear {
                 if !loadedDraft {
                     draft = savedInstructions

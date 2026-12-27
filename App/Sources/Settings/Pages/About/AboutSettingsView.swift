@@ -23,6 +23,7 @@ struct AboutSettingsView: View {
                         Spacer(minLength: 0)
                         actionButton
                     }
+                    .settingsHighlightTarget("about-updates", router: app.settingsRouter)
                     Toggle(NSLocalizedString("自动更新", comment: ""), isOn: $app.preferences.automaticUpdates)
                     StarRepositoryRow(minimumWidth: actionWidth)
                 }
@@ -87,9 +88,8 @@ struct AboutSettingsView: View {
         case .idle:
             Text(currentVersionText).textSelection(.enabled)
         case .checking, .upToDate:
-            HStack(spacing: 5) {
+            HStack(spacing: 10) {
                 Text(currentVersionText).textSelection(.enabled)
-                Text(verbatim: "·")
                 if updater.status == .checking {
                     progress(NSLocalizedString("检查中…", comment: ""))
                 } else {

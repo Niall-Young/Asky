@@ -31,6 +31,9 @@ final class SettingsRouter {
     var searchQuery = ""
     var focusSearchNonce: UInt64 = 0
 
+    #if DEBUG
+    @ObservationIgnored var didMountHighlight: ((String, UInt64) -> Void)?
+    #endif
     var highlightTargetID: String?
     var highlightNonce: UInt64 = 0
     @ObservationIgnored private var highlightClearTask: Task<Void, Never>?

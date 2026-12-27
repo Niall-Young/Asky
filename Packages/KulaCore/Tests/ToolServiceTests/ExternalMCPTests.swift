@@ -197,8 +197,24 @@ struct ExternalMCPTests {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
         process.arguments = [script.path, mode, portFile.path]
+        let (exited, signal) = AsyncStream<Void>.makeStream()
+        process.terminationHandler = { _ in signal.finish() }
         try process.run()
-        defer { if process.isRunning { process.terminate() }; process.waitUntilExit() }
+        // A synchronous Foundation wait can hang the test executor after the child exits.
+        // The fixture has its own process group. Bound cleanup even when a request fails.
+        defer {
+            let pid = process.processIdentifier
+            if process.isRunning, pid > 1, getpgid(pid) == pid { killpg(pid, SIGKILL) }
+        }
+        try await exerciseHTTP(mode, dir: dir, portFile: portFile)
+        let pid = process.processIdentifier
+        if process.isRunning, pid > 1, getpgid(pid) == pid { killpg(pid, SIGTERM) }
+        try await withTimeout(.seconds(5)) {
+            for await _ in exited {}
+        }
+    }
+
+    private func exerciseHTTP(_ mode: String, dir: URL, portFile: URL) async throws {
         for _ in 0..<250 where !FileManager.default.fileExists(atPath: portFile.path) {
             try await Task.sleep(for: .milliseconds(20))
         }

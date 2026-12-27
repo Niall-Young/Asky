@@ -28,9 +28,10 @@ struct ModelSettingsView: View {
                     }
                 }
                 Section(NSLocalizedString("已配置供应商", comment: "")) {
-                    SettingsListAddRow {
+                    SettingsListAddRow(identifier: "model-profile-add") {
                         editor = ModelProfileEditorTarget(profileID: nil)
                     }
+                    .settingsHighlightTarget("model-config", router: app.settingsRouter)
                     .settingsDialog(isPresented: editor != nil) {
                         if let target = editor {
                             ModelProfileEditorDialog(
@@ -39,6 +40,9 @@ struct ModelSettingsView: View {
                                 onSaved: { saved in
                                     editor = nil
                                     app.settingsToast.showSuccess(NSLocalizedString("已保存", comment: ""))
+                                    #if DEBUG
+                                    if app.keychain.isIsolated, ModelProfileEditorDialog.offlineFixture != nil { return }
+                                    #endif
                                     Task { await probeCapabilities(for: saved) }
                                 },
                                 close: { editor = nil }
@@ -141,7 +145,14 @@ struct ModelSettingsView: View {
                 updated = .local(provider, model: model, existing: current)
                 failures = []
             } else {
-                let key = try await app.readModelCredential(account: profile.configuration.credentialRef)
+                let account = profile.configuration.credentialRef
+                let key: String?
+                if manual {
+                    key = try await app.readModelCredential(account: account)
+                } else {
+                    let store = app.keychain
+                    key = try await Task.detached { try store.read(account: account, allowInteraction: false) }.value
+                }
                 guard currentProfile() != nil else { return }
                 guard let key else {
                     showError(L10n.text("请先保存 API Key"))

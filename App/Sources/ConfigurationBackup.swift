@@ -4,6 +4,7 @@ import Contracts
 import DirectActions
 import Foundation
 import LocalStore
+import MCPGateway
 import Router
 import ToolService
 
@@ -214,7 +215,7 @@ struct BackupModelProfileCatalog: Codable, Equatable, Sendable {
 /// A single field map controls both what leaves the Mac and what a restore may change.
 enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
     case general, clipboard, snippets, quicklinks, scriptCommands, commands, windows
-    case search, calculator, terminal, sources, agent, models
+    case search, calculator, terminal, sources, agent, models, mcp
 
     static let all = Set(allCases)
     var id: Self { self }
@@ -232,6 +233,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
         case .calculator: .calculator
         case .terminal: .terminal
         case .sources: .dataAndMCP
+        case .mcp: .mcp
         case .agent: .agent
         case .models: .model
         }
@@ -301,6 +303,22 @@ private extension Set where Element == BackupSection {
     var preferenceKeys: Set<String> { Set<String>(flatMap(\.preferenceKeys)) }
 }
 
+/// Only portable application metadata. No credentials, capabilities or write grants.
+struct BackupMCPApplication: Codable, Equatable, Sendable {
+    let id: String
+    let name: String
+    let appPath: String?
+    let bundleIdentifier: String?
+
+    init?(_ instance: MCPInstance) {
+        guard MCPClientPreset.match(instanceName: instance.name) == nil else { return nil }
+        id = instance.id
+        name = instance.name
+        appPath = instance.appPath
+        bundleIdentifier = instance.bundleIdentifier
+    }
+}
+
 /// Versioned, readable JSON configuration backup covering all portable non-secret Asky settings.
 struct AskyConfigurationBackup: Codable, Equatable, Sendable {
     static let currentSchemaVersion = 2
@@ -315,7 +333,11 @@ struct AskyConfigurationBackup: Codable, Equatable, Sendable {
     var includesNotepadFeatureSwitch: Bool? = true
     // Version 1 is the original complete backup. Older builds must reject partial files.
     var sections: Set<BackupSection>?
-    var availableSections: Set<BackupSection> { sections ?? BackupSection.all }
+    var availableSections: Set<BackupSection> {
+        sections ?? (mcpApplications == nil ? BackupSection.all.subtracting([.mcp]) : BackupSection.all)
+    }
+    var webSearchBrowserID: String?
+    var mcpApplications: [BackupMCPApplication]?
     var exportedAt: Date
     var appVersion: String
     var appSettings: BackupAppSettings
@@ -366,6 +388,8 @@ struct AskyConfigurationBackup: Codable, Equatable, Sendable {
         appVersion = try c.decodeIfPresent(String.self, forKey: .appVersion) ?? ""
         appSettings = try c.decode(BackupAppSettings.self, forKey: .appSettings)
         preferences = try c.decode(SettingsPreferences.self, forKey: .preferences)
+        webSearchBrowserID = try c.decodeIfPresent(String.self, forKey: .webSearchBrowserID)
+        mcpApplications = try c.decodeIfPresent([BackupMCPApplication].self, forKey: .mcpApplications)
         scriptCommands = try c.decodeIfPresent([ScriptCommand].self, forKey: .scriptCommands)
         snippets = try c.decodeIfPresent([Snippet].self, forKey: .snippets) ?? []
         enum LegacyKey: String, CodingKey { case capabilities = "ai.capabilities" }
@@ -438,7 +462,6 @@ enum ConfigurationBackupError: LocalizedError, Equatable, Sendable {
 }
 
 enum ConfigurationBackupCodec {
-    private static let maxCollectionCount = 2_000
     private static let maxShortStringLength = 512
     private static let maxPathLength = 2_048
     private static let maxContentLength = 65_536
@@ -452,7 +475,8 @@ enum ConfigurationBackupCodec {
         return "Asky-Settings-\(formatter.string(from: date)).json"
     }
 
-    static func encode(_ backup: AskyConfigurationBackup, sections: Set<BackupSection> = BackupSection.all) throws -> Data {
+    static func encode(_ backup: AskyConfigurationBackup, sections selection: Set<BackupSection>? = nil) throws -> Data {
+        let sections = selection ?? backup.availableSections
         guard !sections.isEmpty, sections.isSubset(of: backup.availableSections) else {
             throw ConfigurationBackupError.invalidValue("sections")
         }
@@ -468,6 +492,8 @@ enum ConfigurationBackupCodec {
         let preferenceKeys = sections.preferenceKeys
         root["appSettings"] = (root["appSettings"] as? [String: Any])?.filter { settingsKeys.contains($0.key) }
         root["preferences"] = (root["preferences"] as? [String: Any])?.filter { preferenceKeys.contains($0.key) }
+        if !sections.contains(.commands) { root.removeValue(forKey: "webSearchBrowserID") }
+        if !sections.contains(.mcp) { root.removeValue(forKey: "mcpApplications") }
         if !sections.contains(.scriptCommands) { root.removeValue(forKey: "scriptCommands") }
         if !sections.contains(.snippets) { root.removeValue(forKey: "snippets") }
         if !sections.contains(.agent) { root.removeValue(forKey: "aiCapabilities") }
@@ -588,6 +614,7 @@ enum ConfigurationBackupCodec {
         try validateAppSettings(backup.appSettings)
         try validatePreferences(backup.preferences)
         try validateSnippets(backup.snippets)
+        try validateApplicationSelections(backup)
         if let scripts = backup.scriptCommands {
             try validateCollectionCount(scripts.count, field: "scriptCommands")
             let ids = Set(scripts.map { $0.id.uuidString })
@@ -919,12 +946,6 @@ enum ConfigurationBackupCodec {
         }
     }
 
-    static func validateCollectionCount(_ count: Int, field: String) throws {
-        guard count <= maxCollectionCount else {
-            throw ConfigurationBackupError.invalidValue(field)
-        }
-    }
-
     private static func validateStringMap(_ map: [String: String], field: String) throws {
         try validateCollectionCount(map.count, field: field)
         for (key, value) in map {
@@ -956,7 +977,7 @@ enum ConfigurationBackupCodec {
         }
     }
 
-    private static func validateSafePath(_ path: String, field: String) throws {
+    static func validateSafePath(_ path: String, field: String) throws {
         try validateBoundedSingleLine(path, field: field, maxLength: maxPathLength, allowEmpty: false)
         let components = (path as NSString).pathComponents
         guard !components.contains("..") else {
@@ -1002,7 +1023,7 @@ enum ConfigurationBackupService {
         exportedAt: Date = Date(),
         appVersion: String = currentAppVersion
     ) -> AskyConfigurationBackup {
-        AskyConfigurationBackup(
+        var backup = AskyConfigurationBackup(
             schemaVersion: 1,
             exportedAt: exportedAt,
             appVersion: appVersion,
@@ -1013,6 +1034,9 @@ enum ConfigurationBackupService {
             modelProfiles: BackupModelProfileCatalog(from: app.modelProfileCatalog),
             aiCapabilities: app.store.codableSetting(AICapabilityManager.settingsKey, as: AICapabilitySettings.self)
         )
+        backup.webSearchBrowserID = app.webSearchBrowserID
+        backup.mcpApplications = MCPInstanceStore(app.store).all().compactMap(BackupMCPApplication.init)
+        return backup
     }
 
     static func exportData(
@@ -1088,6 +1112,7 @@ enum ConfigurationBackupService {
             case .scriptCommands: detail = L10n.format("%d 项", backup.scriptCommands?.count ?? 0)
             case .snippets: detail = L10n.format("%d 项文本片段", backup.snippets.count)
             case .windows: detail = L10n.format("%d 个场景布局", prefs.windowRooms.count)
+            case .mcp: detail = L10n.format("%d 项", backup.mcpApplications?.count ?? 0)
             case .sources: detail = L10n.format("已启用 %d 项", settings.enabledSources.count)
             case .models: detail = L10n.format("%d 项（不含 API Key）", backup.modelProfiles.profiles.count)
             case .search: detail = L10n.format("%d 个文件夹", settings.fileScopes.count)
@@ -1138,6 +1163,10 @@ enum ConfigurationBackupService {
             updates.append((key, String(decoding: try encoder.encode(value), as: UTF8.self)))
         }
         do {
+            if sections.contains(.commands), let browser = backup.webSearchBrowserID {
+                // WebSearchBrowser.selection reads this raw value, not a JSON string.
+                updates.append(("browser.webSearchBundleID", browser.isEmpty ? nil : browser))
+            }
             if !sections.settingsKeys.isEmpty { try write(target.settings, for: AppSettings.key) }
             if !sections.preferenceKeys.isEmpty { try write(target.preferences, for: SettingsPreferences.key) }
             if sections.contains(.agent), var skills = backup.aiCapabilities {
@@ -1164,6 +1193,17 @@ enum ConfigurationBackupService {
 
         do {
             try app.store.replaceSettings(updates, beforeCommit: {
+                if sections.contains(.mcp), let clients = backup.mcpApplications {
+                    let store = MCPInstanceStore(app.store)
+                    let existing = Set(store.all().map(\.id))
+                    // Never overwrite a local identity or transfer authentication. A non-hash
+                    // placeholder cannot authenticate. Reissuing the config creates a fresh key.
+                    for client in clients where !existing.contains(client.id) {
+                        let instance = MCPInstance(id: client.id, name: client.name,
+                                                   appPath: client.appPath, bundleIdentifier: client.bundleIdentifier)
+                        try store.save(instance, credentialHash: "unpaired-" + UUID().uuidString)
+                    }
+                }
                 if sections.contains(.scriptCommands), let incoming = backup.scriptCommands {
                     let scripts = mode == .replace ? incoming : mergeByKey(try app.scriptStore.all(), with: incoming, key: \.id)
                     try app.scriptStore.replaceAll(scripts)
@@ -1177,6 +1217,9 @@ enum ConfigurationBackupService {
             throw ConfigurationBackupError.persistenceFailed(error.localizedDescription)
         }
 
+        if sections.contains(.commands), backup.webSearchBrowserID != nil {
+            app.webSearchBrowserID = WebSearchBrowser.selection(in: app.store)
+        }
         if sections.contains(.scriptCommands), backup.scriptCommands != nil { app.reloadScriptCommands() }
         let nextActiveModel = target.modelCatalog.activeProfile?.configuration
         app.applyImportedConfiguration(

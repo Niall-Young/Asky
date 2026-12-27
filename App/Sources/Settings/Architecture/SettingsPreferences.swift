@@ -831,7 +831,7 @@ actor ModelCredentialSession {
             catch let error as Keychain.KeychainError where error.requiresAuthentication {
                 await started()
                 do {
-                    let value = try keychain.read(account: account)
+                    let value = try keychain.read(account: account, allowInteraction: true)
                     await finished()
                     return value
                 } catch {

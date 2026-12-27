@@ -147,13 +147,11 @@ public struct NotepadSyncAdapter: Sendable {
         var needsFollowUp = false
 
         for record in changed where record.domain == .notepad {
-            guard let remote = try? JSONDecoder().decode(NotepadSyncPayload.self, from: record.payload) else {
+            guard let remote = try? JSONDecoder().decode(NotepadSyncPayload.self, from: record.payload),
+                  remote.id == record.entityID else {
                 continue
             }
-            writeImageAssets(record.assets)
-
-            if let tombstone = try metadata.tombstone(entityType: CloudSyncDomain.notepad.rawValue, entityID: remote.id),
-               !tombstone.synced {
+            if let tombstone = try metadata.tombstone(entityType: CloudSyncDomain.notepad.rawValue, entityID: remote.id) {
                 if tombstone.deletedAt >= remote.updatedAt {
                     continue
                 }
@@ -163,6 +161,7 @@ public struct NotepadSyncAdapter: Sendable {
             let localNote = notepadStore.note(id: remote.id)
             let localMeta = try metadata.record(entityType: CloudSyncDomain.notepad.rawValue, entityID: remote.id)
 
+            if let localMeta, !localMeta.dirty, localMeta.localUpdatedAt > remote.updatedAt { continue }
             if localMeta?.dirty == true,
                let remoteTag = record.changeTag ?? CloudSyncSystemFields.changeTag(from: record.systemFields),
                let localTag = CloudSyncSystemFields.changeTag(from: localMeta?.systemFields),
@@ -170,6 +169,7 @@ public struct NotepadSyncAdapter: Sendable {
                 continue
             }
 
+            writeImageAssets(record.assets)
             guard let localNote else {
                 try notepadStore.upsertSyncedNote(remote.toNoteItem())
                 try metadata.markClean(
@@ -223,17 +223,19 @@ public struct NotepadSyncAdapter: Sendable {
         }
 
         for deletion in deleted where deletion.domain == .notepad {
+            if let prior = try metadata.tombstone(entityType: CloudSyncDomain.notepad.rawValue, entityID: deletion.entityID),
+               prior.deletedAt > deletion.deletedAt { continue }
             let localNote = notepadStore.note(id: deletion.entityID)
-            let localMeta = try metadata.record(entityType: CloudSyncDomain.notepad.rawValue, entityID: deletion.entityID)
-            if let localNote, localMeta?.dirty == true, localNote.updatedAt > deletion.deletedAt {
+            if let localNote, localNote.updatedAt > deletion.deletedAt {
                 continue
             }
             if localNote != nil {
                 try notepadStore.deleteSyncedNote(id: deletion.entityID)
                 applied = true
             }
-            try metadata.removeRecord(entityType: CloudSyncDomain.notepad.rawValue, entityID: deletion.entityID)
-            try metadata.clearTombstone(entityType: CloudSyncDomain.notepad.rawValue, entityID: deletion.entityID)
+            try metadata.recordDeletion(entityType: CloudSyncDomain.notepad.rawValue, entityID: deletion.entityID,
+                                        deletedAt: deletion.deletedAt, recordName: deletion.recordName)
+            try metadata.markTombstoneSynced(entityType: CloudSyncDomain.notepad.rawValue, entityID: deletion.entityID)
         }
 
         return (applied, needsFollowUp)
