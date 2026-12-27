@@ -5,22 +5,15 @@ import Memory
 import Theme
 import ToolService
 
-struct LoadedMemoryTopic: Identifiable, Hashable {
-    let file: String
-    let content: String
-    var id: String { file }
-}
-
 @MainActor
 private struct DebouncedMarkdownAutosave: DynamicProperty {
     @Binding var draft: String
     @Binding var saved: String
-    var deleted: Binding<Bool> = .constant(false)
     let toast: SettingsToastModel
     let write: (String) throws -> Void
 
     private var needsSave: Bool {
-        !deleted.wrappedValue && draft != saved
+        draft != saved
     }
 
     func saveAfterDelay() async {
@@ -47,40 +40,23 @@ private struct DebouncedMarkdownAutosave: DynamicProperty {
 }
 
 private struct MarkdownDocumentHeader: View {
-    enum Action {
-        case delete(() -> Void)
-        case reset(() -> Void)
-    }
-
     let file: String
-    var onBack: (() -> Void)? = nil
     let revealInFinder: () -> Void
-    var action: Action? = nil
+    let reset: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 4) {
-            if let onBack {
-                SettingsSubpageHeader(title: file, onBack: onBack)
-                    .truncationMode(.middle)
-            } else {
-                Text(file)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(ThemeColor.kText)
-                    .fileNameLineLimit(1)
-                    .help(file)
-                Spacer(minLength: 8)
-            }
-
+            Text(file)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(ThemeColor.kText)
+                .fileNameLineLimit(1)
+            Spacer(minLength: 8)
             icon("folder", title: NSLocalizedString("在访达中显示", comment: ""), action: revealInFinder)
-            switch action {
-            case .delete(let delete):
-                icon("trash", title: NSLocalizedString("删除", comment: ""), action: delete)
-            case .reset(let reset):
+            if let reset {
                 icon("arrow.counterclockwise", title: NSLocalizedString("恢复默认人设模板", comment: ""), action: reset)
-            case nil:
-                EmptyView()
             }
         }
+        .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
     }
 
     private func icon(_ image: String, title: String, action: @escaping () -> Void) -> some View {
@@ -90,7 +66,7 @@ private struct MarkdownDocumentHeader: View {
     }
 }
 
-private struct SettingsMarkdownDocumentCard: View {
+private struct MarkdownEditor: View {
     var autosave: DebouncedMarkdownAutosave
     let placeholder: String
     let accessibilityLabel: String
@@ -99,7 +75,6 @@ private struct SettingsMarkdownDocumentCard: View {
 
     @State private var editorFocused = false
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         SettingsMultilineTextEditor(
@@ -113,15 +88,8 @@ private struct SettingsMarkdownDocumentCard: View {
         )
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .settingsCardSurface()
-        .clipShape(RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous))
-        .overlay {
-            if editorFocused {
-                RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous)
-                    .strokeBorder(SettingsPalette.focusBorder(scheme, contrast: contrast), lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-        }
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .settingsInputChrome(scheme: scheme, focused: editorFocused, cornerRadius: 12)
         .task(id: autosave.draft) {
             await autosave.saveAfterDelay()
         }
@@ -134,291 +102,88 @@ private struct SettingsMarkdownDocumentCard: View {
     }
 }
 
-// MARK: - Sub-Page: Soul (SOUL.md) Editor
-
-struct SoulEditorSubpage: View {
+struct MemoryManagerSubpage: View {
     @Bindable var app: AppModel
+    let first: AgentSettingsDeepLink
     let onBack: () -> Void
-
-    @State private var draft: String
-    @State private var savedContent: String
-    @State private var confirmingReset = false
-
-    init(app: AppModel, initialContent: String, onBack: @escaping () -> Void) {
-        self.app = app
-        self.onBack = onBack
-        _draft = State(initialValue: initialContent)
-        _savedContent = State(initialValue: initialContent)
-    }
 
     var body: some View {
         SettingsPageScaffold {
-            MarkdownDocumentHeader(
-                file: MarkdownMemoryFolder.soulName,
-                onBack: {
-                    autosave.flush()
-                    onBack()
-                },
-                revealInFinder: {
-                    autosave.flush()
-                    try? app.memory.ensureSoulExists(
-                        style: app.settings.agentPromptStyle.rawValue,
-                        customInstructions: app.settings.agentCustomInstructions
-                    )
-                    ToolService.revealInFinder(app.memory.soulURL)
-                },
-                action: .reset { confirmingReset = true }
-            )
+            SettingsSubpageHeader(title: first == .memory ? L10n.text("记忆") : L10n.text("人设"), onBack: onBack)
         } content: {
             SettingsPageScrollView {
-                SettingsMarkdownDocumentCard(
-                    autosave: autosave,
-                    placeholder: NSLocalizedString("编写 Asky 的性格与长期原则…", comment: ""),
-                    accessibilityLabel: NSLocalizedString("灵魂设定（SOUL.md）", comment: ""),
-                    accessibilityIdentifier: "soulMarkdownEditor",
-                    minEditorHeight: 280
-                )
+                ForEach([first, first == .memory ? .soul : .memory], id: \.self) { document in
+                    PersonalDocumentEditor(app: app, soul: document == .soul)
+                }
             }
         }
+    }
+}
+
+private struct PersonalDocumentEditor: View {
+    @Bindable var app: AppModel
+    let soul: Bool
+    @State private var draft = ""
+    @State private var saved = ""
+    @State private var disk = ""
+    @State private var confirmingReset = false
+
+    private var autosave: DebouncedMarkdownAutosave {
+        DebouncedMarkdownAutosave(draft: $draft, saved: $saved, toast: app.settingsToast) { value in
+            if soul {
+                try app.memory.writeSoul(value, ifMatching: disk)
+                disk = app.memory.readSoul()
+            } else {
+                try app.memory.saveEditedMemory(value, ifMatching: disk)
+                disk = app.memory.read()
+            }
+            app.refreshMemoryDocuments()
+            app.cloudSync.notifyLocalChange(.memory)
+        }
+    }
+
+    private func refresh() {
+        guard draft == saved else { return }
+        let latest = soul ? app.memory.readSoul() : app.memory.read()
+        guard latest != disk else { return }
+        disk = latest
+        saved = disk
+        draft = disk
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            MarkdownDocumentHeader(
+                file: soul ? MarkdownMemoryFolder.soulName : MarkdownMemoryFolder.indexName,
+                revealInFinder: {
+                    autosave.flush()
+                    ToolService.revealInFinder(soul ? app.memory.soulURL : app.memory.indexURL)
+                },
+                reset: soul ? { confirmingReset = true } : nil
+            )
+            MarkdownEditor(
+                autosave: autosave,
+                placeholder: soul ? L10n.text("编写 Asky 的性格与长期原则…") : L10n.text("长期记忆"),
+                accessibilityLabel: soul ? L10n.text("灵魂设定（SOUL.md）") : L10n.text("长期记忆"),
+                accessibilityIdentifier: soul ? "soulMarkdownEditor" : "memoryIndexEditor",
+                minEditorHeight: soul ? 208 : 152
+            )
+        }
+        .onAppear { refresh() }
+        .onChange(of: app.memoryRevision) { _, _ in refresh() }
         .appDialog(
             NSLocalizedString("恢复默认人设模板？", comment: ""),
             isPresented: $confirmingReset,
             message: NSLocalizedString("当前的 SOUL.md 内容将被替换为默认模板", comment: ""),
             buttons: [NSLocalizedString("恢复默认", comment: ""), NSLocalizedString("取消", comment: "")]
         ) { response in
-            if response == 0 {
-                resetToDefault()
-            }
-        }
-    }
-
-    private var autosave: DebouncedMarkdownAutosave {
-        DebouncedMarkdownAutosave(draft: $draft, saved: $savedContent, toast: app.settingsToast) {
-            try app.memory.writeSoul($0)
-            app.cloudSync.notifyLocalChange(.memory)
-        }
-    }
-
-    private func resetToDefault() {
-        let template = MarkdownMemoryFolder.defaultSoulTemplate(
-            style: app.settings.agentPromptStyle.rawValue,
-            customInstructions: app.settings.agentCustomInstructions
-        )
-        do {
-            try app.memory.writeSoul(template)
-            app.cloudSync.notifyLocalChange(.memory)
-            let reloaded = app.memory.readSoul()
-            savedContent = reloaded
-            draft = reloaded
-            app.settingsToast.showSuccess(NSLocalizedString("已恢复默认", comment: ""))
-        } catch {
-            app.settingsToast.showError(error.localizedDescription)
-        }
-    }
-}
-
-// MARK: - Sub-Page: Memory (MEMORY.md) Manager
-
-struct MemoryManagerSubpage: View {
-    @Bindable var app: AppModel
-    let onBack: () -> Void
-
-    @State private var indexDraft: String
-    @State private var savedIndex: String
-
-    init(app: AppModel, initialContent: String, onBack: @escaping () -> Void) {
-        self.app = app
-        self.onBack = onBack
-        _indexDraft = State(initialValue: initialContent)
-        _savedIndex = State(initialValue: initialContent)
-    }
-
-    var body: some View {
-        SettingsPageScaffold {
-            MarkdownDocumentHeader(
-                file: MarkdownMemoryFolder.indexName,
-                onBack: {
-                    autosave.flush()
-                    onBack()
-                },
-                revealInFinder: {
-                    autosave.flush()
-                    try? app.memory.ensureExists()
-                    ToolService.revealInFinder(app.memory.indexURL)
-                }
+            guard response == 0 else { return }
+            draft = MarkdownMemoryFolder.defaultSoulTemplate(
+                style: app.settings.agentPromptStyle.rawValue,
+                customInstructions: MarkdownMemoryFolder.customInstructions(in: draft)
             )
-        } content: {
-            SettingsPageScrollView {
-                SettingsMarkdownDocumentCard(
-                    autosave: autosave,
-                    placeholder: NSLocalizedString("记忆索引内容…", comment: ""),
-                    accessibilityLabel: NSLocalizedString("记忆索引（MEMORY.md）", comment: ""),
-                    accessibilityIdentifier: "memoryIndexEditor",
-                    minEditorHeight: 260
-                )
-            }
-        }
-    }
-
-    private var autosave: DebouncedMarkdownAutosave {
-        DebouncedMarkdownAutosave(draft: $indexDraft, saved: $savedIndex, toast: app.settingsToast) {
-            try app.memory.replaceFile(MarkdownMemoryFolder.indexName, content: $0)
-            app.cloudSync.notifyLocalChange(.memory)
-        }
-    }
-}
-
-// MARK: - Sub-Page: Topic Memory Files (Inline 2nd-Level View)
-
-struct MemoryTopicsSubpage: View {
-    @Bindable var app: AppModel
-    let onBack: () -> Void
-
-    @State private var topics: [LoadedMemoryTopic]
-
-    init(app: AppModel, initialTopics: [LoadedMemoryTopic], onBack: @escaping () -> Void) {
-        self.app = app
-        self.onBack = onBack
-        _topics = State(initialValue: initialTopics)
-    }
-
-    var body: some View {
-        if topics.count == 1, let topic = topics.first {
-            MemoryTopicDocumentCard(app: app, topic: topic, onBack: onBack, onMetadataChanged: reloadTopics)
-                .id(topic.file)
-        } else {
-            topicList
-        }
-    }
-
-    private var topicList: some View {
-        SettingsPageScaffold {
-            SettingsSubpageHeader(title: NSLocalizedString("主题记忆", comment: ""), onBack: onBack)
-        } content: {
-            SettingsPageScrollView {
-                if topics.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(NSLocalizedString("暂无主题记忆", comment: ""))
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(ThemeColor.kText)
-                        SettingsButton(NSLocalizedString("在访达中打开目录", comment: "")) {
-                            try? app.memory.ensureExists()
-                            ToolService.revealInFinder(app.memory.root)
-                        }
-                    }
-                    .settingsCardRow()
-                    .settingsCardSurface()
-                } else {
-                    ForEach(topics) { topic in
-                        MemoryTopicDocumentCard(app: app, topic: topic, onMetadataChanged: reloadTopics)
-                    }
-                }
-            }
-        }
-    }
-
-    private func reloadTopics() {
-        try? app.memory.ensureExists()
-        topics = app.memory.topicFiles().map { file in
-            LoadedMemoryTopic(file: file, content: app.memory.read(file))
-        }
-    }
-}
-
-private struct MemoryTopicDocumentCard: View {
-    @Bindable var app: AppModel
-    let file: String
-    let onBack: (() -> Void)?
-    let onMetadataChanged: () -> Void
-
-    @State private var draft: String
-    @State private var savedContent: String
-    @State private var savedDiskContent: String
-    @State private var deleted = false
-    @State private var confirmingDelete = false
-
-    init(
-        app: AppModel,
-        topic: LoadedMemoryTopic,
-        onBack: (() -> Void)? = nil,
-        onMetadataChanged: @escaping () -> Void
-    ) {
-        self.app = app
-        file = topic.file
-        self.onBack = onBack
-        self.onMetadataChanged = onMetadataChanged
-        _draft = State(initialValue: topic.content)
-        _savedContent = State(initialValue: topic.content)
-        _savedDiskContent = State(initialValue: topic.content)
-    }
-
-    var body: some View {
-        Group {
-            if onBack != nil {
-                SettingsPageScaffold {
-                    header
-                } content: {
-                    SettingsPageScrollView { editor }
-                }
-            } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    header
-                    editor
-                }
-            }
-        }
-        .appDialog(
-            NSLocalizedString("删除主题记忆？", comment: ""),
-            isPresented: $confirmingDelete,
-            message: String(format: NSLocalizedString("将移除 %@", comment: ""), file),
-            buttons: [NSLocalizedString("删除", comment: ""), NSLocalizedString("取消", comment: "")]
-        ) { response in
-            if response == 0 {
-                deleteTopic()
-            }
-        }
-    }
-
-    private var header: some View {
-        MarkdownDocumentHeader(
-            file: file,
-            onBack: onBack,
-            revealInFinder: {
-                autosave.flush()
-                ToolService.revealInFinder(app.memory.root.appendingPathComponent(file))
-            },
-            action: .delete { confirmingDelete = true }
-        )
-    }
-
-    private var editor: some View {
-        SettingsMarkdownDocumentCard(
-            autosave: autosave,
-            placeholder: NSLocalizedString("主题记忆内容…", comment: ""),
-            accessibilityLabel: file,
-            accessibilityIdentifier: "memoryTopicEditor-\(file)",
-            minEditorHeight: onBack == nil ? 180 : 260
-        )
-    }
-
-    private var autosave: DebouncedMarkdownAutosave {
-        DebouncedMarkdownAutosave(draft: $draft, saved: $savedContent, deleted: $deleted, toast: app.settingsToast) {
-            try app.memory.replaceFile(file, content: $0)
-            savedDiskContent = app.memory.read(file)
-            app.cloudSync.notifyLocalChange(.memory)
-        }
-    }
-
-    private func deleteTopic() {
-        do {
             autosave.flush()
-            try app.memory.deleteTopicFile(file, ifMatching: savedDiskContent)
-            deleted = true
-            app.cloudSync.notifyLocalChange(.memory)
-            onMetadataChanged()
-            app.settingsToast.showSuccess(NSLocalizedString("已删除", comment: ""))
-        } catch {
-            app.settingsToast.showError(error.localizedDescription)
+            if saved == draft { app.settingsToast.showSuccess(NSLocalizedString("已恢复默认", comment: "")) }
         }
     }
 }

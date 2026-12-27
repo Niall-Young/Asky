@@ -43,6 +43,10 @@ private actor PromptCapture {
         #expect(summarizer.isDue)
         let updated = await summarizer.run()
         #expect(updated)
+        let folder = MarkdownMemoryFolder(store)
+        let summary = try #require(folder.search("旅行规划").first { $0.file == "history/summary" })
+        #expect(summary.title == "Trip" && summary.day.count == 10)
+        #expect(folder.search("旅行规划", excludingConversationID: cid).isEmpty)
         let capturedUserPrompt = await captured.value
         #expect(capturedUserPrompt.contains("第1轮约束"))
         #expect(!capturedUserPrompt.contains("第6轮约束")) // Still inside the active window.

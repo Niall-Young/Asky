@@ -46,60 +46,10 @@ extension MarkdownMemoryFolder {
         try ensureExists()
         try Self.lock.withLock {
             let items = loadArchivedItemsLocked()
-            guard items.contains(where: { $0.id == item.id }) else {
-                throw EditError.notFound
-            }
-            let targetName = try Self.fileName(item.originalFile)
-            switch item.kind {
-            case .topicFile:
-                guard targetName != Self.indexName else { throw EditError.invalidFileName }
-                let existing = read(targetName)
-                if existing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    let normalized = item.content.hasSuffix("\n") ? item.content : item.content + "\n"
-                    try normalized.write(to: root.appendingPathComponent(targetName), atomically: true, encoding: .utf8)
-                } else {
-                    // Merge non-duplicate bullet lines from the archived file into the existing topic file.
-                    var merged = existing
-                    if !merged.hasSuffix("\n") { merged += "\n" }
-                    for rawLine in item.content.components(separatedBy: "\n") {
-                        let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
-                        guard trimmed.hasPrefix("- "), !merged.contains(trimmed) else { continue }
-                        merged += trimmed + "\n"
-                    }
-                    try merged.write(to: root.appendingPathComponent(targetName), atomically: true, encoding: .utf8)
-                }
-                let restoredMeta = Self.parseFrontmatter(from: item.content)
-                try update(Self.indexName) { index in
-                    guard !index.contains("(\(targetName))") else { return false }
-                    let summary = Self.oneLine(restoredMeta.description)
-                    let entry = "- [\(targetName)](\(targetName))" + (summary.isEmpty ? "" : " — \(summary)")
-                    return Self.append(entry, under: Self.topicsSection, in: &index)
-                }
-            case .entry:
-                let bullet = Self.oneLine(item.content)
-                guard !bullet.isEmpty else { throw EditError.empty }
-                if targetName == Self.indexName {
-                    let heading = Self.canonicalSection(item.section)
-                    try update(Self.indexName) { Self.append("- " + bullet, under: heading, in: &$0) }
-                } else {
-                    try update(targetName) { text in
-                        guard !text.contains(bullet) else { return false }
-                        if text.isEmpty {
-                            text = "# \(targetName.dropLast(3))\n\n"
-                        }
-                        if !text.hasSuffix("\n") { text += "\n" }
-                        text += "- \(bullet)\n"
-                        return true
-                    }
-                    try update(Self.indexName) { index in
-                        guard !index.contains("(\(targetName))") else { return false }
-                        return Self.append("- [\(targetName)](\(targetName))", under: Self.topicsSection, in: &index)
-                    }
-                }
-            }
+            guard let stored = items.first(where: { $0 == item }) else { throw EditError.notFound }
+            try importLocked(stored.content, now: now, section: stored.section)
             try removeArchiveItemLocked(id: item.id, from: item.archiveFile)
         }
-        MemorySemanticEngine.shared.invalidateAll(rootPath: root.path)
         return item
     }
 
@@ -271,34 +221,6 @@ extension MarkdownMemoryFolder {
             }
         }
         return removed
-    }
-
-    static func enclosingSectionHeading(before position: String.Index, in text: String) -> String? {
-        let prefix = text[..<position]
-        for line in prefix.components(separatedBy: "\n").reversed() {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("## ") {
-                return String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
-            }
-        }
-        return nil
-    }
-
-    private static func parseFrontmatter(from text: String) -> (description: String, keywords: [String]) {
-        guard let (block, _) = frontmatter(in: text) else { return ("", []) }
-        var desc = ""
-        var kws: [String] = []
-        for rawLine in block.components(separatedBy: "\n") {
-            guard let colon = rawLine.firstIndex(of: ":") else { continue }
-            let key = rawLine[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
-            let value = rawLine[rawLine.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-            if key == "description" { desc = value }
-            if key == "keywords" {
-                kws = value.split(whereSeparator: { $0 == "," || $0 == "、" || $0 == ";" })
-                    .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            }
-        }
-        return (desc, kws)
     }
 
     private static func archiveMonthFileName(for date: Date) -> String {

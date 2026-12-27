@@ -16,205 +16,28 @@ private func makeIsolatedMemoryEnv() throws -> (LocalStore, MemoryFolder, URL) {
 
 @Suite struct AlmaCrossLingualMemoryTests {
 
-    // MARK: - 1. Bilingual Frontmatter Prompt Enforcement
-
-    @Test func extractorAndConsolidatorPromptsMandateBilingualKeywords() {
-        for prompt in [MemoryExtractor.systemPrompt, MemoryConsolidator.systemPrompt] {
-            #expect(prompt.contains("4–6"))
-            #expect(prompt.contains("3–5"))
-            #expect(prompt.contains("燕麦奶"))
-            #expect(prompt.contains("oat milk"))
-        }
-    }
-
-    // MARK: - 2. Cross-Lingual Recall (Colloquial Chinese Query -> English Memory)
-
-    @Test func colloquialChineseQueryRecallsEnglishMemoryWithBilingualKeywords() async throws {
+    @Test func bilingualRecallDoesNotNeedTags() async throws {
         let (_, memory, root) = try makeIsolatedMemoryEnv()
         defer { try? FileManager.default.removeItem(at: root) }
-
-        try memory.add(
-            "User is lactose intolerant and prefers oat milk for coffee",
-            file: "habits.md",
-            description: "Dietary restrictions and daily beverage preferences",
-            type: .user,
-            keywords: ["coffee", "oat milk", "lactose", "咖啡", "燕麦奶", "乳糖不耐", "忌口", "牛奶"]
-        )
-        try memory.add(
-            "User is building a native macOS launcher in Swift 6",
-            file: "projects.md",
-            description: "Ongoing software projects",
-            type: .project,
-            keywords: ["Swift", "macOS", "launcher", "启动器", "开发", "项目", "桌面应用"]
-        )
-
-        let recalled = memory.relevantTopics(for: "帮我点杯拿铁有什么忌口吗")
-        #expect(recalled.first?.file == "habits.md")
-        #expect(recalled.first?.text.contains("lactose intolerant") == true)
-
-        let asyncRecalled = await memory.relevantTopicsAsync(for: "我喝咖啡能加牛奶吗")
-        #expect(asyncRecalled.first?.file == "habits.md")
-
-        let hits = memory.search(query: "乳糖不耐喝咖啡")
-        #expect(hits.contains { $0.file == "habits.md" && $0.snippet.contains("oat milk") })
-
-        let asyncHits = await memory.searchAsync("燕麦奶")
-        #expect(asyncHits.contains { $0.file == "habits.md" })
-
-        // Unrelated query must not produce false-positive topic pre-recall.
-        #expect(memory.relevantTopics(for: "今天天气怎么样").isEmpty)
+        try memory.add("I prefer oat milk in coffee")
+        try memory.add("My flight seat is always by the window")
+        try memory.add("我住在上海")
+        #expect(memory.search("拿铁有什么忌口").first?.snippet.contains("milk") == true)
+        #expect(await memory.searchAsync("出差订机票选座位").first?.snippet.contains("flight") == true)
+        #expect(memory.search("Shanghai").first?.snippet.contains("上海") == true)
+        #expect(memory.search("今天天气怎么样").isEmpty)
     }
 
-    @Test func pureChineseQueryRecallsLegacyEnglishOnlyMemoryWithoutChineseKeywords() async throws {
+    @Test func restoreReturnsOnlyToCore() throws {
         let (_, memory, root) = try makeIsolatedMemoryEnv()
         defer { try? FileManager.default.removeItem(at: root) }
-
-        // Simulate legacy English-only topic files containing zero CJK characters.
-        try memory.add(
-            "User is lactose intolerant and prefers oat milk",
-            file: "diet.md",
-            description: "Food and drink preferences",
-            type: .user,
-            keywords: ["coffee", "oat milk", "lactose"]
-        )
-        try memory.add(
-            "User prefers aisle seats on long-haul flights and quiet hotel rooms away from elevators",
-            file: "travel.md",
-            description: "Business travel preferences",
-            type: .feedback,
-            keywords: ["flight", "seat", "hotel", "aisle"]
-        )
-        try memory.add(
-            "User prefers concise Swift 6 code refactoring examples",
-            file: "coding.md",
-            description: "Software engineering style",
-            type: .feedback,
-            keywords: ["swift", "refactor", "architecture"]
-        )
-
-        let drinkTopics = await memory.relevantTopicsAsync(for: "帮我点杯拿铁能加牛奶吗，有什么忌口")
-        #expect(drinkTopics.first?.file == "diet.md")
-
-        let travelTopics = await memory.relevantTopicsAsync(for: "下周出差订机票选座位和酒店有什么偏好")
-        #expect(travelTopics.first?.file == "travel.md")
-
-        let codingSearch = await memory.searchAsync("重构这段代码风格")
-        #expect(codingSearch.contains { $0.file == "coding.md" })
-
-        // Unrelated query stays empty.
-        #expect(await memory.relevantTopicsAsync(for: "今天天气怎么样").isEmpty)
-    }
-
-    @Test @MainActor func mainThreadRecallDoesNotBlockAndStillRecallsCrossLingualMemory() throws {
-        let (_, memory, root) = try makeIsolatedMemoryEnv()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        try memory.add(
-            "User is lactose intolerant and prefers oat milk",
-            file: "habits.md",
-            description: "Dietary preferences",
-            type: .user,
-            keywords: ["coffee", "oat milk", "lactose", "咖啡", "燕麦奶", "乳糖不耐", "忌口", "牛奶"]
-        )
-
-        let recalled = memory.relevantTopics(for: "点咖啡有什么忌口")
-        #expect(recalled.first?.file == "habits.md")
-
-        let hits = memory.search(query: "牛奶忌口")
-        #expect(hits.contains { $0.file == "habits.md" })
-    }
-
-    @Test func cooperativePoolSyncCallsNeverBlockAndAsyncBatchedSearchWarmsCache() async throws {
-        let (_, memory, root) = try makeIsolatedMemoryEnv()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        for i in 1...12 {
-            try memory.add("User preference item \(i) about daily routine", file: "habits.md")
-        }
-        try memory.add(
-            "User is lactose intolerant and prefers oat milk for coffee",
-            file: "habits.md",
-            description: "Dietary preferences",
-            type: .user,
-            keywords: ["coffee", "oat milk", "lactose", "咖啡", "燕麦奶", "乳糖不耐", "忌口", "牛奶"]
-        )
-
-        // Sync calls from Swift's cooperative pool never block on NLEmbedding disk load and still hit via
-        // lexical + cross-lingual bridge + cached vectors.
-        let syncHits = memory.search("帮我点杯拿铁有什么忌口")
-        #expect(syncHits.contains { $0.file == "habits.md" && $0.snippet.contains("oat milk") })
-
-        // Async GCD-offloaded call computes batched per-file NLEmbedding vectors and populates the cache.
-        let asyncHits = await memory.searchAsync("帮我点杯拿铁有什么忌口")
-        #expect(asyncHits.contains { $0.file == "habits.md" && $0.snippet.contains("oat milk") })
-
-        // Follow-up sync call immediately leverages the warmed cache without blocking.
-        let warmTopics = memory.relevantTopics(for: "帮我点杯拿铁有什么忌口")
-        #expect(warmTopics.first?.file == "habits.md")
-    }
-
-    // MARK: - 3. 30-Day .archive/YYYY-MM.md Soft Archiving & Restore
-
-    @Test func consolidationSoftArchivesRetiredTopicsAndEntriesAndRestoresThem() async throws {
-        let (store, memory, root) = try makeIsolatedMemoryEnv()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let dec2026 = Date(timeIntervalSince1970: 1_798_156_800) // 2026-12-25T00:00:00Z
-        try memory.add("User lives in Shanghai", section: "About Me", now: dec2026)
-        try memory.add("User drinks oat milk lattes", section: "Preferences", now: dec2026)
-        try memory.add(
-            "User is migrating legacy service Alpha",
-            file: "legacy.md",
-            description: "Legacy migration notes",
-            type: .project,
-            keywords: ["Alpha", "migration", "旧服务", "迁移"],
-            now: dec2026
-        )
-        try memory.add(
-            "User is building Asky memory",
-            file: "projects.md",
-            description: "Active projects",
-            type: .project,
-            keywords: ["Asky", "memory", "记忆", "项目"],
-            now: dec2026
-        )
-
-        let address = try #require(MemoryLineAddress.entries(in: memory.read(), file: "MEMORY.md").first?.id)
-        MemoryConsolidator.markDirty(store)
-        var consolidator = MemoryConsolidator(store: store, memory: memory) { _, _ in
-            #"{"ops":[{"op":"retire","file":"MEMORY.md","target":"\#(address)"}]}"#
-        }
-        consolidator.minInterval = 0
-        #expect(await consolidator.run(now: dec2026))
-
-        try memory.deleteTopicFile("legacy.md", now: dec2026)
-        // Retired topic file is removed from active topics, but preserved in Memory/.archive/2026-12.md.
-        #expect(memory.topicFiles() == ["projects.md"])
-        let archiveFile = memory.archiveDirectoryURL.appendingPathComponent("2026-12.md")
-        #expect(FileManager.default.fileExists(atPath: archiveFile.path))
-
-        let archived = memory.listArchived(now: dec2026)
-        let retiredTopic = try #require(archived.first { $0.kind == .topicFile && $0.originalFile == "legacy.md" })
-        #expect(retiredTopic.content.contains("User is migrating legacy service Alpha"))
-
-        let retiredEntry = try #require(archived.first { $0.kind == .entry && $0.originalFile == "MEMORY.md" })
-        #expect(retiredEntry.content.contains("User lives in Shanghai"))
-        #expect(retiredEntry.section == "About Me")
-
-        // Archived items must never pollute active search or topic recall.
-        #expect(memory.search("legacy service Alpha").isEmpty)
-
-        // Restore retired topic file and verify active file + MEMORY.md index registration.
-        try memory.restoreArchived(id: retiredTopic.id, now: dec2026)
-        #expect(memory.topicFiles().contains("legacy.md"))
-        #expect(memory.read("legacy.md").contains("User is migrating legacy service Alpha"))
-        #expect(memory.read().contains("[legacy.md](legacy.md)"))
-
-        // Restore retired entry back into MEMORY.md under About Me.
-        try memory.restoreArchived(retiredEntry, now: dec2026)
-        #expect(memory.read().contains("- Fact: User lives in Shanghai"))
-        #expect(memory.listArchived(now: dec2026).isEmpty)
-        #expect(!FileManager.default.fileExists(atPath: archiveFile.path))
+        try memory.add("Aurora", file: "work.md")
+        try memory.remove("Aurora")
+        #expect(memory.search("Aurora").isEmpty)
+        let item = try #require(memory.listArchived().first)
+        try memory.restoreArchived(item)
+        #expect(memory.read().contains("Fact: Aurora"))
+        #expect(memory.listArchived().isEmpty)
     }
 
     @Test func softArchiveAutoPurgesRecordsOlderThan30Days() throws {

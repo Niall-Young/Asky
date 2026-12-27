@@ -935,9 +935,6 @@
 "恢复默认人设模板" = "Restaurar plantilla de persona predeterminada";
 "恢复默认人设模板？" = "¿Restaurar la plantilla de persona predeterminada?";
 "当前的 SOUL.md 内容将被替换为默认模板" = "El contenido actual de SOUL.md se reemplazará por la plantilla predeterminada";
-"记忆索引内容…" = "Contenido del índice de memoria";
-"记忆索引（MEMORY.md）" = "Índice de memoria (MEMORY.md)";
-"主题记忆内容…" = "Contenido de la memoria del tema";
 "正在回复自己" = "Respondiendo a ti mismo";
 "正在回复 Asky" = "Respondiendo a Asky";
 "正在回复" = "Respondiendo";
@@ -954,13 +951,7 @@
 "缩小" = "Alejar";
 "重置缩放" = "Restablecer zoom";
 "性格与原则" = "Tono y principios";
-"长期记忆索引" = "Índice de memoria";
-"主题记忆" = "Temas";
-"已归档 %d 份主题" = "%d temas archivados";
-"按主题自动归档" = "Archivado por tema";
-"暂无主题记忆" = "Aún no hay memorias por tema";
 "在访达中打开目录" = "Abrir carpeta en Finder";
-"删除主题记忆？" = "¿Eliminar memoria del tema?";
 "代码块" = "Bloque de código";
 "[图片]" = "[Imagen]";
 "思考强度" = "Nivel de razonamiento";
@@ -1112,7 +1103,6 @@
 "未找到文件夹" = "No se encontraron carpetas";
 "尚未连接备忘录" = "Notas sin conectar";
 "未找到" = "No encontrado";
-"将移除 %@" = "Se eliminará %@";
 "不会自动生效，可复制后移除" = "No se aplica automáticamente; cópialo y elimínalo si quieres";
 "新版本 %@ 已就绪" = "La versión %@ está lista";
 
@@ -1823,3 +1813,4 @@
 "语音服务返回了无效结果" = "Respuesta no válida del servicio de voz";
 "未检测到语音" = "No se detectó voz";
 "无法处理录音，请重试" = "No se pudo procesar el audio. Inténtalo de nuevo";
+"长期记忆" = "Memoria a largo plazo";

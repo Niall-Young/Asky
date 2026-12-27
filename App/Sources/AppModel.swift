@@ -1,5 +1,4 @@
 import AppKit
-import Security
 import os
 import Contracts
 import LocalStore
@@ -586,6 +585,19 @@ final class AppModel {
         return hasBrowserBookmarks ? .authorized : .denied
     }
 
+    @ObservationIgnored private var readingSoul = false
+    private(set) var memoryRevision = 0
+
+    func refreshMemoryDocuments() {
+        memoryRevision &+= 1
+        guard let soul = try? String(contentsOf: memory.soulURL, encoding: .utf8) else { return }
+        let custom = MemoryFolder.customInstructions(in: soul)
+        guard settings.agentCustomInstructions != custom else { return }
+        readingSoul = true
+        defer { readingSoul = false }
+        settings.agentCustomInstructions = custom
+    }
+
     var settings: AppSettings {
         didSet {
             guard settings != oldValue else { return }
@@ -609,10 +621,17 @@ final class AppModel {
             if settings.conversationRetention != oldValue.conversationRetention {
                 Task { await maintainConversationHistory() }
             }
-            if settings.agentPromptStyle != oldValue.agentPromptStyle
-                || settings.agentCustomInstructions != oldValue.agentCustomInstructions {
-                try? memory.syncSoulFromSettings(style: settings.agentPromptStyle.rawValue,
-                                                 customInstructions: settings.agentCustomInstructions)
+            if !readingSoul && (settings.agentPromptStyle != oldValue.agentPromptStyle
+                || settings.agentCustomInstructions != oldValue.agentCustomInstructions) {
+                do {
+                    let changed = settings.agentCustomInstructions != oldValue.agentCustomInstructions
+                    let custom = changed ? settings.agentCustomInstructions : MemoryFolder.customInstructions(in: memory.readSoul())
+                    try memory.syncSoulFromSettings(style: settings.agentPromptStyle.rawValue, customInstructions: custom)
+                    memoryRevision &+= 1
+                    cloudSync.notifyLocalChange(.memory)
+                } catch {
+                    settingsToast.showError(error.localizedDescription)
+                }
             }
             if settings.memoryExtractionPaused != oldValue.memoryExtractionPaused {
                 refreshMemoryMaintenanceHealth()
@@ -1013,7 +1032,6 @@ final class AppModel {
         memory.migrateLegacy(store)
         let initialSettings = reader.load()
         try? memory.ensureSoulExists(style: initialSettings.agentPromptStyle.rawValue, customInstructions: initialSettings.agentCustomInstructions)
-        memory.migrateLegacyChineseTemplatesIfNeeded()
         let instances = MCPInstanceStore(store)
         let disabledSources = OSAllocatedUnfairLock(initialState: savedPreferences.disabledFeatureSources)
         disabledFeatureSources = disabledSources
@@ -1095,6 +1113,7 @@ final class AppModel {
         }
         configureVoiceRecognition()
         registerLocalFaviconProvider()
+        refreshMemoryDocuments()
         Self.active = self
     }
 
@@ -1102,7 +1121,10 @@ final class AppModel {
         Task { [exchange] in await ToolService.prefetchLauncherCurrency(service: exchange) }
         let settingsReader = SettingsReader(store: store)
         let notifyMemorySync: @Sendable () -> Void = { [weak self] in
-            Task { @MainActor in self?.cloudSync.notifyLocalChange(.memory) }
+            Task { @MainActor in
+                self?.refreshMemoryDocuments()
+                self?.cloudSync.notifyLocalChange(.memory)
+            }
         }
         await native.register(into: tools, memory: memory,
                               defaultSoulStyle: { settingsReader.load().agentPromptStyle.rawValue },
@@ -1218,118 +1240,21 @@ final class AppModel {
                 memory: memory,
                 memoryEnabled: shouldRunMemory,
                 force: force,
-                onMemoryChange: { [weak self] in self?.cloudSync.notifyLocalChange(.memory) }
+                onMemoryChange: { [weak self] in
+                    self?.refreshMemoryDocuments()
+                    self?.cloudSync.notifyLocalChange(.memory)
+                }
             ) { @MainActor [weak self] in
                 guard let self, let cfg = self.modelConfiguration else {
                     return .missingModelConfig
                 }
-                return await self.resolveBackgroundCompletion(for: cfg)
+                return await self.resolveBackgroundCompletion(for: cfg, fastModel: self.modelProfileCatalog.activeProfile?.fastModel(for: cfg))
             }
         }
     }
 
     func retryMemoryMaintenanceNow() {
         runMemoryMaintenance(force: true)
-    }
-
-    typealias BackgroundCompletion = @Sendable (String, String, Int) async throws -> String
-
-    enum BackgroundCompletionResolution: Sendable {
-        case ready(BackgroundCompletion)
-        case missingModelConfig
-        case keychainInteractionBlocked
-        case requestFailed(String)
-    }
-
-    // File-based login Keychain ACLs can still prompt despite a noninteractive LAContext.
-    // Check the running process, since a rebuild can replace the bundle on disk.
-    private nonisolated static let canReadBackgroundCredential: Bool = {
-        #if DEBUG
-        let expectedID = ToolService.debugBundleID
-        #else
-        let expectedID = ToolService.releaseBundleID
-        #endif
-        let rule = #"identifier "\#(expectedID)" and anchor apple generic and certificate leaf[subject.OU] = "V8GVW783CK" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"#
-        var code: SecCode?
-        var requirement: SecRequirement?
-        guard SecCodeCopySelf([], &code) == errSecSuccess, let code,
-              SecRequirementCreateWithString(rule as CFString, [], &requirement) == errSecSuccess,
-              let requirement else { return false }
-        return SecCodeCheckValidity(code, [], requirement) == errSecSuccess
-    }()
-
-    func resolveBackgroundCompletion(for cfg: ModelConfiguration) async -> BackgroundCompletionResolution {
-        if cfg.localProvider != nil {
-            do {
-                let config = try await launchConfiguration(for: cfg)
-                return .ready { system, user, _ in
-                    try await NativeModelClient().backgroundReply(config: config, system: system, user: user)
-                }
-            } catch {
-                return .requestFailed(error.localizedDescription)
-            }
-        }
-        let keychain = keychain
-        enum KeyReadOutcome: Sendable {
-            case found(String)
-            case missing
-            case interactionBlocked
-            case failed(String)
-        }
-        let outcome = await Task.detached(operation: { () -> KeyReadOutcome in
-            guard Self.canReadBackgroundCredential else { return .interactionBlocked }
-            do {
-                guard let key = try keychain.read(account: cfg.credentialRef, allowInteraction: false),
-                      !key.isEmpty else {
-                    return .missing
-                }
-                return .found(key)
-            } catch let error as Keychain.KeychainError where error.requiresAuthentication {
-                return .interactionBlocked
-            } catch {
-                return .failed(error.localizedDescription)
-            }
-        }).value
-        switch outcome {
-        case .found(let key):
-            let client = ChatCompletionClient(baseURL: cfg.baseURL, model: cfg.modelName, apiKey: key)
-            return .ready { system, user, limit in
-                try await client.complete(system: system, user: user, maxTokens: limit)
-            }
-        case .missing:
-            return .missingModelConfig
-        case .interactionBlocked:
-            return .keychainInteractionBlocked
-        case .failed(let message):
-            return .requestFailed(message)
-        }
-    }
-
-    func backgroundCompletion(for cfg: ModelConfiguration) async -> BackgroundCompletion? {
-        let shouldRecord = !settings.memoryExtractionPaused && settings.enabledSources.contains(.memory)
-        let resolution = await resolveBackgroundCompletion(for: cfg)
-        switch resolution {
-        case .ready(let completion):
-            return completion
-        case .keychainInteractionBlocked:
-            if shouldRecord {
-                try? memoryHealthStore.recordStatus(.keychainInteractionBlocked)
-                refreshMemoryMaintenanceHealth()
-            }
-            return nil
-        case .missingModelConfig:
-            if shouldRecord {
-                try? memoryHealthStore.recordStatus(.missingModelConfig)
-                refreshMemoryMaintenanceHealth()
-            }
-            return nil
-        case .requestFailed(let message):
-            if shouldRecord {
-                try? memoryHealthStore.recordStatus(.requestFailed(message))
-                refreshMemoryMaintenanceHealth()
-            }
-            return nil
-        }
     }
 
     // MARK: Agent runtime

@@ -148,7 +148,9 @@ final class AppSettingsSyncBridge: CloudSyncSettingsBridge {
                 settings.approvalMode = mode
             }
             if let v = sanitized.agentPromptStyleID { settings.agentPromptStyleID = v }
-            if let v = sanitized.agentCustomInstructions { settings.agentCustomInstructions = v }
+            if self.controller?.preferences.syncMemory != true, let v = sanitized.agentCustomInstructions {
+                settings.agentCustomInstructions = v
+            }
             if let v = sanitized.conversationRetentionDays { settings.conversationRetentionDays = v }
             if let v = sanitized.calculatorHistoryRetentionDays { settings.calculatorHistoryRetentionDays = v }
             if let v = sanitized.clipboardRetentionHours { settings.clipboardRetentionHours = v }
@@ -468,6 +470,9 @@ final class CloudSyncController {
 
     private func handleRemoteChangesApplied(_ domains: Set<CloudSyncDomain>) {
         guard let app else { return }
+        if domains.contains(.memory) {
+            withRemoteSyncGuard { app.refreshMemoryDocuments() }
+        }
         if domains.contains(.notepad) {
             Task { await app.notepadModel.reloadFromStore() }
         }

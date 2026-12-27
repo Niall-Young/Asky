@@ -34,7 +34,7 @@ private func conversation(_ s: LocalStore, _ texts: [(String, String)]) throws -
         #expect(await calls.prompts.isEmpty && ExtractionQueue(s).count == 1)
         extractor.minIdle = 0
         #expect(await extractor.run() == ["以后都用中文回复我"])
-        #expect(m.read().contains("## Preferences\n- Rule: 以后都用中文回复我"))
+        #expect(m.read().range(of: #"^- \[\d{4}-\d{2}-\d{2}\] Rule: 以后都用中文回复我"#, options: .regularExpression) != nil)
         #expect(ExtractionQueue(s).count == 0 && s.setting(MemoryConsolidator.dirtyKey) == "1")
 
         // Re-queue without new messages: no model call.
@@ -47,7 +47,7 @@ private func conversation(_ s: LocalStore, _ texts: [(String, String)]) throws -
         try ExtractionQueue(s).enqueue("conversation:\(cid)")
         #expect(await extractor.run().isEmpty)
         let second = try #require(await calls.prompts.last)
-        #expect(second.contains("Orion") && !second.contains("User: 以后都用中文回复我") && second.contains("- Rule: 以后都用中文回复我"))
+        #expect(second.contains("Orion") && !second.contains("User: 以后都用中文回复我") && second.contains("Rule: 以后都用中文回复我"))
         #expect(m.read().components(separatedBy: "以后都用中文回复我").count == 2)
     }
 
@@ -86,11 +86,11 @@ private func conversation(_ s: LocalStore, _ texts: [(String, String)]) throws -
         #expect(m.context() == nil)
     }
 
-    @Test func editsIndexAndTopicFilesByExactText() async throws {
+    @Test func editsCoreByExactTextAndAcceptsLegacyPayloads() async throws {
         let s = try LocalStore(inMemoryWithRoot: FileManager.default.temporaryDirectory)
         let m = tempMemoryFolder()
         try m.add("用户住在上海", section: "关于我")
-        try m.add("用户在做 Orion 项目", file: "projects.md", description: "长期项目")
+        try m.add("用户在做 Orion 项目", file: "projects.md")
         try m.add("用户的生日是 3 月 2 日", section: "关于我")
         _ = try conversation(s, [("user", "我上个月搬到杭州了，Orion 项目也结束了，女儿今年上小学")])
         let calls = Calls()
@@ -104,12 +104,11 @@ private func conversation(_ s: LocalStore, _ texts: [(String, String)]) throws -
         }
         extractor.minIdle = 0
         #expect(await extractor.run() == ["用户住在杭州", "用户的女儿今年上小学"])
-        // Topic files are shown to the model so it can edit them.
-        #expect(await calls.prompts.first?.contains("Memory file projects.md:") == true)
+        #expect(await calls.prompts.first?.contains("projects.md") == false)
         let index = m.read()
-        #expect(index.contains("- Fact: 用户住在杭州") && !index.contains("上海") && index.contains("生日"))
-        #expect(index.contains("- [family.md](family.md) — 家人与亲友"))
-        #expect(m.read("projects.md").contains("Orion") && m.read("family.md").contains("- Fact: 用户的女儿今年上小学"))
+        #expect(index.contains("Fact: 用户住在杭州") && !index.contains("上海") && index.contains("生日"))
+        #expect(!index.contains("family.md"))
+        #expect(m.read("projects.md").contains("Orion") && m.read("family.md").contains("Fact: 用户的女儿今年上小学"))
     }
 
     @Test func promptExcludesVolatileSystemState() {

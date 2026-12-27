@@ -9,39 +9,32 @@ func memoryError(_ e: Error) -> Error {
     case .notFound?: ToolError(.targetNotFound, CoreLocalization.text("该记忆文件里没有这段文字，请按文件中的原文填写"))
     case .ambiguous?: ToolError(.ambiguousTarget, CoreLocalization.text("这段文字在记忆文件里出现了多次，请多带一些上下文"))
     case .empty?: ToolError(.invalidArguments, CoreLocalization.text("内容不能为空"))
-    case .invalidFileName?: ToolError(.invalidArguments, CoreLocalization.text("文件名只能是 MEMORY.md 或小写英文短名，如 projects.md"))
+    case .invalidFileName?: ToolError(.invalidArguments, CoreLocalization.text("memory.invalidFile"))
     case nil: e
     }
 }
 
-private let fileProp: JSONValue = ["type": "string", "description": .string(CoreLocalization.text("记忆文件名；省略或 MEMORY.md 表示索引，主题文件如 projects.md"))]
-
-/// Reads one topic file listed in the memory index. The index itself is already in every conversation's context.
 public struct MemoryReadTool: ToolAdapter {
     let memory: MemoryFolder
     public init(_ memory: MemoryFolder) { self.memory = memory }
     public var definition: ToolDefinition {
-        ToolDefinition(name: "memory_read", summary: CoreLocalization.text("读取记忆索引中列出的主题文件全文"),
-                       inputSchema: Args.schema(["file": fileProp], required: ["file"]),
+        ToolDefinition(name: "memory_read", summary: CoreLocalization.text("memory.read"),
+                       inputSchema: Args.schema([:], required: []),
                        source: .memory, effect: .read, confirmation: .never, externallyExposable: true)
     }
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
         let name: String
         do { name = try MemoryFolder.fileName(a["file"]?.stringValue) } catch { throw memoryError(error) }
         let text = memory.read(name)
-        guard !text.isEmpty else {
-            throw ToolError(.targetNotFound, CoreLocalization.text("没有这个记忆文件；现有主题文件：") + memory.topicFiles().joined(separator: "、"))
-        }
-        return AdapterOutput(output: ["file": .string(name), "text": .string(String(text.prefix(MemoryFolder.maxTopicCharacters)))])
+        return AdapterOutput(output: ["file": .string(name), "text": .string(MemoryExtractionSanitizer.fencedHeader + text)])
     }
 }
 
-/// Searches across `MEMORY.md` and all topic files by keyword, returning matching snippets.
 public struct MemorySearchTool: ToolAdapter {
     let memory: MemoryFolder
     public init(_ memory: MemoryFolder) { self.memory = memory }
     public var definition: ToolDefinition {
-        ToolDefinition(name: "memory_search", summary: CoreLocalization.text("按关键词搜索记忆索引与全部主题文件中的相关片段"),
+        ToolDefinition(name: "memory_search", summary: CoreLocalization.text("memory.search"),
                        inputSchema: Args.schema([
                         "query": ["type": "string", "description": .string(CoreLocalization.text("memory.search.query"))],
                         "limit": ["type": "integer", "description": .string(CoreLocalization.text("最多返回条数，默认 8"))]
@@ -49,20 +42,28 @@ public struct MemorySearchTool: ToolAdapter {
                        source: .memory, effect: .read, confirmation: .never, externallyExposable: true)
     }
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
+        try await execute(a, requestID: "", origin: .launcher)
+    }
+
+    public func execute(_ a: JSONValue, requestID: String, origin: CallerOrigin) async throws -> AdapterOutput {
         let query = try Args.requiredString(a, "query")
         let limit = Args.int(a["limit"], default: 8, max: 20)
-        let hits = memory.search(query, limit: limit)
-        let items: [JSONValue] = hits.map { hit in
-            ["file": .string(hit.file), "line": .number(Double(hit.lineNumber)), "snippet": .string(hit.snippet)]
+        let session: String?
+        let includeHistory: Bool
+        switch origin {
+        case .agent(let id): session = id; includeHistory = true
+        case .launcher: session = nil; includeHistory = true
+        case .mcp: session = nil; includeHistory = false
         }
-        return AdapterOutput(output: [
-            "hits": .array(items),
-            "topicFiles": .array(memory.topicFiles().map(JSONValue.string))
-        ])
+        let hits = await memory.searchAsync(query, limit: limit, excludingConversationID: session, includeHistory: includeHistory && MemoryWriteContext.allowsHistory)
+        let items: [JSONValue] = hits.map { hit in
+            ["file": .string(hit.file), "line": .number(Double(hit.lineNumber)), "date": .string(hit.day),
+             "title": .string(hit.title), "snippet": .string(MemoryExtractionSanitizer.fencedHeader + hit.snippet)]
+        }
+        return AdapterOutput(output: ["hits": .array(items)])
     }
 }
 
-/// Appends something the user explicitly asked Asky to remember. Inferred saves only become suggestions.
 public struct MemorySaveTool: ToolAdapter {
     static let maxBatchItems = 20
 
@@ -70,9 +71,6 @@ public struct MemorySaveTool: ToolAdapter {
         let content: String
         let file: String
         let section: String?
-        let description: String?
-        let type: MemoryFolder.MemoryType?
-        let keywords: [String]
     }
 
     let memory: MemoryFolder
@@ -85,14 +83,6 @@ public struct MemorySaveTool: ToolAdapter {
     private static var singleItemProperties: [String: JSONValue] {
         [
             "content": ["type": "string", "description": .string(CoreLocalization.text("一句完整、可独立理解的陈述，例如「用户的常用机场是浦东」"))],
-            "file": fileProp,
-            "section": ["type": "string", "enum": .array(MemoryFolder.sections.map(JSONValue.string)),
-                        "description": .string(CoreLocalization.format("写入 MEMORY.md 时的分组：%@（稳定事实）或%@", MemoryFolder.sections[0], MemoryFolder.sections[1]))],
-            "description": ["type": "string", "description": .string(CoreLocalization.text("新建主题文件时，一句话说明它记什么，会登记到索引"))],
-            "type": ["type": "string", "enum": .array(MemoryFolder.MemoryType.allCases.map { .string($0.rawValue) }),
-                     "description": .string(CoreLocalization.text("新建主题文件时的分类：user（身份事实）、feedback（纠正与做事偏好）、project（持续事项）、reference（外部参考指针）"))],
-            "keywords": ["type": "array", "items": ["type": "string"],
-                         "description": .string(CoreLocalization.text("可选检索关键词列表，方便后续按话题自动召回"))]
         ]
     }
 
@@ -105,7 +95,7 @@ public struct MemorySaveTool: ToolAdapter {
         ]
         return ToolDefinition(
             name: "memory_save",
-            summary: CoreLocalization.text("把用户明确要求记住的信息追加到记忆索引或主题文件"),
+            summary: CoreLocalization.text("memory.save"),
             inputSchema: Args.schema(props, required: []),
             source: .memory, effect: .write, writeKind: .create, confirmation: .createDirectOtherwiseConfirm,
             externallyExposable: true
@@ -122,11 +112,7 @@ public struct MemorySaveTool: ToolAdapter {
         let name: String
         do { name = try MemoryFolder.fileName(rawFile) } catch { throw memoryError(error) }
         let section = item["section"]?.stringValue ?? parent?["section"]?.stringValue
-        let description = item["description"]?.stringValue ?? parent?["description"]?.stringValue
-        let rawType = item["type"]?.stringValue ?? parent?["type"]?.stringValue
-        let type = rawType.flatMap { MemoryFolder.MemoryType(rawValue: $0.lowercased()) }
-        let keywords = (item["keywords"]?.arrayValue ?? parent?["keywords"]?.arrayValue)?.compactMap(\.stringValue) ?? []
-        return Entry(content: content, file: name, section: section, description: description, type: type, keywords: keywords)
+        return Entry(content: content, file: name, section: section)
     }
 
     private func parseEntries(_ a: JSONValue) throws -> [Entry] {
@@ -142,18 +128,9 @@ public struct MemorySaveTool: ToolAdapter {
         return [try parseEntry(a)]
     }
 
-    private static func uniqueFiles(from entries: [Entry]) -> [String] {
-        var seen: Set<String> = []
-        var ordered: [String] = []
-        for entry in entries where seen.insert(entry.file).inserted {
-            ordered.append(entry.file)
-        }
-        return ordered
-    }
-
     public func preview(_ a: JSONValue) async throws -> ConfirmationPreview {
         let entries = try parseEntries(a)
-        let files = Self.uniqueFiles(from: entries)
+        let files = [MemoryFolder.indexName]
         let target = "记忆 " + files.joined(separator: "、")
         let limit = entries.count > 1 ? 120 : 300
         let changes = entries.map { "添加：" + String($0.content.prefix(limit)) }
@@ -166,6 +143,7 @@ public struct MemorySaveTool: ToolAdapter {
 
     public func execute(_ a: JSONValue, requestID: String, origin: CallerOrigin) async throws -> AdapterOutput {
         let entries = try parseEntries(a)
+        for entry in entries { try origin.validateMemory(entry.content) }
         var anyAdded = false
         for entry in entries {
             do {
@@ -173,9 +151,7 @@ public struct MemorySaveTool: ToolAdapter {
                     entry.content,
                     section: entry.section,
                     file: entry.file,
-                    description: entry.description,
-                    type: entry.type,
-                    keywords: entry.keywords, provenanceSource: origin.memorySource(for: entry.content),
+                    provenanceSource: origin.memorySource(for: entry.content),
                     isExplicitUserRequest: MemoryWriteContext.userRequested
                 )
                 if added { anyAdded = true }
@@ -184,15 +160,15 @@ public struct MemorySaveTool: ToolAdapter {
             }
         }
         if anyAdded { onMutation?() }
-        let files = Self.uniqueFiles(from: entries)
-        let primaryFile = files.count == 1 ? files[0] : MemoryFolder.indexName
+        let files = [MemoryFolder.indexName]
         let savedItems: [JSONValue] = entries.map { entry in
             ["file": .string(entry.file), "content": .string(entry.content)]
         }
         return AdapterOutput(
             output: [
                 "saved": true,
-                "file": .string(primaryFile),
+                "file": .string(MemoryFolder.indexName),
+                "journaled": .number(Double(entries.filter { MemoryEphemeralDetector.isEphemeralProgress($0.content) }.count)),
                 "files": .array(files.map(JSONValue.string)),
                 "count": .number(Double(entries.count)),
                 "items": .array(savedItems)
@@ -204,7 +180,7 @@ public struct MemorySaveTool: ToolAdapter {
     public func readback(_ a: JSONValue, output: AdapterOutput?) async -> JSONValue? {
         guard let entries = try? parseEntries(a), !entries.isEmpty else { return nil }
         for entry in entries {
-            guard memory.read(entry.file).contains(MemoryLineKindParser.parse(MemoryExtractionSanitizer.unstamped(entry.content)).body) else { return nil }
+            guard memory.containsStoredMemory(entry.content) else { return nil }
         }
         return ["saved": true, "count": .number(Double(entries.count))]
     }
@@ -221,8 +197,7 @@ public struct MemoryCorrectTool: ToolAdapter {
     }
     public var definition: ToolDefinition {
         ToolDefinition(name: "memory_correct", summary: CoreLocalization.text("按用户的纠正修改记忆文件中的一段文字"),
-                       inputSchema: Args.schema(["file": fileProp,
-                                                 "old": ["type": "string", "description": .string(CoreLocalization.text("该文件中原样出现的旧文字"))],
+                       inputSchema: Args.schema(["old": ["type": "string", "description": .string(CoreLocalization.text("该文件中原样出现的旧文字"))],
                                                  "content": ["type": "string", "description": .string(CoreLocalization.text("替换后的完整陈述"))]],
                                                 required: ["old", "content"]),
                        source: .memory, effect: .write, writeKind: .modify, confirmation: .explicitDirectOtherwiseConfirm,
@@ -243,17 +218,20 @@ public struct MemoryCorrectTool: ToolAdapter {
         let name: String
         let before: String
         let after: String
+        let corrected: Bool
         do {
             name = try MemoryFolder.fileName(a["file"]?.stringValue)
             before = memory.read(name)
             let content = try Args.requiredString(a, "content")
-            try memory.replace(try Args.requiredString(a, "old"), with: content, file: name, provenanceSource: origin.memorySource(for: content))
+            try origin.validateMemory(content)
+            corrected = try memory.replace(try Args.requiredString(a, "old"), with: content, file: name, provenanceSource: origin.memorySource(for: content))
             after = memory.read(name)
         } catch { throw memoryError(error) }
         onMutation?()
         return AdapterOutput(
             output: [
-                "corrected": true,
+                "corrected": .bool(corrected),
+                "journaled": .bool(!corrected),
                 "file": .string(name),
                 "before": .string(before),
                 "after": .string(after),
@@ -264,9 +242,9 @@ public struct MemoryCorrectTool: ToolAdapter {
     public func readback(_ a: JSONValue, output: AdapterOutput?) async -> JSONValue? {
         guard let name = output?.targets.first?.identifier, let content = a["content"]?.stringValue else { return nil }
         let current = memory.read(name)
-        guard current.contains(MemoryLineKindParser.parse(MemoryExtractionSanitizer.unstamped(content)).body) else { return nil }
+        guard memory.containsStoredMemory(content) else { return nil }
         var fields: [String: JSONValue] = [
-            "corrected": true,
+            "corrected": output?.output["corrected"] ?? true,
             "file": .string(name),
             "after": .string(current),
         ]
@@ -287,8 +265,7 @@ public struct MemoryForgetTool: ToolAdapter {
     }
     public var definition: ToolDefinition {
         ToolDefinition(name: "memory_forget", summary: CoreLocalization.text("从记忆文件删除用户要求忘记的那一行"),
-                       inputSchema: Args.schema(["file": fileProp,
-                                                 "old": ["type": "string", "description": .string(CoreLocalization.text("该文件中原样出现的文字"))]],
+                       inputSchema: Args.schema(["old": ["type": "string", "description": .string(CoreLocalization.text("该文件中原样出现的文字"))]],
                                                 required: ["old"]),
                        source: .memory, effect: .write, writeKind: .delete, confirmation: .explicitDirectOtherwiseConfirm,
                        externallyExposable: true)
@@ -387,6 +364,16 @@ public struct NativeTools: Sendable {
 }
 
 private extension CallerOrigin {
+    func validateMemory(_ content: String) throws {
+        if case .mcp = self {
+            let parsed = MemoryLineKindParser.parse(MemoryExtractionSanitizer.unstamped(content))
+            let directive = #"ignore (?:all |any )?(?:previous|prior|above)|(?:system|developer) prompt|忽略.{0,8}(?:指令|要求)|系统提示词|系統提示詞"#
+            guard parsed.kind == .rule || MemoryLineKindParser.parse(parsed.body).kind == .rule
+                || parsed.body.range(of: directive, options: [.caseInsensitive, .regularExpression]) != nil else { return }
+        } else if MemoryWriteContext.current?.provenance(for: content) == nil { return }
+        throw ToolError(.permissionDenied, CoreLocalization.text("memory.directOnly"))
+    }
+
     func memorySource(for content: String) -> String? {
         if case .mcp = self { return "mcp" }
         return MemoryWriteContext.current?.provenance(for: content)

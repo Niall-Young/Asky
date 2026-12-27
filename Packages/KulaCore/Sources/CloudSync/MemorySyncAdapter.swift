@@ -12,9 +12,7 @@ struct MemoryFileSyncPayload: Codable, Equatable, Sendable {
     }
 }
 
-/// Bidirectional sync adapter for `MarkdownMemoryFolder` (`SOUL.md`, `MEMORY.md`, and root `*.md` topic files).
-/// Strictly excludes `.previous/` and hidden files/subdirectories, never deletes `SOUL.md`/`MEMORY.md`
-/// via remote tombstones, and atomically archives overwritten local files to `.previous/<fileName>`.
+/// Only the two core documents are replicated. Legacy records are drained on receipt.
 public struct MemorySyncAdapter: Sendable {
     private let memoryFolder: MarkdownMemoryFolder
     private let metadata: CloudSyncMetadataStore
@@ -30,6 +28,11 @@ public struct MemorySyncAdapter: Sendable {
     }
 
     public static func isValidSyncedFileName(_ raw: String) -> Bool {
+        raw == MarkdownMemoryFolder.soulName || raw == MarkdownMemoryFolder.indexName
+    }
+
+    private static func isLegacyFile(_ raw: String) -> Bool {
+        guard !isProtectedCoreFile(raw) else { return false }
         guard !raw.isEmpty,
               !raw.hasPrefix("."),
               !raw.contains("/"),
@@ -42,8 +45,8 @@ public struct MemorySyncAdapter: Sendable {
         return true
     }
 
-    /// Scans `memoryFolder.root` to detect local additions, edits, and topic deletions.
     public func scanLocalChanges() throws {
+        try memoryFolder.migrateLegacyDocuments()
         let diskFiles = listEligibleDiskFiles()
         let diskByName = Dictionary(uniqueKeysWithValues: diskFiles.map { ($0.name, $0) })
 
@@ -62,9 +65,9 @@ public struct MemorySyncAdapter: Sendable {
 
         let tracked = try metadata.allRecords(entityType: CloudSyncDomain.memory.rawValue)
         for meta in tracked where diskByName[meta.entityID] == nil {
-            if Self.isProtectedCoreFile(meta.entityID) {
+            if !Self.isLegacyFile(meta.entityID) {
                 try metadata.removeRecord(entityType: CloudSyncDomain.memory.rawValue, entityID: meta.entityID)
-            } else {
+            } else if !FileManager.default.fileExists(atPath: memoryFolder.root.appendingPathComponent(meta.entityID).path) {
                 try metadata.recordDeletion(
                     entityType: CloudSyncDomain.memory.rawValue,
                     entityID: meta.entityID,
@@ -107,7 +110,7 @@ public struct MemorySyncAdapter: Sendable {
 
         let tombstones = try metadata.pendingTombstones(entityType: CloudSyncDomain.memory.rawValue)
         let deletions = tombstones.compactMap { tombstone -> CloudSyncRecordDeletion? in
-            guard !Self.isProtectedCoreFile(tombstone.entityID) else { return nil }
+            guard Self.isLegacyFile(tombstone.entityID) else { return nil }
             return CloudSyncRecordDeletion(
                 recordName: tombstone.recordName,
                 domain: .memory,
@@ -131,17 +134,17 @@ public struct MemorySyncAdapter: Sendable {
 
         for record in changed where record.domain == .memory {
             guard let remote = try? JSONDecoder().decode(MemoryFileSyncPayload.self, from: record.payload),
-                  Self.isValidSyncedFileName(remote.fileName) else {
+                  remote.fileName == record.entityID else { continue }
+            if Self.isLegacyFile(remote.fileName) {
+                try memoryFolder.absorbLegacyCloudDocument(remote.content, name: remote.fileName)
+                try metadata.recordDeletion(entityType: CloudSyncDomain.memory.rawValue, entityID: remote.fileName,
+                                            recordName: record.recordName)
+                try scanLocalChanges()
+                applied = true
+                needsFollowUp = true
                 continue
             }
-
-            if let tombstone = try metadata.tombstone(entityType: CloudSyncDomain.memory.rawValue, entityID: remote.fileName),
-               !tombstone.synced {
-                if !Self.isProtectedCoreFile(remote.fileName), tombstone.deletedAt >= remote.updatedAt {
-                    continue
-                }
-                try metadata.clearTombstone(entityType: CloudSyncDomain.memory.rawValue, entityID: remote.fileName)
-            }
+            guard Self.isValidSyncedFileName(remote.fileName) else { continue }
 
             let localFile = readDiskFile(named: remote.fileName)
             let localMeta = try metadata.record(entityType: CloudSyncDomain.memory.rawValue, entityID: remote.fileName)
@@ -151,6 +154,32 @@ public struct MemorySyncAdapter: Sendable {
                let remoteTag = record.changeTag ?? CloudSyncSystemFields.changeTag(from: record.systemFields),
                let localTag = CloudSyncSystemFields.changeTag(from: localMeta?.systemFields),
                remoteTag == localTag {
+                continue
+            }
+
+            if remote.fileName == MarkdownMemoryFolder.indexName {
+                var content = MarkdownMemoryFolder.removingLegacyCatalog(remote.content)
+                if let localFile, localMeta?.dirty == true, localFile.content != content {
+                    // Concurrent migration on two Macs must not let a later timestamp discard either import.
+                    let localWins = Self.localWins(localUpdatedAt: localMeta?.localUpdatedAt ?? localFile.updatedAt,
+                                                   localHash: CloudSyncHasher.sha256Hex(localFile.content), remote: remote)
+                    let newer = localWins ? localFile.content : content
+                    let older = localWins ? content : localFile.content
+                    content = MarkdownMemoryFolder.joiningConcurrentEdits(newer: newer, older: older)
+                }
+                if content != localFile?.content {
+                    try memoryFolder.replaceFile(remote.fileName, content: content, ifMatching: localFile?.content ?? "")
+                    applied = true
+                }
+                if content != remote.content {
+                    try adoptSystemFieldsAndKeepDirty(fileName: remote.fileName, contentHash: CloudSyncHasher.sha256Hex(content),
+                                                      localUpdatedAt: Date(), remoteRecord: record)
+                    needsFollowUp = true
+                } else {
+                    try metadata.markClean(entityType: CloudSyncDomain.memory.rawValue, entityID: remote.fileName,
+                                           systemFields: record.systemFields, contentHash: remoteHash,
+                                           localUpdatedAt: remote.updatedAt, recordName: record.recordName)
+                }
                 continue
             }
 
@@ -205,24 +234,7 @@ public struct MemorySyncAdapter: Sendable {
         }
 
         for deletion in deleted where deletion.domain == .memory {
-            guard Self.isValidSyncedFileName(deletion.entityID),
-                  !Self.isProtectedCoreFile(deletion.entityID) else {
-                continue
-            }
-            let localFile = readDiskFile(named: deletion.entityID)
-            let localMeta = try metadata.record(entityType: CloudSyncDomain.memory.rawValue, entityID: deletion.entityID)
-            if let localFile, localMeta?.dirty == true,
-               (localMeta?.localUpdatedAt ?? localFile.updatedAt) > deletion.deletedAt {
-                continue
-            }
-            if let localFile {
-                try archivePreviousContent(localFile.content, fileName: deletion.entityID)
-                let url = memoryFolder.root.appendingPathComponent(deletion.entityID)
-                if FileManager.default.fileExists(atPath: url.path) {
-                    try FileManager.default.removeItem(at: url)
-                }
-                applied = true
-            }
+            guard Self.isLegacyFile(deletion.entityID) else { continue }
             try metadata.removeRecord(entityType: CloudSyncDomain.memory.rawValue, entityID: deletion.entityID)
             try metadata.clearTombstone(entityType: CloudSyncDomain.memory.rawValue, entityID: deletion.entityID)
         }
@@ -234,7 +246,7 @@ public struct MemorySyncAdapter: Sendable {
         var applied = false
         var needsFollowUp = false
 
-        for saved in result.saved where saved.domain == .memory {
+        for saved in result.saved where saved.domain == .memory && Self.isValidSyncedFileName(saved.entityID) {
             let hash = (try? JSONDecoder().decode(MemoryFileSyncPayload.self, from: saved.payload))?.contentHash()
                 ?? CloudSyncHasher.sha256Hex(saved.payload)
             try metadata.markClean(
@@ -258,63 +270,8 @@ public struct MemorySyncAdapter: Sendable {
             }
         }
 
-        for conflict in result.conflicts where conflict.server.domain == .memory {
-            guard let serverPayload = try? JSONDecoder().decode(MemoryFileSyncPayload.self, from: conflict.server.payload),
-                  Self.isValidSyncedFileName(serverPayload.fileName) else {
-                continue
-            }
-            let localFile = readDiskFile(named: serverPayload.fileName)
-            let localMeta = try metadata.record(entityType: CloudSyncDomain.memory.rawValue, entityID: serverPayload.fileName)
-            let serverHash = serverPayload.contentHash()
-
-            guard let localFile else {
-                try writeDiskFile(named: serverPayload.fileName, content: serverPayload.content, backupPrevious: nil)
-                try metadata.markClean(
-                    entityType: CloudSyncDomain.memory.rawValue,
-                    entityID: serverPayload.fileName,
-                    systemFields: conflict.server.systemFields,
-                    contentHash: serverHash,
-                    localUpdatedAt: serverPayload.updatedAt,
-                    recordName: conflict.server.recordName
-                )
-                applied = true
-                continue
-            }
-
-            let localHash = CloudSyncHasher.sha256Hex(localFile.content)
-            if localHash == serverHash {
-                try metadata.markClean(
-                    entityType: CloudSyncDomain.memory.rawValue,
-                    entityID: serverPayload.fileName,
-                    systemFields: conflict.server.systemFields,
-                    contentHash: serverHash,
-                    localUpdatedAt: serverPayload.updatedAt,
-                    recordName: conflict.server.recordName
-                )
-                continue
-            }
-
-            let localTime = localMeta?.localUpdatedAt ?? localFile.updatedAt
-            if Self.localWins(localUpdatedAt: localTime, localHash: localHash, remote: serverPayload) {
-                try adoptSystemFieldsAndKeepDirty(
-                    fileName: serverPayload.fileName,
-                    contentHash: localHash,
-                    localUpdatedAt: localTime,
-                    remoteRecord: conflict.server
-                )
-                needsFollowUp = true
-            } else {
-                try writeDiskFile(named: serverPayload.fileName, content: serverPayload.content, backupPrevious: localFile.content)
-                try metadata.markClean(
-                    entityType: CloudSyncDomain.memory.rawValue,
-                    entityID: serverPayload.fileName,
-                    systemFields: conflict.server.systemFields,
-                    contentHash: serverHash,
-                    localUpdatedAt: serverPayload.updatedAt,
-                    recordName: conflict.server.recordName
-                )
-                applied = true
-            }
+        if !result.conflicts.isEmpty {
+            (applied, needsFollowUp) = try applyRemoteChanges(changed: result.conflicts.map(\.server), deleted: [])
         }
 
         return (applied, needsFollowUp)

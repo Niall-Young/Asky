@@ -20,7 +20,6 @@
 "ISO 8601；无时区偏移时按用户当前时区解释" = "ISO 8601 ; interprété dans le fuseau horaire actuel de l’utilisateur si aucun décalage n’est fourni";
 "MCP 实例未启用或已撤销" = "L’instance MCP est désactivée ou révoquée";
 "YouTube 搜索" = "Recherche YouTube";
-"\n（记忆索引过长，后面的内容已省略）" = "\n(L’index de mémoire est trop long ; le reste du contenu a été omis)";
 "asky-mcp：未设置 ASKY_MCP_CREDENTIAL。请在 Asky › 设置 › 智能配置中创建实例。" = "asky-mcp : ASKY_MCP_CREDENTIAL n’est pas défini. Créez une instance dans Asky › Réglages › Configuration IA.";
 "bilibili 搜索" = "Recherche bilibili";
 "count 必须是 1 到 10 的整数" = "count doit être un entier compris entre 1 et 10";
@@ -31,7 +30,7 @@
 "「%@」没有电话或邮箱" = "« %@ » n’a ni numéro de téléphone ni adresse e-mail";
 "「%@」结束后仅 %@ 分钟开始「%@」，路线约需 %@ 分钟" = "« %@ » se termine seulement %@ minutes avant le début de « %@ » ; le trajet dure environ %@ minutes";
 "「账户 › 文件夹」或文件夹名" = "« Compte › Dossier » ou nom de dossier";
-"一句完整、可独立理解的陈述，例如「用户的常用机场是浦东」" = "Une phrase complète et autonome en anglais, par exemple « User's usual airport is Pudong »";
+"一句完整、可独立理解的陈述，例如「用户的常用机场是浦东」" = "Une phrase complète dans la langue de l’utilisateur, par exemple « Je pars habituellement de Pudong »";
 "与 Asky 的连接已断开。请重试。" = "La connexion à Asky a été interrompue. Veuillez réessayer.";
 "与已有日程冲突：" = "Conflit avec des événements existants : ";
 "云空间内容" = "contenu Drive";
@@ -60,7 +59,6 @@
 "允许「%@」执行操作？" = "Autoriser « %@ » à effectuer cette opération ?";
 "内容" = "Contenu";
 "内容不能为空" = "Le contenu ne peut pas être vide";
-"写入 MEMORY.md 时的分组：%@（稳定事实）或%@" = "Section de MEMORY.md : %@ (faits stables) ou %@ (préférences)";
 "准备出发：%@" = "Préparez-vous à partir : %@";
 "凭据无效或实例未启用" = "Identifiants invalides ou instance désactivée";
 "切换到指定的 Chrome 标签页" = "Basculer vers l’onglet Chrome spécifié";
@@ -126,7 +124,6 @@
 "找不到联系人" = "Aucun contact trouvé";
 "找不到该备忘录" = "La note est introuvable";
 "找不到该标签页" = "L’onglet est introuvable";
-"把用户明确要求记住的信息追加到记忆索引或主题文件" = "Ajouter les informations que l’utilisateur demande explicitement de retenir à l’index de mémoire ou à un fichier thématique";
 "抖音搜索" = "Recherche Douyin";
 "按关键词查询本机近期短信与 iMessage（范围由设置决定：最近 3、7 或 30 天；需开启 AI 短信读取及完全磁盘访问；不发送消息）" = "Rechercher par mot-clé dans les SMS et iMessage récents sur ce Mac (3, 7 ou 30 jours selon les réglages ; nécessite la lecture des messages par l’IA et l’Accès complet au disque ; n’envoie aucun message)";
 "按姓名、昵称或关键词模糊查找联系人（返回全部匹配候选）" = "Rechercher des contacts par nom, surnom ou mot-clé (prend en charge les correspondances partielles et renvoie tous les résultats)";
@@ -153,10 +150,8 @@
 "搜索词不能超过 500 字" = "La requête de recherche ne peut pas dépasser 500 caractères";
 "操作超时" = "Délai d’attente dépassé";
 "数据源未启用：%@" = "Source de données désactivée : %@";
-"文件名只能是 MEMORY.md 或小写英文短名，如 projects.md" = "Utilisez MEMORY.md ou un nom court en minuscules sans accents, comme projects.md";
 "文件夹「%@」未授权" = "Le dossier « %@ » n’est pas autorisé";
 "文档内容" = "contenu du document";
-"新建主题文件时，一句话说明它记什么，会登记到索引" = "Pour un nouveau fichier thématique, fournissez une description d’une phrase à ajouter à l’index";
 "新建提醒事项" = "Créer un rappel";
 "新建日程（存在冲突时不会直接创建）" = "Créer un événement (les conflits empêchent la création immédiate)";
 "无" = "Aucun";
@@ -214,7 +209,6 @@
 "没有可回退的版本" = "Aucune version disponible pour la restauration";
 "没有权限写入 %@，无法替换旧版本。" = "Autorisation d’écriture manquante pour %@ ; impossible de remplacer l’ancienne version.";
 "没有要修改的字段" = "Aucun champ à modifier n’a été fourni";
-"没有这个记忆文件；现有主题文件：" = "Ce fichier de mémoire n’existe pas. Fichiers thématiques disponibles : ";
 "消息帧格式无效" = "Trame mal formée";
 "消息帧格式无效：%@" = "Trame mal formée : %@";
 "消息帧超过大小上限（%d 字节）" = "La trame dépasse la limite de taille (%d octets)";
@@ -255,7 +249,6 @@
 "自动化" = "Automatisation";
 "花瓣搜索" = "Recherche Huaban";
 "记忆内容过长，请精简为一句话" = "Le contenu de mémoire est trop long. Résumez-le en une phrase";
-"记忆文件名；省略或 MEMORY.md 表示索引，主题文件如 projects.md" = "Nom du fichier de mémoire ; omettez-le ou utilisez MEMORY.md pour l’index, ou un fichier thématique comme projects.md";
 "记忆：%@" = "Mémoire : %@";
 "询问 AI：%@" = "Demander à l’IA : %@";
 "该号码不属于「%@」" = "Ce numéro n’appartient pas à « %@ »";
@@ -277,7 +270,6 @@
 "请选择文件夹：" = "Sélectionnez un dossier : ";
 "读取一条备忘录的纯文本" = "Lire le texte brut d’une note";
 "读取模型 Key 失败（钥匙串状态码 %@）。请检查钥匙串授权或在设置 › 模型中重新保存 Key" = "Impossible de lire la clé du modèle (statut Trousseau %@). Vérifiez l’accès au Trousseau ou enregistrez la clé à nouveau dans Réglages › Configuration IA.";
-"读取记忆索引中列出的主题文件全文" = "Lire le texte complet d’un fichier thématique répertorié dans l’index de mémoire";
 "路径" = "Chemin";
 "辅助功能" = "Accessibilité";
 "运行指定快捷指令（需确认；报告开始与结束状态）" = "Exécuter un raccourci spécifique (confirmation requise ; signale le début et la fin)";
@@ -460,11 +452,8 @@
 "加仑" = "Gallon";
 "液盎司" = "Once liquide";
 "杯" = "Tasse";
-"按关键词搜索记忆索引与全部主题文件中的相关片段" = "Recherche par mot-clé dans l'index de mémoire et tous les fichiers de sujets";
 "要检索的关键词或短语" = "Mot-clé ou expression à rechercher";
 "最多返回条数，默认 8" = "Nombre maximal de résultats (8 par défaut)";
-"新建主题文件时的分类：user（身份事实）、feedback（纠正与做事偏好）、project（持续事项）、reference（外部参考指针）" = "Catégorie pour un nouveau fichier : user (faits d'identité), feedback (préférences), project (sujets en cours), reference (références externes)";
-"可选检索关键词列表，方便后续按话题自动召回" = "Liste facultative de mots-clés pour le rappel automatique par sujet";
 "生成本地文件并在对话中展示文件卡片，支持 Markdown、PDF、DOCX、RTF、HTML、CSV、JSON、TXT 及常见代码文件" = "Génère un fichier local et affiche une carte de fichier dans la conversation (Markdown, PDF, DOCX, RTF, HTML, CSV, JSON, TXT et code)";
 "文件名（含扩展名），如 report.pdf、周报.docx、notes.md、data.csv，不能包含路径分隔符" = "Nom du fichier avec extension (ex. report.pdf, weekly.docx, notes.md, data.csv), sans séparateur de chemin";
 "文件内容；生成 PDF/DOCX/RTF 时用结构化 Markdown 撰写正文，文本与代码文件直接写入对应内容" = "Contenu du fichier ; rédigez du Markdown structuré pour PDF/DOCX/RTF, ou le contenu brut pour les fichiers texte et code";
@@ -621,7 +610,6 @@
 "历史记录搜索" = "Recherche dans l’historique";
 "选择浏览器文件夹以允许在本机只读搜索历史记录" = "Sélectionnez le dossier du navigateur pour rechercher dans son historique localement, en lecture seule.";
 "Asky AI 对话" = "Discussion Asky AI";
-"Asky 个人记忆索引" = "Index de mémoire personnelle d'Asky";
 "Asky 内置记事本的所有笔记索引" = "Index de toutes les notes du Bloc-notes d'Asky";
 "Asky 历史对话" = "Historique des conversations d'Asky";
 "Asky 当前配置" = "Paramètres actuels d'Asky";
@@ -632,7 +620,6 @@
 "Asky 记事本目录" = "Répertoire du Bloc-notes d'Asky";
 "Asky 运行概况、各模块计数与近期使用统计" = "Aperçu d'exécution d'Asky, compteurs par module et statistiques récentes";
 "Asky 运行状态" = "État d'exécution d'Asky";
-"个人记忆主索引文件内容" = "Contenu du fichier d'index de mémoire personnelle";
 "会话：%@" = "Conversation : %@";
 "修改已有快速链接的名称、链接模板或关键词" = "Modifie le nom, le modèle ou le mot-clé d'un lien rapide existant";
 "列出 Asky 中近期保存的 AI 对话会话列表" = "Liste les conversations IA récentes enregistrées dans Asky";
@@ -739,10 +726,17 @@
 "memory.kind.decided" = "Décision";
 "memory.kind.lesson" = "Leçon";
 "memory.kind.fact" = "Fait";
-"memory.search.query" = "Utilisez des mots-clés dans la langue d’origine et en anglais.";
 "memory.soul.update" = "Mettez à jour SOUL.md pour le prochain échange uniquement sur demande explicite de changement de personnalité, d’appellation, de style ou de principes durables.";
 "agent.subtask.denied" = "Les sous-tâches en arrière-plan ne peuvent pas écrire ni effectuer d’actions nécessitant une autorisation. Demandez à l’assistant principal de consulter l’utilisateur.";
 "当前同时运行的任务已达上限，请稍候再发" = "Limite de tâches parallèles atteinte, veuillez patienter";
 
 "麦克风" = "Microphone";
 "语音识别" = "Reconnaissance vocale";
+"memory.read" = "Lire MEMORY.md";
+"memory.search" = "Rechercher dans la mémoire, les journaux mensuels et les conversations précédentes";
+"memory.save" = "Mémoriser une information à la demande de l’utilisateur";
+"memory.invalidFile" = "Fichier mémoire non valide";
+"memory.directOnly" = "Enregistrez uniquement les informations confirmées par l’utilisateur";
+"memory.search.query" = "Utilisez des mots-clés dans la langue d’origine et en anglais.";
+"memory.resourceName" = "Mémoire personnelle d’Asky";
+"memory.resourceDescription" = "Mémoire à long terme dans MEMORY.md";

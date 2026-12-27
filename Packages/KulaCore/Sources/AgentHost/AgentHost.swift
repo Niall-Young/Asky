@@ -516,7 +516,8 @@ public actor AgentHost {
             let result = await MemoryWriteContext.$current.withValue(memoryContext) {
                 await ToolExecutionProgress.$current.withValue(progress) { await handler(request) }
             }
-            if result.status == .completed, let source = MemoryExtractionSanitizer.sourceForTool(tool) {
+            if result.status == .completed, !["memory_save", "memory_correct", "memory_forget", "soul_update"].contains(tool) {
+                let source = MemoryExtractionSanitizer.sourceForTool(tool) ?? "tool"
                 tasks[taskID]?.memoryContext.externalSource = source
             }
             guard tasks[taskID]?.pending[callID] === progress else {

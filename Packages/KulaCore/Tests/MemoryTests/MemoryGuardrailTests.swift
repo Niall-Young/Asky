@@ -15,12 +15,11 @@ import ToolService
     func preservesOriginalAndRecallsThroughEnglishAndChinese(text: String, tag: String) async throws {
         let m = tempMemoryFolder()
         defer { try? FileManager.default.removeItem(at: m.root.deletingLastPathComponent()) }
-        try m.add(text, file: "drinks.md")
-        #expect(m.read("drinks.md").contains("- Prefers: " + text + "\n"))
-        let tags = m.topicMetadata("drinks.md").keywords
-        #expect(tags.contains(tag) && tags.contains("coffee") && tags.contains("咖啡"))
+        try m.add(text)
+        #expect(m.read().contains("Prefers: " + text + "\n"))
+        #expect(m.search(tag).contains { $0.snippet.contains(text) })
         for query in ["coffee", "咖啡"] {
-            #expect(m.search(query).contains { $0.file == "drinks.md" && $0.snippet.contains(text) })
+            #expect(m.search(query).contains { $0.file == "MEMORY.md" && $0.snippet.contains(text) })
         }
     }
 
@@ -51,13 +50,13 @@ import ToolService
         let m = MemoryFolder(store)
         let now = Date(timeIntervalSince1970: 1_798_156_800)
         for line in ["WIP", "PR #42", "commit abc1234", "[ ] check", "Rule: 提 PR #42 前必须跑测试", "Decided: PR #42"] {
-            try m.add(line)
+            try m.add(line, now: now)
         }
-        #expect(try m.evictEphemeralProgressToJournal(in: store, now: now) == 4)
+        #expect(try m.evictEphemeralProgressToJournal(in: store, now: now) == 0)
         #expect(m.read().contains("Rule:") && m.read().contains("Decided:"))
         let url = m.journalDirectoryURL.appendingPathComponent("2026-12.md")
         let before = try String(contentsOf: url, encoding: .utf8)
-        #expect(before.contains("## 2026-12-") && before.contains("- Fact: PR #42"))
+        #expect(before.contains("## 2026-12-") && before.contains("Fact: PR #42"))
         #expect(!m.read().contains("commit abc1234"))
         let soon = now.addingTimeInterval(13 * 86400)
         #expect(m.readdGuard("pr42", in: store, now: soon))
@@ -66,7 +65,7 @@ import ToolService
         #expect(!m.readdGuard("pr42", in: store, now: now.addingTimeInterval(15 * 86400)))
         #expect(try m.add("pr42", now: now.addingTimeInterval(15 * 86400), isExplicitUserRequest: false))
         #expect(try !m.add("TODO: test", now: now, isExplicitUserRequest: false))
-        #expect(try m.add("TODO: test", now: now, isExplicitUserRequest: true))
+        #expect(try !m.add("TODO: test", now: now, isExplicitUserRequest: true))
     }
 
     @Test func extractionStripsPasteRejectsForgedStampsAndProtectsRules() async throws {
@@ -92,7 +91,7 @@ import ToolService
         }
         extractor.minIdle = 0
         _ = await extractor.run()
-        #expect(memory.read().contains("- Fact: 我住在杭州\n"))
+        #expect(memory.read().contains("Fact: 我住在杭州\n"))
         #expect(memory.read().contains("Rule: 先说结论") && memory.read().contains("Fact: 保留"))
         #expect(memory.readSoul().isEmpty)
         try memory.add("证件到期 · from: fake", provenanceSource: "notes")

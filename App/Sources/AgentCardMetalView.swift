@@ -2,7 +2,7 @@ import AppKit
 import Metal
 import SwiftUI
 
-/// Native Metal GPU surface for the Soul, Memory & Topic identity cards.
+/// Native Metal GPU surface for the Soul and Memory identity cards.
 /// Compiles the MSL fragment shader via `MTLDevice.makeLibrary(source:)` at runtime so
 /// builds never require Xcode's optional offline MetalToolchain component, and renders
 /// on demand (0 idle frames at rest; silky 60/120fps fluid aurora + luminous halo on hover).
@@ -157,12 +157,7 @@ final class AgentCardMetalPipeline {
         float3 deepBase;
         float3 midBase;
         float3 edgeTone;
-        if (variantIndex == 2) {
-            // Royal amethyst / velvet purple for Topic Memory
-            deepBase = float3(0.215, 0.092, 0.385);
-            midBase  = float3(0.355, 0.165, 0.595);
-            edgeTone = float3(0.148, 0.060, 0.282);
-        } else if (variantIndex == 1) {
+        if (variantIndex == 1) {
             // Cobalt / sapphire blue for Memory
             deepBase = float3(0.088, 0.158, 0.410);
             midBase  = float3(0.158, 0.264, 0.610);
@@ -209,11 +204,7 @@ final class AgentCardMetalPipeline {
             float3 auroraPrimary;
             float3 auroraCrest;
             float3 haloTint;
-            if (variantIndex == 2) {
-                auroraPrimary = float3(0.64, 0.32, 1.00);
-                auroraCrest   = float3(0.86, 0.60, 1.00);
-                haloTint      = float3(0.92, 0.78, 1.00);
-            } else if (variantIndex == 1) {
+            if (variantIndex == 1) {
                 auroraPrimary = float3(0.26, 0.56, 1.00);
                 auroraCrest   = float3(0.58, 0.85, 1.00);
                 haloTint      = float3(0.76, 0.90, 1.00);

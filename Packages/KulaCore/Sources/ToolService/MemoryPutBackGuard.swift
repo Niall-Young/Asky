@@ -14,19 +14,11 @@ public struct MemoryLineAddress: Sendable {
 
     public static func entries(in text: String, file: String) -> [Self] {
         var section: String?
-        var metadata = false
         var result = [Self]()
         for (i, raw) in text.components(separatedBy: "\n").enumerated() {
             let line = raw.trimmingCharacters(in: .whitespaces)
-            if i == 0 && line == "---" { metadata = true; continue }
-            if metadata {
-                if line == "---" { metadata = false }
-                continue
-            }
             if line.hasPrefix("## ") { section = String(line.dropFirst(3)) }
             guard line.hasPrefix("- ") else { continue }
-            if file == MarkdownMemoryFolder.indexName, section == "Topic Files" || section == "主题文件",
-               line.hasPrefix("- ["), line.contains("](") { continue }
             result.append(Self(lineNumber: i + 1, raw: raw, section: section))
         }
         return result
@@ -74,7 +66,6 @@ public enum MemoryPutBackGuard {
                     }
                 } else {
                     anchor = lines.firstIndex(where: { $0.hasPrefix("# ") })
-                        ?? (lines.first == "---" ? lines.dropFirst().firstIndex(of: "---") : nil)
                 }
             }
             let index = min((anchor ?? -1) + 1, lines.count)
@@ -88,17 +79,23 @@ public enum MemoryPutBackGuard {
 }
 
 extension MarkdownMemoryFolder {
-    /// Exact single-bullet edits only. Headings, frontmatter and adjacent facts are never valid targets.
+    /// Exact single-bullet edits only. Headings and adjacent facts are never valid targets.
     static func matchingEntry(_ old: String, in text: String, file: String) throws -> MemoryLineAddress {
         let needle = old.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !needle.isEmpty else { throw EditError.empty }
-        let matches = MemoryLineAddress.entries(in: text, file: file).filter { $0.raw.contains(needle) }
+        let body = MemoryLineKindParser.parse(MemoryExtractionSanitizer.unstamped(needle)).body
+        guard !body.isEmpty else { throw EditError.empty }
+        let matches = MemoryLineAddress.entries(in: text, file: file).filter {
+            $0.raw.trimmingCharacters(in: .whitespaces) == needle
+                || MemoryExtractionSanitizer.unstamped($0.parsed.body).contains(needle)
+                || $0.parsed.canonicalLine == MarkdownMemoryFolder.oneLine(needle)
+        }
         guard let match = matches.first else { throw EditError.notFound }
         guard matches.count == 1 else { throw EditError.ambiguous }
         return match
     }
 
-    static func correctedLine(_ entry: MemoryLineAddress, old: String, new: String, source: String?) throws -> String {
+    static func correctedLine(_ entry: MemoryLineAddress, old: String, new: String, source: String?, now: Date) throws -> String {
         let original = entry.parsed
         let replacement = MemoryLineKindParser.parse(MemoryExtractionSanitizer.unstamped(new))
         guard !replacement.body.isEmpty else { throw EditError.empty }
@@ -107,6 +104,6 @@ extension MarkdownMemoryFolder {
         let range = try uniqueRange(of: needle, in: body)
         body.replaceSubrange(range, with: replacement.body)
         let kind = replacement.hasExplicitTag ? replacement.kind : original.kind
-        return "- " + (try MemoryExtractionSanitizer.stamped(kind.canonicalPrefix + body, source: source))
+        return try storageLine(kind.canonicalPrefix + body, now: now, source: source)
     }
 }

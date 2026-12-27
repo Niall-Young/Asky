@@ -79,7 +79,15 @@ public struct RollingContextSummarizer: Sendable {
         let cleaned = Self.cleanReply(rawReply)
         if cleaned.isEmpty || cleaned.uppercased() == "NONE" {
             store.setSetting(ConversationStore.historyRolloverSummarySettingKey, nil)
+            store.setSetting(ConversationStore.summarySourcesKey, nil)
         } else {
+            let key = ConversationStore.summarySourcesKey
+            let previous = try? JSONDecoder().decode(ConversationStore.SummarySources.self, from: Data((store.setting(key) ?? "").utf8))
+            let ids = Set(rolledOut.map(\.conversationID)).union(previous?.conversations ?? [])
+            let info = ConversationStore.SummarySources(conversations: ids, date: rolledOut.last?.createdAt ?? Date())
+            if let bytes = try? JSONEncoder().encode(info) {
+                store.setSetting(key, String(decoding: bytes, as: UTF8.self))
+            }
             store.setSetting(ConversationStore.historyRolloverSummarySettingKey, String(cleaned.prefix(Self.maxSummaryCharacters)))
         }
         store.setSetting(ConversationStore.historyRolloverSummarizedAnchorKey, currentAnchorID)

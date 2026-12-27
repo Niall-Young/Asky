@@ -652,6 +652,7 @@ public struct ConversationStore: Sendable {
     /// Clears any cached rolling summary state (e.g. after deleting history).
     public static func clearRollingSummary(in store: LocalStore) {
         store.setSetting(historyRolloverSummarySettingKey, nil)
+        store.setSetting(summarySourcesKey, nil)
         store.setSetting(historyRolloverPendingFromKey, nil)
         store.setSetting(historyRolloverSummarizedAnchorKey, nil)
     }

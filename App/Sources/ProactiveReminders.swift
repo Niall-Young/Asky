@@ -201,9 +201,8 @@ final class ProactiveReminders: NSObject {
         }.value
     }
 
-    /// The memory index (MEMORY.md); topic files are left out of background suggestions.
     private func memoryIndex() -> [ContextSnippet] {
-        app.memory.context().map { [ContextSnippet(sourceID: "memory/\(MemoryFolder.indexName)", text: $0)] } ?? []
+        app.memory.context().map { [ContextSnippet(sourceID: "memory/\(MemoryFolder.indexName)", text: MemoryExtractionSanitizer.fencedHeader + $0)] } ?? []
     }
 
     /// Rebuild from persisted plans after every reconcile, including unchanged and snoozed plans.

@@ -4191,9 +4191,7 @@ enum SettingsRegression {
 
     private static func assertSubpageStackTransitions(_ model: AppModel) async throws {
         try model.memory.ensureExists()
-        try model.memory.replaceFile("MEMORY.md", content: "# Asky 记忆\n\n## 主题文件\n- [projects.md](projects.md) — 长期项目与已确定的日程安排\n")
-        try model.memory.replaceFile("projects.md", content: "# 长期项目\n\n- Asky 设置多级导航验证\n")
-
+        try model.memory.add("Asky 设置多级导航验证")
         model.preferences.appearance = "dark"
         model.settingsTab = SettingsPage.data.rawValue
         let window = SettingsWindow.make(app: model)
@@ -4234,31 +4232,14 @@ enum SettingsRegression {
         precondition(window.title == "\(SettingsPage.data.title)\(suffix)",
                      "Level 1 title mismatch: \(window.title)")
 
-        // Level 1 -> Level 2 (记忆 card is the middle card of AgentIdentityCardsRow)
+        // Level 1 -> Level 2 (记忆 card is the second card of AgentIdentityCardsRow)
         let detailOriginX: CGFloat = SettingsMetrics.sidebarWidth
         let detailWidth = window.contentLayoutRect.width - detailOriginX
-        clickWindowPoint(x: detailOriginX + detailWidth * 0.50, yFromTop: 150)
+        clickWindowPoint(x: detailOriginX + detailWidth * 0.75, yFromTop: 150)
         try await Task.sleep(for: .milliseconds(350))
         precondition(window.title == "\(NSLocalizedString("记忆", comment: ""))\(suffix)",
                      "Level 2 title mismatch: \(window.title)")
         try capture("l2-settled")
-
-        // Level 2 -> Level 3 (projects.md row below MEMORY.md card)
-        clickWindowPoint(x: detailOriginX + detailWidth * 0.5, yFromTop: 455)
-        try await Task.sleep(for: .milliseconds(75))
-        try capture("l2-to-l3-mid")
-        try await Task.sleep(for: .milliseconds(300))
-        precondition(window.title == "projects.md\(suffix)",
-                     "Level 3 title mismatch: \(window.title)")
-        try capture("l3-settled")
-
-        // Level 3 -> Level 2 (back button in 52pt header at leading 16 + half of 26 = 29, y = 26)
-        clickWindowPoint(x: detailOriginX + 29, yFromTop: 26)
-        try await Task.sleep(for: .milliseconds(75))
-        try capture("l3-to-l2-mid")
-        try await Task.sleep(for: .milliseconds(300))
-        precondition(window.title == "\(NSLocalizedString("记忆", comment: ""))\(suffix)",
-                     "Pop to Level 2 title mismatch: \(window.title)")
 
         // Level 2 -> Level 1 (back button)
         clickWindowPoint(x: detailOriginX + 29, yFromTop: 26)

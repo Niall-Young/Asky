@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import CloudSync
+@testable import CloudSync
 import LocalStore
 import ToolService
 
@@ -64,21 +64,21 @@ struct MemoryCloudSyncTests {
         #expect(outbound.saves.count == 1)
         #expect(outbound.saves.first?.entityID == "MEMORY.md")
         #expect(outbound.deletions.isEmpty)
-        #expect(folder.topicFiles().isEmpty)
+        #expect(!MemorySyncAdapter.isValidSyncedFileName("projects.md"))
     }
 
     private func setMTime(_ date: Date, at url: URL) throws {
         try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
     }
 
-    @Test("SOUL.md, MEMORY.md, and topic files sync creation, edits, and topic deletion")
-    func soulMemoryAndTopicSync() async throws {
+    @Test("Sync only SOUL.md and MEMORY.md")
+    func soulMemorySync() async throws {
         let pair = try await makePair()
         defer { try? FileManager.default.removeItem(at: pair.base) }
 
         try pair.memoryA.writeSoul("# Asky Soul\nSpeak concisely and directly.\n")
         try pair.memoryA.add("Prefers Swift 6 strict concurrency", section: "Preferences")
-        try pair.memoryA.add("Uses SQLite with WAL mode", file: "architecture.md", description: "System architecture")
+        try pair.memoryA.add("Uses SQLite with WAL mode", file: "architecture.md")
 
         await pair.coordA.syncNow()
         await pair.coordB.syncNow()
@@ -92,7 +92,7 @@ struct MemoryCloudSyncTests {
         try pair.memoryB.writeSoul("# Asky Soul\nUpdated persona on Mac B.\n")
         try pair.memoryB.add("Prefers Swift Testing over XCTest", file: "architecture.md")
         try setMTime(future, at: pair.memoryB.soulURL)
-        try setMTime(future, at: pair.memoryB.root.appendingPathComponent("architecture.md"))
+        try setMTime(future, at: pair.memoryB.indexURL)
 
         await pair.coordB.syncNow()
         await pair.coordA.syncNow()
@@ -100,13 +100,28 @@ struct MemoryCloudSyncTests {
         #expect(pair.memoryA.readSoul().contains("Updated persona on Mac B."))
         #expect(pair.memoryA.read("architecture.md").contains("Prefers Swift Testing over XCTest"))
 
-        // Mac A deletes topic file; deletion propagates to Mac B.
-        try pair.memoryA.deleteTopicFile("architecture.md")
-        await pair.coordA.syncNow()
-        await pair.coordB.syncNow()
+        #expect(await pair.server.snapshotRecords().values.allSatisfy { MemorySyncAdapter.isProtectedCoreFile($0.entityID) })
+    }
 
-        #expect(!FileManager.default.fileExists(atPath: pair.memoryB.root.appendingPathComponent("architecture.md").path))
-        #expect(pair.memoryB.topicFiles().isEmpty)
+    @Test func remoteLegacyRecordNeverMaterializesOrResurrects() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LocalStore(root: root)
+        let folder = MarkdownMemoryFolder(store)
+        let adapter = MemorySyncAdapter(memoryFolder: folder, metadata: CloudSyncMetadataStore(store))
+        let old = MemoryFileSyncPayload(fileName: "projects.md", content: "- Orion\n- TODO: Vega", updatedAt: Date())
+        let record = CloudSyncRecord(recordName: "old", recordType: CloudSyncDomain.memory.recordType, domain: .memory,
+                                     entityID: old.fileName, updatedAt: old.updatedAt, payload: try JSONEncoder().encode(old))
+        #expect(try adapter.applyRemoteChanges(changed: [record], deleted: []).needsFollowUpPush)
+        let batch = try adapter.collectOutboundChanges()
+        #expect(batch.saves.map(\.entityID) == ["MEMORY.md"])
+        #expect(batch.deletions.map(\.entityID) == ["projects.md"])
+        #expect(folder.read().contains("Orion") && !folder.read().contains("Vega"))
+        #expect(folder.search("Vega").first?.file.hasPrefix("journal/") == true)
+        try folder.remove("Orion")
+        try adapter.applyRemoteChanges(changed: [record], deleted: [])
+        #expect(!folder.read().contains("Orion"))
+        #expect(!FileManager.default.fileExists(atPath: folder.root.appendingPathComponent(old.fileName).path))
     }
 
     @Test(".previous/ directory is strictly excluded from cloud upload and peer sync")
@@ -173,16 +188,12 @@ struct MemoryCloudSyncTests {
         await pair.coordA.syncNow()
         await pair.coordB.syncNow()
 
-        // Active files on Mac B now match Mac A.
-        #expect(pair.memoryB.read() == remoteMemoryA)
-        #expect(pair.memoryB.read("project.md") == remoteTopicA)
-
-        // Previous local contents were atomically archived to Mac B's Memory/.previous/.
-        let previousDirB = pair.memoryB.root.appendingPathComponent(".previous", isDirectory: true)
-        let archivedMemory = try String(contentsOf: previousDirB.appendingPathComponent("MEMORY.md"), encoding: .utf8)
-        let archivedTopic = try String(contentsOf: previousDirB.appendingPathComponent("project.md"), encoding: .utf8)
-        #expect(archivedMemory == localMemoryB)
-        #expect(archivedTopic == localTopicB)
+        let result = pair.memoryB.read()
+        for text in ["Mac A newer authoritative note", "Mac B older local note", "Mac A newer authoritative topic", "Mac B older local topic"] {
+            #expect(result.contains(text))
+        }
+        #expect(!FileManager.default.fileExists(atPath: topicURLB.path))
+        #expect(!FileManager.default.fileExists(atPath: topicURLA.path))
     }
 
     @Test("Core files SOUL.md and MEMORY.md are never deleted by remote tombstones")

@@ -27,7 +27,6 @@ import ToolService
             - Decided: 使用 Swift
             - Niemals löschen
             - 必ず確認
-            ## Topic Files
             """)
         return (store, memory)
     }
@@ -41,7 +40,6 @@ import ToolService
             <think>review</think>
             {"ops":[
               {"op":"merge","file":"MEMORY.md","keep":"\#(rows[0].id)","archive":["\#(rows[1].id)"]},
-              {"op":"demote","file":"MEMORY.md","target":"\#(rows[2].id)","toFile":"coffee.md","keywords":["咖啡"]},
               {"op":"retire","file":"MEMORY.md","target":"\#(rows[3].id)"},
               {"op":"retire","file":"MEMORY.md","target":"\#(rows[4].id)x"},
               {"op":"retire","file":"MEMORY.md","target":"\#(rows[0].id)"}
@@ -57,10 +55,7 @@ import ToolService
         #expect(await c.run())
         #expect(memory.read().contains(rows[0].raw))
         #expect(memory.read().contains(rows[4].raw))
-        #expect(!memory.read().contains(rows[2].raw))
-        #expect(memory.read("coffee.md").contains(rows[2].raw))
-        #expect(memory.read().contains("[coffee.md](coffee.md)"))
-        #expect(memory.topicMetadata("coffee.md").keywords.contains("coffee"))
+        #expect(memory.read().contains(rows[2].raw))
         #expect(Set(memory.listArchived().map(\.content)) == [rows[1].raw, rows[3].raw])
         #expect(try String(contentsOf: memory.root.appendingPathComponent(".previous/MEMORY.md"), encoding: .utf8) == before)
         MemoryConsolidator.markDirty(store)
@@ -76,15 +71,14 @@ import ToolService
         let rows = MemoryLineAddress.entries(in: before, file: "MEMORY.md")
         let ops = rows.suffix(5).map {
             #"{"op":"retire","file":"MEMORY.md","target":"\#($0.id)"}"#
-        } + [#"{"op":"merge","file":"MEMORY.md","keep":"\#(rows[7].id)","archive":["\#(rows[8].id)"]}"#,
-             #"{"op":"demote","file":"MEMORY.md","target":"\#(rows[9].id)","toFile":"work.md"}"#]
+        } + [#"{"op":"merge","file":"MEMORY.md","keep":"\#(rows[7].id)","archive":["\#(rows[8].id)"]}"#]
         MemoryConsolidator.markDirty(store)
         let c = MemoryConsolidator(store: store, memory: memory) { _, _ in
             #"{"ops":[\#(ops.joined(separator: ","))]}"#
         }
         #expect(await c.run())
         #expect(memory.read() == before)
-        #expect(memory.topicFiles().isEmpty && memory.listArchived().isEmpty)
+        #expect(memory.listArchived().isEmpty)
     }
 
     @Test func overQuarterAndMalformedPlansFailWithoutWrites() async throws {
