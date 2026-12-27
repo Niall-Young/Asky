@@ -4,7 +4,7 @@ import Foundation
 import os
 import Contracts
 import LocalStore
-import ToolService
+@testable import ToolService
 import MCPLink
 @testable import MCPGateway
 
@@ -334,10 +334,18 @@ private struct Fixture {
         #expect(!f.server.isBusy(within: 60))
         let client = try await blocking { Result { try MCPLinkClient(socketPath: path, credential: cred) } }.get()
         #expect(f.server.isBusy(within: 60))
-        // An open but quiet connection does not hold back an update restart.
-        #expect(!f.server.isBusy(within: 0))
+        // The socket reply reaches the client before the server's onActivity(false).
+        // Require the counter to settle while keeping the connection open.
+        func expectIdle() async throws {
+            let limit = ContinuousClock.now + .seconds(1)
+            while f.server.isBusy(within: 0) && ContinuousClock.now < limit {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            #expect(f.server.isBusy(within: 60) && !f.server.isBusy(within: 0))
+        }
+        try await expectIdle()
         _ = try await blocking { Result { try client.listTools() } }.get()
-        #expect(f.server.isBusy(within: 60) && !f.server.isBusy(within: 0))
+        try await expectIdle()
     }
 
     @Test func stoppingServerMakesBridgeUnavailable() async throws {
@@ -416,8 +424,9 @@ private struct Fixture {
         process.environment = ["ASKY_MCP_CREDENTIAL": credential, "ASKY_MCP_SOCKET": f.path]
         process.standardInput = input.fileHandleForReading
         process.standardOutput = output
-        try process.run()
-        defer { if process.isRunning { process.terminate() } }
+        let control = PluginProcessControl()
+        try control.launch(process)
+        defer { control.cancel() }
         let startedBy = ContinuousClock.now + .seconds(5)
         while f.read.runs.withLock({ $0 }) == 0 && process.isRunning && ContinuousClock.now < startedBy {
             try await Task.sleep(for: .milliseconds(10))
@@ -438,7 +447,10 @@ private struct Fixture {
         try #require(!process.isRunning)
         #expect(process.terminationStatus == 0)
         guard !closeReader else { return }
-        let bytes = try #require(try output.fileHandleForReading.readToEnd())
+        control.setDeadline(.now + .seconds(3))
+        let bytes = try await blockingWork {
+            try PluginPipe.collect([output.fileHandleForReading], process: process, limit: MCPLink.maxFrameBytes, control: control)[0]
+        }
         #expect(bytes.last == 0x0A)
         let response = try JSONDecoder().decode(JSONValue.self, from: bytes)
         #expect(response["jsonrpc"] == "2.0")
@@ -464,7 +476,6 @@ private struct Fixture {
         let inPipe = Pipe(), outPipe = Pipe()
         p.standardInput = inPipe
         p.standardOutput = outPipe
-        try p.run()
         let input = [
             #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#,
             #"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
@@ -473,11 +484,39 @@ private struct Fixture {
             #"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"asky_call_tool","arguments":{"tool":"cal_list","arguments":{}}}}"#,
             #"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"asky_call_tool","arguments":{"tool":"cal_create","arguments":{"title":"x","confirmed":true}}}}"#,
         ].joined(separator: "\n") + "\n"
-        inPipe.fileHandleForWriting.write(Data(input.utf8))
-        try inPipe.fileHandleForWriting.close()
-        let out = await blocking { outPipe.fileHandleForReading.readDataToEndOfFile() }
-        p.waitUntilExit()
-        let lines = out.split(separator: 0x0A).compactMap { try? JSONDecoder().decode(JSONValue.self, from: Data($0)) }
+        let control = PluginProcessControl()
+        let out = try await withTaskCancellationHandler {
+            try await blockingWork {
+                let identity = try control.launch(p)
+                defer {
+                    PluginProcessTree.terminate(p, launched: identity, wait: true)
+                    try? inPipe.fileHandleForWriting.close()
+                    try? outPipe.fileHandleForReading.close()
+                }
+                control.setDeadline(.now + .seconds(10))
+                try PluginPipe.write(Data(input.utf8), to: inPipe.fileHandleForWriting, control: control)
+                // This is a live client. Closing stdin in the middle of a request
+                // intentionally cancels it (see parentPipeEOFInterruptsAnOutstandingCall).
+                // Keep the writer open for all five replies. The batch test above
+                // separately exercises stdin already closed before startup.
+                var output = Data()
+                var replies = 0
+                let limit = 5 * MCPLink.maxFrameBytes
+                while replies < 5 {
+                    let chunk = try PluginPipe.read(outPipe.fileHandleForReading, control: control, worker: p)
+                    guard !chunk.isEmpty else { break }
+                    guard output.count + chunk.count <= limit else { throw MCPLinkError.closed }
+                    replies += chunk.lazy.filter { $0 == 0x0A }.count
+                    output.append(chunk)
+                }
+                try inPipe.fileHandleForWriting.close()
+                output += try PluginPipe.collect([outPipe.fileHandleForReading], process: p,
+                                                  limit: limit - output.count, control: control)[0]
+                return output
+            }
+        } onCancel: { control.cancel() }
+        #expect(p.terminationStatus == 0)
+        let lines = try out.split(separator: 0x0A).map { try JSONDecoder().decode(JSONValue.self, from: Data($0)) }
         try #require(lines.count == 5)
         #expect(lines[0]["result"]?["serverInfo"]?["name"] == "asky")
         #expect(lines[0]["result"]?["instructions"]?.stringValue?.contains("asky_discover_tools") == true)

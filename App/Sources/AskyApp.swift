@@ -660,8 +660,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             reminders?.stop()
             model.confirmations.rejectAll()
         }) {
-            // Pi and its process group must be gone before the app exits (no orphans).
+            async let commands: Void = ToolService.shutdownCommandProcesses()
             await model.shutdown()
+            await commands
         }
     }
 

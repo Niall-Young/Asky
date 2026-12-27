@@ -49,7 +49,7 @@ private func prepareHangingFixture(_ url: URL) throws {
     // The CLI exits at once and leaves a descendant holding both pipes open.
     try """
     export default {tools:{
-    hang:{async execute(args,ctx){ await ctx.exec('/bin/sh',['-c','sleep 30 & echo ready; exit 0'],{timeoutSeconds:30}); return {text:'never'}; },
+    hang:{async execute(args,ctx){ await ctx.exec('/bin/sh',['-c','sleep 30 & echo $! > "$1"; echo ready; exit 0','sh',args.text],{timeoutSeconds:30}); return {text:'never'}; },
           async readback(args,ctx){ return null; }},
     quick:{async execute(args,ctx){ const r=await ctx.exec('/usr/bin/printf',['%s',args.text]); return {text:r.stdout}; },
            async readback(args,ctx){ return {text:args.text}; }}}};
@@ -64,6 +64,15 @@ private func descendantPID(_ marker: URL) throws -> pid_t {
     let raw = try String(decoding: Data(contentsOf: marker), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     return try #require(pid_t(raw))
 }
+private func waitForMarker(_ marker: URL) async throws {
+    for _ in 0..<200 {
+        if let raw = try? String(contentsOf: marker, encoding: .utf8),
+           let pid = pid_t(raw.trimmingCharacters(in: .whitespacesAndNewlines)), pid > 1 { return }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    _ = try descendantPID(marker)
+}
+
 private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
     for _ in 0..<attempts {
         if kill(pid, 0) != 0 { return true }
@@ -328,7 +337,9 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
         #expect(await waitUntilGone(try descendantPID(timedOutMarker)))
 
         let running = Task { try await PluginProcess.command("/bin/sh", ["-c", pipeHoldingScript(cancelledMarker)], seconds: 30) }
-        try await Task.sleep(for: .milliseconds(200)); running.cancel()
+        defer { running.cancel() }
+        try await waitForMarker(cancelledMarker)
+        running.cancel()
         await #expect(throws: Error.self) { _ = try await running.value }
         #expect(await waitUntilGone(try descendantPID(cancelledMarker)))
 
@@ -380,13 +391,16 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
             try? FileManager.default.removeItem(at: early); try? FileManager.default.removeItem(at: late)
         }
         // SIGTERM is ignored so the group survives until SIGKILL and spawns another member in the grace window.
-        let script = "trap \"\" TERM; sleep 30 & echo $! > \(early.path); sleep 0.6; sleep 30 & echo $! > \(late.path); wait"
+        let script = "trap \"\" TERM; sleep 30 & echo $! > \(early.path); while [ ! -e \(late.path).go ]; do sleep 0.01; done; sleep 30 & echo $! > \(late.path); wait"
         p.executableURL = URL(filePath: "/bin/sh"); p.arguments = ["-c", script]
         p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
         let control = PluginProcessControl()
         try control.launch(p)
-        try await Task.sleep(for: .milliseconds(300))
+        let release = URL(fileURLWithPath: late.path + ".go")
+        defer { try? FileManager.default.removeItem(at: release) }
+        try await waitForMarker(early)
         control.cancel()
+        try Data().write(to: release)
         try await Task.sleep(for: .milliseconds(1000))
         let registered = try descendantPID(early), lateDescendant = try descendantPID(late)
         // Both initial members and same-group descendants spawned before SIGKILL are reclaimed by the identity-bound rescan.
@@ -404,13 +418,16 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
             if p.processIdentifier > 1 { _ = kill(p.processIdentifier, SIGKILL) }
             try? FileManager.default.removeItem(at: early); try? FileManager.default.removeItem(at: late)
         }
-        let script = "trap \"\" TERM; sleep 30 & echo $! > \(early.path); sleep 0.6; sleep 30 & echo $! > \(late.path); wait"
+        let script = "trap \"\" TERM; sleep 30 & echo $! > \(early.path); while [ ! -e \(late.path).go ]; do sleep 0.01; done; sleep 30 & echo $! > \(late.path); wait"
         p.executableURL = URL(filePath: "/bin/sh"); p.arguments = ["-c", script]
         p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
         let control = PluginProcessControl()
         try control.launch(p)
-        try await Task.sleep(for: .milliseconds(300))
+        let release = URL(fileURLWithPath: late.path + ".go")
+        defer { try? FileManager.default.removeItem(at: release) }
+        try await waitForMarker(early)
         control.cancel()
+        try Data().write(to: release)
         // Wait past the first cancellation's SIGKILL escalation before issuing a second cancel.
         try await Task.sleep(for: .milliseconds(800))
         control.cancel(timedOut: true)
@@ -438,7 +455,7 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
         let child = try descendantPID(marker)
         #expect(!process.isRunning && kill(pid, 0) == -1)
         #expect(getpgid(child) == pid)
-        let bound = try #require(PluginProcessControl.launchBound(pid, before: before))
+        let bound = try #require(PluginProcessTree.launchBound(pid, before: before))
         try await blockingWork {
             PluginProcessTree.terminate(process, launched: bound, wait: true)
         }
@@ -446,7 +463,7 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
         let failure = errno
         #expect(result == -1)
         #expect(failure == ESRCH)
-        #expect(PluginProcessControl.launchBound(pid, before: before) == nil)
+        #expect(PluginProcessTree.launchBound(pid, before: before) == nil)
     }
 
     @Test func aGroupWhoseLeaderIsNoLongerOursIsSkippedEntirely() async throws {
@@ -485,11 +502,13 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
         try await service.plugins.install(repository: "https://github.com/example/plugin")
         await service.plugins.setEnabled("example", true)
 
-        let hanging = ActionRequest(requestID: "hang", tool: "plugin_example__hang", arguments: ["text": .string("x")],
+        let marker = root.appending(path: "nested-exec.pid")
+        let hanging = ActionRequest(requestID: "hang", tool: "plugin_example__hang", arguments: ["text": .string(marker.path)],
                                     origin: .launcher, intent: .explicitRequest)
         let first = try await withTimeout(.seconds(25)) { await service.submit(hanging) }
         // Unknown outcome stays unverified rather than being reported as done.
         #expect(first.status == .pendingVerification)
+        #expect(await waitUntilGone(try descendantPID(marker)))
 
         let quick = ActionRequest(requestID: "quick", tool: "plugin_example__quick", arguments: ["text": .string("ok")],
                                   origin: .launcher, intent: .explicitRequest)

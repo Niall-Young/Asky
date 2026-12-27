@@ -100,7 +100,8 @@ struct ExternalMCPScaleTests {
     @Test func directExposureAndCompactSummary() async throws {
         let root = try workspace()
         defer { try? FileManager.default.removeItem(at: root) }
-        let manager = ExternalMCPManager(store: try LocalStore(inMemoryWithRoot: root), directExposureLimit: 3)
+        let manager = ExternalMCPManager(store: try LocalStore(inMemoryWithRoot: root),
+                                         secrets: InMemoryExternalMCPSecretStore(), directExposureLimit: 3)
         let entry = server("Tiny", count: 3)
         try await manager.save([entry])
         let tools = try await connected(manager, entry.config.id)
@@ -127,7 +128,8 @@ struct ExternalMCPScaleTests {
         let root = try workspace()
         defer { try? FileManager.default.removeItem(at: root) }
         let store = try LocalStore(inMemoryWithRoot: root)
-        let manager = ExternalMCPManager(store: store)
+        let secrets = InMemoryExternalMCPSecretStore()
+        let manager = ExternalMCPManager(store: store, secrets: secrets)
         let entry = server("Repo", count: 26), name = "mcp_Repo__item_002"
         let id = entry.config.id
         try await manager.save([entry])
@@ -149,7 +151,7 @@ struct ExternalMCPScaleTests {
         #expect(await manager.guidance().joined().contains(name) == false)
         try await manager.save([server("Renamed", count: 26)], replacing: id)
         await manager.disconnectAll()
-        let fresh = ExternalMCPManager(store: store)
+        let fresh = ExternalMCPManager(store: store, secrets: secrets)
         #expect(try await fresh.server(id: id).config.disabledTools == ["item_001", "item_002"])
         await fresh.connectAllEnabled()
         #expect(try await connected(fresh, id).count == 26)
@@ -185,7 +187,7 @@ struct ExternalMCPScaleTests {
     func discoveryDiagnostics(_ mode: String) async throws {
         let root = try workspace()
         defer { try? FileManager.default.removeItem(at: root) }
-        let manager = ExternalMCPManager(store: try LocalStore(inMemoryWithRoot: root))
+        let manager = ExternalMCPManager(store: try LocalStore(inMemoryWithRoot: root), secrets: InMemoryExternalMCPSecretStore())
         let entry = server("Limit", count: 1025, page: mode == "count" ? 100 : 1, mode: mode)
         try await manager.save([entry])
         guard case .failed(let reason) = await manager.snapshot().statuses[entry.config.id] else {

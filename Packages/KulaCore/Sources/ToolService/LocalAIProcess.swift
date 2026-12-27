@@ -71,16 +71,6 @@ package final class LocalAIProcess {
         finishInput()
         try? output?.close()
         output = nil
-        // `PluginProcessTree.terminate(..., wait: true)` already escalates to SIGKILL and waits
-        // for exit. Avoid calling `Process.waitUntilExit()` here because on macOS
-        // `-[NSConcreteTask waitUntilExit]` runs a CFRunLoop on the calling GCD thread and can
-        // hang forever in `mach_msg2_trap` when racing with an already-exited child.
-        if let process, process.isRunning {
-            let waitDeadline = ProcessInfo.processInfo.systemUptime + 1.0
-            while process.isRunning && ProcessInfo.processInfo.systemUptime < waitDeadline {
-                usleep(10_000)
-            }
-        }
         process = nil
         launched = nil
         buffer.removeAll()
@@ -103,10 +93,23 @@ package final class LocalAIProcess {
         child.standardInput = stdin
         child.standardOutput = stdout
         if let stderr { child.standardError = stderr } else { child.standardError = FileHandle.nullDevice }
-        if let onExit { child.terminationHandler = { _ in onExit() } }
-        do { try child.run() } catch { throw LocalAIError.unavailable }
+        // A persistent CLI can die while a grandchild still owns stdout. In that
+        // case the DispatchSourceRead used by Claude/Codex never receives EOF.
+        // Publish the launch identity before even a very fast exit can use it.
+        let bound = OSAllocatedUnfairLock<PluginProcessTree.Entry?>(initialState: nil)
+        child.terminationHandler = { exited in
+            onExit?()
+            if let identity = bound.withLock({ $0 }) {
+                PluginProcessTree.terminate(exited, launched: identity)
+            }
+        }
+        do {
+            launched = try bound.withLock { identity in
+                identity = try PluginProcessTree.launch(child)
+                return identity
+            }
+        } catch { throw LocalAIError.unavailable }
         process = child
-        launched = PluginProcessTree.identity(of: child.processIdentifier)
         input = stdin.fileHandleForWriting
         output = stdout.fileHandleForReading
         let fd = stdin.fileHandleForWriting.fileDescriptor

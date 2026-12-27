@@ -154,6 +154,15 @@ public actor AgentHost {
         self.promptConfigProvider = promptConfigProvider
     }
 
+    deinit {
+        idleTask?.cancel()
+        readTask?.cancel()
+        for task in toolTasks.values { task.cancel() }
+        for context in tasks.values { context.continuation.finish() }
+        process?.closeInput()
+        process?.terminate(force: true)
+    }
+
     public func setStepMetricHandler(_ handler: StepMetricHandler?) async {
         stepMetricHandler = handler
         if let native = process as? NativeRuntime {
@@ -362,7 +371,7 @@ public actor AgentHost {
         activeModelName = cfg.model
         launchCount += 1
         process = p
-        readTask = Task { await self.readLoop(p) }
+        readTask = readLoop(p)
         do {
             try p.write(HostMessage.hello(protocolVersion: WireProtocol.version).encoded())
             try await waitForReady()
@@ -403,20 +412,26 @@ public actor AgentHost {
         readyWaiter = nil
     }
 
-    private func readLoop(_ p: any RuntimeProcess) async {
-        var framer = LineFramer()
-        for await chunk in p.output {
-            for frame in framer.push(chunk) {
-                switch frame {
-                case .success(let line):
-                    if let msg = try? RuntimeMessage.decode(line) { await handle(msg, from: p) }
-                case .failure:
-                    emitAll(.error(taskID: nil, CoreLocalization.text("AI 通信出现异常，无法接收完整回复，请重试")))
+    /// Holding the host across the next read keeps both the host and its CLI
+    /// alive when the last window or test fixture releases it.
+    private func readLoop(_ p: any RuntimeProcess) -> Task<Void, Never> {
+        Task { [weak self] in
+            var framer = LineFramer()
+            for await chunk in p.output {
+                guard let self else { return }
+                for frame in framer.push(chunk) {
+                    switch frame {
+                    case .success(let line):
+                        if let msg = try? RuntimeMessage.decode(line) { await self.handle(msg, from: p) }
+                    case .failure:
+                        await self.emitAll(.error(taskID: nil, CoreLocalization.text("AI 通信出现异常，无法接收完整回复，请重试")))
+                    }
                 }
             }
+            guard !Task.isCancelled else { return }
+            let code = await p.waitForExit()
+            await self?.processExited(p, code: code)
         }
-        let code = await p.waitForExit()
-        processExited(p, code: code)
     }
 
     private func handle(_ msg: RuntimeMessage, from p: any RuntimeProcess) async {
@@ -512,23 +527,31 @@ public actor AgentHost {
         let handler = toolHandler
         let reconcile = ctx.onLateResult
         let memoryContext = ctx.memoryContext
-        toolTasks[callID] = Task {
+        toolTasks[callID] = Task { [weak self] in
             let result = await MemoryWriteContext.$current.withValue(memoryContext) {
                 await ToolExecutionProgress.$current.withValue(progress) { await handler(request) }
             }
-            if result.status == .completed, !["memory_save", "memory_correct", "memory_forget", "soul_update"].contains(tool) {
-                let source = MemoryExtractionSanitizer.sourceForTool(tool) ?? "tool"
-                tasks[taskID]?.memoryContext.externalSource = source
-            }
-            guard tasks[taskID]?.pending[callID] === progress else {
-                toolTasks[callID] = nil
-                if !isReadSubtaskCall, result.readback != nil || result.status == .failed || result.status == .rejected {
-                    await reconcile?(request, result)
-                }
-                return
-            }
-            self.toolFinished(taskID: taskID, callID: callID, result: result, process: p)
+            await self?.receivedToolResult(result, request: request, progress: progress, taskID: taskID,
+                                           isReadSubtaskCall: isReadSubtaskCall, reconcile: reconcile, process: p)
         }
+    }
+
+    private func receivedToolResult(_ result: ExecutionResult, request: ActionRequest,
+                                    progress: ToolExecutionProgress, taskID: String, isReadSubtaskCall: Bool,
+                                    reconcile: LateResultHandler?, process p: any RuntimeProcess) async {
+        let tool = request.tool, callID = request.requestID
+        if result.status == .completed, !["memory_save", "memory_correct", "memory_forget", "soul_update"].contains(tool) {
+            let source = MemoryExtractionSanitizer.sourceForTool(tool) ?? "tool"
+            tasks[taskID]?.memoryContext.externalSource = source
+        }
+        guard tasks[taskID]?.pending[callID] === progress else {
+            toolTasks[callID] = nil
+            if !isReadSubtaskCall, result.readback != nil || result.status == .failed || result.status == .rejected {
+                await reconcile?(request, result)
+            }
+            return
+        }
+        self.toolFinished(taskID: taskID, callID: callID, result: result, process: p)
     }
 
     private func toolFinished(taskID: String, callID: String, result: ExecutionResult, process p: any RuntimeProcess) {
@@ -606,10 +629,10 @@ public actor AgentHost {
         if usesCodex { delay = config.codexIdleTimeout }
         else if usesClaude { delay = config.claudeIdleTimeout }
         else { delay = config.idleTimeout }
-        idleTask = Task {
+        idleTask = Task { [weak self] in
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }
-            await self.idleExpired()
+            await self?.idleExpired()
         }
     }
 

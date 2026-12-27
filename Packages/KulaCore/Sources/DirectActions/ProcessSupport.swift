@@ -49,6 +49,32 @@ package enum PluginProcessTree {
     /// Identity of a process as it is right now, used to bind a launch to what it started.
     package static func identity(of pid: pid_t) -> Entry? { entry(for: pid) }
 
+    @discardableResult
+    package static func launch(_ process: Process) throws -> Entry? {
+        var before = timeval()
+        gettimeofday(&before, nil)
+        try process.run()
+        let pid = process.processIdentifier
+        if let entry = identity(of: pid) { return entry }
+        // During exec or reaping proc_pidinfo may already be unavailable while
+        // kill(pid, 0) still succeeds. Never discard a just-launched group on
+        // that transient disagreement. A live leader is rechecked at teardown.
+        guard pid > 1, pid != getpgrp() else { return nil }
+        return Entry(pid: pid, parent: getpid(), group: pid,
+                     startSeconds: UInt64(before.tv_sec), startMicroseconds: UInt64(before.tv_usec))
+    }
+
+    /// A fast shell can already be reaped when Process.run returns. In that case only,
+    /// keep the pre-spawn lower bound for its still-live group. Every member is checked
+    /// against its own start time before signalling. A new leader invalidates the bound.
+    package static func launchBound(_ pid: pid_t, before: timeval) -> Entry? {
+        if let entry = identity(of: pid) { return entry }
+        guard pid > 1, pid != getpgrp(), before.tv_sec > 0,
+              kill(pid, 0) == -1, errno == ESRCH, killpg(pid, 0) == 0 else { return nil }
+        return Entry(pid: pid, parent: getpid(), group: pid,
+                     startSeconds: UInt64(before.tv_sec), startMicroseconds: UInt64(before.tv_usec))
+    }
+
     /// Live members of `group`, excluding the group leader itself, plus their descendants.
     /// `startedAfter` keeps a recycled group id from reaching processes older than this launch.
     package static func members(ofGroup group: pid_t, startedAfter bound: Entry? = nil) -> [Entry] {
@@ -100,7 +126,13 @@ package enum PluginProcessTree {
         guard process.isRunning || launched != nil else { return }
         let pid = process.processIdentifier
         guard pid > 1 else { return }
-        let leader = launched ?? identity(of: pid)
+        // If the launch snapshot was unavailable, Process still owns a running
+        // leader. After exit only the original launch identity/bound is valid.
+        let leader = process.isRunning ? (identity(of: pid) ?? launched) : launched
+        func groupExists() -> Bool {
+            guard let leader, leader.group == pid, pid != getpgrp() else { return false }
+            return killpg(pid, 0) == 0
+        }
         let children = leader.map { members(ofGroup: pid, startedAfter: $0) } ?? []
         if process.isRunning { process.terminate() }
         else if let leader { signal([leader], SIGTERM) }
@@ -113,8 +145,16 @@ package enum PluginProcessTree {
             for child in children { mergedByPID[child.pid] = child }
             for child in refreshed { mergedByPID[child.pid] = child }
             signal(Array(mergedByPID.values), SIGKILL)
-            if process.isRunning { kill(pid, SIGKILL) }
-            else if let leader { signal([leader], SIGKILL) }
+            // A shell in wait(2) can defer its TERM trap until a resistant
+            // foreground command exits. Give the trap a bounded turn before
+            // sweeping anything it spawned and escalating the leader.
+            if let leader, !mergedByPID.isEmpty, process.isRunning {
+                let trapDeadline = ContinuousClock.now + .milliseconds(150)
+                while process.isRunning && ContinuousClock.now < trapDeadline { usleep(5_000) }
+                signal(members(ofGroup: pid, startedAfter: leader), SIGKILL)
+            }
+            if let leader { signal([leader], SIGKILL) }
+            else if process.isRunning { kill(pid, SIGKILL) }
         }
         if wait {
             var signalledPIDs = Set(children.map(\.pid))
@@ -126,7 +166,7 @@ package enum PluginProcessTree {
                 if !newlySpawned.isEmpty { signal(newlySpawned, SIGTERM) }
                 if !process.isRunning
                     && children.allSatisfy({ !isAlive($0) })
-                    && currentMembers.isEmpty {
+                    && currentMembers.isEmpty && !groupExists() {
                     return
                 }
                 let remaining = ContinuousClock.now.duration(to: deadline)
@@ -136,7 +176,10 @@ package enum PluginProcessTree {
             escalate()
             for _ in 0..<50 {
                 let remaining = leader.map { members(ofGroup: pid, startedAfter: $0) } ?? []
-                if !process.isRunning && remaining.isEmpty && children.allSatisfy({ !isAlive($0) }) { return }
+                if !process.isRunning && remaining.isEmpty && !groupExists() && children.allSatisfy({ !isAlive($0) }) { return }
+                // A TERM trap can fork between the last scan and the leader's SIGKILL.
+                // Collect late arrivals while waiting for the group to disappear.
+                signal(remaining, SIGKILL)
                 usleep(10_000)
             }
         } else {

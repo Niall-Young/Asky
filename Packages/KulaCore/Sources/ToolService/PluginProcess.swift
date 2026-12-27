@@ -5,6 +5,52 @@ import Darwin
 
 typealias PluginProcessTree = DirectActions.PluginProcessTree
 
+/// Launcher scripts and plugin RPCs can outlive their originating window.
+/// Close admission before taking the quit snapshot, including in-flight launches.
+final class CommandProcessRegistry: @unchecked Sendable {
+    static let shared = CommandProcessRegistry()
+    private let lock = NSLock()
+    private let active = NSHashTable<PluginProcessControl>.weakObjects()
+    private var closed = false
+
+    func register(_ control: PluginProcessControl) throws {
+        try lock.withLock {
+            guard !closed else { throw CancellationError() }
+            active.add(control)
+        }
+    }
+
+    func remove(_ control: PluginProcessControl) {
+        lock.withLock { active.remove(control) }
+    }
+
+    func shutdown() async {
+        let controls = lock.withLock {
+            closed = true
+            return active.allObjects
+        }
+        await withTaskGroup(of: Void.self) { group in
+            for control in controls {
+                group.addTask {
+                    await withCheckedContinuation { reply in
+                        DispatchQueue.global(qos: .utility).async {
+                            control.stopAndWait()
+                            reply.resume()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+extension ToolService {
+    /// Final application quit only. Per-window cancellation stays request-scoped.
+    public static func shutdownCommandProcesses() async {
+        await CommandProcessRegistry.shared.shutdown()
+    }
+}
+
 /// Owns only plugin workers and short-lived CLI clients, never the external Orca Agent.
 final class PluginProcessControl: @unchecked Sendable {
     /// A process this control launched, with the identity it had at launch time.
@@ -18,43 +64,56 @@ final class PluginProcessControl: @unchecked Sendable {
     private var cancelled = false
     private var timedOut = false
     private var signalled = false
+    private var deadline: ContinuousClock.Instant?
+    private var parentWorker: Process?
+    private let registry: CommandProcessRegistry
+
+    init(registry: CommandProcessRegistry = .shared) { self.registry = registry }
+
+    fileprivate func stopAndWait() {
+        cancel()
+        for registration in lock.withLock({ processes }) {
+            PluginProcessTree.terminate(registration.process, launched: registration.identity, wait: true)
+        }
+    }
+
     @discardableResult
     func launch(_ process: Process) throws -> PluginProcessTree.Entry? {
         lock.lock(); defer { lock.unlock() }
         if timedOut { throw ToolError(.timeout, CoreLocalization.text("进程执行超时")) }
         if cancelled { throw CancellationError() }
-        var before = timeval()
-        gettimeofday(&before, nil)
-        try process.run()
-        let identity = Self.launchBound(process.processIdentifier, before: before)
+        try registry.register(self)
+        let identity: PluginProcessTree.Entry?
+        do { identity = try PluginProcessTree.launch(process) }
+        catch {
+            if processes.isEmpty { registry.remove(self) }
+            throw error
+        }
         processes.append(Registration(process: process, identity: identity))
         return identity
-    }
-
-    /// A fast shell can already be reaped when Process.run returns. In that case only,
-    /// keep the pre-spawn lower bound for its still-live group. Every member is checked
-    /// against its own start time before signalling. A new leader invalidates the bound.
-    static func launchBound(_ pid: pid_t, before: timeval) -> PluginProcessTree.Entry? {
-        if let entry = PluginProcessTree.identity(of: pid) { return entry }
-        guard pid > 1, pid != getpgrp(), before.tv_sec > 0,
-              kill(pid, 0) == -1, errno == ESRCH, killpg(pid, 0) == 0 else { return nil }
-        return PluginProcessTree.Entry(pid: pid, parent: getpid(), group: pid,
-                                       startSeconds: UInt64(before.tv_sec), startMicroseconds: UInt64(before.tv_usec))
     }
 
     func unregister(_ process: Process) {
         lock.lock(); defer { lock.unlock() }
         processes.removeAll { $0.process === process }
+        if processes.isEmpty { registry.remove(self) }
+    }
+    func setDeadline(_ deadline: ContinuousClock.Instant) {
+        lock.withLock { self.deadline = min(self.deadline ?? deadline, deadline) }
     }
     func check() throws {
         lock.lock(); defer { lock.unlock() }
+        if let parentWorker, !parentWorker.isRunning { throw CancellationError() }
+        if let deadline, ContinuousClock.now >= deadline { timedOut = true }
         if timedOut { throw ToolError(.timeout, CoreLocalization.text("进程执行超时")) }
         if cancelled { throw CancellationError() }
     }
     func withChild<T>(_ body: (PluginProcessControl) throws -> T) throws -> T {
-        let child = PluginProcessControl()
+        let child = PluginProcessControl(registry: registry)
         try lock.withLock {
             guard !cancelled else { throw CancellationError() }
+            if let deadline { child.setDeadline(deadline) }
+            child.parentWorker = processes.first?.process
             children.append(child)
         }
         defer {
@@ -67,44 +126,17 @@ final class PluginProcessControl: @unchecked Sendable {
     func cancel(timedOut: Bool = false) {
         lock.lock()
         cancelled = true; self.timedOut = self.timedOut || timedOut
-        // A timer and a defer both land here: snapshotting and signalling happen once, while the
+        // Cancellation can arrive repeatedly. Signal only once, while the
         // reported reason may still be refined by a later call.
         let first = !signalled; signalled = true
         let launched = processes, nested = children
         lock.unlock()
         for child in nested { child.cancel(timedOut: timedOut) }
         guard first else { return }
-        // Every launched process, not only the running ones: a child that already exited on its
-        // own still has a process group whose members keep our pipes open.
+        // An exited wrapper can still have live group members. The worker's
+        // defer joins teardown before returning its result.
         for registration in launched {
-            let p = registration.process, pid = p.processIdentifier
-            let identity = registration.identity
-            // Without a launch identity the group cannot be tied back to this launch, so nothing
-            // beyond the direct child is signalled.
-            let tree = identity.map { PluginProcessTree.members(ofGroup: pid, startedAfter: $0) } ?? []
-            if let identity { PluginProcessTree.signal([identity], SIGTERM) }
-            else if p.isRunning { p.terminate() }
-            PluginProcessTree.signal(tree, SIGTERM)
-            // A shell blocked on a TERM-resistant foreground child defers its trap.
-            // Reap those children first, leaving the leader time to run the handler
-            // before the final group rescan also collects anything the trap launches.
-            if let identity {
-                DispatchQueue.global().asyncAfter(deadline: .now() + 0.35) {
-                    guard p.isRunning else { return }
-                    let remaining = PluginProcessTree.members(ofGroup: pid, startedAfter: identity)
-                    PluginProcessTree.signal(remaining, SIGKILL)
-                }
-            }
-            DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) {
-                // Rescan with the same launch identity before escalating to SIGKILL so grandchildren
-                // spawned inside a TERM trap cannot escape; recycled pids are still excluded.
-                let refreshed = identity.map { PluginProcessTree.members(ofGroup: pid, startedAfter: $0) } ?? []
-                var mergedByPID: [pid_t: PluginProcessTree.Entry] = [:]
-                for entry in tree { mergedByPID[entry.pid] = entry }
-                for entry in refreshed { mergedByPID[entry.pid] = entry }
-                if let identity { PluginProcessTree.signal([identity], SIGKILL) }
-                PluginProcessTree.signal(Array(mergedByPID.values), SIGKILL)
-            }
+            PluginProcessTree.terminate(registration.process, launched: registration.identity)
         }
     }
 }
@@ -131,17 +163,20 @@ enum PluginPipe {
     }
 
     /// One available chunk; empty data means end of stream.
-    static func read(_ handle: FileHandle, control: PluginProcessControl) throws -> Data {
+    static func read(_ handle: FileHandle, control: PluginProcessControl, worker: Process? = nil) throws -> Data {
         let fd = descriptor(handle)
         var buffer = [UInt8](repeating: 0, count: chunkSize)
         while true {
             try control.check()
+            // Check before poll so a final buffered result always gets a read.
+            let exited = worker?.isRunning == false
             var waiting = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
             let ready = poll(&waiting, 1, sliceMilliseconds)
             if ready < 0 {
                 if errno == EINTR { continue }
                 throw failure()
             }
+            if ready == 0 && exited { return Data() }
             if ready == 0 { continue }
             let count = buffer.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, $0.count) }
             if count < 0 {
@@ -153,27 +188,54 @@ enum PluginPipe {
         }
     }
 
-    /// Drains to end of stream, keeping the per-stream size limit.
-    static func drain(_ handle: FileHandle, limit: Int, control: PluginProcessControl) throws -> Data {
-        var data = Data()
+    /// Multiplex the two streams on the worker already running this command. A second
+    /// blocking GCD job per command can starve both stderr readers and timeout timers.
+    static func collect(_ streams: [FileHandle], process: Process, limit: Int,
+                        control: PluginProcessControl) throws -> [Data] {
+        var pipes = streams.map { pollfd(fd: descriptor($0), events: Int16(POLLIN), revents: 0) }
+        var data = streams.map { _ in Data() }
+        var buffer = [UInt8](repeating: 0, count: chunkSize)
+        var drainBy: ContinuousClock.Instant?
+        let count = nfds_t(pipes.count)
         while true {
-            let chunk = try read(handle, control: control)
-            if chunk.isEmpty { return data }
-            guard data.count + chunk.count <= limit else {
-                control.cancel()
-                throw ToolError(.adapterFailure, CoreLocalization.text("进程输出超出 512 KiB 上限"))
+            try control.check()
+            if !process.isRunning {
+                if pipes.allSatisfy({ $0.fd < 0 }) { return data }
+                // An inherited writer cannot extend a finished command's lifetime
+                // to its full install deadline. Preserve incomplete-output failures.
+                if drainBy == nil { drainBy = .now + .seconds(2) }
+                if let drainBy, ContinuousClock.now >= drainBy {
+                    throw ToolError(.timeout, CoreLocalization.text("进程执行超时"))
+                }
             }
-            data.append(chunk)
+            if pipes.allSatisfy({ $0.fd < 0 }) {
+                usleep(5_000) // EOF can precede process exit.
+                continue
+            }
+            let ready = poll(&pipes, count, sliceMilliseconds)
+            if ready < 0 && errno == EINTR { continue }
+            guard ready >= 0 else { throw failure() }
+            for index in pipes.indices where pipes[index].fd >= 0 && pipes[index].revents != 0 {
+                let n = Darwin.read(pipes[index].fd, &buffer, chunkSize)
+                if n < 0 && (errno == EAGAIN || errno == EINTR) { continue }
+                guard n >= 0 else { throw failure() }
+                if n == 0 { pipes[index].fd = -1; continue }
+                guard data[index].count + n <= limit else {
+                    throw ToolError(.adapterFailure, CoreLocalization.text("进程输出超出 512 KiB 上限"))
+                }
+                data[index].append(contentsOf: buffer.prefix(n))
+            }
         }
     }
 
-    static func write(_ data: Data, to handle: FileHandle, control: PluginProcessControl) throws {
+    static func write(_ data: Data, to handle: FileHandle, control: PluginProcessControl, worker: Process? = nil) throws {
         let fd = descriptor(handle)
         try data.withUnsafeBytes { raw in
             guard let base = raw.baseAddress else { return }
             var offset = 0
             while offset < raw.count {
                 try control.check()
+                if let worker, !worker.isRunning { throw failure() }
                 var waiting = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
                 let ready = poll(&waiting, 1, sliceMilliseconds)
                 if ready < 0 {
@@ -224,42 +286,24 @@ enum PluginProcess {
         p.environment = custom ?? environment(); p.currentDirectoryURL = cwd
         p.standardOutput = out; p.standardError = err; p.standardInput = FileHandle.nullDevice
         let identity = try control.launch(p)
-        // Always armed, even after the direct child exited: a surviving descendant can still hold
-        // both pipes open, and only this deadline keeps the drain from waiting on it forever.
-        // Use a DispatchSourceTimer so cancelling it immediately releases `control`, `p`, and both pipes.
-        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global())
-        timer.schedule(deadline: .now() + seconds)
-        timer.setEventHandler { control.cancel(timedOut: true) }
-        timer.resume()
-        let group = DispatchGroup(), stderr = PluginDataBox()
-        group.enter()
-        DispatchQueue.global().async {
-            stderr.result = Result { try PluginPipe.drain(err.fileHandleForReading, limit: maxOutput, control: control) }
-            group.leave()
-        }
-        let stdout = Result { try PluginPipe.drain(out.fileHandleForReading, limit: maxOutput, control: control) }
-        group.wait()
-        // Cancellation escalates to SIGKILL, so reaping stays bounded even when draining failed.
-        p.waitUntilExit()
-        timer.cancel()
-        // The wrapper may have exited just as a descendant was being launched.
-        // Let the tree cleanup perform its own identity-bound rescan before returning.
-        if let identity {
+        control.setDeadline(.now + .seconds(seconds))
+        defer {
             PluginProcessTree.terminate(p, launched: identity, wait: true)
+            control.unregister(p)
+            try? out.fileHandleForReading.close()
+            try? err.fileHandleForReading.close()
         }
-        control.unregister(p)
-        try? out.fileHandleForReading.close()
-        try? err.fileHandleForReading.close()
-        let output = try stdout.get(), diagnostic = try stderr.result!.get()
+        let output = try PluginPipe.collect([out.fileHandleForReading, err.fileHandleForReading],
+                                            process: p, limit: maxOutput, control: control)
         try control.check()
-        return PluginCommandResult(stdout: String(decoding: output, as: UTF8.self),
-                                   stderr: String(decoding: diagnostic, as: UTF8.self), exitCode: p.terminationStatus)
+        return PluginCommandResult(stdout: String(decoding: output[0], as: UTF8.self),
+                                   stderr: String(decoding: output[1], as: UTF8.self), exitCode: p.terminationStatus)
     }
     static func command(_ executable: String, _ arguments: [String], cwd: URL? = nil, seconds: Double = 60,
                         environment: [String: String]? = nil) async throws -> PluginCommandResult {
         let control = PluginProcessControl()
         return try await withTaskCancellationHandler {
-            // Pipe drains and waitUntilExit block. Keep the cooperative executor available
+            // Pipe polling and tree teardown block. Keep the cooperative executor available
             // for cancellation and timeouts while ZIP installs or other commands run.
             try await withCheckedThrowingContinuation { continuation in
                 DispatchQueue.global(qos: .utility).async {
@@ -270,8 +314,4 @@ enum PluginProcess {
             }
         } onCancel: { control.cancel() }
     }
-}
-private final class PluginDataBox: @unchecked Sendable {
-    // Written by one pipe-reader, read only after DispatchGroup.wait().
-    var result: Result<Data, Error>?
 }

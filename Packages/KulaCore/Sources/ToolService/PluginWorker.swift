@@ -7,9 +7,10 @@ enum PluginWorker {
     private static let truncationMarker = Data("\n[stderr truncated at 1 MiB]\n".utf8)
     private static let logLock = NSLock()
 
-    static func run(executable: String, arguments: [String], directory: URL, payload: JSONValue,
+    static func run(executable: String, arguments: [String], directory: URL, payload: JSONValue, timeout: Duration = .seconds(240),
                     saveState: @escaping @Sendable (JSONValue) throws -> Void) async throws -> JSONValue {
         let control = PluginProcessControl()
+        control.setDeadline(.now + timeout)
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 DispatchQueue.global(qos: .utility).async {
@@ -41,22 +42,15 @@ enum PluginWorker {
         }
     }
 
-    private static func drain(_ readHandle: FileHandle, to log: URL) {
-        let fd = readHandle.fileDescriptor
-        var buffer = [UInt8](repeating: 0, count: 16_384)
+    private static func drain(_ readHandle: FileHandle, to log: URL, control: PluginProcessControl) {
         var written = 0
         var truncated = false
-        while true {
-            let count = Darwin.read(fd, &buffer, buffer.count)
-            if count < 0 {
-                if errno == EINTR { continue }
-                break
-            }
-            if count == 0 { break }
+        while let buffer = try? PluginPipe.read(readHandle, control: control), !buffer.isEmpty {
+            let count = buffer.count
             if truncated { continue }
             let remaining = maxSessionLogBytes - written
             if count <= remaining {
-                appendLog(Data(buffer[0..<count]), to: log)
+                appendLog(buffer, to: log)
                 written += count
             } else {
                 if remaining > 0 {
@@ -91,7 +85,8 @@ enum PluginWorker {
                 try Data().write(to: log)
             }
         }
-        try control.launch(p)
+        let identity = try control.launch(p)
+        let logControl = PluginProcessControl()
         let errorReader = errorPipe.fileHandleForReading
         let stderrDone = DispatchGroup()
         stderrDone.enter()
@@ -100,24 +95,27 @@ enum PluginWorker {
                 try? errorReader.close()
                 stderrDone.leave()
             }
-            Self.drain(errorReader, to: log)
+            Self.drain(errorReader, to: log, control: logControl)
         }
-        // Cancellation reclaims the worker and any descendant still holding our pipes, then
-        // reaps the child; the SIGKILL escalation keeps that wait bounded.
         defer {
-            control.cancel()
-            try? input.fileHandleForWriting.close(); try? output.fileHandleForReading.close()
-            p.waitUntilExit()
-            _ = stderrDone.wait(timeout: .now() + 1.0)
+            PluginProcessTree.terminate(p, launched: identity, wait: true)
+            control.unregister(p)
+            try? input.fileHandleForWriting.close()
+            try? output.fileHandleForReading.close()
+            // Drain diagnostics through EOF, but let an escaped writer go.
+            if stderrDone.wait(timeout: .now() + 0.25) == .timedOut {
+                logControl.cancel()
+                _ = stderrDone.wait(timeout: .now() + 0.25)
+            }
         }
         func send(_ value: JSONValue) throws {
             var data = try JSONEncoder().encode(value); data.append(10)
-            try PluginPipe.write(data, to: input.fileHandleForWriting, control: control)
+            try PluginPipe.write(data, to: input.fileHandleForWriting, control: control, worker: p)
         }
         try send(payload)
         var buffer = Data()
         while true {
-            let data = try PluginPipe.read(output.fileHandleForReading, control: control)
+            let data = try PluginPipe.read(output.fileHandleForReading, control: control, worker: p)
             if data.isEmpty { break }
             buffer.append(data)
             while let newline = buffer.firstIndex(of: 10) {

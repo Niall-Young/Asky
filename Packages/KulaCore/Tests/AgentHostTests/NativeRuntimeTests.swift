@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 import Contracts
-import ToolService
+@testable import ToolService
 @testable import AgentHost
 
 private actor ModelScript {
@@ -187,6 +187,31 @@ private func host(root: URL, script: ModelScript, tools: [ToolDefinition] = [],
         let requests = await script.requests
         #expect(requests.first?["tools"] == requests.last?["tools"], "Tools stay frozen to preserve prompt cache")
         await agent.shutdown()
+    }
+
+    @Test func forcedShutdownDoesNotJoinUncooperativeValidation() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let (release, gate) = AsyncStream<Void>.makeStream()
+        defer { gate.finish() }
+        let script = ModelScript([NativeCompletion(text: "![图](https://example.com/photo.jpg)")])
+        let agent = host(root: root, script: script, imageValidator: { urls in
+            signal.finish()
+            // This callback deliberately ignores cancellation until explicitly released.
+            await Task.detached { for await _ in release {} }.value
+            return Set(urls)
+        })
+        let task = Task { await collect(agent, AgentRequest(sessionID: "s", taskID: "t", text: "查看 https://example.com/photo.jpg")) }
+        for await _ in started {}
+        let fallback = Task { try await Task.sleep(for: .seconds(5)); gate.finish() }
+        defer { fallback.cancel() }
+        let start = ContinuousClock.now
+        await agent.shutdown(grace: .milliseconds(20))
+        #expect(start.duration(to: .now) < .seconds(3))
+        #expect(await agent.state == .notRunning)
+        gate.finish()
+        #expect(!(await task.value).contains { if case .message = $0 { true } else { false } })
     }
 
     @Test func cancellingImageValidationDoesNotPublishTheDraft() async throws {
@@ -849,10 +874,20 @@ server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
 print(server.server_port,flush=True)
 server.serve_forever()
 """#]
-        try server.run()
-        defer { server.terminate(); server.waitUntilExit() }
-        var port = Data()
-        while let byte = try ready.fileHandleForReading.read(upToCount: 1), !byte.isEmpty, byte != Data([10]) { port.append(byte) }
+        let control = PluginProcessControl()
+        let identity = try await blockingWork { try control.launch(server) }
+        defer { control.cancel() }
+        control.setDeadline(.now + .seconds(5))
+        let port = try await blockingWork {
+            var data = Data()
+            while data.count < 8 {
+                let bytes = try PluginPipe.read(ready.fileHandleForReading, control: control)
+                if bytes.isEmpty { break }
+                data.append(bytes)
+                if data.contains(10) { break }
+            }
+            return data.prefix { $0 != 10 }
+        }
         let number = try #require(Int(String(decoding: port, as: UTF8.self)))
         let definition = ToolDefinition(name: "lookup", summary: "lookup", source: .calendar, effect: .read, confirmation: .never, externallyExposable: false)
         let agent = AgentHost(launcher: { NativeRuntime(storage: AgentSessionStorage(root: root)) },
@@ -863,6 +898,9 @@ server.serve_forever()
         #expect(events.contains(.message(taskID: "t", "原生流式完成")))
         #expect(events.contains { if case .textDelta = $0 { return true }; return false })
         #expect(events.contains(.taskState(taskID: "t", .completed)))
+        try await blockingWork { PluginProcessTree.terminate(server, launched: identity, wait: true) }
+        control.unregister(server)
+        #expect(!server.isRunning)
         await agent.shutdown()
     }
 

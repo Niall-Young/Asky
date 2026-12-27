@@ -599,8 +599,9 @@ public actor PluginManager {
             executable = node; workerArguments = [runner]
         }
         let maxStateBytes = runtime.maxStateBytes
+        let seconds = readback ? 20 : (p.manifest.tools.first { $0.name == tool }?.timeoutSeconds ?? 20)
         return try await PluginWorker.run(executable: executable, arguments: workerArguments, directory: directory, payload: payload,
-                                         saveState: { [store] value in
+                                         timeout: .seconds(seconds), saveState: { [store] value in
                                              let encoded = try JSONEncoder().encode(value)
                                              guard encoded.count <= maxStateBytes else {
                                                  throw ToolError(.invalidArguments, CoreLocalization.format("插件状态数据超过大小上限（%d KB）", max(1, maxStateBytes / 1024)))

@@ -7,6 +7,65 @@ import ToolService
 @testable import AgentHost
 
 @Suite struct LiveSoulTests {
+    @Test func concurrentMemoryAndPersonaWithLiteralFTSQueries() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LocalStore(root: root)
+        let folder = MarkdownMemoryFolder(store)
+        try folder.ensureSoulExists()
+        let conversations = ConversationStore(store)
+        let history = try conversations.create(title: "Literal search")
+        let literals = ["\"", "*", "NEAR", "OR", "AND", "-", "(", ")", "NOT", "a\"b", "x:y",
+                        "NEAR(a,b)", "\"\"\"", "a*b", "foo-bar", "x) OR (y", "%_\\", "中文*"]
+        let words = literals.map { "left\($0)right" }
+        try conversations.append(conversationID: history, role: "user", text: words.joined(separator: " "))
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for (index, literal) in literals.enumerated() {
+                group.addTask {
+                    // The recall API treats SQL errors as empty results. Also run the
+                    // MATCH directly so any FTS syntax error fails the test.
+                    let phrase = words[index]
+                    let rows = try store.db.query("SELECT id FROM messages_fts WHERE messages_fts MATCH ?",
+                                                  [FTSQuery.match([phrase])])
+                    #expect(rows.count == 1)
+                    #expect(conversations.recall(terms: [phrase], filter: .init(), limit: 2).count == 1)
+                    #expect(conversations.recall(terms: [literal], filter: .init(), limit: 2).count == 1)
+                    for query in [literal, phrase] {
+                        _ = try store.db.query("SELECT id FROM messages_fts WHERE messages_fts MATCH ?",
+                                               [FTSQuery.match(FTSQuery.tokens(query))])
+                        let output = try await MemorySearchTool(folder).execute(["query": .string(query)])
+                        #expect(output.output["hits"]?.arrayValue != nil)
+                    }
+                }
+                group.addTask {
+                    let old = "常用机场为虹桥第\(index)号航站楼"
+                    let new = "常用机场为浦东第\(index)号航站楼"
+                    _ = try await MemorySaveTool(folder).execute(["content": .string(old)])
+                    _ = try await MemoryCorrectTool(folder).execute(["old": .string(old), "content": .string(new)])
+                    if index.isMultiple(of: 2) {
+                        _ = try await MemoryForgetTool(folder).execute(["old": .string(new)])
+                    }
+                }
+            }
+            for name in ["小林", "小王", "小李", "小陈"] {
+                group.addTask {
+                    let request = AgentRequest(sessionID: name, text: "以后叫我\(name)")
+                    try await MemoryWriteContext.$current.withValue(.init(request: request)) {
+                        _ = try await SoulUpdateTool(folder).execute(["action": "append", "section": "Custom Instructions",
+                                                                     "content": .string("叫我\(name)")])
+                    }
+                }
+            }
+            try await group.waitForAll()
+        }
+        let saved = folder.read()
+        #expect(!saved.contains("虹桥"))
+        for index in literals.indices {
+            #expect(saved.contains("浦东第\(index)号航站楼") == !index.isMultiple(of: 2))
+        }
+        for name in ["小林", "小王", "小李", "小陈"] { #expect(folder.readSoul().contains("叫我\(name)")) }
+    }
+
     @Test func localizedTemplatesAreShortAndAlwaysInjected() {
         var templates = Set<String>()
         for language in MarkdownMemoryFolder.soulLanguages {

@@ -188,6 +188,18 @@ func finalState(_ events: [AgentEvent]) -> AgentTaskState? {
         await host.shutdown()
     }
 
+    @Test func releasingIdleHostStopsReaderAndRuntimeWithoutWaitingForIdleTimer() async throws {
+        func run() async -> Launches {
+            let (host, launches) = makeHost(idle: .seconds(300))
+            _ = await collect(await host.submit(AgentRequest(sessionID: "short", text: "hello")))
+            return launches
+        }
+        let launches = await run()
+        let runtime = try #require(launches.last)
+        for _ in 0..<100 where !runtime.exited { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(runtime.exited)
+    }
+
     @Test func coalescesConcurrentStartsIntoOneProcess() async {
         let (host, launches) = makeHost()
         async let a = collect(await host.submit(AgentRequest(sessionID: "s1", text: "a")))
