@@ -159,6 +159,8 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 
 运行 `./scripts/check.sh` 检查仓库规则、代码健康和变更，构建 MCPBridge 并运行 KulaCore 测试。Debug 构建后可用 `./scripts/run-stress.sh --tier quick --suite all` 进行[压测](App/Tests/Stress/README.md)。
 
+先在同一 DerivedData 目录构建 Release，再运行 `./scripts/run-stress.sh --suite ui --app-configuration Release`，可离屏测量截图美化、设置切页、开关和滚动。
+
 Debug 构建后，运行 `python3 App/Tests/run-settings-regression.py --status-menu` 可离屏验证菜单栏的菜单项、快捷键和勾选状态，并测量主菜单构建、刷新和布局耗时。
 
 运行 `./scripts/check.sh --app` 可追加 Debug 构建、验签和离屏测试，覆盖回复协议、表情角标与 AI 卡片。资源紧张时可用 `ASKY_BUILD_JOBS=3 ASKY_SERIAL_TESTS=1 ./scripts/check.sh --app` 限制构建并发并串行运行 KulaCore 测试。
@@ -319,6 +321,8 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 ```
 
 Run `./scripts/check.sh` for repository rules, code health, diff review, the MCPBridge build, and KulaCore tests. After a Debug build, run `./scripts/run-stress.sh --tier quick --suite all` for [stress tests](App/Tests/Stress/README.md).
+
+Build Release in the same DerivedData directory, then run `./scripts/run-stress.sh --suite ui --app-configuration Release` to measure screenshot beautification, Settings navigation, toggles and scrolling offscreen.
 
 After a Debug build, run `python3 App/Tests/run-settings-regression.py --status-menu` to check menu bar items, shortcuts, and checkmarks offscreen and measure how long the main status menu takes to build, refresh, and lay out.
 

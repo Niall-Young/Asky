@@ -11,7 +11,7 @@ scripts/run-stress.sh --tier full --suite agent,storage,screenshot,soak --enforc
 python3 -B scripts/test-stress.py
 ```
 
-Run `quick` (default) before reviews and `full` periodically on an idle, awake machine. `all` (default) runs eight suites. `p0` keeps the original `clipboard`, `launcher` and `agent` workloads. Choose one suite or a comma-separated list of distinct names. Only files, storage and plugins run without Debug products. `soak` needs only the App runner. Builds are cached and excluded from suite times. The CLI writes `summary.md` and `report.json` in `build/stress-reports/<timestamp>` or `--output`. Use a fresh directory and preserve baselines. A P0 reference compares the shared rows of an all-suite run and marks the five added dimensions as budget-only. Pre-0.4.7 references skip comparison for the explicitly added workloads below. Any other missing baseline row inside a shared suite or no common measurements fails comparison.
+Run `quick` (default) before reviews and `full` periodically on an idle, awake machine. `all` (default) runs nine suites. `p0` keeps the original `clipboard`, `launcher` and `agent` workloads. Choose one suite or a comma-separated list of distinct names. Files, storage and plugins run without App products. The standalone `ui` suite can also use Release products. `soak` and `ui` need only the App runner. Builds are cached and excluded from suite times. The CLI writes `summary.md` and `report.json` in `build/stress-reports/<timestamp>` or `--output`. Use a fresh directory and preserve baselines. A P0 reference compares the shared rows of an all-suite run and marks the six added suites as budget-only. Pre-0.4.7 references skip comparison for the explicitly added workloads below. Any other missing baseline row inside a shared suite or no common measurements fails comparison.
 
 Each workload uses its own subprocess, temporary home, caches and store. The wrapper blocks outbound IP connections and access to the real Asky and KulaHere application support directories. It runs the signed binary directly under a prohibited activation policy. Never call AppModel.start, show a window, use live services or inject input in these tests.
 
@@ -41,3 +41,14 @@ Each workload uses its own subprocess, temporary home, caches and store. The wra
 - Storage sync uses two disk stores and an in-memory server. Each of 4 / 12 increments adds 16 / 64 notes, snippets and memory entries per domain, plus one settings revision. The conflict row covers divergent edits and three sync passes. All four phases share footprint samples. A separate database loses all three metadata tables before each high-version reopen.
 - Screenshot checks a 100×14 preview and synthetic Command-Y close, including CSV quoting, embedded newlines, BOM and parse-back. The ask workload resolves 500 synthetic candidates then stages, attaches and removes 2560×1440 / 5120×2880 synthetic images. It bypasses system capture, Accessibility and presentation.
 - Mixed soak repeats the original window sequence, three lanes and cold form recovery every cycle, alternating voice and glow with table expansion. It runs separately to preserve comparability of the original window and idle rows.
+
+## UI interaction
+
+Build each app configuration in the same DerivedData directory first. Run on an idle machine, one configuration at a time.
+
+```sh
+SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=2 nice -n 15 scripts/run-stress.sh --suite ui --app-configuration Debug --enforce-budgets
+SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=2 nice -n 15 scripts/run-stress.sh --suite ui --app-configuration Release --enforce-budgets
+```
+
+The runner compiles the current app sources with `-Onone` or `-O` and links the matching configuration’s package objects. The editor uses a synthetic 2880 × 1800 capture at 2×. Measurements cover the real panel toggle, 60 padding updates, two visits to four Settings tabs, ten Now Playing toggles and 60 scroll steps through the title handoff. Each sample ends after layout, display and Core Animation submission in an unordered window. It excludes deferred command mounts, asynchronous reads and GPU presentation. Only the stress build counts form and command row evaluations. The report includes separate P50 and P95 values for mutation, layout, display, Core Animation flush and main-thread CPU time. Percentiles are independent and cannot be added. Toggle checks reject sidebar updates. Scroll comparisons check the median even when the tail remains under the frame budget. The scroll budget allows new lazy rows to mount and rejects repeated evaluation of previously mounted rows. Compare the 2× preview, transparent preview, source and full-resolution export PNGs in each report directory separately from timing.

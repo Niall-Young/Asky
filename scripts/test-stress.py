@@ -38,9 +38,33 @@ class ReporterTests(unittest.TestCase):
 
     def test_suites(self):
         self.assertEqual(stress.selected("p0"), ("clipboard", "launcher", "agent"))
-        self.assertEqual(stress.selected("all"), stress.P0 + ("files", "storage", "screenshot", "plugins", "soak"))
+        self.assertEqual(stress.selected("all"), stress.P0 + ("files", "storage", "screenshot", "plugins", "soak", "ui"))
         for suite in stress.SUITES:
             self.assertEqual(stress.selected(suite), (suite,))
+
+    def test_interaction_budgets(self):
+        current = report(9)
+        row = current["scenarios"][0]
+        row["name"] = "ui.app.interaction.beautify.padding"
+        current["scenarios"].append(dict(row, name="ui.app.interaction.scroll",
+                                         details={"formBodies": 1, "rowRebuilds": 3}))
+        stress.assess(current, self.budgets)
+        self.assertEqual(row["violations"], ["p95Ms"])
+        self.assertEqual(set(current["scenarios"][1]["violations"]), {"p95Ms", "formBodies", "rowRebuilds"})
+
+    def test_interaction_regressions_below_absolute_latency_limits(self):
+        def sample(scroll, sidebar):
+            data = report(7)
+            row = data["scenarios"][0]
+            row["name"] = "ui.app.interaction.scroll"
+            row["latency"]["p50Ms"] = scroll
+            data["scenarios"].append(dict(row, name="ui.app.interaction.toggle", details={"sidebarBodies": sidebar}))
+            return data
+
+        current = sample(6, 10)
+        stress.assess(current, self.budgets, sample(1.3, 0))
+        self.assertEqual(current["scenarios"][1]["violations"], ["sidebarBodies"])
+        self.assertEqual({c["metric"] for c in current["changes"] if c["regression"]}, {"p50Ms", "sidebarBodies"})
 
     def test_suite_lists_and_limits(self):
         self.assertEqual(stress.selected("agent,storage,screenshot,soak"), ("agent", "storage", "screenshot", "soak"))

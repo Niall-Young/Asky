@@ -2,6 +2,23 @@ import SwiftUI
 import Theme
 import ToolService
 
+/// Reading the preferences struct observes every toggle. Keep that dependency
+/// outside the sidebar so editing a command cannot rebuild all destinations.
+private struct SettingsChromeObserver: View {
+    let app: AppModel
+    let updateChrome: () -> Void
+
+    var body: some View {
+        Color.clear
+            .allowsHitTesting(false)
+            .onChange(of: app.settingsRouter.selectedPlugin?.id) { _, _ in updateChrome() }
+            .onChange(of: app.settingsRouter.selectedTab) { _, _ in updateChrome() }
+            .onChange(of: app.settingsRouter.extensionPath) { _, _ in updateChrome() }
+            .onChange(of: app.settingsRouter.dataAndMCPPath) { _, _ in updateChrome() }
+            .onChange(of: app.preferences.appearance) { _, _ in updateChrome() }
+    }
+}
+
 /// Grouped navigation and global search (⌘F).
 struct SettingsSidebar: View {
     private static let searchBottomPadding: CGFloat = 10
@@ -32,6 +49,9 @@ struct SettingsSidebar: View {
     private var usesTransparency: Bool { !reduceTransparency && contrast == .standard }
 
     var body: some View {
+        #if ASKY_UI_STRESS
+        let _ = UIBodyCounts.sidebar += 1
+        #endif
         GeometryReader { bounds in
             let compact = bounds.size.height - Self.headerInset < 566
             ScrollViewReader { proxy in
@@ -81,16 +101,10 @@ struct SettingsSidebar: View {
         .onChange(of: app.uiPlugins.map(\.id), initial: true) { _, ids in
             if let id = router.selectedPlugin?.id, !ids.contains(id) { router.selectTab(.extensions) }
         }
-        .onChange(of: router.selectedPlugin?.id) { _, _ in updateChrome() }
-        .onChange(of: router.selectedTab) { _, _ in
-            updateChrome()
-        }
-        .onChange(of: router.extensionPath) { _, _ in updateChrome() }
-        .onChange(of: router.dataAndMCPPath) { _, _ in updateChrome() }
         .onChange(of: router.focusSearchNonce) { _, _ in
             searchFocused = true
         }
-        .onChange(of: app.preferences.appearance) { _, _ in updateChrome() }
+        .background { SettingsChromeObserver(app: app, updateChrome: updateChrome) }
     }
 
     private var header: some View {

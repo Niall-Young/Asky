@@ -189,6 +189,9 @@ struct SystemActionSettingsRow: View {
     }
 
     var body: some View {
+        #if ASKY_UI_STRESS
+        let _ = UIBodyCounts.record(action.id.rawValue)
+        #endif
         let title = L10n.text(action.titleKey, table: .systemActions)
         let detail = L10n.text(action.detailKey, table: .systemActions)
         let shortcut = CommandShortcut(app: app, panel: .systemAction(action.id))

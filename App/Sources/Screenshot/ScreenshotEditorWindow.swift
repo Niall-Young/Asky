@@ -302,7 +302,7 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
     private func toggleOCR() {
         guard !isClosed, !beauty.isReturning else { return }
         switch returnState.actionForToggleOCR(currentPanel: beauty.panelMode,
-                                              isBeautifyActive: beauty.settings.isActive,
+                                              isBeautifyActive: beauty.isActive,
                                               hasAnnotationEdits: hasAnnotationEdits) {
         case .setPanel(.ocr):
             startOCR()
@@ -325,6 +325,11 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
         returnState.exitOCRForAnnotation()
         beauty.dismissOCR()
     }
+
+    #if ASKY_UI_STRESS
+    func stressToggleBeautify() { toggleBeautify() }
+    var stressBeauty: ScreenshotBeautifySession { beauty }
+    #endif
 
     private func toggleBeautify() {
         guard !isClosed, !beauty.isReturning else { return }
@@ -403,8 +408,17 @@ extension ScreenshotBeautifySettings {
 @MainActor @Observable
 final class ScreenshotBeautifySession {
     private(set) var panelMode: ScreenshotEditorPanelMode
+    // Slider changes belong to the stage. Keep toolbar and swatch dependencies
+    // independent of padding, radius and shadow values.
+    private(set) var isActive: Bool
+    private(set) var backdrop: ScreenshotBackdropStyle
     var settings: ScreenshotBeautifySettings {
         didSet {
+            if settings.isActive != oldValue.isActive { isActive = settings.isActive }
+            if settings.backdrop != oldValue.backdrop {
+                backdrop = settings.backdrop
+                PreviewGradients.prepare(backdrop)
+            }
             if settings.previewSource != oldValue.previewSource { updateWallpaper() }
             if settings.preferredStyle != oldValue.preferredStyle, onBeautifySettingsChange != nil {
                 // AppModel serializes the entire preferences record to SQLite on each write.
@@ -446,6 +460,9 @@ final class ScreenshotBeautifySession {
         if initialPanel == .beautify { initial.enableBeautify() }
         panelMode = initialPanel
         settings = initial
+        isActive = initial.isActive
+        backdrop = initial.backdrop
+        PreviewGradients.prepare(initial.backdrop)
         // Opening an old pin, even one with a missing file, must not replace the user's defaults.
         restoreMissingBackdrop()
         self.onBeautifySettingsChange = onBeautifySettingsChange
@@ -584,7 +601,7 @@ private struct ScreenshotEditorContent: View {
     private var tools: some View {
         ScreenshotAnnotationToolbar(
             session: canvas.session,
-            isBeautifyActive: beauty.settings.isActive,
+            isBeautifyActive: beauty.isActive,
             isOCRActive: beauty.panelMode == .ocr,
             onBeautify: onBeautify,
             onOCR: onOCR,
@@ -666,34 +683,59 @@ struct BeautifyStage: View {
 
 @MainActor
 enum PreviewGradients {
-    private static var images: [ScreenshotGradientPreset: CGImage] = [:]
-    private static var artisticImages: [ScreenshotArtisticWallpaper: CGImage] = [:]
+    @Observable fileprivate final class Entry {
+        var image: CGImage?
+        @ObservationIgnored var task: Task<Void, Never>?
+    }
+
+    private static var entries: [ScreenshotBackdropStyle: Entry] = [:]
 
     static func purge() {
-        images.removeAll()
-        artisticImages.removeAll()
+        for entry in entries.values { entry.task?.cancel() }
+        entries.removeAll()
     }
 
-    static func image(_ preset: ScreenshotGradientPreset) -> CGImage? {
-        if let cached = images[preset] { return cached }
-        guard let context = CGContext(data: nil, width: 512, height: 512, bitsPerComponent: 8, bytesPerRow: 0,
-                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        ScreenshotBeautifyRenderer.drawGradient(preset.colors, in: context, rect: CGRect(x: 0, y: 0, width: 512, height: 512))
-        let image = context.makeImage()
-        images[preset] = image
-        return image
+    // Warm the saved preset while the annotation tools are visible. Even a cold
+    // selection must never rasterize a 1024px artistic wallpaper in View.body.
+    static func prepare(_ style: ScreenshotBackdropStyle) {
+        let side: Int
+        switch style {
+        case .gradient: side = 512
+        case .artisticWallpaper: side = 1024
+        default: return
+        }
+        guard entries[style] == nil else { return }
+        let entry = Entry()
+        entries[style] = entry
+        entry.task = Task { [weak entry] in
+            guard !Task.isCancelled else { return }
+            let image = await Task.detached(priority: .userInitiated) {
+                render(style, side: side)
+            }.value
+            guard !Task.isCancelled else { return }
+            entry?.image = image
+            entry?.task = nil
+        }
     }
 
-    static func image(_ preset: ScreenshotArtisticWallpaper) -> CGImage? {
-        if let cached = artisticImages[preset] { return cached }
-        guard let context = CGContext(data: nil, width: 1024, height: 1024, bitsPerComponent: 8, bytesPerRow: 0,
+    static func image(_ style: ScreenshotBackdropStyle) -> CGImage? {
+        prepare(style)
+        return entries[style]?.image
+    }
+
+    private nonisolated static func render(_ style: ScreenshotBackdropStyle, side: Int) -> CGImage? {
+        guard let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        ScreenshotBeautifyRenderer.drawArtisticWallpaper(preset, in: context, rect: CGRect(x: 0, y: 0, width: 1024, height: 1024))
-        let image = context.makeImage()
-        artisticImages[preset] = image
-        return image
+        let rect = CGRect(x: 0, y: 0, width: side, height: side)
+        switch style {
+        case .gradient(let preset):
+            ScreenshotBeautifyRenderer.drawGradient(preset.colors, in: context, rect: rect)
+        case .artisticWallpaper(let preset):
+            ScreenshotBeautifyRenderer.drawArtisticWallpaper(preset, in: context, rect: rect)
+        default: return nil
+        }
+        return context.makeImage()
     }
 }
 
@@ -713,6 +755,9 @@ struct BeautifyPreview<Content: View>: View {
     private var height: CGFloat { layout.canvas.height * scale }
 
     var body: some View {
+        #if ASKY_UI_STRESS
+        let _ = UIBodyCounts.previews += 1
+        #endif
         let radii = layout.cornerRadii
         let radiusScale = scale * decorationOpacity
         let clipShape = UnevenRoundedRectangle(
@@ -751,15 +796,22 @@ struct BeautifyPreview<Content: View>: View {
         let rect = CGRect(x: offset.width, y: offset.height, width: layout.frame.width * scale,
                           height: layout.frame.height * scale)
         return Canvas { context, _ in
-            let image = context.resolve(Image(decorative: source, scale: 1))
+            // Guaranteed opaque screenshots cast exactly the clipped path. Keep
+            // native alpha for snapped windows and pasted images with cutouts.
+            let opaque = source.alphaInfo == .none || source.alphaInfo == .noneSkipFirst || source.alphaInfo == .noneSkipLast
+            let image = opaque ? nil : context.resolve(Image(decorative: source, scale: 1))
             let path = shape.path(in: rect)
             for (y, radius, opacity) in [(ambient, blur, 0.50), (contact, blur * 0.24, 0.29)] {
                 var pass = context
                 pass.addFilter(.shadow(color: .black.opacity(strength * opacity), radius: radius * scale * layout.renderScale * 0.5,
                                        y: y * scale * layout.renderScale, options: .shadowOnly))
-                pass.drawLayer { layer in
-                    layer.clip(to: path)
-                    layer.draw(image, in: rect)
+                if let image {
+                    pass.drawLayer { layer in
+                        layer.clip(to: path)
+                        layer.draw(image, in: rect)
+                    }
+                } else {
+                    pass.fill(path, with: .color(.black))
                 }
             }
         }
@@ -787,7 +839,7 @@ struct BeautifyPreview<Content: View>: View {
                 context.fill(dots, with: .color(Color(cgColor: dot.cgColor)))
             }
         case .artisticWallpaper(let preset):
-            if let image = PreviewGradients.image(preset) {
+            if let image = PreviewGradients.image(.artisticWallpaper(preset)) {
                 let blur = min(30, max(0, settings.wallpaperBlur))
                 Image(decorative: image, scale: 1)
                     .resizable()
@@ -813,8 +865,17 @@ struct BeautifyPreview<Content: View>: View {
     }
 
     @ViewBuilder private func gradient(_ preset: ScreenshotGradientPreset) -> some View {
-        if let image = PreviewGradients.image(preset) {
+        if let image = PreviewGradients.image(.gradient(preset)) {
             Image(decorative: image, scale: 1).resizable()
+        } else {
+            // Never expose an empty canvas during the first asynchronous load.
+            Canvas(opaque: true, rendersAsynchronously: true) { context, size in
+                context.withCGContext { ctx in
+                    ctx.translateBy(x: 0, y: size.height)
+                    ctx.scaleBy(x: 1, y: -1)
+                    ScreenshotBeautifyRenderer.drawGradient(preset.colors, in: ctx, rect: CGRect(origin: .zero, size: size))
+                }
+            }
         }
     }
 }

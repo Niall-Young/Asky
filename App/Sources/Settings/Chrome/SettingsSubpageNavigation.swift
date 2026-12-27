@@ -403,6 +403,9 @@ private struct SettingsCompactModuleTitle: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        #if ASKY_UI_STRESS
+        let _ = UIBodyCounts.titles += 1
+        #endif
         let progress = scroll.titleProgress
         Text(title)
             .font(.system(size: SettingsMetrics.pageTitleSize, weight: .medium))
