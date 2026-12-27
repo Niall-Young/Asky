@@ -3,7 +3,7 @@ import SwiftUI
 import ToolService
 
 /// Built-in Notepad settings page: master toggle, Launcher commands & global shortcuts,
-/// live saved note count, and destructive Clear All Notes action.
+/// and destructive Clear All Notes action.
 struct NotepadExtensionSettingsView: View {
     @Bindable var app: AppModel
 
@@ -40,15 +40,11 @@ struct NotepadExtensionSettingsView: View {
 
                 Section(L10n.text("笔记数据", table: .notepad)) {
                     LabeledContent(L10n.text("已保存笔记", table: .notepad)) {
-                        HStack(spacing: 12) {
-                            Text(L10n.format("%d 篇笔记", table: .notepad, noteCount))
-                                .monospacedDigit()
-                            SettingsButton(L10n.text("清空全部笔记", table: .notepad), role: .destructive) {
-                                confirmClearAllNotes()
-                            }
-                            .disabled(noteCount == 0)
-                            .accessibilityIdentifier("notepad-clear-all-button")
+                        SettingsButton(L10n.text("清空全部笔记", table: .notepad), role: .destructive) {
+                            confirmClearAllNotes()
                         }
+                        .disabled(noteCount == 0)
+                        .accessibilityIdentifier("notepad-clear-all-button")
                     }
                     .settingsHighlightTarget("notepad-clear-all", router: app.settingsRouter)
                 }
