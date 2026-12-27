@@ -9,6 +9,7 @@ if [[ -z "${DEVELOPER_DIR:-}" ]]; then
   fi
 fi
 
+JOBS="${ASKY_BUILD_JOBS:-4}"
 python3 "$ROOT/scripts/check-repo-rules.py"
 # Enforce strict subprocess/boundaries, SQLite/hotpath, and localization code-health ratchets.
 python3 "$ROOT/scripts/check-code-health.py" --category subprocess-and-boundaries --category sqlite-and-hotpaths --category localization --strict
@@ -20,12 +21,19 @@ if git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   python3 "$ROOT/scripts/review-diff.py" --skip-repo-rules
 fi
 
-(cd "$ROOT/MCPBridge" && swift build)
-(cd "$ROOT/Packages/KulaCore" && ASKY_SKIP_STRESS_BUILD=1 swift test)
+(cd "$ROOT/MCPBridge" && swift build --jobs "$JOBS" -Xswiftc "-j$JOBS")
+(
+  cd "$ROOT/Packages/KulaCore"
+  # --jobs caps compilation only. Swift Testing can otherwise run all suites at once.
+  set -- --jobs "$JOBS" -Xswiftc "-j$JOBS"
+  if [[ "${ASKY_SERIAL_TESTS:-0}" == 1 ]]; then set -- "$@" --no-parallel; fi
+  ASKY_SKIP_STRESS_BUILD=1 swift test "$@"
+)
 
 if [[ "${1:-}" == "--app" ]]; then
-  (cd "$ROOT" && xcodegen generate && xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug -derivedDataPath build/DerivedData -skipPackageUpdates build)
+  (cd "$ROOT" && xcodegen generate && xcodebuild -jobs "$JOBS" -project Asky.xcodeproj -scheme Asky -configuration Debug -derivedDataPath build/DerivedData -skipPackageUpdates build)
   "$ROOT/scripts/open-debug.sh" --verify
+  python3 "$ROOT/App/Tests/run-agent-reply-regression.py" --protocol-tags
   # Runtime E36 contracts need the signed app's modules and asset catalog. Never open a window.
   python3 "$ROOT/App/Tests/run-agent-reply-regression.py" --card-templates
   python3 "$ROOT/App/Tests/run-agent-reply-regression.py" --card-catalog

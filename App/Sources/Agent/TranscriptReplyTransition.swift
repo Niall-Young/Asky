@@ -43,7 +43,7 @@ struct ChatResponseGroup: Identifiable, Equatable {
                     primary.append(item)
                 }
             case .assistant:
-                if !isRunning && streamingReply.isEmpty && streamingHiddenIDs.isEmpty {
+                if !isRunning && streamingReply.isEmpty && streamingHiddenIDs.isEmpty && !item.text.isEmpty {
                     primary.append(item)
                 }
             default:

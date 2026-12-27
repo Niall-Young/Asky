@@ -9,7 +9,7 @@ import Foundation
 ///   so heavy structured blocks render cleanly like dedicated cards.
 /// - Replies containing a top-level form (`asky-form` fence or `<asky-form>` XML block) always stay intact in a single bubble.
 public enum AgentMessageSplit {
-    public static let marker = "<asky-split/>"
+    public static let marker = "<\(AgentReplyTag.split.rawValue)/>"
     public static let maxBubbles = 4
     static let maxAutoProseBubbles = 3
     /// Visible weight: CJK/full-width = 2, non-space Latin/digit/punctuation = 1 (URLs excluded).
@@ -20,174 +20,29 @@ public enum AgentMessageSplit {
     static let maxAutoProseHeadings = 4
 
     public static func split(_ source: String, autoSplitLongProse: Bool = true) -> [String] {
-        let cleaned = strippingEmptyFormTags(source)
-        let trimmedSource = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedSource.isEmpty else { return [] }
-
-        if containsTopLevelForm(trimmedSource) {
-            return [strippingMarkersOutsideFences(trimmedSource)]
-        }
-
-        let baseSegments: [String]
-        if let explicit = splitByExplicitMarker(cleaned) {
-            baseSegments = cap(explicit)
-        } else if autoSplitLongProse, let proseParts = splitLongConversationalProse(trimmedSource) {
-            baseSegments = proseParts
-        } else {
-            baseSegments = [trimmedSource]
-        }
-
-        return baseSegments.flatMap(extractHeavyBlocks)
+        split(AgentReplyProtocol(source), autoSplitLongProse: autoSplitLongProse)
     }
 
-    /// Removes split markers and empty form tags from narration text shown before tool calls.
+    public static func preview(_ source: String) -> [String] {
+        split(AgentReplyProtocol(source, streaming: true), autoSplitLongProse: false, preview: true)
+    }
+
+    public static func split(_ reply: AgentReplyProtocol, autoSplitLongProse: Bool, preview: Bool = false) -> [String] {
+        if reply.form != nil && !preview { return [reply.storedText] }
+        let segments = reply.segments.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard let first = segments.first else { return [] }
+        if segments.count > 1 { return cap(segments).flatMap(extractHeavyBlocks) }
+        if autoSplitLongProse, let prose = splitLongConversationalProse(first) { return prose }
+        return extractHeavyBlocks(first)
+    }
+
     public static func strippingMarkers(_ source: String) -> String {
-        strippingEmptyFormTags(source)
-            .replacingOccurrences(of: marker, with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        AgentReplyProtocol.visible(source).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Strips empty `<asky-form>` XML tags and empty ` ```asky-form ` fences outside ordinary
-    /// fenced code blocks so hallucinated empty protocol tags never leak into stored messages.
     public static func strippingEmptyFormTags(_ source: String) -> String {
-        guard source.contains("<asky-form")
-                || source.contains("</asky-form>")
-                || source.contains("```asky-form") else {
-            return source
-        }
-        let lines = source.components(separatedBy: .newlines)
-        var output: [String] = []
-        var fenceMarker: (char: Character, length: Int)? = nil
-        var insideXMLForm = false
-        var strippedAny = false
-        var index = 0
-
-        while index < lines.count {
-            let line = lines[index]
-            let stripped = line.trimmingCharacters(in: .whitespaces)
-
-            if let fence = fenceMarker {
-                output.append(line)
-                if isClosingFence(stripped, char: fence.char, minLength: fence.length) {
-                    fenceMarker = nil
-                }
-                index += 1
-                continue
-            }
-
-            // A non-empty `<asky-form>` block is a real form: keep its body and closing tag,
-            // otherwise the form would lose its terminator and never become submittable.
-            if insideXMLForm {
-                output.append(line)
-                if stripped == "</asky-form>" { insideXMLForm = false }
-                index += 1
-                continue
-            }
-
-            if let opened = openingFence(stripped) {
-                let info = stripped.dropFirst(opened.length).trimmingCharacters(in: .whitespaces).lowercased()
-                if opened.length == 3 && info == "asky-form" {
-                    var scan = index + 1
-                    var bodyHasContent = false
-                    var closed = false
-                    while scan < lines.count {
-                        let candidate = lines[scan].trimmingCharacters(in: .whitespaces)
-                        if isClosingFence(candidate, char: opened.char, minLength: opened.length) {
-                            closed = true
-                            break
-                        }
-                        if !candidate.isEmpty { bodyHasContent = true }
-                        scan += 1
-                    }
-                    if !bodyHasContent {
-                        strippedAny = true
-                        index = closed ? scan + 1 : lines.count
-                        continue
-                    }
-                }
-                fenceMarker = opened
-                output.append(line)
-                index += 1
-                continue
-            }
-
-            if isInlineEmptyFormTag(stripped) || stripped == "</asky-form>" {
-                strippedAny = true
-                index += 1
-                continue
-            }
-
-            if stripped == "<asky-form>" {
-                var scan = index + 1
-                var bodyHasContent = false
-                var closed = false
-                while scan < lines.count {
-                    let candidate = lines[scan].trimmingCharacters(in: .whitespaces)
-                    if candidate == "</asky-form>" {
-                        closed = true
-                        break
-                    }
-                    if !candidate.isEmpty { bodyHasContent = true }
-                    scan += 1
-                }
-                if !bodyHasContent {
-                    strippedAny = true
-                    index = closed ? scan + 1 : lines.count
-                    continue
-                }
-                insideXMLForm = true
-            }
-
-            output.append(line)
-            index += 1
-        }
-
-        guard strippedAny else { return source }
-        return output.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private static func isInlineEmptyFormTag(_ trimmedLine: String) -> Bool {
-        if trimmedLine == "<asky-form/>" || trimmedLine == "<asky-form />" { return true }
-        guard trimmedLine.hasPrefix("<asky-form>"), trimmedLine.hasSuffix("</asky-form>") else { return false }
-        let start = trimmedLine.index(trimmedLine.startIndex, offsetBy: "<asky-form>".count)
-        let end = trimmedLine.index(trimmedLine.endIndex, offsetBy: -"</asky-form>".count)
-        return trimmedLine[start..<end].trimmingCharacters(in: .whitespaces).isEmpty
-    }
-
-    private static func strippingMarkersOutsideFences(_ source: String) -> String {
-        guard source.contains(marker) else { return source }
-        var output: [String] = []
-        var fenceMarker: (char: Character, length: Int)? = nil
-        var insideXMLForm = false
-        for line in source.components(separatedBy: .newlines) {
-            let stripped = line.trimmingCharacters(in: .whitespaces)
-            if let fence = fenceMarker {
-                output.append(line)
-                if isClosingFence(stripped, char: fence.char, minLength: fence.length) {
-                    fenceMarker = nil
-                }
-                continue
-            }
-            // Field lines inside an XML form must never lose characters to marker stripping.
-            if insideXMLForm {
-                output.append(line)
-                if stripped == "</asky-form>" { insideXMLForm = false }
-                continue
-            }
-            if let opened = openingFence(stripped) {
-                fenceMarker = opened
-                output.append(line)
-                continue
-            }
-            if stripped == "<asky-form>" {
-                insideXMLForm = true
-                output.append(line)
-                continue
-            }
-            if stripped == marker { continue }
-            output.append(line.replacingOccurrences(of: marker, with: ""))
-        }
-        return output.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        AgentReplyProtocol(source).wireBody
     }
 
     private static func cap(_ parts: [String]) -> [String] {
@@ -195,83 +50,6 @@ public enum AgentMessageSplit {
         let head = Array(parts.prefix(maxBubbles - 1))
         let tail = parts.dropFirst(maxBubbles - 1).joined(separator: "\n\n")
         return head + [tail]
-    }
-
-    private static func splitByExplicitMarker(_ source: String) -> [String]? {
-        guard source.contains(marker) else { return nil }
-
-        var parts: [String] = []
-        var currentLines: [String] = []
-        var fenceMarker: (char: Character, length: Int)? = nil
-        var foundExplicitMarker = false
-
-        let lines = source.components(separatedBy: .newlines)
-        for line in lines {
-            let stripped = line.trimmingCharacters(in: .whitespaces)
-
-            if let fence = fenceMarker {
-                currentLines.append(line)
-                if isClosingFence(stripped, char: fence.char, minLength: fence.length) {
-                    fenceMarker = nil
-                }
-                continue
-            }
-
-            if let opened = openingFence(stripped) {
-                fenceMarker = opened
-                currentLines.append(line)
-                continue
-            }
-
-            if stripped == marker {
-                foundExplicitMarker = true
-                flush(&currentLines, into: &parts)
-                continue
-            }
-
-            if line.contains(marker) {
-                foundExplicitMarker = true
-                let inlineSegments = line.components(separatedBy: marker)
-                for (index, segment) in inlineSegments.enumerated() {
-                    if index > 0 {
-                        flush(&currentLines, into: &parts)
-                    }
-                    if !segment.trimmingCharacters(in: .whitespaces).isEmpty {
-                        currentLines.append(segment)
-                    }
-                }
-                continue
-            }
-
-            currentLines.append(line)
-        }
-        guard foundExplicitMarker else { return nil }
-        flush(&currentLines, into: &parts)
-        return parts.isEmpty ? nil : parts
-    }
-
-    /// True when the reply carries a top-level form in either legal syntax: an `asky-form`
-    /// fence or an `<asky-form>` XML block. Empty tags are already removed by `split`.
-    private static func containsTopLevelForm(_ source: String) -> Bool {
-        var fenceMarker: (char: Character, length: Int)? = nil
-        for line in source.components(separatedBy: .newlines) {
-            let stripped = line.trimmingCharacters(in: .whitespaces)
-            if let fence = fenceMarker {
-                if isClosingFence(stripped, char: fence.char, minLength: fence.length) {
-                    fenceMarker = nil
-                }
-                continue
-            }
-            if stripped == "<asky-form>" { return true }
-            if let opened = openingFence(stripped) {
-                let info = stripped.dropFirst(opened.length).trimmingCharacters(in: .whitespaces).lowercased()
-                if opened.length == 3 && info == "asky-form" {
-                    return true
-                }
-                fenceMarker = opened
-            }
-        }
-        return false
     }
 
     private static func extractHeavyBlocks(_ segment: String) -> [String] {

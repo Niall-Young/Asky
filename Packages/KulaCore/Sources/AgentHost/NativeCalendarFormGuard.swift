@@ -83,56 +83,29 @@ enum NativeCalendarFormGuard {
     }
 
     static func formFields(in text: String) -> [FormField] {
-        let lines = text.replacingOccurrences(of: "\r\n", with: "\n")
-            .replacingOccurrences(of: "\r", with: "\n")
-            .split(separator: "\n", omittingEmptySubsequences: false)
-            .map(String.init)
-        var outerFence: (char: Character, length: Int)?
-        var inForm = false
+        guard let form = AgentReplyProtocol(text).form else { return [] }
         var fields: [FormField] = []
-
-        for rawLine in lines {
-            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
-            if inForm {
-                if isClosingFence(trimmed, char: "`", minLength: 3) {
-                    break
-                }
-                guard !trimmed.isEmpty,
-                      let data = trimmed.data(using: .utf8),
-                      let json = try? JSONDecoder().decode(JSONValue.self, from: data),
-                      let id = json["id"]?.stringValue,
-                      let type = json["type"]?.stringValue,
-                      let label = json["label"]?.stringValue else {
-                    continue
-                }
-                let options = json["options"]?.arrayValue?.compactMap(\.stringValue) ?? []
-                let allowCustom = json["allowCustom"]?.boolValue == true
-                let defaultValue = json["defaultValue"]?.stringValue
-                fields.append(FormField(
-                    id: id,
-                    type: type,
-                    label: label,
-                    options: options,
-                    allowCustom: allowCustom,
-                    defaultValue: defaultValue
-                ))
+        for line in form.body.split(whereSeparator: \.isNewline) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty,
+                  let data = trimmed.data(using: .utf8),
+                  let json = try? JSONDecoder().decode(JSONValue.self, from: data),
+                  let id = json["id"]?.stringValue,
+                  let type = json["type"]?.stringValue,
+                  let label = json["label"]?.stringValue else {
                 continue
             }
-
-            if let fence = outerFence {
-                if isClosingFence(trimmed, char: fence.char, minLength: fence.length) {
-                    outerFence = nil
-                }
-                continue
-            }
-
-            if let opened = openingFence(trimmed) {
-                if opened.char == "`" && opened.length == 3 && opened.info == "asky-form" {
-                    inForm = true
-                } else {
-                    outerFence = (opened.char, opened.length)
-                }
-            }
+            let options = json["options"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            let allowCustom = json["allowCustom"]?.boolValue == true
+            let defaultValue = json["defaultValue"]?.stringValue
+            fields.append(FormField(
+                id: id,
+                type: type,
+                label: label,
+                options: options,
+                allowCustom: allowCustom,
+                defaultValue: defaultValue
+            ))
         }
         return fields
     }
@@ -219,21 +192,5 @@ enum NativeCalendarFormGuard {
             return "\"\(value)\""
         }
         return text
-    }
-
-    private static func openingFence(_ trimmed: String) -> (char: Character, length: Int, info: String)? {
-        guard let first = trimmed.first, first == "`" || first == "~" else { return nil }
-        let length = trimmed.prefix(while: { $0 == first }).count
-        guard length >= 3 else { return nil }
-        let info = trimmed.dropFirst(length).trimmingCharacters(in: .whitespaces)
-        if first == "`", info.contains("`") { return nil }
-        return (first, length, info)
-    }
-
-    private static func isClosingFence(_ trimmed: String, char: Character, minLength: Int) -> Bool {
-        guard trimmed.first == char else { return false }
-        let length = trimmed.prefix(while: { $0 == char }).count
-        guard length >= minLength else { return false }
-        return trimmed.dropFirst(length).trimmingCharacters(in: .whitespaces).isEmpty
     }
 }

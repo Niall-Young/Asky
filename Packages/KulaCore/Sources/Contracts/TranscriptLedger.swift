@@ -141,7 +141,17 @@ public struct TranscriptLedger: Sendable, Equatable {
 
     public init(conversationID: String? = nil, entries: [Entry] = []) {
         self.conversationID = conversationID
-        self.entries = entries
+        self.entries = entries.map(Self.historyEntry)
+    }
+
+    private static func historyEntry(_ entry: Entry) -> Entry {
+        var copy = entry
+        switch entry.kind {
+        case .assistant: copy.text = AgentReplyProtocol(entry.text).storedText
+        case .toolNarration, .error: copy.text = AgentReplyProtocol.visible(entry.text)
+        default: break
+        }
+        return copy
     }
 
     // MARK: - Optimistic Send & Persistence Reconciliation
@@ -269,7 +279,7 @@ public struct TranscriptLedger: Sendable, Equatable {
         if taskStates[taskID] == nil || taskStates[taskID] == .starting {
             taskStates[taskID] = .running
         }
-        let segments = AgentMessageSplit.split(fullText, autoSplitLongProse: false)
+        let segments = AgentMessageSplit.preview(fullText)
         return syncDraftBubbles(taskID: taskID, segments: segments, streaming: true)
     }
 
@@ -493,7 +503,7 @@ public struct TranscriptLedger: Sendable, Equatable {
         let filtered = snapshot.filter { entry in
             !deletedTombstones.contains(entry.id)
                 && entry.sendKey.map { !deletedTombstones.contains($0) } != false
-        }
+        }.map(Self.historyEntry)
 
         switch mode {
         case .replaceConversation(let newConversationID):

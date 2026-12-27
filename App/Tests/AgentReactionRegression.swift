@@ -2,6 +2,7 @@ import AppKit
 import Contracts
 import LocalStore
 import SwiftUI
+import Theme
 
 extension AgentReplyRegression {
     static func reactionRegression(app: AppModel, capture: Bool) async throws {
@@ -985,5 +986,84 @@ extension AgentReplyRegression {
         }
 
         print("Selection copy toast regression passed: assistant/user selection copy, 3s reset & auto-dismiss, copy failure no-toast, quote intact, nonInteractive & pool cleanup")
+    }
+}
+
+extension AgentReplyRegression {
+    static func protocolTagsRegression(app: AppModel) async throws {
+        let store = ConversationStore(app.store)
+        let model = AgentModel(app: app)
+        let prompt = "打完针胳膊酸了一两天，现在已经好了。"
+        let answer = "胳膊酸个一两天挺常见的，好得快就说明反应不重。二月初第二针前，要是后面几天还有硬块或者低烧，随时说一声，一般没大碍。有啥要弄的随时找我～"
+        let source = "<asky-reaction>👍</asky-reaction>" + answer
+        let cid = try store.create(title: prompt)
+        let first = try store.append(conversationID: cid, role: "user", text: prompt)
+        let second = try store.append(conversationID: cid, role: "user", text: "谢谢")
+        model.open(cid)
+        model.beginResponse(taskID: "a", reactionTarget: (first.id, cid))
+        model.beginResponse(taskID: "b", reactionTarget: (second.id, cid))
+        var prefix = ""
+        for ch in source {
+            prefix.append(ch)
+            model.handle(.textDelta(taskID: "a", String(ch)), conversationID: cid)
+            let preview = ReplyBubbleStream.previewParts(prefix).joined()
+            precondition(answer.hasPrefix(preview))
+        }
+        model.handle(.message(taskID: "b", "好<asky-reaction>😊</asky-reaction><asky-split/>再见"), conversationID: cid)
+        for id in ["b", "a"] {
+            model.handle(.taskState(taskID: id, .completed), conversationID: cid)
+            model.finishTask(conversationID: cid, taskID: id)
+        }
+        model.open(cid)
+        precondition(model.items.first { $0.id == first.id }?.agentReaction == "👍")
+        precondition(model.items.first { $0.id == second.id }?.agentReaction == "😊")
+        precondition(model.items.filter { $0.responseID == "b" }.map(\.text) == ["好", "再见"])
+        precondition(model.items.first { $0.responseID == "a" }?.text == answer)
+
+        let old = try store.create(title: prompt)
+        _ = try store.append(conversationID: old, role: "user", text: prompt)
+        let raw = try store.append(conversationID: old, role: "assistant", text: source)
+        model.open(old)
+        let user = model.items[0], assistant = model.items[1]
+        precondition(user.agentReaction == "👍" && assistant.text == answer)
+        precondition(store.message(raw.id, conversationID: old)?.text == source)
+        precondition(ChatReplyContent.resolve(source).parts == [.init(id: 0, content: .markdown(answer))])
+        precondition(ChatItem(id: "copy", kind: .assistant, text: source).copyableText == answer)
+        precondition(ComposerTextPreview.replySummary(source).plainText == answer)
+        let alerts = AgentReplyNotifications(shouldNotify: { true }, openReply: { _ in }, isChatKeyWindow: { false })
+        let alert = alerts.blockedRequestIfNeeded(id: "test", body: source, permission: .authorized)
+        precondition(alert?.content.body == answer)
+        let output = URL(filePath: ProcessInfo.processInfo.environment["ASKY_PROTOCOL_CAPTURE"] ?? "build")
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let popover = ChatBubblePopoverController()
+        for scheme in [ColorScheme.light, .dark] {
+            let content = VStack(spacing: 18) {
+                ChatBubble(item: user, model: model, bubblePopover: popover)
+                ChatBubble(item: assistant, model: model, bubblePopover: popover)
+            }
+            .frame(width: 540)
+            .padding(24)
+            .background(SolidWindowPalette.windowBackground(scheme))
+            .environment(\.colorScheme, scheme)
+            let host = NSHostingView(rootView: content)
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            window.contentView = host
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(400))
+            host.layoutSubtreeIfNeeded()
+            precondition(!window.isVisible && !NSApp.isActive)
+            let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(host.bounds.width * 2),
+                pixelsHigh: Int(host.bounds.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            bitmap.size = host.bounds.size
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let name = scheme == .dark ? "dark@2x.png" : "light@2x.png"
+            try bitmap.representation(using: .png, properties: [:])!.write(to: output.appending(path: name))
+            window.contentView = nil
+        }
+        print("Protocol tags passed – parallel lanes, history, preview, copy, notifications, light and dark @2x")
     }
 }

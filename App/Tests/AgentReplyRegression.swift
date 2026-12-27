@@ -7092,6 +7092,16 @@ enum AgentReplyRegression {
     static func main() async throws {
         let application = NSApplication.shared
         let offscreen = CommandLine.arguments.contains("--offscreen")
+        if CommandLine.arguments.contains("--protocol-tags") {
+            application.setActivationPolicy(.prohibited)
+            let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let app = try AppModel(root: root)
+            try await reactionRegression(app: app, capture: false)
+            try await protocolTagsRegression(app: app)
+            precondition(!application.isActive && !application.windows.contains(where: \.isVisible))
+            return
+        }
         if CommandLine.arguments.contains("--card-templates") {
             application.setActivationPolicy(.prohibited)
             try await chatCardTemplateRegression()

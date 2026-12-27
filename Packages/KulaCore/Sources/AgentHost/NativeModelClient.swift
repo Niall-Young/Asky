@@ -702,7 +702,7 @@ public struct NativeModelClient: Sendable {
     /// One selection, one instruction. Never include chat history, memory or tool definitions.
     public func transform(config: RuntimeLaunchConfig, instructions: String, selection: String,
                           delta: @escaping @Sendable (String) -> Void = { _ in }) async throws -> String {
-        let tag = Self.sourceTag(for: selection)
+        let tag = AgentReplyTag.sourceTag(for: selection)
         let system = """
         You are a text transformation engine, not a conversational assistant.
         Apply the Task below to the literal text enclosed in <\(tag)>...</\(tag)> in the user message.
@@ -728,35 +728,11 @@ public struct NativeModelClient: Sendable {
         ], tools: [], phase: .initial, delta: delta)
         try Task.checkCancellation()
         guard reply.calls.isEmpty else { throw NativeModelError.failure(.invalidToolCall) }
-        let output = Self.unwrapSourceTag(reply.text, tag: tag)
+        let output = AgentReplyProtocol.transformed(reply.text, tag: tag)
         guard !output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw NativeModelError.failure(.emptyResponse)
         }
         return output
-    }
-
-    private static func sourceTag(for selection: String) -> String {
-        var tag = "source_text"
-        var suffix = 2
-        while selection.localizedCaseInsensitiveContains(tag) {
-            tag = "source_text_\(suffix)"
-            suffix += 1
-        }
-        return tag
-    }
-
-    private static func unwrapSourceTag(_ text: String, tag: String) -> String {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let open = "<\(tag)>"
-        let close = "</\(tag)>"
-        guard trimmed.hasPrefix(open), trimmed.hasSuffix(close) else { return text }
-        var inner = trimmed.dropFirst(open.count).dropLast(close.count)
-        guard !inner.contains(close) else { return text }
-        if inner.hasPrefix("\r\n") { inner = inner.dropFirst(2) }
-        else if inner.hasPrefix("\n") { inner = inner.dropFirst() }
-        if inner.hasSuffix("\r\n") { inner = inner.dropLast(2) }
-        else if inner.hasSuffix("\n") { inner = inner.dropLast() }
-        return String(inner)
     }
 
     func complete(config: RuntimeLaunchConfig, messages: [JSONValue], tools: [JSONValue], phase: ModelRequestPhase,

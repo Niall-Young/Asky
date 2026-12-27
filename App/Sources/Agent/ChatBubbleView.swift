@@ -376,6 +376,12 @@ struct ChatBubble: View {
     @State private var replyUnavailable = false
     @State private var linkCardVisible = false
 
+    private var agentReactionBadge: some View {
+        ChatReactionBadge(emoji: item.agentReaction, side: .leading,
+                          accentColor: SolidWindowPalette.actionFill(scheme),
+                          accessibilityLabelFormat: NSLocalizedString("Asky 回应了 %@", comment: ""))
+    }
+
     private var userPlainBodyText: String {
         if let segments = item.segments, !segments.isEmpty {
             let textOnly = segments.compactMap { segment -> String? in
@@ -449,12 +455,7 @@ struct ChatBubble: View {
                                         )
                                     }
                                     .overlay(alignment: .bottomLeading) {
-                                        ChatReactionBadge(
-                                            emoji: item.agentReaction,
-                                            side: .leading,
-                                            accentColor: SolidWindowPalette.actionFill(scheme),
-                                            accessibilityLabelFormat: NSLocalizedString("Asky 回应了 %@", comment: "")
-                                        )
+                                        agentReactionBadge
                                     }
                             }
                         }
@@ -488,6 +489,10 @@ struct ChatBubble: View {
                     }
                 }
             }
+            .overlay(alignment: .bottomLeading) {
+                if !showsTextBubble { agentReactionBadge }
+            }
+            .padding(.bottom, !showsTextBubble && item.agentReaction != nil ? ChatReactionBadgeLayout.verticalOverhang : 0)
             .frame(maxWidth: .infinity, alignment: .trailing)
             // Include the leading side action bar and the gap next to the bubble in
             // hover tracking, so moving to Copy never hides it mid-gesture.
@@ -499,7 +504,7 @@ struct ChatBubble: View {
             let contextActions = item.isStreaming ? nil : assistantContextActions
             let link = item.isStreaming
                 ? nil
-                : ChatLinkCardCandidate.firstLink(in: item.text, skippingCitations: true)
+                : ChatLinkCardCandidate.firstLink(in: AgentReplyProtocol.visible(item.text), skippingCitations: true)
             let connectsLinkCard = link != nil
                 && (linkCardVisible || ChatLinkCard.hasCachedContent(for: link!))
             let linkCardReaction = item.reaction(forCard: "link")
@@ -640,7 +645,7 @@ struct ChatBubble: View {
             let surface = ChatCardReplySurface(grouping, structured: !item.isStreaming && ChatCardReplySurface.hasRichBlock(item.text))
             HStack(alignment: .center, spacing: AgentLayout.sideActionSpacing) {
                 MaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {
-                    ChatMarkdownView(text: item.text, isStreaming: item.isStreaming).equatable()
+                    ChatMarkdownView(text: AgentReplyProtocol.visible(item.text, streaming: item.isStreaming), isStreaming: item.isStreaming).equatable()
                         .environment(\.chatQuoteAction, item.isStreaming ? nil : { model.addQuote($0, sourceMessageID: item.id) })
                         .environment(\.chatCopyFeedbackAction, selectionCopyFeedbackAction)
                         .environment(\.chatRichCopyToastAction, richCopyFeedbackAction)
@@ -851,12 +856,12 @@ struct ChatBubble: View {
     private var assistantContextActions: ChatBubbleContextActions {
         let turn = item.kind == .assistant ? fullTurnText : nil
         func copy(_ text: String) {
-            if MessageClipboard.copy(text) { selectionCopyFeedbackAction() }
+            if MessageClipboard.copy(AgentReplyProtocol.visible(text)) { selectionCopyFeedbackAction() }
         }
         return ChatBubbleContextActions(
             copy: { copy(item.text) },
             copyFullTurn: turn.map { text in { copy(text) } },
-            reply: { model.addQuote(item.text, sourceMessageID: item.id, kind: .reply) },
+            reply: { model.addQuote(AgentReplyProtocol(item.text).storedText, sourceMessageID: item.id, kind: .reply) },
             share: { ChatShareWindowController.shared.show(text: item.text, fullTurnText: fullTurnText, colorScheme: scheme) }
         )
     }

@@ -191,7 +191,7 @@ enum AgentWorkflowActions {
             \(context.assistantReply)
             """
             if let generated = try? await complete(system, user, 1800) {
-                let cleaned = unwrapMarkdownFence(generated)
+                let cleaned = AgentReplyProtocol.visible(unwrapMarkdownFence(generated))
                 if hasValidSkillFrontmatter(cleaned) {
                     return cleaned
                 }
@@ -214,7 +214,7 @@ enum AgentWorkflowActions {
             Keep concrete file paths, symbols, commands, and constraints exact. Do not invent unverified details.
             """
             if let generated = try? await complete(system, context.conversationSummary, 1600) {
-                let cleaned = unwrapMarkdownFence(generated).trimmingCharacters(in: .whitespacesAndNewlines)
+                let cleaned = AgentReplyProtocol.visible(unwrapMarkdownFence(generated)).trimmingCharacters(in: .whitespacesAndNewlines)
                 if !cleaned.isEmpty {
                     return cleaned
                 }

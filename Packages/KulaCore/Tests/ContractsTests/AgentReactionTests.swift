@@ -15,17 +15,18 @@ final class AgentReactionTests: XCTestCase {
         }
     }
 
-    func testMalformedAndQuotedMarkersRemainText() {
+    func testInvalidMetadataIsHiddenAndCodeIsLiteral() {
         for source in [
             "<asky-reaction>hello</asky-reaction>", "<asky-reaction>😊😊</asky-reaction>",
             "<asky-reaction>1</asky-reaction>", "<asky-reaction></asky-reaction>",
-            "<asky-reaction>😊", "<asky-reaction>😊</asky-reaction>同一行",
-            "```xml\n<asky-reaction>😊</asky-reaction>\n```",
-            "示例：\n<asky-reaction>😊</asky-reaction>"
+            "<asky-reaction>😊"
         ] {
             XCTAssertNil(AgentReactionReply(source).emoji)
-            XCTAssertEqual(AgentReactionReply(source).text, source)
+            XCTAssertEqual(AgentReactionReply(source).text, "")
         }
+        let example = "```xml\n<asky-reaction>😊</asky-reaction>\n```"
+        XCTAssertNil(AgentReactionReply(example).emoji)
+        XCTAssertEqual(AgentReactionReply(example).text, example)
     }
 
     func testReactionPreservesFormBody() {

@@ -418,8 +418,11 @@ def check_sqlite_and_hotpaths(root: Path) -> list[Finding]:
     form_is_unguarded = True
     if agent_model_path.exists():
         am_src = strip_swift_comments(agent_model_path.read_text(encoding="utf-8"))
-        if 'item.text.contains("asky-form")' in am_src:
-            form_is_unguarded = False
+        method = re.search(r'(?ms)^    func formIsActive\b.*?^    \}', am_src)
+        if method:
+            body = method[0]
+            has_fast_path = re.search(r'item\.text\.contains\(\s*(?:"asky-form"|AgentReplyTag\.form\.rawValue)\s*\)', body)
+            form_is_unguarded = not has_fast_path or bool(re.search(r'\bstore\s*\.\s*message\s*\(', body))
 
     cliff_re = re.compile(r"\.removeAll\(\s*keepingCapacity\s*:\s*true\s*\)")
     for p in iter_files(root, ["App/Sources", "Packages/KulaCore/Sources"], {".swift"}):
@@ -434,7 +437,7 @@ def check_sqlite_and_hotpaths(root: Path) -> list[Finding]:
                             category="hotpath-perf",
                             severity="HIGH",
                             location=f"{rel}:{line}",
-                            message="View render path calls formIsActive(_:), which runs synchronous SQLite store.message(...) on @MainActor",
+                            message="formIsActive(_:) must reject non-form text early and avoid synchronous store.message(...) on @MainActor",
                         )
                     )
         for m in cliff_re.finditer(src):

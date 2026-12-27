@@ -1,3 +1,6 @@
+#if canImport(Contracts)
+import Contracts
+#endif
 import Foundation
 
 /// A bounded, declarative form carried in the existing text stream. Never executes model code.
@@ -550,169 +553,43 @@ enum ChatFormParser {
         return try? decoder.decode(type, from: Data(repaired.utf8))
     }
 
-    private enum FormDelimiter {
-        case fence
-        case xml
-
-        var closingToken: String {
-            switch self {
-            case .fence: "```"
-            case .xml: "</asky-form>"
-            }
-        }
-    }
-
-    private static func isInlineEmptyXMLFormTag(_ trimmed: String) -> Bool {
-        if trimmed == "<asky-form/>" || trimmed == "<asky-form />" { return true }
-        guard trimmed.hasPrefix("<asky-form>"), trimmed.hasSuffix("</asky-form>") else { return false }
-        let start = trimmed.index(trimmed.startIndex, offsetBy: "<asky-form>".count)
-        let end = trimmed.index(trimmed.endIndex, offsetBy: -"</asky-form>".count)
-        return trimmed[start..<end].trimmingCharacters(in: .whitespaces).isEmpty
-    }
-
-    /// Fields are published only after their newline arrives; unfinished JSON never reaches Markdown.
-    /// At most one form per reply. Other fenced code (including examples) stays ordinary Markdown.
+    /// Only typed fields can reach SwiftUI. Invalid wire payloads never fall back to Markdown.
     static func parse(_ text: String, streaming: Bool) -> [ChatReplyPart] {
-        if !streaming,
-           !text.contains("```asky-form"),
-           !text.contains("<asky-form"),
-           !text.contains("</asky-form>") {
-            return text.isEmpty ? [] : [.init(id: 0, content: .markdown(text))]
-        }
+        let reply = AgentReplyProtocol(text, streaming: streaming)
         var parts: [ChatReplyPart] = []
-        var markdown = ""
-        var block: (delimiter: FormDelimiter, lines: [String])? = nil
-        var codeFence: (Character, Int)?
-        var usedForm = false
-        var strippedEmptyForm = false
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-        func append(_ content: ChatReplyPart.Content) { parts.append(.init(id: parts.count, content: content)) }
-        func flushMarkdown(trimTrailing: Bool = false) {
-            let output = trimTrailing
-                ? markdown.trimmingCharacters(in: .whitespacesAndNewlines)
-                : markdown
-            if !output.isEmpty { append(.markdown(output)) }
-            markdown = ""
+        let markdown = reply.markdown
+        if !markdown.isEmpty { parts.append(.init(id: 0, content: .markdown(markdown))) }
+        if let block = reply.form, let form = decodeForm(block, streaming: streaming) {
+            parts.append(.init(id: parts.count, content: .form(form)))
         }
-        func renderBlock(_ raw: [String], delimiter: FormDelimiter, closed: Bool) {
-            let body = raw.dropFirst().filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-            let closingSuffix = closed ? "\n\(delimiter.closingToken)" : ""
-            guard raw.joined(separator: "\n").utf8.count <= 32_768 else {
-                if closed || !streaming { append(.markdown(raw.joined(separator: "\n") + closingSuffix)) }
-                return
-            }
-            guard let first = body.first else {
-                strippedEmptyForm = true
-                return
-            }
-            let title: String?
-            let fieldLines: ArraySlice<String>
-            if let header = decode(Header.self, from: first) {
-                guard !header.title.isEmpty, header.title.count <= 120 else {
-                    if closed || !streaming { append(.markdown(raw.joined(separator: "\n") + closingSuffix)) }
-                    return
-                }
-                title = header.title
-                fieldLines = body.dropFirst()
-            } else {
-                title = nil
-                fieldLines = body[...]
-            }
-            guard fieldLines.count <= 16 else {
-                if closed || !streaming { append(.markdown(raw.joined(separator: "\n") + closingSuffix)) }
-                return
-            }
-            var fields: [ChatForm.Field] = []
-            for line in fieldLines {
-                guard let field = decode(ChatForm.Field.self, from: line),
-                      field.isValid, !fields.contains(where: { $0.id == field.id }) else {
-                    append(.markdown(raw.joined(separator: "\n") + closingSuffix))
-                    return
-                }
-                fields.append(field)
-            }
-            let normalizedFields = (closed || !streaming) ? coalesceRangeFields(fields) : fields
-            append(.form(ChatForm(title: title, fields: normalizedFields, isComplete: closed && !normalizedFields.isEmpty)))
-        }
-        for (index, line) in lines.enumerated() {
-            let line = String(line)
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            let last = index == lines.count - 1
-            if var current = block {
-                if trimmed == current.delimiter.closingToken {
-                    renderBlock(current.lines, delimiter: current.delimiter, closed: true)
-                    block = nil
-                } else if !last || !streaming {
-                    current.lines.append(line)
-                    block = current
-                }
-                continue
-            }
-            if codeFence == nil {
-                if isInlineEmptyXMLFormTag(trimmed) || trimmed == "</asky-form>" {
-                    strippedEmptyForm = true
-                    continue
-                }
-                if !usedForm, line == "```asky-form" {
-                    flushMarkdown()
-                    usedForm = true
-                    block = (.fence, [line])
-                    continue
-                }
-                if !usedForm, trimmed == "<asky-form>" {
-                    flushMarkdown()
-                    usedForm = true
-                    block = (.xml, [line])
-                    continue
-                }
-                // Hide an opening marker arriving token by token, but only outside another code fence.
-                if streaming, last, !usedForm, !line.isEmpty,
-                   ("```asky-form".hasPrefix(line)
-                    || "<asky-form>".hasPrefix(trimmed)
-                    || "<asky-form/>".hasPrefix(trimmed)) {
-                    continue
-                }
-            }
-            if let first = trimmed.first, first == "`" || first == "~" {
-                let count = trimmed.prefix(while: { $0 == first }).count
-                if let fence = codeFence {
-                    if first == fence.0, count >= fence.1, trimmed.count == count { codeFence = nil }
-                } else if count >= 3 { codeFence = (first, count) }
-            }
-            markdown += line + (last ? "" : "\n")
-        }
-        if let block { renderBlock(block.lines, delimiter: block.delimiter, closed: false) }
-        flushMarkdown(trimTrailing: strippedEmptyForm)
-        if strippedEmptyForm,
-           let lastPart = parts.last,
-           case .markdown(let trailing) = lastPart.content {
-            let trimmed = trailing.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmed.isEmpty {
-                parts.removeLast()
-            } else if trimmed != trailing {
-                parts[parts.count - 1] = .init(id: lastPart.id, content: .markdown(trimmed))
-            }
-        }
-        return placingFormLast(parts)
+        return parts
     }
 
-    /// Always keep the interactive form (and its submit button) as the final element of a bubble
-    /// so prose never dangles below the submit action.
-    private static func placingFormLast(_ parts: [ChatReplyPart]) -> [ChatReplyPart] {
-        guard let formPart = parts.first(where: { if case .form = $0.content { true } else { false } }) else {
-            return parts
+    private static func decodeForm(_ block: AgentReplyProtocol.Form, streaming: Bool) -> ChatForm? {
+        let body = block.body.split(whereSeparator: \.isNewline).map(String.init)
+            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        guard let first = body.first else { return nil }
+        let header = decode(Header.self, from: first)
+        if let title = header?.title, title.isEmpty || title.count > 120 || AgentReplyProtocol.visible(title) != title {
+            return nil
         }
-        let markdownChunks = parts.compactMap { part -> String? in
-            guard case .markdown(let body) = part.content else { return nil }
-            let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty ? nil : trimmed
+        let lines = body.dropFirst(header == nil ? 0 : 1)
+        guard lines.count <= 16 else { return nil }
+        var fields: [ChatForm.Field] = []
+        for line in lines {
+            guard let field = decode(ChatForm.Field.self, from: line),
+                  field.isValid, !fields.contains(where: { $0.id == field.id }) else { return nil }
+            var displayed = [field.label] + (field.options ?? [])
+            switch field.defaultValue {
+            case .scalar(let value): displayed.append(value)
+            case .multiple(let values): displayed += values
+            case .invalid, nil: break
+            }
+            guard displayed.allSatisfy({ AgentReplyProtocol.visible($0) == $0 }) else { return nil }
+            fields.append(field)
         }
-        var reordered: [ChatReplyPart] = []
-        if !markdownChunks.isEmpty {
-            reordered.append(.init(id: 0, content: .markdown(markdownChunks.joined(separator: "\n\n"))))
-        }
-        reordered.append(.init(id: reordered.count, content: formPart.content))
-        return reordered
+        let normalized = (block.closed || !streaming) ? coalesceRangeFields(fields) : fields
+        return ChatForm(title: header?.title, fields: normalized, isComplete: block.closed && !normalized.isEmpty)
     }
 
     static func form(in text: String) -> ChatForm? {
@@ -721,9 +598,8 @@ enum ChatFormParser {
 
     /// Single gate for binding answers and submission: true when the reply carries a form this
     /// parser can render, in either legal syntax (```asky-form fence or `<asky-form>` XML).
-    /// Invalid schemas, code-fenced examples and empty tags stay plain Markdown and never bind.
+    /// Invalid schemas, code-fenced examples and empty tags never bind.
     static func hasForm(in text: String) -> Bool {
-        guard text.contains("```asky-form") || text.contains("<asky-form") else { return false }
         return form(in: text) != nil
     }
 

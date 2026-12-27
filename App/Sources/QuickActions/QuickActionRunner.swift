@@ -143,10 +143,13 @@ final class QuickActionRunner {
                         ? "Translate the text to \(settings.targetLanguage). Preserve formatting and line breaks."
                         : action.instructions
                     let (stream, continuation) = AsyncStream<String>.makeStream()
+                    let tag = AgentReplyTag.sourceTag(for: selection.text)
                     let preview = Task { @MainActor in
+                        var snapshot = ""
                         for await delta in stream {
                             guard !Task.isCancelled else { break }
-                            self.result += delta
+                            snapshot += delta
+                            self.result = AgentReplyProtocol.transformed(snapshot, tag: tag, streaming: true)
                         }
                     }
                     defer { continuation.finish(); preview.cancel() }

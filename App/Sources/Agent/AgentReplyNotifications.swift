@@ -150,7 +150,7 @@ final class AgentReplyNotifications: NSObject, UNUserNotificationCenterDelegate 
         lastBlockedSentByKey[dedupeKey] = now
         let content = UNMutableNotificationContent()
         content.title = "Asky"
-        content.body = body
+        content.body = AgentReplyProtocol.visible(body)
         return UNNotificationRequest(identifier: Self.blockedPrefix + id, content: content, trigger: nil)
     }
 

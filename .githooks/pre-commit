@@ -2,4 +2,5 @@
 set -euo pipefail
 
 ROOT="$(git rev-parse --show-toplevel)"
+python3 "$ROOT/scripts/test-repo-rules.py" ProtocolRuleTests
 python3 "$ROOT/scripts/review-diff.py" --staged

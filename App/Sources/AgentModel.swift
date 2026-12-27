@@ -238,7 +238,7 @@ final class AgentModel {
                 : store.newerMessages(conversationID: source.conversationID, afterSeq: source.seq, limit: Self.firstPage)
             let combined = older + [source] + newer
             seedSourcePreviews(for: combined)
-            items = combined.map(Self.item)
+            items = Self.historyItems(combined)
             restoreFormDrafts()
             hasOlder = older.count == Self.firstPage
             hasNewer = newer.count == Self.firstPage
@@ -606,7 +606,7 @@ final class AgentModel {
         hasNewer = false
         let page = store.timeline(limit: Self.firstPage)
         seedSourcePreviews(for: page)
-        var loaded = page.map(Self.item)
+        var loaded = Self.historyItems(page)
         hydrateToolDiffs(in: &loaded)
         items = loaded
         hasOlder = page.count == Self.firstPage
@@ -633,7 +633,7 @@ final class AgentModel {
         guard let id else { return }
         let page = store.messages(conversationID: id, limit: Self.firstPage)
         seedSourcePreviews(for: page)
-        var loaded = page.map(Self.item)
+        var loaded = Self.historyItems(page)
         hydrateToolDiffs(in: &loaded)
         items = loaded
         restoreFormDrafts()
@@ -685,7 +685,7 @@ final class AgentModel {
             ? store.timeline(limit: pageSize, before: cursor)
             : store.messages(conversationID: cursor.conversationID, limit: pageSize, beforeSeq: cursor.seq)
         seedSourcePreviews(for: page)
-        var loaded = page.map(Self.item)
+        var loaded = Self.historyItems(page)
         hydrateToolDiffs(in: &loaded)
         items.insert(contentsOf: loaded, at: 0)
         restoreFormDrafts(in: loaded)
@@ -705,7 +705,7 @@ final class AgentModel {
             ? store.newerTimeline(after: cursor, limit: pageSize)
             : store.newerMessages(conversationID: cursor.conversationID, afterSeq: cursor.seq, limit: pageSize)
         seedSourcePreviews(for: page)
-        var loaded = page.map(Self.item)
+        var loaded = Self.historyItems(page)
         hydrateToolDiffs(in: &loaded)
         items.append(contentsOf: loaded)
         restoreFormDrafts(in: loaded)
@@ -738,9 +738,28 @@ final class AgentModel {
     }
 
     static func sanitizedErrorText(_ text: String) -> String {
-        var result = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var result = AgentReplyProtocol.visible(text).trimmingCharacters(in: .whitespacesAndNewlines)
         while result.last == "。" {
             result.removeLast()
+        }
+        return result
+    }
+
+    /// Restore legacy metadata in memory only. Never infer a target across a page,
+    /// conversation or ambiguous group of user messages.
+    private static func historyItems(_ page: [StoredMessage]) -> [ChatItem] {
+        var result = page.map(Self.item)
+        var targets: [String: Int] = [:]
+        var ambiguous = Set<String>()
+        for (index, message) in page.enumerated() {
+            let cid = message.conversationID
+            if message.role == "user" {
+                if targets.updateValue(index, forKey: cid) != nil { ambiguous.insert(cid) }
+            } else if message.role == "assistant", message.text.contains("<"),
+                      !ambiguous.contains(cid), let target = targets[cid],
+                      result[target].agentReaction == nil {
+                result[target].agentReaction = AgentReplyProtocol(message.text).emoji
+            }
         }
         return result
     }
@@ -756,7 +775,13 @@ final class AgentModel {
         case "error": kind = .error
         default: kind = .notice
         }
-        let text = kind == .error ? Self.sanitizedErrorText(m.text) : m.text
+        let text: String
+        switch kind {
+        case .assistant: text = AgentReplyProtocol(m.text).storedText
+        case .toolNarration: text = AgentReplyProtocol.visible(m.text)
+        case .error: text = Self.sanitizedErrorText(m.text)
+        default: text = m.text
+        }
         return ChatItem(id: m.id, kind: kind, text: text,
             needsPermissionSettings: p?.needsPermissionSettings ?? false,
             toolName: p?.toolName, toolError: p?.toolError, workSeconds: p?.workSeconds,
@@ -929,7 +954,7 @@ final class AgentModel {
     func formIsActive(_ messageID: String) -> Bool {
         guard !resumingFormMessageIDs.contains(messageID),
               let item = items.first(where: { $0.id == messageID }), item.canAnswerForm,
-              item.text.contains("asky-form") else { return false }
+              item.text.contains(AgentReplyTag.form.rawValue) else { return false }
         return ChatReplyContent.resolve(item.text).form != nil
     }
 
@@ -968,7 +993,8 @@ final class AgentModel {
         let quoteBlock = MessageQuote.contextText(message.presentation?.quotes ?? [])
         let pastedBlock = MessagePastedText.contextText(message.presentation?.pastedTexts ?? [])
         let extras = [quoteBlock, pastedBlock].filter { !$0.isEmpty }.joined(separator: "\n")
-        return "[\(message.conversationID)] \(message.role): \(message.text)"
+        let body = message.role == "assistant" ? AgentReplyProtocol(message.text).storedText : message.text
+        return "[\(message.conversationID)] \(message.role): \(body)"
             + (extras.isEmpty ? "" : "\n" + extras)
             + (message.presentation?.agentReaction.map { "\n[Asky 对此消息的表情回应：\($0)]" } ?? "")
     }
@@ -1163,8 +1189,8 @@ final class AgentModel {
         } else if queued != nil && !isRunning {
             context.append(ContextSnippet(sourceID: "mid-run-followup", text: "这是用户先前发来的另一项请求，直接处理本轮问题。"))
         }
+        let message: StoredMessage
         do {
-            let message: StoredMessage
             if let submission = formSubmission {
                 (message, resumed) = try appendFormSubmission(submission, cid: cid, text: text, context: &context)
                 // The form is consumed by this reply, so its draft must not linger or resurface.
@@ -1184,7 +1210,8 @@ final class AgentModel {
         if fromComposer { clearComposerAfterSend() }
         NotificationCenter.default.post(name: .usageDidChange, object: nil)
         let baseRequest = AgentRequest(sessionID: cid, text: text, attachments: requestAttachments, context: context)
-        launchStreamTask(baseRequest, agent: agent, pendingRelevantHistory: built.pendingRelevantHistory, resumed: resumed)
+        launchStreamTask(baseRequest, agent: agent, pendingRelevantHistory: built.pendingRelevantHistory,
+                         reactionTarget: (message.id, cid), resumed: resumed)
         return true
     }
 
@@ -1206,8 +1233,8 @@ final class AgentModel {
         let state = lane.state
         let reactionTarget = lane.reactionTarget
         let replyStream = lane.replyStream
-        let reply = AgentReactionReply(text)
-        var body = text
+        let reply = AgentReplyProtocol(text)
+        var fallback: String?
         var reactionMessageID: String?
         if let emoji = reply.emoji, state == .completed,
            let target = reactionTarget,
@@ -1217,17 +1244,17 @@ final class AgentModel {
             do {
                 try store.updateMessage(target.id, conversationID: target.conversationID, text: saved.text, presentation: item.presentation)
                 if let index = items.firstIndex(where: { $0.id == target.id }) { items[index].agentReaction = emoji }
-                body = reply.text
                 reactionMessageID = target.id
             } catch {
                 // Keep a visible reply if the reaction cannot be saved.
-                body = [emoji, reply.text].filter { !$0.isEmpty }.joined(separator: "\n")
+                fallback = [emoji, reply.storedText].filter { !$0.isEmpty }.joined(separator: "\n")
             }
         } else if let emoji = reply.emoji {
             // Never attach a reaction from an interrupted turn or to a different user message.
-            body = reply.text.isEmpty ? emoji : reply.text
+            if reply.storedText.isEmpty { fallback = emoji }
         }
-        let bubbles = AgentMessageSplit.split(body, autoSplitLongProse: app.settings.agentPromptStyle == .friendly)
+        let final = fallback.map { AgentReplyProtocol($0) } ?? reply
+        let bubbles = AgentMessageSplit.split(final, autoSplitLongProse: app.settings.agentPromptStyle == .friendly)
         var firstBubbleID: String?
         for (index, bubble) in bubbles.enumerated() {
             let item = ChatItem(id: replyStream.bubbleID(at: index), kind: .assistant, text: bubble)
@@ -1402,7 +1429,7 @@ final class AgentModel {
         let state = lane.state
         let taskID: String? = lane.taskID
         let replyStream = lane.replyStream
-        let pendingReply = lane.pendingReply
+        let pendingReply = lane.pendingReply ?? (state == .completed ? lane.streaming : nil)
         let pendingToolRequests = lane.pendingToolRequests
         lane.clearLongWaitStatus()
         let completed = state == .completed && !lane.isStopped
@@ -1483,7 +1510,7 @@ final class AgentModel {
             }
         }
         do {
-            try ActivityStore(app.store).append(kind: "conversation", sourceID: sid, text: String(items.last(where: { $0.conversationID == cid })?.text.prefix(200) ?? ""))
+            try ActivityStore(app.store).append(kind: "conversation", sourceID: sid, text: String(items.last(where: { $0.conversationID == cid })?.copyableText.prefix(200) ?? ""))
         } catch {
             Self.logger.error("Appending conversation activity failed: \(error, privacy: .private)")
         }
