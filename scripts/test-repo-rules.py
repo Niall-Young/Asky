@@ -553,6 +553,59 @@ class RepoRulesTests(unittest.TestCase):
             )
             self.assertEqual(rules.check_no_press_feedback(root), [])
 
+    def test_e9_rejects_settings_cell_hover(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / 'App/Sources/Settings/Pages/Example.swift'
+            path.parent.mkdir(parents=True)
+            for example in [
+                'Button { add() } label: { HStack { Text(name); Spacer() }.settingsCardRow() }\n'
+                '.buttonStyle(SettingsChoiceRowButtonStyle(keyboardHighlighted: false))',
+                'Button(action: copy) { HStack { Text(prompt) }.settingsCardRow().contentShape(Rectangle()) }\n'
+                '.buttonStyle(.pressless).background(ThemeColor.kInteractionHover.opacity(hovered ? 1 : 0))\n'
+                '.onHover { hovered = $0 }',
+                'SettingsCardRow { content }.background { if inside { Rectangle().fill(color) } }\n'
+                '.onHover { inside = $0 }',
+                'row.settingsCardRow().glassHoverFeedback(in: Rectangle())',
+                'SettingsCardRow { HStack { title; Spacer() }.background(hovered ? fill : .clear) }',
+                'SettingsDialogCard { Button("Add", action: add).buttonStyle(SettingsChoiceRowButtonStyle()) }',
+                'func settingsCardRow() -> some View { frame(maxWidth: .infinity).background(hoverFill) }',
+                'CustomView().overlay { if hovered { shape.fill(color) } }.settingsCardRow()',
+                'SettingsDialogCard { HStack { label; Spacer() }.settingsRowHoverFill(active) }',
+                'SettingsForm { Section { SettingsNavigationRow(title) {}.buttonStyle(GlassRowButtonStyle()) } }',
+                'struct AuthorLinkRow: View { var body: some View { Button(action: go) { HStack { title; Spacer() } }\n'
+                '.buttonStyle(CustomHoverStyle()) } }',
+            ]:
+                with self.subTest(example=example):
+                    path.write_text(example, encoding='utf-8')
+                    errors = rules.check_no_press_feedback(root)
+                    self.assertEqual(len(errors), 1, errors)
+                    self.assertIn('E9 grouped Settings cell', errors[0])
+
+    def test_e9_preserves_menu_sidebar_and_independent_control_hover(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / 'App/Sources/Settings/Components/Example.swift'
+            path.parent.mkdir(parents=True)
+            path.write_text(
+                'SettingsDialogCard { SettingsCardRow { HStack { Text(name); Spacer()\n'
+                'Button { add() } label: { Image(symbol).glassHoverFeedback(in: Circle()) }\n'
+                '.buttonStyle(.pressScale) } }.onHover { showActions = $0 } }\n'
+                'Section { HStack { label; Spacer(); Button(action: go) { HStack { icon; title } }\n'
+                '.buttonStyle(SolidActionButtonStyle()) }.contextMenu {\n'
+                'Button(action: go) { HStack { title; Spacer() } }.buttonStyle(GlassRowButtonStyle()) } }\n'
+                'SettingsCommandRow(title: name) {}.overlay { if hovered { SettingsButton(title) {} } }\n'
+                'Button { go() } label: { HStack { title }.settingsCardRow() }.buttonStyle(.pressless)\n'
+                'Button(action: select) { HStack { title } }.buttonStyle(SettingsChoiceRowButtonStyle(keyboardHighlighted: true))\n'
+                'HStack { sidebarItem }.background(hovered ? highlight : .clear).onHover { hovered = $0 }\n'
+                '/* content.settingsCardRow().settingsRowHoverFill(true) */\n'
+                'let sample = "content.settingsCardRow().background(hoverFill)"\n',
+                encoding='utf-8',
+            )
+            (root / 'App/Sources/Launcher.swift').write_text(
+                'Section { HStack { title }.background(hoverFill) }', encoding='utf-8')
+            self.assertEqual(rules.check_no_press_feedback(root), [])
+
     def test_e8_core_localization_parity(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

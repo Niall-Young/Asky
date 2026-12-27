@@ -357,8 +357,76 @@ def check_core_localization_parity(root: Path) -> list[str]:
     return errors
 
 
+def _has_cell_hover_fill(modifiers: list[tuple[str, str]]) -> bool:
+    flags = {flag for key, args in modifiers if key in ('.onHover', '.onContinuousHover')
+             for flag in re.findall(r'\b(\w+)\s*=(?!=)', args)}
+    for key, args in modifiers:
+        if key in ('.glassHoverFeedback', '.settingsRowHoverFill', '.hoverEffect'):
+            return True
+        if key == '.buttonStyle' and not re.fullmatch(r'\(\s*\.pressless\s*\)\s*', args):
+            return True
+        if key not in ('.background', '.overlay', '.listRowBackground'):
+            continue
+        # Revealing a trailing action on hover is allowed.
+        if key == '.overlay' and not re.search(r'\.fill\b|\.background\b|Color|Rectangle|hoverFill', args):
+            continue
+        if re.search('hover', args, re.I) or flags.intersection(re.findall(r'\w+', args)):
+            return True
+    return False
+
+
+def _settings_cell_hover_errors(rel: str, code: str) -> list[str]:
+    """E9: inspect a grouped row's own modifiers, including a Button around its label."""
+    if not re.search(r'hover|buttonStyle', code, re.I):
+        return []
+    grouped = _find_brace_block_spans(code, (
+        re.compile(r'\b(?:SettingsDialogCard|SettingsCardRow|SettingsForm|Section)\b\s*(?=[({])'),
+        re.compile(r'\bfunc\s+settingsCardRow\b'),
+        re.compile(r'\bstruct\s+(?!\w*(?:Menu|Sidebar))\w+Row\b[^{]*:\s*View\b'),
+    ))
+    errors = []
+    # A menu or an independent control can be declared inline inside a Section.
+    controls = _find_brace_block_spans(code, (
+        re.compile(r'\bMenu\b\s*(?=[({])|\.(?:popover|contextMenu)\b'),
+    ))
+    for view in re.finditer(r'(?<!\.)\b(\w+)\s*(?=[({]|\.\s*settingsCardRow\b)', code):
+        # Skip arguments and trailing closures so a nested icon or menu keeps its feedback.
+        end = view.end()
+        if code[end] == '(':
+            end = _skip_balanced(code, end, '(', ')')
+        for prefix in (r'\s*(?=\{)', r'\s*label\s*:\s*(?=\{)'):
+            opening = re.compile(prefix).match(code, end)
+            if opening:
+                end = _skip_balanced(code, opening.end(), '{', '}')
+        modifiers = list(_modifier_calls(code, end))
+        if not modifiers or not _has_cell_hover_fill(modifiers):
+            continue
+        name = view[1]
+        explicit = ((name.startswith('Settings') and name.endswith('Row') and 'Menu' not in name and 'Sidebar' not in name)
+                    or any(key == '.settingsCardRow' for key, _ in modifiers)
+                    or (name == 'Button' and re.search(r'\b(?:settingsCardRow|Settings\w*Row)\b', code[view.start():end])))
+        if not explicit:
+            if not any(start < view.start() < stop for start, stop in grouped):
+                continue
+            if any(start < view.start() < stop for start, stop in controls):
+                continue
+            if any(key == '.frame' and re.search(r'\bwidth\s*:', args) for key, args in modifiers):
+                continue
+            if name == 'Button':
+                menu_row = any(key == '.buttonStyle' and re.search(r'SettingsChoiceRowButtonStyle|GlassRowButtonStyle', args)
+                               for key, args in modifiers)
+                if not menu_row and not re.search(r'\bSpacer\s*\(|maxWidth:\s*\.infinity', code[view.start():end]):
+                    continue
+            elif name not in ('HStack', 'VStack', 'LabeledContent', 'Toggle', 'frame') and not name.endswith('Row'):
+                continue
+        line = code.count('\n', 0, view.start()) + 1
+        errors.append(f'{rel}:{line}: E9 grouped Settings cells must stay static on hover; '
+                      'use .pressless and keep hover feedback on individual controls')
+    return errors
+
+
 def check_no_press_feedback(root: Path) -> list[str]:
-    """Rule E9: Pressing must never change color/opacity; only centralized 0.97 press-down scale is allowed."""
+    """Rule E9: Keep grouped cells static on hover and restrict presses to the shared 0.97 scale."""
     errors: list[str] = []
     app_sources = root / 'App/Sources'
     if not app_sources.exists():
@@ -377,7 +445,10 @@ def check_no_press_feedback(root: Path) -> list[str]:
     allowed_press_scale_pat = re.compile(r'\.buttonPressScale\(\s*configuration\.isPressed\s*\)')
     for path in sorted(app_sources.rglob('*.swift')):
         rel = path.relative_to(root).as_posix()
-        source = strip_swift_line_comments(path.read_text(encoding='utf-8'))
+        raw = path.read_text(encoding='utf-8')
+        if rel.startswith('App/Sources/Settings/'):
+            errors.extend(_settings_cell_hover_errors(rel, _swift_code(raw)))
+        source = strip_swift_line_comments(raw)
         for pattern, label in forbidden:
             for match in pattern.finditer(source):
                 line = source.count('\n', 0, match.start()) + 1

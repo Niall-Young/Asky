@@ -593,7 +593,6 @@ struct MCPConnectedAppDetailDialog: View {
 private struct MCPExampleRow: View {
     let prompt: String
     let toast: SettingsToastModel
-    @State private var hovered = false
 
     var body: some View {
         Button {
@@ -613,8 +612,6 @@ private struct MCPExampleRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressless)
-        .background(ThemeColor.kInteractionHover.opacity(hovered ? 1 : 0))
-        .onHover { hovered = $0 }
         .help(NSLocalizedString("复制", comment: ""))
     }
 }
