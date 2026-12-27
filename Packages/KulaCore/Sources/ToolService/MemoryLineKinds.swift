@@ -19,6 +19,7 @@ public enum MemoryEntryKind: String, CaseIterable, Codable, Sendable {
 }
 
 public struct ParsedMemoryBullet: Equatable, Sendable {
+    public var day: String? = nil
     public let kind: MemoryEntryKind
     public let hasExplicitTag: Bool
     public let body: String
@@ -54,20 +55,25 @@ public enum MemoryLineKindParser {
     }()
 
     public static func parse(_ rawLine: String) -> ParsedMemoryBullet {
-        let text = MarkdownMemoryFolder.oneLine(rawLine)
+        var text = MarkdownMemoryFolder.oneLine(rawLine)
+        var day: String?
+        if let prefix = text.range(of: #"^(?:\[\d{4}-\d\d-\d\d\]|\d{4}-\d\d-\d\d)\s+"#, options: .regularExpression) {
+            day = text[prefix].trimmingCharacters(in: CharacterSet(charactersIn: "[] \t"))
+            text.removeSubrange(prefix)
+        }
         if let colon = text.firstIndex(where: { $0 == ":" || $0 == "：" }),
            let kind = aliases[text[..<colon].trimmingCharacters(in: .whitespaces).lowercased()] {
-            return .init(kind: kind, hasExplicitTag: true,
+            return .init(day: day, kind: kind, hasExplicitTag: true,
                          body: text[text.index(after: colon)...].trimmingCharacters(in: .whitespaces))
         }
         let range = NSRange(text.startIndex..., in: text)
         let kind = patterns.first { $0.1.firstMatch(in: text, range: range) != nil }?.0 ?? .fact
-        return .init(kind: kind, hasExplicitTag: false, body: text)
+        return .init(day: day, kind: kind, hasExplicitTag: false, body: text)
     }
 
     public static func normalizeForStorage(_ rawLine: String, defaultSection: String? = nil) -> String {
         let parsed = parse(rawLine)
-        if !parsed.hasExplicitTag && parsed.kind == .fact && MarkdownMemoryFolder.canonicalSection(defaultSection) == "Preferences" {
+        if !parsed.hasExplicitTag && parsed.kind == .fact && ["preferences", "偏好"].contains(defaultSection?.lowercased() ?? "") {
             return MemoryEntryKind.prefers.canonicalPrefix + parsed.body
         }
         return parsed.canonicalLine

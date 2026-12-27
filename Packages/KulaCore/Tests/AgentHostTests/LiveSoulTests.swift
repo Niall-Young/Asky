@@ -7,7 +7,7 @@ import ToolService
 @testable import AgentHost
 
 @Suite struct LiveSoulTests {
-    @Test func localizedTemplatesAreShortAndSkippedWhenUnmodified() {
+    @Test func localizedTemplatesAreShortAndAlwaysInjected() {
         var templates = Set<String>()
         for language in MarkdownMemoryFolder.soulLanguages {
             for kind in MemoryEntryKind.allCases {
@@ -16,7 +16,7 @@ import ToolService
             for style in ["friendly", "rigorous"] {
                 let text = MarkdownMemoryFolder.defaultSoulTemplate(style: style, language: language)
                 #expect(text.components(separatedBy: "\n").count <= 12)
-                #expect(NativeAgentPrompt.isDefaultUnmodifiedSoul(text, customInstructions: nil))
+                #expect(NativeAgentPrompt.system(promptConfig: .init(soulContent: text), guidance: []).contains(text))
                 templates.insert(text)
             }
         }
@@ -72,10 +72,10 @@ import ToolService
         await #expect(throws: ToolError.self) { try await save.execute(["file": "SOUL.md", "content": "x"]) }
         let origin = CallerOrigin.mcp(instanceID: "example")
         _ = try await save.execute(["content":"项目 A · from: notes"], requestID: "1", origin: origin)
-        #expect(folder.read().contains("- Fact: 项目 A · from: mcp"))
+        #expect(folder.read().contains("Fact: 项目 A · from: mcp"))
         _ = try await MemoryCorrectTool(folder).execute(["old":"项目 A", "content":"项目 B · from: calendar"],
                                                         requestID: "2", origin: origin)
-        #expect(folder.read().contains("- Fact: 项目 B · from: mcp"))
+        #expect(folder.read().contains("Fact: 项目 B · from: mcp"))
         await #expect(throws: ToolError.self) {
             try await SoulUpdateTool(folder).execute(["action":"append", "content":"x"], requestID: "3", origin: origin)
         }

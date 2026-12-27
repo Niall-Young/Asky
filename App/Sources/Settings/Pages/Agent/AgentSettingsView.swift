@@ -11,59 +11,13 @@ enum AgentSettingsDeepLink: Hashable {
     case soul, memory
 }
 
-private enum AgentSettingsRoute: Hashable {
-    case soul(initialContent: String)
-    case memory(initialContent: String)
-    case memoryTopics(initialTopics: [LoadedMemoryTopic])
-
-    private var kind: Int {
-        switch self {
-        case .soul: 0
-        case .memory: 1
-        case .memoryTopics: 2
-        }
-    }
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.kind == rhs.kind
-    }
-
-    func hash(into hasher: inout Hasher) {
-        hasher.combine(kind)
-    }
-}
-
 struct AgentSettingsView: View {
     @Bindable var app: AppModel
-    @State private var path: [AgentSettingsRoute] = []
+    @State private var path: [AgentSettingsDeepLink] = []
     @State private var soulDateText = ""
     @State private var memoryDateText = ""
-    @State private var topicsDateText = ""
-    @State private var topicCount = 0
-
-    private func openSoul() {
-        guard path.isEmpty else { return }
-        try? app.memory.ensureSoulExists(
-            style: app.settings.agentPromptStyle.rawValue,
-            customInstructions: app.settings.agentCustomInstructions
-        )
-        path.append(.soul(initialContent: app.memory.readSoul()))
-    }
-
-    private func openMemory() {
-        guard path.isEmpty else { return }
-        try? app.memory.ensureExists()
-        path.append(.memory(initialContent: app.memory.read()))
-    }
-
-    private func openTopics() {
-        guard path.isEmpty else { return }
-        try? app.memory.ensureExists()
-        let loaded = app.memory.topicFiles().map { file in
-            LoadedMemoryTopic(file: file, content: app.memory.read(file))
-        }
-        path.append(.memoryTopics(initialTopics: loaded))
-    }
+    private func openSoul() { if path.isEmpty { path.append(.soul) } }
+    private func openMemory() { if path.isEmpty { path.append(.memory) } }
 
     private func consumePendingRoute() {
         guard let route = app.settingsRouter.pendingAgentRoute,
@@ -85,22 +39,10 @@ struct AgentSettingsView: View {
         SettingsSubpageStack(path: $path) {
             rootView
         } detail: { activeRoute in
-            switch activeRoute {
-            case .soul(let initialContent):
-                SoulEditorSubpage(app: app, initialContent: initialContent) {
-                    popTop()
-                }
-            case .memory(let initialContent):
-                MemoryManagerSubpage(app: app, initialContent: initialContent) {
-                    popTop()
-                }
-            case .memoryTopics(let initialTopics):
-                MemoryTopicsSubpage(app: app, initialTopics: initialTopics) {
-                    popTop()
-                }
-            }
+            MemoryManagerSubpage(app: app, document: activeRoute, onBack: popTop)
         }
         .onAppear {
+            app.refreshMemoryDocuments()
             refreshCardMetadata()
             app.refreshMemoryMaintenanceHealth()
             consumePendingRoute()
@@ -131,13 +73,10 @@ struct AgentSettingsView: View {
             AgentIdentityCardsRow(
                 soulDateText: soulDateText,
                 memoryDateText: memoryDateText,
-                topicsDateText: topicsDateText,
                 memoryPaused: app.settings.memoryExtractionPaused,
-                topicCount: topicCount,
                 isActivePage: path.isEmpty,
                 onOpenSoul: openSoul,
-                onOpenMemory: openMemory,
-                onOpenTopics: openTopics
+                onOpenMemory: openMemory
             )
         } content: {
             Section {
@@ -178,7 +117,7 @@ struct AgentSettingsView: View {
                             (.ninetyDays, NSLocalizedString("90 天", comment: "")),
                             (.forever, NSLocalizedString("永久", comment: ""))
                         ]).fixedSize()
-                        SettingsButton(NSLocalizedString("清空对话历史", comment: ""), role: .destructive,
+                        SettingsButton(NSLocalizedString("清空对话历史", comment: ""),
                                        isLoading: app.isCleaningConversationHistory) {
                             Task {
                                 switch await app.clearConversationHistory() {
@@ -230,18 +169,6 @@ struct AgentSettingsView: View {
         let nextMemoryDate = indexDate.map(Self.formatCardDate) ?? Self.formatCardDate(Date())
         if memoryDateText != nextMemoryDate { memoryDateText = nextMemoryDate }
 
-        let topics = app.memory.topicFiles()
-        if topicCount != topics.count { topicCount = topics.count }
-        var latestTopicDate: Date?
-        for file in topics {
-            if let date = fileModificationDate(app.memory.root.appendingPathComponent(file)) {
-                if latestTopicDate == nil || date > latestTopicDate! {
-                    latestTopicDate = date
-                }
-            }
-        }
-        let nextTopicsDate = (latestTopicDate ?? indexDate).map(Self.formatCardDate) ?? Self.formatCardDate(Date())
-        if topicsDateText != nextTopicsDate { topicsDateText = nextTopicsDate }
     }
 
     private func fileModificationDate(_ url: URL) -> Date? {

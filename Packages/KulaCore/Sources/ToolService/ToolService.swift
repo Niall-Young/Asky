@@ -266,7 +266,9 @@ public actor ToolService {
             return .failure(request.requestID, err.code, err.message, status: .rejected)
         }
         if isReadOnlyCLI || (def.effect == .read && !needsConfirmation(def, request)) {
-            return await runRead(adapter, request)
+            return await MemoryWriteContext.$allowsHistory.withValue(p.enabledSources.contains(.conversations)) {
+                await runRead(adapter, request)
+            }
         }
 
         if Task.isCancelled { return failure(request, CancellationError()) }

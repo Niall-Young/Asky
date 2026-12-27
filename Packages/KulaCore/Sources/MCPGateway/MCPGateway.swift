@@ -573,8 +573,8 @@ public struct MCPGateway: Sendable {
         if await tools.isSourceAllowed(.memory, for: origin) {
             out.append(MCPResourceDescriptor(
                 uri: "asky://memory/index",
-                name: CoreLocalization.text("Asky 个人记忆索引"),
-                description: CoreLocalization.text("个人记忆主索引文件内容"),
+                name: CoreLocalization.text("memory.resourceName"),
+                description: CoreLocalization.text("memory.resourceDescription"),
                 mimeType: "text/markdown",
                 source: .memory
             ))

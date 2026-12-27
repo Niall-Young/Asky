@@ -49,7 +49,8 @@ extension MarkdownMemoryFolder {
             let before = exists ? try String(contentsOf: soulURL, encoding: .utf8)
                 : Self.defaultSoulTemplate(style: fallbackStyle, customInstructions: fallbackCustomInstructions)
             var lines = before.components(separatedBy: "\n")
-            let heading = "## " + section
+            let legacy = "## " + Self.legacySoulCustomSection
+            let heading = section == Self.soulCustomSection && lines.contains(legacy) ? legacy : "## " + section
             let matches = lines.indices.filter { lines[$0].trimmingCharacters(in: .whitespaces) == heading }
             guard matches.count <= 1 else { throw EditError.ambiguous }
             if matches.isEmpty { lines += ["", heading] }
@@ -89,13 +90,17 @@ extension MarkdownMemoryFolder {
 /// Trusted task-local context from AgentHost. Model-supplied tool parameters cannot set it.
 public struct MemoryWriteContext: Sendable {
     @TaskLocal public static var current: Self?
+    @TaskLocal public static var allowsHistory = true
     @TaskLocal public static var userRequested = false
     public var userText: String
     public var externalSource: String?
 
     public init(request: AgentRequest) {
         userText = MemoryExtractionSanitizer.cleanText(request.text)
-        externalSource = request.attachments.isEmpty ? nil : "attachment"
+        if !request.attachments.isEmpty { externalSource = "attachment" }
+        else if request.context.contains(where: { ["pasted-texts", "selected-quotes"].contains($0.sourceID) })
+                    || userText != request.text.trimmingCharacters(in: .whitespacesAndNewlines) { externalSource = "quote" }
+        else { externalSource = nil }
     }
 
     public func provenance(for content: String) -> String? {
@@ -119,6 +124,7 @@ public struct MemoryWriteContext: Sendable {
             : #"以后|以後|今后|今後|叫我|称呼|稱呼|語氣|语气|说话|說話|人设|人設|性格|风格|風格|原则|原則|规矩|規矩|习惯|習慣|简洁|簡潔|严谨|嚴謹|长期|長期|每次|始终|始終|一律|必须|必須|永远|永遠|回复时|回覆時|沟通风格|溝通風格|from now on|always|never|call me|address me|your (?:tone|style|personality)|principle|principles|rule|habit|concise|これから|必ず|呼んで|話し方|앞으로|항상|불러|말투|ab jetzt|immer|nenne mich|désormais|toujours|appelle-moi|a partir de ahora|siempre|llámame|daqui para|sempre|me chame"#
         guard userText.range(of: cues, options: [.regularExpression, .caseInsensitive]) != nil else { return false }
         if userText.localizedCaseInsensitiveContains(phrase) { return true }
+        guard externalSource == nil else { return false }
         let lowerUser = userText.lowercased()
         let meaningfulTokens = MarkdownMemoryFolder.queryTokens(phrase).filter { !Self.genericSoulTokens.contains($0) }
         return !meaningfulTokens.isEmpty && meaningfulTokens.contains { lowerUser.contains($0) }

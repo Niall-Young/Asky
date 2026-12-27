@@ -3,80 +3,72 @@ import Testing
 @testable import ToolService
 
 @Suite struct MarkdownMemoryFolderTests {
-    @Test(arguments: ["", "description: body only\n---\n# Topic\n"])
-    func emptyFrontmatterReadsAndRefreshesWithoutConsumingBody(body: String) throws {
+    @Test func concurrentImportsKeepBothContributionsAndCollapseDifferentMigrationDates() {
+        let empty = "# Asky Memory\n\n## About Me\n\n## Preferences\n\n## Topic Files\n"
+        #expect(MarkdownMemoryFolder.removingLegacyCatalog(empty).isEmpty)
+        let newer = "- [2026-12-02] Fact: A\n- [2026-12-02] Fact: B\n"
+        let older = "- [2026-12-01] Fact: A\n- [2026-12-01] Fact: C\n"
+        #expect(MarkdownMemoryFolder.joiningConcurrentEdits(newer: newer, older: older) == newer + "- [2026-12-01] Fact: C\n")
+    }
+
+    @Test func migrationIsIdempotentAndKeepsTheExactOriginal() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let folder = MarkdownMemoryFolder(root: root)
-        let file = "empty.md"
-        try folder.replaceFile(file, content: "---\n---\n" + body)
-        #expect(folder.topicMetadata(file) == .init(file: file))
-
-        let date = Date(timeIntervalSince1970: 1_700_000_000)
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd"
-        let stamp = formatter.string(from: date)
-        try folder.add("First entry", file: file, keywords: ["Swift"], now: date)
-        #expect(folder.read(file).hasSuffix("updated_at: \(stamp)\n---\n" + body + "- Fact: First entry\n"))
-        let metadata = folder.topicMetadata(file)
-        #expect(metadata.updatedAt == stamp)
-        #expect(metadata.keywords.first == "Swift" && metadata.keywords.contains("代码"))
-        try folder.add("Second entry", file: file, keywords: ["swift", "UI"], now: date)
-        #expect(folder.topicMetadata(file).keywords.contains("UI") && !folder.topicMetadata(file).keywords.contains("swift"))
-        #expect(folder.read(file).components(separatedBy: "updated_at:").count == 2)
+        try folder.ensureExists()
+        try folder.writeSoul("Keep this")
+        try "- Fact: 横滨\n## Topic Files\n- [projects.md](projects.md) — Stuff\n## Other\n- Handwritten\n"
+            .write(to: folder.indexURL, atomically: true, encoding: .utf8)
+        let file = root.appendingPathComponent("projects.md")
+        let original = "---\nkeywords: avoid\n---\n# 项目\n- 横滨\n- 规则：必须先问\n- TODO: Aurora\n我住杭州\n"
+        try original.write(to: file, atomically: true, encoding: .utf8)
+        try folder.ensureExists()
+        let core = folder.read()
+        #expect(!core.contains("Topic Files") && !core.contains("keywords") && !core.contains("TODO"))
+        #expect(core.contains("Handwritten") && core.contains("Rule: 必须先问") && core.contains("Fact: 我住杭州"))
+        #expect(core.components(separatedBy: "横滨").count == 2)
+        #expect(folder.readSoul() == "Keep this\n")
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+        let enumerator = try #require(FileManager.default.enumerator(at: folder.archiveDirectoryURL, includingPropertiesForKeys: nil))
+        let backup = try #require(enumerator.compactMap { $0 as? URL }.first { $0.lastPathComponent == "projects.md" })
+        #expect(try Data(contentsOf: backup) == Data(original.utf8))
+        #expect(folder.search("Aurora").first?.file.hasPrefix("journal/") == true)
+        try folder.ensureExists()
+        #expect(folder.read() == core)
+        try folder.remove("横滨")
+        try original.write(to: file, atomically: true, encoding: .utf8)
+        try folder.ensureExists()
+        #expect(!folder.read().contains("横滨"))
     }
 
-    @Test func relevantTopicsCachesEightyTopicsWithSingleReadAndZeroWarmIO() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("asky-mem-cache-\(UUID().uuidString)")
+    @Test func failedJournalWriteLeavesOriginalAvailableForRetry() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let folder = MarkdownMemoryFolder(root: root)
+        try folder.ensureExists()
+        let source = root.appendingPathComponent("work.md")
+        try "- TODO: finish\n- Fact: 永久保留".write(to: source, atomically: true, encoding: .utf8)
+        try Data().write(to: root.appendingPathComponent("journal"))
+        #expect(throws: (any Error).self) { try folder.ensureExists() }
+        #expect(FileManager.default.fileExists(atPath: source.path))
+        try FileManager.default.removeItem(at: root.appendingPathComponent("journal"))
+        try folder.ensureExists()
+        #expect(folder.read().contains("永久保留"))
+    }
 
-        var indexLines = ["# Asky Memory", "", "## Topic Files"]
-        for i in 0..<80 {
-            let name = String(format: "topic-%02d.md", i)
-            let keyword = i == 42 ? "quantum, photonics" : "general-\(i)"
-            let body = """
-            ---
-            type: project
-            description: Topic summary \(i)
-            keywords: \(keyword)
-            ---
-            # Topic \(i)
-            - Detailed notes for project \(i) \(i == 42 ? "covering quantum photonics architecture" : "")
-            """
-            try body.write(to: root.appendingPathComponent(name), atomically: true, encoding: .utf8)
-            indexLines.append("- [\(name)](\(name)) — Topic summary \(i)")
-        }
-        try indexLines.joined(separator: "\n").write(to: folder.indexURL, atomically: true, encoding: .utf8)
-
-        let cold = folder.relevantTopics(for: "quantum photonics", limit: 2)
-        #expect(cold.map(\.file) == ["topic-42.md"])
-        let readsAfterCold = folder.cachedTopicDiskReadCount
-        // At most 1 read per topic (80) + 1 read of MEMORY.md (never 2-3x redundant reads).
-        #expect(readsAfterCold <= 81)
-
-        let warmStart = ContinuousClock.now
-        let warm = folder.relevantTopics(for: "quantum photonics", limit: 2)
-        let warmElapsed = warmStart.duration(to: .now)
-        #expect(warm.map(\.file) == ["topic-42.md"])
-        #expect(folder.cachedTopicDiskReadCount == readsAfterCold)
-        #expect(warmElapsed < .milliseconds(50))
-
-        // Modifying one file invalidates only that file (+1 disk read) and reflects immediately.
-        let updated = """
-        ---
-        type: project
-        description: Updated topic 7
-        keywords: nebula, pulsar
-        ---
-        # Topic 7
-        - Brand new nebula pulsar observations
-        """
-        try updated.write(to: root.appendingPathComponent("topic-07.md"), atomically: true, encoding: .utf8)
-        let afterEdit = folder.relevantTopics(for: "nebula pulsar", limit: 2)
-        #expect(afterEdit.map(\.file) == ["topic-07.md"])
-        #expect(folder.cachedTopicDiskReadCount == readsAfterCold + 1)
+    @Test func customInstructionsAreOneSectionAndManualWritesCheckTheSnapshot() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = MarkdownMemoryFolder(root: root)
+        try folder.ensureSoulExists(customInstructions: "旧称呼")
+        let before = folder.readSoul()
+        _ = try folder.applyLiveSoulMutation(action: "append", section: "Custom Instructions", content: "叫我林")
+        #expect(MarkdownMemoryFolder.customInstructions(in: folder.readSoul()) == "旧称呼\n- 叫我林")
+        #expect(throws: MarkdownMemoryFolder.EditError.ambiguous) { try folder.writeSoul("stale", ifMatching: before) }
+        try folder.syncSoulFromSettings(style: "friendly", customInstructions: "新称呼")
+        #expect(MarkdownMemoryFolder.customInstructions(in: folder.readSoul()) == "新称呼")
+        try folder.saveEditedMemory("我喜欢茶", ifMatching: "")
+        #expect(folder.read().contains("Prefers: 我喜欢茶"))
+        #expect(throws: MarkdownMemoryFolder.EditError.ambiguous) { try folder.saveEditedMemory("", ifMatching: "") }
     }
 }

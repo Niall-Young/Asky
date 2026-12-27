@@ -1,3 +1,6 @@
+import AgentHost
+import Scheduler
+import Security
 import Foundation
 import Contracts
 import LocalStore
@@ -107,5 +110,107 @@ actor MemoryMaintenance {
         if consolidator.isDue(now: now) { return true }
         if let modified = values.contentModificationDate { checkedIndex = (url, modified, bytes) }
         return false
+    }
+}
+
+extension AppModel {
+    typealias BackgroundCompletion = @Sendable (String, String, Int) async throws -> String
+
+    enum BackgroundCompletionResolution: Sendable {
+        case ready(BackgroundCompletion)
+        case missingModelConfig
+        case keychainInteractionBlocked
+        case requestFailed(String)
+    }
+
+    // File-based login Keychain ACLs can still prompt despite a noninteractive LAContext.
+    // Check the running process, since a rebuild can replace the bundle on disk.
+    private nonisolated static let canReadBackgroundCredential: Bool = {
+        #if DEBUG
+        let expectedID = ToolService.debugBundleID
+        #else
+        let expectedID = ToolService.releaseBundleID
+        #endif
+        let rule = #"identifier "\#(expectedID)" and anchor apple generic and certificate leaf[subject.OU] = "V8GVW783CK" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"#
+        var code: SecCode?
+        var requirement: SecRequirement?
+        guard SecCodeCopySelf([], &code) == errSecSuccess, let code,
+              SecRequirementCreateWithString(rule as CFString, [], &requirement) == errSecSuccess,
+              let requirement else { return false }
+        return SecCodeCheckValidity(code, [], requirement) == errSecSuccess
+    }()
+
+    func resolveBackgroundCompletion(for cfg: ModelConfiguration, fastModel: String? = nil) async -> BackgroundCompletionResolution {
+        if cfg.localProvider != nil {
+            do {
+                let config = try await launchConfiguration(for: cfg)
+                return .ready { system, user, _ in
+                    try await NativeModelClient().backgroundReply(config: config, system: system, user: user)
+                }
+            } catch {
+                return .requestFailed(error.localizedDescription)
+            }
+        }
+        let keychain = keychain
+        enum KeyReadOutcome: Sendable {
+            case found(String)
+            case missing
+            case interactionBlocked
+            case failed(String)
+        }
+        let outcome = await Task.detached(operation: { () -> KeyReadOutcome in
+            guard Self.canReadBackgroundCredential else { return .interactionBlocked }
+            do {
+                guard let key = try keychain.read(account: cfg.credentialRef, allowInteraction: false),
+                      !key.isEmpty else {
+                    return .missing
+                }
+                return .found(key)
+            } catch let error as Keychain.KeychainError where error.requiresAuthentication {
+                return .interactionBlocked
+            } catch {
+                return .failed(error.localizedDescription)
+            }
+        }).value
+        switch outcome {
+        case .found(let key):
+            let client = ChatCompletionClient(baseURL: cfg.baseURL, model: fastModel ?? cfg.modelName, apiKey: key, idleTimeout: 30, maxRetries: 0)
+            return .ready { system, user, limit in
+                try await client.complete(system: system, user: user, maxTokens: limit)
+            }
+        case .missing:
+            return .missingModelConfig
+        case .interactionBlocked:
+            return .keychainInteractionBlocked
+        case .failed(let message):
+            return .requestFailed(message)
+        }
+    }
+
+    func backgroundCompletion(for cfg: ModelConfiguration) async -> BackgroundCompletion? {
+        let shouldRecord = !settings.memoryExtractionPaused && settings.enabledSources.contains(.memory)
+        let resolution = await resolveBackgroundCompletion(for: cfg)
+        switch resolution {
+        case .ready(let completion):
+            return completion
+        case .keychainInteractionBlocked:
+            if shouldRecord {
+                try? memoryHealthStore.recordStatus(.keychainInteractionBlocked)
+                refreshMemoryMaintenanceHealth()
+            }
+            return nil
+        case .missingModelConfig:
+            if shouldRecord {
+                try? memoryHealthStore.recordStatus(.missingModelConfig)
+                refreshMemoryMaintenanceHealth()
+            }
+            return nil
+        case .requestFailed(let message):
+            if shouldRecord {
+                try? memoryHealthStore.recordStatus(.requestFailed(message))
+                refreshMemoryMaintenanceHealth()
+            }
+            return nil
+        }
     }
 }

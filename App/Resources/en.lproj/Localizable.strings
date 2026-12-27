@@ -935,9 +935,6 @@
 "恢复默认人设模板" = "Restore Default Persona Template";
 "恢复默认人设模板？" = "Restore default persona template?";
 "当前的 SOUL.md 内容将被替换为默认模板" = "Your current SOUL.md content will be replaced with the default template";
-"记忆索引内容…" = "Memory index content";
-"记忆索引（MEMORY.md）" = "Memory Index (MEMORY.md)";
-"主题记忆内容…" = "Topic memory content";
 "正在回复自己" = "Replying to yourself";
 "正在回复 Asky" = "Replying to Asky";
 "正在回复" = "Replying";
@@ -954,13 +951,7 @@
 "缩小" = "Zoom Out";
 "重置缩放" = "Reset Zoom";
 "性格与原则" = "Tone & principles";
-"长期记忆索引" = "Long-term index";
-"主题记忆" = "Topics";
-"已归档 %d 份主题" = "%d topics filed";
-"按主题自动归档" = "Filed by topic";
-"暂无主题记忆" = "No topic memories yet";
 "在访达中打开目录" = "Open Folder in Finder";
-"删除主题记忆？" = "Delete topic memory?";
 "代码块" = "Code block";
 "[图片]" = "[Image]";
 "思考强度" = "Reasoning Effort";
@@ -1112,7 +1103,6 @@
 "未找到文件夹" = "No folders found";
 "尚未连接备忘录" = "Notes not connected";
 "未找到" = "Not found";
-"将移除 %@" = "This will remove %@";
 "不会自动生效，可复制后移除" = "Not applied automatically; copy and remove when ready";
 "新版本 %@ 已就绪" = "Version %@ is ready";
 
@@ -1823,3 +1813,4 @@
 "语音服务返回了无效结果" = "Invalid response from the speech service";
 "未检测到语音" = "No speech detected";
 "无法处理录音，请重试" = "Couldn’t process the recording. Try again";
+"长期记忆" = "Long-term memory";

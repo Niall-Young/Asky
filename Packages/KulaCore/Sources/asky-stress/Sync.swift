@@ -55,7 +55,7 @@ extension StressRun {
                 try (0..<batch).map { j in
                     let key = "item-\(i)-\(j)"
                     SnippetStore(a).upsert(Snippet(id: key, name: key, content: "body \(key)"))
-                    try memory.add("Remember \(key)", file: "\(key).md", description: key)
+                    try memory.add("Remember \(key)")
                     return try notes.createNote(content: "# \(key)\nfixture", now: now).id
                 }
             }
@@ -73,7 +73,7 @@ extension StressRun {
                 let key = "item-\(i)-\(j)"
                 guard remote.note(id: id)?.content == "# \(key)\nfixture",
                       SnippetStore(b).snippet(id: key)?.content == "body \(key)",
-                      replica.read("\(key).md").contains("Remember \(key)") else {
+                      replica.read().contains("Remember \(key)") else {
                     throw StressFailure("Incomplete sync for \(key)")
                 }
             }

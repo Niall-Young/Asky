@@ -291,7 +291,7 @@ enum SettingsSearchIndex {
             ),
             SettingsSearchItem(
                 id: "agent-soul",
-                title: "Soul",
+                title: loc("人设"),
                 breadcrumb: agentCrumb,
                 iconAsset: SettingsTab.agent.iconAsset,
                 keywords: ["人设", "个性化", "提示词", "SOUL.md", "persona", "prompt"],

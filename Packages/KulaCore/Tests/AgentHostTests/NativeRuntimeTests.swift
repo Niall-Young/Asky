@@ -1162,7 +1162,7 @@ server.serve_forever()
             guidance: [],
             capabilities: []
         )
-        #expect(!untouchedPrompt.contains("<user_soul>"))
+        #expect(untouchedPrompt.contains("<user_soul>"))
         #expect(!untouchedPrompt.contains("<user_custom_instructions>"))
 
         let settingsCustom = "称呼我为 Alex，回复尽量简短。"
@@ -1172,8 +1172,8 @@ server.serve_forever()
             guidance: [],
             capabilities: []
         )
-        #expect(!syncedPrompt.contains("<user_soul>"))
-        #expect(syncedPrompt.contains("<user_custom_instructions>"))
+        #expect(syncedPrompt.contains("<user_soul>"))
+        #expect(!syncedPrompt.contains("<user_custom_instructions>"))
         #expect(syncedPrompt.contains(settingsCustom))
 
         let editedSoul = untouchedFriendly + "\n- Always prefer Swift 6 concurrency examples."

@@ -2,31 +2,21 @@ import AppKit
 import SwiftUI
 import Theme
 
-// MARK: - Muse-Style Soul, Memory & Topic Gradient Cards
+// MARK: - Muse-Style Soul and Memory Gradient Cards
 
 struct AgentIdentityCardsRow: View {
     let soulDateText: String
     let memoryDateText: String
-    let topicsDateText: String
     let memoryPaused: Bool
-    let topicCount: Int
     let isActivePage: Bool
     let onOpenSoul: () -> Void
     let onOpenMemory: () -> Void
-    let onOpenTopics: () -> Void
 
     private var memorySubtitle: String {
         if memoryPaused {
             return NSLocalizedString("已暂停记录", comment: "")
         }
-        return NSLocalizedString("长期记忆索引", comment: "")
-    }
-
-    private var topicsSubtitle: String {
-        if topicCount > 0 {
-            return String(format: NSLocalizedString("已归档 %d 份主题", comment: ""), topicCount)
-        }
-        return NSLocalizedString("按主题自动归档", comment: "")
+        return NSLocalizedString("长期记忆", comment: "")
     }
 
     var body: some View {
@@ -49,15 +39,6 @@ struct AgentIdentityCardsRow: View {
                 accessibilityID: "agent-card-memory",
                 action: onOpenMemory
             )
-            AgentIdentityCard(
-                title: NSLocalizedString("主题记忆", comment: ""),
-                subtitle: topicsSubtitle,
-                dateText: topicsDateText,
-                style: .topics,
-                isActivePage: isActivePage,
-                accessibilityID: "agent-card-topics",
-                action: onOpenTopics
-            )
         }
     }
 }
@@ -65,13 +46,11 @@ struct AgentIdentityCardsRow: View {
 private enum AgentIdentityCardStyle {
     case soul
     case memory
-    case topics
 
     var shaderVariant: Float {
         switch self {
         case .soul: 0
         case .memory: 1
-        case .topics: 2
         }
     }
 
@@ -86,11 +65,6 @@ private enum AgentIdentityCardStyle {
             [
                 Color(.sRGB, red: 0.162, green: 0.268, blue: 0.615, opacity: 1),
                 Color(.sRGB, red: 0.092, green: 0.162, blue: 0.415, opacity: 1)
-            ]
-        case .topics:
-            [
-                Color(.sRGB, red: 0.360, green: 0.168, blue: 0.600, opacity: 1),
-                Color(.sRGB, red: 0.218, green: 0.094, blue: 0.390, opacity: 1)
             ]
         }
     }
