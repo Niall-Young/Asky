@@ -570,7 +570,8 @@ struct DataAndMCPSettingsView: View {
         do {
             let existing = instances.filter { MCPClientPreset.match(instanceName: $0.name) == preset }
             _ = try connectClient(
-                name: preset.displayName, allowWrite: !(existing.first?.readOnly ?? false), replacing: existing
+                draft: MCPClientDraft(name: preset.displayName),
+                allowWrite: !(existing.first?.readOnly ?? false), replacing: existing
             )
             showingConnectDialog = false
             app.settingsToast.showSuccess(
@@ -581,15 +582,15 @@ struct DataAndMCPSettingsView: View {
         }
     }
 
-    private func connectCustomClient(name: String, allowWrite: Bool) throws -> (MCPInstance, String) {
-        try connectClient(name: name, allowWrite: allowWrite, replacing: [])
+    private func connectCustomClient(draft: MCPClientDraft, allowWrite: Bool) throws -> (MCPInstance, String) {
+        try connectClient(draft: draft, allowWrite: allowWrite, replacing: [])
     }
 
     private func connectClient(
-        name: String, allowWrite: Bool, replacing existing: [MCPInstance]
+        draft: MCPClientDraft, allowWrite: Bool, replacing existing: [MCPInstance]
     ) throws -> (MCPInstance, String) {
         let caps = activeMCPCapabilities
-        let template = MCPInstance(name: name, enabled: true, readOnly: !allowWrite, sources: Array(caps))
+        let template = draft.instance(allowWrite: allowWrite, sources: Array(caps))
         let result = try registerClient(template, replacing: existing)
         if app.settings.mcpCapabilities == nil { app.settings.mcpCapabilities = caps }
         app.settings.mcpEnabled = true
@@ -599,13 +600,15 @@ struct DataAndMCPSettingsView: View {
     }
 
     // Roll back the old credential if registration or the preset file write fails.
-    private func registerClient(
+    func registerClient(
         _ template: MCPInstance, replacing existing: [MCPInstance]
     ) throws -> (MCPInstance, String) {
         let store = MCPInstanceStore(app.store)
         return try app.store.db.transaction {
             for old in existing { try store.delete(old.id) }
             var (instance, credential) = try app.gateway.register(name: template.name)
+            instance.appPath = template.appPath
+            instance.bundleIdentifier = template.bundleIdentifier
             instance.enabled = template.enabled
             instance.readOnly = template.readOnly
             instance.sources = template.sources
@@ -712,7 +715,7 @@ struct MCPConnectedAppRow: View {
 
     var body: some View {
         HStack(spacing: SettingsMetrics.listIconSpacing) {
-            MCPClientIcon(name: instance.name)
+            MCPClientIcon(name: instance.name, appPath: instance.appPath, bundleIdentifier: instance.bundleIdentifier)
             Text(instance.name)
                 .lineLimit(1)
                 .truncationMode(.middle)

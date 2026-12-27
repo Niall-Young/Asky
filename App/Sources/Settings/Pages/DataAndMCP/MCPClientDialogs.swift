@@ -4,31 +4,64 @@ import MCPGateway
 import SwiftUI
 import Theme
 import ToolService
+import UniformTypeIdentifiers
 
 extension EnvironmentValues {
     @Entry var mcpApplicationPaths: [String: String] = [:]
 }
 
-private struct MCPApplicationIcon: View {
+struct MCPClientApplication {
     let path: String
-    let size: CGFloat
-    @State private var image: NSImage?
+    let displayName: String
+    let bundleIdentifier: String?
 
-    var body: some View {
-        Group {
-            if let image { ModelProviderIcon(image: image, size: size) }
-            else { Color.clear.frame(width: size, height: size) }
+    init(url: URL) {
+        path = url.path
+        let name = FileManager.default.displayName(atPath: path)
+        displayName = name.lowercased().hasSuffix(".app") ? String(name.dropLast(4)) : name
+        bundleIdentifier = ToolService.applicationBundleIdentifier(at: url)
+    }
+}
+
+struct MCPClientDraft {
+    var name = ""
+    var application: MCPClientApplication?
+    var connectionName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    mutating func select(_ url: URL) {
+        let selection = MCPClientApplication(url: url)
+        if connectionName.isEmpty || connectionName == application?.displayName {
+            name = selection.displayName
         }
-        .task(id: path) {
-            let artwork = await ToolService.loadLauncherPresentation(for: .file(path: path))
-            guard !Task.isCancelled else { return }
-            image = artwork?.icon
+        application = selection
+    }
+
+    func instance(allowWrite: Bool, sources: [DataSourceID]) -> MCPInstance {
+        MCPInstance(name: connectionName, enabled: true, readOnly: !allowWrite, sources: sources,
+                    appPath: application?.path, bundleIdentifier: application?.bundleIdentifier)
+    }
+}
+
+struct MCPClientArtwork: Equatable, Sendable {
+    let path: String?
+    let bundleIdentifier: String?
+
+    func load() async -> LauncherRowPresentation? {
+        // icon(forFile:) also returns generic artwork for missing paths. Try the moved app instead.
+        if let path, FileManager.default.fileExists(atPath: path),
+           let result = await ToolService.loadLauncherPresentation(for: .file(path: path)), result.icon != nil {
+            return result
         }
+        guard let bundleIdentifier else { return nil }
+        return await ToolService.loadLauncherPresentation(for: .application(bundleID: bundleIdentifier))
     }
 }
 
 struct MCPClientIcon: View {
     let name: String
+    var appPath: String?
+    var bundleIdentifier: String?
+    @State private var image: NSImage?
     var size: CGFloat = SettingsMetrics.listIconSize
     @Environment(\.mcpApplicationPaths) private var paths
     @Environment(\.colorScheme) private var scheme
@@ -37,11 +70,15 @@ struct MCPClientIcon: View {
     var body: some View {
         let preset = MCPClientPreset.match(instanceName: name)
         let appName = preset == .claudeDesktop ? "Claude" : name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let artwork = MCPClientArtwork(
+            path: appPath ?? (bundleIdentifier == nil ? paths[appName.lowercased()] : nil),
+            bundleIdentifier: bundleIdentifier
+        )
         let tile = RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
         Group {
-            if let path = paths[appName.lowercased()] {
+            if let image {
                 // macOS app artwork includes a transparent margin around the visible tile.
-                MCPApplicationIcon(path: path, size: size * 1.25)
+                ModelProviderIcon(image: image, size: size * 1.25)
             } else if let preset, let icon = NSImage(named: "ModelProvider-\(preset.providerAssetID)") {
                 if size == SettingsMetrics.listIconSize {
                     ModelProviderIcon(image: icon, size: size)
@@ -61,6 +98,12 @@ struct MCPClientIcon: View {
             }
         }
         .frame(width: size, height: size)
+        .task(id: artwork) {
+            image = nil
+            let result = await artwork.load()
+            guard !Task.isCancelled else { return }
+            image = result?.icon
+        }
         .accessibilityHidden(true)
     }
 }
@@ -73,8 +116,7 @@ private struct MCPConnectionHero: View {
     var body: some View {
         VStack(spacing: SettingsMetrics.sectionSpacing) {
             HStack(spacing: 16) {
-                MCPApplicationIcon(path: Bundle.main.bundlePath, size: 80)
-                    .frame(width: 64, height: 64)
+                MCPClientIcon(name: "Asky", appPath: Bundle.main.bundlePath, size: 64)
                 HStack(spacing: 6) {
                     ForEach(0..<3, id: \.self) { _ in
                         Circle()
@@ -82,7 +124,8 @@ private struct MCPConnectionHero: View {
                             .frame(width: 5, height: 5)
                     }
                 }
-                MCPClientIcon(name: instance.name, size: 64)
+                MCPClientIcon(name: instance.name, appPath: instance.appPath,
+                              bundleIdentifier: instance.bundleIdentifier, size: 64)
             }
             .accessibilityHidden(true)
             .padding(.top, 6)
@@ -124,17 +167,17 @@ struct MCPConnectClientDialog: View {
     let app: AppModel
     let connectedNames: Set<String>
     let onConnectPreset: (MCPClientPreset) -> Void
-    let onConnectCustom: (String, Bool) throws -> (MCPInstance, String)
+    let onConnectCustom: (MCPClientDraft, Bool) throws -> (MCPInstance, String)
     let close: () -> Void
 
     private enum Mode { case presets, custom }
     @State private var mode = Mode.presets
-    @State private var customName = ""
+    @State var draft = MCPClientDraft()
     @FocusState private var nameFocused: Bool
     @State private var allowWrite = false
     @State private var handoff: (MCPInstance, String)?
 
-    private var name: String { customName.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var name: String { draft.connectionName }
 
     private func isConnected(_ name: String) -> Bool {
         connectedNames.contains {
@@ -155,7 +198,7 @@ struct MCPConnectClientDialog: View {
     private func create() {
         guard handoff == nil, !name.isEmpty, validationError == nil else { return }
         do {
-            handoff = try onConnectCustom(name, allowWrite)
+            handoff = try onConnectCustom(draft, allowWrite)
         } catch {
             app.settingsToast.showError(error.localizedDescription)
         }
@@ -237,13 +280,51 @@ struct MCPConnectClientDialog: View {
         }
     }
 
+    static func makeApplicationPanel() -> NSOpenPanel {
+        let panel = NSOpenPanel()
+        let applications = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        let files = FileManager.default
+        panel.directoryURL = files.fileExists(atPath: applications.path)
+            ? applications : files.urls(for: .applicationDirectory, in: .systemDomainMask).first
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.treatsFilePackagesAsDirectories = false
+        panel.allowedContentTypes = [.applicationBundle, .application, .unixExecutable]
+        return panel
+    }
+
+    private func chooseApplication() {
+        Self.makeApplicationPanel().beginSettingsSelection { url in
+            draft.select(url)
+            nameFocused = true
+        }
+    }
+
     private var custom: some View {
         SettingsDialogCard {
             SettingsCardRow {
+                LabeledContent(NSLocalizedString("应用程序", comment: "")) {
+                    SettingsFilePicker(
+                        value: draft.application?.displayName,
+                        helpText: draft.application?.path,
+                        emptyButtonTitle: L10n.text("选择应用…", table: .commands) + "…",
+                        changeButtonTitle: L10n.text("更换…") + "…",
+                        onChoose: chooseApplication
+                    ) {
+                        if let app = draft.application {
+                            MCPClientIcon(name: app.displayName, appPath: app.path, bundleIdentifier: app.bundleIdentifier)
+                        }
+                    }
+                }
+                .labeledContentStyle(SettingsLabelStyle())
+            }
+            SettingsCardDivider()
+            SettingsCardRow {
                 VStack(alignment: .leading, spacing: 6) {
                     SettingsTextField(
-                        NSLocalizedString("应用名称", comment: ""), text: $customName,
-                        prompt: Text(NSLocalizedString("例如 Windsurf、Cherry Studio、Raycast", comment: ""))
+                        NSLocalizedString("连接名称", comment: ""), text: $draft.name,
+                        prompt: Text(NSLocalizedString("例如 asky-windsurf", comment: ""))
                             .font(.system(size: SettingsMetrics.rowSubtitleSize))
                             .foregroundStyle(ThemeColor.kTextSubtlest)
                     )

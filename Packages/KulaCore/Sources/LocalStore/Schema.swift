@@ -443,6 +443,17 @@ public enum Schema {
                 );
                 """)
 
+            // Also upgrade stores whose user_version was advanced by a different branch.
+            let clientColumns = try db.query("PRAGMA table_info(mcp_instances)").compactMap { $0.string("name") }
+            if !clientColumns.isEmpty {
+                if !clientColumns.contains("app_path") {
+                    try db.execute("ALTER TABLE mcp_instances ADD COLUMN app_path TEXT")
+                }
+                if !clientColumns.contains("bundle_identifier") {
+                    try db.execute("ALTER TABLE mcp_instances ADD COLUMN bundle_identifier TEXT")
+                }
+            }
+
             try db.execute(suspendedTasksDDL)
             if conversationsExisted {
                 try db.execute(suspendedTasksCleanup)
