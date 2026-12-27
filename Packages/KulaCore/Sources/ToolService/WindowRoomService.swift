@@ -12,8 +12,7 @@ final class WindowRoomController {
 
     private struct LiveWindowHandle {
         let app: NSRunningApplication
-        let applicationElement: AXUIElement
-        let windowElement: AXUIElement
+        let ax: WindowAXHandle
     }
 
     @MainActor
@@ -42,32 +41,45 @@ final class WindowRoomController {
         }
     }
 
-    func captureVisibleWindows() throws -> [WindowRoomCapturedWindow] {
+    private struct CaptureApp: Sendable {
+        let pid: pid_t
+        let bundleID, name, path: String
+    }
+
+    func captureVisibleWindows() async throws -> [WindowRoomCapturedWindow] {
         guard AXIsProcessTrusted() else { throw WindowSearchError.accessibility }
         let screens = connectedScreens()
         guard !screens.isEmpty else { throw WindowSearchError.unavailable }
+        let ownPID = getpid()
+        let apps = NSWorkspace.shared.runningApplications.compactMap { app -> CaptureApp? in
+            guard app.activationPolicy == .regular, !app.isTerminated, app.processIdentifier != ownPID,
+                  let id = app.bundleIdentifier, !id.isEmpty else { return nil }
+            return CaptureApp(pid: app.processIdentifier, bundleID: id, name: app.localizedName ?? id,
+                              path: app.bundleURL?.path ?? "")
+        }
+        let result = await WindowAXHandle.run { Self.capture(apps, screens: screens) }
+        try Task.checkCancellation()
+        return result
+    }
+
+    private nonisolated static func capture(_ apps: [CaptureApp], screens: [WindowRoomScreen]) -> [WindowRoomCapturedWindow] {
         let orderedTilingScreens = WindowTilingEngine.orderedScreens(screens.map(\.tilingScreen))
         let orderedIndexByScreenID = Dictionary(
             uniqueKeysWithValues: orderedTilingScreens.enumerated().map { ($0.element.id, $0.offset) }
         )
 
         let ranks = LauncherWindowZOrder.appRanks()
-        let ownPID = getpid()
-        let runningApps = NSWorkspace.shared.runningApplications.filter {
-            $0.activationPolicy == .regular && !$0.isTerminated && $0.processIdentifier != ownPID
-        }
-
         var captured: [WindowRoomCapturedWindow] = []
-        for app in runningApps {
-            guard let bundleID = app.bundleIdentifier, !bundleID.isEmpty else { continue }
-            let pid = app.processIdentifier
-            let appName = app.localizedName ?? bundleID
-            let appPath = app.bundleURL?.path ?? ""
+        for app in apps {
+            let pid = app.pid
+            let bundleID = app.bundleID
+            let appName = app.name
+            let appPath = app.path
             let appRank = ranks[pid] ?? .max
 
             let axApp = AXWindowHelper.application(for: pid, timeout: AXWindowHelper.sweepTimeout)
             for window in AXWindowHelper.windows(in: axApp) {
-                AXUIElementSetMessagingTimeout(window, AXWindowHelper.sweepTimeout)
+                guard AXUIElementSetMessagingTimeout(window, AXWindowHelper.sweepTimeout) == .success else { continue }
                 guard AXWindowHelper.string(window, kAXRoleAttribute) == (kAXWindowRole as String) else { continue }
                 if AXWindowHelper.bool(window, kAXMinimizedAttribute) == true { continue }
                 let title = AXWindowHelper.string(window, kAXTitleAttribute) ?? ""
@@ -140,13 +152,13 @@ final class WindowRoomController {
                 await self?.launchApplication(bundleIdentifier: bundleID, fallbackPath: fallbackPath) ?? false
             },
             windowsForApp: { [weak self] bundleID in
-                self?.discoverWindows(forBundleIdentifier: bundleID, into: handles) ?? []
+                await self?.discoverWindows(forBundleIdentifier: bundleID, into: handles) ?? []
             },
             prepareWindow: { [weak self] _, windowID in
-                self?.prepareWindow(windowID: windowID, in: handles)
+                await self?.prepareWindow(windowID: windowID, in: handles)
             },
             writeWindowFrame: { [weak self] _, windowID, placement, currentFrame, canResize in
-                self?.writeFrame(windowID: windowID, in: handles, placement: placement, currentFrame: currentFrame, canResize: canResize) ?? false
+                await self?.writeFrame(windowID: windowID, in: handles, placement: placement, currentFrame: currentFrame, canResize: canResize) ?? false
             },
             hideOtherApps: { keptBundleIDs in
                 let ownPID = getpid()
@@ -190,67 +202,76 @@ final class WindowRoomController {
         }
     }
 
-    private func discoverWindows(forBundleIdentifier bundleIdentifier: String, into handles: SessionHandles) -> [WindowRoomLiveWindow] {
+    private func discoverWindows(forBundleIdentifier bundleIdentifier: String, into handles: SessionHandles) async -> [WindowRoomLiveWindow] {
         let ownPID = getpid()
         let apps = NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier)
             .filter { !$0.isTerminated && $0.processIdentifier != ownPID }
-        var discovered: [WindowRoomLiveWindow] = []
-
+        var result: [WindowRoomLiveWindow] = []
         for app in apps {
+            guard !Task.isCancelled else { break }
             let pid = app.processIdentifier
-            let axApp = AXWindowHelper.application(for: pid)
-            for window in AXWindowHelper.windows(in: axApp) {
-                AXUIElementSetMessagingTimeout(window, AXWindowHelper.messagingTimeout)
-                guard AXWindowHelper.string(window, kAXRoleAttribute) == (kAXWindowRole as String) else { continue }
-                let title = AXWindowHelper.string(window, kAXTitleAttribute) ?? ""
-                let subrole = AXWindowHelper.string(window, kAXSubroleAttribute)
-                let hasCloseButton = AXWindowHelper.element(window, kAXCloseButtonAttribute) != nil
-                let isMinimized = AXWindowHelper.bool(window, kAXMinimizedAttribute) == true
-                let canMinimize = AXWindowHelper.element(window, kAXMinimizeButtonAttribute) != nil
-                guard LauncherWindowSnapshot.isSearchableWindow(
-                    subrole: subrole,
-                    title: title,
-                    hasCloseButton: hasCloseButton,
-                    isMinimized: isMinimized,
-                    canMinimize: canMinimize
-                ) else { continue }
-                guard let frame = AXWindowHelper.frame(of: window),
-                      frame.width >= 40, frame.height >= 40 else { continue }
-
-                let windowID = UUID().uuidString
-                handles.byID[windowID] = LiveWindowHandle(
-                    app: app,
-                    applicationElement: axApp,
-                    windowElement: window
-                )
-                let isFullScreen = AXWindowHelper.fullScreenState(window) == true
-                let canMove = AXWindowHelper.isSettable(kAXPositionAttribute, on: window)
-                let canResize = AXWindowHelper.isSettable(kAXSizeAttribute, on: window)
-
-                discovered.append(WindowRoomLiveWindow(
-                    windowID: windowID,
-                    title: title,
-                    frame: frame,
-                    isFullScreen: isFullScreen,
-                    isMinimized: isMinimized,
-                    canMove: canMove,
-                    canResize: canResize
-                ))
+            let windows = await WindowAXHandle.run { Self.discover(pid: pid) }
+            for (window, handle) in windows {
+                handles.byID[window.windowID] = LiveWindowHandle(app: app, ax: handle)
+                result.append(window)
             }
+        }
+        return result
+    }
+
+    private nonisolated static func discover(pid: pid_t) -> [(WindowRoomLiveWindow, WindowAXHandle)] {
+        var discovered: [(WindowRoomLiveWindow, WindowAXHandle)] = []
+        let axApp = AXWindowHelper.application(for: pid)
+        for window in AXWindowHelper.windows(in: axApp) {
+            guard AXUIElementSetMessagingTimeout(window, AXWindowHelper.messagingTimeout) == .success else { continue }
+            guard AXWindowHelper.string(window, kAXRoleAttribute) == (kAXWindowRole as String) else { continue }
+            let title = AXWindowHelper.string(window, kAXTitleAttribute) ?? ""
+            let subrole = AXWindowHelper.string(window, kAXSubroleAttribute)
+            let hasCloseButton = AXWindowHelper.element(window, kAXCloseButtonAttribute) != nil
+            let isMinimized = AXWindowHelper.bool(window, kAXMinimizedAttribute) == true
+            let canMinimize = AXWindowHelper.element(window, kAXMinimizeButtonAttribute) != nil
+            guard LauncherWindowSnapshot.isSearchableWindow(
+                subrole: subrole,
+                title: title,
+                hasCloseButton: hasCloseButton,
+                isMinimized: isMinimized,
+                canMinimize: canMinimize
+            ) else { continue }
+            guard let frame = AXWindowHelper.frame(of: window),
+                  frame.width >= 40, frame.height >= 40 else { continue }
+
+            let windowID = UUID().uuidString
+            let handle = WindowAXHandle(application: axApp, window: window)
+            let isFullScreen = AXWindowHelper.fullScreenState(window) == true
+            let canMove = AXWindowHelper.isSettable(kAXPositionAttribute, on: window)
+            let canResize = AXWindowHelper.isSettable(kAXSizeAttribute, on: window)
+
+            discovered.append((WindowRoomLiveWindow(
+                windowID: windowID,
+                title: title,
+                frame: frame,
+                isFullScreen: isFullScreen,
+                isMinimized: isMinimized,
+                canMove: canMove,
+                canResize: canResize
+            ), handle))
         }
         return discovered
     }
 
-    private func prepareWindow(windowID: String, in handles: SessionHandles) {
-        guard let handle = handles.byID[windowID] else { return }
-        if handle.app.isHidden {
-            handle.app.unhide()
+    private func prepareWindow(windowID: String, in handles: SessionHandles) async {
+        guard let handle = handles.byID[windowID], !handle.app.isTerminated else { return }
+        if handle.app.isHidden { handle.app.unhide() }
+        await handle.ax.read { window in
+            if AXWindowHelper.bool(window, kAXMinimizedAttribute) == true {
+                _ = AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+            }
         }
-        if AXWindowHelper.bool(handle.windowElement, kAXMinimizedAttribute) == true {
-            _ = AXUIElementSetAttributeValue(handle.windowElement, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
-        }
+        guard !Task.isCancelled, !handle.app.isTerminated else { return }
         _ = handle.app.activate(options: [])
-        _ = AXUIElementPerformAction(handle.windowElement, kAXRaiseAction as CFString)
+        await handle.ax.read { window in
+            _ = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+        }
     }
 
     private func writeFrame(
@@ -259,23 +280,13 @@ final class WindowRoomController {
         placement: WindowRoomResolvedPlacement,
         currentFrame: CGRect,
         canResize: Bool
-    ) -> Bool {
-        guard let handle = handles.byID[windowID] else { return false }
-        let liveFrame = AXWindowHelper.frame(of: handle.windowElement) ?? currentFrame
-        let restoreEnhancedUI = canResize
-            ? AXWindowHelper.suppressEnhancedUserInterface(on: handle.applicationElement)
-            : {}
-        defer { restoreEnhancedUI() }
-
-        let applied = AXWindowHelper.writeFrame(
-            placement.frame,
-            to: handle.windowElement,
-            current: liveFrame,
-            canResize: canResize,
-            destinationBounds: placement.destinationBounds,
-            anchor: placement.anchor
-        )
-        return applied != nil
+    ) async -> Bool {
+        guard let handle = handles.byID[windowID], !handle.app.isTerminated else { return false }
+        let liveFrame = await handle.ax.read { AXWindowHelper.frame(of: $0) } ?? currentFrame
+        guard !Task.isCancelled else { return false }
+        return await handle.ax.write(frame: placement.frame, current: liveFrame, canResize: canResize,
+            bounds: placement.destinationBounds, anchor: placement.anchor,
+            voiceOver: NSWorkspace.shared.isVoiceOverEnabled) != nil
     }
 }
 
@@ -298,8 +309,8 @@ extension ToolService {
     }
 
     @MainActor
-    public static func captureWindowRoomCandidates() throws -> [WindowRoomCapturedWindow] {
-        try WindowRoomController.shared.captureVisibleWindows()
+    public static func captureWindowRoomCandidates() async throws -> [WindowRoomCapturedWindow] {
+        try await WindowRoomController.shared.captureVisibleWindows()
     }
 
     @MainActor

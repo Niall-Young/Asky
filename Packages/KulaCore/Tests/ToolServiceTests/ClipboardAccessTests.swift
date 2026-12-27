@@ -242,7 +242,7 @@ struct ClipboardAccessTests {
         #expect(NSBitmapImageRep(data: try Data(contentsOf: nativeURL))?.pixelsWide == 640)
     }
 
-    @Test func copyAsImageFormatsWriteOnlyTheRequestedEncoding() throws {
+    @Test func copyAsImageFormatsWriteOnlyTheRequestedEncoding() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -267,12 +267,25 @@ struct ClipboardAccessTests {
                 #expect(NSBitmapImageRep(data: copied)?.pixelsWide == 64)
                 #expect(NSBitmapImageRep(data: copied)?.pixelsHigh == 36)
                 #expect(ClipboardAccess.snapshot(from: pb).restoredFromHistory)
+                let before = pb.changeCount
+                let prepared = try #require(await ClipboardAccess.prepareImage(item, as: format))
+                #expect(pb.changeCount == before)
+                #expect(prepared.write(to: pb))
+                let asyncCopy = try #require(pb.data(forType: type))
+                #expect(NSBitmapImageRep(data: asyncCopy)?.pixelsWide == 64)
+                #expect(ClipboardAccess.snapshot(from: pb).restoredFromHistory)
             }
+            let original = try #require(await ClipboardAccess.prepareImage(item))
+            #expect(original.write(to: pb))
+            #expect(pb.data(forType: name.hasSuffix(".png") ? .png : .tiff) != nil)
+            try Data([0x89, 0x50, 0x4e, 0x47]).write(to: file)
+            #expect(await ClipboardAccess.prepareImage(item) == nil)
         }
         let missing = ClipboardItem(kind: .image, filePath: root.appending(path: "missing.img").path,
                                     byteSize: 12, contentHash: "missing")
         pb.clearContents()
         pb.setString("keep", forType: .string)
+        #expect(await ClipboardAccess.prepareImage(missing) == nil)
         #expect(!ClipboardAccess.copy(missing, as: .png, to: pb))
         #expect(pb.string(forType: .string) == "keep")
         let text = ClipboardItem(kind: .text, text: "plain", byteSize: 5, contentHash: "text")

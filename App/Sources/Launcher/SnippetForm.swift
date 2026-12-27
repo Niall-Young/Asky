@@ -22,7 +22,7 @@ final class SnippetForm {
 
     func binding(_ field: PluginPage.Field) -> Binding<String> {
         let id = field.id
-        return Binding(get: {
+        let currentValue: @MainActor @Sendable () -> String = {
             if self.isPrompt { return self.values[id] ?? "" }
             switch id {
             case "content": return self.draft.content
@@ -33,7 +33,11 @@ final class SnippetForm {
                 // A combo box must never fall back to its first option when the record has no value yet.
                 return self.draft.attributes?[id] ?? (field.type == "combo" ? "" : field.defaultValue)
             }
-        }, set: { value in
+        }
+        return Binding(get: currentValue, set: { value in
+            // Moving focus to the invalid field can echo its value back through
+            // the binding. Keep validation visible until the user edits it.
+            guard currentValue() != value else { return }
             self.error = nil
             if self.isPrompt { self.values[id] = value; return }
             switch id {
@@ -76,6 +80,7 @@ final class SnippetForm {
             if modifiers == .option, !isPrompt { insert("\t"); return true }
             guard modifiers.isEmpty || modifiers == .shift else { return false }
             let count = isPrompt ? arguments.count : focusOrder.count
+            guard count > 0 else { return false }
             focusIndex = (focusIndex + (modifiers == .shift ? -1 : 1) + count) % count
         case kVK_UpArrow, kVK_DownArrow:
             guard isPrompt, modifiers.isEmpty, arguments.indices.contains(focusIndex) else { return false }

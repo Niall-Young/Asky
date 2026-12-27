@@ -574,7 +574,7 @@ public struct WindowCaptureRoomTool: ToolAdapter {
         let keyword = try Args.string(a["keyword"], "keyword", required: false)
         let captured: [WindowRoomCapturedWindow]
         do {
-            captured = try await MainActor.run { try ToolService.captureWindowRoomCandidates() }
+            captured = try await ToolService.captureWindowRoomCandidates()
         } catch WindowSearchError.accessibility {
             throw ToolError(.permissionDenied, CoreLocalization.text("窗口操作需要辅助功能权限，请在系统设置中允许 Asky"))
         } catch {

@@ -17,6 +17,7 @@ struct ScreenshotPinCallbacks {
 /// defaults to 1:1 natural pixel size for side-by-side comparison, with hover glass HUD controls.
 @MainActor
 final class ScreenshotPinManager {
+    private var generation: UInt64 = 0
     private var controllers: [UUID: ScreenshotPinWindowController] = [:]
     private let makePanel: @MainActor (CGRect) -> ScreenshotPinPanel
     private let makeCallbacks: (CGFloat) -> ScreenshotPinCallbacks
@@ -32,10 +33,12 @@ final class ScreenshotPinManager {
     func pin(image: CGImage, initialScreenRect: CGRect? = nil, label: String? = nil,
              artwork: ScreenshotArtwork? = nil, scaleFactor: CGFloat = 1) {
         guard image.width > 0, image.height > 0 else { return }
-        Task { [weak self] in
+        Task { [weak self, generation] in
+            guard self?.generation == generation else { return }
             let trimmed = artwork == nil ? await Task.detached(priority: .userInitiated) {
                 ScreenshotImageEncoder.trimmingTransparentPadding(image)
             }.value : image
+            guard self?.generation == generation else { return }
             self?.show(trimmed, initialScreenRect: initialScreenRect, label: label,
                        artwork: artwork, scaleFactor: scaleFactor)
         }
@@ -65,6 +68,7 @@ final class ScreenshotPinManager {
     }
 
     func closeAll() {
+        generation &+= 1
         let all = Array(controllers.values)
         controllers.removeAll()
         for controller in all {

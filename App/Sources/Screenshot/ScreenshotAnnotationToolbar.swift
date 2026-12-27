@@ -256,6 +256,7 @@ struct ScreenshotToolbarIconButton: View {
         }
         .buttonStyle(.pressScale)
         .onHover { hovered = $0 }
+        .accessibilityLabel(Text(verbatim: tooltip))
         .screenshotTooltip(tooltip, shortcut: shortcut)
     }
 

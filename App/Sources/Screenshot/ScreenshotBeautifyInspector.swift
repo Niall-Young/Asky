@@ -291,7 +291,7 @@ struct ScreenshotBeautifyInspector: View {
     }
 }
 
-private extension ScreenshotBeautifyPosition {
+extension ScreenshotBeautifyPosition {
     var title: String {
         switch self {
         case .topLeft: L10n.text("左上")
@@ -486,7 +486,7 @@ private struct InspectorButton: View {
     }
 }
 
-private extension ScreenshotGradientPreset {
+extension ScreenshotGradientPreset {
     var title: String {
         switch self {
         case .aurora: L10n.text("极光")
@@ -518,7 +518,7 @@ private extension ScreenshotGradientPreset {
     }
 }
 
-private extension ScreenshotArtisticWallpaper {
+extension ScreenshotArtisticWallpaper {
     var title: String {
         switch self {
         case .silkViolet: L10n.text("紫罗兰丝绸")

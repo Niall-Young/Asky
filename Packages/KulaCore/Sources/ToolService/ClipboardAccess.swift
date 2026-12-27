@@ -684,7 +684,8 @@ public enum ClipboardAccess {
     public static func copy(_ item: ClipboardItem, as format: ClipboardImageFormat,
                             to pasteboard: NSPasteboard = .general) -> Bool {
         guard item.kind == .image, isAvailable(item), let path = item.filePath,
-              let data = imageData(atPath: path, format: format) else { return false }
+              let raw = FileManager.default.contents(atPath: path),
+              let data = imageData(raw, format: format) else { return false }
         pasteboard.clearContents()
         return markRestored(item, on: pasteboard, success: pasteboard.setData(data, forType: format.pasteboardType))
     }
@@ -705,8 +706,44 @@ public enum ClipboardAccess {
         return copyText(text, from: item, to: pasteboard)
     }
 
-    private static func imageData(atPath path: String, format: ClipboardImageFormat) -> Data? {
-        guard let raw = FileManager.default.contents(atPath: path) else { return nil }
+    /// The controller checks selection and pasteboard ownership again after decoding.
+    public struct PreparedImage: Sendable {
+        fileprivate let item: ClipboardItem
+        fileprivate let data: Data
+        fileprivate let format: ClipboardImageFormat
+
+        @MainActor public func write(to pasteboard: NSPasteboard = .general) -> Bool {
+            pasteboard.clearContents()
+            return ClipboardAccess.markRestored(item, on: pasteboard,
+                success: pasteboard.setData(data, forType: format.pasteboardType))
+        }
+    }
+
+    private static let imageQueue = DispatchQueue(label: "app.asky.clipboard.image-copy", qos: .userInitiated)
+
+    public static func prepareImage(_ item: ClipboardItem, as format: ClipboardImageFormat? = nil) async -> PreparedImage? {
+        guard item.kind == .image, let path = item.filePath, !Task.isCancelled else { return nil }
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                imageQueue.async {
+                    let result: PreparedImage? = autoreleasepool {
+                        guard !cancelled.withLock({ $0 }), isAvailable(item),
+                              let raw = FileManager.default.contents(atPath: path),
+                              !cancelled.withLock({ $0 }) else { return nil }
+                        let encoding = format ?? (raw.starts(with: [0x89, 0x50, 0x4E, 0x47]) ? .png : .tiff)
+                        guard let data = imageData(raw, format: encoding) else { return nil }
+                        return PreparedImage(item: item, data: data, format: encoding)
+                    }
+                    continuation.resume(returning: result)
+                }
+            }
+        } onCancel: {
+            cancelled.withLock { $0 = true }
+        }
+    }
+
+    nonisolated private static func imageData(_ raw: Data, format: ClipboardImageFormat) -> Data? {
         switch format {
         case .png:
             if raw.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return raw }

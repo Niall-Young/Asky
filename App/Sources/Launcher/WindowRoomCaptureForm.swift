@@ -7,7 +7,7 @@ import ToolService
 @MainActor @Observable
 final class WindowRoomCaptureForm {
     let direct: Bool
-    private let capture: @MainActor () throws -> [WindowRoomCapturedWindow]
+    private let capture: @MainActor () async throws -> [WindowRoomCapturedWindow]
     var name: String
     var candidates: [WindowRoomCapturedWindow] = []
     var selectedIDs: Set<String> = []
@@ -17,7 +17,7 @@ final class WindowRoomCaptureForm {
     var captureError: String?
 
     init(app: AppModel, direct: Bool = true,
-         capture: @escaping @MainActor () throws -> [WindowRoomCapturedWindow] = { try ToolService.captureWindowRoomCandidates() }) {
+         capture: @escaping @MainActor () async throws -> [WindowRoomCapturedWindow] = { try await ToolService.captureWindowRoomCandidates() }) {
         self.capture = capture
         self.direct = direct
         name = String(format: NSLocalizedString("场景 %d", comment: ""), app.preferences.windowRooms.count + 1)
@@ -27,9 +27,22 @@ final class WindowRoomCaptureForm {
         !needsAccessibility && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !selectedIDs.isEmpty
     }
 
+    @ObservationIgnored private var reload: Task<Void, Never>?
+
     func reloadCandidates() {
+        guard reload == nil else { return }
+        reload = Task { [weak self, capture] in
+            let result: Result<[WindowRoomCapturedWindow], Error>
+            do { result = .success(try await capture()) }
+            catch { result = .failure(error) }
+            self?.apply(result)
+        }
+    }
+
+    private func apply(_ result: Result<[WindowRoomCapturedWindow], Error>) {
+        reload = nil
         do {
-            let captured = try capture()
+            let captured = try result.get()
             needsAccessibility = false
             captureError = nil
             candidates = captured

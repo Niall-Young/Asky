@@ -11,6 +11,7 @@ struct WindowRoomEditorDialog: View {
     let onSave: (WindowRoom) -> Void
     let close: () -> Void
 
+    @State private var capturing = false
     @State private var roomID: UUID
     @State private var name: String
     @State private var iconSymbol: String
@@ -141,8 +142,9 @@ struct WindowRoomEditorDialog: View {
                         .foregroundStyle(ThemeColor.kTextSubtle)
                     Spacer(minLength: 8)
                     SettingsButton(NSLocalizedString("追加当前窗口", comment: "")) {
-                        appendCapturedWindows()
+                        Task { await appendCapturedWindows() }
                     }
+                    .disabled(capturing)
                     SettingsButton(NSLocalizedString("添加应用", comment: "")) {
                         Task { await addApplication() }
                     }
@@ -398,9 +400,12 @@ struct WindowRoomEditorDialog: View {
         errorMessage = nil
     }
 
-    private func appendCapturedWindows() {
+    private func appendCapturedWindows() async {
+        guard !capturing else { return }
+        capturing = true
+        defer { capturing = false }
         do {
-            let captured = try ToolService.captureWindowRoomCandidates().filter { !$0.isFullScreen }
+            let captured = try await ToolService.captureWindowRoomCandidates().filter { !$0.isFullScreen }
             guard !captured.isEmpty else {
                 errorMessage = NSLocalizedString("未检测到可捕获的可见应用窗口", comment: "")
                 return

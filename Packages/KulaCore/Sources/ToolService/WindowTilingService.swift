@@ -30,42 +30,30 @@ final class WindowTilingController {
 
     @MainActor
     private enum Surface {
-        case external(application: AXUIElement, window: AXUIElement)
+        case external(WindowAXHandle)
         case own(NSWindow)
 
-        var isFullScreen: Bool { fullScreenState == true }
-
-        var fullScreenState: Bool? {
+        func isFullScreen() async -> Bool {
             switch self {
-            case .external(_, let window): AXWindowHelper.fullScreenState(window)
+            case .external(let ax): await ax.read { AXWindowHelper.fullScreenState($0) == true }
             case .own(let window): window.styleMask.contains(.fullScreen)
             }
         }
 
-        var canMove: Bool {
+        func capabilities() async -> (move: Bool, resize: Bool) {
             switch self {
-            case .external(_, let window): AXWindowHelper.isSettable(kAXPositionAttribute, on: window)
-            case .own(let window): window.isMovable
+            case .external(let ax):
+                await ax.read { (AXWindowHelper.isSettable(kAXPositionAttribute, on: $0),
+                                 AXWindowHelper.isSettable(kAXSizeAttribute, on: $0)) }
+            case .own(let window): (window.isMovable, window.styleMask.contains(.resizable))
             }
         }
 
-        var canResize: Bool {
+        func frame(in geometry: AXDisplayGeometry) async -> CGRect? {
             switch self {
-            case .external(_, let window): AXWindowHelper.isSettable(kAXSizeAttribute, on: window)
-            case .own(let window): window.styleMask.contains(.resizable)
-            }
-        }
-
-        func frame(in geometry: AXDisplayGeometry) -> CGRect? {
-            switch self {
-            case .external(_, let window): AXWindowHelper.frame(of: window)
+            case .external(let ax): await ax.read { AXWindowHelper.frame(of: $0) }
             case .own(let window): geometry.flip(window.frame)
             }
-        }
-
-        func suppressEnhancedUserInterface() -> () -> Void {
-            guard case .external(let application, _) = self else { return {} }
-            return AXWindowHelper.suppressEnhancedUserInterface(on: application)
         }
 
         func write(
@@ -74,17 +62,11 @@ final class WindowTilingController {
             canResize: Bool,
             destinationBounds: CGRect,
             geometry: AXDisplayGeometry
-        ) -> CGRect? {
+        ) async -> CGRect? {
             switch self {
-            case .external(_, let window):
-                return AXWindowHelper.writeFrame(
-                    placement.frame,
-                    to: window,
-                    current: current,
-                    canResize: canResize,
-                    destinationBounds: destinationBounds,
-                    anchor: placement.anchor
-                )
+            case .external(let ax):
+                return await ax.write(frame: placement.frame, current: current, canResize: canResize,
+                    bounds: destinationBounds, anchor: placement.anchor, voiceOver: NSWorkspace.shared.isVoiceOverEnabled)
             case .own(let window):
                 var target = canResize
                     ? placement.frame
@@ -109,10 +91,10 @@ final class WindowTilingController {
             }
         }
 
-        func requestFullScreen(_ wanted: Bool) -> AXWindowHelper.FullScreenRequest? {
+        func requestFullScreen(_ wanted: Bool) async -> AXWindowHelper.FullScreenRequest? {
             switch self {
-            case .external(_, let window):
-                return AXWindowHelper.requestFullScreen(wanted, on: window)
+            case .external(let ax):
+                return await ax.read { AXWindowHelper.requestFullScreen(wanted, on: $0) }
             case .own(let window):
                 guard window.styleMask.contains(.resizable),
                       window.collectionBehavior.isDisjoint(with: [.fullScreenAuxiliary, .fullScreenNone]) else {
@@ -127,8 +109,8 @@ final class WindowTilingController {
 
         func confirmFullScreen(_ request: AXWindowHelper.FullScreenRequest, wanted: Bool) async -> Bool {
             switch self {
-            case .external(_, let window):
-                return await AXWindowHelper.confirmFullScreen(request, on: window, wanted: wanted)
+            case .external(let ax):
+                return await AXWindowHelper.confirmFullScreen(request, on: ax, wanted: wanted)
             case .own(let window):
                 let deadline = ContinuousClock.now + AXWindowHelper.fullScreenTimeout
                 while window.styleMask.contains(.fullScreen) != wanted, ContinuousClock.now < deadline {
@@ -194,15 +176,14 @@ final class WindowTilingController {
                   !app.isTerminated else {
                 throw WindowSearchError.unavailable
             }
-            let application = AXWindowHelper.application(for: pid)
-            guard let window = AXWindowHelper.targetWindow(in: application) else {
-                throw WindowSearchError.unavailable
+            let handle = await WindowAXHandle.run { () -> WindowAXHandle? in
+                let application = AXWindowHelper.application(for: pid)
+                guard let window = AXWindowHelper.targetWindow(in: application) else { return nil }
+                return WindowAXHandle(application: application, window: window)
             }
-            AXUIElementSetMessagingTimeout(window, AXWindowHelper.messagingTimeout)
-            target = ResolvedTarget(
-                key: .external(ExternalKey(pid: pid, element: window)),
-                surface: .external(application: application, window: window)
-            )
+            guard let handle, !app.isTerminated else { throw WindowSearchError.unavailable }
+            target = ResolvedTarget(key: .external(ExternalKey(pid: pid, element: handle.window)),
+                                    surface: .external(handle))
         }
         try await execute(command, on: target, options: options)
     }
@@ -229,13 +210,13 @@ final class WindowTilingController {
         }
         guard AXIsProcessTrusted() else { throw WindowSearchError.accessibility }
         try await snapshot.activate(id)
-        let (app, window) = try snapshot.validatedTarget(id)
+        let (app, window) = try await snapshot.validatedExternalTarget(id)
         let pid = app.processIdentifier
         let application = AXWindowHelper.application(for: pid)
         AXUIElementSetMessagingTimeout(window, AXWindowHelper.messagingTimeout)
         let target = ResolvedTarget(
             key: .external(ExternalKey(pid: pid, element: window)),
-            surface: .external(application: application, window: window)
+            surface: .external(WindowAXHandle(application: application, window: window))
         )
         try await execute(command, on: target, options: options)
     }
@@ -264,12 +245,12 @@ final class WindowTilingController {
         return DisplaySnapshot(geometry: geometry, screens: screens, displayFrames: displayFrames)
     }
 
-    private func excludedDisplayIDs(for hostScreenID: Int, in snapshot: DisplaySnapshot) -> Set<Int> {
+    private func excludedDisplayIDs(for hostScreenID: Int, in snapshot: DisplaySnapshot) async -> Set<Int> {
         guard snapshot.screens.count > 1,
               let sourceIndex = snapshot.screens.firstIndex(where: { $0.id == hostScreenID }) else {
             return []
         }
-        let occupiedIndices = AXWindowHelper.fullScreenOccupiedDisplays(
+        let occupiedIndices = await AXWindowHelper.fullScreenOccupiedDisplays(
             displays: snapshot.displayFrames,
             geometry: snapshot.geometry,
             excluding: sourceIndex
@@ -288,8 +269,8 @@ final class WindowTilingController {
         fullScreenTransitions.removeValue(forKey: target.key)
 
         let displays = try captureDisplays()
-        let isFullScreen = target.surface.isFullScreen
-        guard let currentFrame = target.surface.frame(in: displays.geometry),
+        let isFullScreen = await target.surface.isFullScreen()
+        guard let currentFrame = await target.surface.frame(in: displays.geometry),
               let hostScreen = WindowTilingEngine.screen(containing: currentFrame, in: displays.screens) else {
             throw WindowSearchError.unavailable
         }
@@ -308,7 +289,7 @@ final class WindowTilingController {
                 now: now,
                 isFullScreen: isFullScreen
             )
-            guard let request = target.surface.requestFullScreen(wanted) else {
+            guard let request = await target.surface.requestFullScreen(wanted) else {
                 throw WindowSearchError.unavailable
             }
             if memory.record(for: target.key) == nil {
@@ -351,7 +332,7 @@ final class WindowTilingController {
             guard decision.canRestore else { return }
             if decision.restoresFullScreen {
                 if !isFullScreen {
-                    guard let request = target.surface.requestFullScreen(true) else {
+                    guard let request = await target.surface.requestFullScreen(true) else {
                         throw WindowSearchError.unavailable
                     }
                     _ = await target.surface.confirmFullScreen(request, wanted: true)
@@ -363,7 +344,7 @@ final class WindowTilingController {
 
         let needsDisplayExclusion = command == .nextDisplay || command == .previousDisplay
             || (options.cycle == .displays && catalogEntry.cyclesOnRepeat)
-        let excludedIDs = needsDisplayExclusion ? excludedDisplayIDs(for: hostScreen.id, in: displays) : []
+        let excludedIDs = needsDisplayExclusion ? await excludedDisplayIDs(for: hostScreen.id, in: displays) : []
 
         // Pre-validate display moves before exiting native fullscreen
         let isDisplayMove = command == .nextDisplay || command == .previousDisplay
@@ -390,7 +371,7 @@ final class WindowTilingController {
 
         // 4. Exit fullscreen first if needed (re-enter afterward only for display moves)
         if isFullScreen {
-            guard let request = target.surface.requestFullScreen(false) else {
+            guard let request = await target.surface.requestFullScreen(false) else {
                 throw WindowSearchError.fullScreenDisplayMove
             }
             let transitionTask = Task { @MainActor [weak self] in
@@ -403,7 +384,7 @@ final class WindowTilingController {
                 guard await target.surface.confirmFullScreen(request, wanted: false) else { return }
                 do { try await Task.sleep(for: AXWindowHelper.fullScreenSettleDelay) } catch { return }
                 guard !Task.isCancelled else { return }
-                _ = try? self.applyGeometry(
+                _ = try? await self.applyGeometry(
                     command: command,
                     target: target,
                     options: options,
@@ -412,7 +393,7 @@ final class WindowTilingController {
                     endsFullScreen: isDisplayMove
                 )
                 if isDisplayMove {
-                    _ = target.surface.requestFullScreen(true)
+                    _ = await target.surface.requestFullScreen(true)
                 }
             }
             fullScreenTransitions[target.key] = transitionTask
@@ -420,7 +401,7 @@ final class WindowTilingController {
         }
 
         // 5. Apply geometry directly
-        try applyGeometry(
+        try await applyGeometry(
             command: command,
             target: target,
             options: options,
@@ -437,9 +418,9 @@ final class WindowTilingController {
         decision: WindowActionMemory<WindowKey>.Decision,
         now: Date,
         endsFullScreen: Bool
-    ) throws {
+    ) async throws {
         let displays = try captureDisplays()
-        guard let currentFrame = target.surface.frame(in: displays.geometry),
+        guard let currentFrame = await target.surface.frame(in: displays.geometry),
               let hostScreen = WindowTilingEngine.screen(containing: currentFrame, in: displays.screens) else {
             throw WindowSearchError.unavailable
         }
@@ -447,7 +428,7 @@ final class WindowTilingController {
         let catalogEntry = WindowTilingCatalog.command(command)
         let needsDisplayExclusion = command == .nextDisplay || command == .previousDisplay
             || (options.cycle == .displays && catalogEntry.cyclesOnRepeat)
-        let excludedIDs = needsDisplayExclusion ? excludedDisplayIDs(for: hostScreen.id, in: displays) : []
+        let excludedIDs = needsDisplayExclusion ? await excludedDisplayIDs(for: hostScreen.id, in: displays) : []
 
         let input = WindowTilingEngine.Input(
             command: command,
@@ -470,11 +451,13 @@ final class WindowTilingController {
             throw WindowSearchError.unavailable
         }
 
-        guard target.surface.canMove else { throw WindowSearchError.unavailable }
+        let capabilities = await target.surface.capabilities()
+        try Task.checkCancellation()
+        guard capabilities.move else { throw WindowSearchError.unavailable }
         let wantsResize = placement.resizes && catalogEntry.resizes
-        let canResize = wantsResize && target.surface.canResize
+        let canResize = wantsResize && capabilities.resize
         // Never half-move a non-resizable window when a tile/resize command was requested (except display moves).
-        if wantsResize && !target.surface.canResize && command != .nextDisplay && command != .previousDisplay {
+        if wantsResize && !capabilities.resize && command != .nextDisplay && command != .previousDisplay {
             throw WindowSearchError.unavailable
         }
 
@@ -484,10 +467,7 @@ final class WindowTilingController {
             ? destinationScreen.visibleFrame
             : WindowTilingEngine.canvas(destinationScreen.visibleFrame, gap: safeGap)
 
-        let restoreEnhancedUI = canResize ? target.surface.suppressEnhancedUserInterface() : {}
-        defer { restoreEnhancedUI() }
-
-        guard let applied = target.surface.write(
+        guard let applied = await target.surface.write(
             placement,
             current: currentFrame,
             canResize: canResize,

@@ -129,7 +129,9 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
     private let initialAnnotations: [ScreenshotAnnotation]
     private var returnState: ScreenshotEditorReturnState
     private var closeReason: CloseReason = .dismiss
+    private static let openEditors = NSHashTable<ScreenshotEditorWindow>.weakObjects()
     private var isClosed = false
+    private var exporting = false
 
     init(image: CGImage, artwork: ScreenshotArtwork?, initialPanel: ScreenshotEditorPanelMode,
          scaleFactor: CGFloat = 1, entryPanel: ScreenshotEditorPanelMode? = nil,
@@ -175,6 +177,7 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
         level = .normal
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         acceptsMouseMovedEvents = true
+        Self.openEditors.add(self)
         delegate = self
         let host = NSHostingView(rootView: ScreenshotEditorContent(
             canvas: canvas, beauty: beauty, ocr: ocr, originScreenRect: originScreenRect, screenFrame: frame,
@@ -257,9 +260,19 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        guard !isClosed else { return }
         isClosed = true
         menuBarScrim.orderOut(nil)
-        beauty.flushPreferences()
+        beauty.close()
+        // Unmount before purging. An outstanding SwiftUI update can otherwise warm
+        // a new gradient on behalf of a window that has already closed.
+        contentView = nil
+        menuBarScrim.contentView = nil
+        Self.openEditors.remove(self)
+        if Self.openEditors.allObjects.isEmpty {
+            ScreenshotBackdropStore.shared.purge()
+            PreviewGradients.purge()
+        }
         ocr.cancel()
         NotificationCenter.default.removeObserver(self, name: NSApplication.didChangeScreenParametersNotification, object: nil)
         if let monitor { NSEvent.removeMonitor(monitor) }
@@ -308,33 +321,35 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
             startOCR()
             beauty.setPanel(.ocr)
         case .dismissOCR:
-            ocr.clearSelection()
+            ocr.dismiss()
             beauty.dismissOCR()
         case .returnToSource:
-            ocr.clearSelection()
+            ocr.dismiss()
             returnToSource()
         case .setPanel(let panel):
-            ocr.clearSelection()
+            ocr.dismiss()
             beauty.setPanel(panel)
         }
     }
 
     private func exitOCRForAnnotation() {
         guard !isClosed, !beauty.isReturning, beauty.panelMode == .ocr else { return }
-        ocr.clearSelection()
+        ocr.dismiss()
         returnState.exitOCRForAnnotation()
         beauty.dismissOCR()
     }
 
     #if ASKY_UI_STRESS
     func stressToggleBeautify() { toggleBeautify() }
+    var stressOCR: ScreenshotOCRSession { ocr }
+    var stressCanvas: ScreenshotAnnotationCanvasView { canvas }
     var stressBeauty: ScreenshotBeautifySession { beauty }
     #endif
 
     private func toggleBeautify() {
         guard !isClosed, !beauty.isReturning else { return }
         canvas.commitText()
-        if beauty.panelMode == .ocr { ocr.clearSelection() }
+        if beauty.panelMode == .ocr { ocr.dismiss() }
         switch returnState.actionForToggleBeautify(currentPanel: beauty.panelMode,
                                                    hasAnnotationEdits: hasAnnotationEdits) {
         case .returnToSource:
@@ -367,17 +382,20 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
     }
 
     private func export(_ action: Action) {
-        guard !isClosed, !beauty.isReturning else { return }
+        guard !isClosed, !beauty.isReturning, !exporting else { return }
+        exporting = true
         canvas.commitText()
         Task { [weak self, source = currentArtwork, screen] in
             let wallpaper = source.beautify.isActive
                 ? await ScreenshotBackdropStore.shared.image(for: source.beautify.backdrop, screen: screen) : nil
+            guard self?.isClosed == false, self?.beauty.isReturning == false else { return }
             let output = await Task.detached(priority: .userInitiated) {
                 ScreenshotBeautifyRenderer.render(baseImage: source.image, annotations: source.document,
                                                     settings: source.beautify, backdropImage: wallpaper,
                                                     viewport: source.viewport)
             }.value
             guard let self, !self.isClosed, !self.beauty.isReturning else { return }
+            self.exporting = false
             guard let output else {
                 WindowRoomHUD.shared.show(L10n.text("截图合成失败"), kind: .error)
                 return
@@ -467,6 +485,13 @@ final class ScreenshotBeautifySession {
         restoreMissingBackdrop()
         self.onBeautifySettingsChange = onBeautifySettingsChange
         updateWallpaper()
+    }
+
+    func close() {
+        flushPreferences()
+        wallpaperLoad?.cancel()
+        wallpaperLoad = nil
+        wallpaper = nil
     }
 
     func flushPreferences() {
@@ -689,6 +714,10 @@ enum PreviewGradients {
     }
 
     private static var entries: [ScreenshotBackdropStyle: Entry] = [:]
+
+    #if ASKY_UI_STRESS
+    static var entryCount: Int { entries.count }
+    #endif
 
     static func purge() {
         for entry in entries.values { entry.task?.cancel() }

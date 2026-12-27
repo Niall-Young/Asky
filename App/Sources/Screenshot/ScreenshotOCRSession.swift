@@ -46,6 +46,7 @@ final class ScreenshotOCRSession {
     func reRecognize() {
         guard let source else { return }
         cancel()
+        self.source = source
         clearSelection()
         selection = ScreenshotOCRSelection([])
         state = .loading
@@ -56,10 +57,18 @@ final class ScreenshotOCRSession {
         }
     }
 
+    func dismiss() {
+        cancel()
+        clearSelection()
+    }
+
     func cancel() {
         task?.cancel()
         task = nil
-        if case .loading = state { state = .idle }
+        if case .loading = state {
+            state = .idle
+            source = nil
+        }
     }
 
     func finish(_ blocks: [OCRHelperProtocol.TextBlock]?) {
@@ -75,6 +84,7 @@ final class ScreenshotOCRSession {
             try Task.checkCancellation()
             let renderer = ScreenshotAnnotationRenderer(image: source.image, viewport: source.viewport)
             guard let image = renderer.render(source.document) else { return nil }
+            try Task.checkCancellation()
             try ScreenshotImageEncoder.encode(image, format: .png).write(to: url, options: .atomic)
             try Task.checkCancellation()
             return await OCRHelperClient.recognizeBlocks(at: url)

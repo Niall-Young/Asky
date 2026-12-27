@@ -9,18 +9,25 @@ extension ToolService {
                                        shouldCopy: @escaping @MainActor () -> Bool = { true },
                                        onCopy: @escaping @MainActor (ScreenColor) -> Void = { _ in },
                                        completion: @escaping @MainActor (Bool?) -> Void) {
-        guard !isSamplingScreenColor else { return }
+        guard !isSamplingScreenColor else { completion(nil); return }
         isSamplingScreenColor = true
         NSColorSampler().show { color in
             // AppKit guarantees that the selection handler runs on the main thread.
             MainActor.assumeIsolated {
                 isSamplingScreenColor = false
-                guard let color, shouldCopy() else { completion(nil); return }
-                let copied = copyScreenColor(color, format: format, onCopy: onCopy)
+                guard let copied = finishSampling(color, format: format, shouldCopy: shouldCopy, onCopy: onCopy)
+                else { completion(nil); return }
                 if copied { HapticFeedback.perform(.weak) }
                 completion(copied)
             }
         }
+    }
+
+    @MainActor
+    static func finishSampling(_ color: NSColor?, format: ScreenColorFormat, to pasteboard: NSPasteboard = .general,
+                               shouldCopy: () -> Bool, onCopy: (ScreenColor) -> Void) -> Bool? {
+        guard let color, shouldCopy() else { return nil }
+        return copyScreenColor(color, format: format, to: pasteboard, onCopy: onCopy)
     }
 
     /// Convert the sampled color profile to sRGB before rounding to CSS hex bytes.

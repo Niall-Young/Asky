@@ -517,8 +517,8 @@ extension LauncherModel {
                     model.onHide()
                 case .closeWindow:
                     let closedID = result.target.identifier
-                    try ToolService.closeLauncherWindow(closedID, in: snapshot)
-                    guard let updated = model.windowSnapshot?.removing(id: closedID) else { return }
+                    try await ToolService.closeLauncherWindow(closedID, in: snapshot)
+                    guard model.isCurrentAction(revision), let updated = model.windowSnapshot?.removing(id: closedID) else { return }
                     model.windowSnapshot = updated
                     if model.filter == .windows {
                         model.direct = model.windowSearchResults(from: updated.entries, query: model.inputText)
@@ -534,8 +534,8 @@ extension LauncherModel {
                     model.windowSnapshot = nil
                     model.onHide()
                 case .minimizeWindow:
-                    _ = try ToolService.minimizeLauncherWindow(result.target.identifier, in: snapshot)
-                    guard let updated = model.windowSnapshot?.markingMinimized(result.target.identifier) else { return }
+                    _ = try await ToolService.minimizeLauncherWindow(result.target.identifier, in: snapshot)
+                    guard model.isCurrentAction(revision), let updated = model.windowSnapshot?.markingMinimized(result.target.identifier) else { return }
                     model.windowSnapshot = updated
                     if model.filter == .windows {
                         model.direct = model.windowSearchResults(from: updated.entries, query: model.inputText)
@@ -543,12 +543,12 @@ extension LauncherModel {
                         model.publish()
                     }
                 case .hideWindowApplication:
-                    try ToolService.hideLauncherWindowApplication(result.target.identifier, in: snapshot)
+                    try await ToolService.hideLauncherWindowApplication(result.target.identifier, in: snapshot)
                     guard model.isCurrentAction(revision) else { return }
                     model.windowSnapshot = nil
                     model.onHide()
                 case .quitWindowApplication:
-                    try ToolService.quitLauncherWindowApplication(result.target.identifier, in: snapshot)
+                    try await ToolService.quitLauncherWindowApplication(result.target.identifier, in: snapshot)
                 default:
                     break
                 }
