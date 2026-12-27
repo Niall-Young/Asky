@@ -283,8 +283,9 @@ private struct AddCLIDialog: View {
                                         .foregroundStyle(ThemeColor.kIconSubtle)
                                 }
                                 .settingsCardRow()
+                                .contentShape(Rectangle())
                             }
-                            .buttonStyle(SettingsChoiceRowButtonStyle(keyboardHighlighted: false))
+                            .buttonStyle(.pressless)
                             .accessibilityLabel(NSLocalizedString("添加", comment: "") + " " + command)
                         }
                     }

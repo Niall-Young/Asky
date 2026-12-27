@@ -248,7 +248,6 @@ struct SettingsModuleHeader: View {
                     .resizable()
                     .scaledToFit()
                     .frame(width: Self.iconSize, height: Self.iconSize)
-                    .shadow(color: .black.opacity(0.12), radius: 5, y: 3)
                     .accessibilityHidden(true)
             } else {
                 SettingsSidebarIcon(tab: tab, size: Self.iconSize)
