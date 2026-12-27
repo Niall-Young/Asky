@@ -1518,7 +1518,6 @@
 "保持显示" = "Manter visível";
 "关闭全部贴图" = "Fechar todas as fixações";
 "关闭贴图" = "Fechar fixação";
-"前往授权" = "Conceder permissão";
 "区域、窗口与长图截图，支持标注、贴图、取字和 AI 联动" = "Capture áreas, janelas e páginas com rolagem, anotações, fixações, OCR e IA";
 "复制并保存" = "Copiar e salvar";
 "复制截图失败" = "Falha ao copiar a captura";
@@ -1526,7 +1525,6 @@
 "完成后默认动作" = "Ação após captura";
 "完成并复制" = "Concluir e copiar";
 "导出格式" = "Formato de exportação";
-"屏幕录制权限" = "Permissão de gravação de tela";
 "截完显示可拖拽预览浮窗" = "Mostrar uma prévia arrastável após a captura";
 "预览浮窗位置" = "Posição da prévia";
 "左上角" = "Superior esquerdo";

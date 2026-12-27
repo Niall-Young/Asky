@@ -1518,7 +1518,6 @@
 "保持显示" = "Stay visible";
 "关闭全部贴图" = "Close All Pins";
 "关闭贴图" = "Close Pin";
-"前往授权" = "Grant Access";
 "区域、窗口与长图截图，支持标注、贴图、取字和 AI 联动" = "Capture areas, windows, and scrolling pages with annotations, pins, OCR, and AI chat";
 "复制并保存" = "Copy and save";
 "复制截图失败" = "Failed to copy screenshot";
@@ -1526,7 +1525,6 @@
 "完成后默认动作" = "After Capture";
 "完成并复制" = "Done & Copy";
 "导出格式" = "Export Format";
-"屏幕录制权限" = "Screen Recording Access";
 "截完显示可拖拽预览浮窗" = "Show a draggable preview after capture";
 "预览浮窗位置" = "Preview Position";
 "左上角" = "Top Left";

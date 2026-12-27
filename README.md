@@ -61,7 +61,9 @@ Search, clipboard, and AI in one native macOS launcher.
 
 #### iCloud 同步、备份与隐私
 
-开启 iCloud 同步后，Asky 通过 CloudKit 或 iCloud 云盘在多台 Mac 间双向同步笔记与配图、文本片段、AI 记忆、人设及通用设置。每次只同步变更内容，笔记发生冲突时自动保留副本。另可将 12 类配置备份为 JSON，用 20 周热力图回顾启动器和 AI 使用情况。
+开启 iCloud 同步后，Asky 通过 CloudKit 或 iCloud 云盘在多台 Mac 间双向同步笔记与配图、文本片段、AI 记忆、人设及通用设置。每次只同步变更内容，笔记发生冲突时自动保留副本。另可将 12 类配置备份为 JSON。
+
+「设置 → 使用情况」和分享图中的统计数字达到 10,000 后，所有语言都统一使用 K、M、B、T 缩写。在设置中，将指针悬停在 `123M` 这样的数字上可查看精确值，悬停在 20 周热力图的日期格上可查看当天的启动器呼出次数和 AI 提问次数。
 
 Asky 使用 SwiftUI 和 AppKit 构建，支持 8 种界面语言与 macOS 26+ 液态玻璃。搜索和剪贴板历史离线可用，API Key 仅保存在本机钥匙串。Asky 不向作者服务器上传用户数据，AI 请求可能发往你配置的服务。详见[隐私政策](PRIVACY.md)。
 
@@ -165,6 +167,8 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 | [`examples/plugins/`](examples/plugins/) | API v4 界面与 API v2 原生插件示例 |
 | [`docs/films/pulse/`](docs/films/pulse/) | 宣传片动画、原创配乐与渲染说明 |
 
+使用统计及其分享图中的数字采用 [DINish Bold 4.007](https://github.com/playbeing/dinish/releases/tag/v4.007)，字体随应用分发，遵循 [SIL Open Font License 1.1](App/Resources/ThirdParty/DINish/OFL.txt)。
+
 [使用指南](https://asky.work/docs) · [开发与发布](docs/development.md) · [参与贡献](CONTRIBUTING.md) · [MIT 许可证](LICENSE) · [返回顶部 ↑](#top)
 
 ---
@@ -209,7 +213,9 @@ Connect a local CLI such as Codex, Claude Code, Cursor, or OpenCode 2, or use an
 
 #### iCloud sync, backup, and privacy
 
-Opt in to incremental, two-way sync over CloudKit or iCloud Drive for notes and images, snippets, AI memory and persona, and shared settings. Conflicting notes get separate copies. Back up 12 categories of settings to JSON and review launcher and AI activity on a 20-week heatmap.
+Opt in to incremental, two-way sync over CloudKit or iCloud Drive for notes and images, snippets, AI memory and persona, and shared settings. Conflicting notes get separate copies. Back up 12 categories of settings to JSON.
+
+Settings → Usage and shared images use K, M, B, and T for counts of 10,000 or more in every language. In Settings, hover over a count such as `123M` to see the exact number. Hover over a day on the 20-week heatmap to see how often you opened the launcher and how many questions you asked AI that day.
 
 Built with SwiftUI and AppKit, Asky supports eight interface languages and Liquid Glass on macOS 26+. Local search and clipboard history work offline. API keys are stored only in the local Keychain. Asky sends no user data to the developer’s servers. AI requests may reach your configured provider. See the [privacy policy](PRIVACY.md).
 
@@ -312,5 +318,7 @@ The 2× close-up `ai-card-form-padding-fixed.png` compares single-choice, multip
 | [`PluginSupport/`](PluginSupport/) | Compatibility scripts for API v1 JavaScript plugins |
 | [`examples/plugins/`](examples/plugins/) | API v4 UI and API v2 native plugin examples |
 | [`docs/films/pulse/`](docs/films/pulse/) | Product film animation, original score, and rendering guide |
+
+Counts in Usage and its shared images appear in [DINish Bold 4.007](https://github.com/playbeing/dinish/releases/tag/v4.007), bundled under the [SIL Open Font License 1.1](App/Resources/ThirdParty/DINish/OFL.txt).
 
 [User guide](https://asky.work/docs) · [Development and releases](docs/development.md#english) · [Contributing](CONTRIBUTING.md#english) · [MIT License](LICENSE) · [Back to top ↑](#top)

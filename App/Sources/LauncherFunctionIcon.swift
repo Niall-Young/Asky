@@ -132,6 +132,12 @@ struct LauncherFunctionIcon: View {
         static let nowPlaying = Kind("now-playing", "music.note", ToolIconPalette.blue)
         static let settingsPageFallback = Kind(nil, "gearshape", ToolIconPalette.blue)
 
+        static func permissionFallback(_ symbol: String, asset: String? = nil) -> Self {
+            guard let asset else { return Kind(nil, symbol, ToolIconPalette.teal) }
+            return Kind(assetName: asset, symbol: symbol, background: ToolIconPalette.teal,
+                        clipsAssetToTile: false, needsDarkSurfaceRim: false)
+        }
+
         /// Settings page commands reuse the module header artwork shown in Settings.
         static func settingsPage(_ identifier: String) -> Self {
             guard let tab = SettingsTab(rawValue: identifier) else { return .settingsPageFallback }

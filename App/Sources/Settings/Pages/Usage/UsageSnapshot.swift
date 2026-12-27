@@ -5,6 +5,24 @@ extension Notification.Name {
     static let usageDidChange = Notification.Name("Asky.usageDidChange")
 }
 
+struct UsageCount {
+    let display: String
+    let exact: String
+
+    init(_ value: Int, locale: Locale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? Locale.current.identifier)) {
+        let number = IntegerFormatStyle<Int>.number.locale(locale)
+        exact = value.formatted(number)
+        guard value >= 10_000 else {
+            display = exact
+            return
+        }
+        // Keep K/M/B/T consistent across languages. Only full counts use the app locale.
+        display = value.formatted(number.locale(Locale(identifier: "en_US"))
+            .notation(.compactName).grouping(.never)
+            .precision(.significantDigits(1...3)).rounded(rule: .toNearestOrAwayFromZero))
+    }
+}
+
 enum UsagePeriod: CaseIterable {
     case today, week, month, year, all
 
@@ -32,10 +50,10 @@ enum UsagePeriod: CaseIterable {
 extension UsageDay {
     var total: Int { launcher + questions }
 
-    var usageTooltip: String {
-        [L10n.text("总数") + " · " + total.formatted(),
-         "Launcher · " + launcher.formatted(),
-         "AI · " + questions.formatted()].joined(separator: "\n")
+    var usageMetrics: [TooltipMetric] {
+        [TooltipMetric(label: L10n.text("总数"), value: total.formatted()),
+         TooltipMetric(label: "Launcher", value: launcher.formatted()),
+         TooltipMetric(label: "AI", value: questions.formatted())]
     }
 }
 

@@ -78,7 +78,8 @@ enum SettingsRegression {
                 }
                 if permissionRows {
                     try await assertPermissionRefreshRace()
-                    for permission in [SystemPermission.contacts, .calendar, .accessibility, .automation, .fullDiskAccess] {
+                    assertPermissionArtwork()
+                    for permission in PermissionSettingsModel.permissions {
                         try await assertPermissionRow(permission)
                     }
                     print("Feature permission rows and refresh regressions passed")
@@ -1666,6 +1667,35 @@ enum SettingsRegression {
         guard card.alphaValue == 0, accepted == [false, true] else { fatalError("accepted drag incorrectly restored the source card") }
     }
 
+    private static func assertPermissionArtwork() {
+        let requests: [SystemPermission: LauncherArtworkRequest] = [
+            .calendar: .application(bundleID: "com.apple.iCal"),
+            .reminders: .application(bundleID: "com.apple.reminders"),
+            .contacts: .application(bundleID: "com.apple.AddressBook"),
+            .microphone: .privacyGraphic(.microphone),
+            .speechRecognition: .privacyGraphic(.waveform),
+            .screenRecording: .systemSetting(.privacyScreenRecording),
+            .accessibility: .systemSetting(.privacyAccessibility),
+            .automation: .systemSetting(.privacyAutomation),
+            .fullDiskAccess: .systemSetting(.privacyFullDiskAccess),
+        ]
+        precondition(Set(requests.keys) == Set(PermissionSettingsModel.permissions))
+        for (permission, request) in requests {
+            let artwork = LauncherSystemArtwork.permission(permission)
+            precondition(artwork.request == request)
+            if let name = artwork.fallback.assetName {
+                precondition(NSImage(named: name) != nil)
+            } else {
+                precondition(MingCute.hasSymbol(artwork.fallback.symbol))
+            }
+        }
+        for title in ["已授权", "按需授权", "未授权"] {
+            let badge = SettingsStatusBadge(title: L10n.text(title))
+            let height = NSHostingView(rootView: badge).fittingSize.height
+            precondition((24...26).contains(height), "Unexpected permission badge height: \(height)")
+        }
+    }
+
     private static func assertPermissionRow(_ permission: SystemPermission) async throws {
         var state = PermissionState.notDetermined
         let model = PermissionSettingsModel(readState: { requested in
@@ -2972,7 +3002,7 @@ enum SettingsRegression {
                 .frame(width: 360, height: 300)
                 .background(SolidWindowPalette.settingsWindowBackground(.light))
                 .overlayPreferenceValue(SettingsTooltipKey.self) { tip in
-                    Color.clear.onChange(of: tip?.text, initial: true) { _, text in onTip(text) }
+                    Color.clear.onChange(of: tip?.bubble.text, initial: true) { _, text in onTip(text) }
                 }
                 .settingsTooltipOverlay()
             }
@@ -4451,7 +4481,45 @@ enum SettingsRegression {
         }
     }
 
+    private static func assertUsageCounts() {
+        let countFont = UsageNumbers.countFont
+        let directory = Bundle.main.resourceURL!.appending(path: "ThirdParty/DINish")
+        let source = CTFontCopyAttribute(countFont, kCTFontURLAttribute) as? URL
+        precondition(countFont.fontName == "DINish-Bold" && countFont.pointSize == 42)
+        precondition(source?.standardizedFileURL == directory.appending(path: "DINish-Bold.ttf").standardizedFileURL)
+        let license = CTFontCopyName(countFont, kCTFontLicenseNameKey) as String?
+        precondition(license?.contains("SIL Open Font License, Version 1.1") == true)
+        let licenseFile = try? String(contentsOf: directory.appending(path: "OFL.txt"), encoding: .utf8)
+        precondition(licenseFile?.contains("SIL OPEN FONT LICENSE Version 1.1") == true)
+        // The two-byte fsType field starts at offset 8 of the OpenType OS/2 table.
+        let os2 = CTFontCopyTable(countFont, CTFontTableTag(kCTFontTableOS2), []) as Data?
+        precondition(os2?.dropFirst(8).prefix(2).elementsEqual([0, 0]) == true)
+
+        let compact: [(Int, String)] = [
+            (10_000, "10K"), (12_345, "12.3K"), (12_500, "12.5K"), (123_456, "123K"),
+            (999_499, "999K"), (999_500, "1M"), (999_999, "1M"), (1_234_567, "1.23M"),
+            (99_999_999, "100M"), (123_456_789, "123M"), (999_999_999, "1B"),
+            (1_200_000_000, "1.2B"), (999_999_999_999, "1T"), (Int.max, "9220000T"),
+        ]
+        for language in ["zh-Hans", "zh-Hant", "ja", "ko", "en", "es", "pt", "fr"] {
+            let locale = Locale(identifier: language)
+            let small = [0, 770, 9_850, 9_999].map { ($0, $0.formatted(.number.locale(locale))) }
+            for (value, expected) in small + compact {
+                let count = UsageCount(value, locale: locale)
+                precondition(count.display == expected, "Unexpected \(language) count for \(value): \(count.display)")
+                precondition(count.exact == value.formatted(.number.locale(locale)))
+                let cardWidth = SettingsMetrics.detailMinimumWidth - 2 * SettingsMetrics.contentHorizontalPadding
+                for font in [Font(countFont), Font.system(size: 42, weight: .bold)] {
+                    let text = Text(verbatim: count.display).font(font).monospacedDigit()
+                    let width = NSHostingView(rootView: text).fittingSize.width
+                    precondition(width * 0.6 <= (cardWidth - 2) / 3 - 12, "Count would truncate: \(count.display)")
+                }
+            }
+        }
+    }
+
     private static func assertUsage() async throws {
+        assertUsageCounts()
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-usage-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let model = try AppModel(root: root)
@@ -4477,11 +4545,12 @@ enum SettingsRegression {
         precondition(week.canGoBack)
         let day = week.days[136]
         precondition(day.total == 12 && week.level(day) == 2)
-        precondition(day.usageTooltip == L10n.text("总数") + " · \(12.formatted())\nLauncher · \(10.formatted())\nAI · \(2.formatted())")
+        precondition(day.usageMetrics.map(\.label) == [L10n.text("总数"), "Launcher", "AI"])
+        precondition(day.usageMetrics.map(\.value) == [12, 10, 2].map { $0.formatted() })
         let idle = week.days[135]
         precondition(week.level(idle) == 0)
         let zero = 0.formatted()
-        precondition(idle.usageTooltip == L10n.text("总数") + " · \(zero)\nLauncher · \(zero)\nAI · \(zero)")
+        precondition(idle.usageMetrics.map(\.value) == [zero, zero, zero])
         precondition(week.level(UsageDay(date: now, launcher: 4, questions: 1)) == 2)
         let past = UsageSnapshot(records: records, period: .all, page: 1, now: now, calendar: calendar)
         precondition(!past.canGoBack && past.launches == 15 && past.questions == 5 && past.activeDays == 4)

@@ -66,20 +66,16 @@ struct PermissionSettingsView: View {
     }
 
     var body: some View {
-        SettingsPageScaffold(tab: .permissions) {
+        let refreshAction = SettingsPageIconAction(
+            image: Image(mingCute: "arrow.clockwise"), title: L10n.text("刷新权限状态"),
+            identifier: "permissions-refresh", showsTitle: true, isLoading: refreshing,
+            isDisabled: model.requesting != nil
+        ) { Task { await refresh(userInitiated: true) } }
+        SettingsPageScaffold(tab: .permissions, iconAction: refreshAction) {
             SettingsForm {
                 Section {
                     ForEach(PermissionSettingsModel.permissions) { permission in
                         PermissionSettingsRow(permission: permission, model: model, toast: app.settingsToast)
-                    }
-
-                    HStack {
-                        Spacer()
-                        SettingsButton(NSLocalizedString("刷新权限状态", comment: ""), systemImage: "arrow.clockwise",
-                                       isLoading: refreshing) {
-                            Task { await refresh(userInitiated: true) }
-                        }
-                        .disabled(refreshing || model.requesting != nil)
                     }
                 } header: {
                     SettingsListHeader(title: NSLocalizedString("系统权限", comment: "")) {
@@ -158,6 +154,28 @@ struct PermissionSettingsLabel: View {
     }
 }
 
+extension LauncherSystemArtwork {
+    static func permission(_ permission: SystemPermission) -> Self {
+        switch permission {
+        case .calendar:
+            Self(request: .application(bundleID: "com.apple.iCal"), fallback: .permissionFallback("calendar"))
+        case .reminders:
+            Self(request: .application(bundleID: "com.apple.reminders"), fallback: .permissionFallback("checklist"))
+        case .contacts:
+            Self(request: .application(bundleID: "com.apple.AddressBook"), fallback: .permissionFallback("person.crop.circle"))
+        case .microphone:
+            Self(request: .privacyGraphic(.microphone), fallback: .permissionFallback("waveform", asset: "SettingsSidebar-VoiceInput"))
+        case .speechRecognition:
+            Self(request: .privacyGraphic(.waveform), fallback: .permissionFallback("waveform"))
+        case .screenRecording: .systemSetting(SystemSettingCatalog.pane(for: .privacyScreenRecording))
+        case .accessibility: .systemSetting(SystemSettingCatalog.pane(for: .privacyAccessibility))
+        case .automation: .systemSetting(SystemSettingCatalog.pane(for: .privacyAutomation))
+        case .fullDiskAccess: .systemSetting(SystemSettingCatalog.pane(for: .privacyFullDiskAccess))
+        case .notifications: .systemSetting(SystemSettingCatalog.pane(for: .notifications))
+        }
+    }
+}
+
 struct PermissionSettingsRow: View {
     let permission: SystemPermission
     let model: PermissionSettingsModel
@@ -168,6 +186,9 @@ struct PermissionSettingsRow: View {
         let state = model.states[permission]
         let trailingBadge = state == .authorized || state == .perTarget
         HStack(spacing: 0) {
+            LauncherSystemArtwork.permission(permission)
+                .settingsListIcon()
+                .padding(.trailing, SettingsMetrics.listIconSpacing)
             PermissionSettingsLabel(title: permission.title, state: state, trailingBadge: trailingBadge)
             if let state, !trailingBadge {
                 Spacer(minLength: 8)

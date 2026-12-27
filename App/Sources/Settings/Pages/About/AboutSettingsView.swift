@@ -25,9 +25,27 @@ struct AboutSettingsView: View {
                     }
                     Toggle(NSLocalizedString("自动更新", comment: ""), isOn: $app.preferences.automaticUpdates)
                     StarRepositoryRow(minimumWidth: actionWidth)
-                } footer: {
-                    authorRow
-                        .settingsHighlightTarget("about-author", router: app.settingsRouter)
+                }
+                Section(L10n.text("关于作者")) {
+                    HStack {
+                        SettingsListLabel(symbol: "person.crop.circle", title: L10n.text("作者"))
+                        Spacer()
+                        Text(verbatim: "Niall Young")
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                            .textSelection(.enabled)
+                    }
+                    .settingsHighlightTarget("about-author", router: app.settingsRouter)
+                    AuthorLinkRow(title: L10n.text("邮箱"), value: "niallyoung2002@gmail.com",
+                                  destination: LauncherAppMenuCatalog.contactAuthorURL) {
+                        SettingsListGlyph(symbol: "at")
+                    }
+                    AuthorLinkRow(title: "GitHub", value: "@Niall-Young",
+                                  destination: URL(string: "https://github.com/Niall-Young")!) {
+                        SettingsListGlyph(asset: "GitHubMark")
+                    }
+                    AuthorLinkRow(title: "X", value: "@NiallxYoung", destination: LauncherAppMenuCatalog.xProfileURL) {
+                        SettingsListGlyph(symbol: "social-x")
+                    }
                 }
             }
         }
@@ -45,26 +63,19 @@ struct AboutSettingsView: View {
         }
     }
 
-    private var authorRow: some View {
-        HStack(spacing: 16) {
-            Text(verbatim: "Niall Young")
-                .textSelection(.enabled)
-                .accessibilityLabel(NSLocalizedString("作者", comment: ""))
-                .accessibilityValue("Niall Young")
-            Divider().frame(height: 12)
-            Link(NSLocalizedString("邮箱", comment: ""), destination: URL(string: "mailto:niallyoung2002@gmail.com")!)
-                .help("niallyoung2002@gmail.com")
-                .accessibilityHint("niallyoung2002@gmail.com")
-            Link("GitHub", destination: URL(string: "https://github.com/Niall-Young")!)
-                .help("github.com/Niall-Young")
-            Link("X", destination: URL(string: "https://x.com/NiallxYoung")!)
-                .help("x.com/NiallxYoung")
+    private struct AuthorLinkRow<Leading: View>: View {
+        let title: String
+        let value: String
+        let destination: URL
+        @ViewBuilder var leading: () -> Leading
+        @Environment(\.openURL) private var openURL
+
+        var body: some View {
+            SettingsNavigationRow(title, value: value, isExternalLink: true,
+                                  action: { openURL(destination) }, leading: leading)
+                .help(destination.scheme == "mailto" ? value : destination.absoluteString)
+                .accessibilityAddTraits(.isLink)
         }
-        .buttonStyle(.pressless)
-        .font(.system(size: 13))
-        .foregroundStyle(ThemeColor.kTextSubtle)
-        .frame(maxWidth: .infinity, minHeight: SettingsMetrics.controlHeight)
-        .padding(.top, 8)
     }
 
     private var currentVersionText: String {

@@ -1,6 +1,12 @@
 import AppKit
 import UniformTypeIdentifiers
 
+/// Privacy artwork without a corresponding searchable Settings pane.
+public enum PrivacyGraphic: String, Sendable {
+    case microphone = "com.apple.graphic-icon.microphone"
+    case waveform = "com.apple.graphic-icon.waveform"
+}
+
 /// Called by LauncherArtworkWorker. Match the pane's deep link to an installed
 /// extension, since extension filenames can change independently of their IDs.
 enum SystemSettingArtwork {
@@ -37,6 +43,10 @@ enum SystemSettingArtwork {
             return ToolService.rasterizedIconIfPossible(NSWorkspace.shared.icon(forFile: path),
                                                         pixelSize: ToolService.launcherArtworkPixels)
         }
+        return registeredIcon(identifier)
+    }
+
+    static func registeredIcon(_ identifier: String) -> NSImage? {
         guard let type = UTType(identifier), type.isDeclared else { return nil }
         return ToolService.rasterizedIconIfPossible(NSWorkspace.shared.icon(for: type),
                                                     pixelSize: ToolService.launcherArtworkPixels)

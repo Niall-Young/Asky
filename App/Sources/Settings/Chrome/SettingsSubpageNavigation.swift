@@ -9,6 +9,7 @@ struct SettingsNavigationRow<Leading: View>: View {
     let title: String
     var subtitle: String? = nil
     var value: String? = nil
+    let isExternalLink: Bool
     var action: () -> Void
     @ViewBuilder var leading: () -> Leading
 
@@ -19,12 +20,14 @@ struct SettingsNavigationRow<Leading: View>: View {
         _ title: String,
         subtitle: String? = nil,
         value: String? = nil,
+        isExternalLink: Bool = false,
         action: @escaping () -> Void,
         @ViewBuilder leading: @escaping () -> Leading
     ) {
         self.title = title
         self.subtitle = subtitle
         self.value = value
+        self.isExternalLink = isExternalLink
         self.action = action
         self.leading = leading
     }
@@ -55,7 +58,7 @@ struct SettingsNavigationRow<Leading: View>: View {
                         .lineLimit(1)
                 }
                 if enabled {
-                    Image(systemName: "chevron.right")
+                    (isExternalLink ? Image(mingCute: "arrow.up.right", size: 14) : Image(systemName: "chevron.right"))
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(ThemeColor.kTextSubtlest)
                         // Center the narrow chevron on the same axis as trailing row actions.
@@ -276,6 +279,9 @@ struct SettingsPageIconAction {
     let image: Image
     let title: String
     let identifier: String
+    var showsTitle = false
+    var isLoading = false
+    var isDisabled = false
     let action: () -> Void
 }
 
@@ -291,10 +297,10 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(tab: SettingsTab, title: String? = nil, subtitle: String? = nil,
-         search: SettingsPageSearch? = nil, share: (() -> Void)? = nil,
+         search: SettingsPageSearch? = nil, share: (() -> Void)? = nil, iconAction: SettingsPageIconAction? = nil,
          @ViewBuilder content: () -> Content) where Header == SettingsTitlebarDragArea {
         self.search = search
-        self.iconAction = share.map {
+        self.iconAction = iconAction ?? share.map {
             SettingsPageIconAction(image: Image("ChatShare"), title: L10n.text("分享使用情况"),
                                    identifier: "settings-usage-share", action: $0)
         }
@@ -338,15 +344,11 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
                     if let search {
                         search
                     } else if let iconAction {
-                        Button(action: iconAction.action) {
-                            iconAction.image.resizable().scaledToFit().frame(width: 16, height: 16)
-                                .foregroundStyle(ThemeColor.kIconSubtle)
-                                .frame(width: SettingsMetrics.controlHeight, height: SettingsMetrics.controlHeight)
-                        }
-                        .buttonStyle(GlassCircleButtonStyle())
-                        .help(iconAction.title)
-                        .accessibilityLabel(iconAction.title)
-                        .accessibilityIdentifier(iconAction.identifier)
+                        headerButton(iconAction)
+                            .disabled(iconAction.isDisabled || iconAction.isLoading)
+                            .help(iconAction.title)
+                            .accessibilityLabel(iconAction.title)
+                            .accessibilityIdentifier(iconAction.identifier)
                     }
                     if search != nil || iconAction != nil {
                         // The window owns the close button, 12 pt from the trailing edge.
@@ -357,6 +359,33 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
                 }
                 .frame(height: SettingsPageLayout.headerHeight)
             }
+    }
+
+    @ViewBuilder private func headerButton(_ item: SettingsPageIconAction) -> some View {
+        let image = item.image.resizable().scaledToFit().frame(width: 16, height: 16)
+        if item.showsTitle {
+            Button(action: item.action) {
+                HStack(spacing: 6) {
+                    if item.isLoading {
+                        SettingsActivityIndicator(refresh: true, size: 16)
+                    } else {
+                        image
+                    }
+                    Text(item.title).font(.system(size: 13, weight: .medium))
+                }
+                .foregroundStyle(ThemeColor.kText)
+                .padding(.horizontal, 12)
+                .frame(height: SettingsMetrics.controlHeight)
+                .fixedSize()
+            }
+            .buttonStyle(InteractiveGlassButtonStyle(shape: Capsule(), followsLiquidGlassSetting: true))
+        } else {
+            Button(action: item.action) {
+                image.foregroundStyle(ThemeColor.kIconSubtle)
+                    .frame(width: SettingsMetrics.controlHeight, height: SettingsMetrics.controlHeight)
+            }
+            .buttonStyle(GlassCircleButtonStyle())
+        }
     }
 
     @ViewBuilder private var headerSlot: some View {
