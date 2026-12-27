@@ -34,6 +34,7 @@ struct DataAndMCPSettingsView: View {
     @State private var credentialIDs: Set<String> = []
     @State private var instances: [MCPInstance] = []
     @State private var applicationPaths: [String: String] = [:]
+    @State private var pageHeight = SettingsMetrics.windowInitialSize.height
     @State private var showingConnectDialog = false
     @State private var inspection: (id: String, credential: String?)?
     private var inspectingInstanceID: String? { inspection?.id }
@@ -61,6 +62,7 @@ struct DataAndMCPSettingsView: View {
             }
         }
         .environment(\.mcpApplicationPaths, applicationPaths)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
     }
 
     private func back() {
@@ -508,7 +510,8 @@ struct DataAndMCPSettingsView: View {
                         onRewrite: { rewriteConfig(for: inst) },
                         onReissue: { regenerateConfig(for: inst) },
                         onDisconnect: { disconnect(inst) },
-                        close: { inspection = nil }
+                        close: { inspection = nil },
+                        availableHeight: pageHeight
                     )
                 }
             }

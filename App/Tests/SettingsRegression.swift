@@ -3428,6 +3428,8 @@ enum SettingsRegression {
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         func mount(_ content: some View) async throws -> NSView {
             let host = NSHostingView(rootView: content)
+            // Remove the previous fixture before resizing so its fixed height cannot constrain the next one.
+            window.contentView = nil
             window.setContentSize(host.fittingSize)
             window.contentView = host
             try await Task.sleep(for: .milliseconds(100))
@@ -3436,14 +3438,17 @@ enum SettingsRegression {
             return host
         }
         let scheme: ColorScheme = window.appearance?.name == .darkAqua ? .dark : .light
-        func snapshot(_ view: NSView, _ name: String) throws {
-            guard CommandLine.arguments.contains("--snapshots") else { return }
+        func render(_ view: NSView) -> NSBitmapImageRep {
             let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width * 2),
                 pixelsHigh: Int(view.bounds.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
                 isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
             bitmap.size = view.bounds.size
             view.cacheDisplay(in: view.bounds, to: bitmap)
-            try bitmap.representation(using: .png, properties: [:])!.write(
+            return bitmap
+        }
+        func snapshot(_ view: NSView, _ name: String) throws {
+            guard CommandLine.arguments.contains("--snapshots") else { return }
+            try render(view).representation(using: .png, properties: [:])!.write(
                 to: URL(filePath: "build/external-mcp-\(name)-\(scheme).png"))
         }
         func checkTabs(_ content: some View, sequence: [Int], customSnapshot: String? = nil) async throws {
@@ -3559,6 +3564,45 @@ enum SettingsRegression {
             .environment(\.colorScheme, scheme))
             try snapshot(list, "connected-list-app-icon")
         }
+        // Only presets can rewrite a client config. The extra action occupies one row and one hairline.
+        func detail(_ instance: MCPInstance, height: CGFloat) async throws -> NSView {
+            try await mount(MCPConnectedAppDetailDialog(
+                app: model, instance: instance, capabilities: [.notepad, .snippets, .quicklinks], credential: nil,
+                allowWrite: .constant(false), onRewrite: {}, onReissue: {}, onDisconnect: {}, close: {},
+                availableHeight: height
+            ).environment(\.colorScheme, scheme).environment(\.displayScale, 2))
+        }
+        let cursor = MCPInstance(name: "Cursor", enabled: true)
+        for (instance, count, name) in [(cursor, 3, "preset"), (saved, 2, "custom")] {
+            let view = try await detail(instance, height: SettingsMetrics.windowInitialSize.height)
+            try snapshot(view, "detail-\(name)")
+            precondition(abs(view.bounds.height - view.fittingSize.height) <= 1,
+                         "MCP \(name) first layout \(view.bounds.size), expected \(view.fittingSize)")
+            // Subtitles wrap by language and alias. Measure from the inset hairlines, not the dialog height.
+            let bitmap = render(view)
+            let inset = Int((20 + SettingsMetrics.rowHorizontalPadding) * 2)
+            let dividers = (0..<bitmap.pixelsHigh).filter { y in
+                let line = bitmap.colorAt(x: inset + 2, y: y)!
+                return line != bitmap.colorAt(x: 32, y: y)
+                    && line == bitmap.colorAt(x: bitmap.pixelsWide / 2, y: y)
+                    && line == bitmap.colorAt(x: bitmap.pixelsWide - inset - 2, y: y)
+                    && abs(line.redComponent - bitmap.colorAt(x: inset - 6, y: y)!.redComponent) > 0.02
+            }
+            precondition(dividers.count == count + 2, "Unexpected MCP action or example dividers: \(dividers)")
+            for y in dividers.prefix(count) {
+                let background = bitmap.colorAt(x: inset - 6, y: y)!
+                let end = y + 1 + Int(SettingsMetrics.singleLineRowHeight * 2)
+                precondition(bitmap.colorAt(x: inset - 6, y: end - 1) == background)
+                precondition(dividers.contains(end) || bitmap.colorAt(x: inset - 6, y: end) != background)
+            }
+        }
+        let small = try await detail(cursor, height: SettingsMetrics.windowMinimumSize.height)
+        precondition(small.bounds.height < SettingsMetrics.windowMinimumSize.height)
+        precondition(descendants(small).contains {
+            guard let scroll = $0 as? NSScrollView, let document = scroll.documentView else { return false }
+            return document.bounds.height > scroll.contentSize.height
+        }, "MCP actions and examples must scroll in a short window")
+
         for name in ["123", "OpenCode", "Codex"] {
             let instance = MCPInstance(name: name, enabled: true)
             let row = try await mount(MCPConnectedAppRow(

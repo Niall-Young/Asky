@@ -57,6 +57,23 @@ struct MCPClientArtwork: Equatable, Sendable {
     }
 }
 
+/// Give both sides of a connection one outline, including installed apps with a baked-in shadow.
+private struct MCPConnectionTile<Content: View>: View {
+    let size: CGFloat
+    @ViewBuilder let content: Content
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.displayScale) private var scale
+
+    var body: some View {
+        let tile = RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+        content
+            .frame(width: size, height: size)
+            .background(SolidWindowPalette.cardBackground(scheme))
+            .clipShape(tile)
+            .overlay(tile.strokeBorder(SettingsPalette.separator(scheme), lineWidth: 1 / scale))
+    }
+}
+
 struct MCPClientIcon: View {
     let name: String
     var appPath: String?
@@ -64,8 +81,6 @@ struct MCPClientIcon: View {
     @State private var image: NSImage?
     var size: CGFloat = SettingsMetrics.listIconSize
     @Environment(\.mcpApplicationPaths) private var paths
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.displayScale) private var scale
 
     var body: some View {
         let preset = MCPClientPreset.match(instanceName: name)
@@ -74,41 +89,60 @@ struct MCPClientIcon: View {
             path: appPath ?? (bundleIdentifier == nil ? paths[appName.lowercased()] : nil),
             bundleIdentifier: bundleIdentifier
         )
-        let tile = RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+        let isListIcon = size == SettingsMetrics.listIconSize
         Group {
-            if let image {
-                // macOS app artwork includes a transparent margin around the visible tile.
-                ModelProviderIcon(image: image, size: size * 1.25)
-            } else if let preset, let icon = NSImage(named: "ModelProvider-\(preset.providerAssetID)") {
-                if size == SettingsMetrics.listIconSize {
-                    ModelProviderIcon(image: icon, size: size)
-                        .foregroundStyle(ThemeColor.kIconSubtle)
-                } else {
-                    ModelProviderIcon(image: icon, size: size * 0.68)
-                        .frame(width: size, height: size)
-                        .background(SolidWindowPalette.cardBackground(scheme), in: tile)
-                        .overlay(tile.strokeBorder(SettingsPalette.separator(scheme), lineWidth: 1 / scale))
-                }
+            if isListIcon {
+                icon(preset, name: appName, compact: true)
             } else {
-                Text(verbatim: appName.prefix(1).uppercased())
-                    .font(.system(size: size * 0.56, weight: .semibold, design: .rounded))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-                    .frame(width: size, height: size)
-                    .background(ThemeColor.kInteractionHover, in: tile)
+                MCPConnectionTile(size: size) {
+                    icon(preset, name: appName, compact: false)
+                }
             }
         }
         .frame(width: size, height: size)
         .task(id: artwork) {
             image = nil
+            // The launcher cache uses 64 px bitmaps. Use the large app representation for the hero.
+            if !isListIcon, let path = artwork.path, path.lowercased().hasSuffix(".app"),
+               let icon = await ToolService.loadLauncherFileDetail(at: path)?.largeIcon {
+                guard !Task.isCancelled else { return }
+                image = icon
+                return
+            }
             let result = await artwork.load()
             guard !Task.isCancelled else { return }
             image = result?.icon
         }
         .accessibilityHidden(true)
     }
+
+    @ViewBuilder private func icon(_ preset: MCPClientPreset?, name: String, compact: Bool) -> some View {
+        if let image {
+            // Fill the tile with the inner 80% of the macOS icon canvas.
+            ModelProviderIcon(image: image, size: size * 1.25)
+        } else if let preset, let icon = NSImage(named: "ModelProvider-\(preset.providerAssetID)") {
+            if compact {
+                ModelProviderIcon(image: icon, size: size).foregroundStyle(ThemeColor.kIconSubtle)
+            } else {
+                ModelProviderIcon(image: icon, size: size * 0.68)
+            }
+        } else {
+            Text(verbatim: name.prefix(1).uppercased())
+                .font(.system(size: size * 0.56, weight: .semibold, design: .rounded))
+                .foregroundStyle(ThemeColor.kTextSubtle)
+                .frame(width: size, height: size)
+                .background {
+                    if compact {
+                        RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+                            .fill(ThemeColor.kInteractionHover)
+                    }
+                }
+        }
+    }
 }
 
 private struct MCPConnectionHero: View {
+    private static let iconSize: CGFloat = 64
     let instance: MCPInstance
     let listening: Bool
     let subtitle: String
@@ -116,7 +150,12 @@ private struct MCPConnectionHero: View {
     var body: some View {
         VStack(spacing: SettingsMetrics.sectionSpacing) {
             HStack(spacing: 16) {
-                MCPClientIcon(name: "Asky", appPath: Bundle.main.bundlePath, size: 64)
+                MCPConnectionTile(size: Self.iconSize) {
+                    Image("AskyLauncherMark")
+                        .resizable()
+                        .frame(width: Self.iconSize * 0.74, height: Self.iconSize * 0.74)
+                        .foregroundStyle(ThemeColor.kText)
+                }
                 HStack(spacing: 6) {
                     ForEach(0..<3, id: \.self) { _ in
                         Circle()
@@ -125,7 +164,7 @@ private struct MCPConnectionHero: View {
                     }
                 }
                 MCPClientIcon(name: instance.name, appPath: instance.appPath,
-                              bundleIdentifier: instance.bundleIdentifier, size: 64)
+                              bundleIdentifier: instance.bundleIdentifier, size: Self.iconSize)
             }
             .accessibilityHidden(true)
             .padding(.top, 6)
@@ -450,7 +489,8 @@ private struct MCPCredentialHandoffView: View {
                         codePreview
                     }
                 }
-                .frame(height: previewHeight)
+                // Reserve the same space across tabs without stretching the three field rows.
+                .frame(height: previewHeight, alignment: .top)
             }
             SettingsButton(NSLocalizedString("完成", comment: ""), isProminent: true, minimumWidth: 76, action: close)
                 .keyboardShortcut(.defaultAction)
@@ -481,7 +521,6 @@ private struct MCPCredentialHandoffView: View {
                 .help(NSLocalizedString("复制", comment: ""))
                 .settingsTrailingIcon()
             }
-            .frame(maxHeight: .infinity)
         }
     }
 
@@ -513,48 +552,37 @@ struct MCPConnectedAppDetailDialog: View {
     let onReissue: () -> Void
     let onDisconnect: () -> Void
     let close: () -> Void
+    var availableHeight = SettingsMetrics.windowInitialSize.height
 
     var body: some View {
         Group {
             if let credential {
                 MCPCredentialHandoffView(app: app, instance: instance, credential: credential, regenerated: true, close: close)
             } else {
-                VStack(spacing: SettingsMetrics.contentTopSpacing) {
-                    MCPConnectionHero(instance: instance, listening: app.isMCPListening, subtitle: subtitle)
-                        .overlay(alignment: .topTrailing) { SettingsDialogHeader(title: "", close: close) }
-                    SettingsDialogCard {
-                        MCPWritePermissionRow(allowWrite: $allowWrite)
+                // Leave room for the dialog surface padding and a margin above and below the card.
+                let limit = max(0, availableHeight - 80)
+                ViewThatFits(in: .vertical) {
+                    VStack(spacing: SettingsMetrics.contentTopSpacing) {
+                        header
+                        detailCards
                     }
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) {
-                            configActions
-                            disconnectButton
-                        }
-                        VStack(spacing: 8) {
-                            HStack(spacing: 8) { configActions }
-                            disconnectButton
-                        }
+                    .fixedSize(horizontal: false, vertical: true)
+                    VStack(spacing: SettingsMetrics.contentTopSpacing) {
+                        header
+                        AskyScrollView { detailCards }
                     }
-                    let prompts = examples
-                    if !prompts.isEmpty {
-                        VStack(alignment: .leading, spacing: SettingsMetrics.sectionHeaderSpacing) {
-                            Text(NSLocalizedString("试试这样用", comment: ""))
-                                .font(.system(size: SettingsMetrics.rowSubtitleSize, weight: .medium))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
-                                .padding(.leading, SettingsMetrics.rowHorizontalPadding)
-                            SettingsDialogCard {
-                                ForEach(Array(prompts.enumerated()), id: \.offset) { index, prompt in
-                                    if index > 0 { SettingsCardDivider() }
-                                    MCPExampleRow(prompt: prompt, toast: app.settingsToast)
-                                }
-                            }
-                        }
-                    }
+                    .frame(idealHeight: limit, maxHeight: limit)
                 }
+                .frame(maxHeight: limit)
             }
         }
         .settingsDialogSurface(width: SettingsMetrics.dialogWidthStandard)
         .onExitCommand(perform: close)
+    }
+
+    private var header: some View {
+        MCPConnectionHero(instance: instance, listening: app.isMCPListening, subtitle: subtitle)
+            .overlay(alignment: .topTrailing) { SettingsDialogHeader(title: "", close: close) }
     }
 
     private var subtitle: String {
@@ -563,15 +591,43 @@ struct MCPConnectedAppDetailDialog: View {
         return String(format: NSLocalizedString("连接本机的 %@。能用哪些内容，由你在 Asky MCP 共享列表里决定", comment: ""), shortName)
     }
 
-    @ViewBuilder private var configActions: some View {
-        if MCPClientPreset.match(instanceName: instance.name) != nil {
-            SettingsButton(NSLocalizedString("重新写入配置", comment: ""), action: onRewrite)
+    private var detailCards: some View {
+        VStack(alignment: .leading, spacing: SettingsMetrics.contentTopSpacing) {
+            SettingsDialogCard {
+                MCPWritePermissionRow(allowWrite: $allowWrite)
+                if MCPClientPreset.match(instanceName: instance.name) != nil {
+                    actionRow(L10n.text("客户端配置"), button: L10n.text("重新写入配置"), action: onRewrite)
+                }
+                actionRow(L10n.text("访问凭据"), button: L10n.text("重新生成配置"), action: onReissue)
+                actionRow(L10n.text("连接管理"), button: L10n.text("断开连接"), role: .destructive, action: onDisconnect)
+            }
+            let prompts = examples
+            if !prompts.isEmpty {
+                VStack(alignment: .leading, spacing: SettingsMetrics.sectionHeaderSpacing) {
+                    Text(NSLocalizedString("试试这样用", comment: ""))
+                        .font(.system(size: SettingsMetrics.rowSubtitleSize, weight: .medium))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .padding(.leading, SettingsMetrics.rowHorizontalPadding)
+                    SettingsDialogCard {
+                        ForEach(Array(prompts.enumerated()), id: \.offset) { index, prompt in
+                            if index > 0 { SettingsCardDivider() }
+                            MCPExampleRow(prompt: prompt, toast: app.settingsToast)
+                        }
+                    }
+                }
+            }
         }
-        SettingsButton(NSLocalizedString("重新生成配置", comment: ""), action: onReissue)
     }
 
-    private var disconnectButton: some View {
-        SettingsButton(NSLocalizedString("断开连接", comment: ""), role: .destructive, action: onDisconnect)
+    @ViewBuilder private func actionRow(_ title: String, button: String, role: ButtonRole? = nil,
+                                        action: @escaping () -> Void) -> some View {
+        SettingsCardDivider()
+        SettingsCardRow {
+            LabeledContent(title) {
+                SettingsButton(button, role: role, action: action)
+            }
+            .labeledContentStyle(SettingsLabelStyle())
+        }
     }
 
     private var examples: [String] {

@@ -1447,6 +1447,9 @@
 "允许写入（需确认）" = "Allow Writes (Confirmed)";
 "切换为只读" = "Switch to Read-Only";
 "查看详情" = "View Details";
+"客户端配置" = "Client configuration";
+"访问凭据" = "Access credential";
+"连接管理" = "Connection management";
 "重新写入配置" = "Rewrite Configuration";
 "断开连接" = "Disconnect";
 "选择外部 Agent，Asky 将自动写入对应 MCP 配置并完成连接" = "Choose an external agent and Asky will write its MCP configuration automatically";
