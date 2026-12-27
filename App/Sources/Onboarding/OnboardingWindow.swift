@@ -190,12 +190,11 @@ struct OnboardingView: View {
                 VStack(spacing: 0) {
                     OnboardingPermissionRow(permission: .accessibility,
                         detail: L10n.text("自动粘贴、窗口分屏与搜索、片段展开和快速替换", table: .onboarding), toast: app.settingsToast)
-                    Divider().padding(.leading, 58)
+                    Divider().padding(.leading, OnboardingPermissionRow.textInset)
                     OnboardingPermissionRow(permission: .fullDiskAccess,
                         detail: L10n.text("索引桌面、文稿和下载文件夹，方便本地搜索", table: .onboarding), toast: app.settingsToast)
                 }
                 .padding(.horizontal, 20)
-                .padding(.vertical, 6)
                 .onboardingCard()
             }
         case .ai: OnboardingAIView(app: app)
@@ -363,6 +362,10 @@ private struct OnboardingPages<Content: View>: View, Animatable {
 }
 
 private struct OnboardingPermissionRow: View {
+    private static let iconSize: CGFloat = 26
+    private static let iconSpacing: CGFloat = 12
+    static let textInset = iconSize + iconSpacing
+
     let permission: SystemPermission
     let detail: String
     let toast: SettingsToastModel
@@ -370,20 +373,21 @@ private struct OnboardingPermissionRow: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        HStack(spacing: 14) {
-            Image(permission == .accessibility ? "OnboardingAccessibility" : "OnboardingFullDiskAccess")
-                .renderingMode(.original)
-                .resizable()
-                .frame(width: 44, height: 44)
-                .shadow(color: .black.opacity(0.16), radius: 2, y: 2)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(permission.title).font(.system(size: 15, weight: .semibold))
-                Text(detail).font(.system(size: 13))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-                    .fixedSize(horizontal: false, vertical: true)
+        HStack(spacing: 0) {
+            SettingsIconLabel(spacing: Self.iconSpacing) {
+                LauncherSystemArtwork.permission(permission)
+                    .environment(\.launcherCommandIconScale, Self.iconSize / LauncherIconTile.size)
+                    .frame(width: Self.iconSize, height: Self.iconSize)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(permission.title).font(.system(size: 15, weight: .semibold))
+                        .settingsRowTitle()
+                    Text(detail).font(.system(size: 13))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: 16)
             if let state = model.states[permission] {
                 if state == .authorized {
                     SettingsStatusBadge(title: L10n.text("已授权"), tone: .positive)
@@ -402,7 +406,7 @@ private struct OnboardingPermissionRow: View {
                 SettingsActivityIndicator()
             }
         }
-        .frame(minHeight: 94)
+        .padding(.vertical, 16)
         .onPermissionRefresh(poll: permission != .fullDiskAccess) {
             await model.refresh([permission])
         }
@@ -559,8 +563,10 @@ extension View {
 
     func onboardingIcon(accent: BrandColor? = nil) -> some View {
         let tint = accent?.tint ?? Color.primary
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        return frame(width: 42, height: 42)
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        // Keep the provider mark inset inside its onboarding tile.
+        return scaleEffect(0.75)
+            .frame(width: 28, height: 28)
             .background {
                 shape.fill(LinearGradient(colors: [tint.opacity(0.15), tint.opacity(0.04)],
                                           startPoint: .topLeading, endPoint: .bottomTrailing))
