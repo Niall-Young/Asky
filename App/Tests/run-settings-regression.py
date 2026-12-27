@@ -34,7 +34,12 @@ test_source = ("VoiceInputRegression.swift" if "--voice-input" in sys.argv else
                "AboutSettingsRegression.swift" if "--about-page" in sys.argv else
                "PluginSettingsRegression.swift" if "--plugin-tabs" in sys.argv else
                "LocalShortcutsRegression.swift" if "--local-shortcuts" in sys.argv or "--shortcut-conflicts" in sys.argv else "SettingsRegression.swift")
-_, link_args = built_app_link_args(root, derived_data, products, sources, [root / "App/Tests" / test_source])
+test_files = [root / "App/Tests" / test_source]
+if "--status-menu" in sys.argv:
+    # The standard regression linker omits the app entry point. Include its real delegate.
+    command += ["-D", "ASKY_STATUS_MENU_TEST"]
+    test_files = [root / "App/Sources/AskyApp.swift", root / "App/Tests/StatusMenuRegression.swift"]
+_, link_args = built_app_link_args(root, derived_data, products, sources, test_files)
 command += link_args
 binary = root / "build/settings-regression"
 command += ["-lsqlite3", "-lcurl", "-lxml2", "-o", str(binary)]
