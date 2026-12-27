@@ -71,7 +71,6 @@ private struct MarkdownEditor: View {
     let placeholder: String
     let accessibilityLabel: String
     let accessibilityIdentifier: String
-    var minEditorHeight: CGFloat = 240
 
     @State private var editorFocused = false
     @Environment(\.colorScheme) private var scheme
@@ -83,11 +82,10 @@ private struct MarkdownEditor: View {
             placeholder: placeholder,
             accessibilityLabel: accessibilityLabel,
             accessibilityIdentifier: accessibilityIdentifier,
-            minHeight: minEditorHeight,
+            scrollsContent: true,
             verticalInset: SettingsMetrics.rowVerticalPadding
         )
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .settingsInputChrome(scheme: scheme, focused: editorFocused, cornerRadius: 12)
         .task(id: autosave.draft) {
@@ -104,18 +102,15 @@ private struct MarkdownEditor: View {
 
 struct MemoryManagerSubpage: View {
     @Bindable var app: AppModel
-    let first: AgentSettingsDeepLink
+    let document: AgentSettingsDeepLink
     let onBack: () -> Void
 
     var body: some View {
         SettingsPageScaffold {
-            SettingsSubpageHeader(title: first == .memory ? L10n.text("记忆") : L10n.text("人设"), onBack: onBack)
+            SettingsSubpageHeader(title: document == .memory ? L10n.text("记忆") : L10n.text("人设"), onBack: onBack)
         } content: {
-            SettingsPageScrollView {
-                ForEach([first, first == .memory ? .soul : .memory], id: \.self) { document in
-                    PersonalDocumentEditor(app: app, soul: document == .soul)
-                }
-            }
+            PersonalDocumentEditor(app: app, soul: document == .soul)
+                .id(document)
         }
     }
 }
@@ -123,6 +118,7 @@ struct MemoryManagerSubpage: View {
 private struct PersonalDocumentEditor: View {
     @Bindable var app: AppModel
     let soul: Bool
+    @Environment(\.settingsScrollTopInset) private var topInset
     @State private var draft = ""
     @State private var saved = ""
     @State private var disk = ""
@@ -165,10 +161,12 @@ private struct PersonalDocumentEditor: View {
                 autosave: autosave,
                 placeholder: soul ? L10n.text("编写 Asky 的性格与长期原则…") : L10n.text("长期记忆"),
                 accessibilityLabel: soul ? L10n.text("灵魂设定（SOUL.md）") : L10n.text("长期记忆"),
-                accessibilityIdentifier: soul ? "soulMarkdownEditor" : "memoryIndexEditor",
-                minEditorHeight: soul ? 208 : 152
+                accessibilityIdentifier: soul ? "soulMarkdownEditor" : "memoryIndexEditor"
             )
         }
+        .padding(.horizontal, SettingsMetrics.contentHorizontalPadding)
+        .padding(.top, topInset + SettingsMetrics.contentTopSpacing)
+        .padding(.bottom, SettingsMetrics.contentBottomSpacing)
         .onAppear { refresh() }
         .onChange(of: app.memoryRevision) { _, _ in refresh() }
         .appDialog(

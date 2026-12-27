@@ -39,7 +39,7 @@ struct AgentSettingsView: View {
         SettingsSubpageStack(path: $path) {
             rootView
         } detail: { activeRoute in
-            MemoryManagerSubpage(app: app, first: activeRoute, onBack: popTop)
+            MemoryManagerSubpage(app: app, document: activeRoute, onBack: popTop)
         }
         .onAppear {
             app.refreshMemoryDocuments()

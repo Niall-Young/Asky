@@ -21,16 +21,18 @@ enum MemoryPagesRegression {
                      "Prefers: 我喜欢靠窗的座位", "Rule: 改动文件前先核对项目规范"] {
             try app.memory.add(fact)
         }
-        try await capture("agent-settings-page", detail: false, height: 1480, app: app, output: output)
-        try await capture("memory-inner-page-populated", detail: true, height: 800, app: app, output: output)
+        try await capture("agent-settings-page", detail: nil, height: 1480, app: app, output: output)
+        try await capture("soul-inner-page-populated", detail: .soul, height: 800, app: app, output: output)
+        try await capture("memory-inner-page-populated", detail: .memory, height: 800, app: app, output: output)
         try app.memory.saveEditedMemory("", ifMatching: app.memory.read())
         try app.memory.writeSoul("")
         app.refreshMemoryDocuments()
         precondition(app.settings.agentCustomInstructions == nil)
-        try await capture("memory-inner-page-empty", detail: true, height: 800, app: app, output: output)
+        try await capture("soul-inner-page-empty", detail: .soul, height: 800, app: app, output: output)
+        try await capture("memory-inner-page-empty", detail: .memory, height: 800, app: app, output: output)
     }
 
-    static func capture(_ name: String, detail: Bool, height: CGFloat, app: AppModel, output: URL) async throws {
+    static func capture(_ name: String, detail: AgentSettingsDeepLink?, height: CGFloat, app: AppModel, output: URL) async throws {
         let size = NSSize(width: SettingsMetrics.windowWidth, height: height)
         let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 4),
             pixelsHigh: Int(height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
@@ -47,17 +49,27 @@ enum MemoryPagesRegression {
             let view = window.contentView!
             view.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(160))
-            if detail { app.settingsRouter.navigate(to: .agent(.memory)) }
+            if let detail {
+                precondition(!window.isVisible && !NSApp.isActive)
+                app.settingsRouter.navigate(to: .agent(detail))
+            }
             try await Task.sleep(for: .milliseconds(480))
             view.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
             precondition(!window.isVisible && !NSApp.isActive && app.settingsRouter.selectedTab == .agent)
             let editors = descendants(view).compactMap { $0 as? NSTextView }
-            if detail {
-                for (key, text) in [("memoryIndexEditor", app.memory.read()), ("soulMarkdownEditor", app.memory.readSoul())] {
-                    precondition(editors.contains { $0.accessibilityIdentifier() == key && $0.string == text }, key)
-                }
+            let documents = editors.filter { ["memoryIndexEditor", "soulMarkdownEditor"].contains($0.accessibilityIdentifier()) }
+            if let detail {
+                let key = detail == .soul ? "soulMarkdownEditor" : "memoryIndexEditor"
+                let text = detail == .soul ? app.memory.readSoul() : app.memory.read()
+                precondition(documents.count == 1 && documents[0].accessibilityIdentifier() == key, key)
+                let editor = documents[0]
+                precondition(editor.isEditable && editor.string == text)
+                guard let scroll = editor.enclosingScrollView else { fatalError("Missing document scroll view") }
+                precondition(scroll.bounds.height >= height - 150 && scroll.bounds.height < height)
+                print("PASS \(mode) \(key) only, height \(scroll.bounds.height) pt")
             } else {
+                precondition(documents.isEmpty)
                 precondition(editors.contains {
                     $0.accessibilityIdentifier() == "agentCustomInstructionsEditor" && $0.string == app.settings.agentCustomInstructions
                 })
@@ -71,6 +83,19 @@ enum MemoryPagesRegression {
             for row in 0..<pane.pixelsHigh {
                 let target = bitmap.bitmapData!.advanced(by: row * bitmap.bytesPerRow + i * rowBytes)
                 target.update(from: pane.bitmapData!.advanced(by: row * pane.bytesPerRow), count: rowBytes)
+            }
+            if let detail, i == 1, documents[0].string.isEmpty {
+                let other = detail == .soul ? app.memory.read() : app.memory.readSoul()
+                let editor = documents[0]
+                editor.string = "临时校验文本"
+                editor.didChangeText()
+                try await Task.sleep(for: .milliseconds(700))
+                precondition((detail == .soul ? app.memory.readSoul() : app.memory.read()).contains("临时校验文本"))
+                precondition((detail == .soul ? app.memory.read() : app.memory.readSoul()) == other)
+                editor.string = ""
+                editor.didChangeText()
+                try await Task.sleep(for: .milliseconds(700))
+                precondition((detail == .soul ? app.memory.readSoul() : app.memory.read()).isEmpty)
             }
         }
         let file = output.appendingPathComponent(name + "-light-dark@2x.png")

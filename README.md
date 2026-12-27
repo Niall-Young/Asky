@@ -50,7 +50,7 @@ Search, clipboard, and AI in one native macOS launcher.
 
 - **单窗并行**　最多 3 个任务在同一窗口独立流式回复，可随时对其中一路补充指令或叫停。内联表单等待填写时释放运行资源，上滚填完即可继续，其他任务照常进行。
 - **并行调研**　联网检索无需额外搜索密钥。一次调研可同时查证最多 4 个问题，子任务只读且不会再派生任务。
-- **记忆与人设**　在「设置 › 智能体 › 记忆」同页编辑长期记忆 `MEMORY.md` 和人设 `SOUL.md`，也可以在对话里要求调整人设。Asky 保留你的原话，支持跨语言检索长期记忆、本机月志和你允许使用的过往对话。
+- **记忆与人设**　在「设置 › 智能体」中，点「人设」编辑 `SOUL.md`，点「记忆」编辑 `MEMORY.md`。你也可以在对话里要求调整人设。Asky 保留你的原话，支持跨语言检索长期记忆、本机月志和你允许使用的过往对话。
 - **核对改动**　结果卡提供「查看改动」时，可查看单行文字的修改或多行内容的逐行增删，并复制修改后的全文。
 - **处理结果**　原生矢量 Mermaid 图表可放大查看、导出 PNG，表格可一键复制或导出 CSV。回复还可保存为 Skill 或移交编程助手。
 - **跨应用操作**　选中文字，用全局「快速操作」翻译、改写或总结。对话可联动 Apple 日历、提醒事项、备忘录、通讯录和地图，也能起草短信。
@@ -211,7 +211,7 @@ Connect a local CLI such as Codex, Claude Code, Cursor, or OpenCode 2, or use an
 
 - **Run up to three tasks in one window.** Each reply streams independently. Steer or stop one task without interrupting the others. An unanswered form frees up its task slot. Scroll back and fill it in to resume.
 - **Research in parallel.** Web search works without a separate API key. The assistant can investigate up to four questions at once with read-only tasks that cannot spawn further tasks.
-- **Memory and persona.** Edit long-term memory (`MEMORY.md`) and the assistant’s persona (`SOUL.md`) together in Settings › Agent › Memory, or ask Asky to adjust its persona in chat. Asky keeps your original wording and can search across languages in memory, local monthly journals and past conversations you allow it to use.
+- **Memory and persona.** In Settings › Agent, open Persona to edit `SOUL.md` or Memory to edit `MEMORY.md`. You can also ask Asky to adjust its persona in chat. Asky keeps your original wording and can search across languages in memory, local monthly journals and past conversations you allow it to use.
 - **Review changes.** When a result card offers View Changes, inspect edits within a line or compare added and removed lines. Copy the full updated text from the comparison.
 - **Reuse an answer.** Zoom into native vector Mermaid diagrams and export PNGs. Copy a table in one click or export CSV. Save a reply as a Skill or hand it off to a coding assistant.
 - **Work across apps.** Use global Quick Actions to translate, rewrite, or summarize selected text. Chat connects to Apple Calendar, Reminders, Notes, Contacts, and Maps, and can draft texts in Messages.
