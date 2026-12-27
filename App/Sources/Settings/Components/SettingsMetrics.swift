@@ -53,7 +53,7 @@ enum SettingsMetrics {
     static let rowTitleSize: CGFloat = 14
     static let rowSubtitleSize: CGFloat = 12.5
     static let errorTextSize: CGFloat = 12.5
-    static let badgeTextSize: CGFloat = 11
+    static let badgeTextSize: CGFloat = 12
 }
 
 // MARK: - Unified Row & Label Primitives
@@ -235,8 +235,9 @@ struct SettingsStatusBadge: View {
         Text(title)
             .font(.system(size: SettingsMetrics.badgeTextSize, weight: .medium))
             .foregroundStyle(foreground)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .frame(minHeight: 24)
             .background(background, in: Capsule())
             .overlay {
                 if tone == .neutral {
@@ -331,7 +332,7 @@ extension View {
 
 struct SettingsTooltipKey: PreferenceKey {
     struct Hint {
-        let text: String
+        let bubble: TooltipBubble
         let target: Anchor<CGRect>
     }
 
@@ -343,8 +344,12 @@ struct SettingsTooltipKey: PreferenceKey {
 
 extension View {
     func settingsTooltip(_ text: String?) -> some View {
+        settingsTooltipBubble(text.map { TooltipBubble(text: $0) })
+    }
+
+    func settingsTooltipBubble(_ bubble: TooltipBubble?) -> some View {
         anchorPreference(key: SettingsTooltipKey.self, value: .bounds) { bounds in
-            text.map { .init(text: $0, target: bounds) }
+            bubble.map { .init(bubble: $0, target: bounds) }
         }
     }
 
@@ -355,7 +360,7 @@ extension View {
                 GeometryReader { geometry in
                     let target = geometry[tip.target]
                     if target.midY >= SettingsPageLayout.headerHeight, target.midY <= geometry.size.height {
-                        SettingsTooltip(text: tip.text, target: target, size: geometry.size)
+                        SettingsTooltip(bubble: tip.bubble, target: target, size: geometry.size)
                     }
                 }
                 .allowsHitTesting(false)
@@ -366,14 +371,14 @@ extension View {
 }
 
 private struct SettingsTooltip: View {
-    let text: String
+    let bubble: TooltipBubble
     let target: CGRect
     let size: CGSize
 
     var body: some View {
         Color.clear.frame(maxWidth: 320).overlay(alignment: .topLeading) {
-            TooltipBubble(text: text)
-                .lineSpacing(text.contains("\n") ? 4 : 0)
+            bubble
+                .lineSpacing(bubble.text.contains("\n") ? 4 : 0)
                 .alignmentGuide(.leading) { hint in
                     -max(0, min(target.midX - hint.width / 2, size.width - hint.width))
                 }

@@ -61,7 +61,9 @@ Search, clipboard, and AI in one native macOS launcher.
 
 #### iCloud 同步、备份与隐私
 
-开启 iCloud 同步后，Asky 通过 CloudKit 或 iCloud 云盘在多台 Mac 间双向同步笔记与配图、文本片段、AI 记忆、人设及通用设置。每次只同步变更内容，笔记发生冲突时自动保留副本。另可将 12 类配置备份为 JSON，用 20 周热力图回顾启动器和 AI 使用情况。
+开启 iCloud 同步后，Asky 通过 CloudKit 或 iCloud 云盘在多台 Mac 间双向同步笔记与配图、文本片段、AI 记忆、人设及通用设置。每次只同步变更内容，笔记发生冲突时自动保留副本。另可将 12 类配置备份为 JSON。
+
+在「设置 → 使用情况」中，悬停在缩写的数字上可查看精确值，悬停在 20 周热力图的日期格上可查看当天的启动器呼出次数和 AI 提问次数。
 
 Asky 使用 SwiftUI 和 AppKit 构建，支持 8 种界面语言与 macOS 26+ 液态玻璃。搜索和剪贴板历史离线可用，API Key 仅保存在本机钥匙串。Asky 不向作者服务器上传用户数据，AI 请求可能发往你配置的服务。详见[隐私政策](PRIVACY.md)。
 
@@ -209,7 +211,9 @@ Connect a local CLI such as Codex, Claude Code, Cursor, or OpenCode 2, or use an
 
 #### iCloud sync, backup, and privacy
 
-Opt in to incremental, two-way sync over CloudKit or iCloud Drive for notes and images, snippets, AI memory and persona, and shared settings. Conflicting notes get separate copies. Back up 12 categories of settings to JSON and review launcher and AI activity on a 20-week heatmap.
+Opt in to incremental, two-way sync over CloudKit or iCloud Drive for notes and images, snippets, AI memory and persona, and shared settings. Conflicting notes get separate copies. Back up 12 categories of settings to JSON.
+
+In Settings → Usage, hover over an abbreviated count to see the exact number. Hover over a day on the 20-week heatmap to see how often you opened the launcher and how many questions you asked AI that day.
 
 Built with SwiftUI and AppKit, Asky supports eight interface languages and Liquid Glass on macOS 26+. Local search and clipboard history work offline. API keys are stored only in the local Keychain. Asky sends no user data to the developer’s servers. AI requests may reach your configured provider. See the [privacy policy](PRIVACY.md).
 

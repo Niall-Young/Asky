@@ -103,6 +103,7 @@ struct UsageSettingsView: View {
 struct UsageNumbers: View {
     @Environment(\.colorScheme) private var scheme
     let snapshot: UsageSnapshot
+    var interactive = true
 
     var body: some View {
         HStack(spacing: 0) {
@@ -117,22 +118,46 @@ struct UsageNumbers: View {
 
     private func number(_ label: String, _ value: Int) -> some View {
         let ink = ThemeColor.kText.color(for: scheme)
+        let count = UsageCount(value)
         return VStack(spacing: 6) {
             Text(label)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(ThemeColor.kTextSubtle)
                 .minimumScaleFactor(0.75)
-            Text(value.formatted())
+            Text(verbatim: count.display)
                 .font(.system(size: 42, weight: .bold, design: .rounded))
                 .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .allowsTightening(true)
                 .foregroundStyle(LinearGradient(colors: [ink.opacity(0.57), ink],
                                                 startPoint: .top, endPoint: .bottom))
-                .minimumScaleFactor(0.42)
+                .modifier(UsageCountTooltip(label: label, exact: interactive && count.display != count.exact ? count.exact : nil))
+                .accessibilityLabel(Text(verbatim: count.exact))
         }
         .lineLimit(1)
         .padding(.horizontal, 6)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct UsageCountTooltip: ViewModifier {
+    let label: String
+    let exact: String?
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        if let exact {
+            content
+                .contentShape(Rectangle())
+                .onHover { hovering = $0 }
+                // Avoid a second native tooltip while the structured bubble is visible.
+                .help(hovering ? "" : exact)
+                .settingsTooltipBubble(hovering ? TooltipBubble(metrics: [.init(label: label, value: exact)]) : nil)
+        } else {
+            content
+        }
     }
 }
 
@@ -210,12 +235,11 @@ struct UsageGrid: View {
             .fill(UsagePalette.color(snapshot.level(day), scheme: scheme))
             .frame(width: size, height: size)
         if interactive {
-            let detail = [day.date.formatted(date: .long, time: .omitted),
-                          L10n.text("总数") + " · " + day.total.formatted(),
-                          L10n.text("启动器呼出次数") + " · " + day.launcher.formatted(),
-                          L10n.text("AI 提问次数") + " · " + day.questions.formatted()].joined(separator: "\n")
             tile.modifier(UsageDayTooltip(day: day))
-                .accessibilityLabel(detail)
+                .accessibilityLabel(day.date.formatted(date: .long, time: .omitted))
+                .accessibilityValue([L10n.text("总数") + " " + day.total.formatted(),
+                                     L10n.text("启动器呼出次数") + " " + day.launcher.formatted(),
+                                     L10n.text("AI 提问次数") + " " + day.questions.formatted()].joined(separator: "\n"))
         } else {
             tile
         }
@@ -230,6 +254,7 @@ private struct UsageDayTooltip: ViewModifier {
         content
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
-            .settingsTooltip(hovering ? day.usageTooltip : nil)
+            .settingsTooltipBubble(hovering ? TooltipBubble(text: day.date.formatted(date: .long, time: .omitted),
+                                                           metrics: day.usageMetrics) : nil)
     }
 }

@@ -1,6 +1,11 @@
 import SwiftUI
 import Theme
 
+struct TooltipMetric: Equatable {
+    let label: String
+    let value: String
+}
+
 /// Shared appearance for in-window tooltips. The host controls placement and timing.
 struct TooltipBubble: View {
     static let leadingPadding: CGFloat = 10
@@ -10,8 +15,9 @@ struct TooltipBubble: View {
     static let cornerRadiusWithoutShortcut: CGFloat = 9
     static let cornerRadiusWithShortcut: CGFloat = LauncherActionKeyCap.tagCornerRadius + verticalPadding
 
-    let text: String
+    var text: String = ""
     var shortcut: String? = nil
+    var metrics: [TooltipMetric] = []
 
     private var hasShortcut: Bool {
         guard let shortcut else { return false }
@@ -21,9 +27,28 @@ struct TooltipBubble: View {
     var body: some View {
         let cornerRadius = hasShortcut ? Self.cornerRadiusWithShortcut : Self.cornerRadiusWithoutShortcut
         HStack(spacing: 6) {
-            Text(verbatim: text)
+            if metrics.isEmpty {
+                Text(verbatim: text)
+                    .font(.system(size: 12))
+                    .foregroundStyle(ThemeColor.kText)
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    if !text.isEmpty {
+                        Text(verbatim: text)
+                            .fontWeight(.medium)
+                            .foregroundStyle(ThemeColor.kText)
+                    }
+                    ForEach(metrics, id: \.label) { metric in
+                        HStack(spacing: 0) {
+                            Text(verbatim: metric.label).foregroundStyle(ThemeColor.kTextSubtle)
+                            Spacer(minLength: 16)
+                            Text(verbatim: metric.value).monospacedDigit().foregroundStyle(ThemeColor.kText)
+                        }
+                    }
+                }
                 .font(.system(size: 12))
-                .foregroundStyle(ThemeColor.kText)
+                .fixedSize()
+            }
             if let shortcut, !shortcut.isEmpty {
                 ShortcutKeyCapSequence(value: shortcut)
             }

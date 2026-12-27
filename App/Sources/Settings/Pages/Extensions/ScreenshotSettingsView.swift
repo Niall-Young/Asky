@@ -43,8 +43,6 @@ struct ScreenshotExtensionDescriptor: SettingsExtensionDescriptor {
 
 struct ScreenshotSettingsView: View {
     @Bindable var app: AppModel
-    @Environment(\.colorScheme) private var scheme
-    @State private var permissionState: PermissionState = .denied
 
     @State private var lastPreviewCorner: ScreenshotPreviewPosition = .bottomLeft
 
@@ -85,12 +83,8 @@ struct ScreenshotSettingsView: View {
                 Section {
                     Toggle(L10n.text("启用"), isOn: $app.preferences.screenshotEnabled)
 
-                    if active && permissionState != .authorized {
-                        LabeledContent(L10n.text("屏幕录制权限")) {
-                            SettingsButton(L10n.text("前往授权")) {
-                                PermissionAuthorizationWindow.shared.show(.screenRecording, colorScheme: scheme)
-                            }
-                        }
+                    if active {
+                        FeaturePermissionRow(permission: .screenRecording, toast: app.settingsToast)
                     }
                 }
 
@@ -157,18 +151,6 @@ struct ScreenshotSettingsView: View {
                 .disabled(!active)
                 .opacity(active ? 1 : 0.5)
             }
-        }
-        .onAppear {
-            refreshPermissionStatus()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            refreshPermissionStatus()
-        }
-    }
-
-    private func refreshPermissionStatus() {
-        Task {
-            permissionState = await SystemPermissions.state(.screenRecording)
         }
     }
 

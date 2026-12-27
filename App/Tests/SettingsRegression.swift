@@ -78,7 +78,8 @@ enum SettingsRegression {
                 }
                 if permissionRows {
                     try await assertPermissionRefreshRace()
-                    for permission in [SystemPermission.contacts, .calendar, .accessibility, .automation, .fullDiskAccess] {
+                    assertPermissionArtwork()
+                    for permission in PermissionSettingsModel.permissions {
                         try await assertPermissionRow(permission)
                     }
                     print("Feature permission rows and refresh regressions passed")
@@ -1666,6 +1667,35 @@ enum SettingsRegression {
         guard card.alphaValue == 0, accepted == [false, true] else { fatalError("accepted drag incorrectly restored the source card") }
     }
 
+    private static func assertPermissionArtwork() {
+        let requests: [SystemPermission: LauncherArtworkRequest] = [
+            .calendar: .application(bundleID: "com.apple.iCal"),
+            .reminders: .application(bundleID: "com.apple.reminders"),
+            .contacts: .application(bundleID: "com.apple.AddressBook"),
+            .microphone: .privacyGraphic(.microphone),
+            .speechRecognition: .privacyGraphic(.waveform),
+            .screenRecording: .systemSetting(.privacyScreenRecording),
+            .accessibility: .systemSetting(.privacyAccessibility),
+            .automation: .systemSetting(.privacyAutomation),
+            .fullDiskAccess: .systemSetting(.privacyFullDiskAccess),
+        ]
+        precondition(Set(requests.keys) == Set(PermissionSettingsModel.permissions))
+        for (permission, request) in requests {
+            let artwork = LauncherSystemArtwork.permission(permission)
+            precondition(artwork.request == request)
+            if let name = artwork.fallback.assetName {
+                precondition(NSImage(named: name) != nil)
+            } else {
+                precondition(MingCute.hasSymbol(artwork.fallback.symbol))
+            }
+        }
+        for title in ["已授权", "按需授权", "未授权"] {
+            let badge = SettingsStatusBadge(title: L10n.text(title))
+            let height = NSHostingView(rootView: badge).fittingSize.height
+            precondition((24...26).contains(height), "Unexpected permission badge height: \(height)")
+        }
+    }
+
     private static func assertPermissionRow(_ permission: SystemPermission) async throws {
         var state = PermissionState.notDetermined
         let model = PermissionSettingsModel(readState: { requested in
@@ -2972,7 +3002,7 @@ enum SettingsRegression {
                 .frame(width: 360, height: 300)
                 .background(SolidWindowPalette.settingsWindowBackground(.light))
                 .overlayPreferenceValue(SettingsTooltipKey.self) { tip in
-                    Color.clear.onChange(of: tip?.text, initial: true) { _, text in onTip(text) }
+                    Color.clear.onChange(of: tip?.bubble.text, initial: true) { _, text in onTip(text) }
                 }
                 .settingsTooltipOverlay()
             }
@@ -4451,7 +4481,41 @@ enum SettingsRegression {
         }
     }
 
+    private static func assertUsageCounts() {
+        let values = [0, 770, 9_999, 10_000, 12_345, 12_500, 999_999, 1_234_567, 123_456_789, 1_200_000_000]
+        let cases = [
+            "zh-Hans": ["0", "770", "9,999", "1万", "1.2万", "1.3万", "100万", "123万", "1.23亿", "12亿"],
+            "en": ["0", "770", "9,999", "10K", "12.3K", "12.5K", "1M", "1.23M", "123M", "1.2B"],
+        ]
+        for (language, expected) in cases {
+            let locale = Locale(identifier: language)
+            precondition(values.map { UsageCount($0, locale: locale).display } == expected)
+            precondition(UsageCount(123_456_789, locale: locale).exact == "123,456,789")
+        }
+        for (language, unit) in ["zh-Hant": "萬", "ja": "万", "ko": "만", "es": "mil", "pt": "mil", "fr": "k"] {
+            let locale = Locale(identifier: language)
+            let count = UsageCount(12_345, locale: locale)
+            precondition(count.display.hasSuffix(unit))
+            precondition(count.display.contains(["es", "pt", "fr"].contains(language) ? "12,3" : "1.2"))
+            precondition(count.exact == 12_345.formatted(.number.locale(locale)))
+        }
+        for language in ["zh-Hans", "zh-Hant", "ja", "ko", "en", "es", "pt", "fr"] {
+            let locale = Locale(identifier: language)
+            for value in values + [99_999_999, 999_999_999, Int.max] {
+                let count = UsageCount(value, locale: locale)
+                precondition(count.exact == value.formatted(.number.locale(locale)))
+                let text = Text(verbatim: count.display)
+                    .font(.system(size: 42, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                let width = NSHostingView(rootView: text).fittingSize.width
+                let cardWidth = SettingsMetrics.detailMinimumWidth - 2 * SettingsMetrics.contentHorizontalPadding
+                precondition(width * 0.6 <= (cardWidth - 2) / 3 - 12, "Count would truncate: \(count.display)")
+            }
+        }
+    }
+
     private static func assertUsage() async throws {
+        assertUsageCounts()
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-usage-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let model = try AppModel(root: root)
@@ -4477,11 +4541,12 @@ enum SettingsRegression {
         precondition(week.canGoBack)
         let day = week.days[136]
         precondition(day.total == 12 && week.level(day) == 2)
-        precondition(day.usageTooltip == L10n.text("总数") + " · \(12.formatted())\nLauncher · \(10.formatted())\nAI · \(2.formatted())")
+        precondition(day.usageMetrics.map(\.label) == [L10n.text("总数"), "Launcher", "AI"])
+        precondition(day.usageMetrics.map(\.value) == [12, 10, 2].map { $0.formatted() })
         let idle = week.days[135]
         precondition(week.level(idle) == 0)
         let zero = 0.formatted()
-        precondition(idle.usageTooltip == L10n.text("总数") + " · \(zero)\nLauncher · \(zero)\nAI · \(zero)")
+        precondition(idle.usageMetrics.map(\.value) == [zero, zero, zero])
         precondition(week.level(UsageDay(date: now, launcher: 4, questions: 1)) == 2)
         let past = UsageSnapshot(records: records, period: .all, page: 1, now: now, calendar: calendar)
         precondition(!past.canGoBack && past.launches == 15 && past.questions == 5 && past.activeDays == 4)
