@@ -241,6 +241,6 @@ import Adapters
         #expect(saved.presentation?.capabilityTags == [tag])
         let reloaded = conversations.messages(conversationID: cid, limit: 10)
         #expect(reloaded.first?.presentation?.capabilityTags == [tag])
-        #expect(reloaded.first?.presentation?.capabilityTags?.first?.badgeText == "文本片段 · 工作邮箱")
+        #expect(reloaded.first?.presentation?.capabilityTags?.first?.badgeText == "文本片段 › 工作邮箱")
     }
 }

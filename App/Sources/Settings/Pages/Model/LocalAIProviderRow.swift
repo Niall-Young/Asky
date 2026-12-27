@@ -98,7 +98,7 @@ struct LocalAIProviderRow: View {
                     Text(provider.title)
                     if let result, !saved.isEmpty, error == nil {
                         let title = NSLocalizedString("已连接", comment: "")
-                        let status = [title, result.plan].compactMap { $0 }.joined(separator: " · ")
+                        let status = [title, result.plan].compactMap { $0 }.joined(separator: "\n")
                         SettingsStatusBadge(title: title, tone: .positive)
                             .accessibilityLabel(status)
                             .help(status)

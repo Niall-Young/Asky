@@ -77,7 +77,7 @@ struct ModelProfile: Identifiable, Hashable, Codable, Sendable {
         return ([name] + parts.map { $0.capitalized }).joined(separator: " ")
     }
 
-    var menuDetails: String { configuration.modelName + " · " + providerTitle }
+    var menuDetails: String { configuration.modelName + "\n" + providerTitle }
 
     var providerTitle: String {
         if configuration.localProvider == nil, resolvedProviderID == "custom",

@@ -166,7 +166,7 @@ final class ExternalMCPOAuthClient: Sendable {
             data = result.body
         }
         if discovery && [404, 405].contains(http.statusCode) { return nil }
-        guard (200..<300).contains(http.statusCode) else { throw oauthError("OAuth · HTTP \(http.statusCode)") }
+        guard (200..<300).contains(http.statusCode) else { throw oauthError("OAuth HTTP \(http.statusCode)") }
         guard let decoded = try? JSONDecoder().decode(T.self, from: data) else { throw oauthError(CoreLocalization.text("OAuth 响应无效")) }
         return decoded
     }
@@ -433,13 +433,13 @@ private final class OAuthLoopback: @unchecked Sendable {
             finished = true
             let result: Result<String, ToolError>
             if url.queryItems?.contains(where: { $0.name == "iss" }) == true && parameter("iss") != issuer {
-                result = .failure(oauthError("OAuth state · " + CoreLocalization.text("响应无效")))
+                result = .failure(oauthError(CoreLocalization.format("%@：%@", "OAuth state", CoreLocalization.text("响应无效"))))
             } else if url.queryItems?.contains(where: { $0.name == "error" }) == true {
-                result = .failure(oauthError("OAuth · " + CoreLocalization.text("已取消")))
+                result = .failure(oauthError(CoreLocalization.format("%@：%@", "OAuth", CoreLocalization.text("已取消"))))
             } else if let code = parameter("code"), !code.isEmpty {
                 result = .success(code)
             } else {
-                result = .failure(oauthError("OAuth code · " + CoreLocalization.text("响应无效")))
+                result = .failure(oauthError(CoreLocalization.format("%@：%@", "OAuth code", CoreLocalization.text("响应无效"))))
             }
             let success = (try? result.get()) != nil
             let message = success ? CoreLocalization.text("授权已完成，可以关闭此页面返回 Asky")

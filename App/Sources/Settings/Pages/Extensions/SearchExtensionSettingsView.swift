@@ -131,7 +131,7 @@ struct CalculatorSettingsView: View {
                 .map { TimeZonePresentation.offsetText(for: $0, at: now) } ?? ""
             let label = offset.isEmpty || preset.localizedName == offset
                 ? preset.localizedName
-                : "\(preset.localizedName) · \(offset)"
+                : "\(preset.localizedName) (\(offset))"
             return (preset.identifier, label)
         }
     }
@@ -157,7 +157,7 @@ struct CalculatorSettingsView: View {
         let built = CurrencyPresentation.allCodes.map { code in
             let flag = CurrencyPresentation.flag(for: code).map { "\($0) " } ?? ""
             let name = CurrencyPresentation.name(for: code)
-            let label = name == code ? "\(flag)\(code)" : "\(flag)\(name) · \(code)"
+            let label = name == code ? "\(flag)\(code)" : "\(flag)\(name) (\(code))"
             return (code, label)
         }
         currencyOptionsCache = (localeID, built)

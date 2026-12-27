@@ -108,7 +108,7 @@ struct ExternalMCPScaleTests {
         let direct = await manager.definitions()
         #expect(direct.map(\.name) == tools.map(\.exposedToolName))
         let first = try #require(direct.first)
-        #expect(first.summary.hasPrefix("Tiny · item_000 — Find records "))
+        #expect(first.summary.hasPrefix("Tiny › item_000 — Find records "))
         #expect(first.summary.count <= 280)
         #expect((tools.first?.description.count ?? 0) > 2048)
         #expect(await manager.adapter(named: "mcp_search_tools", origin: agent) == nil)

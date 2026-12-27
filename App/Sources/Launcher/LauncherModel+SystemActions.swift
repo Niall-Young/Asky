@@ -272,7 +272,7 @@ extension LauncherModel {
             let statusWord = state.enabled
                 ? L10n.text("已连接", table: .launcher, comment: "System action state")
                 : L10n.text("未连接", table: .launcher, comment: "System action state")
-            return "\(device) · \(statusWord)"
+            return "\(device) (\(statusWord))"
         }
         return state.enabled
             ? L10n.text("已开启", table: .launcher, comment: "System action state")

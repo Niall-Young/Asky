@@ -787,8 +787,10 @@ public struct ClipboardProvider: SearchProvider {
             case .image: title = item.imageTitle
             case .file: title = item.text ?? URL(fileURLWithPath: item.filePath ?? "").lastPathComponent
             }
+            let label = CoreLocalization.text("剪贴板")
+            let subtitle = item.sourceApp.map { $0.isEmpty ? label : CoreLocalization.format("%@：%@", label, $0) } ?? label
             return SearchResult(source: .clipboard, target: TargetRef(kind: "clipboard", identifier: item.id), title: title,
-                                subtitle: CoreLocalization.format("剪贴板 · %@", String(describing: item.sourceApp ?? "")),
+                                subtitle: subtitle,
                                 actions: item.kind == .text ? (item.text.map { [.copy($0)] } ?? [.open]) : [.open], score: 0.35)
         }
     }

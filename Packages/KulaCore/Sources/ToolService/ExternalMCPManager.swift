@@ -357,7 +357,7 @@ private struct ExternalMCPAdapter: ToolAdapter {
         let data = arguments.canonicalData()
         let summary = String(decoding: data.prefix(1024), as: UTF8.self) + (data.count > 1024 ? "…" : "")
         return ConfirmationPreview(target: tool.serverName, changes: [tool.remoteName, summary],
-                                   title: "\(tool.serverName) · \(tool.remoteName)", details: summary)
+                                   title: "\(tool.serverName) › \(tool.remoteName)", details: summary)
     }
 
     func execute(_ arguments: JSONValue) async throws -> AdapterOutput {

@@ -66,7 +66,7 @@ struct ContactsLauncherDomain: LauncherDomainHandler {
                                       kind: .result(.copy(result.title)), group: .copy))
         func copy(_ title: String, _ field: SearchResult.ContactDetails.Field, includeLabel: Bool = false) {
             let label = field.label.map { CNLabeledValue<NSString>.localizedString(forLabel: $0) } ?? ""
-            let argument = includeLabel && !label.isEmpty ? "\(label) · \(field.value)" : field.value
+            let argument = includeLabel && !label.isEmpty ? L10n.format("%@：%@", label, field.value) : field.value
             actions.append(LauncherAction(title: title, titleArgument: argument, icon: "copy",
                                           shortcut: nil, kind: .result(.copy(field.value)), group: .copy,
                                           searchKeywords: [label]))

@@ -60,7 +60,7 @@ struct WindowManagementSettingsView: View {
 
                 Section(L10n.text("分屏指令与快捷键", table: .windowManagement)) {
                     SettingsNavigationRow(
-                        L10n.text("分屏指令与快捷键", table: .windowManagement),
+                        L10n.text("配置分屏指令与快捷键"),
                         value: L10n.format("已设 %d 项", app.preferences.windowCommandHotKeys.count)
                     ) {
                         app.settingsRouter.extensionPath.append(.windowTilingCommands)
@@ -163,7 +163,7 @@ struct WindowManagementSettingsView: View {
             if plan.skipped.count == 1, let command = plan.skipped.first, let spec = preset.bindings[command],
                let reason = app.shortcutCoordinator.conflictMessage(for: .windowCommand(command), code: spec.code, modifiers: spec.modifiers) {
                 let title = L10n.text(WindowTilingCatalog.command(command).titleKey, table: .windowManagement)
-                message += "\n\(title) \(spec.label) · \(reason)"
+                message += "\n\(title) \(L10n.format("%@：%@", spec.label, reason))"
             }
             app.settingsToast.show(message, kind: plan.assignments.isEmpty ? .error : .warning, duration: SettingsToastModel.errorDuration)
         } else {
@@ -354,7 +354,7 @@ struct WindowManagementExtensionDescriptor: SettingsExtensionDescriptor {
                 title: commandsTitle,
                 breadcrumb: crumb,
                 iconAsset: iconAsset,
-                keywords: ["左半", "右半", "居中", "最大化", "分屏快捷键", "window", "tile", "half", "maximize"],
+                keywords: [L10n.text("配置分屏指令与快捷键"), "左半", "右半", "居中", "最大化", "分屏快捷键", "window", "tile", "half", "maximize"],
                 destination: .extensionPath([.module(.windows), .windowTilingCommands])
             ),
         ]

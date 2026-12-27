@@ -48,7 +48,7 @@ enum AskyLineQuoteDispatcher {
             ]
         )
         WindowRoomHUD.shared.show(
-            "\(CaptureMermaidCopy.quotedToAskyChat) · \(request.displayReference)",
+            L10n.format("%@：%@", CaptureMermaidCopy.quotedToAskyChat, request.displayReference),
             kind: .success
         )
     }

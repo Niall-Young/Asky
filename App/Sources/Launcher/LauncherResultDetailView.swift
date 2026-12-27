@@ -216,7 +216,6 @@ struct LauncherResultDetailView: View {
                 }
             )
         } else {
-            let sizeText = formattedFileSize
             PreviewInformation(
                 .init(L10n.text("名称")) {
                     Text(displayName)
@@ -229,8 +228,13 @@ struct LauncherResultDetailView: View {
                 .init(L10n.text("类型")) {
                     Text(kindText)
                 },
-                sizeText.map { text in
-                    .init(L10n.text("大小", table: .launcher)) { Text(text) }
+                fileDetail?.pixelDimensions.map { dimensions in
+                    .init(L10n.text("尺寸", table: .clipboard)) { Text(dimensions).foregroundStyle(ThemeColor.kText) }
+                },
+                fileDetail?.byteSize.map { bytes in
+                    .init(L10n.text("大小", table: .launcher)) {
+                        Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)).foregroundStyle(ThemeColor.kText)
+                    }
                 } ?? fileDetail?.createdAt.map { date in
                     .init(L10n.text("创建时间", table: .launcher)) {
                         Text(date, format: .dateTime.year().month().day().hour().minute())
@@ -243,15 +247,6 @@ struct LauncherResultDetailView: View {
                 }
             )
         }
-    }
-
-    private var formattedFileSize: String? {
-        guard let bytes = fileDetail?.byteSize else { return fileDetail?.pixelDimensions }
-        let formatted = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-        if let dims = fileDetail?.pixelDimensions {
-            return "\(dims) · \(formatted)"
-        }
-        return formatted
     }
 
     private var calculatorHistoryMetadata: some View {

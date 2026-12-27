@@ -212,6 +212,16 @@ enum GUICrashSmokeRegression {
         window.isReleasedWhenClosed = false
         precondition(!window.isVisible)
 
+        let enableSync = L10n.text("启用 iCloud 同步")
+        precondition(enableSync != SettingsTab.iCloudSync.title)
+        for query in [enableSync, SettingsTab.iCloudSync.title, "CloudKit"] {
+            precondition(SettingsSearchIndex.search(query, app: app).contains {
+                $0.title == enableSync && $0.destination == .tab(.iCloudSync, highlightID: "icloud-sync")
+            })
+        }
+        precondition(SettingsSearchIndex.search(L10n.text("配置分屏指令与快捷键"), app: app).contains {
+            $0.id == "windows-commands" && $0.destination == .extensionPath([.module(.windows), .windowTilingCommands])
+        })
         precondition(SettingsSidebarGroup.intelligence.tabs.contains(.voiceInput))
         precondition(SettingsSearchIndex.search("ASR", app: app).contains { $0.destination == .tab(.voiceInput) })
         for tab in SettingsTab.allCases {

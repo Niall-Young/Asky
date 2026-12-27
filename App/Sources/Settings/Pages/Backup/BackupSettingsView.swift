@@ -217,15 +217,6 @@ struct ConfigurationImportConfirmDialog: View {
         return formatter
     }()
 
-    private var metadataLine: String {
-        let versionPart = preview.backup.appVersion.isEmpty ? "" : "Asky \(preview.backup.appVersion)"
-        if preview.backup.exportedAt.timeIntervalSince1970 > 0 {
-            let dateText = Self.dateFormatter.string(from: preview.backup.exportedAt)
-            return versionPart.isEmpty ? dateText : "\(dateText) · \(versionPart)"
-        }
-        return versionPart
-    }
-
     var body: some View {
         SettingsDialogScaffold(
             title: NSLocalizedString("确认导入配置", comment: ""),
@@ -242,11 +233,19 @@ struct ConfigurationImportConfirmDialog: View {
                         .font(.system(size: SettingsMetrics.rowTitleSize, weight: .medium))
                         .foregroundStyle(ThemeColor.kText)
                         .fileNameLineLimit(1)
-                    if !metadataLine.isEmpty {
-                        Text(metadataLine)
-                            .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                            .lineLimit(1)
+                    if preview.backup.exportedAt.timeIntervalSince1970 > 0 || !preview.backup.appVersion.isEmpty {
+                        HStack(spacing: 12) {
+                            if preview.backup.exportedAt.timeIntervalSince1970 > 0 {
+                                Text(Self.dateFormatter.string(from: preview.backup.exportedAt))
+                                    .foregroundStyle(ThemeColor.kTextSubtle)
+                                Spacer(minLength: 0)
+                            }
+                            if !preview.backup.appVersion.isEmpty {
+                                Text("Asky \(preview.backup.appVersion)").foregroundStyle(ThemeColor.kText)
+                            }
+                        }
+                        .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                        .lineLimit(1)
                     }
                 }
                 .settingsCardRow()

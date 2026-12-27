@@ -173,12 +173,12 @@ enum ComposerTextPreview {
                             .map { normalizeInlineLine($0, allowImageFallback: false) }
                             .filter { !$0.isEmpty }
                         if !cells.isEmpty {
-                            rowSummaries.append(cells.joined(separator: " · "))
+                            rowSummaries.append(cells.joined(separator: " | "))
                         }
                     }
                     index += 1
                 }
-                let headerSummary = headers.joined(separator: " · ")
+                let headerSummary = headers.joined(separator: " | ")
                 let bodySummary = rowSummaries.joined(separator: "；")
                 if !headerSummary.isEmpty && !bodySummary.isEmpty {
                     segments.append("\(headerSummary) — \(bodySummary)")
@@ -1062,12 +1062,9 @@ private struct ComposerQueuedFollowUpRow: View {
     @Environment(\.colorScheme) private var colorScheme
 
     private var titleText: String {
-        let base = totalCount > 1
-            ? String(format: NSLocalizedString("待发追问 · %d", comment: ""), index + 1)
+        totalCount > 1
+            ? String(format: NSLocalizedString("待发追问 %d", comment: ""), index + 1)
             : NSLocalizedString("待发追问", comment: "")
-        guard !item.attachments.isEmpty else { return base }
-        let suffix = String(format: NSLocalizedString("含 %d 个附件", comment: ""), item.attachments.count)
-        return "\(base) · \(suffix)"
     }
 
     private var previewLine: String {
@@ -1081,6 +1078,12 @@ private struct ComposerQueuedFollowUpRow: View {
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(ThemeColor.kTextSubtlest.color(for: colorScheme))
                     .lineLimit(1)
+                if !item.attachments.isEmpty {
+                    Text(L10n.format("含 %d 个附件", item.attachments.count))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .lineLimit(1)
+                }
                 Spacer(minLength: 0)
                 Button(action: onSteer) {
                     HStack(spacing: 4) {
@@ -1275,7 +1278,7 @@ private struct LinkedAppSourceBadge: View {
             guard let request, warm == nil else { return }
             loadedIcon = await ToolService.loadLauncherPresentation(for: request)?.icon
         }
-        .help(source.windowTitle.isEmpty ? source.appName : "\(source.appName) · \(source.windowTitle)")
+        .help(source.windowTitle.isEmpty ? source.appName : "\(source.appName)\n\(source.windowTitle)")
         .accessibilityLabel(source.appName)
     }
 }

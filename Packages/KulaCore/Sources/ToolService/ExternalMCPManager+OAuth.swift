@@ -27,7 +27,7 @@ extension ExternalMCPManager {
         let server = try server(id: id)
         guard server.config.kind == .remote else { throw ExternalMCPConfigJSON.invalid }
         guard !server.secrets.headers.keys.contains(where: { $0.lowercased() == "authorization" }) else {
-            throw ToolError(.invalidArguments, "Authorization · " + ExternalMCPConfigJSON.invalid.message)
+            throw ToolError(.invalidArguments, CoreLocalization.format("%@：%@", "Authorization", ExternalMCPConfigJSON.invalid.message))
         }
         let challenge = oauth.challenges[id] ?? MCPBearerChallenge(nil)
         guard oauth.authorizations[id] == nil else { throw CancellationError() }

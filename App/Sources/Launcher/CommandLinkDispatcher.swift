@@ -204,7 +204,7 @@ struct CommandLinkDispatcher {
                   [.view,.menuBar].contains(entry.command.mode) || entry.command.queryArgument != nil || text.isEmpty,
                   let plugin = await app.tools.plugins.installed().first(where: { $0.id == entry.pluginID && $0.enabled })
             else { return nil }
-            return Command(entry.pluginName + " · " + entry.command.title, revision: plugin) {
+            return Command(entry.pluginName + " › " + entry.command.title, revision: plugin) {
                 if entry.command.mode != .noView { launcher.showCommand(query: "") }
                 model.enterPlugin(entry, text: text)
                 if entry.command.mode == .action && (entry.command.queryArgument == nil || !text.isEmpty) {
@@ -214,7 +214,7 @@ struct CommandLinkDispatcher {
         case .shortcut:
             guard !app.preferences.hiddenShortcutNames.contains(id),
                   app.settings.enabledSources.contains(.shortcuts), await ToolService.listLauncherShortcuts().contains(id) else { return nil }
-            return Command(L10n.text("快捷指令") + " · " + id) {
+            return Command(L10n.text("快捷指令") + " › " + id) {
                 model.runShortcut(id)
             }
         }

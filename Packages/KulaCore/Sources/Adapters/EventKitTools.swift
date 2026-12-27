@@ -191,7 +191,7 @@ private func requestedRange(_ a: JSONValue) -> DateInterval? {
 private func occurrenceTarget(_ e: EKEvent) -> String {
     let title = "日程「\(e.title ?? "")」"
     guard e.hasRecurrenceRules else { return title }
-    return title + " · " + Args.iso(e.occurrenceDate ?? e.startDate)
+    return "\(title) (\(Args.iso(e.occurrenceDate ?? e.startDate)))"
 }
 
 public struct CalendarListTool: ToolAdapter {
@@ -358,7 +358,7 @@ public struct CalendarCreateTool: ToolAdapter {
         }
         var changes = ["新建「\(title)」", "\(Args.iso(start)) – \(Args.iso(end))"]
         if let l = a["location"]?.stringValue { changes.append("地点：\(l)") }
-        return ConfirmationPreview(target: "苹果日历 ·「\(cal.title)」", changes: changes,
+        return ConfirmationPreview(target: "苹果日历的「\(cal.title)」", changes: changes,
                                    note: clashes.isEmpty ? nil : "与 \(clashes.count) 个日程时间重叠")
     }
 

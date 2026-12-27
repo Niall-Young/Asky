@@ -67,7 +67,7 @@ struct PluginFields: View {
                     flush()
                     sections += Self.sections(
                         field.children ?? [],
-                        title: [heading, field.label].filter { !$0.isEmpty }.joined(separator: " · "),
+                        title: [heading, field.label].filter { !$0.isEmpty }.joined(separator: " › "),
                         depth: depth + 1
                     )
                     heading = ""

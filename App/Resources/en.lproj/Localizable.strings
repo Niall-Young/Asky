@@ -31,7 +31,7 @@
 "删除快速链接" = "Delete quicklink";
 "执行系统操作" = "Run system action";
 "待发追问" = "Queued follow-up";
-"待发追问 · %d" = "Queued follow-up · %d";
+"待发追问 %d" = "Queued follow-up %d";
 "立即转向" = "Steer Now";
 "立即发送" = "Send Now";
 "移除待发追问" = "Remove queued follow-up";
@@ -534,7 +534,6 @@
 "询问 AI：%@" = "Ask AI: %@";
 "运行：%@" = "Run: %@";
 "↩ 在终端中运行" = "↩ Run in Terminal";
-"%@ · ↩ 复制" = "%@ · ↩ Copy";
 
 "不传入任何内容" = "without any input";
 "时间为%@" = "scheduled for %@";
@@ -593,13 +592,12 @@
 "快捷指令 %@：%@" = "Shortcut %@: %@";
 "快捷指令 %@ 失败：%@" = "Shortcut %@ failed: %@";
 
-"Asky · 情境提醒" = "Asky · Context Reminder";
 "15 分钟后" = "In 15 minutes";
 "产品讨论会" = "Product meeting";
-"14:30 – 15:30 · 3 号会议室\n上次会议约定要带上新版原型，记得提前准备。" = "14:30 – 15:30 · Room 3\nBring the updated prototype as agreed at the last meeting.";
+"14:30 – 15:30\n3 号会议室\n上次会议约定要带上新版原型，记得提前准备。" = "14:30 – 15:30\nRoom 3\nBring the updated prototype as agreed at the last meeting.";
 "日程：产品讨论会 14:30" = "Event: Product meeting at 14:30";
 "记忆：上次会议约定带新版原型" = "Memory: Bring the updated prototype as agreed";
-"Asky · 出行提醒" = "Asky · Travel Reminder";
+"出行提醒" = "Travel Reminder";
 "该出发了" = "Time to leave";
 "去往望京 SOHO 预计 28 分钟，路况较平时拥堵。" = "It takes about 28 minutes to Wangjing SOHO. Traffic is heavier than usual.";
 "日程：望京 SOHO 拜访 10:30" = "Event: Wangjing SOHO visit at 10:30";
@@ -943,7 +941,7 @@
 "正在回复自己" = "Replying to yourself";
 "正在回复 Asky" = "Replying to Asky";
 "正在回复" = "Replying";
-"引用内容 · %d" = "Quoted content · %d";
+"引用内容 %d" = "Quoted content %d";
 "引用内容" = "Quoted content";
 "请处理粘贴的文本内容" = "Please process the pasted text";
 "请结合引用内容回答" = "Please answer based on the quoted content";
@@ -1077,8 +1075,8 @@
 "配置文件版本（v%d）高于当前 Asky 支持的最高版本（v%d），请先更新 Asky" = "Configuration version (v%d) is newer than supported by this Asky version (v%d). Please update Asky first";
 "配置文件内容校验未通过：%@" = "Configuration validation failed: %@";
 "写入配置失败，已自动回滚至导入前状态：%@" = "Failed to save configuration; rolled back to previous state: %@";
-"启动器 %@ · 附加自定义快捷键 %d 项" = "Launcher %@ · %d custom shortcuts";
-"自定义关键词 %d 项 · 别名 %d 项" = "%d custom keywords · %d aliases";
+"启动器 %@\n附加自定义快捷键 %d 项" = "Launcher %@\n%d custom shortcuts";
+"自定义关键词 %d 项\n别名 %d 项" = "%d custom keywords\n%d aliases";
 "%d 项快速链接" = "%d Quicklinks";
 "%d 项文本片段" = "%d Snippets";
 "已开启" = "Enabled";
@@ -1764,9 +1762,11 @@
 "备份旧数据并重建启动" = "Back Up & Rebuild";
 "在访达中打开数据文件夹" = "Show Data Folder in Finder";
 "iCloud 同步" = "iCloud Sync";
+"启用 iCloud 同步" = "Enable iCloud Sync";
+"配置分屏指令与快捷键" = "Configure Tiling Commands & Shortcuts";
+"上次同步" = "Last synced";
+"待上传" = "Pending uploads";
 "通过 iCloud 在多台 Mac 之间自动同步所选数据" = "Automatically sync selected data across your Macs via iCloud";
-"上次同步：%@" = "Last synced: %@";
-"上次同步：%@ · %d 项待上传" = "Last synced: %@ · %d pending";
 "%d 项变更等待同步" = "%d changes waiting to sync";
 "立即同步" = "Sync Now";
 "正在同步" = "Syncing";

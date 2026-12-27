@@ -150,13 +150,6 @@ private struct WindowRoomSettingsRow: View {
     @FocusState private var keywordFocus: UUID?
     private var registrationError: String? { app.windowRoomHotKeyErrors[room.id] }
 
-    private var subtitleText: String {
-        let countText = String(format: NSLocalizedString("%d 个窗口", comment: ""), room.items.count)
-        let apps = room.uniqueApplicationNames
-        guard !apps.isEmpty else { return countText }
-        return "\(countText) · \(apps.joined(separator: "、"))"
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             SettingsCommandRow(title: room.name, actions: [
@@ -173,11 +166,17 @@ private struct WindowRoomSettingsRow: View {
                         .foregroundStyle(ThemeColor.kText)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    Text(subtitleText)
-                        .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                    HStack(spacing: 8) {
+                        Text(L10n.format("%d 个窗口", room.items.count)).fixedSize()
+                        if !room.uniqueApplicationNames.isEmpty {
+                            Text(ListFormatter.localizedString(byJoining: room.uniqueApplicationNames))
+                                .foregroundStyle(ThemeColor.kTextSubtlest)
+                        }
+                    }
+                    .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                    .foregroundStyle(ThemeColor.kTextSubtle)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
                 }
             } controls: {
                 SettingsButton(NSLocalizedString("恢复", comment: ""), action: onRestore)

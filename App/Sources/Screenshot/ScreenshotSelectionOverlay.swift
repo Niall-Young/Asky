@@ -1145,20 +1145,26 @@ final class ScreenshotOverlayCanvasView: NSView {
     private func drawDimensionBadge(ctx: CGContext, rect: CGRect, windowName: String?) {
         let pixelW = Int((rect.width * displayFrame.scaleFactor).rounded())
         let pixelH = Int((rect.height * displayFrame.scaleFactor).rounded())
-        let modeTag: String = switch mode {
-        case .ocrOnly: "OCR · "
-        case .pinOnly: "\(L10n.text("贴图")) · "
-        case .scrollOnly: "\(L10n.text("滚动截长图")) · "
-        case .standard: ""
+        let modeTag: String? = switch mode {
+        case .ocrOnly: "OCR"
+        case .pinOnly: L10n.text("贴图")
+        case .scrollOnly: L10n.text("滚动截长图")
+        case .standard: nil
         }
-        let prefix = (windowName?.isEmpty == false) ? "\(windowName ?? "") · " : ""
-        let text = "\(modeTag)\(prefix)\(pixelW) × \(pixelH)"
         let badgeFont: CTFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
-        let whiteColor = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
-        let built = ScreenshotOverlayTextRenderer.makeLine(text, font: badgeFont, color: whiteColor)
+        let labels = [modeTag, windowName].compactMap { $0 }.filter { !$0.isEmpty }
+        let context = ScreenshotOverlayTextRenderer.makeLine(
+            labels.joined(separator: "  "), font: badgeFont, color: CGColor(gray: 1, alpha: 0.72)
+        )
+        let dimensions = ScreenshotOverlayTextRenderer.makeLine(
+            "\(pixelW) × \(pixelH)", font: badgeFont, color: CGColor(gray: 1, alpha: 1)
+        )
         let padH: CGFloat = 9
         let padV: CGFloat = 4
-        let pillSize = CGSize(width: built.size.width + padH * 2, height: built.size.height + padV * 2)
+        let gap: CGFloat = labels.isEmpty ? 0 : 12
+        let contextWidth = max(0, min(context.size.width, bounds.width - 16 - padH * 2 - gap - dimensions.size.width))
+        let pillSize = CGSize(width: contextWidth + gap + dimensions.size.width + padH * 2,
+                              height: max(context.size.height, dimensions.size.height) + padV * 2)
 
         var origin = CGPoint(x: rect.minX, y: rect.maxY + 8)
         if origin.y + pillSize.height > bounds.maxY - 8 {
@@ -1178,15 +1184,18 @@ final class ScreenshotOverlayCanvasView: NSView {
         ctx.strokePath()
         ctx.restoreGState()
 
+        if contextWidth > 0 {
+            ScreenshotOverlayTextRenderer.draw(
+                context, in: ctx, at: CGPoint(x: pillRect.minX + padH, y: pillRect.minY + padV), maxWidth: contextWidth
+            )
+        }
         ScreenshotOverlayTextRenderer.draw(
-            built,
-            in: ctx,
-            at: CGPoint(x: pillRect.minX + padH, y: pillRect.minY + padV)
+            dimensions, in: ctx, at: CGPoint(x: pillRect.maxX - padH - dimensions.size.width, y: pillRect.minY + padV)
         )
     }
 
     func drawLoupe(ctx: CGContext, pointer: CGPoint) {
-        let loupeSize = CGSize(width: 144, height: 158)
+        let loupeSize = CGSize(width: 144, height: 174)
         let previewHeight: CGFloat = 104
         let origin = ScreenshotCropGeometry.loupeOrigin(for: pointer, loupeSize: loupeSize, within: bounds)
         let box = CGRect(origin: origin, size: loupeSize)
@@ -1268,16 +1277,19 @@ final class ScreenshotOverlayCanvasView: NSView {
         )
 
         let hintFont: CTFont = NSFont.systemFont(ofSize: 10, weight: .regular)
-        let coordText = "(\(Int(pointer.x)), \(Int(bounds.height - pointer.y))) · C \(L10n.text("复制色值"))"
-        let hintLine = ScreenshotOverlayTextRenderer.makeLine(
-            coordText,
-            font: hintFont,
-            color: CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.65)
+        let coordinates = ScreenshotOverlayTextRenderer.makeLine(
+            "(\(Int(pointer.x)), \(Int(bounds.height - pointer.y)))",
+            font: hintFont, color: CGColor(gray: 1, alpha: 0.9)
         )
         ScreenshotOverlayTextRenderer.draw(
-            hintLine,
-            in: ctx,
-            at: CGPoint(x: infoRect.minX + 10, y: infoRect.minY + 10),
+            coordinates, in: ctx, at: CGPoint(x: infoRect.minX + 10, y: infoRect.minY + 28),
+            maxWidth: infoRect.width - 20
+        )
+        let hint = ScreenshotOverlayTextRenderer.makeLine(
+            "C  \(L10n.text("复制色值"))", font: hintFont, color: CGColor(gray: 1, alpha: 0.65)
+        )
+        ScreenshotOverlayTextRenderer.draw(
+            hint, in: ctx, at: CGPoint(x: infoRect.minX + 10, y: infoRect.minY + 10),
             maxWidth: infoRect.width - 20
         )
 

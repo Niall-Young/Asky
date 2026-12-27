@@ -155,6 +155,13 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
         }
     }
 
+    /// Schedule and route metadata used a middle dot before multiline subtitles.
+    public static func subtitleSegments(_ subtitle: String?) -> [String] {
+        guard let subtitle else { return [] }
+        return subtitle.components(separatedBy: subtitle.contains("\n") ? "\n" : " · ")
+            .compactMap(nonEmpty)
+    }
+
     /// Normalizes legacy persisted cards (created before noise-cleanup & date-headline updates)
     /// into the current display representation. Safe and idempotent on newly built cards.
     public func normalizedForDisplay(calendar: Calendar = .current) -> ToolResultCard {
@@ -172,11 +179,10 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
         case .reminder:
             copy.metadata = []
             if let subtitle = copy.subtitle {
-                let parts = subtitle
-                    .components(separatedBy: " · ")
-                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                    .filter { !$0.isEmpty && !Self.isDefaultReminderList($0) }
-                copy.subtitle = parts.isEmpty ? nil : parts.joined(separator: " · ")
+                // Without a due date the subtitle is the list name, including any punctuation.
+                let fields = copy.title.isEmpty ? [subtitle] : Self.subtitleSegments(subtitle)
+                let parts = fields.filter { !Self.isDefaultReminderList($0) }
+                copy.subtitle = parts.isEmpty ? nil : parts.joined(separator: "\n")
             }
 
         case .memory:
@@ -192,10 +198,7 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
             let normalizedHeadline = copy.headline.trimmingCharacters(in: .whitespacesAndNewlines)
             if (normalizedHeadline == allDayLabel || normalizedHeadline == "全天" || normalizedHeadline.lowercased() == "all day"),
                normalizedHeadline != copy.title {
-                let parts = (copy.subtitle ?? "")
-                    .components(separatedBy: " · ")
-                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                    .filter { !$0.isEmpty }
+                let parts = Self.subtitleSegments(copy.subtitle)
                 let isoDate = copy.action?.target.flatMap(Self.parseISO)
                 if let isoDate {
                     copy.headline = Self.formatMonthDayWeekday(isoDate, calendar: calendar)
@@ -203,11 +206,11 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
                     if let first = remaining.first, Self.parseLeadingShortDate(first) != nil {
                         remaining.removeFirst()
                     }
-                    copy.subtitle = ([allDayLabel] + remaining).joined(separator: " · ")
+                    copy.subtitle = ([allDayLabel] + remaining).joined(separator: "\n")
                 } else if let first = parts.first, Self.parseLeadingShortDate(first) != nil {
                     copy.headline = first
                     let remaining = Array(parts.dropFirst())
-                    copy.subtitle = ([allDayLabel] + remaining).joined(separator: " · ")
+                    copy.subtitle = ([allDayLabel] + remaining).joined(separator: "\n")
                 }
             }
 
@@ -341,7 +344,7 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
             categoryTitle: calendarCategoryTitle(groupName: calName, isUpdate: isUpdate, language: language),
             headline: headline,
             title: title,
-            subtitle: subtitleParts.isEmpty ? nil : subtitleParts.joined(separator: " · "),
+            subtitle: subtitleParts.isEmpty ? nil : subtitleParts.joined(separator: "\n"),
             metadata: meta,
             action: Action(kind: .openCalendar, label: CoreLocalization.text("查看日历", language: language), target: startISO)
         )
@@ -456,7 +459,7 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
             categoryTitle: reminderCategoryTitle(groupName: listName, language: language),
             headline: headline,
             title: displayTitle,
-            subtitle: subParts.isEmpty ? nil : subParts.joined(separator: " · "),
+            subtitle: subParts.isEmpty ? nil : subParts.joined(separator: "\n"),
             action: Action(kind: .openReminders, label: CoreLocalization.text("查看事项", language: language))
         )
     }
@@ -585,7 +588,7 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
             return DetailRow(
                 id: "\(id)-\(mode)-\(index)",
                 title: transportLabel(mode, language: language),
-                subtitle: subParts.isEmpty ? nil : subParts.joined(separator: " · "),
+                subtitle: subParts.isEmpty ? nil : subParts.joined(separator: "\n"),
                 trailing: formatDuration(seconds, language: language)
             )
         }
@@ -1418,19 +1421,11 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
         switch display.kind {
         case .calendarEvent, .reminder:
             let primary = title ?? headline
-            let header = [category, primary].compactMap { $0 }.joined(separator: " · ")
-            if !header.isEmpty { lines.append(header) }
-            let timing = [headline == primary ? nil : headline, subtitle]
-                .compactMap { $0 }
-                .joined(separator: " · ")
-            if !timing.isEmpty { lines.append(timing) }
+            lines.append(contentsOf: [category, primary, headline == primary ? nil : headline, subtitle].compactMap { $0 })
             lines.append(contentsOf: extraMeta)
 
         case .calendarSchedule, .reminderList, .mapRoutes, .mapPlaces:
-            let header = [category, headline == category ? nil : headline]
-                .compactMap { $0 }
-                .joined(separator: " · ")
-            if !header.isEmpty { lines.append(header) }
+            lines.append(contentsOf: [category, headline == category ? nil : headline].compactMap { $0 })
             if let title, title != headline { lines.append(title) }
             if let subtitle, subtitle != title, subtitle != headline { lines.append(subtitle) }
             for row in display.rows {
@@ -1442,16 +1437,13 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
                     Self.nonEmpty(row.badge)
                 ].compactMap { $0 }
                 if !parts.isEmpty {
-                    lines.append("- " + parts.joined(separator: " · "))
+                    lines.append("- " + parts.joined(separator: "\n").replacingOccurrences(of: "\n", with: "\n  "))
                 }
             }
             lines.append(contentsOf: extraMeta)
 
         case .note, .messagesDraft, .shortcut, .memory, .snippet, .bookmark, .calculation, .clipboardItem, .systemCapability:
-            let header = [category, headline == category ? nil : headline]
-                .compactMap { $0 }
-                .joined(separator: " · ")
-            if !header.isEmpty { lines.append(header) }
+            lines.append(contentsOf: [category, headline == category ? nil : headline].compactMap { $0 })
             let body = title ?? subtitle
             if let body, body != headline { lines.append(body) }
             for row in display.rows {

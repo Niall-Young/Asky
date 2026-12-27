@@ -71,13 +71,21 @@ struct iCloudSyncSettingsView: View {
 
     var body: some View {
         Section(L10n.text("iCloud 同步")) {
-            Toggle(L10n.text("iCloud 同步"), isOn: enabledBinding)
+            Toggle(L10n.text("启用 iCloud 同步"), isOn: enabledBinding)
                 .toggleStyle(.settingsSwitch)
                 .disabled(!state.canEnable)
                 .accessibilityIdentifier("icloud-sync-enabled")
                 .settingsHighlightTarget("icloud-sync", router: router)
 
-            if let statusText {
+            if case .idle(let lastSync?, let pending) = state.displayState {
+                HStack(spacing: 12) {
+                    syncMetric(L10n.text("上次同步"), value: Self.lastSyncedFormatter.string(from: lastSync))
+                    if state.canEnable && state.isEnabled { syncActions }
+                }
+                if pending > 0 {
+                    syncMetric(L10n.text("待上传"), value: L10n.format("%d 项", pending))
+                }
+            } else if let statusText {
                 HStack(spacing: 12) {
                     Text(statusText)
                         .font(.system(size: 14))
@@ -233,6 +241,16 @@ struct iCloudSyncSettingsView: View {
         .settingsTrailingIcon()
     }
 
+    private func syncMetric(_ label: String, value: String) -> some View {
+        HStack(spacing: 12) {
+            Text(label).foregroundStyle(ThemeColor.kTextSubtle)
+            Spacer(minLength: 0)
+            Text(value).foregroundStyle(ThemeColor.kText).multilineTextAlignment(.trailing)
+        }
+        .font(.system(size: 14))
+        .accessibilityElement(children: .combine)
+    }
+
     private var statusText: String? {
         switch state.displayState {
         case .entitlementUnavailable:
@@ -245,14 +263,7 @@ struct iCloudSyncSettingsView: View {
             return state.canEnable && state.isEnabled ? L10n.text("等待首次同步") : nil
         case .syncing:
             return L10n.text("正在同步")
-        case .idle(let lastSyncedAt, let pendingCount):
-            if let lastSyncedAt {
-                let formatted = Self.lastSyncedFormatter.string(from: lastSyncedAt)
-                if pendingCount > 0 {
-                    return L10n.format("上次同步：%@ · %d 项待上传", formatted, pendingCount)
-                }
-                return L10n.format("上次同步：%@", formatted)
-            }
+        case .idle(_, let pendingCount):
             if pendingCount > 0 {
                 return L10n.format("%d 项变更等待同步", pendingCount)
             }
