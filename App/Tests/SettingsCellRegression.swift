@@ -6,7 +6,7 @@ import ToolService
 @main @MainActor
 enum SettingsCellRegression {
     /// Keep native controls and fields in the snapshot without ordering a window on screen.
-    private static func snapshot(_ name: String, _ scheme: ColorScheme, _ content: some View) async throws -> NSBitmapImageRep {
+    private static func snapshot(_ name: String?, _ scheme: ColorScheme, _ content: some View) async throws -> NSBitmapImageRep {
         let host = NSHostingView(rootView: content
             .frame(maxHeight: .infinity)
             .background(SolidWindowPalette.settingsWindowBackground(scheme))
@@ -27,8 +27,10 @@ enum SettingsCellRegression {
             isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
         bitmap.size = host.bounds.size
         host.cacheDisplay(in: host.bounds, to: bitmap)
-        try bitmap.representation(using: .png, properties: [:])!.write(
-            to: URL(filePath: "build/settings-\(name)-\(scheme)@2x.png"))
+        if let name {
+            try bitmap.representation(using: .png, properties: [:])!.write(
+                to: URL(filePath: "build/settings-\(name)-\(scheme)@2x.png"))
+        }
 
         return bitmap
     }
@@ -100,8 +102,8 @@ enum SettingsCellRegression {
         ])
         for scheme in [ColorScheme.light, .dark] {
             try await assertHeights(app, scheme)
-            func capture(_ name: String, _ row: some View, iconSize: CGFloat = SettingsMetrics.listIconSize,
-                         rowWidth: CGFloat = width) async throws {
+            func capture(_ name: String, title label: String, _ row: some View,
+                         iconSize: CGFloat = SettingsMetrics.listIconSize, rowWidth: CGFloat = width) async throws {
                 let bitmap = try await snapshot("icon-\(name)", scheme, row
                     .font(.system(size: SettingsMetrics.rowTitleSize))
                     .foregroundStyle(ThemeColor.kText)
@@ -110,12 +112,19 @@ enum SettingsCellRegression {
                     .settingsCardSurface()
                     .frame(width: rowWidth)
                     .padding(12))
-                // Compare the visible artwork against the first band of title ink, independent of SwiftUI guides.
+                // Descenders shift the ink center relative to the line box. Measure the same title
+                // centered on its own, independent of the alignment guide under test.
+                let reference = try await snapshot(nil, scheme, Text(label)
+                    .font(.system(size: SettingsMetrics.rowTitleSize))
+                    .foregroundStyle(ThemeColor.kText)
+                    .fixedSize()
+                    .frame(width: 120, height: 60, alignment: .leading)
+                    .padding(.horizontal, 12))
                 let start = Int((12 + SettingsMetrics.rowHorizontalPadding) * 2)
                 let title = start + Int((iconSize + SettingsMetrics.listIconSpacing) * 2)
-                let background = bitmap.colorAt(x: start - 8, y: bitmap.pixelsHigh / 2)!
-                func inkRows(_ range: Range<Int>) -> [Int] {
-                    (32..<(bitmap.pixelsHigh - 32)).filter { y in
+                func inkRows(_ bitmap: NSBitmapImageRep, _ range: Range<Int>) -> [Int] {
+                    let background = bitmap.colorAt(x: range.lowerBound - 8, y: bitmap.pixelsHigh / 2)!
+                    return (32..<(bitmap.pixelsHigh - 32)).filter { y in
                         range.contains { x in
                             let pixel = bitmap.colorAt(x: x, y: y)!
                             return abs(pixel.redComponent - background.redComponent) > 0.2
@@ -124,27 +133,36 @@ enum SettingsCellRegression {
                         }
                     }
                 }
-                let icon = inkRows(start..<(start + Int(iconSize * 2)))
-                let text = inkRows(title..<(title + 120))
-                guard let top = icon.first, let bottom = icon.last, let first = text.first else {
+                let icon = inkRows(bitmap, start..<(start + Int(iconSize * 2)))
+                let text = inkRows(bitmap, title..<(title + 120))
+                let referenceInk = inkRows(reference, 24..<144)
+                guard let top = icon.first, let bottom = icon.last, let first = text.first,
+                      let referenceTop = referenceInk.first, let referenceBottom = referenceInk.last else {
                     fatalError("Missing artwork or title in \(name)")
                 }
-                let last = zip(text, text.dropFirst()).first { $1 - $0 > 5 }?.0 ?? text.last!
-                let delta = CGFloat(top + bottom - first - last) / 4
+                let firstLineCenter = CGFloat(reference.pixelsHigh - 1) / 2 + CGFloat(first - referenceTop)
+                let iconCenter = CGFloat(top + bottom) / 2
+                let delta = (iconCenter - firstLineCenter) / 2
                 print("\(name) \(scheme) icon offset: \(delta) pt")
                 precondition(abs(delta) <= 1, "\(name) \(scheme) icon off first line by \(delta) pt")
-                if name == "wrapped" { precondition(text.last! > last + 20, "Title must wrap") }
+                if name == "wrapped" {
+                    precondition(text.last! - first > referenceBottom - referenceTop + 20, "Title must wrap")
+                }
             }
-            try await capture("now-playing", SystemActionsNowPlayingToggle(isOn: .constant(true)))
-            try await capture("backup", BackupToggle(section: .commands, selection: .constant([.commands]),
-                detail: L10n.format("自定义关键词 %d 项 · 别名 %d 项", 12, 3)), iconSize: 20)
-            try await capture("window-room", WindowRoomSettingsRow(app: app, room: room, enabled: true,
+            try await capture("now-playing", title: L10n.text("正在播放小组件", table: .systemActions),
+                SystemActionsNowPlayingToggle(isOn: .constant(true)))
+            try await capture("backup", title: BackupSection.commands.title,
+                BackupToggle(section: .commands, selection: .constant([.commands]),
+                    detail: L10n.format("自定义关键词 %d 项\n别名 %d 项", 12, 3)), iconSize: 20)
+            try await capture("window-room", title: room.name, WindowRoomSettingsRow(app: app, room: room, enabled: true,
                 shortcutWidth: 0, onRestore: {}, onEdit: {}, onDelete: {}))
-            try await capture("single", SettingsNavigationRow(L10n.text("多窗口场景"), value: L10n.format("%d 项", 1),
+            let singleTitle = L10n.text("多窗口场景")
+            try await capture("single", title: singleTitle, SettingsNavigationRow(singleTitle, value: L10n.format("%d 项", 1),
                 action: {}) { LauncherFunctionIcon(kind: .windowRoom()).settingsListIcon() })
-            try await capture("wrapped", SettingsIconLabel {
+            let longTitle = L10n.text("在系统动作面板与媒体搜索顶部显示当前播放曲目及控制按钮", table: .systemActions)
+            try await capture("wrapped", title: longTitle, SettingsIconLabel {
                 LauncherFunctionIcon(kind: .nowPlaying).settingsListIcon()
-                SettingsRowLabel(title: L10n.text("在系统动作面板与媒体搜索顶部显示当前播放曲目及控制按钮", table: .systemActions))
+                SettingsRowLabel(title: longTitle)
             }, rowWidth: 222)
         }
         print("Settings row icons align with the first title line in both appearances")
