@@ -4474,7 +4474,9 @@ enum SettingsRegression {
                 try await Task.sleep(for: .milliseconds(150))
                 let image = capture()
                 let title = contrast(image, in: compact)
-                let hero = contrast(image, in: CGRect(x: 210, y: max(0, 136 - CGFloat(offset)), width: 148, height: 25))
+                // Sample the right half of the centered title so long pinned titles stay outside the probe.
+                let hero = contrast(image, in: CGRect(x: detailView().bounds.midX, y: max(0, 136 - CGFloat(offset)),
+                                                      width: 74, height: 25))
                 print("Handoff \(appearance) \(offset) pt, compact \(title), hero \(hero)")
                 try image.representation(using: .png, properties: [:])!.write(
                     to: URL(filePath: "build/settings-compact-title-\(appearance)-\(offset).png"))
