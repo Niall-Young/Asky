@@ -168,18 +168,14 @@ struct LaunchAtLoginRow: View {
 
 extension LaunchAtLoginModel {
     func setFromSettings(_ enabled: Bool, toast: SettingsToastModel) {
-        setEnabled(enabled) { [openSettings] status, error in
-            switch status {
-            case .requiresApproval, .notFound, .unknown:
-                let approval = status == .requiresApproval
-                let message = approval
-                    ? NSLocalizedString("请在系统设置中允许 Asky 登录时启动。", comment: "")
-                    : NSLocalizedString("无法确认登录项状态，请在系统设置中检查。", comment: "")
-                toast.show(message, kind: approval ? .warning : .error,
-                           actionTitle: NSLocalizedString("打开登录项设置…", comment: ""), action: openSettings)
-            case .enabled, .notRegistered:
-                if let error { toast.showError(error) }
-            }
+        setEnabled(enabled) { [openSettings] status, _ in
+            guard enabled, status != .enabled else { return }
+            let approval = status == .requiresApproval
+            let message = approval
+                ? NSLocalizedString("请在系统设置中允许 Asky 登录时启动。", comment: "")
+                : NSLocalizedString("无法确认登录项状态，请在系统设置中检查。", comment: "")
+            toast.show(message, kind: approval ? .warning : .error,
+                       actionTitle: NSLocalizedString("打开登录项设置", comment: ""), action: openSettings)
         }
     }
 }

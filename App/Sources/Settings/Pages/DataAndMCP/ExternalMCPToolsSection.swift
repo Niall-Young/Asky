@@ -28,6 +28,26 @@ extension ExternalMCPTool {
 }
 
 extension MCPServerState {
+    @MainActor static func setEnabled(_ enabled: Bool, app: AppModel, id: String, tool: String? = nil) async {
+        let manager = app.tools.externalMCP
+        do {
+            if let tool {
+                try await manager.setToolEnabled(enabled, remoteName: tool, serverID: id)
+                return
+            }
+            try await manager.setEnabled(enabled, id: id)
+            guard enabled else { return }
+            // A connection can fail after the enabled preference was already saved.
+            let snapshot = await manager.snapshot()
+            if case .failed(let message) = snapshot.statuses[id] {
+                try await manager.setEnabled(false, id: id)
+                app.settingsToast.showError(message)
+            }
+        } catch {
+            if enabled { app.settingsToast.showError(error.localizedDescription) }
+        }
+    }
+
     @MainActor static func reportFailure(_ app: AppModel, id: String) async {
         let snapshot = await app.tools.externalMCP.snapshot()
         if case .failed(let message) = snapshot.statuses[id] { app.settingsToast.showError(message) }
@@ -119,10 +139,7 @@ struct ExternalMCPToolsSection: View, Equatable {
     var body: some View {
         if case .connected(let tools, let connectedAt) = state.status, !tools.isEmpty {
             MCPToolList(tools: tools, disabled: Set(state.disabledTools)) { name, enabled in
-                Task {
-                    do { try await app.tools.externalMCP.setToolEnabled(enabled, remoteName: name, serverID: id) }
-                    catch { app.settingsToast.showError(error.localizedDescription) }
-                }
+                Task { await MCPServerState.setEnabled(enabled, app: app, id: id, tool: name) }
             }
             .id(connectedAt)
         } else {

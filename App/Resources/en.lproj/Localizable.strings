@@ -362,7 +362,7 @@
 /* Notes folder connection */
 "连接备忘录" = "Connect Notes";
 "刷新文件夹" = "Refresh Folders";
-"打开自动化权限设置…" = "Open Automation Settings";
+"打开自动化权限设置" = "Open Automation Settings";
 
 "联网搜索" = "Web Search";
 
@@ -774,7 +774,7 @@
 
 /* Login item authorization */
 "请在系统设置中允许 Asky 登录时启动。" = "Allow Asky to launch at login in System Settings.";
-"打开登录项设置…" = "Open Login Items Settings";
+"打开登录项设置" = "Open Login Items Settings";
 "无法确认登录项状态，请在系统设置中检查。" = "Could not confirm the login item status. Check System Settings.";
 
 /* Chat selection */

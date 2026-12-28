@@ -102,15 +102,11 @@ struct CommandsAndAliasesSettingsView: View {
         guard showsShortcuts else { return }
         loadingShortcuts = true
         defer { if !Task.isCancelled { loadingShortcuts = false } }
-        do {
-            let names = try await loadShortcutNames()
-            guard !Task.isCancelled else { return }
-            let entries = app.launcherShortcuts.replaceNames(names)
-            if entries.map(\.name) != shortcuts.map(\.target) {
-                shortcuts = entries.map { LauncherCatalogItem(kind: .shortcut, target: $0.name) }
-            }
-        } catch {
-            if !Task.isCancelled && selectedTab == .shortcut { app.settingsToast.showError(error.localizedDescription) }
+        // Page entry and app activation refresh the catalog silently. Keep the last good list.
+        guard let names = try? await loadShortcutNames(), !Task.isCancelled else { return }
+        let entries = app.launcherShortcuts.replaceNames(names)
+        if entries.map(\.name) != shortcuts.map(\.target) {
+            shortcuts = entries.map { LauncherCatalogItem(kind: .shortcut, target: $0.name) }
         }
     }
 

@@ -58,6 +58,10 @@ final class SettingsToastModel {
 
     @ObservationIgnored private var action: (() -> Void)?
     private(set) var current: SettingsToastItem?
+    #if DEBUG
+    // Catch duplicate and immediately dismissed presentations in offscreen regressions.
+    @ObservationIgnored private(set) var presentationCount = 0
+    #endif
     @ObservationIgnored private var dismissTask: Task<Void, Never>?
 
     @discardableResult
@@ -73,6 +77,9 @@ final class SettingsToastModel {
         }
         let item = SettingsToastItem(message: trimmed, kind: kind, actionTitle: action == nil ? nil : actionTitle)
         if actionTitle != nil { self.action = action }
+        #if DEBUG
+        presentationCount += 1
+        #endif
         current = item
         if kind != .loading {
             let timeout = duration ?? (kind == .error || action != nil ? Self.errorDuration : Self.defaultDuration)
@@ -163,6 +170,20 @@ struct ClipboardStatusToast: View {
         }
     }
 
+    private func toastText(_ title: String, isAction: Bool = false) -> some View {
+        Text(title)
+            .underline(isAction)
+            .textStyle(.resultPrimary)
+            .foregroundStyle(ThemeColor.kText)
+            #if DEBUG
+            .background {
+                if actionTitle != nil {
+                    SettingsToastFrameProbe(identifier: isAction ? "settings-toast-link-text" : "settings-toast-message-text")
+                }
+            }
+            #endif
+    }
+
     private var content: some View {
         let accent = kind.accent.color(for: scheme)
         let edge = ThemeColor.kIcon.color(for: scheme)
@@ -184,9 +205,7 @@ struct ClipboardStatusToast: View {
                     .frame(width: 54, height: 54)
             }
             .accessibilityHidden(true)
-            Text(Self.displayMessage(message, locale: locale))
-                .textStyle(.resultPrimary)
-                .foregroundStyle(ThemeColor.kText)
+            toastText(Self.displayMessage(message, locale: locale))
                 .lineLimit(lineLimit)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
@@ -195,17 +214,16 @@ struct ClipboardStatusToast: View {
                     text[VerticalAlignment.center] - (text[.lastTextBaseline] - text[.firstTextBaseline]) / 2
                 }
             if let actionTitle, let action {
-                Button(actionTitle, action: action)
-                    .buttonStyle(.pressScale)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(ThemeColor.kText)
-                    .underline()
-                    .lineLimit(1)
-                    .fixedSize()
-                    .padding(.vertical, 4)
-                    .contentShape(Rectangle())
-                    .accessibilityIdentifier("settings-toast-action")
-                    .background(SettingsToastFrameProbe(identifier: "settings-toast-action-frame"))
+                Button(action: action) {
+                    toastText(actionTitle, isAction: true)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.pressless)
+                .accessibilityIdentifier("settings-toast-action")
+                .background(SettingsToastFrameProbe(identifier: "settings-toast-action-frame"))
             }
         }
         .padding(.horizontal, 22)

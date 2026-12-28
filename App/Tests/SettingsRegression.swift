@@ -144,8 +144,10 @@ enum SettingsRegression {
                     exit(0)
                 }
                 if CommandLine.arguments.contains("--toast") {
+                    precondition(Keychain().isIsolated)
                     try await assertSettingsToasts()
-                    print("Settings toast regression passed")
+                    precondition(Keychain.systemOperationCount == 0)
+                    print("Settings toast regression passed, system credential operations = 0")
                     exit(0)
                 }
                 let root = FileManager.default.temporaryDirectory.appending(path: "Asky-settings-\(UUID())")
@@ -5630,6 +5632,9 @@ enum SettingsRegression {
                          "Settings toast overlay must not intercept pointer hit-testing for \(context)")
         }
 
+        let glass = SurfaceCompatibility.state.liquidGlassEnabled
+        defer { SurfaceCompatibility.state.liquidGlassEnabled = glass }
+        SurfaceCompatibility.state.liquidGlassEnabled = true
         app.preferences.appearance = "dark"
         window.appearance = NSAppearance(named: .darkAqua)
         app.settingsToast.showSuccess(NSLocalizedString("插件已安装", comment: ""), duration: .seconds(10))
@@ -5642,6 +5647,7 @@ enum SettingsRegression {
         assertToastCenteredInWindow(context: "loading-dark")
         try capture("settings-toast-loading-dark")
 
+        SurfaceCompatibility.state.liquidGlassEnabled = false
         app.preferences.appearance = "light"
         window.appearance = NSAppearance(named: .aqua)
         app.settingsToast.showError(NSLocalizedString("无法打开链接，请检查默认浏览器或邮件应用。", comment: ""), duration: .seconds(10))

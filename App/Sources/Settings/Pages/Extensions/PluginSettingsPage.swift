@@ -74,7 +74,7 @@ struct PluginSettingsPage: View {
                                 let key = "$background." + command.name
                                 Toggle(command.mode == .menuBar ? L10n.text("显示菜单栏图标") : L10n.text("定时刷新"),
                                        isOn: Binding(get: { plugin.configuration[key]?.boolValue == true },
-                                                     set: { app.setPluginValue(.bool($0), key: key, plugin: plugin) }))
+                                                     set: { app.setPluginValue(.bool($0), key: key, plugin: plugin, reportFailure: $0) }))
                             }
                         }
                     }
@@ -153,12 +153,13 @@ extension PluginManager {
 }
 
 private extension AppModel {
-    func setPluginValue(_ value: JSONValue, key: String, plugin: InstalledPlugin, failed: @escaping () -> Void = {}) {
+    func setPluginValue(_ value: JSONValue, key: String, plugin: InstalledPlugin,
+                        reportFailure: Bool = true, failed: @escaping () -> Void = {}) {
         Task {
             do { try await tools.plugins.updateSettings(for: plugin, changes: [key: value]) }
             catch {
                 failed()
-                settingsToast.showError(error.localizedDescription)
+                if reportFailure { settingsToast.showError(error.localizedDescription) }
             }
         }
     }
@@ -222,7 +223,7 @@ private struct PluginSettingsCommandRow: View {
             .disabled(!visible).opacity(visible ? 1 : 0.45)
         } checkbox: {
             Toggle(command.title, isOn: Binding(get: { visible }, set: {
-                app.setPluginValue(.bool(!$0), key: disabledKey, plugin: plugin)
+                app.setPluginValue(.bool(!$0), key: disabledKey, plugin: plugin, reportFailure: $0)
             }))
             .toggleStyle(SettingsCheckboxStyle())
             .disabled(parentDisabled)

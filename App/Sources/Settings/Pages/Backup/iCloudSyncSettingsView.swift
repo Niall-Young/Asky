@@ -211,7 +211,8 @@ struct iCloudSyncSettingsView: View {
 }
 
 extension iCloudSyncDisplayState {
-    @MainActor func reportFailure(to toast: SettingsToastModel, actions: iCloudSyncViewActions) {
+    @discardableResult
+    @MainActor func reportFailure(to toast: SettingsToastModel, actions: iCloudSyncViewActions) -> Bool {
         switch self {
         case .permissionDenied:
             toast.show(L10n.text("需要 iCloud 云盘访问权限"), kind: .warning,
@@ -224,7 +225,8 @@ extension iCloudSyncDisplayState {
         case .error:
             toast.showError(L10n.text("同步失败，请稍后重试"))
         case .disabled, .idle, .syncing:
-            break
+            return false
         }
+        return true
     }
 }

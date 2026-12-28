@@ -248,6 +248,7 @@ final class CloudSyncController {
     @ObservationIgnored private(set) var isApplyingRemoteSync = false
     @ObservationIgnored var settingsUpdatedAt: Date = Date()
 
+    @ObservationIgnored private var enableCheck: Task<Void, Never>?
     private(set) var preferences: CloudSyncPreferences
     private(set) var status: CloudSyncStatusSnapshot
 
@@ -324,16 +325,16 @@ final class CloudSyncController {
                 self?.setEnabledFromSettings(enabled)
             },
             setSyncNotepad: { [weak self] enabled in
-                self?.updatePreferences { $0.syncNotepad = enabled }
+                self?.updatePreferences(\.syncNotepad, enabled)
             },
             setSyncSnippets: { [weak self] enabled in
-                self?.updatePreferences { $0.syncSnippets = enabled }
+                self?.updatePreferences(\.syncSnippets, enabled)
             },
             setSyncMemory: { [weak self] enabled in
-                self?.updatePreferences { $0.syncMemory = enabled }
+                self?.updatePreferences(\.syncMemory, enabled)
             },
             setSyncSettings: { [weak self] enabled in
-                self?.updatePreferences { $0.syncSettings = enabled }
+                self?.updatePreferences(\.syncSettings, enabled)
             },
             syncNow: { [weak self] in
                 self?.syncNow()
@@ -398,19 +399,21 @@ final class CloudSyncController {
 
     // Check access before revealing the content section or persisting an enable request.
     private func setEnabledFromSettings(_ enabled: Bool) {
+        enableCheck?.cancel()
         guard enabled else {
-            updatePreferences { $0.isEnabled = false }
+            updatePreferences(\.isEnabled, false)
             return
         }
-        Task { [weak self, coordinator] in
+        enableCheck = Task { [weak self, coordinator] in
             let availability = await coordinator.refreshAvailability(probeAccess: true)
-            guard let self else { return }
-            status = await coordinator.currentStatus()
+            let snapshot = await coordinator.currentStatus()
+            guard !Task.isCancelled, let self else { return }
+            status = snapshot
             guard availability.isAvailable else {
                 reportSettingsFailure()
                 return
             }
-            updatePreferences { $0.isEnabled = true }
+            updatePreferences(\.isEnabled, true)
         }
     }
 
@@ -429,9 +432,10 @@ final class CloudSyncController {
         }
     }
 
-    private func reportSettingsFailure() {
-        guard let app else { return }
-        resolvedDisplayState.reportFailure(to: app.settingsToast, actions: viewActions)
+    @discardableResult
+    private func reportSettingsFailure() -> Bool {
+        guard let app else { return false }
+        return resolvedDisplayState.reportFailure(to: app.settingsToast, actions: viewActions)
     }
 
     func openSystemPermissionSettings() {
@@ -485,15 +489,17 @@ final class CloudSyncController {
         }
     }
 
-    private func updatePreferences(_ mutate: (inout CloudSyncPreferences) -> Void) {
-        var updated = preferences
-        mutate(&updated)
-        guard updated != preferences else { return }
-        preferences = updated
-        Task { @MainActor [weak self, coordinator] in
+    private func updatePreferences(_ key: WritableKeyPath<CloudSyncPreferences, Bool>, _ enabled: Bool) {
+        guard preferences[keyPath: key] != enabled else { return }
+        preferences[keyPath: key] = enabled
+        Task { @MainActor [weak self, coordinator, updated = preferences] in
             await coordinator.updatePreferences(updated)
-            self?.status = await coordinator.currentStatus()
-            self?.reportSettingsFailure()
+            let snapshot = await coordinator.currentStatus()
+            guard let self else { return }
+            status = snapshot
+            // Ignore a completed enable if the user has since turned the item or sync off.
+            guard enabled, preferences.isEnabled, preferences[keyPath: key] else { return }
+            if reportSettingsFailure() { updatePreferences(key, false) }
         }
     }
 

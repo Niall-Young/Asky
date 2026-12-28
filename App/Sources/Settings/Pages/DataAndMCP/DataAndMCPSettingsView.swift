@@ -258,13 +258,13 @@ struct DataAndMCPSettingsView: View {
         let result = await app.tools.submit(ActionRequest(tool: "notes_list_folders", arguments: .object([:]),
                                                          origin: .launcher, intent: .explicitRequest))
         await feedback?.waitIfNeeded()
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, app.settings.enabledSources.contains(.notes) else { return }
         guard result.status == .completed, let output = result.output else {
             if enableSource && !wasEnabled { app.settings.enabledSources.remove(.notes) }
             if userInitiated {
                 let message = result.error?.message ?? NSLocalizedString("无法读取备忘录文件夹，请重试", comment: "")
                 app.settingsToast.show(message, kind: .error,
-                                       actionTitle: NSLocalizedString("打开自动化权限设置…", comment: "")) { [weak app] in
+                                       actionTitle: NSLocalizedString("打开自动化权限设置", comment: "")) { [weak app] in
                     do { try SystemPermissions.openSettings(.automation) }
                     catch { app?.settingsToast.showError(error.localizedDescription) }
                 }
@@ -505,7 +505,7 @@ struct DataAndMCPSettingsView: View {
                         credential: inspection?.credential,
                         allowWrite: Binding(
                             get: { !inst.readOnly },
-                            set: { allowed in saveMCP(inst) { $0.readOnly = !allowed } }
+                            set: { allowed in saveMCP(inst, reportFailure: allowed) { $0.readOnly = !allowed } }
                         ),
                         onRewrite: { rewriteConfig(for: inst) },
                         onReissue: { regenerateConfig(for: inst) },
@@ -666,7 +666,7 @@ struct DataAndMCPSettingsView: View {
         }
     }
 
-    private func saveMCP(_ instance: MCPInstance, edit: (inout MCPInstance) -> Void) {
+    private func saveMCP(_ instance: MCPInstance, reportFailure: Bool = true, edit: (inout MCPInstance) -> Void) {
         guard let index = instances.firstIndex(where: { $0.id == instance.id }) else { return }
         var updated = instances[index]
         edit(&updated)
@@ -675,7 +675,7 @@ struct DataAndMCPSettingsView: View {
             instances[index] = updated
             app.refreshMCPServer()
         } catch {
-            app.settingsToast.showError(error.localizedDescription)
+            if reportFailure { app.settingsToast.showError(error.localizedDescription) }
             reloadMCP()
         }
     }

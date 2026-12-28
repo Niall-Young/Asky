@@ -146,13 +146,7 @@ struct ExternalMCPDetail: View {
 
     private var enabled: Binding<Bool> {
         Binding(get: { state.enabled }, set: { value in
-            Task {
-                do {
-                    try await app.tools.externalMCP.setEnabled(value, id: id)
-                    if value { await MCPServerState.reportFailure(app, id: id) }
-                }
-                catch { app.settingsToast.showError(error.localizedDescription) }
-            }
+            Task { await MCPServerState.setEnabled(value, app: app, id: id) }
         })
     }
 }
