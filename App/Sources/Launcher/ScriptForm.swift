@@ -151,20 +151,20 @@ struct ScriptFormView: View {
     var body: some View {
         LauncherFormLayout(canSubmit: form.draft.isValid, error: form.error,
                            cancel: model.closeForm, submit: { form.submit(model) }) {
-            LauncherEditorColumns {
-                Text(L10n.text("脚本代码"))
-                    .frame(minHeight: 18)
-                    .accessibilityIdentifier("script-code-title")
-                LauncherMultilineEditor(text: $form.draft.script, isFocused: Binding(
-                    get: { form.focus == .source }, set: { if $0 { form.focus = .source } }
-                ), label: L10n.text("脚本代码"), monospaced: true, onAttach: { form.editor = $0 })
-            } details: {
-                ScrollViewReader { proxy in
-                    LauncherEditorScrollView { details }
-                        .onChange(of: form.focus) { _, field in proxy.scrollTo(field) }
-                        .onChange(of: form.output, initial: true) { _, output in
-                            if output != nil { proxy.scrollTo("script-test-output", anchor: .bottom) }
-                        }
+            ScrollViewReader { proxy in
+                LauncherEditorColumns {
+                    Text(L10n.text("脚本代码"))
+                        .frame(minHeight: 18)
+                        .accessibilityIdentifier("script-code-title")
+                    LauncherMultilineEditor(text: $form.draft.script, isFocused: Binding(
+                        get: { form.focus == .source }, set: { if $0 { form.focus = .source } }
+                    ), label: L10n.text("脚本代码"), monospaced: true, onAttach: { form.editor = $0 })
+                } details: {
+                    details
+                }
+                .onChange(of: form.focus) { _, field in proxy.scrollTo(field) }
+                .onChange(of: form.output, initial: true) { _, output in
+                    if output != nil { proxy.scrollTo("script-test-output", anchor: .bottom) }
                 }
             }
         }

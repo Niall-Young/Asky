@@ -230,25 +230,18 @@ struct SettingsPageSearch: View {
     }
 }
 
-private struct SearchScrollMetrics: Equatable, Sendable {
-    var frame = CGRect.zero
-    var fades = EdgeInsets()
-}
-
 /// Fade and softly blur only the scrolled content. Search, dividers and the underlying material stay clear.
 struct SearchResultsScrollView<Content: View>: View {
-    var topFade: CGFloat = 20
-    var bottomFade: CGFloat = 0
     var boundsVerticalScroll = false
     @ViewBuilder var content: () -> Content
 
-    @State private var metrics = SearchScrollMetrics()
-    private var fades: EdgeInsets { metrics.fades }
+    @State private var metrics = ScrollViewportMetrics()
+    private var fades: ScrollEdgeFade { metrics.fade }
     @State private var indicatorTarget = ScrollIndicatorTarget()
 
     private var blurSpec: ScrollEdgeBlurSpec {
-        let topProgress = topFade > 0 ? min(1, fades.top / topFade) : 0
-        let bottomProgress = bottomFade > 0 ? min(1, fades.bottom / bottomFade) : 0
+        let topProgress = fades.top / ScrollEdgeFade.topLimit
+        let bottomProgress = fades.bottom / ScrollEdgeFade.bottomLimit
         return ScrollEdgeBlurSpec(
             topSolidEnd: 0,
             topFadeEnd: fades.top,
@@ -260,32 +253,13 @@ struct SearchResultsScrollView<Content: View>: View {
     }
 
     var body: some View {
-        let topLimit = topFade
-        let bottomLimit = bottomFade
         ScrollView {
             content()
-                .onGeometryChange(for: SearchScrollMetrics.self) { content in
-                    let frame = content.frame(in: .scrollView)
-                    guard let viewport = content.bounds(of: .scrollView) else { return SearchScrollMetrics(frame: frame) }
-                    return SearchScrollMetrics(frame: frame, fades: EdgeInsets(
-                        top: min(topLimit, max(0, viewport.minY)), leading: 0,
-                        bottom: min(bottomLimit, max(0, content.size.height - viewport.maxY)), trailing: 0
-                    ))
-                } action: { metrics = $0 }
+                .onGeometryChange(for: ScrollViewportMetrics.self) { ScrollViewportMetrics($0) } action: { metrics = $0 }
                 .background(ScrollIndicatorProbe(target: indicatorTarget, boundsVerticalScroll: boundsVerticalScroll))
         }
         .scrollIndicators(.never)
-        .mask {
-            VStack(spacing: 0) {
-                LinearGradient(stops: ScrollEdgeFadeCurve.edgeFadeStops(fadeIn: true),
-                               startPoint: .top, endPoint: .bottom)
-                    .frame(height: fades.top)
-                Color.black
-                LinearGradient(stops: ScrollEdgeFadeCurve.edgeFadeStops(fadeIn: false),
-                               startPoint: .top, endPoint: .bottom)
-                    .frame(height: fades.bottom)
-            }
-        }
+        .scrollEdgeFade(fades)
         .overlay {
             ScrollEdgeBlurOverlay(spec: blurSpec)
                 .allowsHitTesting(false)

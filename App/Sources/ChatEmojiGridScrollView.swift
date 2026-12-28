@@ -380,7 +380,7 @@ struct ChatEmojiGridScrollView: NSViewRepresentable {
             height: ChatEmojiGridLayout.shared.totalHeight
         )
         scrollView.documentView = documentView
-        scrollView.installAskyScrollIndicator(axes: .vertical)
+        scrollView.installAskyFadingViewport(axes: .vertical)
         documentView.attach(to: scrollView)
         documentView.configure(
             selectedEmoji: selectedEmoji,

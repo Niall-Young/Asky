@@ -60,7 +60,7 @@ struct MoreActionsList<Rows: View>: View {
                 rows()
             } else {
                 ScrollViewReader { proxy in
-                    SearchResultsScrollView(bottomFade: 18, boundsVerticalScroll: true) {
+                    SearchResultsScrollView(boundsVerticalScroll: true) {
                         rows().frame(height: listHeight, alignment: .top)
                     }
                     .focusable(false)

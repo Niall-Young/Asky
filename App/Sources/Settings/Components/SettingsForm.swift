@@ -24,8 +24,12 @@ private struct SettingsScrollBounds: PreferenceKey {
 }
 
 extension View {
-    func settingsScrollContent() -> some View {
+    func settingsScrollContent(fade: Binding<ScrollEdgeFade>, pinnedTop: Bool) -> some View {
         anchorPreference(key: SettingsScrollBounds.self, value: .bounds) { $0 }
+            .onGeometryChange(for: ScrollEdgeFade.self) { geometry in
+                ScrollEdgeFade(frame: geometry.frame(in: .scrollView),
+                               viewport: geometry.bounds(of: .scrollView)?.height ?? 0, pinnedTop: pinnedTop)
+            } action: { fade.wrappedValue = $0 }
     }
 
     func settingsScrollIndicator(topInset: CGFloat = 0,
@@ -74,15 +78,17 @@ struct SettingsScrollView<Content: View>: View {
     var topInset: CGFloat = 0
     var pageScroll: SettingsPageScrollState?
     @ViewBuilder var content: () -> Content
+    @State private var fade = ScrollEdgeFade()
     @State private var indicatorTarget = ScrollIndicatorTarget()
 
     var body: some View {
         ScrollView {
             content()
-                .settingsScrollContent()
+                .settingsScrollContent(fade: $fade, pinnedTop: pageScroll != nil)
                 .background(ScrollIndicatorProbe(target: indicatorTarget))
         }
         .settingsPageMask(pageScroll)
+        .scrollEdgeFade(fade)
         .settingsScrollIndicator(topInset: topInset, target: indicatorTarget)
     }
 }
@@ -105,6 +111,20 @@ struct SettingsPageScrollView<Content: View>: View {
             .padding(.top, topInset + SettingsMetrics.contentTopSpacing)
             .padding(.bottom, SettingsMetrics.contentBottomSpacing)
             .settingsPageOrigin(scroll)
+        }
+    }
+}
+
+/// The grouped Form on macOS 14 owns its NSScrollView. Attach once from
+/// the header spacer, so recycled rows do not need to track their own offsets.
+private struct LegacyFormScrollProbe: NSViewRepresentable {
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ view: Probe, context: Context) {}
+
+    final class Probe: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil { enclosingScrollView?.installAskyFadingViewport() }
         }
     }
 }
@@ -167,6 +187,7 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
                         Color.clear
                             .frame(height: topInset)
                             .settingsPageOrigin(scroll)
+                            .background(LegacyFormScrollProbe())
                             .listRowInsets(EdgeInsets())
                             .listRowBackground(Color.clear)
                     }

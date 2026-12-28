@@ -203,9 +203,12 @@ struct LauncherEditorColumns<Editor: View, Details: View>: View {
             VStack(alignment: .leading, spacing: 8) { editor }
                 .alignHorizontalFormLabels()
                 .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            VStack(alignment: .leading, spacing: 18) { details }
-                .alignHorizontalFormLabels()
-                .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
+            LauncherEditorScrollView {
+                VStack(alignment: .leading, spacing: 18) { details }
+                    .alignHorizontalFormLabels()
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
+            }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
         }
         .frame(maxWidth: LauncherLayout.editorColumnsWidth)
         .toggleStyle(LauncherCheckboxStyle(usesTranslucentBorder: true))

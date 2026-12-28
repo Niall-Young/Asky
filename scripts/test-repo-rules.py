@@ -22,6 +22,67 @@ rules = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rules)
 
 
+class ScrollEdgeFadeTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.app = self.root / 'App/Sources'
+        for name in rules._FADE_WRAPPERS.keys() | rules._FADE_CONTRACTS.keys():
+            path = self.app / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text((rules.ROOT / 'App/Sources' / name).read_text())
+
+    def reject(self, name, old, new):
+        path = self.app / name
+        source = path.read_text()
+        self.assertIn(old, source)
+        path.write_text(source.replace(old, new, 1))
+        try:
+            errors = rules.check_scroll_edge_fades(self.root)
+            self.assertTrue(errors and all(name in e and '[E41]' in e for e in errors), errors)
+            with patch.object(rules, 'run_all_checks', rules.check_scroll_edge_fades), \
+                 patch.object(sys, 'argv', ['check-repo-rules.py', '--root', str(self.root)]), patch('sys.stderr'):
+                self.assertEqual(rules.main(), 1)
+        finally:
+            path.write_text(source)
+
+    def test_shared_wrappers_and_native_preview(self):
+        (self.app / 'Preview.swift').write_text("""
+            // ScrollView { Example() }
+            let example = "NSScrollView()"
+            AskyScrollView { Example() }
+            let scroll = NSScrollView()
+            scroll.installAskyFadingViewport()
+        """)
+        self.assertEqual(rules.check_scroll_edge_fades(self.root), [])
+
+    def test_editor_and_shared_mask_are_both_required(self):
+        name = 'Launcher/LauncherForm.swift'
+        self.reject(name, 'AskyScrollView {', 'ScrollView {')
+        self.reject(name, 'LauncherEditorScrollView {', 'Group {')
+        self.reject(name, '.padding(.trailing, -gutter)', '.clipped()')
+        mask = '.scrollEdgeFade(axis == .vertical ? metrics.fade : ScrollEdgeFade())'
+        for replacement in ('', '.clipped()', '.mask { Color.black }', '// ' + mask):
+            self.reject('FadingScrollIndicator.swift', mask, replacement)
+        self.reject('Launcher/LauncherScrollView.swift', 'edges.stops(height: height).dropFirst()', '[]')
+        self.reject('Settings/Components/SettingsForm.swift', '.scrollEdgeFade(fade)', '.clipped()')
+
+    def test_nested_or_adjacent_viewports_cannot_borrow_a_mask(self):
+        (self.app / 'Launcher/Detail.swift').write_text("""
+            AskyScrollView { SwiftUI.ScrollView { Row() }.clipped() }
+            let first = NSScrollView()
+            let second = NSScrollView.init(frame: .zero)
+            second.installAskyFadingViewport()
+            first.installAskyScrollIndicator()
+            List { Row() }
+        """)
+        errors = rules.check_scroll_edge_fades(self.root)
+        self.assertEqual(len(errors), 3, errors)
+        for line in [2, 3, 7]:
+            self.assertTrue(any(f'Detail.swift:{line}: [E41]' in e for e in errors), errors)
+
+
 class MoreActionsScrollTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

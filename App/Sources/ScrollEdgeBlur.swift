@@ -94,6 +94,73 @@ enum ScrollEdgeFadeCurve {
     }
 }
 
+/// The short edge bands used by More, forms and previews. Pinned chrome owns its
+/// own overlap. Never fade the scroll thumb, a resting edge or a fitting document.
+struct ScrollEdgeFade: Equatable, Sendable {
+    static let topLimit: CGFloat = 20
+    static let bottomLimit: CGFloat = 18
+    let top: CGFloat
+    let bottom: CGFloat
+
+    init(offset: CGFloat = 0, viewport: CGFloat = 0, total: CGFloat = 0, pinnedTop: Bool = false) {
+        guard viewport > 0, total > viewport else {
+            top = 0
+            bottom = 0
+            return
+        }
+        let remaining = total - viewport - max(0, offset)
+        top = pinnedTop ? 0 : min(Self.topLimit, viewport / 2, max(0, offset))
+        bottom = remaining <= 1 ? 0 : min(Self.bottomLimit, viewport / 2, remaining)
+    }
+
+    init(frame: CGRect, viewport: CGFloat, pinnedTop: Bool = false) {
+        self.init(offset: -frame.minY, viewport: viewport, total: frame.height, pinnedTop: pinnedTop)
+    }
+
+    /// Both renderers sample the same curve and stop positions.
+    func stops(height: CGFloat) -> [Gradient.Stop] {
+        let height = max(1, height)
+        var stops = [Gradient.Stop]()
+        if top > 0 {
+            stops += ScrollEdgeFadeCurve.edgeFadeStops(fadeIn: true).map {
+                .init(color: $0.color, location: $0.location * top / height)
+            }
+        } else {
+            stops.append(.init(color: .black, location: 0))
+        }
+        if bottom > 0 {
+            stops += ScrollEdgeFadeCurve.edgeFadeStops(fadeIn: false).map {
+                .init(color: $0.color, location: 1 - (1 - $0.location) * bottom / height)
+            }
+        } else {
+            stops.append(.init(color: .black, location: 1))
+        }
+        return stops
+    }
+}
+
+extension View {
+    func scrollEdgeFade(_ fade: ScrollEdgeFade) -> some View {
+        mask {
+            GeometryReader { geometry in
+                LinearGradient(stops: fade.stops(height: geometry.size.height), startPoint: .top, endPoint: .bottom)
+            }
+        }
+    }
+}
+
+struct ScrollViewportMetrics: Equatable, Sendable {
+    var frame: CGRect = .zero
+    var fade = ScrollEdgeFade()
+
+    init() {}
+
+    init(_ geometry: GeometryProxy) {
+        frame = geometry.frame(in: .scrollView)
+        fade = ScrollEdgeFade(frame: frame, viewport: geometry.bounds(of: .scrollView)?.height ?? 0)
+    }
+}
+
 /// Configuration for scoped edge-only progressive blur along the top and/or bottom
 /// bands of a scroll view.
 struct ScrollEdgeBlurSpec: Equatable, Sendable {

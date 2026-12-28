@@ -125,7 +125,7 @@ private struct OCRTextScrollView: NSViewRepresentable {
         view.autoresizingMask = [.width]
         view.delegate = context.coordinator
         scroll.documentView = view
-        scroll.installAskyScrollIndicator(axes: .vertical)
+        scroll.installAskyFadingViewport(axes: .vertical)
         ocr.textView = view
         return scroll
     }

@@ -276,7 +276,7 @@ struct AskyScrollView<Content: View>: View {
     var axis: Axis
     @ViewBuilder var content: () -> Content
     @State private var target = ScrollIndicatorTarget()
-    @State private var contentFrame: CGRect = .zero
+    @State private var metrics = ScrollViewportMetrics()
 
     init(_ axis: Axis = .vertical, @ViewBuilder content: @escaping () -> Content) {
         self.axis = axis
@@ -288,16 +288,16 @@ struct AskyScrollView<Content: View>: View {
         ScrollView(scrollAxes) {
             content()
                 .background(ScrollIndicatorProbe(target: target))
-                .onGeometryChange(for: CGRect.self) { geometry in
-                    geometry.frame(in: .scrollView)
-                } action: { contentFrame = $0 }
+                .onGeometryChange(for: ScrollViewportMetrics.self) { ScrollViewportMetrics($0) } action: { metrics = $0 }
         }
         .scrollIndicators(.never)
+        .scrollEdgeFade(axis == .vertical ? metrics.fade : ScrollEdgeFade())
         .overlay {
             GeometryReader { viewport in
                 let size = viewport.size
                 let vertical = axis == .vertical
                 let extent = vertical ? size.height : size.width
+                let contentFrame = metrics.frame
                 let total = vertical ? contentFrame.height : contentFrame.width
                 let offset = vertical ? -contentFrame.minY : -contentFrame.minX
                 if ScrollIndicatorStyle.isScrollable(viewport: extent, total: total) {

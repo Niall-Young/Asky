@@ -64,7 +64,8 @@ struct LauncherScrollView<Content: View>: View {
     }
 
     private func maskStops(for height: CGFloat) -> [Gradient.Stop] {
-        let bottomStart = footerHeight > 0 ? max(0, height - bottomFadeSpan) : height
+        let edges = ScrollEdgeFade(frame: metrics.contentFrame, viewport: height, pinnedTop: true)
+        let bottomStart = max(0, height - (footerHeight > 0 ? bottomFadeSpan : edges.bottom))
         let effectiveTopFadeEnd = min(bottomStart, topFadeEnd)
         var stops = ScrollEdgeFadeCurve.topHeaderStops(
             height: height,
@@ -79,7 +80,8 @@ struct LauncherScrollView<Content: View>: View {
                 clearStartY: clearStartY
             )
         } else {
-            stops.append(.init(color: .black, location: 1))
+            // A preview without a footer still has an exposed lower edge.
+            stops += edges.stops(height: height).dropFirst()
         }
         return stops
     }

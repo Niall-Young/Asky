@@ -91,20 +91,23 @@ struct PluginDetail: View {
     var body: some View {
         PreviewDetailPane(showsMetadata: !metadata.isEmpty) {
             LauncherScrollView(topInset: GlassWindowLayout.contentInset, continuousText: true) {
-                if let title, !title.isEmpty {
-                    Text(verbatim: title).font(.headline).textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                // Measure title and body as one scroll document.
+                VStack(alignment: .leading, spacing: 0) {
+                    if let title, !title.isEmpty {
+                        Text(verbatim: title).font(.headline).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, GlassWindowLayout.contentInset)
+                            .padding(.bottom, 8)
+                    }
+                    Group {
+                        if monospaced { content.font(.system(size: 13, design: .monospaced)) }
+                        else { content.textStyle(.resultPrimary) }
+                    }
+                        .textSelection(.enabled)
+                        .environment(\.openURL, OpenURLAction { _ in .discarded })
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
                         .padding(.horizontal, GlassWindowLayout.contentInset)
-                        .padding(.bottom, 8)
                 }
-                Group {
-                    if monospaced { content.font(.system(size: 13, design: .monospaced)) }
-                    else { content.textStyle(.resultPrimary) }
-                }
-                    .textSelection(.enabled)
-                    .environment(\.openURL, OpenURLAction { _ in .discarded })
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-                    .padding(.horizontal, GlassWindowLayout.contentInset)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } metadata: {

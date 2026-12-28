@@ -95,7 +95,7 @@ struct PreviewWrappedText: NSViewRepresentable {
         scroll.hasVerticalScroller = false
         scroll.hasHorizontalScroller = false
         scroll.autohidesScrollers = true
-        scroll.installAskyScrollIndicator(axes: .vertical)
+        scroll.installAskyFadingViewport(axes: .vertical)
         let view = scroll.documentView as! PreviewCursorGuardedTextView
         view.sourceFilePath = fileURL?.path
         view.sourceDisplayName = label
@@ -398,7 +398,7 @@ struct PreviewRichDocument: NSViewRepresentable {
         scroll.hasVerticalScroller = false
         scroll.hasHorizontalScroller = false
         scroll.autohidesScrollers = true
-        scroll.installAskyScrollIndicator(axes: .vertical)
+        scroll.installAskyFadingViewport(axes: .vertical)
         let view = scroll.documentView as! NSTextView
         view.drawsBackground = false
         view.isEditable = false

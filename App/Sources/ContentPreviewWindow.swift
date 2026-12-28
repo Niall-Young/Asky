@@ -1245,7 +1245,7 @@ struct PreviewPlainText: NSViewRepresentable {
         scroll.hasVerticalScroller = false
         scroll.hasHorizontalScroller = false
         scroll.autohidesScrollers = true
-        scroll.installAskyScrollIndicator(axes: [.vertical, .horizontal])
+        scroll.installAskyFadingViewport(axes: [.vertical, .horizontal])
         let view = scroll.documentView as! PreviewCursorGuardedTextView
         view.sourceFilePath = fileURL?.path
         view.sourceDisplayName = label

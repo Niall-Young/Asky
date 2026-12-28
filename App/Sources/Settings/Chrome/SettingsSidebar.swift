@@ -30,6 +30,7 @@ struct SettingsSidebar: View {
 
     @State private var plugins: [InstalledPlugin] = []
     @State private var hoveredTab: String?
+    @State private var fade = ScrollEdgeFade()
     @State private var indicatorTarget = ScrollIndicatorTarget()
     @FocusState private var searchFocused: Bool
     @Environment(\.colorScheme) private var scheme
@@ -69,9 +70,10 @@ struct SettingsSidebar: View {
                     .padding(.top, Self.headerInset)
                     .padding(.bottom, 14)
                     .background(ScrollIndicatorProbe(target: indicatorTarget))
-                    .settingsScrollContent()
+                    .settingsScrollContent(fade: $fade, pinnedTop: true)
                 }
                 .mask { headerFade }
+                .scrollEdgeFade(fade)
                 .settingsScrollIndicator(topInset: Self.headerInset, target: indicatorTarget)
                 .id(isSearching)
             }
