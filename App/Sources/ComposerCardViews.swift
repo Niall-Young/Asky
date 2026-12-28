@@ -1171,13 +1171,23 @@ enum ComposerTrayItem: Identifiable, Equatable {
     }
 }
 
+@MainActor @Observable
+final class ComposerAttachmentHover {
+    private(set) var id: String?
+
+    func update(_ id: String, inside: Bool) {
+        if inside { self.id = id }
+        else if self.id == id { self.id = nil }
+    }
+}
+
 struct ComposerMediaTray: View {
     let attachments: [AttachmentRef]
     let thumbnails: [String: Data]
     let pastedTexts: [MessagePastedText]
     var linkedSources: [String: LinkedAttachmentSource] = [:]
     let onPreviewImage: (String) -> Void
-    let onImageHover: (String, Bool) -> Void
+    let hover: ComposerAttachmentHover
     let onRemoveAttachment: (AttachmentRef) -> Void
     let onRemovePastedText: (String) -> Void
     let onExpandPastedText: (MessagePastedText) -> Void
@@ -1192,21 +1202,24 @@ struct ComposerMediaTray: View {
                 ForEach(items) { item in
                     switch item {
                     case .attachment(let ref):
-                        if ref.kind == .image {
-                            MuseImageTile(
-                                attachment: ref,
-                                thumbnail: thumbnails[ref.id],
-                                linkedSource: linkedSources[ref.id],
-                                onPreview: { onPreviewImage(ref.id) },
-                                onHover: { onImageHover(ref.id, $0) },
-                                onRemove: { onRemoveAttachment(ref) }
-                            )
-                        } else {
-                            MuseFileTile(
-                                attachment: ref,
-                                onRemove: { onRemoveAttachment(ref) }
-                            )
+                        Group {
+                            if ref.kind == .image {
+                                MuseImageTile(
+                                    attachment: ref, hovering: hover.id == ref.id,
+                                    onPreview: { onPreviewImage(ref.id) },
+                                    thumbnail: thumbnails[ref.id],
+                                    linkedSource: linkedSources[ref.id],
+                                    onRemove: { onRemoveAttachment(ref) }
+                                )
+                            } else {
+                                MuseFileTile(
+                                    attachment: ref, hovering: hover.id == ref.id,
+                                    onRemove: { onRemoveAttachment(ref) }
+                                )
+                            }
                         }
+                        .onHover { hover.update(ref.id, inside: $0) }
+                        .onDisappear { hover.update(ref.id, inside: false) }
                     case .pastedText(let snippet):
                         MusePastedTextTile(
                             snippet: snippet,
@@ -1223,7 +1236,6 @@ struct ComposerMediaTray: View {
 
 private struct TileCloseBadge: View {
     let accessibilityLabel: String
-    var inset: CGFloat = 0
     let action: () -> Void
     @State private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1237,7 +1249,6 @@ private struct TileCloseBadge: View {
                     Circle()
                         .fill(Color.black.opacity(hovering ? 0.72 : 0.52))
                         .overlay(Circle().strokeBorder(.white.opacity(0.2), lineWidth: 0.5))
-                        .padding(inset)
                 )
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
         }
@@ -1291,12 +1302,10 @@ private struct LinkedAppSourceBadge: View {
 
 private struct MuseImageTile: View {
     let attachment: AttachmentRef
+    let hovering: Bool
+    let onPreview: () -> Void
     let thumbnail: Data?
     var linkedSource: LinkedAttachmentSource? = nil
-    let onPreview: () -> Void
-    let onHover: (Bool) -> Void
-    @State private var hovering = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let onRemove: () -> Void
     @State private var loadedImage: NSImage?
     @Environment(\.colorScheme) private var colorScheme
@@ -1305,9 +1314,8 @@ private struct MuseImageTile: View {
     private var fileName: String { URL(filePath: attachment.path).lastPathComponent }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: min(12, ComposerCardMetrics.innerCornerRadius), style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: ComposerCardMetrics.innerCornerRadius, style: .continuous)
         let previewImage = loadedImage ?? thumbnail.flatMap(NSImage.init(data:))
-        let border = colorScheme == .dark ? Color.white.opacity(0.24) : Color.black.opacity(0.18)
         Button(action: onPreview) {
             ZStack {
                 if let image = previewImage {
@@ -1323,34 +1331,25 @@ private struct MuseImageTile: View {
             }
             .frame(width: ComposerCardMetrics.mediaCardWidth, height: ComposerCardMetrics.mediaCardHeight)
             .clipShape(shape)
-            .overlay {
-                shape.fill(.black.opacity(hovering ? 0.08 : 0))
-                shape.strokeBorder(border, lineWidth: hovering ? 1.5 : 0.75)
-            }
+            .overlay(shape.strokeBorder(colorScheme == .dark ? .white.opacity(0.1) : .black.opacity(0.08), lineWidth: 0.5))
             .contentShape(shape)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
         }
         .buttonStyle(.pressless)
-        .actionArrowCursor()
         .accessibilityLabel(L10n.text("图片预览"))
         .accessibilityValue(fileName)
         .overlay(alignment: .topTrailing) {
-            TileCloseBadge(
-                accessibilityLabel: String(format: NSLocalizedString("删除附件：%@", comment: ""), fileName),
-                inset: 1,
-                action: onRemove
-            )
+            if hovering {
+                TileCloseBadge(
+                    accessibilityLabel: String(format: NSLocalizedString("删除附件：%@", comment: ""), fileName),
+                    action: onRemove
+                )
+            }
         }
         .overlay(alignment: .bottomTrailing) {
             if let linkedSource {
-                LinkedAppSourceBadge(source: linkedSource).allowsHitTesting(false)
+                LinkedAppSourceBadge(source: linkedSource)
             }
         }
-        .onHover { inside in
-            hovering = inside
-            onHover(inside)
-        }
-        .onDisappear { onHover(false) }
         .task(id: "\(attachment.id)#\(attachment.path)#\(displayScale)") {
             guard thumbnail == nil, loadedImage == nil else { return }
             loadedImage = await AttachmentThumbnailLoader.load(
@@ -1368,8 +1367,8 @@ private struct MuseImageTile: View {
 
 private struct MuseFileTile: View {
     let attachment: AttachmentRef
+    let hovering: Bool
     let onRemove: () -> Void
-    @State private var hovering = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -1400,15 +1399,16 @@ private struct MuseFileTile: View {
         .background(shape.fill(surfaceFill))
         .overlay(shape.strokeBorder(colorScheme == .dark ? .white.opacity(0.08) : .black.opacity(0.06), lineWidth: 0.5))
         .contentShape(shape)
-        .onHover { hovering = $0 }
         .onTapGesture {
             AttachmentPreviewOpener.openFile(attachment)
         }
         .overlay(alignment: .topTrailing) {
-            TileCloseBadge(
-                accessibilityLabel: String(format: NSLocalizedString("删除附件：%@", comment: ""), fileName),
-                action: onRemove
-            )
+            if hovering {
+                TileCloseBadge(
+                    accessibilityLabel: String(format: NSLocalizedString("删除附件：%@", comment: ""), fileName),
+                    action: onRemove
+                )
+            }
         }
         .help("\(fileName) (\(ByteCountFormatter.string(fromByteCount: Int64(attachment.byteSize), countStyle: .file)))")
     }

@@ -11,7 +11,6 @@ final class AgentWindow: NSWindow {
     private var onComposerFocusApplied: () -> Void = {}
     private var onResetToolbarPointerState: () -> Void = {}
     private var pendingComposerFocus = false
-    private var hoveredImageID: String?
 
     override var canBecomeKey: Bool { WindowPresentation.allowsAutomaticKeyPromotion(for: self) }
     override var canBecomeMain: Bool { WindowPresentation.allowsAutomaticKeyPromotion(for: self) }
@@ -53,15 +52,10 @@ final class AgentWindow: NSWindow {
     }
 
     override func orderOut(_ sender: Any?) {
-        hoveredImageID = nil
+        if let id = model?.attachmentHover.id { model?.attachmentHover.update(id, inside: false) }
         ContentPreviewWindow.quick.dismiss(from: self)
         resetToolbarPointerState()
         super.orderOut(sender)
-    }
-
-    func hoverImage(_ id: String, inside: Bool) {
-        if inside { hoveredImageID = id }
-        else if hoveredImageID == id { hoveredImageID = nil }
     }
 
     @discardableResult
@@ -94,7 +88,7 @@ final class AgentWindow: NSWindow {
             let reserved: [LocalShortcutAction] = [.send, .newline, .closeChat, .agentEscape]
             guard !event.isARepeat, !reserved.contains(where: { shortcuts.shortcut($0).matches(event) }),
                   NSApp.keyWindow == nil || isKeyWindow else { return false }
-            let target = hoveredImageID.flatMap { id in
+            let target = model.attachmentHover.id.flatMap { id in
                 model.attachments.contains { $0.id == id && $0.kind == .image } ? id : nil
             }
             // Draft selections are preserved. A selection elsewhere belongs to that responder.

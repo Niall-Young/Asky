@@ -434,6 +434,7 @@ final class AgentModel {
         quoteFocusRevision += 1
     }
 
+    let attachmentHover = ComposerAttachmentHover()
     var attachments: [AttachmentRef] = []
     var attachmentThumbnails: [String: Data] = [:]
 

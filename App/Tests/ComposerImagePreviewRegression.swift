@@ -42,6 +42,10 @@ extension ComposerModelRegression {
             precondition(model.attachments.count == 2 && model.attachmentThumbnails.count == 2)
             let first = model.attachments[0]
             let second = model.attachments[1]
+            let file = root.appending(path: "Review.txt")
+            try Data(draft.utf8).write(to: file)
+            model.attach(fileURL: file)
+            let document = model.attachments[2]
             let window = AgentWindow(contentRect: CGRect(x: 0, y: 0, width: 560, height: 210),
                                      styleMask: .borderless, backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
@@ -106,16 +110,33 @@ extension ComposerModelRegression {
                 preview.window = nil
             }
 
+            composers.append(snapshot(host))
+            let removeLabel = String(format: NSLocalizedString("删除附件：%@", comment: ""), white.lastPathComponent)
+            let fileLabel = String(format: NSLocalizedString("删除附件：%@", comment: ""), file.lastPathComponent)
+            func visible(_ label: String) -> Bool { composerButton(in: host, label: label) != nil }
+            precondition(!visible(removeLabel) && !visible(fileLabel))
+            model.attachmentHover.update(first.id, inside: true)
+            try await settle(host)
             let composer = snapshot(host)
             composers.append(composer)
-            let removeLabel = String(format: NSLocalizedString("删除附件：%@", comment: ""), white.lastPathComponent)
             let badge = buttonFrame(removeLabel)
+            precondition(badge.size == CGSize(width: 20, height: 20) && !visible(fileLabel))
+            precondition(buttonFrame(L10n.text("图片预览")).size == CGSize(
+                width: ComposerCardMetrics.mediaCardWidth, height: ComposerCardMetrics.mediaCardHeight))
             // Sample the neutral disc away from the white X on the white screenshot.
             let pixel = composer.colorAt(x: Int((badge.midX + 6) * 2),
                 y: Int((host.isFlipped ? badge.midY : host.bounds.height - badge.midY) * 2))!.usingColorSpace(.deviceRGB)!
             precondition(pixel.redComponent < 0.8 && abs(pixel.redComponent - pixel.greenComponent) < 0.06 &&
                          abs(pixel.redComponent - pixel.blueComponent) < 0.06, "Unexpected removal color \(pixel)")
 
+            model.attachmentHover.update(document.id, inside: true)
+            model.attachmentHover.update(first.id, inside: false)
+            try await settle(host)
+            precondition(!visible(removeLabel) && buttonFrame(fileLabel).size == badge.size)
+            composers.append(snapshot(host))
+            model.attachmentHover.update(document.id, inside: false)
+            try await settle(host)
+            precondition(!visible(removeLabel) && !visible(fileLabel))
             editor.setSelectedRange(selection)
             precondition(window.performKeyEquivalent(with: key(16, in: window)))
             let panel = preview.window!
@@ -139,10 +160,10 @@ extension ComposerModelRegression {
             precondition(!window.performKeyEquivalent(with: key(16, in: window)))
             precondition(!preview.isShowing(from: window))
             SurfaceCompatibility.state.liquidGlassEnabled = true
-            window.hoverImage(first.id, inside: true)
+            model.attachmentHover.update(first.id, inside: true)
             window.sendEvent(key(16, in: window))
             precondition(preview.isShowing(from: window) && preview.window?.title == white.lastPathComponent)
-            window.hoverImage(first.id, inside: false)
+            model.attachmentHover.update(first.id, inside: false)
             try await close(53)
             other.removeFromSuperview()
 
@@ -155,9 +176,16 @@ extension ComposerModelRegression {
             try await settle(host)
             precondition(preview.isShowing(from: window) && preview.window?.title == white.lastPathComponent)
             try await close(53)
+            model.attachmentHover.update(first.id, inside: true)
+            try await settle(host)
             click(removeLabel)
             try await settle(host)
-            precondition(!preview.isShowing(from: window) && model.attachments.map(\.id) == [second.id])
+            precondition(!preview.isShowing(from: window) && model.attachments.map(\.id) == [second.id, document.id])
+            model.attachmentHover.update(document.id, inside: true)
+            try await settle(host)
+            click(fileLabel)
+            try await settle(host)
+            precondition(model.attachments.map(\.id) == [second.id])
             precondition(window.makeFirstResponder(editor))
             editor.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0), replacementRange: selection)
             precondition(!window.performKeyEquivalent(with: key(16, in: window)))
@@ -188,11 +216,12 @@ extension ComposerModelRegression {
     private static func export(_ panes: [NSBitmapImageRep], name: String) throws {
         guard let directory = ProcessInfo.processInfo.environment["ASKY_COMPOSER_EXPORT"] else { return }
         let size = panes[0].size
-        let pair = bitmap2x(NSSize(width: size.width * 2, height: size.height))
+        let rows = panes.count / 2
+        let pair = bitmap2x(NSSize(width: size.width * 2, height: size.height * CGFloat(rows)))
         for (i, pane) in panes.enumerated() {
             precondition(pane.size == size)
             for row in 0..<pane.pixelsHigh {
-                let target = pair.bitmapData!.advanced(by: row * pair.bytesPerRow + i * pane.pixelsWide * 4)
+                let target = pair.bitmapData!.advanced(by: (row + i % rows * pane.pixelsHigh) * pair.bytesPerRow + (i / rows) * pane.pixelsWide * 4)
                 target.update(from: pane.bitmapData!.advanced(by: row * pane.bytesPerRow), count: pane.pixelsWide * 4)
             }
         }
