@@ -8,6 +8,13 @@ public struct LauncherFileExclusions: Sendable, Equatable {
     struct SingleSegmentGlob: Sendable, Equatable {
         let pattern: String
         let directoryOnly: Bool
+        let lastByte: UInt8?
+
+        init(pattern: String, directoryOnly: Bool) {
+            self.pattern = pattern
+            self.directoryOnly = directoryOnly
+            lastByte = GlobSegmentMatcher.literalLastByte(pattern)
+        }
     }
 
     struct AbsolutePrefix: Sendable, Equatable {
@@ -25,7 +32,7 @@ public struct LauncherFileExclusions: Sendable, Equatable {
         let anchored: Bool
         let directoryOnly: Bool
         let tokens: [PathToken]
-        let requiredLiterals: [String]
+        let terminalLiteral: String?
     }
 
     let normalizedPatterns: [String]
@@ -35,6 +42,9 @@ public struct LauncherFileExclusions: Sendable, Equatable {
     let singleSegmentGlobs: [SingleSegmentGlob]
     let absolutePrefixes: [AbsolutePrefix]
     let complexPathGlobs: [CompiledPathGlob]
+    private let terminalNames: Set<String>
+    private let terminalBytes: Set<UInt8>
+    private let hasOpenTerminal: Bool
 
     public init(_ excluded: [String], homeDirectoryPath: String = FileManager.default.homeDirectoryForCurrentUser.path) {
         let cleanHome: String = {
@@ -153,7 +163,6 @@ public struct LauncherFileExclusions: Sendable, Equatable {
                 if !anchored {
                     tokens.append(.doubleStar)
                 }
-                var literals: [String] = []
                 for seg in rawSegments {
                     if seg == "**" {
                         if tokens.last != .doubleStar {
@@ -162,18 +171,16 @@ public struct LauncherFileExclusions: Sendable, Equatable {
                     } else if Self.containsGlobMeta(seg) {
                         tokens.append(.wildcard(String(seg)))
                     } else {
-                        let lit = String(seg)
-                        tokens.append(.literal(lit))
-                        if !literals.contains(lit) {
-                            literals.append(lit)
-                        }
+                        tokens.append(.literal(String(seg)))
                     }
                 }
+                let terminal: String?
+                if case .literal(let name) = tokens.last { terminal = name } else { terminal = nil }
                 let compiled = CompiledPathGlob(
                     anchored: anchored,
                     directoryOnly: directoryOnly,
                     tokens: tokens,
-                    requiredLiterals: literals
+                    terminalLiteral: terminal
                 )
                 if !pathGlobs.contains(compiled) {
                     pathGlobs.append(compiled)
@@ -188,6 +195,19 @@ public struct LauncherFileExclusions: Sendable, Equatable {
         self.singleSegmentGlobs = segGlobs
         self.absolutePrefixes = absPrefixes.sorted { $0.prefix < $1.prefix }
         self.complexPathGlobs = pathGlobs
+        terminalNames = Set(pathGlobs.compactMap(\.terminalLiteral))
+        var suffixes = Set<UInt8>()
+        var open = false
+        for glob in pathGlobs where glob.terminalLiteral == nil {
+            if case .wildcard(let pattern) = glob.tokens.last,
+               let byte = GlobSegmentMatcher.literalLastByte(pattern) {
+                suffixes.insert(byte)
+            } else {
+                open = true
+            }
+        }
+        terminalBytes = suffixes
+        hasOpenTerminal = open
     }
 
     /// Fast single-step exclusion check during top-down directory crawl where ancestor directories
@@ -197,11 +217,14 @@ public struct LauncherFileExclusions: Sendable, Equatable {
         if excludesRoot { return true }
         if excludedNames.contains(name) { return true }
         if isDirectory && excludedDirectoryNames.contains(name) { return true }
-        for glob in singleSegmentGlobs {
+        let last = name.utf8.last
+        var i = 0
+        while i < singleSegmentGlobs.count {
+            let glob = singleSegmentGlobs[i]
+            i += 1
             if glob.directoryOnly && !isDirectory { continue }
-            if GlobSegmentMatcher.matches(name[...], pattern: glob.pattern) {
-                return true
-            }
+            if let byte = glob.lastByte, byte != last { continue }
+            if GlobSegmentMatcher.matches(name[...], pattern: glob.pattern) { return true }
         }
         for entry in absolutePrefixes {
             if fullPath == entry.prefix {
@@ -210,8 +233,11 @@ public struct LauncherFileExclusions: Sendable, Equatable {
                 return true
             }
         }
-        guard !complexPathGlobs.isEmpty else { return false }
-        return matchesComplexGlobs(path: fullPath, isDirectory: isDirectory)
+        // During a top-down crawl an ancestor match has already pruned
+        // the branch. Only the child's name can complete a new match.
+        guard hasOpenTerminal || terminalNames.contains(name)
+                || (!terminalBytes.isEmpty && last.map(terminalBytes.contains) == true) else { return false }
+        return matchesComplexGlobs(segments: fullPath.split(separator: "/"), isDirectory: isDirectory)
     }
 
     /// Full-path exclusion check (including all ancestor segments) for Spotlight hits, recents, and root validation.
@@ -250,89 +276,61 @@ public struct LauncherFileExclusions: Sendable, Equatable {
         }
 
         guard !complexPathGlobs.isEmpty else { return false }
-        return matchesComplexGlobs(segments: segments, rawPath: trimmed, isDirectory: effectiveIsDir)
+        return matchesComplexGlobs(segments: segments, isDirectory: effectiveIsDir)
     }
 
-    private func matchesComplexGlobs(path: String, isDirectory: Bool?) -> Bool {
-        // Fast literal pre-check before splitting path into segments.
-        let runnable = complexPathGlobs.contains { glob in
-            glob.requiredLiterals.allSatisfy { path.contains($0) }
-        }
-        guard runnable else { return false }
-        let segments = path.split(separator: "/", omittingEmptySubsequences: true)
-        return matchesComplexGlobs(segments: segments, rawPath: path, isDirectory: isDirectory)
-    }
-
-    private func matchesComplexGlobs(segments: [Substring], rawPath: String, isDirectory: Bool?) -> Bool {
-        guard !segments.isEmpty else { return false }
-        for glob in complexPathGlobs {
-            guard glob.requiredLiterals.allSatisfy({ rawPath.contains($0) }) else { continue }
-            if Self.matchesPrefixOfPath(
-                segments: segments,
-                tokens: glob.tokens,
-                directoryOnlyAtTarget: glob.directoryOnly,
-                targetIsDirectory: isDirectory
-            ) {
-                return true
-            }
+    private func matchesComplexGlobs(segments: [Substring], isDirectory: Bool?) -> Bool {
+        var i = 0
+        while i < complexPathGlobs.count {
+            let glob = complexPathGlobs[i]
+            if Self.matchesSegments(segments, tokens: glob.tokens, prefix: true,
+                                    directoryOnly: glob.directoryOnly, isDirectory: isDirectory) { return true }
+            i += 1
         }
         return false
     }
 
-    /// Returns true if `tokens` matches `segments[0..<k]` for any `1 <= k <= segments.count`,
-    /// enforcing `directoryOnlyAtTarget` only when `k == segments.count`.
-    static func matchesPrefixOfPath(
-        segments: [Substring],
-        tokens: [PathToken],
-        directoryOnlyAtTarget: Bool,
-        targetIsDirectory: Bool?
+    /// Match whole path components. Only ** can consume an arbitrary number
+    /// of components, so retry the latest ** one component further on a miss.
+    /// Launcher patterns can end at an ancestor. Git rules must reach the leaf.
+    static func matchesSegments(
+        _ segments: [Substring], tokens: [PathToken], prefix: Bool = false,
+        directoryOnly: Bool = false, isDirectory: Bool? = nil
     ) -> Bool {
-        guard !tokens.isEmpty, !segments.isEmpty else { return false }
-        // DP over token index: `active[t]` means `tokens[0..<t]` has matched the current segment prefix.
-        var active = [Bool](repeating: false, count: tokens.count + 1)
-        active[0] = true
-        for t in 0..<tokens.count where active[t] {
-            if case .doubleStar = tokens[t] {
-                active[t + 1] = true
-            }
-        }
-
-        for segIdx in 0..<segments.count {
-            let seg = segments[segIdx]
-            var next = [Bool](repeating: false, count: tokens.count + 1)
-            for t in 0..<tokens.count where active[t] {
+        guard !segments.isEmpty, !tokens.isEmpty else { return false }
+        var i = 0
+        var t = 0
+        var star = -1
+        var retry = 0
+        while i < segments.count {
+            if t == tokens.count && prefix && i > 0 { return true }
+            if t < tokens.count {
                 switch tokens[t] {
                 case .doubleStar:
-                    next[t] = true
-                    next[t + 1] = true
-                case .literal(let lit):
-                    if seg == lit {
-                        next[t + 1] = true
+                    star = t
+                    retry = i
+                    t += 1
+                    continue
+                case .literal(let text):
+                    if segments[i] == text { i += 1; t += 1; continue }
+                case .wildcard(let pattern):
+                    if GlobSegmentMatcher.matches(segments[i], pattern: pattern) {
+                        i += 1
+                        t += 1
+                        continue
                     }
-                case .wildcard(let pat):
-                    if GlobSegmentMatcher.matches(seg, pattern: pat) {
-                        next[t + 1] = true
-                    }
                 }
             }
-            // Propagate zero-segment `**` transitions.
-            for t in 0..<tokens.count where next[t] {
-                if case .doubleStar = tokens[t] {
-                    next[t + 1] = true
-                }
-            }
-            active = next
-            if active[tokens.count] {
-                let isTarget = segIdx == segments.count - 1
-                if !isTarget || !directoryOnlyAtTarget || targetIsDirectory != false {
-                    return true
-                }
-            }
-            if !active.contains(true) {
-                return false
-            }
+            guard star >= 0 else { return false }
+            retry += 1
+            i = retry
+            t = star + 1
         }
-        return false
+        while t < tokens.count {
+            guard case .doubleStar = tokens[t] else { return false }
+            t += 1
+        }
+        return !directoryOnly || isDirectory != false
     }
 
     static func containsGlobMeta<S: StringProtocol>(_ text: S) -> Bool {
@@ -355,7 +353,17 @@ public struct LauncherFileExclusions: Sendable, Equatable {
 // MARK: - Single-Segment Wildcard Matcher (`*`, `?`, `[abc]`, `[a-z]`, `[!a-z]`, `\x`)
 
 enum GlobSegmentMatcher {
+    // The wildcard matcher compares Unicode scalars exactly. A trailing
+    // bracket, escape or wildcard does not guarantee any particular byte.
+    static func literalLastByte(_ pattern: String) -> UInt8? {
+        switch pattern.utf8.last {
+        case 0x2A, 0x3F, 0x5D, 0x5C: return nil
+        case let byte: return byte
+        }
+    }
+
     static func matches(_ text: Substring, pattern: String) -> Bool {
+        if let last = literalLastByte(pattern), last != text.utf8.last { return false }
         let s = Array(text.unicodeScalars)
         let p = Array(pattern.unicodeScalars)
         var si = 0
@@ -463,18 +471,30 @@ enum GlobSegmentMatcher {
 // MARK: - `.gitignore`, `.ignore`, and `.git/info/exclude` Rule Evaluation
 
 struct GitignoreRuleSet: Sendable {
-    struct Rule: Sendable {
+    final class Rule: Sendable {
         let isNegated: Bool
         let directoryOnly: Bool
-        let anchored: Bool
-        /// Fast path when `!anchored` and single segment without `/`.
+        let requiredPrefix: String?
+        /// Fast path for a single segment without `/`.
         let singleSegmentLiteral: String?
         let singleSegmentWildcard: String?
-        /// General token sequence anchored to `basePath` (prefixed with `.doubleStar` if unanchored).
+        /// General token sequence anchored to `basePath`.
         let tokens: [LauncherFileExclusions.PathToken]
+
+        init(isNegated: Bool, directoryOnly: Bool, singleSegmentLiteral: String? = nil,
+             singleSegmentWildcard: String? = nil, tokens: [LauncherFileExclusions.PathToken] = [],
+             requiredPrefix: String? = nil) {
+            self.isNegated = isNegated
+            self.directoryOnly = directoryOnly
+            self.singleSegmentLiteral = singleSegmentLiteral
+            self.singleSegmentWildcard = singleSegmentWildcard
+            self.tokens = tokens
+            self.requiredPrefix = requiredPrefix
+        }
     }
 
     let basePath: String
+    private let relativePrefix: String
     let rules: [Rule]
 
     var isEmpty: Bool { rules.isEmpty }
@@ -490,6 +510,7 @@ struct GitignoreRuleSet: Sendable {
     init(basePath: String, content: String) {
         let cleanBase = basePath.count > 1 && basePath.hasSuffix("/") ? String(basePath.dropLast()) : basePath
         self.basePath = cleanBase
+        relativePrefix = cleanBase == "/" ? "/" : cleanBase + "/"
 
         var parsed: [Rule] = []
         for rawLine in content.split(separator: "\n", omittingEmptySubsequences: true) {
@@ -541,19 +562,13 @@ struct GitignoreRuleSet: Sendable {
                     parsed.append(Rule(
                         isNegated: isNegated,
                         directoryOnly: directoryOnly,
-                        anchored: false,
-                        singleSegmentLiteral: nil,
-                        singleSegmentWildcard: body,
-                        tokens: []
+                        singleSegmentWildcard: body
                     ))
                 } else {
                     parsed.append(Rule(
                         isNegated: isNegated,
                         directoryOnly: directoryOnly,
-                        anchored: false,
-                        singleSegmentLiteral: body,
-                        singleSegmentWildcard: nil,
-                        tokens: []
+                        singleSegmentLiteral: body
                     ))
                 }
                 continue
@@ -573,14 +588,14 @@ struct GitignoreRuleSet: Sendable {
                     tokens.append(.literal(String(seg)))
                 }
             }
-            parsed.append(Rule(
-                isNegated: isNegated,
-                directoryOnly: directoryOnly,
-                anchored: true,
-                singleSegmentLiteral: nil,
-                singleSegmentWildcard: nil,
-                tokens: tokens
-            ))
+            let requiredPrefix: String?
+            if case .literal(let first) = tokens.first {
+                requiredPrefix = relativePrefix + first
+            } else {
+                requiredPrefix = nil
+            }
+            parsed.append(Rule(isNegated: isNegated, directoryOnly: directoryOnly,
+                               tokens: tokens, requiredPrefix: requiredPrefix))
         }
         self.rules = parsed
     }
@@ -588,69 +603,29 @@ struct GitignoreRuleSet: Sendable {
     /// Evaluates this file's rules on a single immediate or descendant target whose ancestors are already allowed.
     /// Returns `true` if ignored, `false` if negated (re-included), or `nil` if no rule matched.
     func decision(for targetPath: String, name: Substring, isDirectory: Bool) -> Bool? {
-        let relativePrefix = basePath == "/" ? "/" : basePath + "/"
-        guard targetPath.hasPrefix(relativePrefix) else { return nil }
-        let relSlice = targetPath.dropFirst(relativePrefix.count)
-        guard !relSlice.isEmpty else { return nil }
-
-        var relSegments: [Substring]?
-        var outcome: Bool?
-
-        for rule in rules {
+        guard targetPath.hasPrefix(relativePrefix), targetPath != relativePrefix else { return nil }
+        var segments: [Substring]?
+        // Last match wins, including negation. A rule reference is cheap even
+        // under -Onone, and relative components are needed only on a prefix hit.
+        var i = rules.count
+        while i > 0 {
+            i -= 1
+            let rule = rules[i]
             if rule.directoryOnly && !isDirectory { continue }
-
-            let matched: Bool
-            if let lit = rule.singleSegmentLiteral {
-                matched = (name == lit)
-            } else if let wild = rule.singleSegmentWildcard {
-                matched = GlobSegmentMatcher.matches(name, pattern: wild)
+            if let literal = rule.singleSegmentLiteral {
+                guard name == literal else { continue }
+            } else if let pattern = rule.singleSegmentWildcard {
+                guard GlobSegmentMatcher.matches(name, pattern: pattern) else { continue }
             } else {
-                let segs = relSegments ?? {
-                    let s = relSlice.split(separator: "/", omittingEmptySubsequences: true)
-                    relSegments = s
-                    return s
-                }()
-                matched = Self.matchesExactSegments(segs, tokens: rule.tokens)
-            }
-            if matched {
-                outcome = !rule.isNegated
-            }
-        }
-        return outcome
-    }
-
-    /// Matches `tokens` against the full `segments` array (since ancestor pruning is already handled step-by-step).
-    private static func matchesExactSegments(
-        _ segments: [Substring],
-        tokens: [LauncherFileExclusions.PathToken]
-    ) -> Bool {
-        guard !tokens.isEmpty, !segments.isEmpty else { return false }
-        var active = [Bool](repeating: false, count: tokens.count + 1)
-        active[0] = true
-        for t in 0..<tokens.count where active[t] {
-            if case .doubleStar = tokens[t] { active[t + 1] = true }
-        }
-
-        for seg in segments {
-            var next = [Bool](repeating: false, count: tokens.count + 1)
-            for t in 0..<tokens.count where active[t] {
-                switch tokens[t] {
-                case .doubleStar:
-                    next[t] = true
-                    next[t + 1] = true
-                case .literal(let lit):
-                    if seg == lit { next[t + 1] = true }
-                case .wildcard(let pat):
-                    if GlobSegmentMatcher.matches(seg, pattern: pat) { next[t + 1] = true }
+                if let prefix = rule.requiredPrefix, !targetPath.hasPrefix(prefix) { continue }
+                if segments == nil {
+                    segments = targetPath.dropFirst(relativePrefix.count).split(separator: "/")
                 }
+                guard let segments, LauncherFileExclusions.matchesSegments(segments, tokens: rule.tokens) else { continue }
             }
-            for t in 0..<tokens.count where next[t] {
-                if case .doubleStar = tokens[t] { next[t + 1] = true }
-            }
-            active = next
-            if !active.contains(true) { return false }
+            return !rule.isNegated
         }
-        return active[tokens.count]
+        return nil
     }
 
     /// Reads regular UTF-8 text files without materializing iCloud dataless placeholders or following symlinks.
@@ -788,13 +763,14 @@ struct GitignoreStack: Sendable {
     /// Evaluates whether a child `(name, fullPath, isDirectory)` is ignored by the active stack.
     func isExcluded(name: Substring, fullPath: String, isDirectory: Bool) -> Bool {
         guard !layers.isEmpty else { return false }
-        var excluded = false
-        for layer in layers {
-            if let decision = layer.decision(for: fullPath, name: name, isDirectory: isDirectory) {
-                excluded = decision
+        var i = layers.count
+        while i > 0 {
+            i -= 1
+            if let decision = layers[i].decision(for: fullPath, name: name, isDirectory: isDirectory) {
+                return decision
             }
         }
-        return excluded
+        return false
     }
 
     /// Builds the inherited stack from ancestors of `rootPath` (e.g. when a crawl scope is a subdirectory inside a Git repository).
