@@ -72,7 +72,9 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         window.title = L10n.text("欢迎使用 Asky", table: .onboarding)
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        SettingsWindow.hideStandardWindowButtons(on: window)
+        for type: NSWindow.ButtonType in [.closeButton, .miniaturizeButton, .zoomButton] {
+            window.standardWindowButton(type)?.isHidden = true
+        }
         window.backgroundColor = .clear
         window.isOpaque = false
         window.isReleasedWhenClosed = false

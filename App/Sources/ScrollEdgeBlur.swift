@@ -126,12 +126,12 @@ struct ScrollEdgeFade: Equatable, Sendable {
                   header: header, footer: footer, fadeEnd: fadeEnd, compact: compact)
     }
 
-    func stops(height: CGFloat) -> [Gradient.Stop] {
+    func stops(height: CGFloat, clearTop: CGFloat = 0) -> [Gradient.Stop] {
         let height = max(1, height)
         let start = max(0, height - bottom)
         let end = min(start, top)
         var stops: [Gradient.Stop] = end > 0 ? ScrollEdgeFadeCurve.topHeaderStops(
-            height: height, clearEnd: min(end, blurSpec.topFadeEnd * 0.06), fadeEnd: end
+            height: height, clearEnd: min(end, max(clearTop, blurSpec.topFadeEnd * 0.06)), fadeEnd: end
         ) : [.init(color: .black, location: 0)]
         if bottom > 0 {
             stops += ScrollEdgeFadeCurve.bottomFooterStops(
@@ -146,10 +146,11 @@ struct ScrollEdgeFade: Equatable, Sendable {
 }
 
 extension View {
-    func scrollEdgeFade(_ fade: ScrollEdgeFade) -> some View {
+    func scrollEdgeFade(_ fade: ScrollEdgeFade, clearTop: CGFloat = 0) -> some View {
         mask {
             GeometryReader { geometry in
-                LinearGradient(stops: fade.stops(height: geometry.size.height), startPoint: .top, endPoint: .bottom)
+                LinearGradient(stops: fade.stops(height: geometry.size.height, clearTop: clearTop),
+                               startPoint: .top, endPoint: .bottom)
             }
         }
         .overlay {

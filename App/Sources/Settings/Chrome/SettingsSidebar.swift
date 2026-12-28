@@ -21,6 +21,9 @@ private struct SettingsChromeObserver: View {
 
 /// Grouped navigation and global search (⌘F).
 struct SettingsSidebar: View {
+    #if DEBUG
+    static var onSearchFrame: ((CGRect) -> Void)?
+    #endif
     private static let searchBottomPadding: CGFloat = 10
     private static let headerInset = SettingsMetrics.headerHeight + SettingsMetrics.controlHeight + searchBottomPadding
 
@@ -72,7 +75,8 @@ struct SettingsSidebar: View {
                     .background(ScrollIndicatorProbe(target: indicatorTarget))
                     .settingsScrollContent(fade: $fade, header: Self.headerInset)
                 }
-                .scrollEdgeFade(fade)
+                // Keep scrolled labels out of the traffic lights and the transparent search field.
+                .scrollEdgeFade(fade, clearTop: Self.headerInset - Self.searchBottomPadding)
                 .settingsScrollIndicator(topInset: Self.headerInset, target: indicatorTarget)
                 .id(isSearching)
             }
@@ -111,14 +115,8 @@ struct SettingsSidebar: View {
     private var header: some View {
         @Bindable var routerBinding = app.settingsRouter
         return VStack(spacing: 0) {
-            Text(NSLocalizedString("Settings", comment: ""))
-                .font(.system(size: SettingsMetrics.pageTitleSize, weight: .medium))
-                .foregroundStyle(ThemeColor.kText)
-                .lineLimit(1)
-                .padding(.horizontal, 18)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(height: SettingsMetrics.headerHeight)
-                .allowsHitTesting(false)
+            // The native titlebar buttons sit above this draggable area.
+            Color.clear.frame(height: SettingsMetrics.headerHeight).allowsHitTesting(false)
 
             SettingsSearchField(
                 query: $routerBinding.searchQuery,
@@ -127,7 +125,10 @@ struct SettingsSidebar: View {
                 identifier: "settings-global-search",
                 surface: .settings
             )
-            .padding(.horizontal, 12)
+            #if DEBUG
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { Self.onSearchFrame?($0) }
+            #endif
+            .padding(.horizontal, SettingsMetrics.headerEdgeInset)
             .padding(.bottom, Self.searchBottomPadding)
             .onSubmit {
                 if let first = searchResults.first { openResult(first) }

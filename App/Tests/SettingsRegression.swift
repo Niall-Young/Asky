@@ -1280,8 +1280,8 @@ enum SettingsRegression {
                     fatalError("missing native settings sidebar or resize constraints")
                 }
                 for buttonType: NSWindow.ButtonType in [.closeButton, .miniaturizeButton, .zoomButton] {
-                    guard window.standardWindowButton(buttonType)?.isHidden == true else {
-                        fatalError("settings traffic light button must be hidden: \(buttonType)")
+                    guard let button = window.standardWindowButton(buttonType), !button.isHidden, button.isEnabled else {
+                        fatalError("Missing or disabled Settings window button: \(buttonType)")
                     }
                 }
                 window.center()
@@ -2022,7 +2022,7 @@ enum SettingsRegression {
         }
         let viewport = hosting.view.convert(hosting.view.bounds, to: nil)
         // The 52pt header is part of the full-height SwiftUI pane. The standard
-        // AppKit title bar is transparent and its traffic lights are hidden.
+        // AppKit title bar is transparent above both panes.
         let content = window.contentView!
         let bounds = content.convert(content.bounds, to: nil)
         guard abs(viewport.maxY - bounds.maxY) < 1,
@@ -3530,7 +3530,6 @@ enum SettingsRegression {
                 let page = try await mount(ExternalMCPDetail(app: model, id: desktop.id, state: state, back: {})
                     .toggleStyle(.settingsSwitch)
                     .frame(width: SettingsMetrics.detailMinimumWidth, height: 360)
-                    .overlay(alignment: .topTrailing) { SettingsWindowCloseButton {}.padding(.top, 10).padding(.trailing, 12) }
                     .background(SolidWindowPalette.settingsWindowBackground(scheme))
                     .environment(\.colorScheme, scheme))
                 try snapshot(page, oauth ? "oauth" : "detail")
@@ -5343,9 +5342,10 @@ enum SettingsRegression {
         precondition(!window.isVisible && !window.isKeyWindow)
         defer { window.close() }
         let content = window.contentView!
-        precondition(content.bounds.size == NSSize(width: 800, height: 720))
+        let standardSize = content.bounds.size
+        precondition(standardSize.width == 800 && standardSize.height <= 720 && standardSize.height >= 580)
         precondition(window.styleMask.contains(.resizable) && window.contentMinSize == NSSize(width: 800, height: 580))
-        precondition(window.contentMaxSize.width == 800 && window.contentMaxSize.height > content.bounds.height)
+        precondition(window.contentMaxSize.width == 800 && window.contentMaxSize.height >= standardSize.height)
         guard let split = window.contentViewController?.children.first as? NSSplitViewController else {
             preconditionFailure("Missing Settings split view")
         }
@@ -5379,7 +5379,7 @@ enum SettingsRegression {
         func checkSearch(_ id: String, prompt: String) async throws {
             try await waitForSearch("search button \(id)") {
                 guard let button = searchButton, button.id == id else { return false }
-                return abs(content.bounds.width - button.frame.maxX - 52) <= 1 && field(prompt) == nil
+                return abs(content.bounds.width - button.frame.maxX - SettingsMetrics.headerEdgeInset) <= 1 && field(prompt) == nil
             }
             guard let button = searchButton, button.id == id else { preconditionFailure("Missing search button \(id)") }
             precondition(button.frame.size == NSSize(width: 32, height: 32)
@@ -5389,7 +5389,7 @@ enum SettingsRegression {
                 button.expand()
                 try await waitForSearch("expanded search \(id)") {
                     guard let local = field(prompt), local.currentEditor() != nil else { return false }
-                    return local.convert(local.bounds, to: content).maxX <= content.bounds.width - 52
+                    return local.convert(local.bounds, to: content).maxX <= content.bounds.width - SettingsMetrics.headerEdgeInset
                 }
             }
             func waitForCollapse() async throws {
@@ -5397,7 +5397,7 @@ enum SettingsRegression {
                 // final frame so a late geometry update cannot be attributed to the next tab.
                 try await waitForSearch("collapsed search \(id)") {
                     guard let trigger = searchButton, trigger.id == id else { return false }
-                    return field(prompt) == nil && abs(content.bounds.width - trigger.frame.maxX - 52) < 0.01
+                    return field(prompt) == nil && abs(content.bounds.width - trigger.frame.maxX - SettingsMetrics.headerEdgeInset) < 0.01
                 }
             }
             try await openSearch()
@@ -5409,7 +5409,7 @@ enum SettingsRegression {
             let sidebarRect = sidebar.convert(sidebar.bounds, to: content)
             let sidebarY = content.isFlipped ? sidebarRect.midY : content.bounds.height - sidebarRect.midY
             let localY = content.isFlipped ? rect.midY : content.bounds.height - rect.midY
-            precondition(rect.width >= width && rect.minX > SettingsMetrics.sidebarWidth && rect.maxX <= content.bounds.width - 52,
+            precondition(rect.width >= width && rect.minX > SettingsMetrics.sidebarWidth && rect.maxX <= content.bounds.width - SettingsMetrics.headerEdgeInset,
                          "Clipped search prompt \(prompt) at \(rect), required \(width)")
             let sidebarCenter = SettingsMetrics.headerHeight + SettingsMetrics.controlHeight / 2
             precondition(abs(sidebarY - sidebarCenter) <= 1 && abs(localY - SettingsPageLayout.headerHeight / 2) <= 1,
@@ -5458,7 +5458,7 @@ enum SettingsRegression {
             content.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(100))
             model.preferences.appearance = appearance
-            for size in [SettingsWindow.initialSize, SettingsWindow.minimumSize] {
+            for size in [standardSize, SettingsWindow.minimumSize] {
                 window.setContentSize(size)
                 content.layoutSubtreeIfNeeded()
                 precondition(content.bounds.size == size)

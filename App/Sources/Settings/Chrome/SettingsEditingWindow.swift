@@ -17,7 +17,7 @@ extension NSWindow {
 
 /// End editing before dispatching an outside click, preserving the clicked control's action.
 @MainActor
-final class SettingsEditingWindow: NSWindow {
+class SettingsEditingWindow: NSWindow {
     var onFocusSearch: (() -> Void)?
     #if DEBUG
     var onReturn: (() -> Void)?

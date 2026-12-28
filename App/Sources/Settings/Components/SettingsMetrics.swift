@@ -14,6 +14,7 @@ enum SettingsMetrics {
 
     // MARK: Page & Card Layout
     static let headerHeight: CGFloat = 52
+    static let headerEdgeInset: CGFloat = 12
     static let contentHorizontalPadding: CGFloat = 24
     static let contentTopSpacing: CGFloat = 16
     static let contentBottomSpacing: CGFloat = 24

@@ -114,11 +114,6 @@ final class SettingsSubpageChrome {
     private(set) var resetCount = 0
     private var titleStack: [(id: UUID, depth: Int, title: String)] = []
     var onTitleChange: ((String?) -> Void)?
-    var onClose: (() -> Void)?
-
-    func closeWindow() {
-        onClose?()
-    }
 
     func pushTitle(id: UUID, title: String, depth: Int = .max) {
         if let index = titleStack.firstIndex(where: { $0.id == id }) {
@@ -149,23 +144,6 @@ final class SettingsSubpageChrome {
 /// Transparent background drag area so empty header space drags the Settings window.
 struct SettingsTitlebarDragArea: View {
     var body: some View { WindowSnapDragArea(placement: .settings) }
-}
-
-/// Circular close button pinned to the top-right of the Settings header.
-struct SettingsWindowCloseButton: View {
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(mingCute: "xmark", size: 16)
-                .foregroundStyle(ThemeColor.kIconSubtle)
-                .frame(width: 32, height: 32)
-        }
-        .buttonStyle(GlassCircleButtonStyle())
-        .help(NSLocalizedString("关闭", comment: ""))
-        .accessibilityLabel(NSLocalizedString("关闭", comment: ""))
-        .accessibilityIdentifier("settings-window-close")
-    }
 }
 
 /// Shared metrics for Settings pages whose content scrolls beneath a pinned header.
@@ -327,12 +305,7 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
                             .accessibilityLabel(iconAction.title)
                             .accessibilityIdentifier(iconAction.identifier)
                     }
-                    if search != nil || iconAction != nil {
-                        // The window owns the close button, 12 pt from the trailing edge.
-                        SettingsTitlebarDragArea().frame(width: 8 + SettingsMetrics.controlHeight + 12)
-                    } else if moduleHeader == nil {
-                        SettingsTitlebarDragArea().frame(width: 56)
-                    }
+                    SettingsTitlebarDragArea().frame(width: SettingsMetrics.headerEdgeInset)
                 }
                 .frame(height: SettingsPageLayout.headerHeight)
             }
@@ -371,8 +344,7 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
                 header.frame(maxWidth: .infinity)
                 SettingsCompactModuleTitle(
                     title: moduleHeader.title,
-                    scroll: scroll,
-                    trailingPadding: search == nil && iconAction == nil ? 56 : 12
+                    scroll: scroll
                 )
             }
         } else {
@@ -385,7 +357,6 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
 private struct SettingsCompactModuleTitle: View {
     let title: String
     let scroll: SettingsPageScrollState
-    let trailingPadding: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -399,7 +370,7 @@ private struct SettingsCompactModuleTitle: View {
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.leading, SettingsMetrics.contentHorizontalPadding)
-            .padding(.trailing, trailingPadding)
+            .padding(.trailing, SettingsMetrics.headerEdgeInset)
             .opacity(progress)
             .offset(y: reduceMotion ? 0 : 3 * (1 - progress))
             .accessibilityAddTraits(.isHeader)
