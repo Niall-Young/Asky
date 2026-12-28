@@ -117,7 +117,7 @@ brew install --cask niall-young/asky/asky
 也可从 [Releases](https://github.com/Niall-Young/Asky/releases) 下载 DMG，将 Asky 拖入「应用程序」。发行版经开发者签名和 Apple 公证，内置自动更新，安装更新前校验 SHA-256 和签名。
 
 1. **唤起**　从菜单栏或按 `⌥Space` 打开搜索，输入应用名并按 `Return`。
-2. **授权**　按需为自动粘贴和窗口管理开启辅助功能，为截图开启屏幕录制权限。
+2. **授权**　「设置 › 系统权限」按开启状态分组。点击「去授权」，按需为自动粘贴和窗口管理开启辅助功能，为截图开启屏幕录制权限。
 3. **快捷键**　在「设置 › 快捷键」录制组合键或双击修饰键，也可自定义指令词。
 4. **AI（可选）**　在「设置 › 智能 › 模型配置」连接已登录的本机 CLI 或模型服务。
 
@@ -319,7 +319,7 @@ brew install --cask niall-young/asky/asky
 Or download the DMG from [Releases](https://github.com/Niall-Young/Asky/releases) and drag Asky into Applications. The developer signs each release and Apple notarizes it. The built-in updater verifies the SHA-256 checksum and developer signature before installation.
 
 1. **Launch** from the menu bar or press `⌥Space`, type an app name, and press `Return`.
-2. **Grant permissions** as needed. Accessibility enables auto-paste and window management. Screen Recording enables capture.
+2. **Grant permissions** in Settings › System Permissions, where permissions are grouped by status. Click Grant Access as needed. Accessibility enables auto-paste and window management. Screen Recording enables capture.
 3. **Set shortcuts** in Settings › Shortcuts. Record a key combination, double-tap a modifier, or customize command aliases.
 4. **Connect AI (optional)** in Settings › Intelligence › Model Configuration with a signed-in CLI or a model provider.
 

@@ -1704,6 +1704,13 @@ enum SettingsRegression {
             .fullDiskAccess: .systemSetting(.privacyFullDiskAccess),
         ]
         precondition(Set(requests.keys) == Set(PermissionSettingsModel.permissions))
+        let symbols = requests.keys.map { PermissionOverviewRow.symbol(for: $0) }
+        precondition(Set(symbols).count == 9)
+        for symbol in symbols {
+            guard let asset = MingCute.assets[symbol], let image = NSImage(named: asset),
+                  image.isValid, image.isTemplate else { fatalError("Missing permission icon: " + symbol) }
+            print("Loaded template " + asset)
+        }
         for (permission, request) in requests {
             let artwork = LauncherSystemArtwork.permission(permission)
             precondition(artwork.request == request)

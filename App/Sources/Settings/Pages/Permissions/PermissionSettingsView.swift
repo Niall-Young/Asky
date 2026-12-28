@@ -7,7 +7,10 @@ import ToolService
 /// Keep older asynchronous reads from overwriting the result of a user request.
 @MainActor @Observable
 final class PermissionSettingsModel {
-    static let permissions = SystemPermission.allCases.filter { $0 != .notifications }
+    static let corePermissions: [SystemPermission] = [.accessibility, .screenRecording]
+    static let permissions = corePermissions + SystemPermission.allCases.filter {
+        $0 != .notifications && !corePermissions.contains($0)
+    }
     // Full Disk Access opens chat.db. Skip it during periodic polling.
     static let pollingPermissions = permissions.filter { $0 != .fullDiskAccess }
     // Rows observe only their own slot, including when a background sweep finishes.
@@ -114,6 +117,27 @@ final class PermissionSettingsModel {
     }
 }
 
+extension PermissionState {
+    fileprivate var isEnabled: Bool { self == .authorized || self == .perTarget }
+}
+
+struct PermissionGroup: Identifiable {
+    let enabled: Bool
+    let permissions: [SystemPermission]
+    var id: Bool { enabled }
+
+    @MainActor
+    static func groups(in snapshot: PermissionSettingsModel.Snapshot, firstRows: Bool = false) -> [Self] {
+        let permissions = PermissionSettingsModel.permissions
+        let rows = permissions.prefix(firstRows ? 3 : permissions.count)
+        let grouped = Dictionary(grouping: rows) { snapshot[$0]?.isEnabled == true }
+        let needsCore = PermissionSettingsModel.corePermissions.contains { snapshot[$0]?.isEnabled == false }
+        return [!needsCore, needsCore].compactMap { enabled in
+            grouped[enabled].map { Self(enabled: enabled, permissions: $0) }
+        }
+    }
+}
+
 struct PermissionSettingsView: View {
     @Bindable var app: AppModel
     @State private var refreshing = false
@@ -127,18 +151,16 @@ struct PermissionSettingsView: View {
             isDisabled: model.requesting != nil
         ) { Task { await refresh(userInitiated: true) } }
         SettingsPageScaffold(tab: .permissions, iconAction: refreshAction) {
+            let groups = PermissionGroup.groups(in: model.states, firstRows: preparation == .firstRows)
             SettingsForm {
-                Section {
-                    let permissions = PermissionSettingsModel.permissions
-                    ForEach(permissions.prefix(preparation == .firstRows ? 3 : permissions.count)) { permission in
-                        PermissionSettingsRow(permission: permission, model: model, toast: app.settingsToast)
-                    }
-                } header: {
-                    SettingsListHeader(title: NSLocalizedString("系统权限", comment: "")) {
-                        if model.states.hasPendingStates {
-                            Text(NSLocalizedString("正在检查…", comment: ""))
-                                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                                .foregroundStyle(ThemeColor.kTextSubtlest)
+                ForEach(groups) { group in
+                    Section {
+                        ForEach(group.permissions) { permission in
+                            PermissionOverviewRow(permission: permission, model: model, toast: app.settingsToast)
+                        }
+                    } header: {
+                        if groups.count > 1 {
+                            Text(group.enabled ? L10n.text("已开启") : L10n.text("未开启"))
                         }
                     }
                 }
@@ -239,15 +261,69 @@ extension LauncherSystemArtwork {
     }
 }
 
+struct PermissionOverviewRow: View {
+    let permission: SystemPermission
+    let model: PermissionSettingsModel
+    let toast: SettingsToastModel
+    @Environment(\.colorScheme) private var scheme
+
+    static func symbol(for permission: SystemPermission) -> String {
+        switch permission {
+        case .accessibility: "hand.draw"
+        case .screenRecording: "display"
+        case .calendar: "calendar"
+        case .reminders: "checklist"
+        case .contacts: "person.crop.circle"
+        case .microphone: "mic"
+        case .speechRecognition: "waveform"
+        case .automation: "gearshape"
+        case .fullDiskAccess: "storage"
+        case .notifications: "app.badge"
+        }
+    }
+
+    var body: some View {
+        let tile = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        HStack(spacing: SettingsMetrics.listIconSpacing) {
+            SettingsListGlyph(symbol: Self.symbol(for: permission))
+                .frame(width: 28, height: 28)
+                .background(.white.opacity(scheme == .dark ? 0.07 : 1), in: tile)
+                .overlay(tile.strokeBorder(scheme == .dark ? .white.opacity(0.14) : .black.opacity(0.1),
+                                           lineWidth: 0.5))
+            Text(permission.title).lineLimit(1)
+            Spacer(minLength: 0)
+            if let state = model.states[permission] {
+                if state.isEnabled {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(state == .authorized ? ThemeColor.kTextPositive : ThemeColor.kTextSubtlest)
+                            .opacity(0.8)
+                            .frame(width: 6, height: 6)
+                        Text(state == .authorized ? L10n.text("已授权") : L10n.text("按需授权"))
+                            .font(.system(size: SettingsMetrics.sectionHeaderSize))
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                    }
+                    .fixedSize()
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(L10n.text(state.rawValue))
+                    .accessibilityIdentifier("permission-status-" + permission.id)
+                } else {
+                    PermissionGrantButton(permission: permission, state: state, model: model, toast: toast,
+                                          reserveLoadingSpace: true)
+                }
+            }
+        }
+    }
+}
+
 struct PermissionSettingsRow: View {
     let permission: SystemPermission
     let model: PermissionSettingsModel
     let toast: SettingsToastModel
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let state = model.states[permission]
-        let trailingBadge = state == .authorized || state == .perTarget
+        let trailingBadge = state?.isEnabled == true
         HStack(spacing: 0) {
             LauncherSystemArtwork.permission(permission)
                 .settingsListIcon()
@@ -255,13 +331,27 @@ struct PermissionSettingsRow: View {
             PermissionSettingsLabel(title: permission.title, state: state, trailingBadge: trailingBadge)
             if let state, !trailingBadge {
                 Spacer(minLength: 8)
-                SettingsButton(L10n.text("去授权"),
-                               isLoading: model.requesting == permission ? true : nil) {
-                    grant(from: state)
-                }
-                .disabled(model.requesting != nil)
+                PermissionGrantButton(permission: permission, state: state, model: model, toast: toast)
             }
         }
+    }
+}
+
+private struct PermissionGrantButton: View {
+    let permission: SystemPermission
+    let state: PermissionState
+    let model: PermissionSettingsModel
+    let toast: SettingsToastModel
+    var reserveLoadingSpace = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let loading = model.requesting == permission
+        SettingsButton(L10n.text("去授权"), isLoading: reserveLoadingSpace || loading ? loading : nil) {
+            grant(from: state)
+        }
+        .disabled(model.requesting != nil)
+        .accessibilityIdentifier("permission-grant-" + permission.id)
     }
 
     private func grant(from state: PermissionState) {

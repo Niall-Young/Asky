@@ -1072,6 +1072,7 @@
 "%d 项快速链接" = "%d enlaces rápidos";
 "%d 项文本片段" = "%d fragmentos de texto";
 "已开启" = "Activado";
+"未开启" = "Desactivado";
 "已关闭" = "Desactivado";
 "配置备份" = "Copia de seguridad";
 "导出配置" = "Exportar configuración";

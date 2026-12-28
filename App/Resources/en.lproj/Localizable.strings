@@ -1072,6 +1072,7 @@
 "%d 项快速链接" = "%d Quicklinks";
 "%d 项文本片段" = "%d Snippets";
 "已开启" = "Enabled";
+"未开启" = "Disabled";
 "已关闭" = "Disabled";
 "配置备份" = "Configuration Backup";
 "导出配置" = "Export Settings";

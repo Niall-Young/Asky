@@ -147,6 +147,8 @@ enum MingCute {
         "lock": "MingCute-lock",
         "macwindow": "MingCute-web",
         "macwindow.on.rectangle": "MingCute-restore",
+        "mic": "MingCute-mic",
+        "storage": "MingCute-storage",
         "mic.slash": "MingCute-mic_off",
         "minus.magnifyingglass": "MingCute-zoom_out",
         "moon.fill": "MingCute-moon",
