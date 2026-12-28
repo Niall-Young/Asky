@@ -84,6 +84,7 @@ if "--menu-search" in sys.argv:
 test_files = [root / "App/Tests" / test_source]
 if test_source == "LauncherWindowRegression.swift":
     test_files.append(root / "App/Tests/GlobalPreviewRegression.swift")
+    test_files.append(root / "App/Tests/PreviewZoomRegression.swift")
 _, link_args = built_app_link_args(root, derived_data, products, sources, test_files)
 command += link_args
 artifacts = derived_data / "LauncherRegression" if "ASKY_DERIVED_DATA" in os.environ else root / "build"
@@ -115,7 +116,7 @@ if "--plugin-ui" in sys.argv:
         subprocess.run([root / "PluginSDK/bin/asky-plugin.mjs", "build", root / "examples/plugins" / example], check=True)
     shutil.copytree(products / "Asky.app/Contents/XPCServices", bundle / "XPCServices", dirs_exist_ok=True)
     subprocess.run(["codesign", "--force", "-s", "-", str(bundle.parent)], check=True)
-if "--deep-links" in sys.argv or "--menu-scroll" in sys.argv or "--forms" in sys.argv:
+if "--deep-links" in sys.argv or "--menu-scroll" in sys.argv or "--forms" in sys.argv or ("--file-preview" in sys.argv and "--offscreen" in sys.argv):
     with tempfile.TemporaryDirectory(prefix="Asky-Link-") as home:
         environment.update(ASKY_ISOLATED_CREDENTIALS="1", HOME=home, CFFIXED_USER_HOME=home, TMPDIR=home)
         subprocess.run([str(executable), *sys.argv[1:]], env=environment, cwd=root, check=True, timeout=180)

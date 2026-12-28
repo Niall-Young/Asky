@@ -1,5 +1,5 @@
 ---
-description: Use when styling back buttons, date and time pickers, Settings headers, rows and inputs, Launcher search bars, scrolling viewports, two-column detail panes, link results, form layouts and checkboxes, labeled buttons, AI chat cards and composer slots, the chat avatar badge, or the user-selected brand color.
+description: Use when styling back buttons, date and time pickers, Settings headers, rows and inputs, Launcher search bars, scrolling viewports, three-part headers and footers, two-column detail panes, link results, form layouts and checkboxes, labeled buttons, AI chat cards and composer slots, the chat avatar badge, or the user-selected brand color.
 ---
 
 Back chevrons keep their rectangular hit area and accessibility label. Hover must leave every pixel unchanged. Keep hover feedback on ordinary actions such as Cancel and Save.
@@ -11,6 +11,8 @@ When a create or edit form exists in the Launcher, open that form from Settings.
 In side-by-side form rows, center the label on the first line of the control, including its top inset. Keep labels vertically centered beside single-line controls. Use `LabeledContent` inside `.alignHorizontalFormLabels()` so each column or dialog group sizes its leading label column to the widest visible label, capped at 45% of the available width. Recompute after localization or visibility changes. Leave vertical fields, spaced Settings list rows and trailing statistics alone.
 
 In Launcher creation forms, keep only the back button in the top-left header (omit command icons and titles in form chrome), keep the 36 × 36 circular app menu button on the bottom-left of the footer, and place the exit (`Esc`), optional Ask AI, and completion actions together on the bottom-right. Keep the footer menu and trailing actions equally inset from the window edges with `GlassWindowLayout.edgeInset`. Never move Cancel or Save to match the narrower editor columns. Use `SettingsChoice` for type selectors. Keep labels aligned with the first row and field widths stable as rows are added or removed.
+
+In three-part bars, center the middle control on the full bar with an overlay or ZStack. Use the measured gap between edge actions only to prevent collisions. In image previews, keep both outer actions at `GlassWindowLayout.edgeInset` even when expanded. Keep the zoom buttons equal in size and the percentage in a fixed-width slot. Check window and label centers within 0.5 pt with `--file-preview --offscreen` and `--composer-model`.
 
 For contact phone numbers and email addresses, place each group's Add button beside the group label, above the first input row. Align it with the leading edge of the fields. Use a translucent neutral fill and match the fields' border and corner radius. Leave 12 pt between the button and the first row and between subsequent rows. Align the trailing edge of each input with the job title field. Place a neutral `trash` button outside the field so it does not reduce the input width.
 

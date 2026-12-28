@@ -101,7 +101,7 @@ enum LocalShortcutsRegression {
                 state.isMenuPresented = open
                 let measure = ImageRenderer(content: bar)
                 measure.proposedSize = ProposedViewSize(width: width, height: 56)
-                precondition(measure.cgImage?.width == Int(min(750, width)))
+                precondition(measure.cgImage?.width == Int(width))
             }
             state.isMenuPresented = false
         }

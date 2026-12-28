@@ -86,6 +86,73 @@ enum GlobalPreviewRegression {
         try await checkChrome()
         try await checkTable(app)
         precondition(!NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
+        precondition(Keychain.systemOperationCount == 0)
+        print("Offscreen file preview system Keychain operations=\(Keychain.systemOperationCount)")
+    }
+
+    static func checkZoom(_ app: AppModel, image: URL, clipboardImage: URL) async throws {
+        AXUIElementSetAttributeValue(AXUIElementCreateApplication(getpid()), "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+        let preview = ContentPreviewWindow.quick
+        let owner = LauncherPanel()
+        owner.setContentSize(CGSize(width: 750, height: 480))
+        preview.bindShortcuts(to: app)
+        preview.show(file: .image(image), label: image.lastPathComponent, from: owner,
+                     shortcut: app.preferences.shortcut(.launcherPreview), onBlur: {})
+        defer {
+            preview.dismiss(from: owner)
+            preview.window = nil
+        }
+        let panel = preview.window!
+        func settle(_ window: NSWindow) async throws {
+            for _ in 0..<4 {
+                window.contentView?.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(80))
+            }
+        }
+        try await settle(panel)
+        PreviewZoomRegression.check(panel, "quick")
+        preview.toggleExpand()
+        try await settle(panel)
+        precondition(preview.isExpanded)
+        PreviewZoomRegression.check(panel, "expanded")
+        preview.toggleExpand()
+        try await settle(panel)
+        for width: CGFloat in [500, 320] {
+            panel.setContentSize(CGSize(width: width, height: 480))
+            try await settle(panel)
+            PreviewZoomRegression.check(panel, "narrow", narrow: true)
+        }
+
+        preview.dismiss(from: owner)
+        preview.window = nil
+        let item = ClipboardItem(kind: .image, filePath: clipboardImage.path, byteSize: try Data(contentsOf: clipboardImage).count,
+                                 contentHash: "preview")
+        guard let file = PreviewFile(clipboardItem: item) else { fatalError("Missing clipboard preview") }
+        preview.show(ClipboardController.previewPayload(for: item, file: file), from: owner,
+                     shortcut: app.preferences.shortcut(.clipboardPreview), onBlur: {})
+        let clipboardPanel = preview.window!
+        try await settle(clipboardPanel)
+        PreviewZoomRegression.check(clipboardPanel, "clipboard")
+
+        let state = PreviewChromeState(origin: .chat)
+        state.configure(title: image.lastPathComponent, file: .image(image))
+        state.appMenuActions = .standard(app: app)
+        let previewView = PreviewWindowChrome(title: state.title, chromeState: state, perform: { _ in }, close: {}) {
+            PreviewImage(image: NSImage(contentsOf: image)!, label: state.title, zoomState: state.zoom)
+        }
+        let host = NSHostingView(rootView: previewView)
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 751, height: 560),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        defer { window.contentView = nil }
+        for scale: CGFloat in [0.5, 1, 2, 6] {
+            // Include a two-digit label without changing the product's 100% minimum zoom.
+            state.zoom.scale = scale
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(120))
+            PreviewZoomRegression.check(window, "chat \(state.zoom.percentage)")
+        }
     }
 
     private static func checkChrome() async throws {
