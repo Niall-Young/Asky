@@ -464,8 +464,24 @@ private enum LauncherFormRegression {
         model.execute(create, action: .open)
         guard case .script(let script) = model.activeForm, !script.direct else { throw CocoaError(.coderValueNotFound) }
         script.draft.title = "Draft"
-        script.draft.script = #"printf '%s' "$1""#
+        func checkTabOrder(_ order: [ScriptForm.Field]) {
+            precondition(script.focus == .source)
+            for next in order + [.source] {
+                precondition(press(kVK_Tab) && script.focus == next)
+            }
+            for previous in order.reversed() + [.source] {
+                precondition(press(kVK_Tab, .shift) && script.focus == previous)
+            }
+        }
+        script.draft.script = "echo OK"
+        checkTabOrder([.name, .interpreter, .output, .keyword, .hint, .directory])
+        script.draft.script = "#!/bin/sh\necho OK"
+        checkTabOrder([.name, .output, .keyword, .hint, .directory])
         script.draft.argumentPlaceholder = "Value"
+        script.draft.script = "#!/usr/bin/env python3\nimport sys\nprint(sys.argv[1])"
+        checkTabOrder([.name, .output, .keyword, .hint, .directory, .argument])
+        script.draft.script = #"printf '%s' "$1""#
+        checkTabOrder([.name, .interpreter, .output, .keyword, .hint, .directory, .argument])
         script.argument = "a & b"
         script.test()
         for _ in 0..<100 where script.testing { try await Task.sleep(for: .milliseconds(50)) }

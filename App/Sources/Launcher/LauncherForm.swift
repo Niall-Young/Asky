@@ -241,10 +241,11 @@ struct LauncherEditorField<Field: Hashable>: View {
     @Binding var text: String
     let focus: FocusState<Field?>.Binding
     let index: Field
+    var labelSpacing: CGFloat = 8
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: labelSpacing) {
             Text(title).frame(minHeight: 18)
             TextField(title, text: $text, prompt: Text(prompt).foregroundStyle(ThemeColor.kTextSubtlest))
                 .labelsHidden()

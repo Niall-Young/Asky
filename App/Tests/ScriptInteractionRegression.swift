@@ -185,7 +185,6 @@ extension ScriptCommandsRegression {
         }
         try await fill("script-name", "Original", in: card)
         try await fill("script-hint", "Enter value", in: card)
-        try await fill("script-argument", "test 123", in: card)
         let source = try await waitFor("script source") { form.editor }
         precondition(source.font?.isFixedPitch == true)
         panel.makeFirstResponder(source)
@@ -205,6 +204,13 @@ extension ScriptCommandsRegression {
             """#
         source.insertText(code, replacementRange: NSRange(location: 0, length: source.string.utf16.count))
         try await Task.sleep(for: .milliseconds(100))
+        try await fill("script-argument", "test 123", in: card)
+        let inputs = descendants(NSTextField.self, in: card).filter(\.isEditable)
+        let argument = inputs.first { $0.stringValue == "test 123" }!
+        let directory = inputs.first { ($0.placeholderAttributedString?.string ?? $0.placeholderString) == "~" }!
+        let dir = directory.convert(directory.bounds, to: card)
+        let arg = argument.convert(argument.bounds, to: card)
+        precondition(arg.minX == dir.minX && arg.minX > card.bounds.midX && arg.minY > dir.maxY)
         try await click("script-test", in: card)
         try await click("script-test", in: card)
         let trial = try await waitFor("test run output") { form.output }

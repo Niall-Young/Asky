@@ -40,7 +40,7 @@ Search, clipboard, and AI in one native macOS launcher.
 
 #### 快捷脚本
 
-在启动器输入 `scrc` 新建快捷脚本。在「设置 › 启动器 › 快捷脚本」点新建或编辑也会打开同一个启动器表单。用 ⌥Tab 缩进代码，点「脚本代码」右侧的「试跑」查看输出或错误，按 ⌘↵ 保存。试跑参数不会保存。
+在启动器输入 `scrc` 新建快捷脚本。在「设置 › 启动器 › 快捷脚本」点新建或编辑也会打开同一个启动器表单。在左栏用 ⌥Tab 缩进代码。设置「参数提示」后，可在右栏「工作目录」下方填写「试跑参数」。点右栏底部的「试运行」查看输出或错误。按 ⌘↵ 保存脚本时不会保存试跑参数。
 
 在设置里可以分别修改搜索和新建指令的关键词、录制全局快捷键或停用入口。也可以导入 Shell、Python、AppleScript 和 Node.js 脚本。导入时会读取 Raycast 的标题、输出模式、首个参数提示和工作目录。
 
@@ -227,7 +227,7 @@ On the main **Browser Search** page, use **Open Searches With** to choose the sy
 
 #### Script Commands
 
-Type `scrc` in the launcher to create a script. Creating or editing a script in **Settings › Launcher › Script Commands** opens the same launcher form. Use ⌥Tab to indent code, **Test Run** beside **Script Code** to see output or errors, and ⌘↵ to save. Test arguments are discarded when you save.
+Type `scrc` in the launcher to create a script. Creating or editing a script in **Settings › Launcher › Script Commands** opens the same launcher form. Use ⌥Tab to indent code on the left. Fill in **Argument Hint** to show **Test Argument** below **Working directory** on the right. Click **Test Run** at the bottom of that column to see output or errors. Press ⌘↵ to save the script without the test argument.
 
 In Settings, you can change the keywords, assign global hotkeys, or disable the search and creation commands individually. You can also import shell, Python, AppleScript, and Node.js scripts. Imports recognize Raycast titles, output modes, first argument placeholders, and working directories.
 

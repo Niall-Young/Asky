@@ -18,7 +18,7 @@ extension ScriptCommand.OutputMode {
 
 @MainActor @Observable
 final class ScriptForm {
-    enum Field: Hashable { case source, name, interpreter, output, keyword, hint, argument, directory }
+    enum Field: Hashable { case source, name, interpreter, output, keyword, hint, directory, argument }
 
     let direct: Bool
     let original: ScriptCommand?
@@ -67,9 +67,8 @@ final class ScriptForm {
         guard modifiers.isEmpty || modifiers == .shift else { return false }
         var fields: [Field] = [.source, .name]
         if !draft.script.hasPrefix("#!") { fields.append(.interpreter) }
-        fields += [.output, .keyword, .hint]
+        fields += [.output, .keyword, .hint, .directory]
         if draft.requiresArgument { fields.append(.argument) }
-        fields.append(.directory)
         let index = fields.firstIndex(of: focus) ?? 0
         focus = fields[(index + (modifiers == .shift ? -1 : 1) + fields.count) % fields.count]
         return true
@@ -145,39 +144,26 @@ final class ScriptForm {
 struct ScriptFormView: View {
     let model: LauncherModel
     @Bindable var form: ScriptForm
+    @Environment(\.colorScheme) private var scheme
     @FocusState private var focus: ScriptForm.Field?
 
     var body: some View {
         LauncherFormLayout(canSubmit: form.draft.isValid, error: form.error,
                            cancel: model.closeForm, submit: { form.submit(model) }) {
             LauncherEditorColumns {
-                HStack {
-                    Text(L10n.text("脚本代码")).accessibilityIdentifier("script-code-title")
-                    Spacer()
-                    testButton
-                }
-                .frame(minHeight: 18)
+                Text(L10n.text("脚本代码"))
+                    .frame(minHeight: 18)
+                    .accessibilityIdentifier("script-code-title")
                 LauncherMultilineEditor(text: $form.draft.script, isFocused: Binding(
                     get: { form.focus == .source }, set: { if $0 { form.focus = .source } }
                 ), label: L10n.text("脚本代码"), monospaced: true, onAttach: { form.editor = $0 })
-                if form.draft.requiresArgument {
-                    LauncherEditorField(title: L10n.text("试跑参数"), prompt: L10n.text("可选，仅在试跑时传入"),
-                                        text: $form.argument, focus: $focus, index: .argument)
-                }
-                if let output = form.output {
-                    AskyScrollView {
-                        Text(verbatim: output)
-                            .font(.system(size: 12, design: .monospaced))
-                            .foregroundStyle(form.failed ? ThemeColor.kTextNegative : ThemeColor.kText)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .frame(maxHeight: 64)
-                }
             } details: {
                 ScrollViewReader { proxy in
                     AskyScrollView { details }
                         .onChange(of: form.focus) { _, field in proxy.scrollTo(field) }
+                        .onChange(of: form.output, initial: true) { _, output in
+                            if output != nil { proxy.scrollTo("script-test-output", anchor: .bottom) }
+                        }
                 }
             }
         }
@@ -189,12 +175,15 @@ struct ScriptFormView: View {
 
     private var testButton: some View {
         Button(action: form.test) {
-            Text(form.testing ? L10n.text("试跑中") : L10n.text("试跑"))
-                .foregroundStyle(ThemeColor.kTextSubtle)
-                .frame(minWidth: 36, minHeight: 18, alignment: .trailing)
+            Text(form.testing ? L10n.text("试运行中") : L10n.text("试运行"))
+                .foregroundStyle(ThemeColor.kText)
+                .frame(maxWidth: .infinity)
+                .frame(height: 32)
+                .settingsInputChrome(scheme: scheme, focused: false)
+                .environment(\.settingsInputFill, ThemeColor.kText.color(for: scheme).opacity(0.06))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(.pressScale)
         .disabled(!form.draft.isValid || form.testing)
         .opacity(form.draft.isValid && !form.testing ? 1 : 0.5)
         .accessibilityIdentifier("script-test")
@@ -208,7 +197,7 @@ struct ScriptFormView: View {
     private var details: some View {
         VStack(alignment: .leading, spacing: 12) {
             LauncherEditorField(title: L10n.text("名称"), prompt: L10n.text("名称"),
-                                text: $form.draft.title, focus: $focus, index: .name)
+                                text: $form.draft.title, focus: $focus, index: .name, labelSpacing: 4)
                 .id(ScriptForm.Field.name)
             LabeledContent(L10n.text("解释器")) {
                 if form.draft.script.hasPrefix("#!") {
@@ -218,23 +207,42 @@ struct ScriptFormView: View {
                 } else {
                     SettingsChoice(selection: $form.draft.interpreter, options: ScriptCommand.Interpreter.allCases.map {
                         ($0, ScriptForm.interpreterName($0.rawValue))
-                    }).focused($focus, equals: .interpreter)
+                    }, triggerSize: .compact).focused($focus, equals: .interpreter)
                 }
             }.id(ScriptForm.Field.interpreter)
             LabeledContent(L10n.text("输出模式")) {
                 SettingsChoice(selection: $form.draft.outputMode, options: ScriptCommand.OutputMode.allCases.map {
                     ($0, $0.displayName)
-                }).focused($focus, equals: .output)
+                }, triggerSize: .compact).focused($focus, equals: .output)
             }.id(ScriptForm.Field.output)
             LauncherEditorField(title: L10n.text("关键词（可选）", table: .commands), prompt: L10n.text("关键词"),
-                                text: $form.keyword, focus: $focus, index: .keyword)
+                                text: $form.keyword, focus: $focus, index: .keyword, labelSpacing: 4)
                 .id(ScriptForm.Field.keyword)
             LauncherEditorField(title: L10n.text("参数提示"), prompt: L10n.text("例如：输入要解析的网址"),
-                                text: optional(\.argumentPlaceholder), focus: $focus, index: .hint)
+                                text: optional(\.argumentPlaceholder), focus: $focus, index: .hint, labelSpacing: 4)
                 .id(ScriptForm.Field.hint)
             LauncherEditorField(title: L10n.text("工作目录"), prompt: "~",
-                                text: optional(\.workingDirectory), focus: $focus, index: .directory)
+                                text: optional(\.workingDirectory), focus: $focus, index: .directory, labelSpacing: 4)
                 .id(ScriptForm.Field.directory)
+            if form.draft.requiresArgument {
+                LauncherEditorField(title: L10n.text("试跑参数"), prompt: L10n.text("可选，仅在试跑时传入"),
+                                    text: $form.argument, focus: $focus, index: .argument, labelSpacing: 4)
+                    .id(ScriptForm.Field.argument)
+            }
+            testButton
+            if let output = form.output {
+                Text(verbatim: output)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(form.failed ? ThemeColor.kTextNegative : ThemeColor.kText)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .settingsInputChrome(scheme: scheme, focused: false)
+                    .accessibilityIdentifier("script-test-output")
+                    .id("script-test-output")
+            }
         }
+        .environment(\.settingsInputHeight, 28)
+        .padding([.horizontal, .bottom], 2)
     }
 }

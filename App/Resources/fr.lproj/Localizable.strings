@@ -1819,7 +1819,7 @@
 "解释器" = "Interpréteur";
 "输出模式" = "Mode de sortie";
 "静默" = "Silencieux";
-"试跑中" = "Test en cours";
+"试运行中" = "Test en cours";
 "脚本已更改，请重新打开" = "Le script a changé. Rouvrez-le.";
 "静默轻提示" = "Notification brève";
 "输出面板" = "Panneau de sortie";
@@ -1827,7 +1827,7 @@
 "例如：输入要解析的网址" = "Ex. : saisissez l’URL à analyser";
 "可选，仅在试跑时传入" = "Valeur facultative pour ce test uniquement";
 "试跑参数" = "Argument de test";
-"试跑" = "Tester";
+"试运行" = "Tester";
 "可选" = "Facultatif";
 "脚本代码" = "Code du script";
 "已执行：%@" = "Exécution terminée (%@)";
