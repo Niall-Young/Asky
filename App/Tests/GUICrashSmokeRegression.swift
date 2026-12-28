@@ -1,6 +1,7 @@
 import AppKit
 import Contracts
 import CoreGraphics
+import LocalStore
 import ScreenshotCore
 import SwiftUI
 import Theme
@@ -112,6 +113,121 @@ enum GUICrashSmokeRegression {
             }
         }
         print("  [PASS] ScreenshotOverlayCanvasView draw/drawLoupe/drawDimensionBadge (all modes & color formats)")
+    }
+
+    private static func checkLoupeEdges() {
+        let bounds = CGRect(x: 0, y: 0, width: 640, height: 360)
+        let points = [CGPoint.zero, CGPoint(x: 0, y: 360), CGPoint(x: 640, y: 0), CGPoint(x: 640, y: 360)]
+        func bitmap() -> CGContext {
+            CGContext(data: nil, width: 1280, height: 720, bitsPerComponent: 8, bytesPerRow: 0,
+                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        }
+        let source = bitmap()
+        source.setFillColor(CGColor(gray: 1, alpha: 1))
+        source.fill(CGRect(x: 0, y: 0, width: 1280, height: 720))
+        source.setFillColor(CGColor(gray: 0, alpha: 1))
+        for x in [0, 1279] {
+            for y in [0, 719] { source.fill(CGRect(x: x, y: y, width: 1, height: 1)) }
+        }
+        let frame = CapturedDisplayFrame(displayID: 1, screenFrame: bounds, scaleFactor: 2,
+                                         image: source.makeImage()!, windows: [])
+        let loupe = ScreenshotLoupe(format: .hsla, displaySize: bounds.size)
+        for point in points {
+            let box = loupe.box(at: point, within: bounds)
+            let badge = ScreenshotLoupe.badgeRect(size: CGSize(width: 230, height: 27), rect: box,
+                                                   safe: bounds.insetBy(dx: 10, dy: 10), avoiding: box)
+            precondition(bounds.contains(box) && bounds.contains(badge) && !badge.intersects(box))
+            let output = bitmap()
+            output.scaleBy(x: 2, y: 2)
+            let black = SampledRGB(red: 0, green: 0, blue: 0)
+            loupe.draw(output, box: box, pointer: point, frame: frame, sample: black)
+            let center = CGPoint(x: box.midX, y: box.maxY - 55)
+            precondition(ScreenshotImageEncoder.sampleColor(in: output.makeImage()!, at: center,
+                                                             screenFrame: bounds) == black)
+        }
+    }
+
+    private static func checkScreenshotColorCopy() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-loupe-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        precondition(app.keychain.isIsolated && NSApp.activationPolicy() == .prohibited)
+        app.settings.clipboardEnabled = true
+        app.settings.clipboardExcludedApps = []
+        app.preferences.screenColorFormat = .hex
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let monitor = ClipboardMonitor(app: app, pasteboard: board)
+        monitor.start()
+        defer { monitor.stop() }
+        let coordinator = ScreenshotCoordinator(
+            app: app, agentWindow: AgentWindowController(model: AgentModel(app: app), presentation: WindowPresentation()),
+            clipboard: monitor, hideLauncher: {}
+        )
+        let rect = CGRect(x: 0, y: 0, width: 320, height: 240)
+        let frame = CapturedDisplayFrame(displayID: 1, screenFrame: rect, scaleFactor: 1,
+                                         image: makeSampleImage(), windows: [])
+        let canvas = ScreenshotOverlayCanvasView(frame: rect, displayFrame: frame, mode: .standard, colorFormat: .hex)
+        let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                   context: nil, characters: "c", charactersIgnoringModifiers: "c",
+                                   isARepeat: false, keyCode: 8)!
+        func pressC(_ point: CGPoint) -> String {
+            canvas.updatePointerFromGlobal(point)
+            let sample = canvas.hoveredColor!
+            let expected = sample.hexString
+            var completed = false
+            let overlay = ScreenshotSelectionOverlaySession(
+                frames: [frame], mode: .standard, colorFormat: .hex, includeWindowShadow: false, includeCursor: false,
+                onEnterEditor: { _, _, _, _ in preconditionFailure() }
+            ) { outcome in
+                guard case .copyColor = outcome else { preconditionFailure() }
+                coordinator.handleOverlayOutcome(outcome, scaleFactor: 1)
+                completed = true
+            }
+            WindowRoomHUD.shared.dismiss()
+            let start = ContinuousClock.now
+            precondition(overlay.handleKeyForTesting(key, canvas: canvas))
+            precondition(completed && board.string(forType: .string) == expected)
+            precondition(WindowRoomHUD.shared.current == StatusToast(
+                message: "\(L10n.text("已复制")) \(expected)", kind: .success
+            ))
+            precondition(!WindowRoomHUD.shared.isVisible)
+            print("  C to completion including offscreen HUD: \(start.duration(to: .now))")
+            return expected
+        }
+
+        let store = app.clipboardStore
+        let firstPoint = CGPoint(x: 80, y: 80)
+        let secondPoint = CGPoint(x: 220, y: 140)
+        for point in [firstPoint, secondPoint, firstPoint] {
+            monitor.poll(pasteboard: board, now: Date().addingTimeInterval(31))
+            precondition(monitor.pollingInterval == 2)
+            let value = pressC(point)
+            // No yield, sleep, timer, explicit poll or writer barrier before this query.
+            let row = store.recent(limit: 1).first!
+            precondition(row.text == value && ClipboardColor(item: row)?.hex == value)
+            precondition(ClipboardAccess.searchPage(in: store, query: "", limit: 1).items.first?.id == row.id)
+            precondition(monitor.pollingInterval == 0.75)
+            monitor.resume()
+            monitor.poll(pasteboard: board)
+            await ClipboardWrites.finishPending()
+            let rows = store.recent(limit: 5)
+            precondition(rows.first == row && rows.filter { $0.text == value }.count == 1)
+        }
+        let previous = store.recent(limit: 5)
+        precondition(previous.count == 2)
+        app.settings.clipboardExcludedApps = NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier)
+        _ = pressC(secondPoint)
+        monitor.poll(pasteboard: board)
+        await ClipboardWrites.finishPending()
+        precondition(store.recent(limit: 5) == previous)
+        app.settings.clipboardExcludedApps = []
+        app.settings.clipboardEnabled = false
+        _ = pressC(secondPoint)
+        precondition(store.recent(limit: 5) == previous)
+        WindowRoomHUD.shared.dismiss()
+        print("  [PASS] C key, immediate color history, HUD, deduplication and exclusions")
     }
 
     // MARK: 2. ChatMarkdownView 100-level deep nesting + 600-block streaming pagination (Crash B)
@@ -307,9 +423,12 @@ enum GUICrashSmokeRegression {
             do {
                 print("Running GUICrashSmokeRegression...")
                 checkScreenshotOverlayDrawing()
+                checkLoupeEdges()
+                try await checkScreenshotColorCopy()
                 checkChatMarkdownStress()
                 try checkPluginFieldsRecursion()
                 try checkSettingsAllTabsAndSurfaces()
+                precondition(Keychain.systemOperationCount == 0)
                 print("PASS: GUICrashSmokeRegression completed with 0 crashes")
                 exit(0)
             } catch {

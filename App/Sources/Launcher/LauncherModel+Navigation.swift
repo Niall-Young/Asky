@@ -669,12 +669,7 @@ extension LauncherModel {
             ToolService.pickScreenColor(format: format, shouldCopy: {
                 app.isSearchCommandEnabled("colorPicker")
             }, onCopy: { color in
-                do {
-                    try app.colorHistory.record(color)
-                    WindowRoomHUD.shared.show("\(L10n.text("已复制")) \(color.formatted(format))", kind: .success)
-                } catch {
-                    WindowRoomHUD.shared.show(L10n.text("无法更新取色历史"), kind: .warning)
-                }
+                app.colorHistory.recordCopiedColor(color, formatted: color.formatted(format))
             }) { copied in
                 if copied == false {
                     WindowRoomHUD.shared.show(L10n.text("无法复制所选颜色，请重试。"), kind: .error)

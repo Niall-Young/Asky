@@ -26,6 +26,7 @@ final class ScreenshotCoordinator {
 
     private let app: AppModel
     private let agentWindow: AgentWindowController
+    private let clipboard: ClipboardMonitor
     private let hideLauncher: () -> Void
     private var activeOverlay: ScreenshotSelectionOverlaySession?
     private var activeScrollSession: ScreenshotScrollSession?
@@ -55,6 +56,7 @@ final class ScreenshotCoordinator {
     init(
         app: AppModel,
         agentWindow: AgentWindowController,
+        clipboard: ClipboardMonitor? = nil,
         checkScreenRecordingPermission: (@MainActor () async -> Bool)? = nil,
         captureDisplays: (@MainActor (Bool, Set<CGWindowID>) async throws -> [CapturedDisplayFrame])? = nil,
         resolveTargetExternalApp: (@MainActor (pid_t?) -> NSRunningApplication?)? = nil,
@@ -66,6 +68,7 @@ final class ScreenshotCoordinator {
     ) {
         self.app = app
         self.agentWindow = agentWindow
+        self.clipboard = clipboard ?? ClipboardMonitor(app: app)
         self.checkScreenRecordingPermission = checkScreenRecordingPermission
         self.captureDisplays = captureDisplays
         self.resolveTargetExternalApp = resolveTargetExternalApp
@@ -502,10 +505,11 @@ final class ScreenshotCoordinator {
         case .copyColor(let sampled):
             let color = ScreenColor(red: sampled.red, green: sampled.green, blue: sampled.blue)
             let formatted = color.formatted(app.preferences.screenColorFormat)
-            let pasteboard = NSPasteboard.general
-            pasteboard.clearContents()
-            pasteboard.setString(formatted, forType: .string)
-            try? app.colorHistory.record(color)
+            guard clipboard.copyScreenshotColor(formatted) else {
+                WindowRoomHUD.shared.show(L10n.text("无法复制所选颜色，请重试。"), kind: .error)
+                return
+            }
+            app.colorHistory.recordCopiedColor(color, formatted: formatted)
         }
     }
 

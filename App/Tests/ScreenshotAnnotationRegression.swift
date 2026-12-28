@@ -2131,7 +2131,7 @@ private enum ScreenshotAnnotationRegression {
                      "execute(.pin) with pasteboard image must create a pin window")
         precondition(WindowRoomHUD.shared.current == nil, "clipboard pin must not show a HUD")
 
-        // 3. Overlay C-key color copy must copy the formatted color silently without showing a HUD.
+        // 3. Overlay C-key color copy uses the screen picker HUD after dismissal.
         WindowRoomHUD.shared.dismiss()
         let sampled = SampledRGB(red: 18, green: 52, blue: 86)
         let expectedColor = ScreenColor(red: sampled.red, green: sampled.green, blue: sampled.blue)
@@ -2139,7 +2139,9 @@ private enum ScreenshotAnnotationRegression {
         coordinator.handleOverlayOutcome(.copyColor(sampled), scaleFactor: 2)
         precondition(pasteboard.string(forType: .string) == expectedColor,
                      "copyColor must write formatted color to pasteboard")
-        precondition(WindowRoomHUD.shared.current == nil, "overlay color copy must not show a HUD")
+        precondition(WindowRoomHUD.shared.current == StatusToast(
+            message: "\(L10n.text("已复制")) \(expectedColor)", kind: .success
+        ))
 
         // 4. OCR copySelection and copyAll must copy text silently without showing a HUD.
         let ocr = ScreenshotOCRSession()

@@ -168,8 +168,20 @@ final class ClipboardMonitor {
         pendingWrites.removeAll()
     }
 
+    /// Use the running monitor's screening and changeCount baseline. Only the tiny, known
+    /// color string may take the synchronous path, never an intervening external copy.
+    func copyScreenshotColor(_ value: String) -> Bool {
+        guard ClipboardAccess.copyText(value, to: pasteboard) else { return false }
+        capture(pasteboard: pasteboard, now: Date(), immediateColor: value)
+        return true
+    }
+
     /// Exposed for regression checks that drive one poll against a private pasteboard.
     func poll(pasteboard: NSPasteboard = .general, now: Date = Date()) {
+        capture(pasteboard: pasteboard, now: now, immediateColor: nil)
+    }
+
+    private func capture(pasteboard: NSPasteboard, now: Date, immediateColor: String?) {
         let settings = app.settings
         guard settings.clipboardEnabled else {
             lastChange = pasteboard.changeCount
@@ -212,13 +224,15 @@ final class ClipboardMonitor {
         // Some color pickers publish a swatch image alongside the color notation.
         // A complete color string is more specific than its preview bitmap, so keep the color as text.
         let colorText = text.flatMap(ClipboardColor.init(text:)) != nil
-        if files.isEmpty, image == nil, let text, timer == nil, text.utf8.count <= 4096 {
-            // A one-shot, non-running monitor supports synchronous small text reads.
+        if files.isEmpty, image == nil, let text, text.utf8.count <= 4096,
+           timer == nil || text == immediateColor {
             guard let item = Self.textItem(text, sourceApp: sourceApp, sourceBundleID: sourceBundleID) else { return }
-            _ = try? store.insert(item)
-            return
+            if (try? store.insert(item)) != nil { return }
+            // Fall through to the serialized writer for a retry on a transient database failure.
         }
 
+        // Date asynchronous work at capture, so older image/file preparation finishing
+        // after a synchronous color copy cannot move ahead of it.
         let epoch = ClipboardWrites.clearEpoch
         let id = UUID()
         let canRecord: @MainActor @Sendable () -> Bool = { [weak self] in
@@ -235,18 +249,18 @@ final class ClipboardMonitor {
                     let names = files.map(\.lastPathComponent).joined(separator: "\n")
                     let reference = ClipboardItem(kind: .file, text: names, filePath: paths.first, filePaths: paths,
                                                   byteSize: data.count, sourceApp: sourceApp, sourceBundleID: sourceBundleID,
-                                                  contentHash: "files:" + Self.hash(data))
+                                                  contentHash: "files:" + Self.hash(data), createdAt: now)
                     item = ClipboardAccess.isAvailable(reference) ? reference : nil
                 } else if let data = fileImage ?? image, !colorText, data.count <= Self.maxImageBytes {
                     let candidate = ClipboardItem(kind: .image, filePaths: sourcePaths, byteSize: data.count,
                                                   sourceApp: sourceApp, sourceBundleID: sourceBundleID,
-                                                  contentHash: Self.hash(data))
+                                                  contentHash: Self.hash(data), createdAt: now)
                     item = await canRecord()
                         ? await ClipboardAccess.stageImage(data, candidate: candidate, in: dir, store: store)
                         : nil
                     indexImages = item != nil
                 } else {
-                    item = Self.textItem(text, sourceApp: sourceApp, sourceBundleID: sourceBundleID)
+                    item = Self.textItem(text, sourceApp: sourceApp, sourceBundleID: sourceBundleID, createdAt: now)
                 }
                 if let item {
                     await Self.commit(item, to: store, canRecord: canRecord)
@@ -270,12 +284,13 @@ final class ClipboardMonitor {
         }
     }
 
-    nonisolated private static func textItem(_ text: String?, sourceApp: String?, sourceBundleID: String?) -> ClipboardItem? {
+    nonisolated private static func textItem(_ text: String?, sourceApp: String?, sourceBundleID: String?,
+                                             createdAt: Date = Date()) -> ClipboardItem? {
         guard let text, text.utf8.count <= maxTextBytes,
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         let data = Data(text.utf8)
         return ClipboardItem(kind: .text, text: text, byteSize: data.count, sourceApp: sourceApp,
-                             sourceBundleID: sourceBundleID, contentHash: hash(data))
+                             sourceBundleID: sourceBundleID, contentHash: hash(data), createdAt: createdAt)
     }
 
     nonisolated private static func commit(_ item: ClipboardItem, to store: ClipboardStore,
