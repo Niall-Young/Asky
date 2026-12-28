@@ -137,14 +137,20 @@ private enum ScreenshotAnnotationRegression {
         defer { pin.dismiss(); second.dismiss() }
         let canvas = panel.contentView!
         let menu = canvas.menu(for: NSEvent())!.item(withTitle: L10n.text("透明度"))!.submenu!
-        func scroll(_ delta: Int32, _ units: CGScrollEventUnit, flags: CGEventFlags = .maskAlternate, x: CGFloat = 80) {
+        func scroll(_ delta: Int32, _ units: CGScrollEventUnit, flags: CGEventFlags = .maskAlternate,
+                    x: CGFloat = 80, phase: CGScrollPhase? = nil, momentum: CGMomentumScrollPhase? = nil) {
             let cg = CGEvent(scrollWheelEvent2Source: nil, units: units, wheelCount: 1,
                              wheel1: delta, wheel2: 0, wheel3: 0)!
+            if let phase { cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue)) }
+            if let momentum { cg.setIntegerValueField(.scrollWheelEventMomentumPhase, value: Int64(momentum.rawValue)) }
             cg.flags = flags
             cg.location = CGPoint(x: x, y: NSScreen.screens[0].frame.maxY - 80)
             let event = NSEvent(cgEvent: cg)!
             precondition(event.locationInWindow == CGPoint(x: x, y: 80))
             precondition(event.hasPreciseScrollingDeltas == (units == .pixel))
+            if units == .pixel { precondition(event.scrollingDeltaY == CGFloat(delta)) }
+            precondition(event.phase.isEmpty == (phase == nil))
+            precondition(event.momentumPhase.isEmpty == (momentum == nil))
             canvas.scrollWheel(with: event)
         }
         func check(_ alpha: CGFloat, _ checked: String) {
@@ -152,9 +158,50 @@ private enum ScreenshotAnnotationRegression {
             precondition(menu.items.filter { $0.state == .on }.map(\.title) == [checked])
             precondition(second.opacity == 1 && other.alphaValue == 1 && !panel.isVisible && !other.isVisible)
         }
+        scroll(0, .pixel, phase: .began)
+        for _ in 0..<10 {
+            scroll(-12, .pixel, phase: .changed)
+            precondition(pin.zoomPercent == 100)
+        }
+        scroll(35, .pixel, flags: [], phase: .changed)
+        scroll(0, .pixel, flags: [], phase: .ended)
+        precondition(pin.zoomPercent == 100 && abs(pin.opacity - 0.7) < 0.0001)
+        for _ in 0..<30 {
+            scroll(35, .pixel, flags: [], momentum: .continuous)
+            precondition(pin.zoomPercent == 100 && abs(pin.opacity - 0.7) < 0.0001)
+        }
+        scroll(0, .pixel, flags: [], momentum: .end)
+        scroll(121, .pixel, phase: .changed)
+        scroll(35, .pixel, flags: [], phase: .changed)
+        scroll(0, .pixel, flags: [], phase: .cancelled)
+        for flags: CGEventFlags in [.maskCommand, .maskControl, .maskShift] {
+            scroll(12, .pixel, flags: flags)
+        }
+        scroll(12, .pixel, flags: [], x: -1)
+        precondition(pin.zoomPercent == 100 && pin.opacity == 1)
+        for frame in 1...20 {
+            scroll(12, .pixel, flags: [], phase: frame == 1 ? .began : .changed)
+            if frame == 10 { precondition((130...140).contains(pin.zoomPercent)) }
+        }
+        let lifted = panel.frame.size
+        let percent = pin.zoomPercent
+        precondition((160...210).contains(percent))
+        scroll(0, .pixel, flags: [], phase: .ended)
+        for frame in 0..<20 {
+            scroll(30, .pixel, flags: [], momentum: frame == 0 ? .begin : .continuous)
+            precondition(pin.zoomPercent == percent && panel.frame.size == lifted)
+        }
+        scroll(0, .pixel, flags: [], momentum: .end)
+        for _ in 0..<20 { scroll(-12, .pixel, flags: []) }
+        precondition(pin.zoomPercent == 100)
+        scroll(800, .pixel, flags: [])
+        precondition(pin.zoomPercent == 108)
+        scroll(-800, .pixel, flags: [])
+        precondition(pin.zoomPercent == 100)
+        print("PASS pin 240 pt to \(percent)%, frozen momentum, Option to 70% without zoom, modifiers and spikes")
         scroll(1, .line, flags: [])
         let zoomed = panel.frame.size
-        precondition(zoomed.width > rect.width)
+        precondition(pin.zoomPercent == 106 && zoomed.width > rect.width)
         scroll(-1, .line, x: -1)
         scroll(-40, .pixel, x: zoomed.width + 1)
         scroll(-1, .line, flags: [.maskAlternate, .maskShift])

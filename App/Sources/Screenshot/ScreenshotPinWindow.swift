@@ -371,6 +371,7 @@ final class ScreenshotPinWindowController {
     private let moreMenu = ScreenshotPinMenu()
     private weak var opacityMenu: NSMenu?
     var opacity: CGFloat { state.opacityValue }
+    var zoomPercent: Int { state.zoomPercent }
     private let panel: ScreenshotPinPanel
     private let canvasView: ScreenshotPinCanvasView
     private(set) var externalToolbarPanel: NSPanel?
@@ -437,8 +438,8 @@ final class ScreenshotPinWindowController {
         canvas.onHoverChanged = { [weak self] hovered in
             self?.handleCanvasHoverChanged(hovered)
         }
-        canvas.onZoomDelta = { [weak self] deltaY in
-            self?.applyZoom(deltaY: deltaY)
+        canvas.onZoomFactor = { [weak self] factor in
+            self?.applyZoom(factor: factor)
         }
         canvas.onOpacityDelta = { [weak self] delta in
             guard let self else { return }
@@ -761,9 +762,9 @@ final class ScreenshotPinWindowController {
         panel.orderOut(nil)
     }
 
-    private func applyZoom(deltaY: CGFloat) {
+    private func applyZoom(factor: CGFloat) {
+        guard factor.isFinite, factor > 0, factor != 1 else { return }
         if state.isMenuOpen { moreMenu.dismiss(animated: false) }
-        let factor: CGFloat = deltaY > 0 ? 1.06 : 0.94
         setZoom(state.zoomScale * factor)
     }
 
@@ -1026,7 +1027,8 @@ private final class ScreenshotPinCanvasView: NSView {
     private var bottomPillHost: PinInteractiveHostView<PinBottomPillHUD>?
 
     var onHoverChanged: ((Bool) -> Void)?
-    var onZoomDelta: ((CGFloat) -> Void)?
+    private var scrollStartFlags: NSEvent.ModifierFlags?
+    var onZoomFactor: ((CGFloat) -> Void)?
     var onOpacityDelta: ((CGFloat) -> Void)?
     var onContextMenu: (() -> NSMenu)?
     var onRequestClose: (() -> Void)?
@@ -1172,16 +1174,39 @@ private final class ScreenshotPinCanvasView: NSView {
     }
 
     override func scrollWheel(with event: NSEvent) {
-        let delta = event.scrollingDeltaY
+        // Stop both adjustments on lift, even if Option is released during momentum.
+        guard event.momentumPhase.isEmpty else { return }
+        let phase = event.phase
+        if !phase.intersection([.ended, .cancelled, .mayBegin]).isEmpty {
+            scrollStartFlags = nil
+            return
+        }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        // Latch before checking the delta: a gesture can begin with zero movement.
+        if phase.contains(.began) || (phase.contains(.changed) && scrollStartFlags == nil) {
+            scrollStartFlags = flags
+        }
+        guard phase.isEmpty || scrollStartFlags == flags else { return }
+        let delta = event.scrollingDeltaY
+        guard bounds.contains(convert(event.locationInWindow, from: nil)), delta.isFinite, delta != 0 else { return }
         if flags == .option {
-            let point = convert(event.locationInWindow, from: nil)
-            guard bounds.contains(point), delta.isFinite, delta != 0 else { return }
             // Trackpad deltas are points. A wheel notch always moves five percent.
             onOpacityDelta?(event.hasPreciseScrollingDeltas ? delta / 400 : (delta > 0 ? 0.05 : -0.05))
-        } else if !flags.contains(.option), abs(delta) > 0.1 {
-            onZoomDelta?(delta)
+        } else if flags.isEmpty {
+            if event.hasPreciseScrollingDeltas {
+                // Integrate distance, not frame count. Bound spikes symmetrically in log space.
+                let limit = log(CGFloat(1.08))
+                onZoomFactor?(exp(min(limit, max(-limit, delta / 400))))
+            } else {
+                onZoomFactor?(delta > 0 ? 1.06 : 0.94)
+            }
         }
+    }
+
+    override func magnify(with event: NSEvent) {
+        guard !event.phase.contains(.cancelled),
+              bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+        onZoomFactor?(1 + event.magnification)
     }
 
     override func keyDown(with event: NSEvent) {

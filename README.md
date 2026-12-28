@@ -132,7 +132,7 @@ brew install --cask niall-young/asky/asky
 | 截图 | `cap` 后单击高亮窗口选中整窗，或拖动自由框选。用 `capl` 截长图，`capf` 截全屏 |
 | 截图取色 | 放大镜读数和选区尺寸会随背景明暗自动切换深浅底色。放大镜显示时按 `C` 复制中心像素的色值并退出截图，桌面会显示已复制的色值 |
 | 截图处理 | `capo` 取字，`capp` 贴图，`capa` 截图问 AI |
-| 贴图 | 在贴图上滚动可缩放，按住 `⌥` 向上滚动更不透明，向下更透明（20%–100%）。右键菜单和「更多」同步显示当前值 |
+| 贴图 | 滚动或双指捏合可缩放，手指离开触控板即停止缩放。按住 `⌥` 向上滚动更不透明，向下更透明（20%–100%）。右键菜单和「更多」同步显示当前值 |
 | 文本片段 | `sn` 搜索，`snc` 新建，`snm` 管理 |
 | 快速链接 | `ql` 搜索，`qlc` 新建 |
 | 日历 | `cal` 日程，`cals` 搜索，`caln` 新建 |
@@ -331,7 +331,7 @@ Or download the DMG from [Releases](https://github.com/Niall-Young/Asky/releases
 | Screenshots | With `cap`, click a highlighted window to select it or drag to select a region. Use `capl` for scrolling captures and `capf` for the full screen. |
 | Pick a color during capture | The loupe readout and selection dimensions switch between light and dark backgrounds for contrast. With the loupe visible, press `C` to copy the center pixel’s color and exit capture. A desktop confirmation shows the copied value. |
 | Screenshot tools | `capo` OCR, `capp` pin, `capa` ask AI |
-| Pinned screenshots | Scroll over a pin to zoom. Hold `⌥` and scroll up to increase opacity or down to decrease it (20%–100%). The context menu and More menu show the current setting. |
+| Pinned screenshots | Scroll or pinch to zoom. Zoom stops when you lift your fingers from the trackpad. Hold `⌥` and scroll up to increase opacity or down to decrease it (20%–100%). The context menu and More menu show the current setting. |
 | Snippets | `sn` search, `snc` create, `snm` manage |
 | Quicklinks | `ql` search, `qlc` create |
 | Calendar | `cal` agenda, `cals` search, `caln` create |
