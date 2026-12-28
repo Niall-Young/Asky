@@ -265,33 +265,14 @@ struct PermissionOverviewRow: View {
     let permission: SystemPermission
     let model: PermissionSettingsModel
     let toast: SettingsToastModel
-    @Environment(\.colorScheme) private var scheme
-
-    static func symbol(for permission: SystemPermission) -> String {
-        switch permission {
-        case .accessibility: "hand.draw"
-        case .screenRecording: "display"
-        case .calendar: "calendar"
-        case .reminders: "checklist"
-        case .contacts: "person.crop.circle"
-        case .microphone: "mic"
-        case .speechRecognition: "waveform"
-        case .automation: "gearshape"
-        case .fullDiskAccess: "storage"
-        case .notifications: "app.badge"
-        }
-    }
 
     var body: some View {
-        let tile = RoundedRectangle(cornerRadius: 7, style: .continuous)
-        HStack(spacing: SettingsMetrics.listIconSpacing) {
-            SettingsListGlyph(symbol: Self.symbol(for: permission))
-                .frame(width: 28, height: 28)
-                .background(.white.opacity(scheme == .dark ? 0.07 : 1), in: tile)
-                .overlay(tile.strokeBorder(scheme == .dark ? .white.opacity(0.14) : .black.opacity(0.1),
-                                           lineWidth: 0.5))
+        HStack(spacing: 0) {
+            LauncherSystemArtwork.permission(permission)
+                .settingsListIcon()
+                .padding(.trailing, SettingsMetrics.listIconSpacing)
             Text(permission.title).lineLimit(1)
-            Spacer(minLength: 0)
+            Spacer(minLength: 8)
             if let state = model.states[permission] {
                 if state.isEnabled {
                     HStack(spacing: 6) {

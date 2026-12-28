@@ -144,8 +144,6 @@
     "lock": "lock",
     "macwindow": "web",
     "macwindow.on.rectangle": "restore",
-    "mic": "mic",
-    "storage": "storage",
     "mic.slash": "mic_off",
     "minus.magnifyingglass": "zoom_out",
     "moon.fill": "moon",
