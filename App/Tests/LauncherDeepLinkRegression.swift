@@ -317,9 +317,12 @@ private enum LauncherDeepLinkRegression {
         app.onOpenLauncherForm = nil
         let argument = "C++ 中文 & % # / 🦊"
         for placeholder in [nil, "query"] {
-            let script = ScriptCommand(title: "Sample", script: "true", argumentPlaceholder: placeholder)
-            try app.scriptStore.upsert(script)
+            let archived = ScriptCommand(title: "Sample", script: "true", argumentPlaceholder: placeholder, isEnabled: false)
+            try app.scriptStore.upsert(archived)
             app.reloadScriptCommands()
+            guard let script = app.scriptCommands.first(where: { $0.id == archived.id }), script.isEnabled else {
+                throw CocoaError(.coderValueNotFound)
+            }
             try await verify(ScriptLauncherDomain.row(script))
             if script.requiresArgument {
                 model.enterScript(script, text: argument)
@@ -329,8 +332,12 @@ private enum LauncherDeepLinkRegression {
                 try check(model.scriptScope == nil, "leave script")
             }
         }
+        let archivedSnippet = Snippet(name: "Archived", content: "Welcome", keyword: ";archived", enabled: false)
+        app.upsertSnippet(archivedSnippet)
+        try check(await dispatcher.resolve(.init(.snippet, archivedSnippet.id)) != nil, "legacy snippet deep link")
         for template in ["https://example.org", "https://example.org?q={query}", "asky://settings/general"] {
-            let item = Quicklink(name: "Test", template: template)
+            let data = try JSONSerialization.data(withJSONObject: ["name": "Test", "template": template, "isEnabled": false])
+            let item = try JSONDecoder().decode(Quicklink.self, from: data)
             app.preferences.quicklinks = [item]
             try await verify(row("quicklink", item.id.uuidString))
             if item.supportsQuery {

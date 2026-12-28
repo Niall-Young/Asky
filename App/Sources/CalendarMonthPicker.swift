@@ -252,8 +252,8 @@ private struct CalendarMonthNavButton: View {
             Image(mingCute: symbol, size: 12)
                 .foregroundStyle(monochrome ? ThemeColor.kIcon.color(for: scheme) : Color.primary)
                 .frame(width: 28, height: 28)
-                .background(hovered ? ThemeColor.kInteractionHover.color(for: scheme) : .clear, in: Circle())
-                .contentShape(Circle())
+                .background(hovered && symbol != "chevron.left" ? ThemeColor.kInteractionHover.color(for: scheme) : .clear, in: Circle())
+                .contentShape(Rectangle())
         }
         .buttonStyle(.pressScale)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)

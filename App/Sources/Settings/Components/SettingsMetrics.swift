@@ -97,11 +97,30 @@ extension EnvironmentValues {
     @Entry var shortcutLayout: SettingsShortcutLayout = .standalone
 }
 
+struct SettingsRecordActions {
+    let edit: () -> Void
+    let delete: () -> Void
+
+    var items: [SettingsMoreMenuItem] {
+        [
+            .action(L10n.text("编辑"), icon: "edit-3", edit),
+            .divider,
+            .action(L10n.text("删除"), icon: "trash", delete)
+        ]
+    }
+}
+
+#if DEBUG
+extension EnvironmentValues {
+    @Entry var previewRecordActions = false
+}
+#endif
+
 /// Reserve the action slot while hidden so hovering never shifts the input columns.
 struct SettingsCommandRow<Label: View, Controls: View, Checkbox: View>: View {
     let title: String
     let actions: [SettingsMoreMenuItem]
-    let actionsAtEnd: Bool
+    let record: SettingsRecordActions?
     let editing: Bool
     let error: String?
     let label: Label
@@ -111,13 +130,13 @@ struct SettingsCommandRow<Label: View, Controls: View, Checkbox: View>: View {
     @FocusState private var actionFocused: Bool
     @Environment(\.isShortcutsSettingsPage) private var shortcutsPage
 
-    init(title: String, actions: [SettingsMoreMenuItem] = [], actionsAtEnd: Bool = false,
+    init(title: String, actions: [SettingsMoreMenuItem] = [], record: SettingsRecordActions? = nil,
          editing: Bool = false, error: String? = nil,
          @ViewBuilder label: () -> Label, @ViewBuilder controls: () -> Controls,
          @ViewBuilder checkbox: () -> Checkbox = { EmptyView() }) {
         self.title = title
-        self.actions = actions
-        self.actionsAtEnd = actionsAtEnd
+        self.actions = record?.items ?? actions
+        self.record = record
         self.editing = editing
         self.error = error
         self.label = label()
@@ -125,15 +144,26 @@ struct SettingsCommandRow<Label: View, Controls: View, Checkbox: View>: View {
         self.checkbox = checkbox()
     }
 
+    #if DEBUG
+    @Environment(\.previewRecordActions) private var previewRecordActions
+    #endif
+
+    private var showActions: Bool {
+        #if DEBUG
+        if record != nil && previewRecordActions { return true }
+        #endif
+        return hovered || editing || actionFocused
+    }
+
     private var rowActions: some View {
         SettingsRowActions(items: actions, rowTitle: title)
             .focused($actionFocused)
-            .opacity(hovered || editing || actionFocused ? 1 : 0)
+            .opacity(showActions ? 1 : 0)
     }
 
     var body: some View {
         let hasActions = actions.contains(where: \.isAvailableAction)
-        let trailingActions = shortcutsPage || actionsAtEnd
+        let trailingActions = shortcutsPage || record != nil
         let useColumn = trailingActions ? hasActions : Checkbox.self != EmptyView.self
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
@@ -160,6 +190,8 @@ struct SettingsCommandRow<Label: View, Controls: View, Checkbox: View>: View {
         .environment(\.settingsInputStyle, .solid)
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
+        .simultaneousGesture(TapGesture(count: 2).onEnded { record?.edit() },
+                             including: record == nil ? .subviews : .all)
     }
 }
 
@@ -278,6 +310,7 @@ struct SettingsDialogCard<Content: View>: View {
         VStack(spacing: 0) {
             content()
         }
+        .alignHorizontalFormLabels(inset: SettingsMetrics.rowHorizontalPadding)
         .settingsCardSurface()
         .clipShape(RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous))
     }

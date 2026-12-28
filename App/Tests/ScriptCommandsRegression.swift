@@ -14,6 +14,12 @@ enum ScriptCommandsRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
+        precondition(app.keychain.isIsolated)
+        if CommandLine.arguments.contains("--form-polish") {
+            try await polishChecks(app)
+            precondition(Keychain.systemOperationCount == 0)
+            return
+        }
         try await interactionChecks(app)
         let item = ScriptCommand(title: "解析网址", script: """
             import sys
@@ -59,7 +65,7 @@ enum ScriptCommandsRegression {
         disabled.isEnabled = false
         try app.scriptStore.upsert(disabled)
         app.reloadScriptCommands()
-        precondition(HotKeyManager.bindings(in: app.shortcutCoordinator.activePreferences)[.panel(.script(item.id))] == nil)
+        precondition(HotKeyManager.bindings(in: app.shortcutCoordinator.activePreferences)[.panel(.script(item.id))] == shortcut)
         try app.scriptStore.upsert(item)
         app.reloadScriptCommands()
         try backupChecks(app)
@@ -189,7 +195,7 @@ enum ScriptCommandsRegression {
         presentation.maxShellHeight = 288
         model.isPresented = true
         model.query = "lines"
-        precondition(!model.results.contains { $0.target.kind == "script" })
+        precondition(model.results.contains { $0.target.kind == "script" && $0.title == "统计文本行数" })
         model.query = "解析网址"
         precondition(model.results.contains { $0.target.identifier == item.id.uuidString })
         model.query = "urlp"

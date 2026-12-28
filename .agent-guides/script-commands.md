@@ -6,6 +6,6 @@ Keep script tools local to the in-app Agent. Require a fresh confirmation for ev
 
 Use the cached login-shell PATH and the shared process runner with timeout and tree cleanup. Pass a private script file and a separate argument. Never interpolate input into shell source.
 
-Keep Copy Deep Link available from both ⇧⌘C and More for launcher results that search, run or create scripts or open Script Commands settings. Leave settings checkbox rows alone. Revalidate enabled state and script revision after external consent.
+Keep Copy Deep Link available from both ⇧⌘C and More for launcher results that search, run or create scripts or open Script Commands settings. Keep enable checkboxes on the search and create commands. Load saved scripts as enabled even when older data carries a disabled flag. Put the unfilled Test Run action beside Script Code and reserve the trailing footer for Cancel and Save. Revalidate enabled state and script revision after external consent.
 
 Run `swift test --filter ScriptCommandTests` from `Packages/KulaCore`. With the signed Debug build, run `python3 App/Tests/run-settings-regression.py --script-commands` from the repository root for offscreen controls, split browser, backup, shortcuts and appearance checks. Use `scripts/run-stress.sh --tier quick --suite scripts` for cancellation, timeout, descriptor and temporary directory checks.

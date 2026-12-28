@@ -79,6 +79,13 @@ private struct ButtonPressScaleModifier: ViewModifier {
     }
 }
 
+#if DEBUG
+extension EnvironmentValues {
+    /// Unordered windows receive no system tracking. Exercise the shared hover fill in offscreen tests.
+    @Entry var simulateGlassHover = false
+}
+#endif
+
 /// Hover surface fill and action cursor. When `legacyOnly` is true, suppresses the flat hover
 /// wash whenever native macOS 26 Liquid Glass is active (so `.interactive()` owns hover without
 /// double-stacking) while preserving `kInteractionHover` on legacy/opaque fallbacks.
@@ -95,8 +102,16 @@ private struct GlassHoverFeedback<S: Shape>: ViewModifier {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var scheme
 
+    #if DEBUG
+    @Environment(\.simulateGlassHover) private var simulateHover
+    #endif
+
     private var showsFlatHover: Bool {
-        guard illumination, enabled, hovered else { return false }
+        guard illumination, enabled else { return false }
+        #if DEBUG
+        if simulateHover { return true }
+        #endif
+        guard hovered else { return false }
         if legacyOnly {
             return !SurfaceCompatibility.usesNativeGlassControl(
                 followsLiquidGlassSetting: followsLiquidGlassSetting,

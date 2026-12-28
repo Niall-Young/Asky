@@ -57,6 +57,7 @@ struct SettingsDialogScaffold<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             SettingsDialogHeader(title: title, close: close)
             content
+                .alignHorizontalFormLabels()
                 .padding(.top, 16)
             SettingsDialogActions(
                 primaryTitle: primaryTitle,

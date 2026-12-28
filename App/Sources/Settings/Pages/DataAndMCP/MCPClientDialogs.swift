@@ -356,7 +356,6 @@ struct MCPConnectClientDialog: View {
                         }
                     }
                 }
-                .labeledContentStyle(SettingsLabelStyle())
             }
             SettingsCardDivider()
             SettingsCardRow {

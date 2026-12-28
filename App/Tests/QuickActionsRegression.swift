@@ -21,7 +21,9 @@ enum QuickActionsRegression {
         let item = QuickAction(name: "邮件润色", prompt: "Preserve names.\nUse a friendly tone.", alias: "testmail",
                                shortcut: .init(code: 9, modifiers: 4352, label: "⌃⌘ V"), profileID: "override", modelName: "specific")
         app.preferences.quickActions.profileID = "shared"
-        app.preferences.quickActions.actions.append(item)
+        var archived = item
+        archived.enabled = false
+        app.preferences.quickActions.actions.append(archived)
         let reopened = try AppModel(root: root)
         let settings = reopened.preferences.quickActions
         precondition(settings.active(item.id) == item)

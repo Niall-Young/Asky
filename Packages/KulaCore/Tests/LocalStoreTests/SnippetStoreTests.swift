@@ -6,7 +6,7 @@ import Testing
 @Suite
 struct SnippetStoreTests {
     @Test
-    func persistsCrudAndEnableStateAcrossStoreReload() throws {
+    func persistsCrudAndReactivatesLegacyRowsAcrossStoreReload() throws {
         let root = FileManager.default.temporaryDirectory
             .appending(path: "asky-snippet-store-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -29,9 +29,9 @@ struct SnippetStoreTests {
         #expect(snippets.snippet(id: "s1")?.content == "Cheers,\nAsky")
         #expect(snippets.snippet(id: "s1")?.keyword == ";cheers")
 
-        // Toggle enabled.
-        snippets.setEnabled(id: "s1", enabled: false)
-        #expect(snippets.snippet(id: "s1")?.enabled == false)
+        // Simulate a database written before per-snippet switches were retired.
+        try store.db.run("UPDATE snippets SET enabled = 0 WHERE id = ?", ["s1"])
+        #expect(snippets.snippet(id: "s1")?.enabled == true)
 
         // Add second snippet and reopen store from disk to verify restart persistence.
         let second = Snippet(id: "s2", name: "今日日期", content: "{date}", keyword: ";d", enabled: true)
@@ -39,7 +39,7 @@ struct SnippetStoreTests {
 
         let reopened = SnippetStore(try LocalStore(root: root))
         #expect(reopened.all().count == 2)
-        #expect(reopened.snippet(id: "s1")?.enabled == false)
+        #expect(reopened.snippet(id: "s1")?.enabled == true)
         #expect(reopened.snippet(id: "s2")?.content == "{date}")
 
         // Delete removes only the targeted snippet.
@@ -65,7 +65,7 @@ struct SnippetStoreTests {
             textStyles: [SnippetTextStyleRun(location: 0, length: 5, style: SnippetTextStyle(bold: true))]
         )
         legacyA.attributes = ["category": "work"]
-        let legacyB = Snippet(
+        var legacyB = Snippet(
             id: "legacy-b",
             name: "Second",
             content: "Body B",
@@ -78,11 +78,12 @@ struct SnippetStoreTests {
 
         let snippets = SnippetStore(store)
         let migrated = snippets.all()
+        legacyB.enabled = true
         #expect(migrated == [legacyA, legacyB])
         #expect(store.setting(SnippetStore.storageKey) == nil)
         #expect(try store.db.scalarInt("SELECT COUNT(*) FROM snippets") == 2)
 
-        // Track row-level writes to confirm upsert/setEnabled/delete never rewrite untouched rows.
+        // Track row-level writes to confirm upsert/delete never rewrite untouched rows.
         try store.db.execute("""
             CREATE TEMP TABLE snippet_writes (id TEXT);
             CREATE TEMP TRIGGER sn_ins AFTER INSERT ON snippets BEGIN INSERT INTO snippet_writes VALUES(NEW.id); END;
@@ -95,11 +96,10 @@ struct SnippetStoreTests {
         var modified = added
         modified.content = "Body 3 Updated"
         snippets.upsert(modified)
-        snippets.setEnabled(id: "s3", enabled: false)
         snippets.delete(id: "s3")
 
         let touchedIDs = try store.db.query("SELECT id FROM snippet_writes").compactMap { $0.string("id") }
-        #expect(touchedIDs == ["s3", "s3", "s3", "s3"])
+        #expect(touchedIDs == ["s3", "s3", "s3"])
         #expect(snippets.all().map(\.id) == ["legacy-a", "legacy-b"])
         #expect(snippets.snippet(id: "legacy-a")?.textStyles == legacyA.textStyles)
         #expect(snippets.snippet(id: "legacy-a")?.attributes == legacyA.attributes)
@@ -127,7 +127,7 @@ struct SnippetStoreTests {
         #expect(afterReplace[1].name == "New Name")
         #expect(afterReplace[1].content == "New Body")
         #expect(afterReplace[1].keyword == ";new")
-        #expect(afterReplace[1].enabled == false)
+        #expect(afterReplace[1].enabled)
         #expect(snippets.snippet(id: "drop-id") == nil)
         #expect(store.setting(SnippetStore.storageKey) == nil)
 

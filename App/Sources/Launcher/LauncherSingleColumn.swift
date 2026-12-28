@@ -10,6 +10,7 @@ struct LauncherSingleColumn<Content: View>: View {
         LauncherScrollView(headerHeight: LauncherLayout.secondaryHeaderHeight, footerHeight: footer) {
             VStack(spacing: 22) { content }
                 .frame(maxWidth: .infinity)
+                .alignHorizontalFormLabels(singleColumn: true)
                 .padding(.horizontal, GlassWindowLayout.contentInset)
                 .padding(.top, 12)
                 .padding(.bottom, footer + 28)
@@ -22,29 +23,6 @@ struct LauncherSingleColumn<Content: View>: View {
         .environment(\.settingsInputHeight, 34)
         .environment(\.settingsInputCornerRadius, 13)
         .toggleStyle(LauncherCheckboxStyle())
-        .labeledContentStyle(LauncherFieldStyle())
-    }
-}
-
-private struct LauncherFieldStyle: LabeledContentStyle {
-    private let labelGap: CGFloat = 24
-    private let standardLabelWidth: CGFloat = 48
-
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .settingsInput, spacing: labelGap) {
-            configuration.label
-                .font(.system(size: 12))
-                .foregroundStyle(ThemeColor.kTextSubtle)
-                .multilineTextAlignment(.trailing)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-            configuration.content
-                .frame(width: 362, alignment: .leading)
-                .modifier(FormInputAlignment())
-            Spacer(minLength: 0).frame(maxWidth: .infinity)
-        }
-        // Balance a four-character label and its gap, including on rows without a label.
-        .padding(.leading, standardLabelWidth + labelGap)
     }
 }
 

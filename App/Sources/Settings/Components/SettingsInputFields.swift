@@ -32,7 +32,23 @@ extension VerticalAlignment {
 }
 
 /// Single-line fields scroll to keep the caret visible when text overflows.
-private let SettingsInputWidth: CGFloat = 260
+private struct SettingsFieldRow<Control: View>: View {
+    let title: String
+    @ViewBuilder let control: Control
+    @Environment(\.isHorizontalForm) private var aligned
+
+    var body: some View {
+        if aligned {
+            LabeledContent(title) { control }
+        } else {
+            HStack(alignment: .settingsInput, spacing: 24) {
+                Text(title)
+                Spacer(minLength: 24)
+                control.frame(width: SettingsMetrics.standardInputWidth)
+            }
+        }
+    }
+}
 
 struct SettingsTextField: View {
     let title: String
@@ -42,11 +58,8 @@ struct SettingsTextField: View {
         self.title = title; _text = text; self.prompt = prompt
     }
     var body: some View {
-        HStack(alignment: .settingsInput, spacing: 24) {
-            Text(title)
-            Spacer(minLength: 24)
+        SettingsFieldRow(title: title) {
             SettingsInputField(title, text: $text, prompt: prompt)
-                .frame(width: SettingsInputWidth)
         }
     }
 }
@@ -81,13 +94,10 @@ struct SettingsSecureField: View {
         self.title = title; _text = text; self.prompt = prompt
     }
     var body: some View {
-        HStack(alignment: .settingsInput, spacing: 24) {
-            Text(title)
-            Spacer(minLength: 24)
+        SettingsFieldRow(title: title) {
             SecureField(title, text: $text, prompt: prompt).labelsHidden()
                 .textFieldStyle(.plain).focused($focused)
                 .settingsInputSurface(scheme: scheme, focused: focused)
-                .frame(width: SettingsInputWidth)
         }
     }
 }

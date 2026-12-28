@@ -149,10 +149,14 @@ struct ScriptFormView: View {
 
     var body: some View {
         LauncherFormLayout(canSubmit: form.draft.isValid, error: form.error,
-                           secondaryAction: AnyView(testButton),
                            cancel: model.closeForm, submit: { form.submit(model) }) {
             LauncherEditorColumns {
-                Text(L10n.text("脚本代码")).frame(minHeight: 18)
+                HStack {
+                    Text(L10n.text("脚本代码")).accessibilityIdentifier("script-code-title")
+                    Spacer()
+                    testButton
+                }
+                .frame(minHeight: 18)
                 LauncherMultilineEditor(text: $form.draft.script, isFocused: Binding(
                     get: { form.focus == .source }, set: { if $0 { form.focus = .source } }
                 ), label: L10n.text("脚本代码"), monospaced: true, onAttach: { form.editor = $0 })
@@ -185,8 +189,12 @@ struct ScriptFormView: View {
 
     private var testButton: some View {
         Button(action: form.test) {
-            LauncherActionLabel(title: form.testing ? "试跑中" : "试跑", shortcut: nil, tableName: "Localizable")
+            Text(form.testing ? L10n.text("试跑中") : L10n.text("试跑"))
+                .foregroundStyle(ThemeColor.kTextSubtle)
+                .frame(minWidth: 36, minHeight: 18, alignment: .trailing)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.pressless)
         .disabled(!form.draft.isValid || form.testing)
         .opacity(form.draft.isValid && !form.testing ? 1 : 0.5)
         .accessibilityIdentifier("script-test")

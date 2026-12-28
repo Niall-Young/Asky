@@ -40,9 +40,11 @@ Search, clipboard, and AI in one native macOS launcher.
 
 #### 快捷脚本
 
-在启动器输入 `scrc` 新建快捷脚本。在「设置 › 启动器 › 快捷脚本」点新建或编辑也会打开同一个启动器表单。用 ⌥Tab 缩进代码，点「试跑」查看输出或错误，按 ⌘↵ 保存。试跑参数不会保存。
+在启动器输入 `scrc` 新建快捷脚本。在「设置 › 启动器 › 快捷脚本」点新建或编辑也会打开同一个启动器表单。用 ⌥Tab 缩进代码，点「脚本代码」右侧的「试跑」查看输出或错误，按 ⌘↵ 保存。试跑参数不会保存。
 
 在设置里可以分别修改搜索和新建指令的关键词、录制全局快捷键或停用入口。也可以导入 Shell、Python、AppleScript 和 Node.js 脚本。导入时会读取 Raycast 的标题、输出模式、首个参数提示和工作目录。
+
+在设置里，双击自建脚本、文本片段或快速链接即可编辑。行末的「更多」只提供编辑和删除。旧版本中停用的脚本和片段会恢复可用，原有快捷键也会重新生效。
 
 在启动器输入「搜索快捷脚本」或默认关键词 `scr`，可在两栏视图中筛选脚本并查看源码。按回车运行、⌘N 新建、⌘E 编辑、⌘↵ 复制源码，也可以直接输入脚本名称或别名，或按全局快捷键运行。
 
@@ -152,7 +154,7 @@ brew install --cask niall-young/asky/asky
 | `asky://system-action/lock-screen` | 锁定屏幕 |
 | `asky://system-setting/trackpad` | 打开触控板设置 |
 | `asky://quicklink/<UUID>?q=Asky` | 带参数打开快速链接 |
-| `asky://script/<UUID>?q=Asky` | 向已启用的快捷脚本传入一个参数 |
+| `asky://script/<UUID>?q=Asky` | 向已保存的快捷脚本传入一个参数 |
 | `asky://command/script-search` | 搜索快捷脚本 |
 | `asky://command/script-create` | 新建快捷脚本 |
 | `asky://settings/scriptCommands` | 打开快捷脚本设置 |
@@ -225,9 +227,11 @@ On the main **Browser Search** page, use **Open Searches With** to choose the sy
 
 #### Script Commands
 
-Type `scrc` in the launcher to create a script. Creating or editing a script in **Settings › Launcher › Script Commands** opens the same launcher form. Use ⌥Tab to indent code, **Test Run** to see output or errors, and ⌘↵ to save. Test arguments are discarded when you save.
+Type `scrc` in the launcher to create a script. Creating or editing a script in **Settings › Launcher › Script Commands** opens the same launcher form. Use ⌥Tab to indent code, **Test Run** beside **Script Code** to see output or errors, and ⌘↵ to save. Test arguments are discarded when you save.
 
 In Settings, you can change the keywords, assign global hotkeys, or disable the search and creation commands individually. You can also import shell, Python, AppleScript, and Node.js scripts. Imports recognize Raycast titles, output modes, first argument placeholders, and working directories.
+
+In Settings, double-click a saved script, snippet, or custom Quicklink to edit it. The **More** menu at the end of the row offers only **Edit** and **Delete**. Previously disabled scripts and snippets become available again, including their assigned hotkeys.
 
 In the launcher, enter **Search Script Commands** or the default keyword `scr` to filter the list and preview the selected script. Press Return to run it, ⌘N to create a script, ⌘E to edit it, or ⌘↵ to copy its source. You can also run a script by name, alias, or global hotkey.
 
@@ -337,7 +341,7 @@ Press `⇧⌘C` in the launcher to copy a deep link for Apple Shortcuts or `open
 | `asky://system-action/lock-screen` | Lock the screen |
 | `asky://system-setting/trackpad` | Open Trackpad settings |
 | `asky://quicklink/<UUID>?q=Asky` | Open a Quicklink with a query |
-| `asky://script/<UUID>?q=Asky` | Pass an argument to an enabled Script Command |
+| `asky://script/<UUID>?q=Asky` | Pass an argument to a saved Script Command |
 | `asky://command/script-search` | Search Script Commands |
 | `asky://command/script-create` | Create a Script Command |
 | `asky://settings/scriptCommands` | Open Script Commands settings |

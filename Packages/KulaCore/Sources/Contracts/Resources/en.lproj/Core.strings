@@ -528,7 +528,7 @@
 "新建文本片段模板（支持占位符与可选展开关键词）" = "Create a text snippet template (supports placeholders and optional expansion keyword)";
 "展开关键词：%@" = "Expansion keyword: %@";
 "展开关键词已被其他文本片段占用：%@" = "Expansion keyword is already used by another snippet: %@";
-"修改已有文本片段的名称、正文、关键词或启用状态" = "Update an existing text snippet's name, content, keyword, or enabled state";
+"修改已有文本片段的名称、正文或关键词" = "Update an existing text snippet's name, content, or keyword";
 "未找到指定的文本片段" = "The specified text snippet was not found";
 "名称：%@" = "Name: %@";
 "删除指定的文本片段" = "Delete the specified text snippet";

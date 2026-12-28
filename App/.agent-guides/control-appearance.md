@@ -1,12 +1,14 @@
 ---
-description: Use when styling date and time pickers, Settings headers, rows and inputs, Launcher search bars, two-column detail panes, link results, form layouts and checkboxes, labeled buttons, AI chat cards and composer slots, the chat avatar badge, or the user-selected brand color.
+description: Use when styling back buttons, date and time pickers, Settings headers, rows and inputs, Launcher search bars, two-column detail panes, link results, form layouts and checkboxes, labeled buttons, AI chat cards and composer slots, the chat avatar badge, or the user-selected brand color.
 ---
+
+Back chevrons keep their rectangular hit area and accessibility label. Hover must leave every pixel unchanged. Keep hover feedback on ordinary actions such as Cancel and Save.
 
 When a Launcher search bar has a back button, keep it as the only leading control. Omit the command icon and its space so search text aligns with result titles.
 
 When a create or edit form exists in the Launcher, open that form from Settings. Keep dialogs in Settings for workflows without a Launcher equivalent.
 
-In side-by-side form rows, center the label on the first line of the control, including its top inset. Keep labels vertically centered beside single-line controls. Apply this through the shared row styles.
+In side-by-side form rows, center the label on the first line of the control, including its top inset. Keep labels vertically centered beside single-line controls. Use `LabeledContent` inside `.alignHorizontalFormLabels()` so each column or dialog group sizes its leading label column to the widest visible label, capped at 45% of the available width. Recompute after localization or visibility changes. Leave vertical fields, spaced Settings list rows and trailing statistics alone.
 
 In Launcher creation forms, keep only the back button in the top-left header (omit command icons and titles in form chrome), keep the 36 × 36 circular app menu button on the bottom-left of the footer, and place the exit (`Esc`), optional Ask AI, and completion actions together on the bottom-right. Use `SettingsChoice` for type selectors. Keep labels aligned with the first row and field widths stable as rows are added or removed.
 
@@ -34,7 +36,9 @@ Use `LauncherSingleColumn` and `LauncherField` for single-column Launcher forms.
 
 Use `SettingsCommandRow` for command and shortcut lists. Keep the icon and title on the left. In Settings › Shortcuts, put row actions after the recorder in place of the enable checkbox. Only this page offers command and shortcut resets or a clear shortcut action. On feature rows with an enable checkbox, keep the checkbox at the end and place other actions before the fields. Clear a shortcut with Delete in its recorder.
 
-In Settings, show the Launcher snippet list glyph without its box beside each snippet's name and preview. Keep the trailing enable checkbox on snippet rows. Custom Quicklinks use a standard single row with the Launcher’s purple gradient tile and white glyph, name, keyword, shortcut recorder and a trailing More menu with Edit, Duplicate, Copy Link, Copy Deep Link (when supported) and Delete. Keep the quick glass morph for this menu. Omit the URL preview and enable checkbox. Use the link glyph when no icon is selected. Use the neutral outlined `SettingsCheckboxStyle` for Settings checkboxes. Configured Providers lists connections by icon and provider name. Keep model selection in the chat composer and Quick Actions.
+Use `SettingsRecordActions` for editable, deletable records. Place More after the keyword and recorder, with only Edit and Delete and a neutral trash icon. Double-click edits the record. Omit per-record checkboxes and treat legacy disabled records as available. Keep built-in command checkboxes and parent switches. Run `python3 App/Tests/run-settings-regression.py --form-polish` for geometry, menu and hover checks.
+
+In Settings, show the Launcher snippet list glyph without its box beside each snippet's name and preview. Custom Quicklinks use a single row with the Launcher’s purple gradient tile, white glyph and name. Keep their quick menu animation and omit the URL preview. Use the link glyph when no icon is selected. Use the neutral outlined `SettingsCheckboxStyle` for Settings checkboxes. Configured Providers lists connections by icon and provider name. Keep model selection in the chat composer and Quick Actions.
 
 In Launcher browser results and Quicklink lists, show the title and keep URLs in hover help. Use the host for untitled pages. Keep local file paths visible for Quicklinks.
 

@@ -41,17 +41,14 @@ struct ScriptCommandsSettingsView: View {
     private func row(_ item: ScriptCommand) -> some View {
         let id = item.id.uuidString
         let shortcut = CommandShortcut(app: app, panel: .script(item.id))
-        let actions: [SettingsMoreMenuItem] = [
-            .action(L10n.text("编辑"), icon: "edit-3") { app.openScriptEditor(editing: item) },
-            .divider,
-            .action(L10n.text("删除"), icon: "trash") { confirmDelete(item) }
-        ]
-        return SettingsCommandRow(title: item.title, actions: actions, editing: focused == id, error: shortcut.error) {
+        let record = SettingsRecordActions(edit: { app.openScriptEditor(editing: item) },
+                                           delete: { confirmDelete(item) })
+        return SettingsCommandRow(title: item.title, record: record, editing: focused == id, error: shortcut.error) {
             SettingsListGlyph(symbol: ScriptLauncherDomain.listGlyph)
             Text(item.title)
                 .settingsRowTitle()
                 .font(.system(size: SettingsMetrics.rowTitleSize))
-                .foregroundStyle(item.isEnabled ? ThemeColor.kText : ThemeColor.kTextSubtle)
+                .foregroundStyle(ThemeColor.kText)
                 .lineLimit(1)
         } controls: {
             SettingsKeywordField(placeholder: L10n.text("关键词"), accessibilityLabel: item.title + " " + L10n.text("关键词"),
@@ -60,20 +57,7 @@ struct ScriptCommandsSettingsView: View {
                 app.commandCoordinator.saveAlias($0, for: .script(id))
             }
             shortcut.recorder(app)
-        } checkbox: {
-            Toggle(item.title, isOn: Binding(get: { item.isEnabled }, set: { enabled in
-                do {
-                    guard var current = try app.scriptStore.command(id: item.id) else { return }
-                    current.isEnabled = enabled
-                    current.updatedAt = Date()
-                    try app.scriptStore.upsert(current)
-                    app.reloadScriptCommands()
-                } catch { WindowRoomHUD.shared.show(error.localizedDescription, kind: .error) }
-            }))
-            .toggleStyle(SettingsCheckboxStyle())
-            .accessibilityIdentifier("script-enabled-" + id)
         }
-        .onTapGesture(count: 2) { app.openScriptEditor(editing: item) }
         .settingsHighlightTarget("script-" + id, router: app.settingsRouter)
     }
 

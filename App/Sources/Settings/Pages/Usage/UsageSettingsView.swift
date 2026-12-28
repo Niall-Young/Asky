@@ -73,7 +73,13 @@ struct UsageSettingsView: View {
             VStack(spacing: 12) {
                 UsageGrid(snapshot: snapshot)
                 HStack(spacing: 4) {
-                    SettingsIconButton(systemImage: "chevron.left") { page += 1 }
+                    Button { page += 1 } label: {
+                        Image(mingCute: "chevron.left", size: SettingsMetrics.rowActionGlyphSize)
+                            .frame(width: SettingsMetrics.rowActionSize, height: SettingsMetrics.rowActionSize)
+                            .foregroundStyle(ThemeColor.kIconSubtle)
+                            .contentShape(Rectangle())
+                    }
+                        .buttonStyle(.pressScale)
                         .disabled(!snapshot.canGoBack)
                         .opacity(snapshot.canGoBack ? 1 : 0.35)
                         .accessibilityLabel(L10n.text("前 20 周"))

@@ -31,14 +31,14 @@ private final class DeleteConfirmation: NSObject, AppDialogPresenting {
 }
 
 extension ScriptCommandsRegression {
-    private static func descendants<T: NSView>(_ type: T.Type, in view: NSView) -> [T] {
+    static func descendants<T: NSView>(_ type: T.Type, in view: NSView) -> [T] {
         var found = [T]()
         if let match = view as? T { found.append(match) }
         for child in view.subviews { found += descendants(type, in: child) }
         return found
     }
 
-    private static func element(_ id: String, in root: NSView) -> NSObject? {
+    static func element(_ id: String, in root: NSView) -> NSObject? {
         var seen = Set<ObjectIdentifier>()
         func find(_ node: NSObject) -> NSObject? {
             guard seen.insert(ObjectIdentifier(node)).inserted else { return nil }
@@ -223,11 +223,7 @@ extension ScriptCommandsRegression {
         precondition(item.script == code && item.argumentPlaceholder == "Enter value" && item.outputMode == .previewPanel)
         let id = item.id.uuidString
         precondition(app.preferences.scriptAliases[id] == "initialcmd")
-        for enabled in [false, true] {
-            try await click("script-enabled-" + id, in: root)
-            let saved = try app.scriptStore.command(id: item.id)
-            precondition(saved?.isEnabled == enabled)
-        }
+        precondition(element("script-enabled-" + id, in: root) == nil)
         try await fill("script-keyword-" + id, "xqs44", in: root)
         precondition(app.preferences.scriptAliases[id] == "xqs44")
         func menu(_ title: String) async throws {
@@ -300,7 +296,7 @@ extension ScriptCommandsRegression {
         try await menu(L10n.text("删除"))
         let remaining = try app.scriptStore.all()
         precondition(confirmation.presses == 2 && remaining.isEmpty && app.preferences.scriptAliases[id] == nil)
-        print("PASS create, test once, save, enable, alias, edit, Launcher Return + HUD/preview, cancel/confirm delete")
+        print("PASS create, test once, save, alias, edit, Launcher Return + HUD/preview, cancel/confirm delete")
     }
 
     static func browserChecks(_ app: AppModel, item: ScriptCommand, scheme: ColorScheme) async throws -> [NSBitmapImageRep] {
@@ -341,7 +337,7 @@ extension ScriptCommandsRegression {
         precondition(LauncherResultSections.section(for: entry, at: model.selection, in: model.results) == L10n.text("快捷脚本"))
         let entryImage = try await snapshot(window)
         key(36)
-        precondition(model.filter == .scriptSearch && model.results.count == 3 && model.selection == 0)
+        precondition(model.filter == .scriptSearch && model.results.count == 4 && model.selection == 0)
         let first = model.selectedScript
         key(125)
         precondition(model.selection == 1 && first != model.selectedScript)
@@ -359,7 +355,9 @@ extension ScriptCommandsRegression {
         key(36, .command)
         precondition(copied == [item.script])
         _ = try type("lines", into: field)
-        precondition(model.results.isEmpty && model.selectedScript == nil)
+        guard let lines = model.selectedScript, lines.title == "统计文本行数" else { fatalError("Legacy script missing") }
+        let count = try await ScriptCommandRunner.run(lines, argument: "one\ntwo")
+        precondition(count.text.trimmingCharacters(in: .whitespacesAndNewlines) == "2")
         _ = try type("urlp", into: field)
         precondition(model.results.count == 1 && model.selectedScript == item)
         _ = try await snapshot(window)

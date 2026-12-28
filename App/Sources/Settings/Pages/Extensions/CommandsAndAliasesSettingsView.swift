@@ -314,8 +314,8 @@ struct CommandsAndAliasesSettingsView: View {
                 ForEach(items) { item in
                     let shortcut = CommandShortcut(app: app, panel: .quicklink(item.id))
                     let commandURL = item.canOpenFromCommandLink ? AskyCommandLink(.quicklink, item.id.uuidString).url : nil
-                    let actions = quicklinkActions(item, commandURL: commandURL, shortcut: shortcut, copy: app.copySettingsLink)
-                    SettingsCommandRow(title: item.name, actions: actions, actionsAtEnd: true,
+                    let actions = quicklinkActions(item, shortcut: shortcut)
+                    SettingsCommandRow(title: item.name, record: actions,
                                        editing: focusedCommand == item.id.uuidString, error: shortcut.error) {
                         QuicklinkArtwork(item: item).settingsListIcon()
                         Text(item.name)
@@ -341,7 +341,6 @@ struct CommandsAndAliasesSettingsView: View {
                         shortcut.recorder(app)
                     }
                     .environment(\.settingsMoreMenuMotion, .quick)
-                    .onTapGesture(count: 2) { app.onOpenLauncherForm?(.quicklink(QuicklinkForm(item))) }
                     .commandLinkMenu(app, url: commandURL)
                     .settingsHighlightTarget("quicklink-\(item.id.uuidString)", router: app.settingsRouter)
                 }
@@ -351,26 +350,14 @@ struct CommandsAndAliasesSettingsView: View {
         }
     }
 
-    func quicklinkActions(_ item: Quicklink, commandURL: URL?, shortcut: CommandShortcut,
-                          copy: @escaping (String) -> Void) -> [SettingsMoreMenuItem] {
-        var actions: [SettingsMoreMenuItem] = [
-            .action(L10n.text("编辑"), icon: "edit-3") { app.onOpenLauncherForm?(.quicklink(QuicklinkForm(item))) },
-            .action(L10n.text("创建副本", table: .commands), icon: "copy") {
-                app.onOpenLauncherForm?(.quicklink(QuicklinkForm(duplicating: item)))
-            },
-            .divider,
-            .action(L10n.text("复制链接"), icon: "doc.on.clipboard") { copy(item.template) },
-        ]
-        if let commandURL {
-            actions.append(.action(L10n.text("复制深层链接"), icon: "link") { copy(commandURL.absoluteString) })
-        }
-        actions.append(.divider)
-        actions.append(.action(L10n.text("删除"), icon: "trash", destructive: true) {
+    func quicklinkActions(_ item: Quicklink, shortcut: CommandShortcut) -> SettingsRecordActions {
+        SettingsRecordActions(edit: {
+            app.onOpenLauncherForm?(.quicklink(QuicklinkForm(item)))
+        }, delete: {
             shortcut.clear()
             app.preferences.quicklinks.removeAll { $0.id == item.id }
             app.settingsToast.showSuccess(L10n.text("已删除"))
         })
-        return actions
     }
 
     @ViewBuilder

@@ -450,7 +450,6 @@ struct PluginExtensionSettingsView: View {
                             onChoose: chooseLocalDirectory
                         )
                     }
-                    .labeledContentStyle(SettingsLabelStyle())
                     .settingsCardRow()
                     .settingsCardSurface()
                 }
@@ -703,9 +702,7 @@ struct PluginConfigurationEditor: View {
                     .labelsHidden().toggleStyle(.settingsSwitch(showsLabel: false)).controlSize(.small).fixedSize()
             }
         } else if field.type == "enum" {
-            HStack(spacing: 24) {
-                Text(field.label)
-                Spacer(minLength: 24)
+            LabeledContent(field.label) {
                 SettingsChoice(selection: text(field.key), options: (field.options ?? []).map { ($0, $0) })
             }
         } else {

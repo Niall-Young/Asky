@@ -103,14 +103,10 @@ struct QuickActionsSettingsView: View {
 
     private func row(_ binding: Binding<QuickAction>) -> some View {
         let item = binding.wrappedValue
-        var actions: [SettingsMoreMenuItem] = [
-            .action(L10n.text("编辑"), icon: "edit-3") { app.onOpenLauncherForm?(.quickAction(QuickActionForm(item))) }
-        ]
-        if item.preset == nil {
-            actions.append(.divider)
-            actions.append(.action(L10n.text("删除"), icon: "trash", destructive: true) { pendingDelete = item })
-        }
-        return SettingsCommandRow(title: item.title, actions: actions) {
+        let edit: () -> Void = { app.onOpenLauncherForm?(.quickAction(QuickActionForm(item))) }
+        let record = item.preset == nil ? SettingsRecordActions(edit: edit, delete: { pendingDelete = item }) : nil
+        return SettingsCommandRow(title: item.title, actions: [.action(L10n.text("编辑"), icon: "edit-3", edit)],
+                                  record: record, editing: focusedAlias == item.id) {
             LauncherFunctionIcon(kind: .quickAction(item.preset))
                 .settingsListIcon()
             VStack(alignment: .leading, spacing: 3) {

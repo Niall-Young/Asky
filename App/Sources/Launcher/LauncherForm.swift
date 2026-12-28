@@ -124,7 +124,6 @@ struct LauncherFormLayout<Content: View>: View {
     let error: String?
     var askAIShortcut: String? = nil
     var askAI: (() -> Void)? = nil
-    var secondaryAction: AnyView? = nil
     let cancel: () -> Void
     let submit: () -> Void
     @ViewBuilder let content: Content
@@ -142,7 +141,7 @@ struct LauncherFormLayout<Content: View>: View {
             .contentShape(Rectangle())
             .zIndex(1)
 
-            content
+            content.alignHorizontalFormLabels()
 
             HStack(spacing: 8) {
                 LauncherAppMenuTriggerPlaceholder()
@@ -154,7 +153,7 @@ struct LauncherFormLayout<Content: View>: View {
                     Button(action: cancel) {
                         LauncherActionLabel(title: cancelTitle, shortcut: "Esc", tableName: "Localizable")
                     }
-                    secondaryAction
+                    .accessibilityIdentifier("launcher-form-cancel")
                     if let askAI {
                         Button(action: askAI) {
                             LauncherActionLabel(title: "询问 AI", shortcut: askAIShortcut, tableName: "Launcher")
@@ -164,6 +163,7 @@ struct LauncherFormLayout<Content: View>: View {
                         LauncherActionLabel(title: isPrompt ? "确定" : submitTitle, shortcut: isPrompt ? "↵" : "⌘ ↵",
                                             tableName: "Localizable")
                     }
+                    .accessibilityIdentifier("launcher-form-submit")
                     .disabled(!canSubmit)
                     .opacity(canSubmit ? 1 : 0.5)
                 }
@@ -184,8 +184,10 @@ struct LauncherEditorColumns<Editor: View, Details: View>: View {
     var body: some View {
         HStack(alignment: .top, spacing: 24) {
             VStack(alignment: .leading, spacing: 8) { editor }
+                .alignHorizontalFormLabels()
                 .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             VStack(alignment: .leading, spacing: 18) { details }
+                .alignHorizontalFormLabels()
                 .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
         }
         .frame(maxWidth: 640)

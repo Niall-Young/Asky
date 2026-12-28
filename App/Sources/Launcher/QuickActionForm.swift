@@ -90,18 +90,7 @@ struct QuickActionEditor: View {
                 }
             }
         }
-        .labeledContentStyle(OptionRowStyle())
         .onAppear { field = form.draft.preset == .translate ? .alias : .prompt }
-    }
-
-    private struct OptionRowStyle: LabeledContentStyle {
-        func makeBody(configuration: Configuration) -> some View {
-            HStack(alignment: .settingsInput, spacing: 0) {
-                configuration.label.layoutPriority(1)
-                Spacer(minLength: 8)
-                configuration.content.modifier(FormInputAlignment())
-            }
-        }
     }
 
     @ViewBuilder private var details: some View {

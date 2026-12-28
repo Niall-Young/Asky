@@ -858,10 +858,6 @@ final class AppModel {
         snippetStore.delete(id: id); preferences.snippetHotKeys.removeValue(forKey: id)
         snippetsRevision &+= 1; onSnippetsConfigChange?(); notifyCloudSyncSnippetsChanged()
     }
-    func setSnippetEnabled(id: String, enabled: Bool) {
-        snippetStore.setEnabled(id: id, enabled: enabled); snippetsRevision &+= 1; onSnippetsConfigChange?(); notifyCloudSyncSnippetsChanged()
-    }
-
     func snippetKeywordProblem(_ value: String, excludingSnippetID id: String? = nil) -> String? {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }

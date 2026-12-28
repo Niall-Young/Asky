@@ -162,9 +162,9 @@ private enum LauncherFormRegression {
             precondition(picker.activeOverlay?.model.searchPlaceholder == L10n.text("搜索占位符或片段…", table: .snippets))
             picker.dismiss(animated: false)
             precondition(snippet.draft.enabled)
-            snippet.draft.enabled = false
+            precondition(!SnippetFormView(model: model, form: snippet).nodes.flatMap(\.inputs).contains { $0.id == "enabled" })
             precondition(press(kVK_Tab) && snippet.focusIndex == 1)
-            try await capture("disabled")
+            try await capture("snippet-name")
             precondition(press(kVK_Tab, .shift) && snippet.focusIndex == 0)
             precondition(press(kVK_Escape) && model.activeForm == nil)
             // Exercise the disabled form without requesting permission or reading real events.

@@ -142,7 +142,8 @@ public struct ScriptCommandStore: Sendable {
         else { throw CocoaError(.fileReadCorruptFile) }
         return ScriptCommand(id: id, title: title, script: script, interpreter: interpreter, outputMode: mode,
                              argumentPlaceholder: row.string("argument_placeholder"), workingDirectory: row.string("working_directory"),
-                             isEnabled: row.bool("enabled"), createdAt: Date(timeIntervalSinceReferenceDate: created),
+                             // Legacy backups and databases may carry a retired per-record switch.
+                             isEnabled: true, createdAt: Date(timeIntervalSinceReferenceDate: created),
                              updatedAt: Date(timeIntervalSinceReferenceDate: updated))
     }
 }
