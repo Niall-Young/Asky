@@ -40,7 +40,7 @@ extension ScriptCommandsRegression {
 
     private static func illustrationGallery(_ scheme: ColorScheme) async throws -> NSBitmapImageRep {
         let samples: [(LauncherIllustration.Symbol, String)] = [
-            (.search, L10n.text("无匹配结果")), (.scripts, L10n.text("暂无启用的快捷脚本")),
+            (.search, L10n.text("无匹配结果")), (.scripts, L10n.text("暂无快捷脚本")),
             (.scriptHistory, L10n.text("暂无脚本运行历史")), (.snippets, L10n.text("暂无文本片段", table: .launcher)),
             (.quicklinks, L10n.text("暂无快速链接", table: .launcher)), (.clipboard, L10n.text("暂无剪贴板历史")),
             (.notepad, L10n.text("暂无笔记", table: .notepad)), (.calendar, L10n.text("暂无日程")),
@@ -127,9 +127,15 @@ extension ScriptCommandsRegression {
             model.onHide = { preconditionFailure("Browser dismissed") }
             model.inputText = command + " "
             precondition(model.filter == filter && model.emptyCreationQuery == nil)
+            if filter == .scriptSearch {
+                precondition(ScriptCommandBrowser(model: model).emptyTitle == L10n.text("暂无快捷脚本"))
+            }
             model.inputText = "  " + query + "  "
             let input = model.inputText
             precondition(model.results.isEmpty && model.emptyCreationQuery == query)
+            if filter == .scriptSearch {
+                precondition(ScriptCommandBrowser(model: model).emptyTitle == L10n.text("无匹配结果"))
+            }
             model.isSearching = true
             precondition(model.emptyCreationAction == nil)
             model.submit(.executeSelection)
@@ -142,12 +148,15 @@ extension ScriptCommandsRegression {
                 switch model.activeForm {
                 case .script(let form):
                     precondition(!form.direct && form.draft.title == query && filter == .scriptSearch)
+                    precondition(form.alias.isEmpty)
                     if save { form.draft.script = "echo OK" }
                 case .snippet(let form):
                     precondition(!form.direct && form.draft.name == query && filter == .snippets)
+                    precondition(form.draft.keyword.isEmpty)
                     if save { form.draft.content = "Snippet" }
                 case .quicklink(let form):
                     precondition(!form.direct && form.isNew && filter == .quickLinks)
+                    precondition(form.keyword.isEmpty)
                     let link = query.contains("://")
                     precondition(form.name == (link ? "" : query) && form.template == (link ? query : ""))
                     if save {

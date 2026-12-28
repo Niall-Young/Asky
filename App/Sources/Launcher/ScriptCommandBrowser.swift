@@ -91,13 +91,16 @@ struct ScriptCommandBrowser: View {
         model.results.map { Row(result: $0, listSubtitle: model.app.preferences.scriptAlias(for: $0.target.identifier)) }
     }
 
+    var emptyTitle: String {
+        model.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? L10n.text("暂无快捷脚本") : L10n.text("无匹配结果")
+    }
+
     var body: some View {
         Group {
             if model.results.isEmpty {
-                SearchEmptyState(title: model.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                 ? L10n.text("暂无启用的快捷脚本") : L10n.text("无匹配结果"),
-                                 symbol: .scripts)
-                .padding(.bottom, LauncherLayout.actionBarHeight)
+                SearchEmptyState(title: emptyTitle, symbol: .scripts)
+                    .padding(.bottom, LauncherLayout.actionBarHeight)
             } else {
                 LauncherListDetail {
                     PluginList(selection: $model.selection, query: model.inputText, submit: { model.submit(.executeSelection) },
