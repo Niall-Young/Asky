@@ -369,6 +369,8 @@ final class ScreenshotPinWindowController {
     private var lastExternalLayout: ScreenshotPinHUDLayout?
     private let state = ScreenshotPinState()
     private let moreMenu = ScreenshotPinMenu()
+    private weak var opacityMenu: NSMenu?
+    var opacity: CGFloat { state.opacityValue }
     private let panel: ScreenshotPinPanel
     private let canvasView: ScreenshotPinCanvasView
     private(set) var externalToolbarPanel: NSPanel?
@@ -438,8 +440,9 @@ final class ScreenshotPinWindowController {
         canvas.onZoomDelta = { [weak self] deltaY in
             self?.applyZoom(deltaY: deltaY)
         }
-        canvas.onOpacityDelta = { [weak self] deltaY in
-            self?.adjustOpacity(deltaY: deltaY)
+        canvas.onOpacityDelta = { [weak self] delta in
+            guard let self else { return }
+            self.setOpacity(self.opacity + delta)
         }
         canvas.onContextMenu = { [weak self] in
             self?.makeContextMenu() ?? NSMenu()
@@ -783,16 +786,35 @@ final class ScreenshotPinWindowController {
         showStatusBadge(L10n.format("缩放: %d%%", state.zoomPercent))
     }
 
-    private func adjustOpacity(deltaY: CGFloat) {
-        let step: CGFloat = deltaY > 0 ? 0.05 : -0.05
-        setOpacity(min(max(0.2, state.opacityValue + step), 1.0))
-    }
-
     private func setOpacity(_ alpha: CGFloat) {
-        let clamped = min(max(0.2, alpha), 1.0)
+        let minimum = CGFloat(ScreenshotPinMenu.Preset.minimumOpacityPercent) / 100
+        let clamped = min(max(minimum, alpha), 1)
+        let previous = state.opacityPercent
         state.opacityValue = clamped
         panel.alphaValue = clamped
+        if state.opacityPercent != previous {
+            if let opacityMenu { syncOpacityMenu(opacityMenu) }
+            if state.isMenuOpen { moreMenu.refresh(menuItems(contextMenu: false)) }
+        }
         showStatusBadge(L10n.format("不透明度: %d%%", state.opacityPercent))
+    }
+
+    private func syncOpacityMenu(_ menu: NSMenu) {
+        let current = state.opacityPercent
+        let checked = ScreenshotPinMenu.Preset.opacity.checkedLevel(for: current)
+        for item in menu.items where item.tag > 0 {
+            item.state = item.tag == checked ? .on : .off
+        }
+        // Tag zero is reserved for a readout between presets, never a second setting.
+        let readout = menu.item(withTag: 0)
+        if checked == nil {
+            let item = readout ?? NSMenuItem()
+            item.title = L10n.format("不透明度: %d%%", current)
+            item.state = .on
+            if readout == nil { menu.insertItem(item, at: 0) }
+        } else if let readout {
+            menu.removeItem(readout)
+        }
     }
 
     private func showStatusBadge(_ text: String) {
@@ -889,8 +911,13 @@ final class ScreenshotPinWindowController {
                 let submenu = NSMenu()
                 for percent in preset.levels {
                     let entry = menuItem("\(percent)%") { apply(CGFloat(percent) / 100) }
+                    entry.tag = percent
                     if current == percent { entry.state = .on }
                     submenu.addItem(entry)
+                }
+                if preset == .opacity {
+                    opacityMenu = submenu
+                    syncOpacityMenu(submenu)
                 }
                 parent.submenu = submenu
                 menu.addItem(parent)
@@ -1146,10 +1173,13 @@ private final class ScreenshotPinCanvasView: NSView {
 
     override func scrollWheel(with event: NSEvent) {
         let delta = event.scrollingDeltaY
-        guard abs(delta) > 0.1 else { return }
-        if event.modifierFlags.contains(.option) {
-            onOpacityDelta?(delta)
-        } else {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if flags == .option {
+            let point = convert(event.locationInWindow, from: nil)
+            guard bounds.contains(point), delta.isFinite, delta != 0 else { return }
+            // Trackpad deltas are points. A wheel notch always moves five percent.
+            onOpacityDelta?(event.hasPreciseScrollingDeltas ? delta / 400 : (delta > 0 ? 0.05 : -0.05))
+        } else if !flags.contains(.option), abs(delta) > 0.1 {
             onZoomDelta?(delta)
         }
     }

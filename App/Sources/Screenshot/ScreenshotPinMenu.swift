@@ -67,6 +67,7 @@ struct ScreenshotPinMenuLayout {
 final class ScreenshotPinMenu {
     enum Preset {
         case opacity, zoom
+        static let minimumOpacityPercent = 20
 
         var title: String {
             switch self {
@@ -79,9 +80,13 @@ final class ScreenshotPinMenu {
 
         var levels: [Int] {
             switch self {
-            case .opacity: [100, 80, 60, 40]
+            case .opacity: [100, 80, 60, 40, Self.minimumOpacityPercent]
             case .zoom: [25, 50, 75, 100, 125, 150, 200, 300, 400]
             }
+        }
+
+        func checkedLevel(for percent: Int) -> Int? {
+            levels.first { abs($0 - percent) <= (self == .opacity ? 1 : 0) }
         }
     }
 
@@ -92,6 +97,12 @@ final class ScreenshotPinMenu {
     }
 
     private var sessionID: UUID?
+    private weak var model: SettingsMoreMenuOverlayModel?
+
+    func refresh(_ items: [Item]) {
+        // Only the value and checkmarks change. Row IDs and panel geometry stay stable.
+        model?.entries = entries(for: items)
+    }
 
     func dismiss(animated: Bool = true) {
         guard let sessionID else { return }
@@ -127,6 +138,7 @@ final class ScreenshotPinMenu {
             onInvoke: { presenter.invoke(entryID: $0, sessionID: id) },
             onRequestClose: { presenter.dismiss(sessionID: id, animated: true) }
         )
+        self.model = model
         // The toolbar and close button may be separate child panels. Keep the menu
         // above both even when the pin refreshes or reorders its hover controls.
         if pin.isVisible { pin.addChildWindow(panel, ordered: .above) }
@@ -154,12 +166,13 @@ final class ScreenshotPinMenu {
                 return SettingsMoreMenuEntry(id: index, kind: .action(title: title, disabled: false,
                                                                      destructive: false, handler: handler), icon: icon)
             case .presets(let preset, let current, let apply):
+                let checked = preset.checkedLevel(for: current)
                 let levels = preset.levels.map { percent in
                     defer { nextID += 1 }
                     return SettingsMoreMenuEntry(
                         id: nextID, kind: .action(title: "\(percent)%", disabled: false, destructive: false) {
                             apply(CGFloat(percent) / 100)
-                        }, trailingIcon: current == percent ? "checkmark" : nil
+                        }, trailingIcon: checked == percent ? "checkmark" : nil
                     )
                 }
                 return SettingsMoreMenuEntry(

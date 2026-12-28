@@ -60,6 +60,26 @@ final class ScreenshotLoupe {
         return CGRect(x: origin.x.rounded(), y: origin.y.rounded(), width: size.width, height: size.height)
     }
 
+    /// Within one frozen window only the magnifier and a displaced badge can move.
+    /// Include the cached shadows in the dirty rectangles, even when the loupe flips sides.
+    func invalidateMovement(in view: NSView, from old: CGPoint, to new: CGPoint, cutout: CGRect?) {
+        let before = box(at: old, within: view.bounds)
+        let after = box(at: new, within: view.bounds)
+        func invalidate(_ box: CGRect) {
+            view.setNeedsDisplay(box.insetBy(dx: -Self.shadowInset, dy: -Self.shadowInset))
+        }
+        invalidate(before)
+        invalidate(after)
+        guard let cutout, let size = badgeShadow?.size else { return }
+        let safe = view.bounds.insetBy(dx: 10, dy: 10)
+        let previous = Self.badgeRect(size: size, rect: cutout, safe: safe, avoiding: before)
+        let next = Self.badgeRect(size: size, rect: cutout, safe: safe, avoiding: after)
+        if previous != next {
+            invalidate(previous)
+            invalidate(next)
+        }
+    }
+
     private static func path(_ rect: CGRect, radius: CGFloat) -> CGPath {
         CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
     }

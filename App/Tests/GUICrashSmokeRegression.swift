@@ -241,14 +241,18 @@ enum GUICrashSmokeRegression {
             clipboard: monitor, hideLauncher: {}
         )
         let rect = CGRect(x: 0, y: 0, width: 320, height: 240)
+        let candidate = ScreenshotWindowCandidate(windowID: 1, ownerPID: 1, ownerName: "Editor",
+                                                  title: "", frame: rect.insetBy(dx: 30, dy: 30))
         let frame = CapturedDisplayFrame(displayID: 1, screenFrame: rect, scaleFactor: 1,
-                                         image: makeSampleImage(), windows: [])
+                                         image: makeSampleImage(), windows: [candidate])
         let canvas = ScreenshotOverlayCanvasView(frame: rect, displayFrame: frame, mode: .standard, colorFormat: .hex)
         let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
                                    context: nil, characters: "c", charactersIgnoringModifiers: "c",
                                    isARepeat: false, keyCode: 8)!
         func pressC(_ point: CGPoint) -> String {
-            canvas.updatePointerFromGlobal(point)
+            canvas.mouseMoved(with: NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [],
+                timestamp: 0, windowNumber: 0, context: nil, eventNumber: 1, clickCount: 0, pressure: 0)!)
+            precondition(canvas.hoveredWindow == candidate)
             let sample = canvas.hoveredColor!
             let expected = sample.hexString
             var completed = false

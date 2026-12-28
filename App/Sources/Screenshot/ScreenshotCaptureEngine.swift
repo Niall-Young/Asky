@@ -678,12 +678,20 @@ enum ScreenshotCaptureEngine {
         "Wallpaper",
     ]
 
+    #if DEBUG
+    private static let enumerations = OSAllocatedUnfairLock(initialState: 0)
+    static var windowEnumerationCount: Int { enumerations.withLock { $0 } }
+    #endif
+
     static func currentWindowCandidates(
         primaryMaxY: CGFloat,
         excludingPIDs: Set<Int32>,
         excludingWindowIDs: Set<UInt32>,
         includeFloatingOverlays: Bool = false
     ) -> [ScreenshotWindowCandidate] {
+        #if DEBUG
+        enumerations.withLock { $0 += 1 }
+        #endif
         guard let rawList = CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements],
             kCGNullWindowID

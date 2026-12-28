@@ -826,12 +826,13 @@ class ScreenshotOverlayPanel: NSPanel {
 final class ScreenshotOverlayCanvasView: NSView {
     private enum DragMode {
         case none
-        case creating(anchor: CGPoint)
+        case creating(anchor: CGPoint, candidate: ScreenshotWindowCandidate?)
         case moving(initialRect: CGRect, startPoint: CGPoint)
         case resizing(initialRect: CGRect, handle: ScreenshotResizeHandle, startPoint: CGPoint)
     }
 
     private let displayFrame: CapturedDisplayFrame
+    private let snapWindows: [ScreenshotWindowCandidate]
     private let mode: ScreenshotOverlayMode
     private let loupe: ScreenshotLoupe
 
@@ -839,7 +840,7 @@ final class ScreenshotOverlayCanvasView: NSView {
     private var isActive = true
     private var smartWindowSnapping = true
     private var pointerLocal: CGPoint?
-    private var hoveredWindow: ScreenshotWindowCandidate?
+    private(set) var hoveredWindow: ScreenshotWindowCandidate?
     private(set) var hoveredColor: SampledRGB?
     weak var annotations: ScreenshotAnnotationCanvasView?
     private var selectionLocal: CGRect?
@@ -854,9 +855,14 @@ final class ScreenshotOverlayCanvasView: NSView {
 
     private static let handleHitRadius: CGFloat = 9
     private static let handleVisualRadius: CGFloat = 4.5
+    private static let dragThreshold: CGFloat = 4
+    private static let highlightWidth: CGFloat = 1
 
     init(frame: CGRect, displayFrame: CapturedDisplayFrame, mode: ScreenshotOverlayMode, colorFormat: ScreenColorFormat) {
         self.displayFrame = displayFrame
+        // Keep floating occluders in the original snapshot for backdrop compositing.
+        // Only ordinary windows can be selected. Filtering preserves front-to-back order.
+        snapWindows = displayFrame.windows.filter { $0.layer == 0 }
         self.mode = mode
         loupe = ScreenshotLoupe(format: colorFormat, frame: displayFrame)
         super.init(frame: frame)
@@ -910,6 +916,7 @@ final class ScreenshotOverlayCanvasView: NSView {
     }
 
     func clearTransientHover() {
+        guard pointerLocal != nil || hoveredWindow != nil || hoveredColor != nil else { return }
         pointerLocal = nil
         hoveredWindow = nil
         hoveredColor = nil
@@ -954,11 +961,17 @@ final class ScreenshotOverlayCanvasView: NSView {
     override func mouseMoved(with event: NSEvent) {
         guard isActive else { return }
         let point = convert(event.locationInWindow, from: nil)
+        let previous = pointerLocal
+        let previousID = hoveredWindow?.windowID
         pointerLocal = point
         onHoverChanged?(displayFrame.displayID)
         refreshHoverState(at: point)
-        updateCursor(at: point)
-        needsDisplay = true
+        if NSApp.activationPolicy() != .prohibited { updateCursor(at: point) }
+        if let previous, selectionLocal == nil, previousID == hoveredWindow?.windowID {
+            loupe.invalidateMovement(in: self, from: previous, to: point, cutout: previewRect)
+        } else {
+            needsDisplay = true
+        }
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -995,7 +1008,6 @@ final class ScreenshotOverlayCanvasView: NSView {
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         pointerLocal = point
-        refreshHoverState(at: point)
 
         if event.clickCount == 2, let selectionLocal, selectionLocal.contains(point) {
             onConfirmDefault?()
@@ -1003,6 +1015,7 @@ final class ScreenshotOverlayCanvasView: NSView {
         }
 
         if let selectionLocal {
+            refreshHoverState(at: point)
             annotations?.commitText()
             annotations?.session.document.select(nil)
             if let handle = hitHandle(at: point, in: selectionLocal) {
@@ -1017,10 +1030,11 @@ final class ScreenshotOverlayCanvasView: NSView {
             }
         }
 
-        // Start a fresh drag selection (if click doesn't drag far, mouseUp snaps to hoveredWindow).
+        // Lock the target at mouse-down, including a press just inside a window edge.
         selectedWindow = nil
         selectionLocal = nil
-        dragMode = .creating(anchor: point)
+        refreshHoverState(at: point)
+        dragMode = .creating(anchor: point, candidate: hoveredWindow)
         onSelectionChanged?(displayFrame.displayID, nil, nil, true)
         needsDisplay = true
     }
@@ -1037,17 +1051,8 @@ final class ScreenshotOverlayCanvasView: NSView {
         switch dragMode {
         case .none:
             break
-        case .creating(let anchor):
-            let rect = CGRect(
-                x: min(anchor.x, point.x),
-                y: min(anchor.y, point.y),
-                width: abs(point.x - anchor.x),
-                height: abs(point.y - anchor.y)
-            )
-            if rect.width >= 4 || rect.height >= 4 {
-                selectionLocal = rect
-                hoveredWindow = nil
-            }
+        case .creating(let anchor, _):
+            updateCreation(from: anchor, to: point)
         case .moving(let initial, let start):
             let delta = CGSize(width: point.x - start.x, height: point.y - start.y)
             selectionLocal = ScreenshotCropGeometry.movedRect(from: initial, delta: delta, bounds: bounds)
@@ -1060,32 +1065,35 @@ final class ScreenshotOverlayCanvasView: NSView {
         needsDisplay = true
     }
 
+    private func updateCreation(from anchor: CGPoint, to point: CGPoint) {
+        // Once crossed, returning to the anchor must never turn a drag into a click.
+        let dx = point.x - anchor.x, dy = point.y - anchor.y
+        guard selectionLocal != nil || hypot(dx, dy) >= Self.dragThreshold else { return }
+        hoveredWindow = nil
+        selectionLocal = CGRect(x: anchor.x, y: anchor.y, width: dx, height: dy).standardized
+    }
+
     override func mouseUp(with event: NSEvent) {
         let point = clampedToBounds(convert(event.locationInWindow, from: nil))
         pointerLocal = point
-        refreshHoverState(at: point)
         let finishedDrag = dragMode
         dragMode = .none
 
         switch finishedDrag {
-        case .creating(let anchor):
-            let draggedDistance = hypot(point.x - anchor.x, point.y - anchor.y)
-            if draggedDistance < 5, smartWindowSnapping, let hovered = bestWindowAtLocal(point) {
-                let clipped = hovered.frame.intersection(displayFrame.screenFrame)
-                if !clipped.isNull, clipped.width >= 12, clipped.height >= 12 {
-                    selectionLocal = toLocalRect(clipped)
-                    selectedWindow = hovered
-                }
-            } else if let current = selectionLocal, current.width >= 6, current.height >= 6 {
-                selectedWindow = nil
-            } else {
+        case .creating(let anchor, let candidate):
+            // Coalesced events can deliver the final displacement only on mouse-up.
+            updateCreation(from: anchor, to: point)
+            if selectionLocal == nil, smartWindowSnapping, let candidate {
+                selectionLocal = toLocalRect(candidate.frame.intersection(displayFrame.screenFrame))
+                selectedWindow = candidate
+            } else if selectionLocal?.isEmpty == true {
                 selectionLocal = nil
-                selectedWindow = nil
             }
         case .moving, .resizing, .none:
             break
         }
 
+        refreshHoverState(at: point)
         needsDisplay = true
         if let selectionLocal {
             onSelectionChanged?(displayFrame.displayID, toScreenRect(selectionLocal), selectedWindow, false)
@@ -1096,26 +1104,34 @@ final class ScreenshotOverlayCanvasView: NSView {
 
     // MARK: Drawing
 
+    private var previewRect: CGRect? {
+        guard selectionLocal == nil, let hoveredWindow else { return nil }
+        return toLocalRect(hoveredWindow.frame.intersection(displayFrame.screenFrame))
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
 
         ctx.clear(dirtyRect)
         ctx.interpolationQuality = .none
 
-        // 2. Active cutout rect (either finalized/dragging selection or hovered smart window)
-        let activeCutout: CGRect? = selectionLocal ?? hoveredWindow.map {
-            toLocalRect($0.frame.intersection(displayFrame.screenFrame))
-        }
-
-        // 3. Dimming scrim with even-odd cutout
+        // Round only the preview. Crop, annotation and resize geometry stays rectangular.
+        let preview = previewRect
+        let activeCutout = selectionLocal ?? preview
+        let radius = preview.map { min(12, min($0.width, $0.height) / 2) } ?? 0
         ctx.saveGState()
         let scrimPath = CGMutablePath()
         scrimPath.addRect(bounds)
         if let cutout = activeCutout, cutout.width > 1, cutout.height > 1 {
-            scrimPath.addRect(cutout)
+            if preview != nil {
+                scrimPath.addRoundedRect(in: cutout, cornerWidth: radius, cornerHeight: radius)
+            } else {
+                scrimPath.addRect(cutout)
+            }
         }
         ctx.addPath(scrimPath)
-        ctx.setFillColor(NSColor.black.withAlphaComponent(ScreenshotSelectionOverlaySession.scrimOpacity).cgColor)
+        let dim = preview == nil ? ScreenshotSelectionOverlaySession.scrimOpacity : 0.24
+        ctx.setFillColor(CGColor(gray: 0, alpha: dim))
         ctx.fillPath(using: .evenOdd)
         ctx.restoreGState()
 
@@ -1129,7 +1145,7 @@ final class ScreenshotOverlayCanvasView: NSView {
         // 4. Selection or smart window highlight border + size badge + anchors
         if let cutout = activeCutout, cutout.width > 1, cutout.height > 1 {
             let isConfirmedSelection = selectionLocal != nil
-            drawSelectionFrame(ctx: ctx, rect: cutout, isSelection: isConfirmedSelection)
+            drawSelectionFrame(ctx: ctx, rect: cutout, previewRadius: radius)
             drawDimensionBadge(ctx: ctx, rect: cutout, avoiding: box,
                                windowName: isConfirmedSelection ? selectedWindow?.ownerName : hoveredWindow?.ownerName)
             if isConfirmedSelection, case .none = dragMode, annotations?.session.tool == nil {
@@ -1142,16 +1158,20 @@ final class ScreenshotOverlayCanvasView: NSView {
         }
     }
 
-    private func drawSelectionFrame(ctx: CGContext, rect: CGRect, isSelection: Bool) {
+    private func drawSelectionFrame(ctx: CGContext, rect: CGRect, previewRadius: CGFloat) {
         ctx.saveGState()
-        let borderColor = isSelection
-            ? NSColor.white.withAlphaComponent(0.95)
-            : NSColor.controlAccentColor.withAlphaComponent(0.95)
-        ctx.setStrokeColor(borderColor.cgColor)
-        ctx.setLineWidth(isSelection ? 1.5 : 2.5)
-        ctx.stroke(rect.insetBy(dx: 0.5, dy: 0.5))
-
-        if isSelection {
+        if previewRadius > 0 {
+            let inset = Self.highlightWidth / 2
+            let radius = previewRadius - inset
+            ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.88))
+            ctx.setLineWidth(Self.highlightWidth)
+            ctx.addPath(CGPath(roundedRect: rect.insetBy(dx: inset, dy: inset),
+                               cornerWidth: radius, cornerHeight: radius, transform: nil))
+            ctx.strokePath()
+        } else {
+            ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.95).cgColor)
+            ctx.setLineWidth(1.5)
+            ctx.stroke(rect.insetBy(dx: 0.5, dy: 0.5))
             ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.32).cgColor)
             ctx.setLineWidth(1)
             ctx.stroke(rect.insetBy(dx: -0.75, dy: -0.75))
@@ -1199,7 +1219,7 @@ final class ScreenshotOverlayCanvasView: NSView {
         )
         if selectionLocal == nil && smartWindowSnapping {
             hoveredWindow = bestWindowAtLocal(localPoint)
-        } else if !smartWindowSnapping {
+        } else {
             hoveredWindow = nil
         }
     }
@@ -1207,7 +1227,7 @@ final class ScreenshotOverlayCanvasView: NSView {
     private func bestWindowAtLocal(_ localPoint: CGPoint) -> ScreenshotWindowCandidate? {
         ScreenshotCropGeometry.bestWindow(
             at: toScreenPoint(localPoint),
-            candidates: displayFrame.windows
+            candidates: snapWindows
         )
     }
 
