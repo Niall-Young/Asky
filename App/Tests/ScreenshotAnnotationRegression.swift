@@ -1,4 +1,5 @@
 import AppKit
+import LocalStore
 import ScreenCaptureKit
 import ScreenshotCore
 import SwiftUI
@@ -16,6 +17,9 @@ private enum ScreenshotAnnotationRegression {
 
     static func main() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
+        precondition(Keychain().isIsolated)
+        checkWindowSelection()
+        checkPinOpacity()
         let symbols: [ScreenshotAnnotationTool: String] = [
             .pen: "screenshot-pencil", .highlighter: "mark-pen", .text: "text-2",
             .stepNumber: "numbers-09-sort-ascending", .mosaic: "mosaic",
@@ -51,7 +55,191 @@ private enum ScreenshotAnnotationRegression {
         try await checkWallpaperPreview()
         checkOCR()
         for overlay in [true, false] { checkText(inOverlay: overlay) }
+        precondition(Keychain.systemOperationCount == 0)
         print("PASS screenshot icons, inspector heights, text input, re-editing, export and history in overlay and editor")
+    }
+
+    private static func checkWindowSelection() {
+        let bounds = CGRect(x: 0, y: 0, width: 640, height: 400)
+        let screen = bounds.offsetBy(dx: -640, dy: 180)
+        func candidate(_ id: UInt32, _ rect: CGRect, layer: Int = 0, alpha: Double = 1) -> ScreenshotWindowCandidate {
+            ScreenshotWindowCandidate(windowID: id, ownerPID: 42, ownerName: "Editor", title: "",
+                frame: rect.offsetBy(dx: screen.minX, dy: screen.minY), layer: layer, alpha: alpha)
+        }
+        let front = candidate(4, CGRect(x: 120, y: 80, width: 340, height: 240))
+        let behind = candidate(5, CGRect(x: 60, y: 60, width: 700, height: 300))
+        let image = CGContext(data: nil, width: 1280, height: 800, bitsPerComponent: 8, bytesPerRow: 0,
+                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        image.fill(CGRect(x: 0, y: 0, width: 1280, height: 800))
+        let frame = CapturedDisplayFrame(displayID: 7, screenFrame: screen, scaleFactor: 2, image: image.makeImage()!,
+            windows: [candidate(1, bounds, layer: 3), candidate(2, bounds, alpha: 0),
+                      candidate(3, CGRect(x: 115, y: 140, width: 20, height: 20)), front, behind])
+        let canvas = ScreenshotOverlayCanvasView(frame: bounds, displayFrame: frame, mode: .standard, colorFormat: .hex)
+        let panel = HiddenPanel(contentRect: bounds, styleMask: [.borderless, .nonactivatingPanel],
+                                backing: .buffered, defer: true)
+        panel.contentView = canvas
+        var results: [(CGRect?, ScreenshotWindowCandidate?)] = []
+        canvas.onSelectionChanged = { display, rect, window, dragging in
+            precondition(display == frame.displayID)
+            if !dragging { results.append((rect, window)) }
+        }
+        let start = CGPoint(x: 121, y: 150)
+        let count = ScreenshotCaptureEngine.windowEnumerationCount
+        for _ in 0..<120 { canvas.mouseMoved(with: mouseEvent(.mouseMoved, at: start)) }
+        precondition(ScreenshotCaptureEngine.windowEnumerationCount == count)
+        precondition(canvas.hoveredWindow == front && canvas.hoveredColor != nil)
+        image.scaleBy(x: 2, y: 2)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: image, flipped: false)
+        canvas.draw(bounds)
+        NSGraphicsContext.restoreGraphicsState()
+        // At 2x, exactly two bright pixels on the left edge, then a clear cutout.
+        let row = image.data!.assumingMemoryBound(to: UInt8.self) + 320 * image.bytesPerRow
+        precondition(row[239 * 4] == 0 && row[240 * 4] > 200 && row[241 * 4] > 200 && row[242 * 4] == 0)
+        canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: start))
+        canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 118, y: 150)))
+        precondition(results.count == 1 && results[0].0 == front.frame && results[0].1 == front)
+        canvas.clearSelection()
+        let edge = CGPoint(x: 600, y: 160)
+        canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: edge))
+        canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: edge))
+        precondition(results[1].0 == screen.intersection(behind.frame) && results[1].1 == behind)
+        canvas.clearSelection()
+        canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: .zero))
+        canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: .zero))
+        precondition(results[2].0 == nil && results[2].1 == nil)
+        canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: start))
+        canvas.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 124, y: 153)))
+        precondition(canvas.hoveredWindow == nil && canvas.hoveredColor != nil)
+        canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 91, y: 200)))
+        precondition(results[3].0 == CGRect(x: -549, y: 330, width: 30, height: 50) && results[3].1 == nil)
+        canvas.clearSelection()
+        canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: start))
+        canvas.mouseDragged(with: mouseEvent(.leftMouseDragged, at: edge))
+        canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: start))
+        precondition(results[4].0 == nil && results[4].1 == nil && !panel.isVisible)
+        print("PASS frozen Z order, 120 moves without enumeration, click, display clipping, drag and reversal")
+    }
+
+    private static func checkPinOpacity() {
+        let rect = CGRect(x: 0, y: 0, width: 400, height: 200)
+        let image = CGContext(data: nil, width: 400, height: 200, bitsPerComponent: 8, bytesPerRow: 0,
+                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        func makePin(_ panel: ScreenshotPinPanel) -> ScreenshotPinWindowController {
+            ScreenshotPinWindowController(id: UUID(), image: image.makeImage()!, artwork: nil, label: nil,
+                initialScreenRect: rect, callbacks: ScreenshotPinCallbacks(onEdit: { _, _, _, _, _, _ in },
+                    onCopy: { _ in }, onSave: { _, _ in }, onAskAI: { _, _ in }),
+                makePanel: { _ in panel }, onClose: { _ in }, onCloseAll: {})
+        }
+        let panel = ScreenshotPinPanel(contentRect: rect)
+        let other = ScreenshotPinPanel(contentRect: rect)
+        let pin = makePin(panel), second = makePin(other)
+        defer { pin.dismiss(); second.dismiss() }
+        let canvas = panel.contentView!
+        let menu = canvas.menu(for: NSEvent())!.item(withTitle: L10n.text("透明度"))!.submenu!
+        func scroll(_ delta: Int32, _ units: CGScrollEventUnit, flags: CGEventFlags = .maskAlternate,
+                    x: CGFloat = 80, phase: CGScrollPhase? = nil, momentum: CGMomentumScrollPhase? = nil) {
+            let cg = CGEvent(scrollWheelEvent2Source: nil, units: units, wheelCount: 1,
+                             wheel1: delta, wheel2: 0, wheel3: 0)!
+            if let phase { cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue)) }
+            if let momentum { cg.setIntegerValueField(.scrollWheelEventMomentumPhase, value: Int64(momentum.rawValue)) }
+            cg.flags = flags
+            cg.location = CGPoint(x: x, y: NSScreen.screens[0].frame.maxY - 80)
+            let event = NSEvent(cgEvent: cg)!
+            precondition(event.locationInWindow == CGPoint(x: x, y: 80))
+            precondition(event.hasPreciseScrollingDeltas == (units == .pixel))
+            if units == .pixel { precondition(event.scrollingDeltaY == CGFloat(delta)) }
+            precondition(event.phase.isEmpty == (phase == nil))
+            precondition(event.momentumPhase.isEmpty == (momentum == nil))
+            canvas.scrollWheel(with: event)
+        }
+        func check(_ alpha: CGFloat, _ checked: String) {
+            precondition(abs(panel.alphaValue - alpha) < 0.0001 && abs(pin.opacity - alpha) < 0.0001)
+            precondition(menu.items.filter { $0.state == .on }.map(\.title) == [checked])
+            precondition(second.opacity == 1 && other.alphaValue == 1 && !panel.isVisible && !other.isVisible)
+        }
+        scroll(0, .pixel, phase: .began)
+        for _ in 0..<10 {
+            scroll(-12, .pixel, phase: .changed)
+            precondition(pin.zoomPercent == 100)
+        }
+        scroll(35, .pixel, flags: [], phase: .changed)
+        scroll(0, .pixel, flags: [], phase: .ended)
+        precondition(pin.zoomPercent == 100 && abs(pin.opacity - 0.7) < 0.0001)
+        for _ in 0..<30 {
+            scroll(35, .pixel, flags: [], momentum: .continuous)
+            precondition(pin.zoomPercent == 100 && abs(pin.opacity - 0.7) < 0.0001)
+        }
+        scroll(0, .pixel, flags: [], momentum: .end)
+        scroll(121, .pixel, phase: .changed)
+        scroll(35, .pixel, flags: [], phase: .changed)
+        scroll(0, .pixel, flags: [], phase: .cancelled)
+        for flags: CGEventFlags in [.maskCommand, .maskControl, .maskShift] {
+            scroll(12, .pixel, flags: flags)
+        }
+        scroll(12, .pixel, flags: [], x: -1)
+        precondition(pin.zoomPercent == 100 && pin.opacity == 1)
+        for frame in 1...20 {
+            scroll(12, .pixel, flags: [], phase: frame == 1 ? .began : .changed)
+            if frame == 10 { precondition((130...140).contains(pin.zoomPercent)) }
+        }
+        let lifted = panel.frame.size
+        let percent = pin.zoomPercent
+        precondition((160...210).contains(percent))
+        scroll(0, .pixel, flags: [], phase: .ended)
+        for frame in 0..<20 {
+            scroll(30, .pixel, flags: [], momentum: frame == 0 ? .begin : .continuous)
+            precondition(pin.zoomPercent == percent && panel.frame.size == lifted)
+        }
+        scroll(0, .pixel, flags: [], momentum: .end)
+        for _ in 0..<20 { scroll(-12, .pixel, flags: []) }
+        precondition(pin.zoomPercent == 100)
+        scroll(800, .pixel, flags: [])
+        precondition(pin.zoomPercent == 108)
+        scroll(-800, .pixel, flags: [])
+        precondition(pin.zoomPercent == 100)
+        print("PASS pin 240 pt to \(percent)%, frozen momentum, Option to 70% without zoom, modifiers and spikes")
+        scroll(1, .line, flags: [])
+        let zoomed = panel.frame.size
+        precondition(pin.zoomPercent == 106 && zoomed.width > rect.width)
+        scroll(-1, .line, x: -1)
+        scroll(-40, .pixel, x: zoomed.width + 1)
+        scroll(-1, .line, flags: [.maskAlternate, .maskShift])
+        check(1, "100%")
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: "60%"))
+        check(0.6, "60%")
+        scroll(-1, .line)
+        check(0.55, L10n.format("不透明度: %d%%", 55))
+        scroll(1, .line)
+        scroll(32, .pixel)
+        check(0.68, L10n.format("不透明度: %d%%", 68))
+        let reopened = canvas.menu(for: NSEvent())!.item(withTitle: L10n.text("透明度"))!.submenu!
+        precondition(reopened.items.first?.state == .on && reopened.items.first?.title.contains("68%") == true)
+        reopened.performActionForItem(at: reopened.indexOfItem(withTitle: "100%"))
+        precondition(pin.opacity == 1 && panel.alphaValue == 1 && reopened.item(withTitle: "100%")?.state == .on)
+        scroll(-76, .pixel)
+        precondition(abs(pin.opacity - 0.81) < 0.0001 && reopened.item(withTitle: "80%")?.state == .on)
+        scroll(-800, .pixel)
+        precondition(pin.opacity == 0.2 && abs(panel.alphaValue - 0.2) < 0.0001 && reopened.item(withTitle: "20%")?.state == .on)
+        scroll(800, .pixel)
+        precondition(pin.opacity == 1 && panel.alphaValue == 1 && panel.frame.size == zoomed)
+        canvas.mouseEntered(with: NSEvent.enterExitEvent(with: .mouseEntered, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil)!)
+        canvas.layoutSubtreeIfNeeded()
+        moreAnchor(in: canvas)!.openMenu()
+        let overlay = SettingsMoreMenuPresenter.shared.activeOverlay!
+        precondition(overlay.window?.isVisible == false && !panel.isVisible)
+        let model = overlay.model
+        let opacity = model.entries.first { $0.title == L10n.text("透明度") }!
+        model.onInvoke(opacity.id)
+        scroll(-128, .pixel)
+        precondition(model.entries.first { $0.id == opacity.id }?.value == "68%")
+        precondition(model.submenuEntries.allSatisfy { $0.trailingIcon == nil })
+        scroll(-32, .pixel)
+        precondition(model.submenuEntries.first { $0.title == "60%" }?.trailingIcon == "checkmark")
+        model.onInvoke(model.submenuEntries.first { $0.title == "100%" }!.id)
+        precondition(panel.alphaValue == 1 && reopened.item(withTitle: "100%")?.state == .on)
+        print("PASS pin zoom, bounds, modifiers, two pins, wheel and trackpad opacity, live menu and limits")
     }
 
     private static func checkPinEditing() {
@@ -223,7 +411,7 @@ private enum ScreenshotAnnotationRegression {
                 precondition(titles.count == 10 && titles.suffix(2) == [L10n.text("关闭贴图"), L10n.text("关闭全部贴图")])
                 let opacity = contextMenu.item(withTitle: L10n.text("透明度"))!.submenu!
                 let zoom = contextMenu.item(withTitle: L10n.text("缩放比例"))!.submenu!
-                precondition(opacity.items.map(\.title) == ["100%", "80%", "60%", "40%"])
+                precondition(opacity.items.map(\.title) == ["100%", "80%", "60%", "40%", "20%"])
                 precondition(zoom.items.map(\.title) == ["25%", "50%", "75%", "100%", "125%", "150%", "200%", "300%", "400%"])
                 precondition(zoom.item(withTitle: "100%")?.state == .on)
                 zoom.performActionForItem(at: zoom.indexOfItem(withTitle: "200%"))
@@ -288,7 +476,7 @@ private enum ScreenshotAnnotationRegression {
                 }
             }
             model.onInvoke(opacity.id)
-            precondition(model.submenuEntries.compactMap(\.title) == ["100%", "80%", "60%", "40%"])
+            precondition(model.submenuEntries.compactMap(\.title) == ["100%", "80%", "60%", "40%", "20%"])
             precondition(model.submenuEntries.first?.trailingIcon == "checkmark")
             precondition(model.entries.compactMap(\.title) == expectedTitles && model.placement.menuRect == root)
             canvas.layoutSubtreeIfNeeded()

@@ -366,7 +366,7 @@ struct SettingsMoreMenu: View {
 @MainActor @Observable
 final class SettingsMoreMenuOverlayModel {
     let id: UUID
-    let entries: [SettingsMoreMenuEntry]
+    var entries: [SettingsMoreMenuEntry]
     let motion: SettingsMenuMotion
     let aboveTriggerGap: CGFloat?
     let menuRows: MenuRowMetrics
