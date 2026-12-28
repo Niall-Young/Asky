@@ -38,6 +38,12 @@ enum SettingsInteractionRegression {
         NSApp.finishLaunching()
         AXUIElementSetAttributeValue(AXUIElementCreateApplication(getpid()), "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
         let store = try LocalStore(root: home.appending(path: "store"))
+        if ProcessInfo.processInfo.environment["ASKY_INTERACTION_GROUP"] == "permissions" {
+            try await permissions(store)
+            guard Keychain.systemOperationCount == 0 else { throw Failure("Live credentials") }
+            print("PASS system credential operations = 0")
+            return
+        }
         let manifest: JSONValue = [
             "id": "qa-fixture", "name": "QA Plugin", "version": "1", "apiVersion": 4, "entry": "rules.json", "tools": [],
             "commands": [["name": "run", "title": "QA Command", "keyword": "qr", "tool": "ui", "mode": "view"]],
@@ -95,6 +101,88 @@ enum SettingsInteractionRegression {
         if only == nil || only == "onboarding" { try await onboarding(app) }
         guard Keychain.systemOperationCount == 0 else { throw Failure("Regression accessed live credentials") }
         print("PASS system credential operations = 0")
+    }
+
+    static func permissions(_ store: LocalStore) async throws {
+        let enabled: [SystemPermission] = [.accessibility, .screenRecording, .contacts, .microphone, .automation]
+        let disabled: [SystemPermission] = [.calendar, .reminders, .speechRecognition, .fullDiskAccess]
+        var states = Dictionary(uniqueKeysWithValues: enabled.map { ($0, PermissionState.authorized) })
+        states[.automation] = .perTarget
+        var requests: [SystemPermission] = []
+        var reads: [SystemPermission] = []
+        let model = PermissionSettingsModel(readState: { permission in
+            reads.append(permission)
+            return states[permission] ?? .notDetermined
+        }, requestAccess: { permission in
+            requests.append(permission)
+            states[permission] = .authorized
+            return .authorized
+        })
+        let app = try AppModel(root: store.root, permissionSettings: model)
+        guard app.keychain.isIsolated, !app.cloudSync.preferences.isEnabled else { throw Failure("Isolation") }
+        let window = SettingsWindow.make(app: app)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.setContentSize(NSSize(width: SettingsMetrics.windowWidth, height: 840))
+        let root = window.contentView!
+        root.layoutSubtreeIfNeeded()
+        try await pause(250)
+        try await type(SettingsTab.permissions.title, placeholder: L10n.text("搜索设置…"), in: root)
+        try await click("settings-search-result-permissions-root", root)
+        try await wait("permissions route") {
+            app.settingsRouter.selectedTab == .permissions && !model.states.hasPendingStates
+        }
+        func checkRows() async throws {
+            try await pause(100)
+            root.layoutSubtreeIfNeeded()
+            for permission in PermissionSettingsModel.permissions {
+                let status = element("permission-status-" + permission.id, root) != nil
+                let grant = element("permission-grant-" + permission.id, root) != nil
+                let ready = states[permission] == .authorized || states[permission] == .perTarget
+                guard status == ready, grant != ready else { throw Failure("Permission controls " + permission.id) }
+            }
+        }
+        guard PermissionGroup.groups(in: model.states).map(\.permissions) == [enabled, disabled],
+              PermissionGroup.groups(in: model.states, firstRows: true).flatMap(\.permissions).count == 3
+        else { throw Failure("Mixed permission order") }
+        try await checkRows()
+        for appearance in ["light", "dark"] {
+            app.preferences.appearance = appearance
+            window.appearance = NSAppearance(named: appearance == "light" ? .aqua : .darkAqua)
+            try await pause(350)
+            root.layoutSubtreeIfNeeded()
+            if let path = ProcessInfo.processInfo.environment["ASKY_PERMISSION_IMAGES"] {
+                let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(root.bounds.width * 2),
+                    pixelsHigh: Int(root.bounds.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                    isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+                image.size = root.bounds.size
+                root.cacheDisplay(in: root.bounds, to: image)
+                let url = URL(filePath: path).appending(path: "settings-permissions-\(appearance)@2x.png")
+                try image.representation(using: .png, properties: [:])!.write(to: url)
+            }
+        }
+        try await click("permission-grant-calendar", root)
+        try await wait("calendar grant") { requests == [.calendar] && model.states[.calendar] == .authorized }
+        try await checkRows()
+        states[.screenRecording] = .denied
+        reads.removeAll()
+        try await click("permissions-refresh", root)
+        try await wait("manual refresh") { app.settingsToast.current?.message == L10n.text("已刷新权限状态") }
+        guard reads == PermissionSettingsModel.permissions,
+              PermissionGroup.groups(in: model.states).first?.permissions.first == .screenRecording
+        else { throw Failure("Core permission priority") }
+        try await checkRows()
+        states = Dictionary(uniqueKeysWithValues: PermissionSettingsModel.permissions.map { ($0, .authorized) })
+        await model.refresh()
+        try await checkRows()
+        guard PermissionGroup.groups(in: model.states).map(\.permissions) == [PermissionSettingsModel.permissions]
+        else { throw Failure("Expected one authorized group") }
+        states.removeAll()
+        await model.refresh()
+        try await checkRows()
+        guard PermissionGroup.groups(in: model.states).map(\.enabled) == [false]
+        else { throw Failure("Expected one disabled group") }
+        print("PASS permission grouping, grant, refresh, search and single-group states")
     }
 
     /// Jump before the first preparation task can run, including a row below the viewport.

@@ -220,7 +220,7 @@ final class AppModel {
         set { settingsRouter.navigate(legacyTabID: newValue) }
     }
     let settingsToast = SettingsToastModel()
-    let permissionSettings = PermissionSettingsModel()
+    let permissionSettings: PermissionSettingsModel
     let credentialSession = ModelCredentialSession()
     var hotKeyStatus = ""
     var windowSearchHotKeyStatus = ""
@@ -980,7 +980,9 @@ final class AppModel {
         preferences.hasInitializedLoginItem = true
     }
 
-    init(root: URL = LocalStore.defaultRoot, voiceInputController: VoiceInputController = .init()) throws {
+    init(root: URL = LocalStore.defaultRoot, voiceInputController: VoiceInputController = .init(),
+         permissionSettings: PermissionSettingsModel = .init()) throws {
+        self.permissionSettings = permissionSettings
         self.keychain = Keychain(root: root)
         self.voiceInputController = voiceInputController
         AppDialogPresenter.installIfNeeded()

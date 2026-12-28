@@ -40,12 +40,19 @@ enum SettingsCellRegression {
         guard #available(macOS 15, *), !SurfaceCompatibility.useMacOS14Compatibility else { return }
         let permissions = PermissionSettingsModel()
         permissions.states[.accessibility] = .authorized
+        permissions.states[.calendar] = .notDetermined
         let page = SettingsForm {
             Section {
                 Toggle(L10n.text("启用窗口分屏", table: .windowManagement), isOn: .constant(true))
             }
             Section(L10n.text("系统权限")) {
                 PermissionSettingsRow(permission: .accessibility, model: permissions, toast: app.settingsToast)
+            }
+            Section {
+                PermissionOverviewRow(permission: .accessibility, model: permissions, toast: app.settingsToast)
+            }
+            Section {
+                PermissionOverviewRow(permission: .calendar, model: permissions, toast: app.settingsToast)
             }
             Section(L10n.text("指令与快捷键")) {
                 PanelShortcutRow(app: app, panel: .windowManagement)
@@ -61,7 +68,7 @@ enum SettingsCellRegression {
             }
         }
         .toggleStyle(.settingsSwitch)
-        .frame(width: SettingsMetrics.detailMinimumWidth, height: 440)
+        .frame(width: SettingsMetrics.detailMinimumWidth, height: 600)
         let bitmap = try await snapshot("row-heights", scheme, page)
 
         // Scan inside the left card inset, then between the icon and title for the one-pixel divider.
@@ -77,17 +84,18 @@ enum SettingsCellRegression {
                 top = nil
             }
         }
-        precondition(cards.count == 4, "Expected four Settings cards: \(cards)")
-        let commands = cards[2]
+        precondition(cards.count == 6, "Expected six Settings cards: \(cards)")
+        let commands = cards[4]
         let gap = Int((SettingsMetrics.contentHorizontalPadding + SettingsMetrics.rowHorizontalPadding
             + SettingsMetrics.listIconSize + SettingsMetrics.listIconSpacing / 2) * 2)
         let divider = commands.filter { y in
             abs(bitmap.colorAt(x: gap, y: y)!.redComponent - bitmap.colorAt(x: inset, y: y)!.redComponent) > 0.02
         }
         precondition(divider.count == 1, "Expected a single physical divider pixel: \(divider)")
-        let heights = [cards[0].count, cards[1].count, divider[0] - commands.lowerBound,
-                       commands.upperBound - divider[0] - 1, cards[3].count]
-        print("\(scheme) switch, status, panel, command, picker + button: \(heights) px")
+        let heights = [cards[0].count, cards[1].count, cards[2].count, cards[3].count,
+                       divider[0] - commands.lowerBound,
+                       commands.upperBound - divider[0] - 1, cards[5].count]
+        print("\(scheme) switch, feature, status, grant, panel, command, picker + button: \(heights) px")
         precondition(heights.allSatisfy { $0 == Int(SettingsMetrics.singleLineRowHeight * 2) }, "Unexpected row heights: \(heights)")
 
         let shortcuts = SettingsForm {
