@@ -705,17 +705,16 @@ struct PreviewWindowChrome<Content: View>: View {
                     .help(L10n.text("复制输出"))
                     .accessibilityLabel(L10n.text("复制输出"))
                     .accessibilityIdentifier("script-preview-copy")
-                } else {
-                    Button(action: close) {
-                        Image(mingCute: "xmark", size: 12.5)
-                            .foregroundStyle(ThemeColor.kIcon)
-                            .frame(width: 28, height: 28)
-                    }
-                    .buttonStyle(GlassCircleButtonStyle())
-                    .help(NSLocalizedString("关闭", comment: ""))
-                    .accessibilityLabel(NSLocalizedString("关闭", comment: ""))
-                    .accessibilityIdentifier("content-preview-close")
                 }
+                Button(action: close) {
+                    Image(mingCute: "xmark", size: 12.5)
+                        .foregroundStyle(ThemeColor.kIcon)
+                        .frame(width: 28, height: 28)
+                }
+                .buttonStyle(GlassCircleButtonStyle())
+                .help(NSLocalizedString("关闭", comment: ""))
+                .accessibilityLabel(NSLocalizedString("关闭", comment: ""))
+                .accessibilityIdentifier("content-preview-close")
             }
             .padding(.horizontal, GlassWindowLayout.contentInset)
             .padding(.top, GlassWindowLayout.contentInset)

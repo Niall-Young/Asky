@@ -337,7 +337,22 @@ extension ScriptCommandsRegression {
                 let page = mount(SettingsView(app: app).environment(\.previewRecordActions, true),
                                  scheme, width: 608, height: [780, 896, 630][index])
                 defer { page.close() }
-                _ = try await snapshot(page)
+                let image = try await snapshot(page)
+                if tab == .scriptCommands {
+                    let glyph = ScriptCommandsSettingsView.historyGlyph
+                    precondition(glyph != "add-square" && MingCute.hasSymbol(glyph))
+                    let history = frame("script-history", page)
+                    // Measure the rendered cell between the divider and the card edge, outside the glyph.
+                    let x = Int((history.minX + SettingsMetrics.listIconSize + SettingsMetrics.listIconSpacing / 2) * 2)
+                    let y = Int(history.midY * 2)
+                    let fill = image.colorAt(x: x, y: y)!
+                    var top = y, bottom = y
+                    while top > 0 && image.colorAt(x: x, y: top - 1) == fill { top -= 1 }
+                    while bottom < image.pixelsHigh && image.colorAt(x: x, y: bottom) == fill { bottom += 1 }
+                    precondition(bottom - top == 112, "History row: \(bottom - top) px")
+                    print("HISTORY", scheme, glyph, bottom - top, "px")
+                    try await checkHover("settings-script-history", history, in: page)
+                }
                 let root = page.contentView!
                 let fields = descendants(NSTextField.self, in: root).filter(\.isEditable)
                 let boxes = frames(page, role: .checkBox)
@@ -494,6 +509,13 @@ extension ScriptCommandsRegression {
             let panel = mount(view, scheme, width: LauncherLayout.toolbarWidth, height: 300)
             defer { panel.close() }
             panels.append(try await snapshot(panel))
+            let rerun = frame("script-preview-rerun", panel)
+            let copy = frame("script-preview-copy", panel)
+            let close = frame("content-preview-close", panel)
+            precondition(rerun.maxX < copy.minX && copy.maxX < close.minX)
+            precondition(rerun.midY == copy.midY && copy.midY == close.midY)
+            precondition(close.maxX == panel.contentView!.bounds.maxX - GlassWindowLayout.contentInset)
+            print("PREVIEW", scheme, rerun, copy, close)
             for id in ["script-preview-rerun", "script-preview-copy"] {
                 try await checkHover(id, frame(id, panel), in: panel)
             }
