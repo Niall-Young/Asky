@@ -71,6 +71,7 @@ elif "--composer-model" in sys.argv:
 test_files = [root / "App/Tests" / test_source]
 if test_source == "ComposerModelRegression.swift":
     test_files.append(root / "App/Tests/ComposerImagePreviewRegression.swift")
+    test_files.append(root / "App/Tests/PreviewZoomRegression.swift")
 if test_source == "ParallelLanesRegression.swift":
     test_files.append(root / "App/Tests/AgentInteractionRegression.swift")
 if test_source == "AgentReplyRegression.swift":
@@ -109,4 +110,9 @@ with (bundle / "Info.plist").open("wb") as output:
     plistlib.dump({"CFBundleExecutable": "AgentReplyRegression", "CFBundleIdentifier": "app.asky.reply-regression",
                   "CFBundleName": "AgentReplyRegression", "CFBundlePackageType": "APPL", "LSUIElement": True, "KHSourceRoot": str(root)}, output)
 subprocess.run(["codesign", "--force", "--sign", "-", str(bundle.parent)], check=True)
-subprocess.run([str(executable), *sys.argv[1:]], env=environment, cwd=root, check=True)
+if test_source == "ComposerModelRegression.swift":
+    with tempfile.TemporaryDirectory(prefix="Asky-Composer-") as home:
+        environment.update(ASKY_ISOLATED_CREDENTIALS="1", HOME=home, CFFIXED_USER_HOME=home, TMPDIR=home)
+        subprocess.run([str(executable), *sys.argv[1:]], env=environment, cwd=root, check=True)
+else:
+    subprocess.run([str(executable), *sys.argv[1:]], env=environment, cwd=root, check=True)

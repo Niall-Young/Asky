@@ -269,6 +269,8 @@ enum LauncherWindowRegression {
         try require(embedded?.width == 320, "resolve local images inside the Markdown directory")
 
         if CommandLine.arguments.contains("--offscreen") {
+            precondition(app.keychain.isIsolated)
+            try await GlobalPreviewRegression.checkZoom(app, image: image, clipboardImage: clipboardImage)
             try await GlobalPreviewRegression.run(app: app, files: [markdown, image, video, csv, json, source],
                                                   unsupported: [other, folder], csv: csv, csvText: csvText)
             return

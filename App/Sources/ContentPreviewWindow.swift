@@ -810,13 +810,28 @@ struct PreviewActionBar: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private enum Zoom {
+        static let button: CGFloat = 28
+        static let label: CGFloat = 44
+        static let spacing: CGFloat = 2
+        static let padding: CGFloat = 6
+        static let width = label + 2 * (button + spacing + padding)
+    }
+
+    private struct ZoomGap: PreferenceKey {
+        static var defaultValue: Anchor<CGRect>? { nil }
+        static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+            value = nextValue() ?? value
+        }
+    }
+
     var body: some View {
         GeometryReader { geometry in
             bar(availableWidth: geometry.size.width - 2 * GlassWindowLayout.edgeInset)
                 .frame(maxHeight: .infinity, alignment: .bottom)
         }
-        .frame(maxWidth: WindowMetrics.launcherWidth, minHeight: LauncherLayout.actionBarHeight,
-               maxHeight: LauncherLayout.actionBarHeight, alignment: .bottom)
+        .frame(height: LauncherLayout.actionBarHeight)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("content-preview-action-bar")
     }
 
@@ -826,24 +841,12 @@ struct PreviewActionBar: View {
         let spacing: CGFloat = 8
         let showLeadingControls = !state.isMenuPresented || availableWidth >= menuWidth + LauncherAppMenuTriggerPlaceholder.size + 2 * spacing
         let showExpandButton = !state.isMenuPresented || availableWidth >= menuWidth + 140
-        let hasLeadingContent = showLeadingControls && (state.appMenuActions != nil || state.zoom.isActive)
-        return HStack(spacing: spacing) {
-            if hasLeadingContent {
-                if state.appMenuActions != nil {
-                    LauncherAppMenuTriggerPlaceholder()
-                }
-
-                if state.zoom.isActive {
-                    Spacer(minLength: 4)
-                    ViewThatFits(in: .horizontal) {
-                        zoomControls
-                        Color.clear.frame(width: 0, height: 0)
-                    }
-                    .layoutPriority(1)
-                }
-
-                Spacer(minLength: 0)
+        return HStack(spacing: showLeadingControls ? spacing : 0) {
+            if showLeadingControls && state.appMenuActions != nil {
+                LauncherAppMenuTriggerPlaceholder()
             }
+            Spacer(minLength: 0)
+                .anchorPreference(key: ZoomGap.self, value: .bounds) { $0 }
 
             HStack(spacing: spacing) {
                 if showExpandButton {
@@ -852,7 +855,6 @@ struct PreviewActionBar: View {
                         expandButton(shortcut: nil)
                         Color.clear.frame(width: 0, height: 0)
                     }
-                    .fixedSize()
                 }
 
                 if !state.menuActions.isEmpty {
@@ -897,7 +899,19 @@ struct PreviewActionBar: View {
                         }
                 }
             }
-            .frame(maxWidth: hasLeadingContent ? nil : .infinity, alignment: .trailing)
+        }
+        .overlayPreferenceValue(ZoomGap.self) { anchor in
+            if state.zoom.isActive, showLeadingControls, let anchor {
+                GeometryReader { bar in
+                    // Center on the window. Only constrain the capsule when it would hit an action.
+                    let gap = bar[anchor]
+                    if gap.width >= Zoom.width {
+                        let half = Zoom.width / 2
+                        let center = min(max(bar.size.width / 2, gap.minX + half), gap.maxX - half)
+                        zoomControls.position(x: center, y: bar.size.height / 2)
+                    }
+                }
+            }
         }
         .padding([.horizontal, .bottom], GlassWindowLayout.edgeInset)
     }
@@ -916,19 +930,22 @@ struct PreviewActionBar: View {
     }
 
     private var zoomControls: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: Zoom.spacing) {
             zoomButton(.previewZoomOut, symbol: "minus", disabled: state.zoom.scale <= PreviewZoomState.minScale)
             Text(state.zoom.percentage)
                 .font(.system(size: 11.5, weight: .medium, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(ThemeColor.kText)
-                .frame(minWidth: 44)
+                .frame(width: Zoom.label)
+                .accessibilityIdentifier("content-preview-zoom-percentage")
             zoomButton(.previewZoomIn, symbol: "plus", disabled: state.zoom.scale >= PreviewZoomState.maxScale)
         }
-        .padding(.horizontal, 6)
+        .padding(.horizontal, Zoom.padding)
         .padding(.vertical, 4)
         .fixedSize()
         .nativeGlassBackground(in: Capsule())
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("content-preview-zoom")
     }
 
     private func zoomButton(_ action: LocalShortcutAction, symbol: String, disabled: Bool) -> some View {
@@ -941,7 +958,7 @@ struct PreviewActionBar: View {
             Image(systemName: symbol)
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(ThemeColor.kIcon)
-                .frame(width: 28, height: 28)
+                .frame(width: Zoom.button, height: Zoom.button)
                 .contentShape(Capsule())
                 .glassHoverFeedback(in: Capsule())
         }

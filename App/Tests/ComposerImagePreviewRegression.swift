@@ -35,6 +35,7 @@ extension ComposerModelRegression {
         source.contentView = nil
         let launcher = URL(filePath: FileManager.default.currentDirectoryPath).appending(path: "docs/assets/launcher.png")
         let preview = ContentPreviewWindow.quick
+        preview.bindShortcuts(to: app)
         var composers: [NSBitmapImageRep] = []
         var galleries: [NSBitmapImageRep] = []
         for scheme in [ColorScheme.light, .dark] {
@@ -193,6 +194,7 @@ extension ComposerModelRegression {
             precondition(preview.isShowing(from: window) && panel.title == launcher.lastPathComponent)
             precondition((panel.contentView as? LegacySurfaceContainerView)?.effectView.blendingMode == .behindWindow)
             try await settle(panel.contentView!)
+            PreviewZoomRegression.check(panel, "composer gallery \(scheme)")
             galleries.append(snapshot(panel.contentView!))
             panel.sendEvent(key(123, in: panel))
             precondition(panel.title == white.lastPathComponent)
@@ -213,6 +215,8 @@ extension ComposerModelRegression {
             window.sendEvent(key(16, in: window))
             precondition(preview.isShowing(from: window) && preview.window?.title == white.lastPathComponent)
             model.attachmentHover.update(imageID, inside: false)
+            try await settle(preview.window!.contentView!)
+            PreviewZoomRegression.check(preview.window!, "composer glass \(scheme)")
             try await close(53)
             other.removeFromSuperview()
 
@@ -251,6 +255,7 @@ extension ComposerModelRegression {
         }
         try export(composers, name: "ai-composer-attachments-and-effort-light-dark@2x.png")
         try export(galleries, name: "ai-attachment-quick-preview-light-dark@2x.png")
+        precondition(Keychain.systemOperationCount == 0)
         print("Offscreen composer previews passed in both themes with hover, arrows, buttons, IME and selection restoration")
     }
 
