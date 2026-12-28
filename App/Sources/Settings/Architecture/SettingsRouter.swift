@@ -6,7 +6,29 @@ import Observation
 /// deep links, global search query, and row scroll/highlight targeting.
 @MainActor @Observable
 final class SettingsRouter {
-    var selectedTab: SettingsTab = .general
+    // Each sidebar button observes just its own selection. Observing selectedTab
+    // in the ForEach invalidates all 35 labels, icons and geometry readers.
+    @MainActor @Observable
+    fileprivate final class TabSelection {
+        var selected: Bool
+        init(_ selected: Bool) { self.selected = selected }
+    }
+
+    @ObservationIgnored private let sidebarSelection = Dictionary(
+        uniqueKeysWithValues: SettingsTab.allCases.map { ($0, TabSelection($0 == .general)) }
+    )
+
+    func isSidebarTabSelected(_ tab: SettingsTab) -> Bool {
+        sidebarSelection[tab]?.selected == true && selectedPlugin == nil
+    }
+
+    var selectedTab: SettingsTab = .general {
+        didSet {
+            guard selectedTab != oldValue else { return }
+            sidebarSelection[oldValue]?.selected = false
+            sidebarSelection[selectedTab]?.selected = true
+        }
+    }
     private(set) var selectedPlugin: (id: String, title: String)?
     var extensionPath: [SettingsExtensionRoute] = []
     var dataAndMCPSection: DataAndMCPSection { selectedTab == .mcp ? .mcp : .sources }

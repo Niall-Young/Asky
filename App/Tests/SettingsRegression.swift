@@ -80,10 +80,12 @@ enum SettingsRegression {
                 }
                 if permissionRows {
                     try await assertPermissionRefreshRace()
+                    try await assertPermissionSnapshot()
                     assertPermissionArtwork()
                     for permission in PermissionSettingsModel.permissions {
                         try await assertPermissionRow(permission)
                     }
+                    precondition(Keychain.systemOperationCount == 0)
                     print("Feature permission rows and refresh regressions passed")
                     exit(0)
                 }
@@ -1807,10 +1809,39 @@ enum SettingsRegression {
         }
     }
 
+    private static func assertPermissionSnapshot() async throws {
+        var reads: [SystemPermission] = []
+        var calendar: PermissionState = .denied
+        let model = PermissionSettingsModel(readState: { permission in
+            reads.append(permission)
+            return permission == .calendar ? calendar : .authorized
+        })
+        model.prewarmIfNeeded()
+        model.prewarmIfNeeded()
+        for _ in 0..<100 where model.states.hasPendingStates {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        precondition(!model.states.hasPendingStates && reads == PermissionSettingsModel.permissions)
+        precondition(model.states[.calendar] == .denied)
+        withObservationTracking {
+            _ = model.states[.accessibility]
+        } onChange: { preconditionFailure("Calendar refresh invalidated the accessibility row") }
+        reads.removeAll()
+        calendar = .authorized
+        await model.poll()
+        precondition(reads == PermissionSettingsModel.pollingPermissions && model.states[.calendar] == .authorized)
+        withObservationTracking {
+            _ = model.states[.calendar]
+        } onChange: { preconditionFailure("An unchanged status invalidated the calendar row") }
+        await model.refresh()
+        precondition(reads.last == .fullDiskAccess)
+    }
+
     private static func assertPermissionRefreshRace() async throws {
         var pendingRead: CheckedContinuation<PermissionState, Never>?
-        let model = PermissionSettingsModel(readState: { _ in
-            await withCheckedContinuation { pendingRead = $0 }
+        let model = PermissionSettingsModel(readState: { permission in
+            guard permission == .calendar else { return .denied }
+            return await withCheckedContinuation { pendingRead = $0 }
         }, requestAccess: { _ in .authorized })
         let refresh = Task { await model.refresh() }
         while pendingRead == nil { await Task.yield() }

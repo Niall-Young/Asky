@@ -7,7 +7,7 @@ struct SettingsFeatureStack: View {
 
     var body: some View {
         @Bindable var router = app.settingsRouter
-        SettingsSubpageStack(path: $router.extensionPath) {
+        SettingsSubpageStack(path: router.selectedTab == tab ? $router.extensionPath : .constant([])) {
             switch tab {
             case .search: SearchExtensionSettingsView(app: app)
             case .clipboard: ClipboardExtensionSettingsView(app: app)

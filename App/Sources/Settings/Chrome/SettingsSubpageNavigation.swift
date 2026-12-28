@@ -276,6 +276,9 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
     @ViewBuilder var header: Header
     @ViewBuilder var content: Content
     @State private var scroll = SettingsPageScrollState()
+    #if DEBUG
+    @Environment(\.settingsPreparation) private var preparation
+    #endif
 
     init(tab: SettingsTab, title: String? = nil, subtitle: String? = nil,
          search: SettingsPageSearch? = nil, share: (() -> Void)? = nil, iconAction: SettingsPageIconAction? = nil,
@@ -307,7 +310,8 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .environment(scroll)
             #if DEBUG
-            .onAppear {
+            .onChange(of: preparation, initial: true) { _, stage in
+                guard stage == .visible else { return }
                 SettingsPageScrollState.didMount?(moduleHeader?.tab, scroll)
             }
             #endif

@@ -81,7 +81,7 @@ public enum SystemPermissions {
     private static let contacts = CNContactStore()
     private static var pending: [SystemPermission: Task<PermissionState, Error>] = [:]
 
-    public static func eventState(_ status: EKAuthorizationStatus) -> PermissionState {
+    public nonisolated static func eventState(_ status: EKAuthorizationStatus) -> PermissionState {
         switch status {
         case .notDetermined: .notDetermined
         case .fullAccess, .authorized: .authorized
@@ -103,6 +103,32 @@ public enum SystemPermissions {
     }
 
     public static func state(_ permission: SystemPermission) async -> PermissionState {
+        return await readStatuses([permission])[permission] ?? .restricted
+    }
+
+    /// One dispatch for a settings sweep. Even status-only TCC calls can block on IPC.
+    public static func readStatuses(_ permissions: [SystemPermission]) async -> [SystemPermission: PermissionState] {
+        var result: [SystemPermission: PermissionState] = await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                var statuses: [SystemPermission: PermissionState] = [:]
+                for permission in permissions where permission != .notifications {
+                    statuses[permission] = readStatus(permission)
+                }
+                continuation.resume(returning: statuses)
+            }
+        }
+        if permissions.contains(.notifications) {
+            switch await UNUserNotificationCenter.current().notificationSettings().authorizationStatus {
+            case .notDetermined: result[.notifications] = .notDetermined
+            case .authorized, .provisional: result[.notifications] = .authorized
+            case .denied: result[.notifications] = .denied
+            @unknown default: result[.notifications] = .restricted
+            }
+        }
+        return result
+    }
+
+    private nonisolated static func readStatus(_ permission: SystemPermission) -> PermissionState {
         switch permission {
         case .calendar: return eventState(EKEventStore.authorizationStatus(for: .event))
         case .reminders: return eventState(EKEventStore.authorizationStatus(for: .reminder))
@@ -127,14 +153,8 @@ public enum SystemPermissions {
         case .automation: return .perTarget
         // There is no query API; the Messages database opening read-only is the only reliable signal.
         case .fullDiskAccess:
-            return await Task.detached { MessagesHistoryReader().isReadable }.value ? .authorized : .denied
-        case .notifications:
-            switch await UNUserNotificationCenter.current().notificationSettings().authorizationStatus {
-            case .notDetermined: return .notDetermined
-            case .authorized, .provisional: return .authorized
-            case .denied: return .denied
-            @unknown default: return .restricted
-            }
+            return MessagesHistoryReader().isReadable ? .authorized : .denied
+        case .notifications: preconditionFailure("Notification status is asynchronous")
         }
     }
 

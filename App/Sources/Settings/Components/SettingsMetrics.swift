@@ -551,8 +551,10 @@ private struct SettingsHighlightTargetModifier: ViewModifier {
     let showsHighlight: Bool
     @Environment(\.colorScheme) private var scheme
 
+    @Environment(\.settingsPreparation) private var preparation
+
     private var isActiveTarget: Bool {
-        router.highlightTargetID == id
+        preparation == .visible && router.highlightTargetID == id
     }
 
     func body(content: Content) -> some View {

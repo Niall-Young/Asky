@@ -8,25 +8,82 @@ import ToolService
 @MainActor @Observable
 final class PermissionSettingsModel {
     static let permissions = SystemPermission.allCases.filter { $0 != .notifications }
-    // Full Disk Access opens chat.db. Only probe it on appearance, return or manual refresh.
+    // Full Disk Access opens chat.db. Skip it during periodic polling.
     static let pollingPermissions = permissions.filter { $0 != .fullDiskAccess }
-    var states: [SystemPermission: PermissionState] = [:]
+    // Rows observe only their own slot, including when a background sweep finishes.
+    @MainActor @Observable
+    fileprivate final class Slot {
+        var value: PermissionState?
+        @ObservationIgnored var revision = 0
+    }
+
+    @MainActor @Observable
+    final class Snapshot {
+        private(set) var hasPendingStates = true
+        private let slots = Dictionary(uniqueKeysWithValues: SystemPermission.allCases.map { ($0, Slot()) })
+
+        subscript(permission: SystemPermission) -> PermissionState? {
+            get { slots[permission]?.value }
+            set {
+                guard let slot = slots[permission], slot.value != newValue else { return }
+                slot.value = newValue
+                if hasPendingStates || newValue == nil {
+                    let pending = PermissionSettingsModel.permissions.contains { slots[$0]?.value == nil }
+                    if pending != hasPendingStates { hasPendingStates = pending }
+                }
+            }
+        }
+
+        func beginRead(_ permission: SystemPermission) -> Int {
+            let slot = slots[permission]!
+            slot.revision += 1
+            return slot.revision
+        }
+
+        func isCurrent(_ permission: SystemPermission, revision: Int) -> Bool {
+            slots[permission]?.revision == revision
+        }
+    }
+
+    let states = Snapshot()
     var requesting: SystemPermission?
-    private var revision = 0
+    @ObservationIgnored private var didPrewarm = false
     @ObservationIgnored private var activeReads = 0
-    private let readState: (SystemPermission) async -> PermissionState
+    private let readStatuses: ([SystemPermission]) async -> [SystemPermission: PermissionState]
     private let requestAccess: (SystemPermission) async throws -> PermissionState
 
-    init(readState: @escaping (SystemPermission) async -> PermissionState = { await SystemPermissions.state($0) },
+    init(readState: ((SystemPermission) async -> PermissionState)? = nil,
          requestAccess: @escaping (SystemPermission) async throws -> PermissionState = { try await SystemPermissions.request($0) }) {
-        self.readState = readState
+        if let readState {
+            self.readStatuses = { permissions in
+                var states: [SystemPermission: PermissionState] = [:]
+                for permission in permissions { states[permission] = await readState(permission) }
+                return states
+            }
+        } else {
+            self.readStatuses = { await SystemPermissions.readStatuses($0) }
+        }
         self.requestAccess = requestAccess
+    }
+
+    func prewarmIfNeeded() {
+        guard !didPrewarm else { return }
+        didPrewarm = true
+        Task(priority: .utility) { await refresh() }
+        Task(priority: .utility) {
+            let requests = Self.permissions.map { LauncherSystemArtwork.permission($0).request }
+            await withTaskGroup(of: Void.self) { group in
+                for request in requests {
+                    group.addTask { _ = await ToolService.loadLauncherPresentation(for: request) }
+                }
+            }
+        }
     }
 
     @discardableResult
     func request(_ permission: SystemPermission) async -> String? {
         guard requesting == nil else { return nil }
-        revision += 1
+        _ = states.beginRead(permission)
         requesting = permission
         defer { requesting = nil }
         do {
@@ -44,29 +101,24 @@ final class PermissionSettingsModel {
 
     func refresh(_ permissions: [SystemPermission] = PermissionSettingsModel.permissions) async {
         guard requesting == nil else { return }
-        revision += 1
-        let currentRevision = revision
         activeReads += 1
         defer { activeReads -= 1 }
-        var snapshot = states
-        for permission in permissions {
-            let state = await readState(permission)
-            guard revision == currentRevision, requesting == nil, !Task.isCancelled else { return }
-            snapshot[permission] = state
+        // A feature row may refresh while the full snapshot is still loading.
+        // Only supersede reads of the same permission.
+        let reads = permissions.map { ($0, states.beginRead($0)) }
+        let statuses = await readStatuses(permissions)
+        guard !Task.isCancelled else { return }
+        for (permission, revision) in reads where states.isCurrent(permission, revision: revision) {
+            states[permission] = statuses[permission]
         }
-        // One notification for an entire refresh, none for unchanged polls.
-        if snapshot != states { states = snapshot }
     }
 }
 
 struct PermissionSettingsView: View {
     @Bindable var app: AppModel
     @State private var refreshing = false
-    @State private var model = PermissionSettingsModel()
-
-    private var hasPendingStates: Bool {
-        PermissionSettingsModel.permissions.contains { model.states[$0] == nil }
-    }
+    @Environment(\.settingsPreparation) private var preparation
+    private var model: PermissionSettingsModel { app.permissionSettings }
 
     var body: some View {
         let refreshAction = SettingsPageIconAction(
@@ -77,12 +129,13 @@ struct PermissionSettingsView: View {
         SettingsPageScaffold(tab: .permissions, iconAction: refreshAction) {
             SettingsForm {
                 Section {
-                    ForEach(PermissionSettingsModel.permissions) { permission in
+                    let permissions = PermissionSettingsModel.permissions
+                    ForEach(permissions.prefix(preparation == .firstRows ? 3 : permissions.count)) { permission in
                         PermissionSettingsRow(permission: permission, model: model, toast: app.settingsToast)
                     }
                 } header: {
                     SettingsListHeader(title: NSLocalizedString("系统权限", comment: "")) {
-                        if hasPendingStates {
+                        if model.states.hasPendingStates {
                             Text(NSLocalizedString("正在检查…", comment: ""))
                                 .font(.system(size: SettingsMetrics.rowSubtitleSize))
                                 .foregroundStyle(ThemeColor.kTextSubtlest)
@@ -113,7 +166,14 @@ struct PermissionSettingsView: View {
 struct FeaturePermissionRow: View {
     let permission: SystemPermission
     let toast: SettingsToastModel
-    @State private var model = PermissionSettingsModel()
+    @State private var model: PermissionSettingsModel
+
+    init(permission: SystemPermission, toast: SettingsToastModel,
+         model: PermissionSettingsModel = PermissionSettingsModel()) {
+        self.permission = permission
+        self.toast = toast
+        _model = State(initialValue: model)
+    }
 
     var body: some View {
         PermissionSettingsRow(permission: permission, model: model, toast: toast)
@@ -233,19 +293,21 @@ extension View {
 }
 
 private struct PermissionRefreshModifier: ViewModifier {
+    @Environment(\.settingsPreparation) private var preparation
+    private var active: Bool { preparation == .visible }
     let refresh: @MainActor () async -> Void
     let periodic: (@MainActor () async -> Void)?
     @State private var windowActive = false
 
     func body(content: Content) -> some View {
         content
-            .task { await refresh() }
+            .task(id: active) { if active { await refresh() } }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
                 .merge(with: NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification))) { _ in
-                Task { await refresh() }
+                if active { Task { await refresh() } }
             }
             .background {
-                if periodic != nil {
+                if active, periodic != nil {
                     WindowActivityObserver(isActive: $windowActive)
                         .task(id: windowActive) {
                             guard windowActive, let periodic else { return }

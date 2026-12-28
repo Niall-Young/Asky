@@ -8,6 +8,7 @@ import ToolService
 struct WindowManagementSettingsView: View {
     @Bindable var app: AppModel
     @State private var chosenPreset = ""
+    @Environment(\.settingsPreparation) private var preparation
 
     private var enabled: Bool { app.preferences.windowManagementEnabled }
 
@@ -34,107 +35,115 @@ struct WindowManagementSettingsView: View {
                 }
 
                 Section(L10n.text("系统权限")) {
-                    FeaturePermissionRow(permission: .accessibility, toast: app.settingsToast)
+                    FeaturePermissionRow(permission: .accessibility, toast: app.settingsToast,
+                                         model: app.permissionSettings)
                 }
 
-                Section(L10n.text("指令与快捷键")) {
-                    PanelShortcutRow(app: app, panel: .windowManagement)
-                        .disabled(!enabled)
-                        .opacity(enabled ? 1 : 0.5)
-                    LauncherSearchCommandRow(app: app, commandID: "windows")
-                }
-
-                Section {
-                    SettingsNavigationRow(
-                        L10n.text("多窗口场景"),
-                        value: L10n.format("%d 项", app.preferences.windowRooms.count),
-                        action: { app.settingsRouter.extensionPath.append(.windowRooms) }
-                    ) {
-                        LauncherFunctionIcon(kind: .windowRoom())
-                            .settingsListIcon()
-                    }
-                    .accessibilityIdentifier("window-management-rooms-entry")
-                }
-                .disabled(!enabled)
-                .opacity(enabled ? 1 : 0.5)
-
-                Section(L10n.text("分屏指令与快捷键", table: .windowManagement)) {
-                    SettingsNavigationRow(
-                        L10n.text("配置分屏指令与快捷键"),
-                        value: L10n.format("已设 %d 项", app.preferences.windowCommandHotKeys.count)
-                    ) {
-                        app.settingsRouter.extensionPath.append(.windowTilingCommands)
-                    }
-                    .accessibilityIdentifier("window-management-commands-entry")
-
-                    LabeledContent(L10n.text("快捷键预设", table: .windowManagement)) {
-                        HStack(spacing: 8) {
-                            SettingsChoice(
-                                selection: $chosenPreset,
-                                options: [("", L10n.text("选择预设…", table: .windowManagement))]
-                                    + WindowShortcutPreset.allCases.map { ($0.rawValue, $0.title) }
-                            )
-                            SettingsButton(L10n.text("套用", table: .windowManagement)) {
-                                guard let preset = WindowShortcutPreset(rawValue: chosenPreset) else { return }
-                                Task { await applyPreset(preset) }
-                            }
-                            .disabled(
-                                chosenPreset.isEmpty
-                                    || WindowShortcutPreset(rawValue: chosenPreset) == matchingPreset
-                            )
-                            if !app.preferences.windowCommandHotKeys.isEmpty {
-                                SettingsButton(L10n.text("清空")) {
-                                    Task { await confirmClearAllShortcuts() }
-                                }
-                            }
-                        }
+                if preparation != .firstRows {
+                    Section(L10n.text("指令与快捷键")) {
+                        PanelShortcutRow(app: app, panel: .windowManagement)
+                            .disabled(!enabled)
+                            .opacity(enabled ? 1 : 0.5)
+                        LauncherSearchCommandRow(app: app, commandID: "windows")
                     }
                 }
-                .disabled(!enabled)
-                .opacity(enabled ? 1 : 0.5)
-
-                Section(L10n.text("选项")) {
-                    LabeledContent(L10n.text("重复触发循环", table: .windowManagement)) {
-                        SettingsChoice(
-                            selection: Binding(
-                                get: { app.preferences.windowCycleMode.rawValue },
-                                set: {
-                                    if let mode = WindowCycleMode(rawValue: $0) {
-                                        app.preferences.windowCycleMode = mode
-                                    }
-                                }
-                            ),
-                            options: WindowCycleMode.allCases.map { ($0.rawValue, L10n.text($0.titleKey, table: .windowManagement)) }
-                        ).fixedSize()
-                    }
-                    .settingsHighlightTarget("windows-options", router: app.settingsRouter)
-
-                    LabeledContent(L10n.text("窗口间距", table: .windowManagement)) {
-                        HStack(spacing: 8) {
-                            Text("\(app.preferences.windowGap) pt")
-                                .monospacedDigit()
-                                .foregroundStyle(ThemeColor.kTextSubtle)
-                            Stepper(
-                                L10n.text("窗口间距", table: .windowManagement),
-                                value: $app.preferences.windowGap,
-                                in: WindowTilingEngine.gapRange,
-                                step: 2
-                            )
-                            .labelsHidden()
-                        }
-                    }
-
-                    Toggle(L10n.text("跨屏循环", table: .windowManagement), isOn: $app.preferences.windowWrapsDisplays)
-
-                    Toggle(L10n.text("跨屏保持比例", table: .windowManagement), isOn: $app.preferences.windowKeepsProportions)
+                if preparation == .complete || preparation == .visible {
+                    options
                 }
-                .disabled(!enabled)
-                .opacity(enabled ? 1 : 0.5)
             }
         }
         .task {
             if let current = matchingPreset { chosenPreset = current.rawValue }
         }
+    }
+
+    @ViewBuilder private var options: some View {
+        Section {
+            SettingsNavigationRow(
+                L10n.text("多窗口场景"),
+                value: L10n.format("%d 项", app.preferences.windowRooms.count),
+                action: { app.settingsRouter.extensionPath.append(.windowRooms) }
+            ) {
+                LauncherFunctionIcon(kind: .windowRoom())
+                    .settingsListIcon()
+            }
+            .accessibilityIdentifier("window-management-rooms-entry")
+        }
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.5)
+
+        Section(L10n.text("分屏指令与快捷键", table: .windowManagement)) {
+            SettingsNavigationRow(
+                L10n.text("配置分屏指令与快捷键"),
+                value: L10n.format("已设 %d 项", app.preferences.windowCommandHotKeys.count)
+            ) {
+                app.settingsRouter.extensionPath.append(.windowTilingCommands)
+            }
+            .accessibilityIdentifier("window-management-commands-entry")
+
+            LabeledContent(L10n.text("快捷键预设", table: .windowManagement)) {
+                HStack(spacing: 8) {
+                    SettingsChoice(
+                        selection: $chosenPreset,
+                        options: [("", L10n.text("选择预设…", table: .windowManagement))]
+                            + WindowShortcutPreset.allCases.map { ($0.rawValue, $0.title) }
+                    )
+                    SettingsButton(L10n.text("套用", table: .windowManagement)) {
+                        guard let preset = WindowShortcutPreset(rawValue: chosenPreset) else { return }
+                        Task { await applyPreset(preset) }
+                    }
+                    .disabled(
+                        chosenPreset.isEmpty
+                            || WindowShortcutPreset(rawValue: chosenPreset) == matchingPreset
+                    )
+                    if !app.preferences.windowCommandHotKeys.isEmpty {
+                        SettingsButton(L10n.text("清空")) {
+                            Task { await confirmClearAllShortcuts() }
+                        }
+                    }
+                }
+            }
+        }
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.5)
+
+        Section(L10n.text("选项")) {
+            LabeledContent(L10n.text("重复触发循环", table: .windowManagement)) {
+                SettingsChoice(
+                    selection: Binding(
+                        get: { app.preferences.windowCycleMode.rawValue },
+                        set: {
+                            if let mode = WindowCycleMode(rawValue: $0) {
+                                app.preferences.windowCycleMode = mode
+                            }
+                        }
+                    ),
+                    options: WindowCycleMode.allCases.map { ($0.rawValue, L10n.text($0.titleKey, table: .windowManagement)) }
+                ).fixedSize()
+            }
+
+            LabeledContent(L10n.text("窗口间距", table: .windowManagement)) {
+                HStack(spacing: 8) {
+                    Text("\(app.preferences.windowGap) pt")
+                        .monospacedDigit()
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                    Stepper(
+                        L10n.text("窗口间距", table: .windowManagement),
+                        value: $app.preferences.windowGap,
+                        in: WindowTilingEngine.gapRange,
+                        step: 2
+                    )
+                    .labelsHidden()
+                }
+            }
+            .settingsHighlightTarget("windows-options", router: app.settingsRouter)
+
+            Toggle(L10n.text("跨屏循环", table: .windowManagement), isOn: $app.preferences.windowWrapsDisplays)
+
+            Toggle(L10n.text("跨屏保持比例", table: .windowManagement), isOn: $app.preferences.windowKeepsProportions)
+        }
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.5)
     }
 
     private func applyPreset(_ preset: WindowShortcutPreset) async {
