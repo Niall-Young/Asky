@@ -498,7 +498,7 @@ final class SettingsMoreMenuOverlayModel {
         let currentPos = anchorID.flatMap(ids.firstIndex(of:))
         guard let nextPosition = MenuSelectionNavigation.clampedIndex(
             current: currentPos, count: ids.count, delta: delta
-        ) else { return }
+        ), nextPosition != currentPos || !keyboardNavigationActive else { return }
         keyboardNavigationActive = true
         highlightedID = ids[nextPosition]
     }

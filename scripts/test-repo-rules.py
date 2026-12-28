@@ -27,7 +27,7 @@ class MoreActionsScrollTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        for name in set(rules._MORE_TYPES) | set(rules._MORE_KEYS):
+        for name in rules._MENU_FILES:
             path = self.root / 'App/Sources' / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text((rules.ROOT / 'App/Sources' / name).read_text())
@@ -49,6 +49,29 @@ class MoreActionsScrollTests(unittest.TestCase):
 
     def test_gated_keyboard_and_search(self):
         self.assertEqual(rules.check_more_actions_scroll(self.root), [])
+
+    def test_menu_cannot_wrap(self):
+        for bad in ('destination(actionSelection, count: count)', '(actionSelection + delta + count) % count',
+                    'actionSelection == count - 1 ? 0 : next'):
+            self.reject('Launcher/LauncherModel+Navigation.swift', 'actionSelection = next', 'actionSelection = ' + bad)
+        self.reject('Launcher/LauncherTypeMenu.swift', 'highlighted = next', 'highlighted = rows[(i + 1) % rows.count]')
+        self.reject('MenuSelectionNavigation.swift', 'return min(max(next, 0), count - 1)', 'return next % count')
+
+    def test_no_manual_wrap_before_clamp(self):
+        self.reject('MenuSelectionNavigation.swift', 'let (next, overflow)',
+                    'if current == 0 && delta < 0 { return count - 1 }; let (next, overflow)')
+        self.reject('Launcher/LauncherTypeMenu.swift', 'highlighted = next',
+                    'highlighted = next == rows.last ? rows.first : next')
+        self.reject('Agent/AgentComposerView.swift', 'next != mentionSelectionIndex', 'true')
+        self.reject('Launcher/LauncherModel+Navigation.swift', 'selection = order[next]',
+                    'selection = order[next == order.count - 1 ? 0 : next]')
+
+    def test_menu_edges_must_not_reveal_again(self):
+        for name, (_, current) in rules._MORE_KEYS.items():
+            self.reject(name, 'next != ' + current, 'true')
+            self.reject(name, 'actionNavigation.revealFromKeyboard(next)',
+                        'actionNavigation.revealFromKeyboard(next); actionNavigation.revealFromKeyboard(next)')
+        self.reject('Launcher/LauncherTypeMenu.swift', 'next != highlighted', 'true')
 
     def test_random_identity(self):
         for bad in ('let id = UUID()', 'var id: UUID { UUID.init() }'):

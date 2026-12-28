@@ -8,7 +8,7 @@ For tables and other rich content blocks, use `ChatRichBlockActionBar` with Prev
 
 Use `SearchableActionsMenu` only in the Launcher, including its secondary pages, Clipboard History and Quick Preview. Pin search below the scrolling actions and cap the menu at 350 × 280 pt within the window.
 
-E40 guards the shared More list. Use deterministic action IDs and `MoreActionPointer` for motion-only highlights. Only an explicit keyboard target or a search reset may scroll the list. Keep vertical elasticity off and size the viewport independently of fades and indicators. Run `python3 App/Tests/run-launcher-window-regression.py --menu-scroll` after a Debug build to check partial rows, wheel motion and idle offsets offscreen.
+E40 guards the shared More list. Use deterministic action IDs and `MoreActionPointer` for motion-only highlights. Only a changed, clamped keyboard target or a search reset may scroll the list. Keep vertical elasticity off and size the viewport independently of fades and indicators. Run `python3 App/Tests/run-launcher-window-regression.py --menu-scroll` after a Debug build to check partial rows, wheel motion, repeated arrows at both ends and idle offsets offscreen.
 
 Keep Settings and AI chat “更多操作” menus compact and free of search fields. Fit Settings menus to their actions and use `AgentMenuLayout` for chat bubbles. In the shared preview window, enable action search only for previews opened from the Launcher.
 

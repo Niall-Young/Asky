@@ -681,7 +681,7 @@ final class SettingsChoiceOverlayModel {
         let currentPos = filteredOptions.firstIndex(where: { $0.id == anchorID })
         guard let nextPosition = MenuSelectionNavigation.clampedIndex(
             current: currentPos, count: filteredOptions.count, delta: delta
-        ) else { return }
+        ), nextPosition != currentPos || !keyboardNavigationActive else { return }
         keyboardNavigationActive = true
         highlightedIndex = filteredOptions[nextPosition].id
     }

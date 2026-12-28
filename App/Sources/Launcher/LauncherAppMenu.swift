@@ -225,7 +225,23 @@ struct LauncherAppMenuOverlay: View {
     }
 }
 
-private struct LauncherMorphingAppMenu: View {
+@MainActor @Observable
+final class LauncherAppMenuFocus {
+    var selectedIndex = 0
+    var actionNavigation = MoreActionsNavigation()
+
+    func moveFocus(_ event: NSEvent, count: Int) {
+        let backwards = event.keyCode == 126 || (event.keyCode == 48 && event.modifierFlags.contains(.shift))
+        let step = backwards ? -1 : 1
+        if let next = MenuSelectionNavigation.clampedIndex(current: selectedIndex, count: count, delta: step),
+           next != selectedIndex {
+            selectedIndex = next
+            actionNavigation.revealFromKeyboard(next)
+        }
+    }
+}
+
+struct LauncherMorphingAppMenu: View {
     @Binding var isPresented: Bool
     @Binding var searchQuery: String
     let items: [LauncherAppMenuItem]
@@ -234,8 +250,7 @@ private struct LauncherMorphingAppMenu: View {
     let listHeight: CGFloat
     let onWillOpen: () -> Void
 
-    @State private var selectedIndex = 0
-    @State private var actionNavigation = MoreActionsNavigation()
+    @State var focus = LauncherAppMenuFocus()
     @State private var menuAnchor = AppMenuAnchor()
     @State private var isTriggerPressed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -329,13 +344,13 @@ private struct LauncherMorphingAppMenu: View {
         .frame(width: targetWidth, height: targetHeight, alignment: .bottomLeading)
         .onChange(of: isPresented, initial: true) { _, presented in
             searchQuery = ""
-            selectedIndex = 0
+            focus.selectedIndex = 0
             if presented {
                 isTriggerPressed = false
             }
         }
         .onChange(of: searchQuery) { _, _ in
-            selectedIndex = 0
+            focus.selectedIndex = 0
         }
         .background {
             ChatLocalEventMonitor(
@@ -377,7 +392,7 @@ private struct LauncherMorphingAppMenu: View {
 
     private var trigger: some View {
         Button {
-            selectedIndex = 0
+            focus.selectedIndex = 0
             setPresented(true)
         } label: {
             Image(mingCute: "line.2.horizontal", size: 20)
@@ -398,7 +413,7 @@ private struct LauncherMorphingAppMenu: View {
             isPresented: isPresented,
             height: menuHeight,
             listHeight: listHeight,
-            navigation: actionNavigation,
+            navigation: focus.actionNavigation,
             lastID: items.indices.last,
             identifier: "launcher-app-menu"
         ) {
@@ -438,11 +453,11 @@ private struct LauncherMorphingAppMenu: View {
                     .buttonStyle(.pressless)
                     .focusable(false)
                     .background(
-                        selectedIndex == index ? ThemeColor.kInteractionHover.color(for: scheme) : Color.clear,
+                        focus.selectedIndex == index ? ThemeColor.kInteractionHover.color(for: scheme) : Color.clear,
                         in: RoundedRectangle(cornerRadius: 10)
                     )
-                    .background(MoreActionPointer(index: index, selection: $selectedIndex))
-                    .accessibilityAddTraits(selectedIndex == index ? .isSelected : [])
+                    .background(MoreActionPointer(index: index, selection: $focus.selectedIndex))
+                    .accessibilityAddTraits(focus.selectedIndex == index ? .isSelected : [])
                     .id(MoreActionsRowID(index))
                     .accessibilityIdentifier("launcher-app-menu-\(item.id)")
                 }
@@ -459,15 +474,6 @@ private struct LauncherMorphingAppMenu: View {
         setPresented(false)
         DispatchQueue.main.async {
             item.action()
-        }
-    }
-
-    private func moveFocus(by step: Int) {
-        guard !items.isEmpty else { return }
-        let next = max(0, min(selectedIndex + step, items.count - 1))
-        if next != selectedIndex {
-            selectedIndex = next
-            actionNavigation.revealFromKeyboard(next)
         }
     }
 
@@ -495,18 +501,12 @@ private struct LauncherMorphingAppMenu: View {
         case 53:
             setPresented(false)
             return true
-        case 125:
-            moveFocus(by: 1)
-            return true
-        case 126:
-            moveFocus(by: -1)
-            return true
-        case 48:
-            moveFocus(by: event.modifierFlags.contains(.shift) ? -1 : 1)
+        case 125, 126, 48:
+            focus.moveFocus(event, count: items.count)
             return true
         case 36, 76:
-            if items.indices.contains(selectedIndex) {
-                activate(items[selectedIndex])
+            if items.indices.contains(focus.selectedIndex) {
+                activate(items[focus.selectedIndex])
             }
             return true
         default:

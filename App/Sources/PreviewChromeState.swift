@@ -269,12 +269,13 @@ final class PreviewChromeState {
         let items = filteredMenuActions
         switch event.keyCode {
         case 53: isMenuPresented = false
-        case 125:
-            selection = min(selection + 1, max(0, items.count - 1))
-            actionNavigation.revealFromKeyboard(selection)
-        case 126:
-            selection = max(0, selection - 1)
-            actionNavigation.revealFromKeyboard(selection)
+        case 125, 126:
+            let delta = event.keyCode == 125 ? 1 : -1
+            if let next = MenuSelectionNavigation.clampedIndex(current: selection, count: items.count, delta: delta),
+               next != selection {
+                selection = next
+                actionNavigation.revealFromKeyboard(next)
+            }
         case 36, 76:
             if !event.isARepeat, items.indices.contains(selection) { perform(items[selection]) }
         default: return false

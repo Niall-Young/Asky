@@ -8,7 +8,9 @@ enum MenuSelectionNavigation {
     static func clampedIndex(current: Int?, count: Int, delta: Int) -> Int? {
         guard count > 0 else { return nil }
         guard let current else { return delta >= 0 ? 0 : count - 1 }
-        return min(max(current + delta, 0), count - 1)
+        let (next, overflow) = current.addingReportingOverflow(delta)
+        if overflow { return delta < 0 ? 0 : count - 1 }
+        return min(max(next, 0), count - 1)
     }
 
     /// Moves selection within `items` by `delta`, clamping at both ends without wrapping.

@@ -1906,7 +1906,7 @@ def check_menu_navigation_and_settings_bindings(root: Path) -> list[str]:
     if not app_sources.exists():
         return errors
 
-    modulo_count_re = re.compile(r'%\s*[A-Za-z0-9_.]+\.count\b')
+    modulo_count_re = re.compile(r'%\s*(?:[A-Za-z0-9_.]+\.)?count\b')
     for path in sorted(app_sources.rglob('*.swift')):
         raw = path.read_text(encoding='utf-8')
         if '%' not in raw:
@@ -2884,17 +2884,29 @@ _MORE_TYPES = {
     'FadingScrollIndicator.swift': ('ScrollIndicatorProbe',),
 }
 _MORE_KEYS = {
-    'Launcher/LauncherModel+Navigation.swift': 'move',
-    'Launcher/LauncherAppMenu.swift': 'moveFocus',
-    'ClipboardWindow.swift': 'handleActionKey',
-    'PreviewChromeState.swift': 'handleMenuKey',
+    'Launcher/LauncherModel+Navigation.swift': ('move', 'actionSelection'),
+    'Launcher/LauncherAppMenu.swift': ('moveFocus', 'selectedIndex'),
+    'ClipboardWindow.swift': ('handleActionKey', 'actionSelection'),
+    'PreviewChromeState.swift': ('handleMenuKey', 'selection'),
 }
+_MENU_MOVES = {
+    'Launcher/LauncherTypeMenu.swift': ('move', 'next != highlighted'),
+    'Launcher/SnippetTagMenu.swift': ('move', 'next != highlighted'),
+    'Launcher/QuicklinkApplicationPicker.swift': ('handleKey', 'next != highlighted'),
+    'Settings/Components/SettingsChoiceMenu.swift': ('moveHighlight', 'nextPosition != currentPos'),
+    'Settings/Components/SettingsMoreMenu.swift': ('moveHighlight', 'nextPosition != currentPos'),
+    'Settings/Pages/Model/ModelPicker.swift': ('move', 'next != highlighted'),
+    'AgentHeaderMenu.swift': ('moveFocus', 'next != focusedIndex'),
+    'Agent/AgentComposerView.swift': ('handleMentionKeyEvent', 'next != mentionSelectionIndex'),
+    'Notepad/NotepadModel.swift': ('moveListSelection', 'target != listSelectionIndex'),
+}
+_MENU_FILES = set(_MORE_TYPES) | set(_MORE_KEYS) | set(_MENU_MOVES) | {'MenuSelectionNavigation.swift'}
 
 
 def check_more_actions_scroll(root: Path) -> list[str]:
-    """E40: only keyboard snapshots and a query reset can move a More menu."""
+    """E40: clamp menu navigation and scroll More only for changed keyboard targets or a query reset."""
     errors = []
-    for name in sorted(set(_MORE_TYPES) | set(_MORE_KEYS)):
+    for name in sorted(_MENU_FILES):
         rel = Path('App/Sources') / name
         if not (root / rel).exists():
             continue  # check_rule_targets owns missing files
@@ -2904,13 +2916,42 @@ def check_more_actions_scroll(root: Path) -> list[str]:
             errors.append(_runtime_error(rel, code, pos, '[E40] ' + message))
 
         requests = list(re.finditer(r'\.\s*revealFromKeyboard\s*\(', code))
-        if name in _MORE_KEYS:
-            method = re.compile(r'\bfunc\s+' + _MORE_KEYS[name] + r'\s*\([^{]*\{')
-            handlers = _find_type_body(code, method)
-            if not requests or any(not any(i <= req.start() < i + len(body) for _, body, i in handlers)
-                                   for req in requests):
-                fail(0, 'Issue More navigation requests only in the keyboard handler.')
-        elif requests:
+        if name == 'MenuSelectionNavigation.swift':
+            clamps = _find_type_body(code, re.compile(r'\bfunc\s+clampedIndex\s*\([^{]*\{'))
+            # A special-case early return can wrap before reaching min/max.
+            if (len(clamps) != 1 or len(re.findall(r'\breturn\b', clamps[0][1])) != 4
+                    or 'returnmin(max(next,0),count-1)' not in re.sub(r'\s+', '', clamps[0][1])
+                    or re.search(r'\bdestination\s*\(|%', code)):
+                fail(0, 'Clamp the shared keyboard index to both boundaries.')
+        if name in _MORE_KEYS or name in _MENU_MOVES:
+            method, current = (_MORE_KEYS | _MENU_MOVES)[name]
+            handlers = _find_type_body(code, re.compile(r'\bfunc\s+' + method + r'\s*\([^{]*\{'))
+            if len(handlers) != 1:
+                fail(0, f'Expected one bounded menu handler {method}.')
+                continue
+            _, body, start = handlers[0]
+            compact = re.sub(r'\s+', '', body)
+            clamp = ('min(max(mentionSelectionIndex+step,0),options.count-1)' if method == 'handleMentionKeyEvent'
+                     else 'MenuSelectionNavigation.clamped')
+            if re.search(r'\bdestination\s*\(|%', body) or clamp not in compact:
+                fail(start, 'Menu navigation must clamp at both ends. Never wrap via destination or modulo.')
+            if name in _MENU_MOVES and current.replace(' ', '') not in compact:
+                fail(start, 'Ignore repeated menu moves at the boundary.')
+            if current == 'next != highlighted' and not re.search(r'\bhighlighted\s*=\s*next\s*(?:\}|scrollRevision)', body):
+                fail(start, 'Assign the clamped option directly without redirecting edge selections.')
+            if name == 'Launcher/LauncherModel+Navigation.swift':
+                if not all(token in compact for token in ('next!=positionelse{return}selection=order[next]',
+                                                          'next!=selection{selection=next}')):
+                    fail(start, 'Keep grouped and ungrouped launcher results bounded too.')
+            if name in _MORE_KEYS:
+                # Match the clamped assignment and request in the same changed-index branch.
+                gate = (rf'ifletnext=MenuSelectionNavigation\.clampedIndex\(current:{current},'
+                        rf'count:[\w.]+,delta:\w+\),next!={current}\{{{current}=next'
+                        r'actionNavigation\.revealFromKeyboard\(next\)\}')
+                writes = re.findall(r'\b' + current + r'\s*=(?!=)', body)
+                if len(requests) != 1 or len(writes) != 1 or not re.search(gate, compact):
+                    fail(start, 'Reveal only a changed, clamped keyboard selection, never an edge repeat.')
+        if name not in _MORE_KEYS and requests:
             fail(requests[0].start(), 'Do not turn pointer or selection updates into keyboard requests.')
 
         for kind in _MORE_TYPES.get(name, ()):
@@ -2962,7 +3003,7 @@ _RULE_TARGETS = {
     'E38': ' '.join(_LINK_FILES),
     'E39': _LAUNCHER_FORM,
     'E40': 'App/Tests/MoreActionsScrollRegression.swift ' + ' '.join(
-        'App/Sources/' + name for name in sorted(set(_MORE_TYPES) | set(_MORE_KEYS))),
+        'App/Sources/' + name for name in sorted(_MENU_FILES)),
     'E1': 'App/Sources Packages/KulaCore/Sources/AgentHost Packages/KulaCore/Sources/DirectActions MCPBridge/Sources',
     'E3': 'App/Sources/Settings/Pages/Extensions',
     'E4': 'App/Sources/SurfaceWindow.swift App/Sources/Launcher App/Sources/QuickActions App/Sources/Agent',

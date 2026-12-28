@@ -124,6 +124,7 @@ brew install --cask niall-young/asky/asky
 | AI 对话 | `⌃⇧A` 打开，`⌘↵` 转向 |
 | 对话思考强度 | `⌃⇧↑` 提升一档，`⌃⇧↓` 降低一档（仅限支持调节的模型） |
 | 记事本 | `⌥N` 或 `note` 打开，`nc` 新建，`ns` 搜索 |
+| 菜单与搜索结果 | 按 `↑`、`↓` 移动，长按也会停在首项或末项 |
 | 快速预览 | `⌘Y` 预览，`⌘K` 更多操作 |
 | 截图 | `cap` 选区或窗口，`capl` 长图，`capf` 全屏 |
 | 截图取色 | 放大镜读数和选区尺寸会随背景明暗自动切换深浅底色。放大镜显示时按 `C` 复制中心像素的色值并退出截图，桌面会显示已复制的色值 |
@@ -316,6 +317,7 @@ Or download the DMG from [Releases](https://github.com/Niall-Young/Asky/releases
 | AI chat | `⌃⇧A` open, `⌘↵` steer |
 | Chat reasoning effort | `⌃⇧↑` raise one level, `⌃⇧↓` lower one level on supported models |
 | Notepad | `⌥N` or `note` open, `nc` create, `ns` search |
+| Menus and search results | Use `↑` and `↓` to move. Holding either key stops at the first or last item. |
 | Quick Preview | `⌘Y` preview, `⌘K` more actions |
 | Screenshots | `cap` region or window, `capl` scrolling, `capf` full screen |
 | Pick a color during capture | The loupe readout and selection dimensions switch between light and dark backgrounds for contrast. With the loupe visible, press `C` to copy the center pixel’s color and exit capture. A desktop confirmation shows the copied value. |

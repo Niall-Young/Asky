@@ -2,6 +2,7 @@ import AppKit
 import Contracts
 import LocalStore
 import SwiftUI
+import ToolService
 
 @main @MainActor
 enum MoreActionsScrollRegression {
@@ -11,6 +12,7 @@ enum MoreActionsScrollRegression {
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
         precondition(app.keychain.isIsolated)
+        try await checkOtherMenus(app)
         for count in [6, 14, 5, 8, 15, 20] {
             try await check(app, count)
         }
@@ -22,6 +24,99 @@ enum MoreActionsScrollRegression {
     static func scrollView(in view: NSView) -> NSScrollView? {
         if let scroll = view as? NSScrollView { return scroll }
         return view.subviews.lazy.compactMap { scrollView(in: $0) }.first
+    }
+
+    static func trackingViews(_ view: NSView) -> [MoreActionPointer.TrackingView] {
+        if let row = view as? MoreActionPointer.TrackingView { return [row] }
+        return view.subviews.flatMap { trackingViews($0) }
+    }
+
+    static func key(_ panel: NSWindow, down: Bool, repeated: Bool = false) -> NSEvent {
+        NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+            context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: repeated,
+            keyCode: down ? 125 : 126)!
+    }
+
+    static func checkOtherMenus(_ app: AppModel) async throws {
+        let type = LauncherTypeMenu<LauncherFileType>()
+        let choices = LauncherFileType.allCases
+        type.open(choices, selected: .all)
+        let panel = LauncherPanel()
+        defer { panel.close() }
+        for down in [true, false] {
+            for _ in 1..<choices.count { _ = type.handleKey(key(panel, down: down), apply: { _ in }) }
+            let revision = type.scrollRevision
+            for i in 0..<5 {
+                precondition(type.handleKey(key(panel, down: down, repeated: i > 0), apply: { _ in }))
+                precondition(type.highlighted == (down ? choices.last : choices.first) && type.scrollRevision == revision)
+            }
+        }
+        print("PASS file types edgeKeys=10 selection/revisionChanges=0")
+        let focus = LauncherAppMenuFocus()
+        let items = LauncherAppMenuCatalog.items(actions: .standard(app: app))
+        let menu = LauncherMorphingAppMenu(isPresented: .constant(true), searchQuery: .constant(""),
+            items: items, menuWidth: 350, menuHeight: 280, listHeight: LauncherAppMenuCatalog.listHeight(for: items),
+            onWillOpen: {}, focus: focus)
+        try await checkEdges("app", menu, items.count, { (focus.selectedIndex, focus.actionNavigation.revision) }) {
+            focus.moveFocus($0, count: items.count)
+        }
+        let clipboard = ClipboardController(app: app, pasteTargetProvider: { .unavailable })
+        clipboard.items = [ClipboardItem(kind: .text, text: "#112233", byteSize: 7, contentHash: "menu")]
+        clipboard.toggleActionsMenu()
+        let shell = ClipboardShellContentView(controller: clipboard, automaticallyFocus: false)
+        try await checkEdges("clipboard", shell, clipboard.actionKinds.count,
+                             { (clipboard.actionSelection, clipboard.actionNavigation.revision) }) {
+            precondition(clipboard.handleActionKey($0))
+        }
+        for origin in [PreviewChromeState.Origin.launcher, .chat] {
+            let preview = PreviewChromeState(origin: origin)
+            preview.file = .image(URL(filePath: "/tmp/actions.png"))
+            preview.zoom.isActive = true
+            preview.canCopy = true
+            preview.toggleMenu()
+            let view = Color.clear.overlay(alignment: .bottom) { PreviewActionBar(state: preview, perform: { _ in }) }
+            try await checkEdges("preview-\(origin)", view, preview.filteredMenuActions.count,
+                                 { (preview.selection, preview.actionNavigation.revision) }) {
+                precondition(preview.handleMenuKey($0, perform: { _ in }))
+            }
+        }
+    }
+
+    static func checkEdges<V: View>(_ name: String, _ view: V, _ count: Int,
+                                    _ state: () -> (Int, Int), send: (NSEvent) -> Void) async throws {
+        let panel = LauncherPanel()
+        panel.setContentSize(NSSize(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight))
+        let host = NSHostingView(rootView: view)
+        host.sizingOptions = []
+        panel.contentView = host
+        defer { panel.contentView = nil; panel.close() }
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(150))
+        let rows = trackingViews(host)
+        precondition(count > 1 && rows.count == count && state().0 == 0, "\(name) rows \(rows.count)/\(count)")
+        let scroll = rows.first?.enclosingScrollView
+        for down in [true, false] {
+            let target = down ? count - 1 : 0
+            for _ in 1..<count { send(key(panel, down: down)) }
+            try await Task.sleep(for: .milliseconds(100))
+            let revision = state().1
+            let trace = scroll.map { Trace($0.contentView) }
+            defer { if let trace { NotificationCenter.default.removeObserver(trace) } }
+            if let scroll, let document = scroll.documentView {
+                let expected = down ? document.frame.height - scroll.contentSize.height : 0
+                precondition(abs(scroll.contentView.bounds.minY - expected) <= 1, "\(name) edge offset")
+            }
+            for i in 0..<5 {
+                send(key(panel, down: down, repeated: i > 0))
+                try await Task.sleep(for: .milliseconds(16))
+                host.layoutSubtreeIfNeeded()
+                trace?.changed()
+                precondition(state() == (target, revision) && (trace?.origins.count ?? 1) == 1, "\(name) repeated arrow")
+                precondition(!panel.isVisible && !NSApp.isActive)
+            }
+        }
+        print("PASS \(name) rows=\(count) scroll=\(scroll != nil) edgeKeys=10 selection/revision/originChanges=0")
     }
 
     static func check(_ app: AppModel, _ count: Int) async throws {
@@ -55,12 +150,21 @@ enum MoreActionsScrollRegression {
         panel.setContentSize(NSSize(width: LauncherLayout.searchableActionsMenuWidth, height: height))
         let host = NSHostingView(rootView: LauncherMorphingActions(model: model, menuHeight: height))
         panel.contentView = host
+        panel.onActionKey = model.handleActionKey
         defer { panel.contentView = nil; panel.close() }
         host.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(100))
         if count == 5 {
             precondition(scrollView(in: host) == nil)
-            print("PASS 5 rows fit without scrolling")
+            for down in [true, false] {
+                for _ in 1..<count { panel.sendEvent(key(panel, down: down)) }
+                let revision = model.actionNavigation.revision
+                for i in 0..<5 {
+                    panel.sendEvent(key(panel, down: down, repeated: i > 0))
+                    precondition(model.actionSelection == (down ? count - 1 : 0) && model.actionNavigation.revision == revision)
+                }
+            }
+            print("PASS 5 rows fit without scrolling edgeKeys=10 edgeChanges=0")
             return
         }
         guard let scroll = scrollView(in: host), let document = scroll.documentView else {
@@ -72,7 +176,6 @@ enum MoreActionsScrollRegression {
         let limit = total - viewport
         precondition(limit > 0 && (count != 6 || abs(limit - 23) <= 1))
         precondition(scroll.verticalScrollElasticity == .none)
-        panel.onActionKey = model.handleActionKey
         let trace = Trace(clip)
         defer { NotificationCenter.default.removeObserver(trace) }
 
@@ -90,10 +193,6 @@ enum MoreActionsScrollRegression {
             for _ in 0..<frames { try await frame() }
             precondition(trace.origins.count == changes, "idle offset changed: \(trace.origins)")
             precondition(trace.states.count == state, "idle state changed: \(trace.states)")
-        }
-        func trackingViews(_ view: NSView) -> [MoreActionPointer.TrackingView] {
-            if let row = view as? MoreActionPointer.TrackingView { return [row] }
-            return view.subviews.flatMap { trackingViews($0) }
         }
         func hoverPartialRow(_ index: Int) async throws {
             let target = trackingViews(document).first { $0.row?.index == index }!
@@ -149,14 +248,27 @@ enum MoreActionsScrollRegression {
             precondition(trace.states.count == states, "wheel changed selection")
         }
         func arrow(down: Bool) async throws {
-            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
-                context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false,
-                keyCode: down ? 125 : 126)!
             let revision = model.actionNavigation.revision
-            panel.sendEvent(event)
+            let origin = clip.bounds.minY
+            panel.sendEvent(key(panel, down: down))
             try await frame()
             precondition(model.actionNavigation.revision == revision + 1)
+            let distance = (clip.bounds.minY - origin) * (down ? 1 : -1)
+            precondition((0...56).contains(distance), "single arrow moved \(distance) pt")
+        }
+        func boundary(down: Bool) async throws {
+            try await stationary(8)
+            let index = down ? count - 1 : 0
+            let origin = down ? limit : 0
+            let revision = model.actionNavigation.revision
+            let changes = trace.origins.count
+            for i in 0..<5 {
+                panel.sendEvent(key(panel, down: down, repeated: i > 0))
+                try await frame()
+                precondition(model.actionSelection == index && model.actionNavigation.revision == revision)
+                precondition(clip.bounds.minY == origin && trace.origins.count == changes)
+            }
+            try await stationary(8)
         }
 
         trace.sample(model)
@@ -166,15 +278,17 @@ enum MoreActionsScrollRegression {
         try await swipe(down: true)
         try await hoverPartialRow(count - 6)
         try await swipe(down: false)
-        for _ in model.actionSelection..<(count - 1) { try await arrow(down: true) }
+        // The wheel intentionally left the old highlight offscreen. Start the
+        // single-row displacement check at the first visible row.
+        model.actionSelection = 0
+        trace.sample(model)
+        for _ in 1..<count { try await arrow(down: true) }
+        try await boundary(down: true)
+        for _ in 1..<count { try await arrow(down: false) }
+        try await boundary(down: false)
+        for _ in 1..<count { try await arrow(down: true) }
         try await stationary(8)
-        precondition(model.actionSelection == count - 1 && clip.bounds.minY == limit)
-        try await arrow(down: true)
-        try await stationary(8)
-        precondition(model.actionSelection == 0 && clip.bounds.minY == 0)
-        try await arrow(down: false)
-        try await stationary(8)
-        precondition(model.actionSelection == count - 1 && clip.bounds.minY == limit)
+        precondition(clip.bounds.minY == limit)
         model.actionSearchQuery = " "
         trace.sample(model)
         try await frame()
@@ -182,7 +296,7 @@ enum MoreActionsScrollRegression {
         precondition(model.actionSelection == 0 && clip.bounds.minY == 0)
         print("PASS rows=\(count) height=\(total)/\(viewport) range=\(limit) frames=\(trace.frames) " +
               "originChanges=\(trace.origins.count - 1) selectionChanges=\(trace.states.count - 1) " +
-              "keyboard=\(model.actionNavigation.revision) idleChanges=0 hoverDelta=0 reversals=0")
+              "keyboard=\(model.actionNavigation.revision) idleChanges=0 hoverDelta=0 reversals=0 edgeKeys=10 edgeChanges=0")
     }
 
     /// Bounds notifications also catch back-and-forth writes between samples.

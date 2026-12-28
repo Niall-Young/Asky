@@ -148,7 +148,8 @@ final class ModelPickerMenu {
 
     func move(_ delta: Int) {
         let rows = results
-        guard let next = MenuSelectionNavigation.clampedElement(in: rows, current: highlighted, delta: delta) else { return }
+        guard let next = MenuSelectionNavigation.clampedElement(in: rows, current: highlighted, delta: delta),
+              next != highlighted else { return }
         highlighted = next
     }
 

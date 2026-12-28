@@ -430,7 +430,7 @@ final class NotepadModel {
             listSelectionIndex = 0
             return
         }
-        var target = min(max(0, listSelectionIndex + delta), count - 1)
+        guard var target = MenuSelectionNavigation.clampedIndex(current: listSelectionIndex, count: count, delta: delta) else { return }
         if picker == .actions {
             let actions = filteredActions
             while actions.indices.contains(target), !canPerform(actions[target]) {
@@ -438,6 +438,7 @@ final class NotepadModel {
             }
             guard actions.indices.contains(target) else { return }
         }
+        guard target != listSelectionIndex else { return }
         listSelectionIndex = target
         listScrollRevision &+= 1
     }

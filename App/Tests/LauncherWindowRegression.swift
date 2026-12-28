@@ -888,9 +888,21 @@ enum LauncherWindowRegression {
         try require(model.actionSelection == actions.count - 1 &&
                     scroll.documentVisibleRect.maxY >= document.bounds.maxY - 1,
                     "Keyboard navigation must scroll the last action and its bottom padding into view")
+        func checkBoundary(_ step: Int, _ index: Int) async throws {
+            let revision = model.actionNavigation.revision
+            let origin = scroll.contentView.bounds.minY
+            for _ in 0..<5 {
+                model.move(step)
+                try await Task.sleep(for: .milliseconds(16))
+                try require(model.actionSelection == index && model.actionNavigation.revision == revision &&
+                            scroll.contentView.bounds.minY == origin, "Repeated arrows must stop at the menu edge")
+            }
+        }
+        try await checkBoundary(1, actions.count - 1)
         for _ in 1..<actions.count { model.move(-1) }
         try await Task.sleep(for: .milliseconds(150))
         try require(scroll.documentVisibleRect.minY < 1, "Returning to the first action must restore the top inset")
+        try await checkBoundary(-1, 0)
         // Scrolling slides rows under a resting pointer. Highlighting one of them must never scroll
         // the list back, or the menu fights the user's scroll and never settles.
         for _ in 1..<actions.count { model.move(1) }

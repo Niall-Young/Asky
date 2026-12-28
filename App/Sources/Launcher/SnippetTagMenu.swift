@@ -131,7 +131,8 @@ final class LauncherTagMenu {
 
     func move(_ delta: Int) {
         let rows = matches
-        guard let next = MenuSelectionNavigation.clampedElement(in: rows, current: highlighted, delta: delta) else { return }
+        guard let next = MenuSelectionNavigation.clampedElement(in: rows, current: highlighted, delta: delta),
+              next != highlighted else { return }
         highlighted = next
         scrollRevision &+= 1
     }

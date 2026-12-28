@@ -517,15 +517,15 @@ extension LauncherDeepLinkRegression {
             return row
         }
         panel.sendEvent(event(kVK_UpArrow))
-        try check(model.selection == 2, "up wrap")
+        try check(model.selection == 0, "up must stop at first result")
         panel.sendEvent(event(kVK_DownArrow))
-        try check(model.selection == 0, "down wrap")
+        try check(model.selection == 1, "down to next result")
         model.move(Int.max)
         try check(model.selection == 2, "large delta")
         model.move(Int.min)
         try check(model.selection == 0, "large negative delta")
         for _ in 0..<100 { panel.sendEvent(event(kVK_DownArrow)) }
-        try check(model.selection == 1, "down boundary")
+        try check(model.selection == 2, "down boundary")
         for _ in 0..<100 { panel.sendEvent(event(kVK_UpArrow)) }
         try check(model.selection == 0, "up boundary")
         panel.sendEvent(event(kVK_ANSI_K, .command))
@@ -533,10 +533,14 @@ extension LauncherDeepLinkRegression {
         panel.sendEvent(event(kVK_ANSI_K, .command))
         try check(!model.isActionsMenuPresented, "close More")
         panel.sendEvent(event(kVK_ANSI_K, .command))
-        panel.sendEvent(event(kVK_UpArrow))
-        try check(model.actionSelection == model.filteredSecondaryActions.count - 1, "menu up wrap")
-        panel.sendEvent(event(kVK_DownArrow))
-        try check(model.actionSelection == 0, "menu down wrap")
+        let firstRevision = model.actionNavigation.revision
+        for _ in 0..<5 { panel.sendEvent(event(kVK_UpArrow)) }
+        try check(model.actionSelection == 0 && model.actionNavigation.revision == firstRevision, "menu top")
+        let last = model.filteredSecondaryActions.count - 1
+        for _ in 0..<last { panel.sendEvent(event(kVK_DownArrow)) }
+        let lastRevision = model.actionNavigation.revision
+        for _ in 0..<5 { panel.sendEvent(event(kVK_DownArrow)) }
+        try check(model.actionSelection == last && model.actionNavigation.revision == lastRevision, "menu bottom")
         panel.sendEvent(event(kVK_Escape))
         try check(!model.isActionsMenuPresented && model.filter == .files, "escape level 1")
         panel.sendEvent(event(kVK_Escape))

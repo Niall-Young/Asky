@@ -799,8 +799,11 @@ final class ClipboardController {
         if matches(.clipboardUp) || matches(.clipboardDown) {
             let delta = matches(.clipboardUp) ? -1 : 1
             if isActionsMenuPresented {
-                actionSelection = max(0, min(actionSelection + delta, actionKinds.count - 1))
-                actionNavigation.revealFromKeyboard(actionSelection)
+                if let next = MenuSelectionNavigation.clampedIndex(current: actionSelection, count: actionKinds.count, delta: delta),
+                   next != actionSelection {
+                    actionSelection = next
+                    actionNavigation.revealFromKeyboard(next)
+                }
             }
             else { moveSelection(delta) }
             return true

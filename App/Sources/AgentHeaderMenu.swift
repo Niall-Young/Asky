@@ -209,7 +209,8 @@ struct AgentHeaderMenu: View {
 
     private func moveFocus(by step: Int) {
         let enabled = items.indices.filter { !items[$0].disabled }
-        if let next = MenuSelectionNavigation.clampedElement(in: enabled, current: focusedIndex, delta: step) {
+        if let next = MenuSelectionNavigation.clampedElement(in: enabled, current: focusedIndex, delta: step),
+           next != focusedIndex {
             focusedIndex = next
         }
     }
