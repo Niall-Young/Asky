@@ -3005,13 +3005,12 @@ def check_more_actions_scroll(root: Path) -> list[str]:
 # modifier on that exact call, never a sibling or a nested view's mask.
 _FADE_WRAPPERS = {
     'FadingScrollIndicator.swift': ('AskyScrollView', '.scrollEdgeFade', 'metrics.fade'),
-    'Settings/Components/SettingsSearchField.swift': ('SearchResultsScrollView', '.scrollEdgeFade', 'fades'),
+    'Settings/Components/SettingsSearchField.swift': ('SearchResultsScrollView', '.scrollEdgeFade', 'metrics.fade'),
     'Settings/Components/SettingsForm.swift': ('SettingsScrollView', '.scrollEdgeFade', 'fade'),
     'Settings/Chrome/SettingsSidebar.swift': ('SettingsSidebar', '.scrollEdgeFade', 'fade'),
-    'Launcher/LauncherScrollView.swift': ('LauncherScrollView', '.mask', 'maskStops(for:'),
+    'Launcher/LauncherScrollView.swift': ('LauncherScrollView', '.scrollEdgeFade', 'metrics.fade'),
     'ChatMarkdownTableView.swift': ('ChatMarkdownTable', '.mask', 'ChatTableScrollFadeMask('),
-    # TranscriptEdgeFadeMask is outside the scrolling subtree, under the pinned composer.
-    'Agent/TranscriptView.swift': ('CompatibleTranscriptScroll', None, None),
+    'Agent/TranscriptView.swift': ('CompatibleTranscriptScroll', '.scrollEdgeFade', 'fade'),
 }
 
 _FADE_CONTRACTS = {
@@ -3025,28 +3024,44 @@ _FADE_CONTRACTS = {
     },
     'Settings/Chrome/SettingsSidebar.swift': {'SettingsSidebar': ('.settingsScrollContent(fade:$fade,',)},
     'FadingScrollIndicator.swift': {'AskyScrollView': ('ScrollViewportMetrics($0)',)},
-    'Settings/Components/SettingsSearchField.swift': {'SearchResultsScrollView': ('ScrollViewportMetrics($0)',)},
+    'Settings/Components/SettingsSearchField.swift': {'SearchResultsScrollView': ('ScrollViewportMetrics($0,compact:true)',)},
     'Launcher/LauncherForm.swift': {
         'LauncherEditorColumns': ('LauncherEditorScrollView{',),
-        'LauncherEditorScrollView': ('AskyScrollView{content.padding(.trailing,gutter)}',),
+        'LauncherEditorScrollView': (
+            'LauncherScrollView(headerHeight:LauncherLayout.secondaryHeaderHeight,'
+            'topInset:LauncherLayout.editorVerticalInset,footerHeight:LauncherLayout.actionBarHeight)',
+            'content.padding(.trailing,gutter).padding(.bottom,bottom)',
+            '.padding(.bottom,-bottom).padding(.trailing,-gutter)',
+            'letbottom=LauncherLayout.actionBarHeight+LauncherLayout.editorVerticalInset',
+        ),
+        'LauncherFormLayout': ('.frame(height:LauncherLayout.actionBarHeight,alignment:.bottom).zIndex(1)',),
     },
     'Launcher/LauncherScrollView.swift': {
-        'LauncherScrollView': ('ScrollEdgeFade(frame:', 'edges.stops(height:', 'ScrollEdgeFadeCurve.bottomFooterStops('),
+        'LauncherScrollView': ('ScrollViewportMetrics(geometry,header:headerHeight,footer:footerHeight,fadeEnd:fadeEnd)',
+                               '.padding(.top,overlap)', '.padding(.top,-overlap)', '.padding(.bottom,footerHeight)'),
     },
     'ScrollEdgeBlur.swift': {
-        'ScrollEdgeFade': ('ScrollEdgeFadeCurve.edgeFadeStops(fadeIn:true)', 'ScrollEdgeFadeCurve.edgeFadeStops(fadeIn:false)'),
+        'ScrollEdgeFade': ('ScrollEdgeFadeCurve.topHeaderStops(', 'ScrollEdgeFadeCurve.bottomFooterStops(',
+                           'blurSpec.topMaxRadius=min(', 'blurSpec.bottomMaxRadius=min(',
+                           'iftopProgress>0', 'ifbottomProgress>0'),
+        'ScrollEdgeBlurOverlay': ('layer.filters=[filter]', 'ScrollEdgeFadeCurve.blurWeight(',
+                                  'configureEdge(backdrop:&topBackdrop', 'configureEdge(backdrop:&bottomBackdrop'),
         'ScrollViewportMetrics': ('ScrollEdgeFade(frame:',),
     },
-    'AgentView.swift': {'AgentView': ('.mask{TranscriptEdgeFadeMask(',)},
+    'Agent/TranscriptView.swift': {'CompatibleTranscriptScroll': ('ScrollEdgeFade(frame:',)},
     'AppKitScrollIndicator.swift': {
-        'AppKitScrollIndicatorView': ('updateEdgeFade(current)', 'fade.stops(height:', 'layer.mask=mask'),
+        'AppKitScrollIndicatorView': ('updateEdgeFade(current)', 'fade.stops(height:', 'layer.mask=mask',
+                                       'host.spec=fade.blurSpec', 'addSubview(host,positioned:.below,relativeTo:self)'),
     },
-    'PreviewInformation.swift': {'PreviewDetailPane': ('AskyScrollView{',)},
+    'PreviewInformation.swift': {'PreviewDetailPane': (
+        'LauncherScrollView(headerHeight:0,footerHeight:LauncherLayout.actionBarHeight)',
+        '.padding(.bottom,-LauncherLayout.actionBarHeight)',
+    )},
 }
 
 
 def check_scroll_edge_fades(root: Path) -> list[str]:
-    """E41: vertical viewports must fade unfinished edges, independently of the thumb."""
+    """E41: vertical viewports share progressive blur and fade underneath the thumb."""
     errors = []
     app = root / 'App/Sources'
     sources = {}
@@ -3075,9 +3090,11 @@ def check_scroll_edge_fades(root: Path) -> list[str]:
                     kind == 'LauncherEditorScrollView' and '.clipped(' in body):
                 fail(bodies[0][2] if bodies else 0, f'{kind} must preserve the shared dynamic scroll edge fade.')
         if name == 'ScrollEdgeBlur.swift' and not re.search(
-                r'funcscrollEdgeFade\([^{}]*\)[^{]*\{mask\{GeometryReader\{[^{}]*fade\.stops\(', re.sub(r'\s+', '', code)):
-            fail(0, 'Keep the shared scrollEdgeFade mask connected to the standard stops.')
-        if name == 'AppKitScrollIndicator.swift' and not re.search(r'installAskyScrollIndicator\([^)]*\)\.enableEdgeFade\(\)', code):
+                r'funcscrollEdgeFade\([^{}]*\)[^{]*\{mask\{GeometryReader\{[^{}]*fade\.stops\([^{}]*\}\}'
+                r'\.overlay\{iffade\.blurSpec\.isActive\{ScrollEdgeBlurOverlay\(spec:fade\.blurSpec\)'
+                r'\.allowsHitTesting\(false\)', re.sub(r'\s+', '', code)):
+            fail(0, 'Keep the shared gradient and noninteractive variable blur together before the thumb.')
+        if name == 'AppKitScrollIndicator.swift' and not re.search(r'installAskyScrollIndicator\([^)]*\)\.enableEdgeFade\(header:\s*header\)', code):
             fail(0, 'The native viewport must install its clip mask.')
 
         wrapper = _FADE_WRAPPERS.get(name)
@@ -3090,8 +3107,6 @@ def check_scroll_edge_fades(root: Path) -> list[str]:
                 fail(call.start(), 'Use AskyScrollView or a shared fading scroll wrapper, never a bare viewport.')
                 continue
             end = _scroll_call_end(code, call.end())
-            if wrapper[1] is None:
-                continue  # AgentView supplies the transcript mask.
             modifiers = list(_modifier_calls(code, end))
             mask = next((i for i, (mod, args) in enumerate(modifiers)
                          if mod == wrapper[1] and wrapper[2] in re.sub(r'\s+', '', args)), None)
@@ -3105,7 +3120,6 @@ def check_scroll_edge_fades(root: Path) -> list[str]:
                 ('Settings/Components/SettingsMultilineTextEditor.swift', 'NSScrollView'),
                 ('Settings/Components/SettingsMultilineTextEditor.swift', 'SettingsPassthroughScrollView'),
                 ('ComposerTextEditor.swift', 'ComposerScrollView'),
-                ('Notepad/NotepadEditorView.swift', 'NotepadScrollView'),
             }:
                 continue
             line = code[code.rfind('\n', 0, call.start()) + 1:call.start()]

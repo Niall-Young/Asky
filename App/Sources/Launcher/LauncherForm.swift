@@ -171,6 +171,7 @@ struct LauncherFormLayout<Content: View>: View {
             }
             .padding([.horizontal, .bottom], GlassWindowLayout.edgeInset)
             .frame(height: LauncherLayout.actionBarHeight, alignment: .bottom)
+            .zIndex(1)
         }
         .modifier(FormPickerOverlayPresentation(controller: picker, footerHeight: LauncherLayout.actionBarHeight))
         .environment(\.formPickerOverlay, picker)
@@ -179,7 +180,10 @@ struct LauncherFormLayout<Content: View>: View {
 
 extension LauncherLayout {
     static let editorColumnsWidth: CGFloat = 640
+    static let editorVerticalInset: CGFloat = 8
 }
+
+enum LauncherEditorAnchor { case end }
 
 /// Expand only the scrolling viewport so the thumb and its drag target stay outside the fields.
 struct LauncherEditorScrollView<Content: View>: View {
@@ -187,10 +191,18 @@ struct LauncherEditorScrollView<Content: View>: View {
 
     var body: some View {
         let gutter = ScrollIndicatorStyle.hitWidth + ScrollIndicatorStyle.edgeInset
-        AskyScrollView {
-            content.padding(.trailing, gutter)
+        let bottom = LauncherLayout.actionBarHeight + LauncherLayout.editorVerticalInset
+        LauncherScrollView(headerHeight: LauncherLayout.secondaryHeaderHeight,
+                           topInset: LauncherLayout.editorVerticalInset,
+                           footerHeight: LauncherLayout.actionBarHeight) {
+            content
+                .padding(.trailing, gutter)
+                .padding(.bottom, bottom)
+                .overlay(alignment: .bottom) { Color.clear.frame(height: 0).id(LauncherEditorAnchor.end) }
         }
+        .padding(.bottom, -bottom)
         .padding(.trailing, -gutter)
+        .contentShape(Rectangle())
     }
 }
 
@@ -215,7 +227,7 @@ struct LauncherEditorColumns<Editor: View, Details: View>: View {
         .font(.system(size: 13))
         .environment(\.settingsInputStyle, .translucent)
         .padding(.horizontal, GlassWindowLayout.contentInset)
-        .padding(.vertical, 8)
+        .padding(.vertical, LauncherLayout.editorVerticalInset)
     }
 }
 
@@ -266,6 +278,7 @@ struct LauncherEditorField<Field: Hashable>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).frame(minHeight: 18)
+                .accessibilityIdentifier("launcher-editor-label-\(title)")
             TextField(title, text: $text, prompt: Text(prompt).foregroundStyle(ThemeColor.kTextSubtlest))
                 .labelsHidden()
                 .textFieldStyle(.plain)

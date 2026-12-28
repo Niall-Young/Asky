@@ -90,7 +90,10 @@ struct PluginDetail: View {
 
     var body: some View {
         PreviewDetailPane(showsMetadata: !metadata.isEmpty) {
-            LauncherScrollView(topInset: GlassWindowLayout.contentInset, continuousText: true) {
+            let overlap = metadata.isEmpty ? LauncherLayout.actionBarHeight + GlassWindowLayout.contentInset : 0
+            LauncherScrollView(topInset: GlassWindowLayout.contentInset,
+                               footerHeight: metadata.isEmpty ? LauncherLayout.actionBarHeight : 0,
+                               continuousText: true) {
                 // Measure title and body as one scroll document.
                 VStack(alignment: .leading, spacing: 0) {
                     if let title, !title.isEmpty {
@@ -108,7 +111,9 @@ struct PluginDetail: View {
                         .frame(maxWidth: .infinity, alignment: .topLeading)
                         .padding(.horizontal, GlassWindowLayout.contentInset)
                 }
+                .padding(.bottom, overlap)
             }
+            .padding(.bottom, -overlap)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } metadata: {
             let rows = metadata.map { entry in

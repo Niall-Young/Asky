@@ -24,11 +24,11 @@ private struct SettingsScrollBounds: PreferenceKey {
 }
 
 extension View {
-    func settingsScrollContent(fade: Binding<ScrollEdgeFade>, pinnedTop: Bool) -> some View {
+    func settingsScrollContent(fade: Binding<ScrollEdgeFade>, header: CGFloat) -> some View {
         anchorPreference(key: SettingsScrollBounds.self, value: .bounds) { $0 }
             .onGeometryChange(for: ScrollEdgeFade.self) { geometry in
                 ScrollEdgeFade(frame: geometry.frame(in: .scrollView),
-                               viewport: geometry.bounds(of: .scrollView)?.height ?? 0, pinnedTop: pinnedTop)
+                               viewport: geometry.bounds(of: .scrollView)?.height ?? 0, header: header)
             } action: { fade.wrappedValue = $0 }
     }
 
@@ -56,27 +56,11 @@ extension View {
     }
 }
 
-private extension View {
-    func settingsPageOrigin(_ scroll: SettingsPageScrollState?) -> some View {
-        onGeometryChange(for: CGFloat.self) {
-            SettingsPageLayout.fadeHeight(offset: -$0.frame(in: .scrollView).minY)
-        } action: { height in
-            scroll?.fadeHeight = height
-        }
-    }
-
-    @ViewBuilder func settingsPageMask(_ scroll: SettingsPageScrollState?) -> some View {
-        if let scroll {
-            mask { SettingsTopEdgeFade(scroll: scroll) }
-        } else {
-            self
-        }
-    }
-}
-
 struct SettingsScrollView<Content: View>: View {
+    #if DEBUG
+    @Environment(SettingsPageScrollState.self) private var scroll: SettingsPageScrollState?
+    #endif
     var topInset: CGFloat = 0
-    var pageScroll: SettingsPageScrollState?
     @ViewBuilder var content: () -> Content
     @State private var fade = ScrollEdgeFade()
     @State private var indicatorTarget = ScrollIndicatorTarget()
@@ -84,24 +68,27 @@ struct SettingsScrollView<Content: View>: View {
     var body: some View {
         ScrollView {
             content()
-                .settingsScrollContent(fade: $fade, pinnedTop: pageScroll != nil)
+                .settingsScrollContent(fade: $fade, header: topInset)
                 .background(ScrollIndicatorProbe(target: indicatorTarget))
         }
-        .settingsPageMask(pageScroll)
         .scrollEdgeFade(fade)
         .settingsScrollIndicator(topInset: topInset, target: indicatorTarget)
+        #if DEBUG
+        .onChange(of: fade.top, initial: true) { _, height in
+            if topInset > 0 { scroll?.fadeHeight = height }
+        }
+        #endif
     }
 }
 
 /// Shared page margins for section lists and standalone document editors.
 struct SettingsPageScrollView<Content: View>: View {
-    @Environment(SettingsPageScrollState.self) private var scroll: SettingsPageScrollState?
     @Environment(\.settingsScrollTopInset) private var topInset
     @Environment(\.settingsModuleHeader) private var moduleHeader
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        SettingsScrollView(topInset: topInset, pageScroll: scroll) {
+        SettingsScrollView(topInset: topInset) {
             VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
                 moduleHeader
                 content()
@@ -110,7 +97,6 @@ struct SettingsPageScrollView<Content: View>: View {
             .padding(.horizontal, SettingsMetrics.contentHorizontalPadding)
             .padding(.top, topInset + SettingsMetrics.contentTopSpacing)
             .padding(.bottom, SettingsMetrics.contentBottomSpacing)
-            .settingsPageOrigin(scroll)
         }
     }
 }
@@ -118,13 +104,19 @@ struct SettingsPageScrollView<Content: View>: View {
 /// The grouped Form on macOS 14 owns its NSScrollView. Attach once from
 /// the header spacer, so recycled rows do not need to track their own offsets.
 private struct LegacyFormScrollProbe: NSViewRepresentable {
-    func makeNSView(context: Context) -> Probe { Probe() }
+    @Environment(\.settingsScrollTopInset) private var header
+    func makeNSView(context: Context) -> Probe {
+        let probe = Probe()
+        probe.header = header
+        return probe
+    }
     func updateNSView(_ view: Probe, context: Context) {}
 
     final class Probe: NSView {
+        var header: CGFloat = 0
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if window != nil { enclosingScrollView?.installAskyFadingViewport() }
+            if window != nil { enclosingScrollView?.installAskyFadingViewport(header: header) }
         }
     }
 }
@@ -143,7 +135,6 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
     private let slideIndex: Int?
     private var commandRouter: SettingsRouter?
     private var lazyRows = false
-    @Environment(SettingsPageScrollState.self) private var scroll: SettingsPageScrollState?
     /// Set by `SettingsPageScaffold` so content starts below a header it scrolls beneath.
     @Environment(\.settingsScrollTopInset) private var topInset
     @Environment(\.settingsModuleHeader) private var moduleHeader
@@ -183,14 +174,11 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
                 sectionCards
             } else {
                 Form {
-                    if topInset > 0 {
-                        Color.clear
-                            .frame(height: topInset)
-                            .settingsPageOrigin(scroll)
-                            .background(LegacyFormScrollProbe())
-                            .listRowInsets(EdgeInsets())
-                            .listRowBackground(Color.clear)
-                    }
+                    Color.clear
+                        .frame(height: topInset)
+                        .background(LegacyFormScrollProbe())
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
                     if let moduleHeader {
                         moduleHeader
                             .listRowBackground(Color.clear)
@@ -213,7 +201,6 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
                 .environment(\.defaultMinListRowHeight, SettingsMetrics.singleLineRowHeight)
                 .scrollIndicators(.never)
                 .scrollContentBackground(.hidden)
-                .settingsPageMask(scroll)
             }
         }
         .font(.system(size: 14))

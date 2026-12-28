@@ -162,9 +162,9 @@ struct ScriptFormView: View {
                 } details: {
                     details
                 }
-                .onChange(of: form.focus) { _, field in proxy.scrollTo(field) }
+                .onChange(of: form.focus) { _, field in proxy.scrollTo(field, anchor: .center) }
                 .onChange(of: form.output, initial: true) { _, output in
-                    if output != nil { proxy.scrollTo("script-test-output", anchor: .bottom) }
+                    if output != nil { proxy.scrollTo(LauncherEditorAnchor.end, anchor: .bottom) }
                 }
             }
         }

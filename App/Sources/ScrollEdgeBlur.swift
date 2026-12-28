@@ -84,54 +84,60 @@ enum ScrollEdgeFadeCurve {
         return stops
     }
 
-    /// Smooth top or bottom edge stops for a short fixed-height fade band (e.g. popup menus).
-    static func edgeFadeStops(fadeIn: Bool, exponent: CGFloat = 1.25, steps: Int = 8) -> [Gradient.Stop] {
-        (0...steps).map { step in
-            let t = CGFloat(step) / CGFloat(steps)
-            let progress = fadeIn ? t : 1 - t
-            return .init(color: .black.opacity(opacity(at: progress, exponent: exponent)), location: t)
-        }
-    }
 }
 
-/// The short edge bands used by More, forms and previews. Pinned chrome owns its
-/// own overlap. Never fade the scroll thumb, a resting edge or a fitting document.
+/// Both the mask and the variable-blur strips come from the same scroll sample.
+/// Pinned bands use the real chrome height. Exposed edges scale with the viewport
+/// and shrink back to zero as the first or last row comes to rest.
 struct ScrollEdgeFade: Equatable, Sendable {
-    static let topLimit: CGFloat = 20
-    static let bottomLimit: CGFloat = 18
-    let top: CGFloat
-    let bottom: CGFloat
+    static let footerClearFraction: CGFloat = 0.16
+    private(set) var blurSpec = ScrollEdgeBlurSpec()
+    private var clearFraction = footerClearFraction
+    private(set) var top: CGFloat = 0
+    private(set) var bottom: CGFloat = 0
 
-    init(offset: CGFloat = 0, viewport: CGFloat = 0, total: CGFloat = 0, pinnedTop: Bool = false) {
-        guard viewport > 0, total > viewport else {
-            top = 0
-            bottom = 0
-            return
+    init(offset: CGFloat = 0, viewport: CGFloat = 0, total: CGFloat = 0,
+         header: CGFloat = 0, footer: CGFloat = 0, fadeEnd: CGFloat = footerClearFraction,
+         compact: Bool = false) {
+        guard ScrollIndicatorStyle.isScrollable(viewport: viewport, total: total) else { return }
+        let travel = max(0, offset)
+        let remaining = total - viewport - travel
+        let scale = min(compact ? 0.375 : 1, viewport / LauncherLayout.expandedHeight)
+        let topProgress = min(1, travel / 20)
+        let bottomProgress = remaining <= 1 ? 0 : min(1, remaining / 20)
+        let upper = header > 0 ? header : LauncherLayout.inputHeight * scale * topProgress
+        let lower = footer > 0 ? footer : LauncherLayout.actionBarHeight * scale * bottomProgress
+        if topProgress > 0 {
+            top = upper + min(8, upper * 0.125) * topProgress
+            blurSpec.topFadeEnd = upper
+            blurSpec.topMaxRadius = min(2.6, upper * 0.041) * (header > 0 ? topProgress : 1)
         }
-        let remaining = total - viewport - max(0, offset)
-        top = pinnedTop ? 0 : min(Self.topLimit, viewport / 2, max(0, offset))
-        bottom = remaining <= 1 ? 0 : min(Self.bottomLimit, viewport / 2, remaining)
+        if bottomProgress > 0 {
+            bottom = lower + min(10, lower * 0.18) * bottomProgress
+            clearFraction = fadeEnd
+            blurSpec.bottomFadeHeight = lower
+            blurSpec.bottomMaxRadius = min(1.8, lower * 0.032) * (footer > 0 ? bottomProgress : 1)
+        }
     }
 
-    init(frame: CGRect, viewport: CGFloat, pinnedTop: Bool = false) {
-        self.init(offset: -frame.minY, viewport: viewport, total: frame.height, pinnedTop: pinnedTop)
+    init(frame: CGRect, viewport: CGFloat, header: CGFloat = 0, footer: CGFloat = 0,
+         fadeEnd: CGFloat = footerClearFraction, compact: Bool = false) {
+        self.init(offset: -frame.minY, viewport: viewport, total: frame.height,
+                  header: header, footer: footer, fadeEnd: fadeEnd, compact: compact)
     }
 
-    /// Both renderers sample the same curve and stop positions.
     func stops(height: CGFloat) -> [Gradient.Stop] {
         let height = max(1, height)
-        var stops = [Gradient.Stop]()
-        if top > 0 {
-            stops += ScrollEdgeFadeCurve.edgeFadeStops(fadeIn: true).map {
-                .init(color: $0.color, location: $0.location * top / height)
-            }
-        } else {
-            stops.append(.init(color: .black, location: 0))
-        }
+        let start = max(0, height - bottom)
+        let end = min(start, top)
+        var stops: [Gradient.Stop] = end > 0 ? ScrollEdgeFadeCurve.topHeaderStops(
+            height: height, clearEnd: min(end, blurSpec.topFadeEnd * 0.06), fadeEnd: end
+        ) : [.init(color: .black, location: 0)]
         if bottom > 0 {
-            stops += ScrollEdgeFadeCurve.edgeFadeStops(fadeIn: false).map {
-                .init(color: $0.color, location: 1 - (1 - $0.location) * bottom / height)
-            }
+            stops += ScrollEdgeFadeCurve.bottomFooterStops(
+                height: height, fadeStartY: start,
+                clearStartY: max(start, height - blurSpec.bottomFadeHeight * clearFraction)
+            )
         } else {
             stops.append(.init(color: .black, location: 1))
         }
@@ -146,6 +152,13 @@ extension View {
                 LinearGradient(stops: fade.stops(height: geometry.size.height), startPoint: .top, endPoint: .bottom)
             }
         }
+        .overlay {
+            if fade.blurSpec.isActive {
+                ScrollEdgeBlurOverlay(spec: fade.blurSpec)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 }
 
@@ -155,9 +168,11 @@ struct ScrollViewportMetrics: Equatable, Sendable {
 
     init() {}
 
-    init(_ geometry: GeometryProxy) {
+    init(_ geometry: GeometryProxy, header: CGFloat = 0, footer: CGFloat = 0,
+         fadeEnd: CGFloat = ScrollEdgeFade.footerClearFraction, compact: Bool = false) {
         frame = geometry.frame(in: .scrollView)
-        fade = ScrollEdgeFade(frame: frame, viewport: geometry.bounds(of: .scrollView)?.height ?? 0)
+        fade = ScrollEdgeFade(frame: frame, viewport: geometry.bounds(of: .scrollView)?.height ?? 0,
+                              header: header, footer: footer, fadeEnd: fadeEnd, compact: compact)
     }
 }
 

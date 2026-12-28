@@ -59,14 +59,30 @@ class ScrollEdgeFadeTests(unittest.TestCase):
 
     def test_editor_and_shared_mask_are_both_required(self):
         name = 'Launcher/LauncherForm.swift'
-        self.reject(name, 'AskyScrollView {', 'ScrollView {')
+        self.reject(name, 'LauncherScrollView(', 'ScrollView(')
         self.reject(name, 'LauncherEditorScrollView {', 'Group {')
         self.reject(name, '.padding(.trailing, -gutter)', '.clipped()')
         mask = '.scrollEdgeFade(axis == .vertical ? metrics.fade : ScrollEdgeFade())'
         for replacement in ('', '.clipped()', '.mask { Color.black }', '// ' + mask):
             self.reject('FadingScrollIndicator.swift', mask, replacement)
-        self.reject('Launcher/LauncherScrollView.swift', 'edges.stops(height: height).dropFirst()', '[]')
+        self.reject('Launcher/LauncherScrollView.swift', '.scrollEdgeFade(metrics.fade)', '.mask { Color.black }')
         self.reject('Settings/Components/SettingsForm.swift', '.scrollEdgeFade(fade)', '.clipped()')
+
+    def test_variable_blur_and_fade_cannot_be_separated(self):
+        name = 'ScrollEdgeBlur.swift'
+        self.reject(name, 'ScrollEdgeBlurOverlay(spec: fade.blurSpec)', 'Color.clear')
+        self.reject(name, 'fade.stops(height: geometry.size.height)', '[]')
+        self.reject(name, 'layer.filters = [filter]', 'layer.filters = []')
+        self.reject(name, '.allowsHitTesting(false)', '.allowsHitTesting(true)')
+        self.reject('AppKitScrollIndicator.swift', 'host.spec = fade.blurSpec', 'host.spec = ScrollEdgeBlurSpec()')
+
+    def test_form_chrome_and_compact_edges_are_required(self):
+        name = 'Launcher/LauncherForm.swift'
+        self.reject(name, '.padding(.bottom, -bottom)', '')
+        self.reject(name, 'footerHeight: LauncherLayout.actionBarHeight) {', 'footerHeight: 0) {')
+        self.reject('Settings/Components/SettingsSearchField.swift', 'compact: true', 'compact: false')
+        self.reject('Settings/Chrome/SettingsSidebar.swift', '.scrollEdgeFade(fade)', '')
+        self.reject('Agent/TranscriptView.swift', '.scrollEdgeFade(fade)', '')
 
     def test_nested_or_adjacent_viewports_cannot_borrow_a_mask(self):
         (self.app / 'Launcher/Detail.swift').write_text("""

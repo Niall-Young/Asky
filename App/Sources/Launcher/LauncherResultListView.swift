@@ -239,7 +239,7 @@ struct LauncherResultListView: View {
         let topPadding: CGFloat = (showsPendingHeader || startsWithHeader) ? 0 : LauncherLayout.listTopPadding
         ScrollViewReader { proxy in
             LauncherScrollView(footerHeight: footerHeight,
-                               fadeEnd: model.isMenuSearch || model.hasAnswerCard ? 0.8 : LauncherScrollDefaults.fadeEnd,
+                               fadeEnd: model.isMenuSearch || model.hasAnswerCard ? 0.8 : ScrollEdgeFade.footerClearFraction,
                                origin: "launcher-results-origin") {
                 LazyVStack(spacing: 0) {
                     if isRootEmptyQuery {

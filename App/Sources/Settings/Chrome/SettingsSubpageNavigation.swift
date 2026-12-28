@@ -178,26 +178,19 @@ enum SettingsPageLayout {
         return t * t * (3 - 2 * t)
     }
 
-    /// Start inside the empty top margin so the first icon or row is fully visible at rest.
-    static func fadeHeight(offset: CGFloat) -> CGFloat {
-        let margin = SettingsMetrics.contentTopSpacing
-        return margin + (topFadeHeight - margin) * smoothstep(offset / topFadeHeight)
-    }
-
     /// Use the title's leading edge, independent of subtitle wrapping or the height of the form.
     static func titleProgress(top: CGFloat) -> CGFloat {
         smoothstep(1 - (top - headerHeight) / topFadeHeight)
     }
 }
 
-/// One instance per page, including each level in a navigation stack. Only the mask and
-/// the two title views observe changes, and the values stop changing outside the fade.
+/// One instance per page. The two title views share the same scroll progress.
 @Observable @MainActor
 final class SettingsPageScrollState {
     #if DEBUG
     static var didMount: ((SettingsTab?, SettingsPageScrollState) -> Void)?
+    var fadeHeight: CGFloat = 0
     #endif
-    var fadeHeight = SettingsPageLayout.fadeHeight(offset: 0)
     var titleProgress: CGFloat = 0
 }
 
@@ -213,25 +206,6 @@ extension EnvironmentValues {
     var settingsScrollTopInset: CGFloat {
         get { self[SettingsScrollTopInsetKey.self] }
         set { self[SettingsScrollTopInsetKey.self] = newValue }
-    }
-}
-
-/// Only the scroll content is masked. The indicator and pinned controls remain fully opaque.
-struct SettingsTopEdgeFade: View {
-    let scroll: SettingsPageScrollState
-
-    private static let stops = (0...6).map { index in
-        let t = CGFloat(index) / 6
-        return Gradient.Stop(color: .black.opacity(SettingsPageLayout.smoothstep(t)), location: t)
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Color.clear.frame(height: SettingsPageLayout.headerHeight)
-            LinearGradient(stops: Self.stops, startPoint: .top, endPoint: .bottom)
-                .frame(height: scroll.fadeHeight)
-            Color.black
-        }
     }
 }
 

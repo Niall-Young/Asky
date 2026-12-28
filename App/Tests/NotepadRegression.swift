@@ -613,9 +613,16 @@ enum NotepadRegression {
                 try await Task.sleep(for: .milliseconds(60))
                 try require(scroll.documentVisibleRect == bottom, "Hover scrolled \(picker) away from \(bottom)")
             }
+            let revision = model.listScrollRevision
             model.moveListSelection(delta: -1)
             try await Task.sleep(for: .milliseconds(200))
-            try require(scroll.documentVisibleRect.minY < 1, "Up must reveal the first row even if already highlighted")
+            try require(model.listSelectionIndex == 0 && model.listScrollRevision == revision &&
+                        scroll.documentVisibleRect == bottom, "Up at the first row must preserve the wheel position")
+            model.listSelectionIndex = 1
+            model.moveListSelection(delta: -1)
+            try await Task.sleep(for: .milliseconds(200))
+            try require(model.listSelectionIndex == 0 && scroll.documentVisibleRect.minY < 1,
+                        "Moving up from the second row must reveal the first row")
             // Leave the first row partially visible, as when a wheel gesture stops near the top.
             scroll.contentView.scroll(to: NSPoint(x: 0, y: 20))
             scroll.reflectScrolledClipView(scroll.contentView)

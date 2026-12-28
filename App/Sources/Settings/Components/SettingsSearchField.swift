@@ -236,35 +236,16 @@ struct SearchResultsScrollView<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     @State private var metrics = ScrollViewportMetrics()
-    private var fades: ScrollEdgeFade { metrics.fade }
     @State private var indicatorTarget = ScrollIndicatorTarget()
-
-    private var blurSpec: ScrollEdgeBlurSpec {
-        let topProgress = fades.top / ScrollEdgeFade.topLimit
-        let bottomProgress = fades.bottom / ScrollEdgeFade.bottomLimit
-        return ScrollEdgeBlurSpec(
-            topSolidEnd: 0,
-            topFadeEnd: fades.top,
-            topMaxRadius: 1.6 * topProgress,
-            bottomFadeHeight: fades.bottom,
-            bottomSolidHeight: 0,
-            bottomMaxRadius: 1.6 * bottomProgress
-        )
-    }
 
     var body: some View {
         ScrollView {
             content()
-                .onGeometryChange(for: ScrollViewportMetrics.self) { ScrollViewportMetrics($0) } action: { metrics = $0 }
+                .onGeometryChange(for: ScrollViewportMetrics.self) { ScrollViewportMetrics($0, compact: true) } action: { metrics = $0 }
                 .background(ScrollIndicatorProbe(target: indicatorTarget, boundsVerticalScroll: boundsVerticalScroll))
         }
         .scrollIndicators(.never)
-        .scrollEdgeFade(fades)
-        .overlay {
-            ScrollEdgeBlurOverlay(spec: blurSpec)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
+        .scrollEdgeFade(metrics.fade)
         .overlay {
             GeometryReader { viewport in
                 let size = viewport.size
