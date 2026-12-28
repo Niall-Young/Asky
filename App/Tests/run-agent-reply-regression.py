@@ -69,6 +69,8 @@ elif "--transcript-scroll" in sys.argv:
 elif "--composer-model" in sys.argv:
     test_source = "ComposerModelRegression.swift"
 test_files = [root / "App/Tests" / test_source]
+if test_source == "ComposerModelRegression.swift":
+    test_files.append(root / "App/Tests/ComposerImagePreviewRegression.swift")
 if test_source == "ParallelLanesRegression.swift":
     test_files.append(root / "App/Tests/AgentInteractionRegression.swift")
 if test_source == "AgentReplyRegression.swift":

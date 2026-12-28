@@ -23,9 +23,62 @@ extension ModelProfile {
     var currentEffort: ReasoningEffort? { configuration.resolvedEffort(configuration.reasoningEffort) }
 }
 
+struct EffortFeedback: Equatable {
+    var previous: ReasoningEffort?
+    var direction = 0
+    var boundaryPulse = 0
+}
+
+private struct EffortLabel: View {
+    let effort: ReasoningEffort
+    let options: [ReasoningEffort]
+    let feedback: EffortFeedback
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        // Reserve the widest localized title even when changing from a single glyph.
+        ZStack {
+            ForEach(options, id: \.self) { Text($0.localizedTitle).hidden() }
+        }
+        .fixedSize()
+        .overlay {
+            let title = Text(effort.localizedTitle).fixedSize()
+            if reduceMotion {
+                title
+            } else {
+                let direction = CGFloat(feedback.direction)
+                title.keyframeAnimator(initialValue: CGFloat(1), trigger: effort) { content, progress in
+                    ZStack {
+                        if let previous = feedback.previous, progress < 1 {
+                            Text(previous.localizedTitle)
+                                .fixedSize()
+                                .offset(y: -4 * direction * progress)
+                                .opacity(1 - progress)
+                                .accessibilityHidden(true)
+                        }
+                        content.offset(y: 4 * direction * (1 - progress)).opacity(progress)
+                    }
+                } keyframes: { _ in
+                    MoveKeyframe(0)
+                    CubicKeyframe(1, duration: 0.14)
+                }
+                .keyframeAnimator(initialValue: CGFloat.zero, trigger: feedback.boundaryPulse) { content, y in
+                    content.offset(y: y)
+                } keyframes: { _ in
+                    CubicKeyframe(-2 * direction, duration: 0.045, endVelocity: 0)
+                    CubicKeyframe(0, duration: 0.11, endVelocity: 0)
+                }
+            }
+        }
+        .frame(height: 26)
+        .clipped()
+    }
+}
+
 private struct ComposerModelLabel: View {
     let profile: ModelProfile
     let effort: ReasoningEffort?
+    let feedback: EffortFeedback
     var expanded = false
     var showsChevron = true
 
@@ -40,8 +93,8 @@ private struct ComposerModelLabel: View {
                 Spacer(minLength: 0)
             }
             if let effort {
-                Text(effort.localizedTitle)
-                    .fixedSize()
+                EffortLabel(effort: effort, options: profile.configuration.availableEfforts, feedback: feedback)
+                    .id(profile.choiceID)
             }
             if showsChevron {
                 Image(mingCute: expanded ? "chevron.right" : "chevron.down", size: 11)
@@ -68,7 +121,8 @@ private struct ComposerModelChoice: View {
     var body: some View {
         let choices = model.modelChoices(in: catalog)
         let canSwitch = choices.count > 1 && model.canSwitchModel
-        let label = ComposerModelLabel(profile: active, effort: effort, expanded: effort != nil, showsChevron: canSwitch)
+        let label = ComposerModelLabel(profile: active, effort: effort, feedback: model.effortFeedback,
+                                       expanded: effort != nil, showsChevron: canSwitch)
         Group {
             if canSwitch, let showModels {
                 Button(action: showModels) { label }
@@ -118,7 +172,7 @@ struct ReasoningEffortPicker: View {
                     Button {
                         if !isHiddenForOverlay { showing = true }
                     } label: {
-                        ComposerModelLabel(profile: active, effort: effort)
+                        ComposerModelLabel(profile: active, effort: effort, feedback: model.effortFeedback)
                     }
                     .buttonStyle(ComposerTriggerButtonStyle())
                     .actionArrowCursor()
@@ -946,7 +1000,7 @@ struct ReasoningEffortMenuPresentation: ViewModifier {
                                                         menu
                                                             .transition(.opacity)
                                                     } else {
-                                                        ComposerModelLabel(profile: active, effort: effort)
+                                                        ComposerModelLabel(profile: active, effort: effort, feedback: model.effortFeedback)
                                                             .frame(width: trigger.width, height: trigger.height)
                                                             .transition(.opacity)
                                                     }
@@ -963,7 +1017,7 @@ struct ReasoningEffortMenuPresentation: ViewModifier {
                                             menu
                                                 .transition(.opacity)
                                         } else {
-                                            ComposerModelLabel(profile: active, effort: effort)
+                                            ComposerModelLabel(profile: active, effort: effort, feedback: model.effortFeedback)
                                                 .frame(width: trigger.width, height: trigger.height)
                                                 .transition(.opacity)
                                         }

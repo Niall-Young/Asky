@@ -767,6 +767,19 @@ enum ComposerCardMetrics {
     static let innerCornerRadius: CGFloat = max(6, AgentLayout.composerCornerRadius - outerPadding)
     static let quoteRowHeight: CGFloat = 62
     static let maxVisibleQuoteRows: CGFloat = 2.35
+    static let mediaTrayInset: CGFloat = 12
+    static let mediaTrayExtraInset = mediaTrayInset - outerPadding
+    static let mediaCardCornerRadius = AgentLayout.composerCornerRadius - mediaTrayInset
+    static var mediaCardShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: mediaCardCornerRadius, style: .continuous)
+    }
+    static let closeBadgeDiameter: CGFloat = 16
+    static let closeBadgeInset = mediaCardCornerRadius - closeBadgeDiameter / 2
+    static let sourceBadgeInset: CGFloat = 6
+    static let sourceBadgeCornerRadius = mediaCardCornerRadius - sourceBadgeInset
+    static let sourceIconInset: CGFloat = 2
+    static let countBadgeInset: CGFloat = 6
+    static let countBadgeCornerRadius = max(5, mediaCardCornerRadius - countBadgeInset)
     static let mediaCardWidth: CGFloat = 84
     static let pastedTextCardWidth: CGFloat = 116
     static let mediaCardHeight: CGFloat = 76
@@ -794,7 +807,11 @@ enum ComposerCardMetrics {
         let mediaHeight = mediaTrayHeight(itemCount: mediaCount)
         if queuedHeight > 0 { extra += queuedHeight + sectionSpacing }
         if quoteHeight > 0 { extra += quoteHeight + sectionSpacing }
-        if mediaHeight > 0 { extra += mediaHeight + sectionSpacing }
+        if mediaHeight > 0 {
+            // Only a leading media tray needs more top space than the standard banner inset.
+            if extra == 0 { extra += mediaTrayExtraInset }
+            extra += mediaHeight + sectionSpacing
+        }
         return extra
     }
 }
@@ -1171,11 +1188,23 @@ enum ComposerTrayItem: Identifiable, Equatable {
     }
 }
 
+@MainActor @Observable
+final class ComposerAttachmentHover {
+    private(set) var id: String?
+
+    func update(_ id: String, inside: Bool) {
+        if inside { self.id = id }
+        else if self.id == id { self.id = nil }
+    }
+}
+
 struct ComposerMediaTray: View {
     let attachments: [AttachmentRef]
     let thumbnails: [String: Data]
     let pastedTexts: [MessagePastedText]
     var linkedSources: [String: LinkedAttachmentSource] = [:]
+    let onPreviewImage: (String) -> Void
+    let hover: ComposerAttachmentHover
     let onRemoveAttachment: (AttachmentRef) -> Void
     let onRemovePastedText: (String) -> Void
     let onExpandPastedText: (MessagePastedText) -> Void
@@ -1188,28 +1217,34 @@ struct ComposerMediaTray: View {
         AskyScrollView(.horizontal) {
             HStack(spacing: 8) {
                 ForEach(items) { item in
-                    switch item {
-                    case .attachment(let ref):
-                        if ref.kind == .image {
-                            MuseImageTile(
-                                attachment: ref,
-                                thumbnail: thumbnails[ref.id],
-                                linkedSource: linkedSources[ref.id],
-                                onRemove: { onRemoveAttachment(ref) }
-                            )
-                        } else {
-                            MuseFileTile(
-                                attachment: ref,
-                                onRemove: { onRemoveAttachment(ref) }
+                    let hovering = hover.id == item.id
+                    Group {
+                        switch item {
+                        case .attachment(let ref):
+                            if ref.kind == .image {
+                                MuseImageTile(
+                                    attachment: ref, hovering: hovering,
+                                    onPreview: { onPreviewImage(ref.id) },
+                                    thumbnail: thumbnails[ref.id],
+                                    linkedSource: linkedSources[ref.id],
+                                    onRemove: { onRemoveAttachment(ref) }
+                                )
+                            } else {
+                                MuseFileTile(
+                                    attachment: ref, hovering: hovering,
+                                    onRemove: { onRemoveAttachment(ref) }
+                                )
+                            }
+                        case .pastedText(let snippet):
+                            MusePastedTextTile(
+                                snippet: snippet, hovering: hovering,
+                                onRemove: { onRemovePastedText(snippet.id) },
+                                onExpandToDraft: { onExpandPastedText(snippet) }
                             )
                         }
-                    case .pastedText(let snippet):
-                        MusePastedTextTile(
-                            snippet: snippet,
-                            onRemove: { onRemovePastedText(snippet.id) },
-                            onExpandToDraft: { onExpandPastedText(snippet) }
-                        )
                     }
+                    .onHover { hover.update(item.id, inside: $0) }
+                    .onDisappear { hover.update(item.id, inside: false) }
                 }
             }
         }
@@ -1225,9 +1260,9 @@ private struct TileCloseBadge: View {
 
     var body: some View {
         Button(action: action) {
-            Image(mingCute: "xmark", size: 9.5)
+            Image(mingCute: "xmark", size: 9)
                 .foregroundStyle(.white.opacity(0.94))
-                .frame(width: 20, height: 20)
+                .frame(width: ComposerCardMetrics.closeBadgeDiameter, height: ComposerCardMetrics.closeBadgeDiameter)
                 .background(
                     Circle()
                         .fill(Color.black.opacity(hovering ? 0.72 : 0.52))
@@ -1238,7 +1273,7 @@ private struct TileCloseBadge: View {
         .buttonStyle(.pressScale)
         .actionArrowCursor()
         .onHover { hovering = $0 }
-        .padding(5)
+        .padding(ComposerCardMetrics.closeBadgeInset)
         .accessibilityLabel(accessibilityLabel)
     }
 }
@@ -1251,6 +1286,8 @@ private struct LinkedAppSourceBadge: View {
         let request = source.bundleIdentifier.map { LauncherArtworkRequest.application(bundleID: $0) }
         let warm = request.flatMap { ToolService.cachedLauncherPresentation(for: $0)?.icon }
         let icon = warm ?? loadedIcon
+        let radius = ComposerCardMetrics.sourceBadgeCornerRadius
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         Group {
             if let icon {
                 Image(nsImage: icon)
@@ -1263,17 +1300,13 @@ private struct LinkedAppSourceBadge: View {
             }
         }
         .frame(width: 16, height: 16)
-        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-        .padding(2)
+        .clipShape(RoundedRectangle(cornerRadius: radius - ComposerCardMetrics.sourceIconInset, style: .continuous))
+        .padding(ComposerCardMetrics.sourceIconInset)
         .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Color.black.opacity(0.52))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(.white.opacity(0.2), lineWidth: 0.5)
-                )
+            shape.fill(Color.black.opacity(0.52))
+                .overlay(shape.strokeBorder(.white.opacity(0.2), lineWidth: 0.5))
         )
-        .padding(5)
+        .padding(ComposerCardMetrics.sourceBadgeInset)
         .task(id: source.bundleIdentifier) {
             guard let request, warm == nil else { return }
             loadedIcon = await ToolService.loadLauncherPresentation(for: request)?.icon
@@ -1285,6 +1318,8 @@ private struct LinkedAppSourceBadge: View {
 
 private struct MuseImageTile: View {
     let attachment: AttachmentRef
+    let hovering: Bool
+    let onPreview: () -> Void
     let thumbnail: Data?
     var linkedSource: LinkedAttachmentSource? = nil
     let onRemove: () -> Void
@@ -1295,32 +1330,36 @@ private struct MuseImageTile: View {
     private var fileName: String { URL(filePath: attachment.path).lastPathComponent }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: ComposerCardMetrics.innerCornerRadius, style: .continuous)
+        let shape = ComposerCardMetrics.mediaCardShape
         let previewImage = loadedImage ?? thumbnail.flatMap(NSImage.init(data:))
-        ZStack {
-            if let image = previewImage {
-                Image(nsImage: image)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                Rectangle()
-                    .fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05))
-                Image(mingCute: "photo", size: 22)
-                    .foregroundStyle(ThemeColor.kIconSubtle.color(for: colorScheme))
+        Button(action: onPreview) {
+            ZStack {
+                if let image = previewImage {
+                    Image(nsImage: image)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    Rectangle()
+                        .fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05))
+                    Image(mingCute: "photo", size: 22)
+                        .foregroundStyle(ThemeColor.kIconSubtle.color(for: colorScheme))
+                }
             }
+            .frame(width: ComposerCardMetrics.mediaCardWidth, height: ComposerCardMetrics.mediaCardHeight)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(colorScheme == .dark ? .white.opacity(0.1) : .black.opacity(0.08), lineWidth: 0.5))
+            .contentShape(shape)
         }
-        .frame(width: ComposerCardMetrics.mediaCardWidth, height: ComposerCardMetrics.mediaCardHeight)
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(colorScheme == .dark ? .white.opacity(0.1) : .black.opacity(0.08), lineWidth: 0.5))
-        .contentShape(shape)
-        .onTapGesture {
-            AttachmentPreviewOpener.openImage(attachment, fallbackImage: loadedImage, fallbackData: thumbnail)
-        }
+        .buttonStyle(.pressless)
+        .accessibilityLabel(L10n.text("图片预览"))
+        .accessibilityValue(fileName)
         .overlay(alignment: .topTrailing) {
-            TileCloseBadge(
-                accessibilityLabel: String(format: NSLocalizedString("删除附件：%@", comment: ""), fileName),
-                action: onRemove
-            )
+            if hovering {
+                TileCloseBadge(
+                    accessibilityLabel: String(format: NSLocalizedString("删除附件：%@", comment: ""), fileName),
+                    action: onRemove
+                )
+            }
         }
         .overlay(alignment: .bottomTrailing) {
             if let linkedSource {
@@ -1344,8 +1383,8 @@ private struct MuseImageTile: View {
 
 private struct MuseFileTile: View {
     let attachment: AttachmentRef
+    let hovering: Bool
     let onRemove: () -> Void
-    @State private var hovering = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -1360,7 +1399,7 @@ private struct MuseFileTile: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: ComposerCardMetrics.innerCornerRadius, style: .continuous)
+        let shape = ComposerCardMetrics.mediaCardShape
         VStack(spacing: 6) {
             Spacer(minLength: 10)
             Image(mingCute: "doc", size: 22)
@@ -1376,15 +1415,16 @@ private struct MuseFileTile: View {
         .background(shape.fill(surfaceFill))
         .overlay(shape.strokeBorder(colorScheme == .dark ? .white.opacity(0.08) : .black.opacity(0.06), lineWidth: 0.5))
         .contentShape(shape)
-        .onHover { hovering = $0 }
         .onTapGesture {
             AttachmentPreviewOpener.openFile(attachment)
         }
         .overlay(alignment: .topTrailing) {
-            TileCloseBadge(
-                accessibilityLabel: String(format: NSLocalizedString("删除附件：%@", comment: ""), fileName),
-                action: onRemove
-            )
+            if hovering {
+                TileCloseBadge(
+                    accessibilityLabel: String(format: NSLocalizedString("删除附件：%@", comment: ""), fileName),
+                    action: onRemove
+                )
+            }
         }
         .help("\(fileName) (\(ByteCountFormatter.string(fromByteCount: Int64(attachment.byteSize), countStyle: .file)))")
     }
@@ -1392,9 +1432,9 @@ private struct MuseFileTile: View {
 
 private struct MusePastedTextTile: View {
     let snippet: MessagePastedText
+    let hovering: Bool
     let onRemove: () -> Void
     let onExpandToDraft: () -> Void
-    @State private var hovering = false
     @State private var showingPopover = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -1413,7 +1453,7 @@ private struct MusePastedTextTile: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: ComposerCardMetrics.innerCornerRadius, style: .continuous)
+        let shape = ComposerCardMetrics.mediaCardShape
         ZStack(alignment: .bottomLeading) {
             Text(trimmedSnippet)
                 .font(.system(size: 11, weight: .regular))
@@ -1444,22 +1484,23 @@ private struct MusePastedTextTile: View {
                 .padding(.horizontal, 6.5)
                 .padding(.vertical, 2)
                 .background(
-                    Capsule().fill(colorScheme == .dark ? Color.white.opacity(0.1) : Color.black.opacity(0.06))
+                    RoundedRectangle(cornerRadius: ComposerCardMetrics.countBadgeCornerRadius, style: .continuous)
+                        .fill(colorScheme == .dark ? Color.white.opacity(0.1) : Color.black.opacity(0.06))
                 )
-                .padding(.leading, 8)
-                .padding(.bottom, 6)
+                .padding([.leading, .bottom], ComposerCardMetrics.countBadgeInset)
         }
         .frame(width: ComposerCardMetrics.pastedTextCardWidth, height: ComposerCardMetrics.mediaCardHeight)
         .background(shape.fill(surfaceFill))
         .overlay(shape.strokeBorder(colorScheme == .dark ? .white.opacity(0.09) : .black.opacity(0.07), lineWidth: 0.5))
         .contentShape(shape)
-        .onHover { hovering = $0 }
         .onTapGesture { showingPopover = true }
         .overlay(alignment: .topTrailing) {
-            TileCloseBadge(
-                accessibilityLabel: NSLocalizedString("移除粘贴文本", comment: ""),
-                action: onRemove
-            )
+            if hovering {
+                TileCloseBadge(
+                    accessibilityLabel: NSLocalizedString("移除粘贴文本", comment: ""),
+                    action: onRemove
+                )
+            }
         }
         .popover(isPresented: $showingPopover, arrowEdge: .top) {
             PastedTextPreviewPopover(
@@ -1507,7 +1548,13 @@ enum AttachmentPreviewOpener {
 
     static func openImageGallery(_ attachments: [AttachmentRef], initialIndex: Int,
                                  fallbackImages: [String: NSImage] = [:]) {
-        let items = attachments.map { attachment -> PreviewGalleryItem in
+        let items = galleryItems(attachments) { fallbackImages[$0.id] }
+        ContentPreviewWindow.shared.show(gallery: items, initialIndex: initialIndex)
+    }
+
+    static func galleryItems(_ attachments: [AttachmentRef],
+                             fallback: (AttachmentRef) -> NSImage?) -> [PreviewGalleryItem] {
+        attachments.map { attachment in
             let url = URL(filePath: attachment.path)
             let fileName = url.lastPathComponent
             let file = PreviewFile.image(url)
@@ -1515,10 +1562,9 @@ enum AttachmentPreviewOpener {
                 id: attachment.id,
                 label: fileName,
                 file: file.isAvailable ? file : nil,
-                fallbackImage: fallbackImages[attachment.id]
+                fallbackImage: fallback(attachment)
             )
         }
-        ContentPreviewWindow.shared.show(gallery: items, initialIndex: initialIndex)
     }
 
     static func openFile(_ attachment: AttachmentRef) {

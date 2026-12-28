@@ -33,9 +33,9 @@ final class PreviewFocus {
     private let selection: [NSValue]?
     private let textLength: Int?
 
-    init(_ window: NSWindow?) {
+    init(_ window: NSWindow?, preferredResponder: NSTextView? = nil) {
         self.window = window
-        responder = window?.firstResponder as? NSView
+        responder = preferredResponder ?? (window?.firstResponder as? NSView)
         let text = responder as? NSTextView
         if text?.isFieldEditor == true { field = text?.delegate as? NSTextField }
         selection = text?.selectedRanges
@@ -71,7 +71,7 @@ final class PreviewFocus {
 @Observable
 final class PreviewChromeState {
     enum Origin { case chat, launcher }
-    let origin: Origin
+    var origin: Origin
 
     init(origin: Origin = .chat) {
         self.origin = origin

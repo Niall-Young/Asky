@@ -74,6 +74,8 @@ final class AgentModel {
         set { app.settings.approvalMode = newValue }
     }
 
+    private(set) var effortFeedback = EffortFeedback()
+
     /// Active reasoning effort synced two-way with Settings › 模型 and pushed to the live runtime.
     var reasoningEffort: ReasoningEffort? {
         get {
@@ -84,6 +86,12 @@ final class AgentModel {
             guard var cfg = app.modelConfiguration else { return }
             guard let resolved = cfg.resolvedEffort(newValue) else { return }
             guard cfg.reasoningEffort != resolved else { return }
+            let options = cfg.availableEfforts
+            if let old = cfg.resolvedEffort(cfg.reasoningEffort), old != resolved,
+               let from = options.firstIndex(of: old), let to = options.firstIndex(of: resolved) {
+                effortFeedback.previous = old
+                effortFeedback.direction = to > from ? 1 : -1
+            }
             cfg.reasoningEffort = resolved
             app.modelConfiguration = cfg
             let agent = app.agent
@@ -95,8 +103,12 @@ final class AgentModel {
         guard let configuration = app.modelConfiguration else { return }
         let options = configuration.availableEfforts
         guard options.count > 1, let current = configuration.resolvedEffort(configuration.reasoningEffort),
-              let index = options.firstIndex(of: current),
-              options.indices.contains(index + step) else { return }
+              let index = options.firstIndex(of: current), step == 1 || step == -1 else { return }
+        guard options.indices.contains(index + step) else {
+            effortFeedback.direction = step
+            effortFeedback.boundaryPulse &+= 1
+            return
+        }
         reasoningEffort = options[index + step]
     }
 
@@ -422,6 +434,7 @@ final class AgentModel {
         quoteFocusRevision += 1
     }
 
+    let attachmentHover = ComposerAttachmentHover()
     var attachments: [AttachmentRef] = []
     var attachmentThumbnails: [String: Data] = [:]
 
