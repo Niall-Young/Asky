@@ -182,12 +182,6 @@ struct AliasEditor: View {
                             .onSubmit(save)
                     }
                 }
-                if let error = validationError {
-                    Text(error)
-                        .foregroundStyle(ThemeColor.kTextNegative)
-                        .font(.system(size: SettingsMetrics.errorTextSize))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
             }
         }
         .labeledContentStyle(SettingsLabelStyle())
@@ -214,7 +208,7 @@ struct AliasEditor: View {
         app.commandCoordinator.aliasProblem(trimmedAlias, excludingAliasID: draft.id)
     }
 
-    private var canSave: Bool { !trimmedAlias.isEmpty && !draft.target.isEmpty && validationError == nil }
+    private var canSave: Bool { !trimmedAlias.isEmpty && !draft.target.isEmpty }
 
     private func chooseApp() {
         let panel = NSOpenPanel()
@@ -232,6 +226,7 @@ struct AliasEditor: View {
 
     private func save() {
         guard canSave else { return }
+        if let validationError { app.settingsToast.showError(validationError); return }
         let item = LauncherAlias(id: draft.id, alias: trimmedAlias, kind: draft.kind, target: draft.target)
         if let index = app.preferences.aliases.firstIndex(where: { $0.id == item.id }) {
             var updated = item

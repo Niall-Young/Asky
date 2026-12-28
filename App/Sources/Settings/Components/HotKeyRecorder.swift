@@ -26,36 +26,30 @@ struct SettingsShortcutRow: View {
     @Environment(SettingsToastModel.self) private var settingsToast: SettingsToastModel?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            SettingsCommandRow(title: title, actions: shortcutsPage ? [
-                .action(L10n.text("恢复默认快捷键"), icon: "arrow.counterclockwise") {
-                    switch reset() {
-                    case .accepted:
-                        settingsToast?.showSuccess(NSLocalizedString("已恢复默认", comment: ""))
-                    case .rejected(let message):
-                        let fallback = NSLocalizedString("组合键已被占用，请换一个", comment: "")
-                        settingsToast?.showError(message.isEmpty ? fallback : message)
-                    }
+        SettingsCommandRow(title: title, actions: shortcutsPage ? [
+            .action(L10n.text("恢复默认快捷键"), icon: "arrow.counterclockwise") {
+                switch reset() {
+                case .accepted:
+                    settingsToast?.showSuccess(NSLocalizedString("已恢复默认", comment: ""))
+                case .rejected(let message):
+                    let fallback = NSLocalizedString("组合键已被占用，请换一个", comment: "")
+                    settingsToast?.showError(message.isEmpty ? fallback : message)
                 }
-            ] + (onClear.map { [.action(L10n.text("清除快捷键", table: .windowManagement),
-                                         icon: "delete-3", disabled: label.isEmpty, $0)] } ?? []) : []) {
-                SettingsRowLabel(title: title, subtitle: subtitle)
-            } controls: {
-                HotKeyRecorder(
-                    label: label,
-                    allowsPlainKey: allowsPlainKey,
-                    allowsDoubleTapModifier: allowsDoubleTapModifier,
-                    onClear: onClear,
-                    onRecordingChange: onRecordingChange,
-                    apply: apply
-                )
-                .environment(\.shortcutLayout, shortcutsPage ? .column : .trailing)
             }
-            if !status.isEmpty, status != NSLocalizedString("已注册", comment: "") {
-                Text(status)
-                    .font(.system(size: SettingsMetrics.errorTextSize))
-                    .foregroundStyle(ThemeColor.kTextSubtlest)
-            }
+        ] + (onClear.map { [.action(L10n.text("清除快捷键", table: .windowManagement),
+                                     icon: "delete-3", disabled: label.isEmpty, $0)] } ?? []) : []) {
+            SettingsRowLabel(title: title, subtitle: subtitle)
+        } controls: {
+            HotKeyRecorder(
+                label: label,
+                allowsPlainKey: allowsPlainKey,
+                allowsDoubleTapModifier: allowsDoubleTapModifier,
+                onClear: onClear,
+                onRecordingChange: onRecordingChange,
+                apply: apply
+            )
+            .help(status.isEmpty || status == L10n.text("已注册") ? L10n.text("快捷键") : status)
+            .environment(\.shortcutLayout, shortcutsPage ? .column : .trailing)
         }
     }
 }
@@ -111,6 +105,7 @@ struct HotKeyRecorder: View {
 }
 
 struct HotKeyRecorderControl: NSViewRepresentable {
+    @Environment(SettingsToastModel.self) private var toast: SettingsToastModel?
     let label: String
     let allowsPlainKey: Bool
     let allowsDoubleTapModifier: Bool
@@ -129,6 +124,7 @@ struct HotKeyRecorderControl: NSViewRepresentable {
     }
 
     func updateNSView(_ view: HotKeyRecorderField, context: Context) {
+        view.toast = toast
         view.label = label
         view.apply = apply
         view.allowsPlainKey = allowsPlainKey
@@ -254,6 +250,7 @@ final class HotKeyRecorderField: NSView {
     var onClear: (() -> Void)?
     var onRecordingChange: ((Bool) -> Void)?
     var onVisualStateChange: ((Bool, Bool) -> Void)?
+    weak var toast: SettingsToastModel?
     private(set) var recording = false
     private(set) var rejectedMessage: String?
     private(set) var presentingPopover = false
@@ -509,7 +506,7 @@ final class HotKeyRecorderField: NSView {
         popoverState.rejectedTokens = tokens
         popoverState.errorMessage = message
         onVisualStateChange?(recording, true)
-        NSSound.beep()
+        toast?.showError(message)
     }
 
     private static func modifierSymbols(for flags: NSEvent.ModifierFlags) -> [String] {

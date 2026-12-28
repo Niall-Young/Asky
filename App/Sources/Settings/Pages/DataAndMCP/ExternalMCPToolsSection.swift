@@ -28,6 +28,11 @@ extension ExternalMCPTool {
 }
 
 extension MCPServerState {
+    @MainActor static func reportFailure(_ app: AppModel, id: String) async {
+        let snapshot = await app.tools.externalMCP.snapshot()
+        if case .failed(let message) = snapshot.statuses[id] { app.settingsToast.showError(message) }
+    }
+
     var showsTools: Bool {
         if case .connected = status { return true }
         return !supportsOAuth || (status.authorizationDetail == nil && !authorizing)
@@ -67,7 +72,7 @@ struct ExternalMCPAuthorizationDialog: View {
             SettingsDialogCard {
                 SettingsCardRow {
                     HStack(spacing: 12) {
-                        SettingsRowLabel(title: state.name, subtitle: detail)
+                        Text(state.name).lineLimit(1).help(detail ?? state.name)
                         Spacer(minLength: 0)
                         Text(state.authorizationSummary)
                             .foregroundStyle(ThemeColor.kTextSubtle)
@@ -89,7 +94,10 @@ struct ExternalMCPToolsHeader: View {
             Text(L10n.text("工具"))
             Spacer(minLength: 4)
             SettingsIconButton(systemImage: "arrow.clockwise", isLoading: state.status == .connecting) {
-                Task { await app.tools.externalMCP.reconnect(id: id) }
+                Task {
+                    await app.tools.externalMCP.reconnect(id: id)
+                    await MCPServerState.reportFailure(app, id: id)
+                }
             }
             .disabled(state.status == .disabled || state.authorizing)
             .accessibilityLabel(L10n.text("刷新连接"))
@@ -119,27 +127,17 @@ struct ExternalMCPToolsSection: View, Equatable {
             .id(connectedAt)
         } else {
             HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                    ExternalMCPStatusLabel(status: state.status, authorizing: state.authorizing)
-                    if case .failed(let message) = state.status {
-                        reason(message, color: .kTextNegative)
-                    } else if state.authorizing {
-                        reason(L10n.text("正在浏览器中等待完成授权"), color: .kTextSubtle)
-                    } else if let detail = state.status.authorizationDetail, !detail.isEmpty {
-                        reason(detail, color: .kTextSubtle)
-                    }
-                }
+                ExternalMCPStatusLabel(status: state.status, authorizing: state.authorizing)
+                    .help(statusDetail)
                 Spacer(minLength: 0)
             }
         }
     }
 
-    private func reason(_ message: String, color: ThemeColor) -> some View {
-        Text(message)
-            .font(.system(size: SettingsMetrics.rowSubtitleSize))
-            .foregroundStyle(color)
-            .lineLimit(2).truncationMode(.middle)
-            .help(message)
+    private var statusDetail: String {
+        if case .failed(let message) = state.status { return message }
+        if state.authorizing { return L10n.text("正在浏览器中等待完成授权") }
+        return state.status.authorizationDetail ?? ""
     }
 }
 

@@ -20,7 +20,6 @@ struct WindowRoomEditorDialog: View {
     @State private var hotKey: WindowShortcutSpec?
     @State private var items: [WindowRoomItem]
     @State private var connectedScreens: [WindowRoomScreen] = []
-    @State private var errorMessage: String?
     @Environment(\.colorScheme) private var scheme
 
     init(
@@ -170,11 +169,6 @@ struct WindowRoomEditorDialog: View {
                     }
                 }
 
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.system(size: SettingsMetrics.errorTextSize))
-                        .foregroundStyle(ThemeColor.kTextNegative)
-                }
             }
         }
         .labeledContentStyle(SettingsLabelStyle())
@@ -395,7 +389,6 @@ struct WindowRoomEditorDialog: View {
             display: .primary,
             placement: .preset(defaultPreset)
         ))
-        errorMessage = nil
     }
 
     private func appendCapturedWindows() async {
@@ -405,18 +398,19 @@ struct WindowRoomEditorDialog: View {
         do {
             let captured = try await ToolService.captureWindowRoomCandidates().filter { !$0.isFullScreen }
             guard !captured.isEmpty else {
-                errorMessage = NSLocalizedString("未检测到可捕获的可见应用窗口", comment: "")
+                app.settingsToast.showError(NSLocalizedString("未检测到可捕获的可见应用窗口", comment: ""))
                 return
             }
             let built = WindowRoomEngine.buildItems(from: captured)
             items.append(contentsOf: built)
             reindexDuplicateApps()
-            errorMessage = nil
         } catch WindowSearchError.accessibility {
-            errorMessage = NSLocalizedString("需要辅助功能权限才能捕获当前桌面窗口", comment: "")
-            PermissionAuthorizationWindow.shared.show(.accessibility, colorScheme: scheme)
+            app.settingsToast.show(NSLocalizedString("需要辅助功能权限才能捕获当前桌面窗口", comment: ""),
+                                   kind: .warning, actionTitle: L10n.text("去授权")) { [scheme] in
+                PermissionAuthorizationWindow.shared.show(.accessibility, colorScheme: scheme)
+            }
         } catch {
-            errorMessage = NSLocalizedString("无法读取当前桌面窗口", comment: "")
+            app.settingsToast.showError(NSLocalizedString("无法读取当前桌面窗口", comment: ""))
         }
     }
 
@@ -438,11 +432,11 @@ struct WindowRoomEditorDialog: View {
 
     private func commit() {
         guard !trimmedName.isEmpty else {
-            errorMessage = NSLocalizedString("请填写场景名称", comment: "")
+            app.settingsToast.showError(NSLocalizedString("请填写场景名称", comment: ""))
             return
         }
         guard !items.isEmpty else {
-            errorMessage = NSLocalizedString("请至少添加一个窗口条目", comment: "")
+            app.settingsToast.showError(NSLocalizedString("请至少添加一个窗口条目", comment: ""))
             return
         }
         reindexDuplicateApps()

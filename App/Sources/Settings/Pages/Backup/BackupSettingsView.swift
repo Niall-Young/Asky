@@ -6,9 +6,6 @@ import UniformTypeIdentifiers
 struct BackupSettingsView: View {
     @Bindable var app: AppModel
     @State private var exportSections = BackupSection.all
-    @State private var backupErrorTitle = ""
-    @State private var backupErrorMessage = ""
-    @State private var showingBackupError = false
     @State private var pinnedExclusion: String?
 
     var body: some View {
@@ -65,12 +62,6 @@ struct BackupSettingsView: View {
             }
         }
         .backupExclusionDetailTooltip()
-        .appDialog(
-            backupErrorTitle,
-            isPresented: $showingBackupError,
-            message: backupErrorMessage,
-            buttons: [NSLocalizedString("好", comment: "")]
-        ) { _ in }
     }
 
     private func exportConfiguration() {
@@ -89,19 +80,11 @@ struct BackupSettingsView: View {
                 try ConfigurationBackupService.exportToFile(url: url, from: app, sections: selection)
                 app.settingsToast.showSuccess(NSLocalizedString("配置已导出", comment: ""))
             } catch {
-                presentBackupError(
-                    title: NSLocalizedString("导出配置失败", comment: ""),
-                    message: error.localizedDescription
-                )
+                app.settingsToast.showError(NSLocalizedString("导出配置失败", comment: "") + " " + error.localizedDescription)
             }
         }
     }
 
-    private func presentBackupError(title: String, message: String) {
-        backupErrorTitle = title
-        backupErrorMessage = message
-        showingBackupError = true
-    }
 }
 
 struct BackupImportButton<Label: View>: View {
@@ -111,9 +94,6 @@ struct BackupImportButton<Label: View>: View {
     @State private var importSections = Set<BackupSection>()
     @State private var pendingImportPreview: ConfigurationImportPreview?
     @State private var importMode: ConfigurationImportMode = .replace
-    @State private var backupErrorTitle = ""
-    @State private var backupErrorMessage = ""
-    @State private var showingBackupError = false
 
     var body: some View {
         label(beginImportConfiguration)
@@ -129,12 +109,6 @@ struct BackupImportButton<Label: View>: View {
                     )
                 }
             }
-            .appDialog(
-                backupErrorTitle,
-                isPresented: $showingBackupError,
-                message: backupErrorMessage,
-                buttons: [NSLocalizedString("好", comment: "")]
-            ) { _ in }
     }
 
     private func beginImportConfiguration() {
@@ -155,10 +129,7 @@ struct BackupImportButton<Label: View>: View {
                 importMode = .replace
                 pendingImportPreview = preview
             } catch {
-                presentBackupError(
-                    title: NSLocalizedString("无法导入配置", comment: ""),
-                    message: error.localizedDescription
-                )
+                app.settingsToast.showError(NSLocalizedString("无法导入配置", comment: "") + " " + error.localizedDescription)
             }
         }
     }
@@ -179,18 +150,10 @@ struct BackupImportButton<Label: View>: View {
                 app.settingsToast.showSuccess(NSLocalizedString("配置已导入并立即生效", comment: ""))
             }
         } catch {
-            presentBackupError(
-                title: NSLocalizedString("导入配置失败", comment: ""),
-                message: error.localizedDescription
-            )
+            app.settingsToast.showError(NSLocalizedString("导入配置失败", comment: "") + " " + error.localizedDescription)
         }
     }
 
-    private func presentBackupError(title: String, message: String) {
-        backupErrorTitle = title
-        backupErrorMessage = message
-        showingBackupError = true
-    }
 }
 
 struct ConfigurationImportConfirmDialog: View {
@@ -271,11 +234,13 @@ struct ConfigurationImportConfirmDialog: View {
                         .foregroundStyle(ThemeColor.kTextSubtlest)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    if selection.contains(.general), preview.languageWillChange {
+                    if preview.languageWillChange {
                         Text(NSLocalizedString("导入后需重启 Asky 使语言生效", comment: ""))
                             .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                            .foregroundStyle(ThemeColor.kWarning)
+                            .foregroundStyle(ThemeColor.kTextSubtle)
                             .fixedSize(horizontal: false, vertical: true)
+                            .opacity(selection.contains(.general) ? 1 : 0)
+                            .accessibilityHidden(!selection.contains(.general))
                     }
                 }
             }

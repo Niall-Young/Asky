@@ -147,7 +147,10 @@ struct ExternalMCPDetail: View {
     private var enabled: Binding<Bool> {
         Binding(get: { state.enabled }, set: { value in
             Task {
-                do { try await app.tools.externalMCP.setEnabled(value, id: id) }
+                do {
+                    try await app.tools.externalMCP.setEnabled(value, id: id)
+                    if value { await MCPServerState.reportFailure(app, id: id) }
+                }
                 catch { app.settingsToast.showError(error.localizedDescription) }
             }
         })
@@ -163,7 +166,6 @@ struct ExternalMCPEditor: View {
     @State private var draft: MCPDraft
     @State private var initialJSON: String?
     @State private var saving = false
-    @State private var errorText: String?
     @State private var formHeight: CGFloat = 226
 
     init(app: AppModel, server: ParsedExternalMCPServer? = nil, close: @escaping () -> Void) {
@@ -197,7 +199,6 @@ struct ExternalMCPEditor: View {
                 Section(L10n.text("配置")) {
                     formFields
                     HStack(spacing: SettingsMetrics.rowSpacing) {
-                        if let errorText { errorLabel(errorText) }
                         Spacer()
                         SettingsButton(L10n.text("编辑 JSON"), action: openJSON)
                             .accessibilityIdentifier("external-mcp-edit-json")
@@ -231,7 +232,6 @@ struct ExternalMCPEditor: View {
                     .frame(height: min(formHeight, 360))
                 }
                 .disabled(saving)
-                if let errorText { errorLabel(errorText).lineLimit(3).help(errorText) }
             }
         }
         .labeledContentStyle(SettingsLabelStyle())
@@ -314,36 +314,36 @@ struct ExternalMCPEditor: View {
         }
     }
 
-    private func errorLabel(_ message: String) -> some View {
-        Text(message).font(.system(size: SettingsMetrics.errorTextSize)).foregroundStyle(ThemeColor.kTextNegative)
-    }
-
     private func openJSON() {
         do {
             initialJSON = try draft.isBlank ? "" : ExternalMCPConfigJSON.serialize([draft.server()])
-            errorText = nil
-        } catch { errorText = error.localizedDescription }
+        } catch { app.settingsToast.showError(error.localizedDescription) }
     }
 
     private func save() {
         guard !saving else { return }
         saving = true
-        errorText = nil
         Task {
             defer { saving = false }
             do {
                 let entry = try draft.server()
                 try await manager.save([entry], replacing: id)
                 await finishSave([entry])
-            } catch { errorText = error.localizedDescription }
+            } catch { app.settingsToast.showError(error.localizedDescription) }
         }
     }
 
     @MainActor private func finishSave(_ entries: [ParsedExternalMCPServer]) async {
+        let snapshot = await manager.snapshot()
+        for entry in entries {
+            if case .failed(let message) = snapshot.statuses[id ?? entry.config.id] {
+                app.settingsToast.showError(message)
+                break
+            }
+        }
         guard entries.count == 1 else { close(); return }
         let server = entries[0].config
         let targetID = id ?? server.id
-        let snapshot = await manager.snapshot()
         guard case .needsAuthorization = snapshot.statuses[targetID] else { close(); return }
 
         let router = app.settingsRouter
@@ -359,6 +359,7 @@ struct ExternalMCPEditor: View {
 }
 
 struct ExternalMCPJSONDialog: View {
+    @Environment(SettingsToastModel.self) private var toast: SettingsToastModel?
     @State var text: String
     let kind: ExternalMCPTransportKind
     let editing: Bool
@@ -367,7 +368,6 @@ struct ExternalMCPJSONDialog: View {
     @Environment(\.colorScheme) private var scheme
     @State private var focused = false
     @State private var saving = false
-    @State private var errorText: String?
 
     var body: some View {
         SettingsDialogScaffold(
@@ -391,13 +391,6 @@ struct ExternalMCPJSONDialog: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .settingsInputChrome(scheme: scheme, focused: focused)
                 .disabled(saving)
-                .onChange(of: text) { _, _ in errorText = nil }
-                if let errorText {
-                    Text(errorText)
-                        .font(.system(size: SettingsMetrics.errorTextSize))
-                        .foregroundStyle(ThemeColor.kTextNegative)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
             }
         }
     }
@@ -413,7 +406,7 @@ struct ExternalMCPJSONDialog: View {
                     throw ToolError(.invalidArguments, L10n.text("表单或编辑模式仅支持一个 MCP 服务"))
                 }
                 try await save(entries)
-            } catch { errorText = error.localizedDescription }
+            } catch { toast?.showError(error.localizedDescription) }
         }
     }
 }

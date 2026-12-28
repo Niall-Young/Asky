@@ -220,6 +220,7 @@ final class AppModel {
         set { settingsRouter.navigate(legacyTabID: newValue) }
     }
     let settingsToast = SettingsToastModel()
+    var settingsLoginItem = LaunchAtLoginModel.shared
     let permissionSettings: PermissionSettingsModel
     let credentialSession = ModelCredentialSession()
     var hotKeyStatus = ""
@@ -1273,6 +1274,18 @@ final class AppModel {
 
     func retryMemoryMaintenanceNow() {
         runMemoryMaintenance(force: true)
+        Task { [weak self, activeMaintenance] in
+            await activeMaintenance?.value
+            guard let self else { return }
+            if memoryMaintenanceHealth.lastReason != .healthy || memoryMaintenanceHealth.consecutiveFailures > 0 {
+                settingsToast.show(NSLocalizedString("请求失败", comment: ""), kind: .error,
+                                   actionTitle: NSLocalizedString("查看模型设置", comment: "")) { [weak self] in
+                    self?.openSettings(.model)
+                }
+            } else {
+                settingsToast.showSuccess(NSLocalizedString("已刷新", comment: ""))
+            }
+        }
     }
 
     // MARK: Agent runtime
@@ -1546,8 +1559,9 @@ final class AppModel {
             } catch {
                 mcpServerError = String(format: NSLocalizedString("本地连接启动失败：%@", comment: ""), String(describing: error))
             }
-        } else if !shouldListen, let server = mcpServer {
-            server.stop()
+        } else if !shouldListen {
+            mcpServerError = nil
+            mcpServer?.stop()
             mcpServer = nil
         }
     }

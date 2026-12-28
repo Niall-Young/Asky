@@ -312,14 +312,16 @@ final class CloudSyncController {
             syncSettings: preferences.syncSettings,
             displayState: resolvedDisplayState,
             backendKind: status.backendKind,
-            canEnable: canEnable
+            canEnable: canEnable,
+            lastSyncedAt: status.lastSyncedAt,
+            pendingCount: status.pendingUploadCount
         )
     }
 
     var viewActions: iCloudSyncViewActions {
         iCloudSyncViewActions(
             setEnabled: { [weak self] enabled in
-                self?.updatePreferences { $0.isEnabled = enabled }
+                self?.setEnabledFromSettings(enabled)
             },
             setSyncNotepad: { [weak self] enabled in
                 self?.updatePreferences { $0.syncNotepad = enabled }
@@ -394,6 +396,24 @@ final class CloudSyncController {
         }
     }
 
+    // Check access before revealing the content section or persisting an enable request.
+    private func setEnabledFromSettings(_ enabled: Bool) {
+        guard enabled else {
+            updatePreferences { $0.isEnabled = false }
+            return
+        }
+        Task { [weak self, coordinator] in
+            let availability = await coordinator.refreshAvailability(probeAccess: true)
+            guard let self else { return }
+            status = await coordinator.currentStatus()
+            guard availability.isAvailable else {
+                reportSettingsFailure()
+                return
+            }
+            updatePreferences { $0.isEnabled = true }
+        }
+    }
+
     func recheckAvailabilityAndSync() {
         Task { @MainActor [weak self, coordinator] in
             guard let self else { return }
@@ -405,7 +425,13 @@ final class CloudSyncController {
                 await coordinator.syncNow()
                 self.status = await coordinator.currentStatus()
             }
+            self.reportSettingsFailure()
         }
+    }
+
+    private func reportSettingsFailure() {
+        guard let app else { return }
+        resolvedDisplayState.reportFailure(to: app.settingsToast, actions: viewActions)
     }
 
     func openSystemPermissionSettings() {
@@ -452,8 +478,10 @@ final class CloudSyncController {
     }
 
     func syncNow() {
-        Task { [coordinator] in
+        Task { [weak self, coordinator] in
             await coordinator.syncNow()
+            self?.status = await coordinator.currentStatus()
+            self?.reportSettingsFailure()
         }
     }
 
@@ -465,6 +493,7 @@ final class CloudSyncController {
         Task { @MainActor [weak self, coordinator] in
             await coordinator.updatePreferences(updated)
             self?.status = await coordinator.currentStatus()
+            self?.reportSettingsFailure()
         }
     }
 
@@ -512,10 +541,10 @@ final class CloudSyncController {
             case .accountUnavailable(let reason):
                 return .accountUnavailable(normalizedAccountReason(reason))
             case .available:
-                return .idle(lastSyncedAt: status.lastSyncedAt, pendingCount: status.pendingUploadCount)
+                return .idle
             }
         case .idle:
-            return .idle(lastSyncedAt: status.lastSyncedAt, pendingCount: status.pendingUploadCount)
+            return .idle
         case .syncing:
             return .syncing
         case .error(let message):

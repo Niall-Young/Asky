@@ -28,7 +28,6 @@ struct DataAndMCPSettingsView: View {
     @State private var availableFolders: [NotesFolder] = []
     @State private var loadingFolders = false
     @State private var foldersLoaded = false
-    @State private var folderError: String?
 
     @State private var external = ExternalMCPSnapshot()
     @State private var credentialIDs: Set<String> = []
@@ -251,7 +250,7 @@ struct DataAndMCPSettingsView: View {
         let feedback = userInitiated ? SettingsRefreshFeedback() : nil
         let wasConnected = isNotesConnected
         loadingFolders = true
-        folderError = nil
+        let wasEnabled = app.settings.enabledSources.contains(.notes)
         defer { loadingFolders = false }
         if enableSource {
             app.settings.enabledSources.insert(.notes)
@@ -261,7 +260,15 @@ struct DataAndMCPSettingsView: View {
         await feedback?.waitIfNeeded()
         guard !Task.isCancelled else { return }
         guard result.status == .completed, let output = result.output else {
-            folderError = result.error?.message ?? NSLocalizedString("无法读取备忘录文件夹，请重试", comment: "")
+            if enableSource && !wasEnabled { app.settings.enabledSources.remove(.notes) }
+            if userInitiated {
+                let message = result.error?.message ?? NSLocalizedString("无法读取备忘录文件夹，请重试", comment: "")
+                app.settingsToast.show(message, kind: .error,
+                                       actionTitle: NSLocalizedString("打开自动化权限设置…", comment: "")) { [weak app] in
+                    do { try SystemPermissions.openSettings(.automation) }
+                    catch { app?.settingsToast.showError(error.localizedDescription) }
+                }
+            }
             return
         }
         do {
@@ -274,7 +281,8 @@ struct DataAndMCPSettingsView: View {
                 app.settingsToast.showSuccess(NSLocalizedString(wasConnected ? "已刷新" : "已连接", comment: ""))
             }
         } catch {
-            folderError = NSLocalizedString("无法读取备忘录文件夹，请重试", comment: "")
+            if enableSource && !wasEnabled { app.settings.enabledSources.remove(.notes) }
+            if userInitiated { app.settingsToast.showError(NSLocalizedString("无法读取备忘录文件夹，请重试", comment: "")) }
         }
     }
 
@@ -323,17 +331,6 @@ struct DataAndMCPSettingsView: View {
                             }
                             .toggleStyle(.settingsSwitch)
                             .controlSize(.small)
-                        }
-                    }
-                    if let folderError {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(folderError)
-                                .font(.system(size: SettingsMetrics.errorTextSize))
-                                .foregroundStyle(ThemeColor.kTextNegative)
-                            SettingsButton(NSLocalizedString("打开自动化权限设置…", comment: "")) {
-                                do { try SystemPermissions.openSettings(.automation) }
-                                catch { app.settingsToast.showError(error.localizedDescription) }
-                            }
                         }
                     }
                 } header: {
@@ -425,12 +422,18 @@ struct DataAndMCPSettingsView: View {
         Binding(
             get: { app.settings.mcpEnabled ?? instances.contains(where: \.enabled) },
             set: { on in
+                let previous = app.settings.mcpEnabled
                 app.settings.mcpEnabled = on
                 if app.settings.mcpCapabilities == nil {
                     app.settings.mcpCapabilities = initialMCPCapabilities()
                 }
                 app.syncMCPInstancesWithSettings()
-                reloadMCP()
+                if on, let error = app.mcpServerError {
+                    app.settings.mcpEnabled = previous
+                    app.syncMCPInstancesWithSettings()
+                    app.settingsToast.showError(error)
+                }
+                instances = MCPInstanceStore(app.store).all()
             }
         )
     }
@@ -478,11 +481,6 @@ struct DataAndMCPSettingsView: View {
                 }
             }
             .onAppear(perform: reloadMCP)
-            if let error = app.mcpServerError {
-                Text(error)
-                    .font(.system(size: SettingsMetrics.errorTextSize))
-                    .foregroundStyle(ThemeColor.kTextNegative)
-            }
         }
 
         Section {
@@ -579,6 +577,7 @@ struct DataAndMCPSettingsView: View {
                 allowWrite: !(existing.first?.readOnly ?? false), replacing: existing
             )
             showingConnectDialog = false
+            guard app.mcpServerError == nil else { return }
             app.settingsToast.showSuccess(
                 String(format: NSLocalizedString("已自动连接 %@", comment: ""), preset.displayName)
             )
@@ -600,6 +599,7 @@ struct DataAndMCPSettingsView: View {
         if app.settings.mcpCapabilities == nil { app.settings.mcpCapabilities = caps }
         app.settings.mcpEnabled = true
         app.syncMCPInstancesWithSettings()
+        if let error = app.mcpServerError { app.settingsToast.showError(error) }
         instances = MCPInstanceStore(app.store).all()
         return result
     }

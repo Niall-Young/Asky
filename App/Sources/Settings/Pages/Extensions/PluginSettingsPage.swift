@@ -184,7 +184,7 @@ private struct PluginSettingsCommandRow: View {
     private var shortcut: LauncherActionShortcut? { app.preferences.pluginHotKeys[id] }
 
     var body: some View {
-        SettingsCommandRow(title: command.title, actions: actions, record: record, editing: focused == id, error: app.pluginHotKeyErrors[id]) {
+        SettingsCommandRow(title: command.title, actions: actions, record: record, editing: focused == id) {
             if record != nil {
                 LauncherFunctionIcon(kind: .pluginCommand(command, logo: app.pluginLogo(plugin.id)))
                     .settingsListIcon()

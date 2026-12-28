@@ -53,7 +53,6 @@ struct PluginExtensionSettingsView: View {
     @State private var addSource = AddSource.github
     @State private var repository = ""
     @State private var localDirectory = ""
-    @State private var repositoryError = ""
     @State private var pendingInstall: PendingInstall?
     @State private var confirmInstall = false
     @State private var operationInProgress: Operation?
@@ -361,7 +360,6 @@ struct PluginExtensionSettingsView: View {
         addSource = .github
         repository = ""
         localDirectory = ""
-        repositoryError = ""
         adding = true
     }
     private func chooseLocalDirectory() {
@@ -375,7 +373,6 @@ struct PluginExtensionSettingsView: View {
         }
         panel.beginSettingsSelection { url in
             localDirectory = url.path
-            repositoryError = ""
         }
     }
     private func installFromDialog() {
@@ -390,11 +387,10 @@ struct PluginExtensionSettingsView: View {
             adding = false
             repository = ""
             localDirectory = ""
-            repositoryError = ""
             pendingInstall = pending
             confirmInstall = true
         } catch {
-            repositoryError = error.localizedDescription
+            app.settingsToast.showError(error.localizedDescription)
         }
     }
     private var addDialog: some View {
@@ -445,14 +441,8 @@ struct PluginExtensionSettingsView: View {
                     .settingsCardRow()
                     .settingsCardSurface()
                 }
-                if !repositoryError.isEmpty {
-                    Text(repositoryError).font(.system(size: 14))
-                        .foregroundStyle(ThemeColor.kTextNegative)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
             }
         }
-        .onChange(of: addSource) { _, _ in repositoryError = "" }
         .accessibilityIdentifier("plugin-add-dialog")
     }
     private func pluginMenu(_ plugin: InstalledPlugin, availableUpdate: PluginRelease?) -> some View {
@@ -613,7 +603,6 @@ struct PluginConfigurationEditor: View {
     let saved: () -> Void
     let close: () -> Void
     @State private var values: [String: JSONValue]
-    @State private var error = ""
     private let app: AppModel?
     @State private var saving = false
 
@@ -656,10 +645,6 @@ struct PluginConfigurationEditor: View {
                     } else {
                         fieldRows
                     }
-                }
-                if !error.isEmpty {
-                    Text(error).foregroundStyle(ThemeColor.kTextNegative)
-                        .font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -713,7 +698,7 @@ struct PluginConfigurationEditor: View {
                 saved()
                 close()
             }
-            catch { self.error = error.localizedDescription }
+            catch { app?.settingsToast.showError(error.localizedDescription) }
         }
     }
     private func text(_ key: String) -> Binding<String> {

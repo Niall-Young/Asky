@@ -235,7 +235,8 @@ struct MCPConnectClientDialog: View {
     }
 
     private func create() {
-        guard handoff == nil, !name.isEmpty, validationError == nil else { return }
+        guard handoff == nil, !name.isEmpty else { return }
+        if let validationError { app.settingsToast.showError(validationError); return }
         do {
             handoff = try onConnectCustom(draft, allowWrite)
         } catch {
@@ -272,7 +273,7 @@ struct MCPConnectClientDialog: View {
                                 Spacer(minLength: 6)
                                 SettingsDialogActions(
                                     primaryTitle: NSLocalizedString("创建", comment: ""),
-                                    primaryDisabled: name.isEmpty || validationError != nil,
+                                    primaryDisabled: name.isEmpty,
                                     primaryAction: create,
                                     cancelTitle: NSLocalizedString("取消", comment: ""),
                                     cancelAction: close
@@ -359,23 +360,15 @@ struct MCPConnectClientDialog: View {
             }
             SettingsCardDivider()
             SettingsCardRow {
-                VStack(alignment: .leading, spacing: 6) {
-                    SettingsTextField(
-                        NSLocalizedString("连接名称", comment: ""), text: $draft.name,
-                        prompt: Text(NSLocalizedString("例如 asky-windsurf", comment: ""))
-                            .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                            .foregroundStyle(ThemeColor.kTextSubtlest)
-                    )
-                    .focused($nameFocused)
-                    .task { nameFocused = true }
-                    .onSubmit(create)
-                    if let validationError {
-                        Text(validationError)
-                            .font(.system(size: SettingsMetrics.errorTextSize))
-                            .foregroundStyle(ThemeColor.kTextNegative)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
+                SettingsTextField(
+                    NSLocalizedString("连接名称", comment: ""), text: $draft.name,
+                    prompt: Text(NSLocalizedString("例如 asky-windsurf", comment: ""))
+                        .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                        .foregroundStyle(ThemeColor.kTextSubtlest)
+                )
+                .focused($nameFocused)
+                .task { nameFocused = true }
+                .onSubmit(create)
             }
             SettingsCardDivider()
             MCPWritePermissionRow(allowWrite: $allowWrite)

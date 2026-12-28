@@ -26,7 +26,9 @@ In memory management, including archived records, never use red for Delete. Matc
 
 Use `SettingsStatusBadge` for Settings status pills. Use the same neutral gray `LauncherCommandTag` for all external MCP tool permissions. Distinguish permissions by text alone.
 
-Use the same `settingsCardRow()` height and vertical padding for all single-line Settings cells, including command rows with shortcuts and checkboxes. Let multiline rows grow with the same insets. In `SettingsIconLabel`, mark the title with `.settingsRowTitle()` so the artwork centers on its first line. Keep trailing controls centered in the row. Verify with `python3 App/Tests/run-settings-regression.py --cell-layout`.
+Use the same 56 pt `settingsCardRow()` height and vertical padding for all single-line Settings cells, including command rows with shortcuts and checkboxes. Let multiline rows grow with the same insets. In `SettingsIconLabel`, mark the title with `.settingsRowTitle()` so the artwork centers on its first line. Keep trailing controls centered in the row. Verify with `python3 App/Tests/run-settings-regression.py --cell-layout`.
+
+E43 keeps Settings rows and dialogs stable. Never append error text or recovery buttons beneath a control. Keep background checks silent. When a user action fails, restore the effective value and use `app.settingsToast` with an optional inline action. Run `python3 App/Tests/run-settings-regression.py --settings-interactions` to check rollback, hit testing and card positions.
 
 Never paint a hover background or overlay across a cell inside a grouped card in Settings, dialogs or onboarding. For a clickable row (including suggestions, navigation and links), use `.contentShape(Rectangle())` and `.buttonStyle(.pressless)`. Keep hover feedback local to independent buttons. Reserve menu row styles for actual menu options. Sidebar navigation and Launcher and Clipboard results keep their own highlights. E9 checks Settings card rows.
 

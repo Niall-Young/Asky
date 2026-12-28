@@ -15,7 +15,6 @@ struct LocalAIProviderRow: View {
     #endif
     @State private var installed = false
     @State private var busy = false
-    @State private var connectionError: String?
     @State private var refresh = 0
     @State private var pendingAction: Action?
 
@@ -24,7 +23,7 @@ struct LocalAIProviderRow: View {
     }
 
     private var error: String? {
-        guard let result else { return connectionError }
+        guard let result else { return nil }
         let ids = Set(result.models.map(\.id))
         return saved.contains { !ids.contains($0.configuration.modelName) }
             ? NSLocalizedString("部分模型不可用，请重新选择", comment: "") : nil
@@ -42,7 +41,6 @@ struct LocalAIProviderRow: View {
             let feedback = action == nil ? nil : SettingsRefreshFeedback()
             busy = true
             defer { busy = false }
-            connectionError = nil
             let available = LocalAICatalog.installed(provider)
             if action == nil { installed = available }
             let connecting = action == .connect && saved.isEmpty
@@ -71,7 +69,6 @@ struct LocalAIProviderRow: View {
                 installed = available
                 result = nil
                 let message = (error as? LocalAIError ?? .unavailable).localizedDescription
-                connectionError = message
                 if action != nil { app.settingsToast.showError(message) }
             }
         }
@@ -80,7 +77,7 @@ struct LocalAIProviderRow: View {
     @ViewBuilder private var row: some View {
         #if DEBUG
         if onboarding {
-            VStack(alignment: .leading, spacing: 6) { onboardingContent }
+            onboardingContent
         } else {
             settingsRow
         }
@@ -94,19 +91,14 @@ struct LocalAIProviderRow: View {
             SettingsIconLabel {
                 ModelProviderIcon(image: provider.providerIcon, size: SettingsMetrics.listIconSize)
                     .foregroundStyle(ThemeColor.kIconSubtle)
-                VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                    HStack(spacing: SettingsMetrics.rowSpacing) {
-                        Text(provider.title).settingsRowTitle()
-                        if let result, !saved.isEmpty, error == nil {
-                            let title = NSLocalizedString("已连接", comment: "")
-                            let status = [title, result.plan].compactMap { $0 }.joined(separator: "\n")
-                            SettingsStatusBadge(title: title, tone: .positive)
-                                .accessibilityLabel(status)
-                                .help(status)
-                        }
-                    }
-                    if let error {
-                        Text(error).foregroundStyle(ThemeColor.kTextNegative).font(.callout)
+                HStack(spacing: SettingsMetrics.rowSpacing) {
+                    Text(provider.title).settingsRowTitle()
+                    if let result, !saved.isEmpty, error == nil {
+                        let title = NSLocalizedString("已连接", comment: "")
+                        let status = [title, result.plan].compactMap { $0 }.joined(separator: "\n")
+                        SettingsStatusBadge(title: title, tone: .positive)
+                            .accessibilityLabel(status)
+                            .help(status)
                     }
                 }
             }
@@ -157,10 +149,6 @@ struct LocalAIProviderRow: View {
                     refreshButton.help(L10n.text("刷新"))
                 }
             }
-        }
-        if let error {
-            Text(error).foregroundStyle(ThemeColor.kTextNegative).font(.callout)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

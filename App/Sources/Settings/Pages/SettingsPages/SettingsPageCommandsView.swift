@@ -74,48 +74,40 @@ private struct SettingsPageCommandRow: View {
     private var registrationError: String? { app.settingsPageHotKeyErrors[tab.rawValue] }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            let title = tab.title
-            SettingsCommandRow(title: title, editing: aliasFocus.wrappedValue == tab) {
-                SettingsSidebarIcon(tab: tab, size: SettingsMetrics.listIconSize)
-                Text(title).lineLimit(1).help(title)
-            } controls: {
-                SettingsAliasField(
-                    placeholder: L10n.text("别名"), accessibilityLabel: L10n.text("别名"),
-                    identifier: "settings-page-alias-" + tab.rawValue,
-                    initialValue: app.preferences.settingsPageAlias(tab),
-                    width: SettingsMetrics.aliasInputWidth, focus: aliasFocus, focusValue: tab
-                ) { app.commandCoordinator.saveAlias($0, for: .settingsPage(tab.rawValue)) }
-                    .disabled(!isVisible)
-                    .opacity(isVisible ? 1 : 0.45)
+        let title = tab.title
+        SettingsCommandRow(title: title, editing: aliasFocus.wrappedValue == tab) {
+            SettingsSidebarIcon(tab: tab, size: SettingsMetrics.listIconSize)
+            Text(title).lineLimit(1).help(title)
+        } controls: {
+            SettingsAliasField(
+                placeholder: L10n.text("别名"), accessibilityLabel: L10n.text("别名"),
+                identifier: "settings-page-alias-" + tab.rawValue,
+                initialValue: app.preferences.settingsPageAlias(tab),
+                width: SettingsMetrics.aliasInputWidth, focus: aliasFocus, focusValue: tab
+            ) { app.commandCoordinator.saveAlias($0, for: .settingsPage(tab.rawValue)) }
+                .disabled(!isVisible)
+                .opacity(isVisible ? 1 : 0.45)
 
-                HotKeyRecorder(
-                    label: shortcut?.label ?? "",
-                    allowsPlainKey: false,
-                    allowsDoubleTapModifier: false,
-                    onClear: { app.shortcutCoordinator.clearSettingsPageHotKey(tab) },
-                    onRecordingChange: { app.onHotKeyRecordingChange?($0) },
-                    apply: { code, modifiers, label in
-                        app.shortcutCoordinator.applySettingsPageHotKey(tab, code: code, modifiers: modifiers, label: label)
-                    }
-                )
-                .accessibilityIdentifier("settings-page-hotkey-" + tab.rawValue)
-            } checkbox: {
-                Toggle(title, isOn: Binding(
-                    get: { isVisible },
-                    set: { app.setSettingsPageCommandVisible(tab, $0) }
-                ))
-                .toggleStyle(SettingsCheckboxStyle())
-                .help(L10n.text("在启动器中显示此设置入口"))
-                .accessibilityIdentifier("settings-page-visible-" + tab.rawValue)
-            }
-
-            if let registrationError, !registrationError.isEmpty {
-                Text(registrationError)
-                    .font(.system(size: SettingsMetrics.errorTextSize))
-                    .foregroundStyle(ThemeColor.kTextNegative)
-                    .padding(.leading, SettingsMetrics.listTextInset)
-            }
+            HotKeyRecorder(
+                label: shortcut?.label ?? "",
+                allowsPlainKey: false,
+                allowsDoubleTapModifier: false,
+                onClear: { app.shortcutCoordinator.clearSettingsPageHotKey(tab) },
+                onRecordingChange: { app.onHotKeyRecordingChange?($0) },
+                apply: { code, modifiers, label in
+                    app.shortcutCoordinator.applySettingsPageHotKey(tab, code: code, modifiers: modifiers, label: label)
+                }
+            )
+            .help(registrationError ?? L10n.text("快捷键"))
+            .accessibilityIdentifier("settings-page-hotkey-" + tab.rawValue)
+        } checkbox: {
+            Toggle(title, isOn: Binding(
+                get: { isVisible },
+                set: { app.setSettingsPageCommandVisible(tab, $0) }
+            ))
+            .toggleStyle(SettingsCheckboxStyle())
+            .help(L10n.text("在启动器中显示此设置入口"))
+            .accessibilityIdentifier("settings-page-visible-" + tab.rawValue)
         }
     }
 }

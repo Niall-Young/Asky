@@ -3199,9 +3199,71 @@ def check_form_choices_and_aliases(root: Path) -> list[str]:
     return errors
 
 
+# Match SwiftUI builder scopes on masked Swift, retaining original source offsets.
+# A conditional HStack below a toggle is an extra row. A button *inside* the
+# existing HStack is a trailing control and must stay legal.
+_FEEDBACK_STATE = re.compile(
+    r'error|warning|conflict|fail(?:ed|ure)?|requiresApproval|unavailable|denied|'
+    r'notFound|unknown|status|problem|validation|loginItemSettingsButton|needsAuthorization', re.I)
+_FEEDBACK_SCOPE = re.compile(
+    r'\b(?P<layout>VStack|LazyVStack|HStack|ZStack|Section|SettingsForm|SettingsDialogCard|'
+    r'SettingsCardRow|SettingsCommandRow|SettingsRowLabel|SettingsDialogScaffold|overlay|background)'
+    r'\s*(?:\([^{}]*?\)\s*)?\{|\bif\s+(?P<condition>[^{}]+?)\s*\{|'
+    r'\bstruct\s+\w*(?P<row>Row|Cell)\b[^{}]*\{|[{}]')
+_FEEDBACK_VIEW = re.compile(r'\b(?:Text|Label|(?:Settings)?Button|SettingsRowLabel|errorLabel)\s*\(')
+
+
+def check_settings_cell_feedback(root: Path) -> list[str]:
+    """E43: keep transient errors and their recovery actions out of row layout."""
+    errors = []
+    for path in sorted((root / 'App/Sources/Settings').rglob('*.swift')):
+        source = path.read_text(encoding='utf-8')
+        code = _swift_code(source)
+        findings = set()
+        scopes = []
+        for match in _FEEDBACK_SCOPE.finditer(code):
+            if match.group() == '}':
+                if scopes:
+                    scopes.pop()
+                continue
+            layout = match['layout'] or match['row']
+            condition = match['condition']
+            parent = next((item for item in reversed(scopes) if item), None)
+            scopes.append(layout)
+            if parent in (None, 'HStack', 'ZStack', 'overlay', 'background') and not layout:
+                continue
+            if condition:
+                span = _extract_brace_block(code, match.end() - 1)
+                if not span:
+                    continue
+                content = code[match.end():span[1]]
+                if (_FEEDBACK_STATE.search(condition) and _FEEDBACK_VIEW.search(content)
+                        or re.search(r'^\s*Text\s*\([^{}]*?\.(?:kWarning|kTextNegative|red)\b', content)):
+                    findings.add(match.start())
+            if layout in ('VStack', 'LazyVStack', 'Section', 'SettingsDialogCard', 'SettingsCardRow'):
+                span = _extract_brace_block(code, match.end() - 1)
+                if span:
+                    # Also catch switch branches that do not have an if scope.
+                    for case in re.finditer(r'\bcase\s+([^:{}]+):\s*(?:Text|SettingsButton|errorLabel)\s*\(',
+                                            code[match.end():span[1]]):
+                        if _FEEDBACK_STATE.search(case[1]):
+                            findings.add(match.end() + case.start())
+        for match in re.finditer(r'\b(?:SettingsRowLabel|SettingsCommandRow)\s*\(', code):
+            end = _skip_balanced(code, match.end() - 1, '(', ')')
+            args = code[match.end():end]
+            if re.search(r'\berror\s*:', args) or any(
+                    _FEEDBACK_STATE.search(value) for value in re.findall(r'\bsubtitle\s*:\s*([^,]+)', args)):
+                findings.add(match.start())
+        for offset in sorted(findings):
+            errors.append(_runtime_error(path.relative_to(root), source, offset,
+                '[E43] Keep Settings rows stable. Use settingsToast for user-initiated failures and recovery.'))
+    return errors
+
+
 # File-specific invariants must not turn green merely because their target moved.
 # Keep partial rule fixtures independent by doing this only at the repository entry point.
 _RULE_TARGETS = {
+    'E43': 'App/Sources/Settings',
     'E41': 'App/Tests/FormPolishRegression.swift ' + ' '.join(
         'App/Sources/' + name for name in sorted(_FADE_WRAPPERS.keys() | _FADE_CONTRACTS.keys())),
     'E42': ' '.join(_FORM_CONTRACTS),
@@ -3296,6 +3358,7 @@ def run_all_checks(root: Path) -> list[str]:
         check_more_actions_scroll,
         check_scroll_edge_fades,
         check_form_choices_and_aliases,
+        check_settings_cell_feedback,
     ]
     errors: list[str] = []
     for check in checks:
@@ -3311,7 +3374,7 @@ def main() -> int:
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
-    print('PASS: all repository rule checks passed (E1-E42)')
+    print('PASS: all repository rule checks passed (E1-E43)')
     return 0
 
 

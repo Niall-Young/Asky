@@ -8,7 +8,7 @@ enum iCloudSyncDisplayState: Equatable {
     case entitlementUnavailable
     case permissionDenied(String)
     case accountUnavailable(String)
-    case idle(lastSyncedAt: Date?, pendingCount: Int)
+    case idle
     case syncing
     case error(String)
 }
@@ -22,6 +22,8 @@ struct iCloudSyncViewState: Equatable {
     var displayState: iCloudSyncDisplayState
     var backendKind: CloudSyncBackendKind
     var canEnable: Bool
+    var lastSyncedAt: Date?
+    var pendingCount: Int
 }
 
 struct iCloudSyncViewActions {
@@ -71,78 +73,37 @@ struct iCloudSyncSettingsView: View {
 
     var body: some View {
         Section(L10n.text("iCloud 同步")) {
-            Toggle(L10n.text("启用 iCloud 同步"), isOn: enabledBinding)
-                .toggleStyle(.settingsSwitch)
-                .disabled(!state.canEnable)
-                .accessibilityIdentifier("icloud-sync-enabled")
-                .settingsHighlightTarget("icloud-sync", router: router)
+            HStack(spacing: SettingsMetrics.rowSpacing) {
+                Text(L10n.text("启用 iCloud 同步"))
+                Spacer(minLength: 0)
+                if !state.canEnable {
+                    SettingsRowActions(items: recoveryActions, rowTitle: L10n.text("iCloud 同步"))
+                } else if state.isEnabled {
+                    syncActions
+                }
+                Toggle(L10n.text("启用 iCloud 同步"), isOn: enabledBinding)
+                    .labelsHidden()
+                    .toggleStyle(.settingsSwitch(showsLabel: false))
+                    .accessibilityIdentifier("icloud-sync-enabled")
+            }
+            .settingsHighlightTarget("icloud-sync", router: router)
 
-            if case .idle(let lastSync?, let pending) = state.displayState {
-                HStack(spacing: 12) {
-                    syncMetric(L10n.text("上次同步"), value: Self.lastSyncedFormatter.string(from: lastSync))
-                    if state.canEnable && state.isEnabled { syncActions }
-                }
-                if pending > 0 {
-                    syncMetric(L10n.text("待上传"), value: L10n.format("%d 项", pending))
-                }
-            } else if let statusText {
-                HStack(spacing: 12) {
-                    Text(statusText)
-                        .font(.system(size: 14))
-                        .foregroundStyle(statusColor)
+            if state.isEnabled {
+                HStack(spacing: SettingsMetrics.rowSpacing) {
+                    Text(L10n.text("上次同步"))
                     Spacer(minLength: 0)
-                    if state.canEnable && state.isEnabled && !isUnavailable {
-                        syncActions
+                    if state.pendingCount > 0 {
+                        Text(L10n.format("%d 项变更等待同步", state.pendingCount))
                     }
+                    Text(lastSync)
                 }
-            }
-
-            if case .permissionDenied = state.displayState {
-                HStack(spacing: 10) {
-                    Text(L10n.text("文件夹访问权限"))
-                        .font(.system(size: 14))
-                        .foregroundStyle(ThemeColor.kText)
-                    Spacer(minLength: 12)
-                    SettingsButton(
-                        L10n.text("重新检测"),
-                        systemImage: "arrow.clockwise",
-                        action: actions.recheckAvailability
-                    )
-                    .accessibilityIdentifier("icloud-sync-recheck-permission")
-                    SettingsButton(
-                        L10n.text("打开权限设置"),
-                        systemImage: "lock",
-                        isProminent: true,
-                        action: actions.openSystemPermissionSettings
-                    )
-                    .accessibilityIdentifier("icloud-sync-open-permission-settings")
-                }
-            }
-
-            if case .accountUnavailable = state.displayState {
-                HStack(spacing: 10) {
-                    Text(L10n.text("iCloud 云盘"))
-                        .font(.system(size: 14))
-                        .foregroundStyle(ThemeColor.kText)
-                    Spacer(minLength: 12)
-                    SettingsButton(
-                        L10n.text("重新检测"),
-                        systemImage: "arrow.clockwise",
-                        action: actions.recheckAvailability
-                    )
-                    .accessibilityIdentifier("icloud-sync-recheck-account")
-                    SettingsButton(
-                        L10n.text("打开 iCloud 设置"),
-                        systemImage: "gearshape",
-                        isProminent: true,
-                        action: actions.openSystemICloudSettings
-                    )
-                    .accessibilityIdentifier("icloud-sync-open-icloud-settings")
-                }
+                .font(.system(size: 14))
+                .foregroundStyle(ThemeColor.kTextSubtle)
+                .lineLimit(1)
             }
         }
 
-        if state.canEnable && state.isEnabled {
+        if state.isEnabled {
             Section(L10n.text("同步内容")) {
                 syncToggle(L10n.text("记事本"), tab: .notepad, isOn: notepadBinding)
                     .accessibilityIdentifier("icloud-sync-notepad")
@@ -171,10 +132,7 @@ struct iCloudSyncSettingsView: View {
     }
 
     private var enabledBinding: Binding<Bool> {
-        Binding(
-            get: { state.canEnable && state.isEnabled },
-            set: { actions.setEnabled($0) }
-        )
+        Binding(get: { state.isEnabled }, set: { actions.setEnabled($0) })
     }
 
     private var notepadBinding: Binding<Bool> {
@@ -210,13 +168,23 @@ struct iCloudSyncSettingsView: View {
         return false
     }
 
-    private var isUnavailable: Bool {
+    private var lastSync: String {
+        if isSyncing { return L10n.text("正在同步") }
+        return state.lastSyncedAt.map(Self.lastSyncedFormatter.string(from:)) ?? "—"
+    }
+
+    private var recoveryActions: [SettingsMoreMenuItem] {
+        var items: [SettingsMoreMenuItem] = [
+            .action(L10n.text("重新检测"), icon: "arrow.clockwise", actions.recheckAvailability)
+        ]
         switch state.displayState {
-        case .accountUnavailable, .permissionDenied, .entitlementUnavailable:
-            return true
-        case .disabled, .idle, .syncing, .error:
-            return false
+        case .permissionDenied:
+            items.append(.action(L10n.text("打开权限设置"), icon: "lock", actions.openSystemPermissionSettings))
+        case .accountUnavailable:
+            items.append(.action(L10n.text("打开 iCloud 设置"), icon: "gearshape", actions.openSystemICloudSettings))
+        default: break
         }
+        return items
     }
 
     private var syncActions: some View {
@@ -240,47 +208,23 @@ struct iCloudSyncSettingsView: View {
         }
         .settingsTrailingIcon()
     }
+}
 
-    private func syncMetric(_ label: String, value: String) -> some View {
-        HStack(spacing: 12) {
-            Text(label).foregroundStyle(ThemeColor.kTextSubtle)
-            Spacer(minLength: 0)
-            Text(value).foregroundStyle(ThemeColor.kText).multilineTextAlignment(.trailing)
-        }
-        .font(.system(size: 14))
-        .accessibilityElement(children: .combine)
-    }
-
-    private var statusText: String? {
-        switch state.displayState {
-        case .entitlementUnavailable:
-            return L10n.text("当前版本暂不支持 iCloud 同步")
+extension iCloudSyncDisplayState {
+    @MainActor func reportFailure(to toast: SettingsToastModel, actions: iCloudSyncViewActions) {
+        switch self {
         case .permissionDenied:
-            return L10n.text("需要 iCloud 云盘访问权限")
+            toast.show(L10n.text("需要 iCloud 云盘访问权限"), kind: .warning,
+                       actionTitle: L10n.text("打开权限设置"), action: actions.openSystemPermissionSettings)
         case .accountUnavailable:
-            return L10n.text("请先在系统设置中开启 iCloud 云盘")
-        case .disabled:
-            return state.canEnable && state.isEnabled ? L10n.text("等待首次同步") : nil
-        case .syncing:
-            return L10n.text("正在同步")
-        case .idle(_, let pendingCount):
-            if pendingCount > 0 {
-                return L10n.format("%d 项变更等待同步", pendingCount)
-            }
-            return L10n.text("等待首次同步")
+            toast.show(L10n.text("请先在系统设置中开启 iCloud 云盘"), kind: .warning,
+                       actionTitle: L10n.text("打开 iCloud 设置"), action: actions.openSystemICloudSettings)
+        case .entitlementUnavailable:
+            toast.showError(L10n.text("当前版本暂不支持 iCloud 同步"))
         case .error:
-            return L10n.text("同步失败，请稍后重试")
-        }
-    }
-
-    private var statusColor: ThemeColor {
-        switch state.displayState {
-        case .error:
-            return .kTextNegative
-        case .accountUnavailable, .permissionDenied:
-            return .kWarning
-        case .disabled, .entitlementUnavailable, .idle, .syncing:
-            return .kText
+            toast.showError(L10n.text("同步失败，请稍后重试"))
+        case .disabled, .idle, .syncing:
+            break
         }
     }
 }

@@ -7,7 +7,6 @@ import ToolService
 struct TerminalExtensionSettingsView: View {
     @Bindable var app: AppModel
     @FocusState private var focus: String?
-    @State private var keywordError: String?
     @State private var terminals: [LauncherTerminalApplication] = []
     @State private var workingDirectoryDraft = ""
     @State private var workingDirectorySaveTask: Task<Void, Never>?
@@ -17,7 +16,7 @@ struct TerminalExtensionSettingsView: View {
             SettingsForm {
                 Section(NSLocalizedString("终端指令", comment: "")) {
                     let shortcut = CommandShortcut(app: app, panel: .terminal)
-                    SettingsCommandRow(title: L10n.text("终端指令"), error: keywordError ?? shortcut.error) {
+                    SettingsCommandRow(title: L10n.text("终端指令")) {
                         CommandIcon(terminalIcon: ToolService.launcherTerminalIcon(selectedTerminal))
                             .settingsListIcon()
                         Text(NSLocalizedString("触发指令", comment: "")).settingsRowTitle()
@@ -25,7 +24,7 @@ struct TerminalExtensionSettingsView: View {
                         SettingsAliasField(
                             placeholder: LauncherInputState.defaultTerminalKeyword, accessibilityLabel: L10n.text("触发指令"),
                             identifier: "terminal-keyword", initialValue: app.settings.terminalCommandKeyword,
-                            width: SettingsMetrics.aliasInputWidth, onErrorChange: { keywordError = $0 },
+                            width: SettingsMetrics.aliasInputWidth,
                             focus: $focus, focusValue: "terminal"
                         ) { raw in
                             let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)

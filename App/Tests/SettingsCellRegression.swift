@@ -117,6 +117,79 @@ enum SettingsCellRegression {
         print("\(scheme) chat shortcuts: three \(row) px rows")
     }
 
+    /// Measure card edges independently of the SwiftUI layout constants.
+    private static func assertFeedbackLayout(_ app: AppModel, _ scheme: ColorScheme) async throws {
+        guard #available(macOS 15, *), !SurfaceCompatibility.useMacOS14Compatibility else { return }
+        let toast = app.settingsToast
+        let permission = PermissionSettingsModel()
+        let failure = L10n.text("组合键已被占用，请换一个")
+        let actions = app.cloudSync.viewActions
+        let normal = iCloudSyncDisplayState.idle
+        var baseline: [Range<Int>]?
+        for state in [normal, .syncing, .error("offline"), .permissionDenied("fixture"),
+                      .accountUnavailable("fixture"), .entitlementUnavailable] {
+            let failed = state != normal
+            let available = state == normal || state == .syncing || state == .error("offline")
+            app.hotKeyStatus = failed ? failure : ""
+            app.windowSearchHotKeyStatus = app.hotKeyStatus
+            app.panelHotKeyStatuses[.windowManagement] = app.hotKeyStatus
+            permission.states[.accessibility] = failed ? .denied : .authorized
+            let sync = iCloudSyncViewState(isEnabled: true, syncNotepad: false, syncSnippets: false,
+                syncMemory: false, syncSettings: false, displayState: state, backendKind: .iCloudDrive,
+                canEnable: available, lastSyncedAt: nil, pendingCount: failed ? 3 : 0)
+            let page = SettingsForm {
+                Section {
+                    GlobalShortcutRow(app: app, slot: .launcher)
+                    GlobalShortcutRow(app: app, slot: .windowSearch)
+                    PanelShortcutRow(app: app, panel: .windowManagement)
+                    PermissionSettingsRow(permission: .accessibility, model: permission, toast: toast)
+                    ExternalMCPToolsSection(app: app, state: MCPServerState(status: failed ? .failed("offline") : .disconnected),
+                                            id: "offline")
+                }
+                iCloudSyncSettingsView(state: sync, actions: actions, router: app.settingsRouter)
+            }
+            .environment(toast)
+            .toggleStyle(.settingsSwitch)
+            .frame(width: SettingsMetrics.detailMinimumWidth, height: 800)
+            let bitmap = try await snapshot(nil, scheme, page)
+            precondition(toast.current == nil, "Passive state changes must be silent")
+            let inset = Int((SettingsMetrics.contentHorizontalPadding + SettingsMetrics.rowHorizontalPadding - 1) * 2)
+            let canvas = bitmap.colorAt(x: 0, y: 10)!.redComponent
+            var spans: [Range<Int>] = []
+            var start: Int?
+            for y in 0..<bitmap.pixelsHigh {
+                if abs(bitmap.colorAt(x: inset, y: y)!.redComponent - canvas) > 0.015 {
+                    if start == nil { start = y }
+                } else if let first = start {
+                    spans.append(first..<y)
+                    start = nil
+                }
+            }
+            precondition(spans.map(\.count) == [564, 225, 451], "Unexpected card spans: \(spans)")
+            for (span, rows) in zip(spans, [5, 2, 4]) {
+                for index in 1..<rows {
+                    let y = span.lowerBound + index * 113 - 1
+                    precondition(abs(bitmap.colorAt(x: inset + 5, y: y)!.redComponent
+                        - bitmap.colorAt(x: inset, y: y)!.redComponent) > 0.02, "Missing divider at \(y)")
+                }
+            }
+            if let baseline { precondition(spans == baseline, "Shift: \(spans)") }
+            else { baseline = spans }
+            state.reportFailure(to: toast, actions: actions)
+            switch state {
+            case .permissionDenied, .accountUnavailable:
+                precondition(toast.current?.kind == .warning && toast.current?.actionTitle != nil)
+            case .error, .entitlementUnavailable: precondition(toast.current?.kind == .error)
+            default: precondition(toast.current == nil)
+            }
+            toast.dismiss()
+            print("\(scheme) \(state) 11 rows × 112 px, cards \(spans), delta 0.0 pt")
+        }
+        app.hotKeyStatus = ""
+        app.windowSearchHotKeyStatus = ""
+        app.panelHotKeyStatuses.removeValue(forKey: .windowManagement)
+    }
+
     static func main() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -130,6 +203,7 @@ enum SettingsCellRegression {
         ])
         for scheme in [ColorScheme.light, .dark] {
             try await assertHeights(app, scheme)
+            try await assertFeedbackLayout(app, scheme)
             func capture(_ name: String, title label: String, _ row: some View,
                          iconSize: CGFloat = SettingsMetrics.listIconSize, rowWidth: CGFloat = width) async throws {
                 let bitmap = try await snapshot("icon-\(name)", scheme, row
@@ -194,6 +268,7 @@ enum SettingsCellRegression {
             }, rowWidth: 222)
         }
         precondition(Keychain.systemOperationCount == 0)
+        print("PASS system credential operations = 0")
         print("Settings row icons align with the first title line in both appearances")
     }
 }

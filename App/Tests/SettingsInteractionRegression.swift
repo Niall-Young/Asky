@@ -83,6 +83,13 @@ enum SettingsInteractionRegression {
         app.preferences.aliases = [LauncherAlias(alias: "qaapp", kind: "app", target: "/tmp/QA App.app"),
                                    LauncherAlias(alias: "qasc", kind: "shortcut", target: "QA Shortcut")]
         app.preferences.quicklinks = [Quicklink(name: "QA Quicklink", template: "https://example.com")]
+        let only = ProcessInfo.processInfo.environment["ASKY_INTERACTION_GROUP"]
+        if only == nil || only == "feedback" { try await feedback(app) }
+        if only == "feedback" {
+            guard Keychain.systemOperationCount == 0 else { throw Failure("Regression accessed live credentials") }
+            print("PASS system credential operations = 0")
+            return
+        }
         try await coldWindowSearch(app)
         let window = SettingsWindow.make(app: app)
         window.isReleasedWhenClosed = false
@@ -90,7 +97,6 @@ enum SettingsInteractionRegression {
         let root = window.contentView!
         root.layoutSubtreeIfNeeded()
         try await pause(250)
-        let only = ProcessInfo.processInfo.environment["ASKY_INTERACTION_GROUP"]
         if let only, !["pages", "subpages", "search", "onboarding"].contains(only) {
             throw Failure("Unknown interaction group " + only)
         }
@@ -183,6 +189,124 @@ enum SettingsInteractionRegression {
         guard PermissionGroup.groups(in: model.states).map(\.enabled) == [false]
         else { throw Failure("Expected one disabled group") }
         print("PASS permission grouping, grant, refresh, search and single-group states")
+    }
+
+    /// Use the real Settings window with a synthetic login item. Never register or open System Settings.
+    static func feedback(_ app: AppModel) async throws {
+        guard #available(macOS 15, *), !SurfaceCompatibility.useMacOS14Compatibility else { return }
+        let toast = app.settingsToast
+        let previous = app.settingsLoginItem
+        let appearance = app.preferences.appearance
+        defer {
+            app.settingsLoginItem = previous
+            app.preferences.appearance = appearance
+            app.hotKeyStatus = ""
+            toast.dismiss()
+        }
+        app.settingsRouter.selectTab(.general)
+        app.preferences.showDockIcon = false
+        for style in ["light", "dark"] {
+            var opened = 0
+            app.preferences.appearance = style
+            app.settingsLoginItem = LaunchAtLoginModel(query: { .notRegistered }, write: { _ in .enabled },
+                                                       openSettings: { opened += 1 })
+            let window = SettingsWindow.make(app: app)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            window.appearance = NSAppearance(named: style == "dark" ? .darkAqua : .aqua)
+            let root = window.contentView!
+            let size = root.bounds.size
+            func snapshot(_ name: String) throws -> [Int] {
+                root.layoutSubtreeIfNeeded()
+                let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2),
+                    pixelsHigh: Int(size.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                    isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+                bitmap.size = size
+                root.cacheDisplay(in: root.bounds, to: bitmap)
+                if let path = ProcessInfo.processInfo.environment["ASKY_FEEDBACK_IMAGES"] {
+                    try bitmap.representation(using: .png, properties: [:])!.write(
+                        to: URL(filePath: path).appending(path: "\(name)-\(style)@2x.png"))
+                }
+                let inset = Int(2 * (SettingsMetrics.sidebarWidth + 1 + SettingsMetrics.contentHorizontalPadding
+                                     + SettingsMetrics.rowHorizontalPadding - 1))
+                func red(_ x: Int, _ y: Int) -> CGFloat { bitmap.colorAt(x: x, y: y)!.redComponent }
+                let card = (0..<bitmap.pixelsHigh).filter { abs(red(inset, $0) - red(bitmap.pixelsWide - 10, $0)) > 0.015 }
+                // AppKit may host an offscreen window on a 1x screen. The 2x bitmap
+                // then contains two pixels for the native one-pixel divider.
+                let divider = Int(2 / window.backingScaleFactor)
+                let height = 6 * 112 + 5 * divider
+                guard let top = card.first, card.count > height else { throw Failure("Missing startup card \(name)") }
+                let rows = (0..<6).map { top + $0 * (112 + divider) }
+                guard card[height - 1] == top + height - 1, card[height] > top + height,
+                      rows.dropFirst().allSatisfy({ abs(red(inset + 6, $0 - 1) - red(inset, $0 - 1)) > 0.02 })
+                else { throw Failure("Unexpected startup card \(name) \(rows) \(card[height])") }
+                print("GEOMETRY \(style) \(name) @2x rows=\(rows) height=112 next=\(card[height])")
+                // Compare the thumb with the reference off switch directly above it.
+                let dock = rows[4] + 56
+                let login = rows[5] + 56
+                let right = bitmap.pixelsWide - 2 * Int(SettingsMetrics.contentHorizontalPadding + SettingsMetrics.rowHorizontalPadding)
+                let drift = (10...76).map { abs(red(right - $0, dock) - red(right - $0, login)) }.max()!
+                guard drift < 0.05 else { throw Failure("Login switch not visually off \(name) \(drift)") }
+                return rows + [card[height]]
+            }
+            root.layoutSubtreeIfNeeded()
+            try await wait("initial login query") { app.settingsLoginItem.status == .notRegistered }
+            try await pause(350)
+            let baseline = try snapshot("baseline")
+            let login = LaunchAtLoginModel(query: { .unknown }, write: { _ in throw Failure("offline") },
+                                           openSettings: { opened += 1 })
+            app.settingsLoginItem = login
+            login.refresh()
+            app.hotKeyStatus = L10n.text("组合键已被占用，请换一个")
+            try await wait("passive query") { login.status == .unknown }
+            try await pause(150)
+            guard toast.current == nil, try snapshot("clean") == baseline else { throw Failure("Passive login feedback") }
+            try await click("settings-launch-at-login", root)
+            try await wait("failed write") { login.pending == nil && toast.current?.kind == .error }
+            try await pause(350)
+            guard !login.isEnabled, toast.current?.actionTitle != nil, try snapshot("error") == baseline,
+                  let action = views(NSView.self, root).first(where: { $0.accessibilityIdentifier() == "settings-toast-action-frame" }),
+                  let overlay = root.subviews.last else { throw Failure("Failed login rollback or geometry") }
+            let rect = action.convert(action.bounds, to: root)
+            let hit = root.hitTest(NSPoint(x: rect.midX, y: rect.midY))
+            guard hit === overlay || hit?.isDescendant(of: overlay) == true,
+                  overlay.hitTest(NSPoint(x: 2, y: rect.midY)) == nil else { throw Failure("Toast hit testing") }
+            let stale = toast.current!.id
+            try await click("settings-toast-action", root)
+            toast.performAction(id: stale)
+            guard opened == 1, toast.current == nil else { throw Failure("Action did not dismiss exactly once") }
+            let approval = LaunchAtLoginModel(query: { .requiresApproval }, write: { _ in .requiresApproval },
+                                              openSettings: { opened += 1 })
+            app.settingsLoginItem = approval
+            approval.refresh()
+            try await wait("approval query") { approval.status == .requiresApproval }
+            try await pause()
+            guard toast.current == nil else { throw Failure("Passive approval toast") }
+            try await click("settings-launch-at-login", root)
+            try await wait("requires approval") { toast.current?.kind == .warning && !approval.isEnabled }
+            try await pause(350)
+            guard try snapshot("approval") == baseline else { throw Failure("Approval shifted startup card") }
+            let replaced = toast.current!.id
+            toast.showError("fixture", duration: .milliseconds(100))
+            toast.performAction(id: replaced)
+            guard opened == 1, toast.current?.message == "fixture" else { throw Failure("Stale action") }
+            try await wait("auto dismissal") { toast.current == nil }
+            guard let recorder = views(HotKeyRecorderField.self, root).first(where: isDisplayed),
+                  !window.isVisible else { throw Failure("Missing offscreen recorder") }
+            let original = recorder.label
+            recorder.mouseDown(with: NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!)
+            recorder.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "j",
+                charactersIgnoringModifiers: "j", isARepeat: false, keyCode: 38)!)
+            try await pause(350)
+            guard recorder.label == original, let rejection = recorder.rejectedMessage, toast.current?.message == rejection,
+                  try snapshot("rejected-shortcut") == baseline else { throw Failure("Shortcut rejection") }
+            window.makeFirstResponder(nil)
+            toast.dismiss()
+            app.hotKeyStatus = ""
+            print("PASS \(style) 56 pt rows, delta 0.0 pt, passive, rollback, approval, hit testing and expiry")
+        }
     }
 
     /// Jump before the first preparation task can run, including a row below the viewport.

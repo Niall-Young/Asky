@@ -105,7 +105,10 @@ struct WindowRoomsSubpage: View {
                 app.settingsToast.showSuccess(message)
             }
         } catch WindowSearchError.accessibility {
-            PermissionAuthorizationWindow.shared.show(.accessibility, colorScheme: scheme)
+            app.settingsToast.show(L10n.text("需要辅助功能权限"), kind: .warning,
+                                   actionTitle: L10n.text("去授权")) { [scheme] in
+                PermissionAuthorizationWindow.shared.show(.accessibility, colorScheme: scheme)
+            }
         } catch {
             app.settingsToast.showError(
                 String(format: NSLocalizedString("无法恢复场景「%@」", comment: ""), room.name)
@@ -151,65 +154,57 @@ struct WindowRoomSettingsRow: View {
     private var registrationError: String? { app.windowRoomHotKeyErrors[room.id] }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            SettingsCommandRow(title: room.name, record: .init(edit: onEdit, delete: onDelete),
-                               editing: keywordFocus == room.id) {
-                LauncherFunctionIcon(kind: .windowRoom(room.iconSymbol))
-                    .settingsListIcon()
+        SettingsCommandRow(title: room.name, record: .init(edit: onEdit, delete: onDelete),
+                           editing: keywordFocus == room.id) {
+            LauncherFunctionIcon(kind: .windowRoom(room.iconSymbol))
+                .settingsListIcon()
 
-                VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                    Text(room.name)
-                        .settingsRowTitle()
-                        .font(.system(size: SettingsMetrics.rowTitleSize))
-                        .foregroundStyle(ThemeColor.kText)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    HStack(spacing: 8) {
-                        Text(L10n.format("%d 个窗口", room.items.count)).fixedSize()
-                        if !room.uniqueApplicationNames.isEmpty {
-                            Text(ListFormatter.localizedString(byJoining: room.uniqueApplicationNames))
-                                .foregroundStyle(ThemeColor.kTextSubtlest)
-                        }
-                    }
-                    .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
+            VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
+                Text(room.name)
+                    .settingsRowTitle()
+                    .font(.system(size: SettingsMetrics.rowTitleSize))
+                    .foregroundStyle(ThemeColor.kText)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                }
-            } controls: {
-                SettingsButton(NSLocalizedString("恢复", comment: ""), action: onRestore)
-                    .disabled(!enabled || room.items.isEmpty)
-                SettingsAliasField(
-                    placeholder: L10n.text("别名"), accessibilityLabel: room.name + " " + L10n.text("别名"),
-                    identifier: "room-keyword-" + room.id.uuidString, initialValue: room.keyword ?? "",
-                    width: SettingsMetrics.aliasInputWidth, focus: $keywordFocus, focusValue: room.id
-                ) { value in
-                    app.commandCoordinator.saveWindowRoomKeyword(value, for: room.id)
-                }
-                HotKeyRecorder(
-                    label: room.hotKey?.label ?? "",
-                    allowsPlainKey: false,
-                    allowsDoubleTapModifier: false,
-                    onClear: { app.shortcutCoordinator.clearWindowRoomHotKey(room.id) },
-                    onRecordingChange: { app.onHotKeyRecordingChange?($0) },
-                    apply: { code, modifiers, label in
-                        app.shortcutCoordinator.applyWindowRoomHotKey(room.id, code: code, modifiers: modifiers, label: label)
-                    }
-                )
-                .background {
-                    GeometryReader { proxy in
-                        Color.clear.preference(key: RoomShortcutWidth.self, value: proxy.size.width)
+                HStack(spacing: 8) {
+                    Text(L10n.format("%d 个窗口", room.items.count)).fixedSize()
+                    if !room.uniqueApplicationNames.isEmpty {
+                        Text(ListFormatter.localizedString(byJoining: room.uniqueApplicationNames))
+                            .foregroundStyle(ThemeColor.kTextSubtlest)
                     }
                 }
-                .frame(minWidth: shortcutWidth, alignment: .trailing)
+                .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                .foregroundStyle(ThemeColor.kTextSubtle)
+                .lineLimit(1)
+                .truncationMode(.middle)
             }
-
-            if let registrationError, !registrationError.isEmpty {
-                Text(registrationError)
-                    .font(.system(size: SettingsMetrics.errorTextSize))
-                    .foregroundStyle(ThemeColor.kTextNegative)
-                    .padding(.leading, SettingsMetrics.listTextInset)
+        } controls: {
+            SettingsButton(NSLocalizedString("恢复", comment: ""), action: onRestore)
+                .disabled(!enabled || room.items.isEmpty)
+            SettingsAliasField(
+                placeholder: L10n.text("别名"), accessibilityLabel: room.name + " " + L10n.text("别名"),
+                identifier: "room-keyword-" + room.id.uuidString, initialValue: room.keyword ?? "",
+                width: SettingsMetrics.aliasInputWidth, focus: $keywordFocus, focusValue: room.id
+            ) { value in
+                app.commandCoordinator.saveWindowRoomKeyword(value, for: room.id)
             }
+            HotKeyRecorder(
+                label: room.hotKey?.label ?? "",
+                allowsPlainKey: false,
+                allowsDoubleTapModifier: false,
+                onClear: { app.shortcutCoordinator.clearWindowRoomHotKey(room.id) },
+                onRecordingChange: { app.onHotKeyRecordingChange?($0) },
+                apply: { code, modifiers, label in
+                    app.shortcutCoordinator.applyWindowRoomHotKey(room.id, code: code, modifiers: modifiers, label: label)
+                }
+            )
+            .help(registrationError ?? L10n.text("快捷键"))
+            .background {
+                GeometryReader { proxy in
+                    Color.clear.preference(key: RoomShortcutWidth.self, value: proxy.size.width)
+                }
+            }
+            .frame(minWidth: shortcutWidth, alignment: .trailing)
         }
     }
 }
