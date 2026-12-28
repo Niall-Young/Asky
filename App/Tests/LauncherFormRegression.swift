@@ -63,6 +63,13 @@ private enum LauncherFormRegression {
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
         let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
+        let manifest = try JSONDecoder().decode(PluginManifest.self, from: Data(contentsOf:
+            URL(filePath: "examples/plugins/studio/asky-plugin.json")))
+        let plugin = InstalledPlugin(manifest: manifest, repository: root.path, commit: "fixture",
+                                     enabled: true, configuration: [:])
+        guard let list = manifest.settingsList, let command = plugin.availableCommands.first else {
+            throw CocoaError(.coderValueNotFound)
+        }
         var dismissed = 0
         model.onHide = { dismissed += 1 }
         func press(_ code: Int, _ flags: NSEvent.ModifierFlags = []) -> Bool {
@@ -100,7 +107,7 @@ private enum LauncherFormRegression {
             let backdrop = appearance == .aqua
                 ? [Color(red: 0.87, green: 0.78, blue: 0.73), Color(red: 1, green: 0.83, blue: 0.86)]
                 : [Color(red: 0.23, green: 0.21, blue: 0.21), Color(red: 0.19, green: 0.20, blue: 0.22)]
-            let view = NSHostingView(rootView: LauncherView(model: model, presentation: presentation)
+            var view: NSView = NSHostingView(rootView: LauncherView(model: model, presentation: presentation)
                 .background(LinearGradient(colors: backdrop, startPoint: .leading, endPoint: .trailing),
                             in: RoundedRectangle(cornerRadius: LauncherLayout.shellCornerRadius, style: .circular)))
             panel.contentView = view
@@ -109,6 +116,11 @@ private enum LauncherFormRegression {
                 try await Task.sleep(for: .milliseconds(150))
                 view.layoutSubtreeIfNeeded()
                 precondition(!panel.isVisible && !NSApp.isActive && view.bounds.size == size)
+                let submit = footerFrame("launcher-form-submit")
+                let menu = footerFrame("launcher-app-menu-button")
+                precondition(submit.maxX == view.bounds.width - GlassWindowLayout.edgeInset &&
+                             menu.minX == GlassWindowLayout.edgeInset, "\(name) submit \(submit) menu \(menu)")
+                print("FOOTER", appearance.rawValue, name, submit.maxX, menu.minX)
                 guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
                     throw CocoaError(.fileWriteUnknown)
                 }
@@ -193,10 +205,7 @@ private enum LauncherFormRegression {
             model.activeForm = .script(ScriptForm(app: app, direct: false))
             try await capture("script")
             let scriptSubmit = footerFrame("launcher-form-submit")
-            let menu = footerFrame("launcher-app-menu-button")
-            precondition(scriptSubmit.maxX == snippetSubmit.maxX && menu.minX == GlassWindowLayout.edgeInset &&
-                         size.width - scriptSubmit.maxX == menu.minX, "\(scriptSubmit) \(snippetSubmit) \(menu)")
-            print("FOOTER", appearance.rawValue, scriptSubmit.maxX, snippetSubmit.maxX, menu.minX)
+            precondition(scriptSubmit.maxX == snippetSubmit.maxX)
             precondition(press(kVK_Escape) && model.activeForm == nil)
             // Exercise the disabled form without requesting permission or reading real events.
             app.calendarEnabled = false
@@ -458,8 +467,23 @@ private enum LauncherFormRegression {
             try await capture("contact-restored")
             precondition(entryFrames() == inputs && choices().count == 2)
             precondition(press(kVK_Escape) && model.activeForm == nil)
+            model.activeForm = .pluginItem(PluginItemForm(plugin: plugin, list: list, original: nil, direct: false))
+            try await capture("plugin-item")
             model.reset()
             precondition(model.activeForm == nil)
+
+            // Host the plugin page directly so the fixture never starts a plugin process.
+            let page = try JSONDecoder().decode(PluginPage.self, from: Data(#"{"type":"form"}"#.utf8))
+            let session = PluginUISession(command, model: model)
+            view = NSHostingView(rootView: PluginFormView(model: model, session: session, page: page)
+                .overlayPreferenceValue(LauncherAppMenuAnchorKey.self) { anchor in
+                    if let anchor {
+                        LauncherAppMenuOverlay(anchor: anchor, isPresented: .constant(false),
+                            actions: .standard(app: app, beforeOpen: {}), onWillOpen: {}, onMenuFrameChange: { _ in })
+                    }
+                })
+            panel.contentView = view
+            try await capture("plugin-form")
         }
         precondition(dismissed == 6)
         let new = QuickActionForm(nil)
