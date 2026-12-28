@@ -7,6 +7,16 @@ import ToolService
 
 extension ComposerModelRegression {
     static func checkImagePreview(app: AppModel, profile: ModelProfile, root: URL) async throws {
+        typealias Metrics = ComposerCardMetrics
+        let radius = Metrics.mediaCardCornerRadius
+        precondition(radius == 12 && radius + Metrics.mediaTrayInset == AgentLayout.composerCornerRadius)
+        precondition(radius == Metrics.closeBadgeDiameter / 2 + Metrics.closeBadgeInset)
+        precondition(radius == Metrics.sourceBadgeCornerRadius + Metrics.sourceBadgeInset)
+        precondition(radius == Metrics.countBadgeCornerRadius + Metrics.countBadgeInset)
+        precondition(Metrics.innerCornerRadius == 16)
+        precondition(Metrics.extraComposerHeight(quoteCount: 0, mediaCount: 1) == 88)
+        precondition(Metrics.extraComposerHeight(quoteCount: 1, mediaCount: 1) == 154)
+        precondition(Metrics.extraComposerHeight(quoteCount: 0, mediaCount: 1, queuedFollowUpCount: 1) == 154)
         let oldGlass = SurfaceCompatibility.state.liquidGlassEnabled
         defer { SurfaceCompatibility.state.liquidGlassEnabled = oldGlass }
         let draft = "对比这两张截图，帮我整理一下要点"
@@ -42,6 +52,8 @@ extension ComposerModelRegression {
             precondition(model.attachments.count == 2 && model.attachmentThumbnails.count == 2)
             let first = model.attachments[0]
             let second = model.attachments[1]
+            model.linkedAttachmentSources[first.id] = LinkedAttachmentSource(
+                bundleIdentifier: nil, appName: "Notes", windowTitle: "", stagedFileName: white.lastPathComponent)
             let file = root.appending(path: "Review.txt")
             try Data(draft.utf8).write(to: file)
             model.attach(fileURL: file)
@@ -69,7 +81,9 @@ extension ComposerModelRegression {
                     view.layoutSubtreeIfNeeded()
                     try await Task.sleep(for: .milliseconds(110))
                 }
-                precondition(NSApp.activationPolicy() == .prohibited && !NSApp.isActive && NSApp.keyWindow == nil)
+                precondition(NSApp.activationPolicy() == .prohibited, "Activation policy changed")
+                precondition(!NSApp.isActive && NSApp.keyWindow == nil,
+                             "Unexpected activation \(NSApp.isActive), key window \(String(describing: NSApp.keyWindow))")
                 precondition(!NSApp.windows.contains(where: \.isVisible) && Keychain.systemOperationCount == 0)
             }
             try await settle(host)
@@ -121,10 +135,24 @@ extension ComposerModelRegression {
             let fileLabel = String(format: NSLocalizedString("删除附件：%@", comment: ""), file.lastPathComponent)
             let otherImageLabel = String(format: NSLocalizedString("删除附件：%@", comment: ""), launcher.lastPathComponent)
             let textLabel = NSLocalizedString("移除粘贴文本", comment: "")
+            let firstFrame = buttonFrame(L10n.text("图片预览"))
+            let firstTop = host.isFlipped ? firstFrame.minY : host.bounds.height - firstFrame.maxY
+            let shellTop = host.bounds.height - AgentLayout.composerBottomPadding
+                - AgentLayout.multilineComposerMinEditorHeight - AgentLayout.multilineComposerEditorBottomPadding
+                - AgentLayout.multilineComposerTopPadding - Metrics.extraComposerHeight(quoteCount: 0, mediaCount: 4)
+            precondition(firstFrame.minX - AgentLayout.composerEdgeInset == Metrics.mediaTrayInset)
+            precondition(firstTop - shellTop == Metrics.mediaTrayInset, "Unexpected tray top \(firstTop) vs \(shellTop)")
+            let fileRight = firstFrame.maxX + 2 * (Metrics.mediaCardWidth + 8)
+            let textRight = fileRight + 8 + Metrics.pastedTextCardWidth
             func checkBadges(_ expected: String? = nil) {
                 for label in [removeLabel, otherImageLabel, fileLabel, textLabel] {
                     if label == expected {
-                        precondition(buttonFrame(label).size == CGSize(width: 16, height: 16))
+                        let frame = buttonFrame(label)
+                        let right = label == textLabel ? textRight : label == fileLabel ? fileRight : firstFrame.maxX
+                        let centerY = host.isFlipped ? frame.midY : host.bounds.height - frame.midY
+                        precondition(frame.size == CGSize(width: 16, height: 16))
+                        precondition(right - frame.midX == radius && centerY - firstTop == radius,
+                                     "Misaligned close button \(label): \(frame), card edge \(right), top \(firstTop)")
                     } else {
                         precondition(composerButton(in: host, label: label) == nil, "Unexpected badge: \(label)")
                     }

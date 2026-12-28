@@ -370,6 +370,8 @@ struct Composer: View {
                             onRemovePastedText: { model.removePastedText($0) },
                             onExpandPastedText: { model.expandPastedTextToDraft($0) }
                         )
+                        .padding(.horizontal, ComposerCardMetrics.mediaTrayExtraInset)
+                        .padding(.top, hasQueuedFollowUps || hasLiveQuotes ? 0 : ComposerCardMetrics.mediaTrayExtraInset)
                         .transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 0.97, anchor: .top)))
                     }
                 }

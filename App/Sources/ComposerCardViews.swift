@@ -767,6 +767,19 @@ enum ComposerCardMetrics {
     static let innerCornerRadius: CGFloat = max(6, AgentLayout.composerCornerRadius - outerPadding)
     static let quoteRowHeight: CGFloat = 62
     static let maxVisibleQuoteRows: CGFloat = 2.35
+    static let mediaTrayInset: CGFloat = 12
+    static let mediaTrayExtraInset = mediaTrayInset - outerPadding
+    static let mediaCardCornerRadius = AgentLayout.composerCornerRadius - mediaTrayInset
+    static var mediaCardShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: mediaCardCornerRadius, style: .continuous)
+    }
+    static let closeBadgeDiameter: CGFloat = 16
+    static let closeBadgeInset = mediaCardCornerRadius - closeBadgeDiameter / 2
+    static let sourceBadgeInset: CGFloat = 6
+    static let sourceBadgeCornerRadius = mediaCardCornerRadius - sourceBadgeInset
+    static let sourceIconInset: CGFloat = 2
+    static let countBadgeInset: CGFloat = 6
+    static let countBadgeCornerRadius = max(5, mediaCardCornerRadius - countBadgeInset)
     static let mediaCardWidth: CGFloat = 84
     static let pastedTextCardWidth: CGFloat = 116
     static let mediaCardHeight: CGFloat = 76
@@ -794,7 +807,11 @@ enum ComposerCardMetrics {
         let mediaHeight = mediaTrayHeight(itemCount: mediaCount)
         if queuedHeight > 0 { extra += queuedHeight + sectionSpacing }
         if quoteHeight > 0 { extra += quoteHeight + sectionSpacing }
-        if mediaHeight > 0 { extra += mediaHeight + sectionSpacing }
+        if mediaHeight > 0 {
+            // Only a leading media tray needs more top space than the standard banner inset.
+            if extra == 0 { extra += mediaTrayExtraInset }
+            extra += mediaHeight + sectionSpacing
+        }
         return extra
     }
 }
@@ -1245,7 +1262,7 @@ private struct TileCloseBadge: View {
         Button(action: action) {
             Image(mingCute: "xmark", size: 9)
                 .foregroundStyle(.white.opacity(0.94))
-                .frame(width: 16, height: 16)
+                .frame(width: ComposerCardMetrics.closeBadgeDiameter, height: ComposerCardMetrics.closeBadgeDiameter)
                 .background(
                     Circle()
                         .fill(Color.black.opacity(hovering ? 0.72 : 0.52))
@@ -1256,7 +1273,7 @@ private struct TileCloseBadge: View {
         .buttonStyle(.pressScale)
         .actionArrowCursor()
         .onHover { hovering = $0 }
-        .padding(4)
+        .padding(ComposerCardMetrics.closeBadgeInset)
         .accessibilityLabel(accessibilityLabel)
     }
 }
@@ -1269,6 +1286,8 @@ private struct LinkedAppSourceBadge: View {
         let request = source.bundleIdentifier.map { LauncherArtworkRequest.application(bundleID: $0) }
         let warm = request.flatMap { ToolService.cachedLauncherPresentation(for: $0)?.icon }
         let icon = warm ?? loadedIcon
+        let radius = ComposerCardMetrics.sourceBadgeCornerRadius
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         Group {
             if let icon {
                 Image(nsImage: icon)
@@ -1281,17 +1300,13 @@ private struct LinkedAppSourceBadge: View {
             }
         }
         .frame(width: 16, height: 16)
-        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-        .padding(2)
+        .clipShape(RoundedRectangle(cornerRadius: radius - ComposerCardMetrics.sourceIconInset, style: .continuous))
+        .padding(ComposerCardMetrics.sourceIconInset)
         .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Color.black.opacity(0.52))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(.white.opacity(0.2), lineWidth: 0.5)
-                )
+            shape.fill(Color.black.opacity(0.52))
+                .overlay(shape.strokeBorder(.white.opacity(0.2), lineWidth: 0.5))
         )
-        .padding(5)
+        .padding(ComposerCardMetrics.sourceBadgeInset)
         .task(id: source.bundleIdentifier) {
             guard let request, warm == nil else { return }
             loadedIcon = await ToolService.loadLauncherPresentation(for: request)?.icon
@@ -1315,7 +1330,7 @@ private struct MuseImageTile: View {
     private var fileName: String { URL(filePath: attachment.path).lastPathComponent }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: ComposerCardMetrics.innerCornerRadius, style: .continuous)
+        let shape = ComposerCardMetrics.mediaCardShape
         let previewImage = loadedImage ?? thumbnail.flatMap(NSImage.init(data:))
         Button(action: onPreview) {
             ZStack {
@@ -1384,7 +1399,7 @@ private struct MuseFileTile: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: ComposerCardMetrics.innerCornerRadius, style: .continuous)
+        let shape = ComposerCardMetrics.mediaCardShape
         VStack(spacing: 6) {
             Spacer(minLength: 10)
             Image(mingCute: "doc", size: 22)
@@ -1438,7 +1453,7 @@ private struct MusePastedTextTile: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: ComposerCardMetrics.innerCornerRadius, style: .continuous)
+        let shape = ComposerCardMetrics.mediaCardShape
         ZStack(alignment: .bottomLeading) {
             Text(trimmedSnippet)
                 .font(.system(size: 11, weight: .regular))
@@ -1469,10 +1484,10 @@ private struct MusePastedTextTile: View {
                 .padding(.horizontal, 6.5)
                 .padding(.vertical, 2)
                 .background(
-                    Capsule().fill(colorScheme == .dark ? Color.white.opacity(0.1) : Color.black.opacity(0.06))
+                    RoundedRectangle(cornerRadius: ComposerCardMetrics.countBadgeCornerRadius, style: .continuous)
+                        .fill(colorScheme == .dark ? Color.white.opacity(0.1) : Color.black.opacity(0.06))
                 )
-                .padding(.leading, 8)
-                .padding(.bottom, 6)
+                .padding([.leading, .bottom], ComposerCardMetrics.countBadgeInset)
         }
         .frame(width: ComposerCardMetrics.pastedTextCardWidth, height: ComposerCardMetrics.mediaCardHeight)
         .background(shape.fill(surfaceFill))
