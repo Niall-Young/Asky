@@ -49,7 +49,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     private var restoredFrame: NSRect?
     private var originFocus: PreviewFocus?
     private var menuFocus: PreviewFocus?
-    private weak var originPanel: NSPanel?
+    private weak var quickOwner: NSWindow?
     private var onBlur: (() -> Void)?
     private weak var shortcutWindow: NSPanel?
     private var shouldRouteShortcut: ((NSEvent) -> Bool)?
@@ -131,10 +131,14 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
 
     func show(gallery items: [PreviewGalleryItem], initialIndex: Int) {
         guard !items.isEmpty else { return }
+        showContent(gallery(items, initialIndex: initialIndex))
+    }
+
+    private func gallery(_ items: [PreviewGalleryItem], initialIndex: Int) -> PreviewGalleryView {
         galleryState.configure(items: items, index: min(max(0, initialIndex), items.count - 1))
         syncGalleryChrome()
-        showContent(PreviewGalleryView(galleryState: galleryState, chromeState: chromeState, zoomState: zoomState,
-                                       onSelect: { [weak self] index in self?.selectGalleryIndex(index) }))
+        return PreviewGalleryView(galleryState: galleryState, chromeState: chromeState, zoomState: zoomState,
+                                  onSelect: { [weak self] index in self?.selectGalleryIndex(index) })
     }
 
     func show(file: PreviewFile, label: String) {
@@ -151,19 +155,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
 
     func show(_ payload: LauncherQuickPreview, from owner: NSPanel, shortcut: LauncherActionShortcut,
               onBlur: @escaping () -> Void) {
-        if let previous = originPanel { dismiss(from: previous) }
-        let panel = (window as? PreviewPanel) ?? makePanel()
-        originPanel = owner
-        originFocus = PreviewFocus(owner)
-        self.onBlur = onBlur
-        chromeState.isExpanded = false
-        galleryState.clear()
-        restoredFrame = nil
-        zoomState.reset()
-        panel.shortcut = shortcut
-        panel.level = owner.level
-        let frame = owner.screen.map { Self.quickPreviewFrame(over: owner.frame, in: $0.visibleFrame) } ?? owner.frame
-        panel.setFrame(frame, display: false)
+        let panel = prepareQuickPanel(owner, shortcut: shortcut, onBlur: onBlur)
         switch payload {
         case .file(let file, let label):
             chromeState.configure(title: label, file: file)
@@ -183,7 +175,49 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
             chromeState.configure(title: title, text: answer)
             install(PreviewCalculationCardView(expression: expression, answer: answer), title: title, in: panel)
         }
+        present(panel, above: owner)
+    }
+
+    func show(gallery items: [PreviewGalleryItem], initialIndex: Int, from editor: NSTextView,
+              shortcut: LauncherActionShortcut) {
+        guard let owner = editor.window, !items.isEmpty else { return }
+        let panel = prepareQuickPanel(owner, shortcut: shortcut, editor: editor)
+        let content = gallery(items, initialIndex: initialIndex)
+        install(content, title: chromeState.title, in: panel)
+        present(panel, above: owner)
+    }
+
+    private func prepareQuickPanel(_ owner: NSWindow, shortcut: LauncherActionShortcut,
+                                   editor: NSTextView? = nil, onBlur: (() -> Void)? = nil) -> PreviewPanel {
+        if let previous = quickOwner { dismiss(from: previous) }
+        let panel = (window as? PreviewPanel) ?? makePanel()
+        quickOwner = owner
+        chromeState.origin = editor == nil ? .launcher : .chat
+        originFocus = PreviewFocus(owner, preferredResponder: editor)
+        self.onBlur = onBlur
+        chromeState.isExpanded = false
+        galleryState.clear()
+        restoredFrame = nil
+        zoomState.reset()
+        panel.shortcut = shortcut
+        panel.level = owner.level
+        let frame: NSRect
+        if editor != nil, let screen = owner.screen {
+            let area = screen.visibleFrame
+            let size = Self.centeredDefaultFrame(on: screen).size
+            frame = NSRect(x: min(max(owner.frame.midX - size.width / 2, area.minX), area.maxX - size.width),
+                           y: min(max(owner.frame.midY - size.height / 2, area.minY), area.maxY - size.height),
+                           width: size.width, height: size.height).integral
+        } else {
+            frame = owner.screen.map { Self.quickPreviewFrame(over: owner.frame, in: $0.visibleFrame) } ?? owner.frame
+        }
+        panel.setFrame(frame, display: false)
+        return panel
+    }
+
+    private func present(_ panel: PreviewPanel, above owner: NSWindow) {
         panel.title = chromeState.title
+        guard NSApp.activationPolicy() != .prohibited else { return }
         owner.addChildWindow(panel, ordered: .above)
         panel.orderFrontRegardless()
         panel.makeKey()
@@ -236,7 +270,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         }
     }
 
-    func isShowing(from owner: NSPanel) -> Bool { originPanel === owner }
+    func isShowing(from owner: NSWindow) -> Bool { quickOwner === owner }
 
     func contains(_ point: NSPoint, from owner: NSPanel) -> Bool {
         isShowing(from: owner) && window?.isVisible == true && window?.frame.contains(point) == true
@@ -273,7 +307,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         shouldRouteShortcut = nil
     }
 
-    func dismiss(from owner: NSPanel) {
+    func dismiss(from owner: NSWindow) {
         guard isShowing(from: owner) else { return }
         originFocus = nil
         clearOwner()
@@ -300,13 +334,17 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         if let focus {
             Task { @MainActor [weak self] in
                 guard let self, !self.isVisible, self.originFocus == nil,
-                      let owner = focus.window, owner.isVisible,
+                      let owner = focus.window,
                       NSApp.keyWindow == nil || NSApp.keyWindow === owner || NSApp.keyWindow === self.window else { return }
-                if self.chromeState.origin == .launcher {
-                    owner.makeKey()
-                } else {
-                    guard NSApp.isActive else { return }
-                    owner.makeKeyAndOrderFront(nil)
+                // Unordered windows can restore a local responder without key promotion.
+                if NSApp.activationPolicy() != .prohibited {
+                    guard owner.isVisible else { return }
+                    if self.window is PreviewPanel {
+                        owner.makeKey()
+                    } else {
+                        guard NSApp.isActive else { return }
+                        owner.makeKeyAndOrderFront(nil)
+                    }
                 }
                 focus.restoreResponder()
             }
@@ -324,7 +362,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
-        guard let panel = window as? PreviewPanel, originPanel != nil else { return }
+        guard let panel = window as? PreviewPanel, quickOwner != nil else { return }
         captureShortcut(in: panel, shortcuts: [panel.shortcut]) { [weak panel] event in
             panel?.shortcut.matches(event) == true
         }
@@ -332,7 +370,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
 
     func windowDidResignKey(_ notification: Notification) {
         if let panel = window as? PreviewPanel { releaseShortcut(in: panel) }
-        guard let owner = originPanel else { return }
+        guard let owner = quickOwner else { return }
         Task { @MainActor [weak self, weak owner] in
             guard let self, let owner, self.isShowing(from: owner), self.window?.isKeyWindow == false,
                   self.window?.attachedSheet == nil else { return }
@@ -343,8 +381,8 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     }
 
     private func clearOwner() {
-        if let window { originPanel?.removeChildWindow(window) }
-        originPanel = nil
+        if let window, window.parent === quickOwner { quickOwner?.removeChildWindow(window) }
+        quickOwner = nil
         onBlur = nil
     }
 

@@ -362,6 +362,12 @@ struct Composer: View {
                             thumbnails: model.attachmentThumbnails,
                             pastedTexts: model.pastedTexts,
                             linkedSources: model.linkedAttachmentSources,
+                            onPreviewImage: { id in
+                                (capabilityEditor.editor?.window as? AgentWindow)?.previewImage(id)
+                            },
+                            onImageHover: { id, inside in
+                                (capabilityEditor.editor?.window as? AgentWindow)?.hoverImage(id, inside: inside)
+                            },
                             onRemoveAttachment: { model.removeAttachment($0) },
                             onRemovePastedText: { model.removePastedText($0) },
                             onExpandPastedText: { model.expandPastedTextToDraft($0) }

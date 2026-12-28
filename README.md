@@ -66,6 +66,7 @@ Search, clipboard, and AI in one native macOS launcher.
 
 连接本机的 Codex、Claude Code、Cursor、OpenCode 2 或兼容 OpenAI 的服务。拖入截图、PDF，或链接当前应用窗口，让 AI 结合画面和窗口内容回答。
 
+- **发送前看图**　点击缩略图，或按 `⌘Y` 预览鼠标悬停的图片。没有悬停时从最后添加的图片开始。用 `←` / `→` 翻看，按 `⌘Y` 或 `Esc` 回到草稿原来的光标或选区。
 - **单窗并行**　最多 3 个任务在同一窗口独立流式回复，可随时对其中一路补充指令或叫停。内联表单等待填写时释放运行资源，上滚填完即可继续，其他任务照常进行。
 - **并行调研**　联网检索无需额外搜索密钥。一次调研可同时查证最多 4 个问题，子任务只读且不会再派生任务。
 - **记忆与人设**　在「设置 › 智能体」中，点「人设」编辑 `SOUL.md`，点「记忆」编辑 `MEMORY.md`。你也可以在对话里要求调整人设。Asky 保留你的原话，支持跨语言检索长期记忆、本机月志和你允许使用的过往对话。
@@ -122,7 +123,7 @@ brew install --cask niall-young/asky/asky
 | 快速搜索 | `⌥Space` 唤起，`app` 应用，`file` 文件，`menu` 菜单 |
 | 剪贴板历史 | `⌃⇧C` 或 `cb` |
 | AI 对话 | `⌃⇧A` 打开，`⌘↵` 转向 |
-| 对话思考强度 | `⌃⇧↑` 提升一档，`⌃⇧↓` 降低一档（仅限支持调节的模型） |
+| 对话思考强度 | `⌃⇧↑` 提升一档，`⌃⇧↓` 降低一档。仅限支持调节的模型。到达上限或下限后再按，档位文字会轻轻回弹（开启「减少动态效果」时除外） |
 | 记事本 | `⌥N` 或 `note` 打开，`nc` 新建，`ns` 搜索 |
 | 菜单与搜索结果 | 按 `↑`、`↓` 移动，长按也会停在首项或末项 |
 | 快速预览 | `⌘Y` 预览，`⌘K` 更多操作 |
@@ -259,6 +260,7 @@ Scripts run with your account’s permissions. Review the source before running 
 
 Connect a local CLI such as Codex, Claude Code, Cursor, or OpenCode 2, or use an OpenAI-compatible service. Drop in a screenshot or PDF, or link the active app to share its window and context.
 
+- **Check images before sending.** Click a thumbnail or press `⌘Y` to preview the image under the pointer. With no thumbnail under the pointer, the newest image opens first. Browse with `←` / `→`, then press `⌘Y` or `Esc` to return to your draft with the cursor or selection intact.
 - **Run up to three tasks in one window.** Each reply streams independently. Steer or stop one task without interrupting the others. An unanswered form frees up its task slot. Scroll back and fill it in to resume.
 - **Research in parallel.** Web search works without a separate API key. The assistant can investigate up to four questions at once with read-only tasks that cannot spawn further tasks.
 - **Memory and persona.** In Settings › Agent, open Persona to edit `SOUL.md` or Memory to edit `MEMORY.md`. You can also ask Asky to adjust its persona in chat. Asky keeps your original wording and can search across languages in memory, local monthly journals and past conversations you allow it to use.
@@ -315,7 +317,7 @@ Or download the DMG from [Releases](https://github.com/Niall-Young/Asky/releases
 | Quick Search | `⌥Space` open, `app` apps, `file` files, `menu` menu commands |
 | Clipboard history | `⌃⇧C` or `cb` |
 | AI chat | `⌃⇧A` open, `⌘↵` steer |
-| Chat reasoning effort | `⌃⇧↑` raise one level, `⌃⇧↓` lower one level on supported models |
+| Chat reasoning effort | On supported models, `⌃⇧↑` raises the level and `⌃⇧↓` lowers it. At either limit, pressing again makes the label bounce slightly unless Reduce Motion is on |
 | Notepad | `⌥N` or `note` open, `nc` create, `ns` search |
 | Menus and search results | Use `↑` and `↓` to move. Holding either key stops at the first or last item. |
 | Quick Preview | `⌘Y` preview, `⌘K` more actions |

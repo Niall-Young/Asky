@@ -43,6 +43,30 @@ private final class ComposerDrag: NSObject, NSDraggingInfo {
 
 @main @MainActor
 enum ComposerModelRegression {
+    static func composerButton(in view: NSView, label: String) -> NSObject? {
+        var visited = Set<ObjectIdentifier>()
+        func find(_ node: NSObject) -> NSObject? {
+            guard visited.insert(ObjectIdentifier(node)).inserted else { return nil }
+            func read(_ selector: Selector) -> AnyObject? {
+                guard node.responds(to: selector) else { return nil }
+                return node.perform(selector)?.takeUnretainedValue()
+            }
+            // The cursor view inherits the same label. Only the SwiftUI button owns the action.
+            if read(#selector(NSAccessibilityProtocol.accessibilityLabel)) as? String == label,
+               read(#selector(NSAccessibilityProtocol.accessibilityRole)) as? String == NSAccessibility.Role.button.rawValue {
+                return node
+            }
+            for child in read(#selector(NSAccessibilityProtocol.accessibilityChildren)) as? [NSObject] ?? [] {
+                if let result = find(child) { return result }
+            }
+            for child in (node as? NSView)?.subviews ?? [] {
+                if let result = find(child) { return result }
+            }
+            return nil
+        }
+        return find(view)
+    }
+
     static func checkEffortShortcuts(app: AppModel, adjustable: ModelProfile, fixed: ModelProfile) async throws {
         let model = AgentModel(app: app)
         // Check the single-option local case before mounting any view that could probe a provider.
@@ -54,6 +78,7 @@ enum ComposerModelRegression {
         model.stepReasoningEffort(by: 1)
         model.stepReasoningEffort(by: -1)
         precondition(model.reasoningEffort == .medium && app.modelConfigurationRevision == revision)
+        precondition(model.effortFeedback == EffortFeedback())
 
         app.modelProfileCatalog = ModelProfileCatalog(profiles: [adjustable, fixed], activeID: adjustable.id)
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
@@ -74,30 +99,8 @@ enum ComposerModelRegression {
         guard let editor = window.initialFirstResponder as? ComposerTextView,
               window.makeFirstResponder(editor) else { fatalError("Missing live composer") }
         func triggerValue() -> String? {
-            var visited = Set<ObjectIdentifier>()
-            func walk(_ node: NSObject) -> String? {
-                guard visited.insert(ObjectIdentifier(node)).inserted else { return nil }
-                func read(_ selector: Selector) -> AnyObject? {
-                    guard node.responds(to: selector) else { return nil }
-                    return node.perform(selector)?.takeUnretainedValue()
-                }
-                // SwiftUI propagates the composer shell's identifier to its children.
-                let label = read(#selector(NSAccessibilityProtocol.accessibilityLabel)) as? String
-                if label == NSLocalizedString("思考强度", comment: ""),
-                   let value = read(#selector(NSAccessibilityProtocol.accessibilityValue)) as? String {
-                    return value
-                }
-                for child in read(#selector(NSAccessibilityProtocol.accessibilityChildren)) as? [NSObject] ?? [] {
-                    if let match = walk(child) { return match }
-                }
-                if let view = node as? NSView {
-                    for child in view.subviews {
-                        if let match = walk(child) { return match }
-                    }
-                }
-                return nil
-            }
-            return walk(window.contentView!)
+            let label = NSLocalizedString("思考强度", comment: "")
+            return composerButton(in: window.contentView!, label: label)?.value(forKey: "accessibilityValue") as? String
         }
         func arrow(_ up: Bool, _ flags: NSEvent.ModifierFlags = [.control, .shift], repeatKey: Bool = false) -> NSEvent {
             let key = up ? "\u{f700}" : "\u{f701}"
@@ -111,6 +114,7 @@ enum ComposerModelRegression {
             let selection = editor.selectedRanges
             let revision = app.modelConfigurationRevision
             let previous = model.reasoningEffort
+            let feedback = model.effortFeedback
             precondition(window.firstResponder === editor && editor.string == draft)
             window.sendEvent(arrow(up, repeatKey: repeated))
             try await settle()
@@ -118,10 +122,13 @@ enum ComposerModelRegression {
             precondition(editor.selectedRanges == selection && model.reasoningEffort == expected)
             precondition(app.modelConfigurationRevision == revision + (previous == expected ? 0 : 1))
             if let expected {
+                precondition(model.effortFeedback.direction == (up ? 1 : -1))
+                precondition(model.effortFeedback.boundaryPulse == feedback.boundaryPulse + (previous == expected ? 1 : 0))
+                if previous != expected { precondition(model.effortFeedback.previous == previous) }
                 let value = triggerValue()
                 precondition(value?.hasSuffix("\n" + expected.localizedTitle) == true, "Unexpected effort label \(String(describing: value))")
             } else {
-                precondition(triggerValue() == nil)
+                precondition(triggerValue() == nil && model.effortFeedback == feedback)
             }
         }
         // DeepSeek skips medium and xhigh. Repeats must stay at both ends without a settings write.
@@ -155,9 +162,11 @@ enum ComposerModelRegression {
         try await press(true, expecting: .low)
         editor.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0), replacementRange: editor.selectedRange())
         precondition(editor.hasMarkedText())
+        let composingFeedback = model.effortFeedback
         for up in [true, false] {
             precondition(!window.performKeyEquivalent(with: arrow(up)))
             precondition(editor.hasMarkedText() && model.reasoningEffort == .low)
+            precondition(model.effortFeedback == composingFeedback)
         }
         editor.unmarkText()
         try await settle()
@@ -288,6 +297,7 @@ enum ComposerModelRegression {
         let fixed = profiles.first { $0.provider == "openai" }!
         let deepSeek = profiles.filter { $0.provider == "deepseek" }
         try await checkEffortShortcuts(app: app, adjustable: deepSeek[0], fixed: fixed)
+        try await checkImagePreview(app: app, profile: deepSeek[0], root: root)
         precondition(glm.menuTitle == "GLM 5.3 Flash")
         precondition(deepSeek.map(\.menuTitle) == ["DeepSeek Flash", "DeepSeek V4 Pro"])
         precondition(profiles.first { $0.configuration.modelName == "MiniMax-M3.1-Flash" }?.menuTitle == "MiniMax 3.1 Flash")

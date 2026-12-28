@@ -1,0 +1,201 @@
+import AppKit
+import Contracts
+import SwiftUI
+import LocalStore
+import Theme
+import ToolService
+
+extension ComposerModelRegression {
+    static func checkImagePreview(app: AppModel, profile: ModelProfile, root: URL) async throws {
+        let oldGlass = SurfaceCompatibility.state.liquidGlassEnabled
+        defer { SurfaceCompatibility.state.liquidGlassEnabled = oldGlass }
+        let draft = "对比这两张截图，帮我整理一下要点"
+        let white = root.appending(path: "Notes.png")
+        let note = NSTextView(frame: NSRect(x: 0, y: 0, width: 480, height: 320))
+        let source = NSWindow(contentRect: note.bounds, styleMask: .borderless, backing: .buffered, defer: false)
+        source.appearance = NSAppearance(named: .aqua)
+        source.contentView = note
+        note.backgroundColor = .white
+        note.textColor = .black
+        note.textContainerInset = NSSize(width: 92, height: 76)
+        note.font = .systemFont(ofSize: 26, weight: .medium)
+        note.string = "设计评审\n\n快捷键与窗口交互\n附件列表与预览"
+        note.layoutSubtreeIfNeeded()
+        try snapshot(note).representation(using: .png, properties: [:])!.write(to: white)
+        source.contentView = nil
+        let launcher = URL(filePath: FileManager.default.currentDirectoryPath).appending(path: "docs/assets/launcher.png")
+        let preview = ContentPreviewWindow.quick
+        var composers: [NSBitmapImageRep] = []
+        var galleries: [NSBitmapImageRep] = []
+        for scheme in [ColorScheme.light, .dark] {
+            SurfaceCompatibility.state.liquidGlassEnabled = false
+            app.modelProfileCatalog = ModelProfileCatalog(profiles: [profile], activeID: profile.id)
+            let model = AgentModel(app: app)
+            model.reasoningEffort = .high
+            precondition(model.effortFeedback.direction == 1)
+            model.reasoningEffort = .low
+            precondition(model.effortFeedback.direction == -1)
+            model.reasoningEffort = .high
+            model.prefillDraft(draft)
+            model.attach(fileURL: white)
+            model.attach(fileURL: launcher)
+            precondition(model.attachments.count == 2 && model.attachmentThumbnails.count == 2)
+            let first = model.attachments[0]
+            let second = model.attachments[1]
+            let window = AgentWindow(contentRect: CGRect(x: 0, y: 0, width: 560, height: 210),
+                                     styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.model = model
+            window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            let host = NSHostingView(rootView: Composer(model: model, showingReasoningMenu: .constant(false),
+                spaceBelow: 0, compactState: ComposerCompactState())
+                .frame(width: 560, height: 210, alignment: .bottom)
+                .background(SolidWindowPalette.windowBackground(scheme))
+                .environment(\.colorScheme, scheme))
+            window.contentView = host
+            defer { window.contentView = nil }
+            func settle(_ view: NSView) async throws {
+                for _ in 0..<3 {
+                    view.layoutSubtreeIfNeeded()
+                    try await Task.sleep(for: .milliseconds(110))
+                }
+                precondition(NSApp.activationPolicy() == .prohibited && !NSApp.isActive && NSApp.keyWindow == nil)
+                precondition(!NSApp.windows.contains(where: \.isVisible) && Keychain.systemOperationCount == 0)
+            }
+            try await settle(host)
+            let editor = window.initialFirstResponder as! ComposerTextView
+            precondition(window.makeFirstResponder(editor))
+            let selection = NSRange(location: 2, length: scheme == .light ? 5 : 0)
+            precondition(editor.string == draft)
+            let effortTitle = NSLocalizedString("思考强度", comment: "")
+            func buttonFrame(_ label: String) -> CGRect {
+                guard let frame = composerButton(in: host, label: label)?.value(forKey: "accessibilityFrame") as? NSValue
+                else { fatalError("Missing button frame for \(label)") }
+                return host.convert(window.convertFromScreen(frame.rectValue), from: nil)
+            }
+            let trigger = buttonFrame(effortTitle)
+            precondition(trigger.height == 28)
+            for effort in [ReasoningEffort.off, .max, .high] {
+                model.reasoningEffort = effort
+                try await settle(host)
+                precondition(buttonFrame(effortTitle) == trigger)
+            }
+            func key(_ code: UInt16, in target: NSWindow) -> NSEvent {
+                let chars = code == 16 ? "y" : ""
+                return NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: code == 16 ? .command : [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: target.windowNumber,
+                    context: nil, characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code)!
+            }
+            func close(_ code: UInt16) async throws {
+                let panel = preview.window!
+                // Force genuine restoration even though an unordered window never takes key status.
+                editor.setSelectedRange(NSRange(location: 0, length: 0))
+                precondition(window.makeFirstResponder(nil))
+                if code == 16 {
+                    precondition(panel.performKeyEquivalent(with: key(code, in: panel)))
+                } else {
+                    panel.sendEvent(key(code, in: panel))
+                }
+                try await settle(host)
+                precondition(!preview.isShowing(from: window), "Preview still owned after \(code)")
+                precondition(panel.contentView?.subviews.isEmpty != false, "Preview content still mounted after \(code)")
+                precondition(window.firstResponder === editor && editor.selectedRange() == selection)
+                precondition(editor.string == draft && model.draft == draft)
+                // AppKit only re-arms willClose after ordering a closed window back in.
+                // Use a fresh panel for each unordered presentation.
+                preview.window = nil
+            }
+
+            let composer = snapshot(host)
+            composers.append(composer)
+            let removeLabel = String(format: NSLocalizedString("删除附件：%@", comment: ""), white.lastPathComponent)
+            let badge = buttonFrame(removeLabel)
+            // Sample the neutral disc away from the white X on the white screenshot.
+            let pixel = composer.colorAt(x: Int((badge.midX + 6) * 2),
+                y: Int((host.isFlipped ? badge.midY : host.bounds.height - badge.midY) * 2))!.usingColorSpace(.deviceRGB)!
+            precondition(pixel.redComponent < 0.8 && abs(pixel.redComponent - pixel.greenComponent) < 0.06 &&
+                         abs(pixel.redComponent - pixel.blueComponent) < 0.06, "Unexpected removal color \(pixel)")
+
+            editor.setSelectedRange(selection)
+            precondition(window.performKeyEquivalent(with: key(16, in: window)))
+            let panel = preview.window!
+            panel.appearance = window.appearance
+            precondition(preview.isShowing(from: window) && panel.title == launcher.lastPathComponent)
+            precondition((panel.contentView as? LegacySurfaceContainerView)?.effectView.blendingMode == .behindWindow)
+            try await settle(panel.contentView!)
+            galleries.append(snapshot(panel.contentView!))
+            panel.sendEvent(key(123, in: panel))
+            precondition(panel.title == white.lastPathComponent)
+            panel.sendEvent(key(124, in: panel))
+            precondition(panel.title == launcher.lastPathComponent)
+            try await close(16)
+
+            let other = NSTextView(frame: .zero)
+            other.string = "另一处选区"
+            other.isEditable = false
+            host.addSubview(other)
+            precondition(window.makeFirstResponder(other))
+            other.setSelectedRange(NSRange(location: 0, length: 2))
+            precondition(!window.performKeyEquivalent(with: key(16, in: window)))
+            precondition(!preview.isShowing(from: window))
+            SurfaceCompatibility.state.liquidGlassEnabled = true
+            window.hoverImage(first.id, inside: true)
+            window.sendEvent(key(16, in: window))
+            precondition(preview.isShowing(from: window) && preview.window?.title == white.lastPathComponent)
+            window.hoverImage(first.id, inside: false)
+            try await close(53)
+            other.removeFromSuperview()
+
+            func click(_ label: String) {
+                guard let target = composerButton(in: host, label: label) else { fatalError("Missing \(label)") }
+                precondition(window.makeFirstResponder(nil))
+                precondition((target as AnyObject).accessibilityPerformPress?() == true, "Press failed \(target)")
+            }
+            click(L10n.text("图片预览"))
+            try await settle(host)
+            precondition(preview.isShowing(from: window) && preview.window?.title == white.lastPathComponent)
+            try await close(53)
+            click(removeLabel)
+            try await settle(host)
+            precondition(!preview.isShowing(from: window) && model.attachments.map(\.id) == [second.id])
+            precondition(window.makeFirstResponder(editor))
+            editor.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0), replacementRange: selection)
+            precondition(!window.performKeyEquivalent(with: key(16, in: window)))
+            precondition(editor.hasMarkedText() && !preview.isShowing(from: window))
+            editor.unmarkText()
+            model.removeAttachment(second)
+            precondition(!window.performKeyEquivalent(with: key(16, in: window)))
+        }
+        try export(composers, name: "ai-composer-attachments-and-effort-light-dark@2x.png")
+        try export(galleries, name: "ai-attachment-quick-preview-light-dark@2x.png")
+        print("Offscreen composer previews passed in both themes with hover, arrows, buttons, IME and selection restoration")
+    }
+
+    private static func snapshot(_ view: NSView) -> NSBitmapImageRep {
+        let bitmap = bitmap2x(view.bounds.size)
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        return bitmap
+    }
+
+    private static func bitmap2x(_ size: NSSize) -> NSBitmapImageRep {
+        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2),
+            pixelsHigh: Int(size.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+            isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        bitmap.size = size
+        return bitmap
+    }
+
+    private static func export(_ panes: [NSBitmapImageRep], name: String) throws {
+        guard let directory = ProcessInfo.processInfo.environment["ASKY_COMPOSER_EXPORT"] else { return }
+        let size = panes[0].size
+        let pair = bitmap2x(NSSize(width: size.width * 2, height: size.height))
+        for (i, pane) in panes.enumerated() {
+            precondition(pane.size == size)
+            for row in 0..<pane.pixelsHigh {
+                let target = pair.bitmapData!.advanced(by: row * pair.bytesPerRow + i * pane.pixelsWide * 4)
+                target.update(from: pane.bitmapData!.advanced(by: row * pane.bytesPerRow), count: pane.pixelsWide * 4)
+            }
+        }
+        try pair.representation(using: .png, properties: [:])!.write(to: URL(filePath: directory).appending(path: name))
+    }
+}

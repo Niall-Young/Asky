@@ -1176,6 +1176,8 @@ struct ComposerMediaTray: View {
     let thumbnails: [String: Data]
     let pastedTexts: [MessagePastedText]
     var linkedSources: [String: LinkedAttachmentSource] = [:]
+    let onPreviewImage: (String) -> Void
+    let onImageHover: (String, Bool) -> Void
     let onRemoveAttachment: (AttachmentRef) -> Void
     let onRemovePastedText: (String) -> Void
     let onExpandPastedText: (MessagePastedText) -> Void
@@ -1195,6 +1197,8 @@ struct ComposerMediaTray: View {
                                 attachment: ref,
                                 thumbnail: thumbnails[ref.id],
                                 linkedSource: linkedSources[ref.id],
+                                onPreview: { onPreviewImage(ref.id) },
+                                onHover: { onImageHover(ref.id, $0) },
                                 onRemove: { onRemoveAttachment(ref) }
                             )
                         } else {
@@ -1219,6 +1223,7 @@ struct ComposerMediaTray: View {
 
 private struct TileCloseBadge: View {
     let accessibilityLabel: String
+    var inset: CGFloat = 0
     let action: () -> Void
     @State private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1232,6 +1237,7 @@ private struct TileCloseBadge: View {
                     Circle()
                         .fill(Color.black.opacity(hovering ? 0.72 : 0.52))
                         .overlay(Circle().strokeBorder(.white.opacity(0.2), lineWidth: 0.5))
+                        .padding(inset)
                 )
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
         }
@@ -1287,6 +1293,10 @@ private struct MuseImageTile: View {
     let attachment: AttachmentRef
     let thumbnail: Data?
     var linkedSource: LinkedAttachmentSource? = nil
+    let onPreview: () -> Void
+    let onHover: (Bool) -> Void
+    @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let onRemove: () -> Void
     @State private var loadedImage: NSImage?
     @Environment(\.colorScheme) private var colorScheme
@@ -1295,38 +1305,52 @@ private struct MuseImageTile: View {
     private var fileName: String { URL(filePath: attachment.path).lastPathComponent }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: ComposerCardMetrics.innerCornerRadius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: min(12, ComposerCardMetrics.innerCornerRadius), style: .continuous)
         let previewImage = loadedImage ?? thumbnail.flatMap(NSImage.init(data:))
-        ZStack {
-            if let image = previewImage {
-                Image(nsImage: image)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                Rectangle()
-                    .fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05))
-                Image(mingCute: "photo", size: 22)
-                    .foregroundStyle(ThemeColor.kIconSubtle.color(for: colorScheme))
+        let border = colorScheme == .dark ? Color.white.opacity(0.24) : Color.black.opacity(0.18)
+        Button(action: onPreview) {
+            ZStack {
+                if let image = previewImage {
+                    Image(nsImage: image)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    Rectangle()
+                        .fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05))
+                    Image(mingCute: "photo", size: 22)
+                        .foregroundStyle(ThemeColor.kIconSubtle.color(for: colorScheme))
+                }
             }
+            .frame(width: ComposerCardMetrics.mediaCardWidth, height: ComposerCardMetrics.mediaCardHeight)
+            .clipShape(shape)
+            .overlay {
+                shape.fill(.black.opacity(hovering ? 0.08 : 0))
+                shape.strokeBorder(border, lineWidth: hovering ? 1.5 : 0.75)
+            }
+            .contentShape(shape)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
         }
-        .frame(width: ComposerCardMetrics.mediaCardWidth, height: ComposerCardMetrics.mediaCardHeight)
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(colorScheme == .dark ? .white.opacity(0.1) : .black.opacity(0.08), lineWidth: 0.5))
-        .contentShape(shape)
-        .onTapGesture {
-            AttachmentPreviewOpener.openImage(attachment, fallbackImage: loadedImage, fallbackData: thumbnail)
-        }
+        .buttonStyle(.pressless)
+        .actionArrowCursor()
+        .accessibilityLabel(L10n.text("图片预览"))
+        .accessibilityValue(fileName)
         .overlay(alignment: .topTrailing) {
             TileCloseBadge(
                 accessibilityLabel: String(format: NSLocalizedString("删除附件：%@", comment: ""), fileName),
+                inset: 1,
                 action: onRemove
             )
         }
         .overlay(alignment: .bottomTrailing) {
             if let linkedSource {
-                LinkedAppSourceBadge(source: linkedSource)
+                LinkedAppSourceBadge(source: linkedSource).allowsHitTesting(false)
             }
         }
+        .onHover { inside in
+            hovering = inside
+            onHover(inside)
+        }
+        .onDisappear { onHover(false) }
         .task(id: "\(attachment.id)#\(attachment.path)#\(displayScale)") {
             guard thumbnail == nil, loadedImage == nil else { return }
             loadedImage = await AttachmentThumbnailLoader.load(
@@ -1507,7 +1531,13 @@ enum AttachmentPreviewOpener {
 
     static func openImageGallery(_ attachments: [AttachmentRef], initialIndex: Int,
                                  fallbackImages: [String: NSImage] = [:]) {
-        let items = attachments.map { attachment -> PreviewGalleryItem in
+        let items = galleryItems(attachments) { fallbackImages[$0.id] }
+        ContentPreviewWindow.shared.show(gallery: items, initialIndex: initialIndex)
+    }
+
+    static func galleryItems(_ attachments: [AttachmentRef],
+                             fallback: (AttachmentRef) -> NSImage?) -> [PreviewGalleryItem] {
+        attachments.map { attachment in
             let url = URL(filePath: attachment.path)
             let fileName = url.lastPathComponent
             let file = PreviewFile.image(url)
@@ -1515,10 +1545,9 @@ enum AttachmentPreviewOpener {
                 id: attachment.id,
                 label: fileName,
                 file: file.isAvailable ? file : nil,
-                fallbackImage: fallbackImages[attachment.id]
+                fallbackImage: fallback(attachment)
             )
         }
-        ContentPreviewWindow.shared.show(gallery: items, initialIndex: initialIndex)
     }
 
     static func openFile(_ attachment: AttachmentRef) {

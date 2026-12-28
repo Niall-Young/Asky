@@ -11,6 +11,7 @@ final class AgentWindow: NSWindow {
     private var onComposerFocusApplied: () -> Void = {}
     private var onResetToolbarPointerState: () -> Void = {}
     private var pendingComposerFocus = false
+    private var hoveredImageID: String?
 
     override var canBecomeKey: Bool { WindowPresentation.allowsAutomaticKeyPromotion(for: self) }
     override var canBecomeMain: Bool { WindowPresentation.allowsAutomaticKeyPromotion(for: self) }
@@ -45,18 +46,43 @@ final class AgentWindow: NSWindow {
     }
 
     override func close() {
+        ContentPreviewWindow.quick.dismiss(from: self)
         pendingComposerFocus = false
         resetToolbarPointerState()
         super.close()
     }
 
     override func orderOut(_ sender: Any?) {
+        hoveredImageID = nil
+        ContentPreviewWindow.quick.dismiss(from: self)
         resetToolbarPointerState()
         super.orderOut(sender)
     }
 
-    // AppKit may try a key equivalent first or deliver the arrow straight to the text view.
-    private func handleEffortShortcut(_ event: NSEvent) -> Bool {
+    func hoverImage(_ id: String, inside: Bool) {
+        if inside { hoveredImageID = id }
+        else if hoveredImageID == id { hoveredImageID = nil }
+    }
+
+    @discardableResult
+    func previewImage(_ id: String?) -> Bool {
+        guard let model, let editor = composerTextView, editor.window === self,
+              attachedSheet == nil, !editor.hasMarkedText() else { return false }
+        let images = model.attachments.filter { $0.kind == .image }
+        guard !images.isEmpty else { return false }
+        guard let index = id == nil ? images.indices.last : images.firstIndex(where: { $0.id == id }) else {
+            return false
+        }
+        let items = AttachmentPreviewOpener.galleryItems(images) { ref in
+            model.attachmentThumbnails[ref.id].flatMap(NSImage.init(data:))
+        }
+        ContentPreviewWindow.quick.show(gallery: items, initialIndex: index, from: editor,
+                                        shortcut: LocalShortcutAction.launcherPreview.defaultShortcut)
+        return true
+    }
+
+    // AppKit may try a key equivalent first or deliver the key straight to the text view.
+    private func handleComposerShortcut(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown, let model,
               (firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
         let shortcuts = model.shortcutPreferences
@@ -64,6 +90,19 @@ final class AgentWindow: NSWindow {
             model.stepReasoningEffort(by: 1)
         } else if shortcuts.shortcut(.decreaseReasoningEffort).matches(event) {
             model.stepReasoningEffort(by: -1)
+        } else if LocalShortcutAction.launcherPreview.defaultShortcut.matches(event) {
+            let reserved: [LocalShortcutAction] = [.send, .newline, .closeChat, .agentEscape]
+            guard !event.isARepeat, !reserved.contains(where: { shortcuts.shortcut($0).matches(event) }),
+                  NSApp.keyWindow == nil || isKeyWindow else { return false }
+            let target = hoveredImageID.flatMap { id in
+                model.attachments.contains { $0.id == id && $0.kind == .image } ? id : nil
+            }
+            // Draft selections are preserved. A selection elsewhere belongs to that responder.
+            if target == nil, let text = firstResponder as? NSTextView, text !== composerTextView {
+                if text.isEditable || text.selectedRange().length > 0 ||
+                    (text as? ChatSelectableTextView)?.selectedContent.isEmpty == false { return false }
+            }
+            return previewImage(target)
         } else {
             return false
         }
@@ -72,11 +111,11 @@ final class AgentWindow: NSWindow {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        handleEffortShortcut(event) || super.performKeyEquivalent(with: event)
+        handleComposerShortcut(event) || super.performKeyEquivalent(with: event)
     }
 
     override func sendEvent(_ event: NSEvent) {
-        if handleEffortShortcut(event) { return }
+        if handleComposerShortcut(event) { return }
         endEditingIfOutsideClick(event)
         super.sendEvent(event)
     }
