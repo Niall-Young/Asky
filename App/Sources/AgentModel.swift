@@ -91,6 +91,15 @@ final class AgentModel {
         }
     }
 
+    func stepReasoningEffort(by step: Int) {
+        guard let configuration = app.modelConfiguration else { return }
+        let options = configuration.availableEfforts
+        guard options.count > 1, let current = configuration.resolvedEffort(configuration.reasoningEffort),
+              let index = options.firstIndex(of: current),
+              options.indices.contains(index + step) else { return }
+        reasoningEffort = options[index + step]
+    }
+
     static let firstPage = 40
     static let scrollPage = 24
     static let window = 120

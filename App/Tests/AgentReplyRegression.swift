@@ -1179,6 +1179,10 @@ enum AgentReplyRegression {
         }
 
         try await waitLayout()
+        // Typing the first character adds Send beside the microphone. Measure the
+        // populated toolbar before fitting the line used for the IME overflow check.
+        editor.insertText("文", replacementRange: editor.selectedRange())
+        try await waitLayout()
         let singleLineFrame = scroll.convert(scroll.bounds, to: nil)
         let singleLineHeight = singleLineFrame.height
         let addButton = NSPoint(x: singleLineFrame.minX - AgentLayout.composerButtonSize / 2, y: singleLineFrame.midY)
@@ -1216,7 +1220,7 @@ enum AgentReplyRegression {
         let available = container.containerSize.width
         let glyphWidth = ("文" as NSString).size(withAttributes: [.font: editor.font!]).width
         let line1 = String(repeating: "文", count: Int((available - 10) / glyphWidth) - 1)
-        editor.insertText(line1, replacementRange: editor.selectedRange())
+        editor.insertText(line1, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
         try await waitLayout()
         assertInline("before composition")
         compose("zhong")

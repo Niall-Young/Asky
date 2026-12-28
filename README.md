@@ -114,6 +114,7 @@ brew install --cask niall-young/asky/asky
 | 快速搜索 | `⌥Space` 唤起，`app` 应用，`file` 文件，`menu` 菜单 |
 | 剪贴板历史 | `⌃⇧C` 或 `cb` |
 | AI 对话 | `⌃⇧A` 打开，`⌘↵` 转向 |
+| 对话思考强度 | `⌃⇧↑` 提升一档，`⌃⇧↓` 降低一档（仅限支持调节的模型） |
 | 记事本 | `⌥N` 或 `note` 打开，`nc` 新建，`ns` 搜索 |
 | 快速预览 | `⌘Y` 预览，`⌘K` 更多操作 |
 | 截图 | `cap` 选区或窗口，`capl` 长图，`capf` 全屏 |
@@ -296,6 +297,7 @@ Or download the DMG from [Releases](https://github.com/Niall-Young/Asky/releases
 | Quick Search | `⌥Space` open, `app` apps, `file` files, `menu` menu commands |
 | Clipboard history | `⌃⇧C` or `cb` |
 | AI chat | `⌃⇧A` open, `⌘↵` steer |
+| Chat reasoning effort | `⌃⇧↑` raise one level, `⌃⇧↓` lower one level on supported models |
 | Notepad | `⌥N` or `note` open, `nc` create, `ns` search |
 | Quick Preview | `⌘Y` preview, `⌘K` more actions |
 | Screenshots | `cap` region or window, `capl` scrolling, `capf` full screen |

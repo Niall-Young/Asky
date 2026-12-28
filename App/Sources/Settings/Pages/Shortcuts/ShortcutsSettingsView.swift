@@ -65,13 +65,17 @@ struct ShortcutsSettingsView: View {
                         localRows([.quickInsert, .quickCopy, .quickRetry, .quickCompare])
                     }
 
-                    Section(NSLocalizedString("AI 对话", comment: "")) {
-                        localRows([.closeChat])
-                    }
+                    agentSection
                 }
             }
         }
         .environment(\.isShortcutsSettingsPage, true)
+    }
+
+    var agentSection: some View {
+        Section(NSLocalizedString("AI 对话", comment: "")) {
+            localRows([.increaseReasoningEffort, .decreaseReasoningEffort, .closeChat])
+        }
     }
 
     @ViewBuilder private var globalSection: some View {

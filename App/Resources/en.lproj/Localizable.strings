@@ -48,6 +48,8 @@
 "全选" = "Select All";
 "关键词命令" = "Keyword command";
 "关闭对话窗口" = "Close chat window";
+"提升思考强度" = "Increase reasoning effort";
+"降低思考强度" = "Decrease reasoning effort";
 "关闭此类" = "Disable This Type";
 "内容" = "Content";
 "创建" = "Create";

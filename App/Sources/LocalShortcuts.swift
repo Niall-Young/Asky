@@ -6,6 +6,7 @@ import ToolService
 /// Stored by stable action ID; missing IDs retain their defaults on older installations.
 enum LocalShortcutAction: String, CaseIterable, Identifiable {
     case windowPreviousDisplay, windowNextDisplay, reveal, copyPath, copyFile, copyName, fileInfo, execute, askAI, launcherPreview, launcherMore, launcherUp, launcherDown, enterFolder, back, launcherEscape, settings, paste, clipboardCopy, clipboardPasteKeepingOpen, delete, clipboardPreview, clipboardMore, clipboardUp, clipboardDown, clipboardEscape, send, newline, closeChat, agentEscape
+    case increaseReasoningEffort, decreaseReasoningEffort
     case quickInsert, quickCopy, quickRetry, quickCompare, quickEscape
     case previewSource, previewCopy, previewSave, previewOpen, previewExpand, previewMore
     case previewZoomIn, previewZoomOut, previewZoomReset
@@ -54,6 +55,8 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
         case .clipboardEscape: "关闭菜单或剪贴板"
         case .send: "发送消息"
         case .newline: "输入换行"
+        case .increaseReasoningEffort: "提升思考强度"
+        case .decreaseReasoningEffort: "降低思考强度"
         case .closeChat: "关闭对话窗口"
         case .agentEscape: "关闭对话窗口"
         case .quickInsert: L10n.text("置入", table: .quickActions)
@@ -102,6 +105,7 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
         case .clipboardEscape: "clipboard"
         case .send: "agent"
         case .newline: "agent"
+        case .increaseReasoningEffort, .decreaseReasoningEffort: "agent"
         case .closeChat: "agent"
         case .agentEscape: "agent"
         case .quickInsert, .quickCopy, .quickRetry, .quickCompare, .quickEscape: "quickActions"
@@ -140,6 +144,8 @@ enum LocalShortcutAction: String, CaseIterable, Identifiable {
         case .clipboardEscape: .init(code: 53, modifiers: 0, label: "Esc")
         case .send: .init(code: 36, modifiers: 0, label: "↵")
         case .newline: .init(code: 36, modifiers: 512, label: "⇧ ↵")
+        case .increaseReasoningEffort: .init(code: 126, modifiers: UInt32(controlKey | shiftKey), label: "⌃⇧ ↑")
+        case .decreaseReasoningEffort: .init(code: 125, modifiers: UInt32(controlKey | shiftKey), label: "⌃⇧ ↓")
         case .closeChat: .init(code: 13, modifiers: 256, label: "⌘ W")
         case .quickRetry: .init(code: 15, modifiers: 256, label: "⌘ R")
         case .quickCompare: .init(code: 2, modifiers: 256, label: "⌘ D")
@@ -184,6 +190,11 @@ extension SettingsPreferences {
     }
 
     func localShortcutConflict(for candidate: LauncherActionShortcut, editing action: LocalShortcutAction? = nil) -> String? {
+        if action == .increaseReasoningEffort || action == .decreaseReasoningEffort,
+           [125, 126].contains(candidate.code),
+           [0, UInt32(shiftKey), UInt32(optionKey), UInt32(cmdKey)].contains(candidate.modifiers) {
+            return NSLocalizedString("AI 对话", comment: "")
+        }
         if action?.scope == "quickActions", QuickActionKeyboard.isNavigationKey(candidate) {
             return L10n.text("快速操作", table: .quickActions)
         }
