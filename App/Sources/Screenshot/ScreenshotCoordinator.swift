@@ -407,6 +407,7 @@ final class ScreenshotCoordinator {
     }
 
     private func startSelectionOverlay(mode: ScreenshotOverlayMode, generation: UInt64) async {
+        WindowDiagnostics.shared.record("selection-start", extra: [("replacing", activeOverlay == nil ? "0" : "1")])
         let previousOverlayIDs = activeOverlay?.windowIDs ?? []
         dismissActiveOverlay()
         let excludedWindowIDs = screenshotInternalWindowIDs(extra: previousOverlayIDs)
@@ -658,6 +659,7 @@ final class ScreenshotCoordinator {
         let state = await SystemPermissions.state(.screenRecording)
         if state == .authorized { return true }
         let colorScheme: ColorScheme = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .dark : .light
+        guard WindowPresentation.prepareForPresentation() else { return false }
         PermissionAuthorizationWindow.shared.show(.screenRecording, colorScheme: colorScheme)
         return false
     }

@@ -325,7 +325,7 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
             hide()
             return
         }
-        if isVisible {
+        if !NSApp.isHidden && isVisible {
             hide()
         } else {
             show()
@@ -333,7 +333,7 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
     }
 
     func show() {
-        guard app.preferences.systemActionsEnabled else { return }
+        guard app.preferences.systemActionsEnabled, WindowPresentation.prepareForPresentation() else { return }
         if let front = NSWorkspace.shared.frontmostApplication,
            front.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             capturedFrontAppPID = front.processIdentifier

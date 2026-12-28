@@ -675,6 +675,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func performHotKey(_ id: ShortcutBindingID) {
+        WindowDiagnostics.shared.record("hotkey-fired", extra: [("binding", id.diagnosticName)])
         switch id {
         case .global(.launcher):
             #if DEBUG

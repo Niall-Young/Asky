@@ -6,6 +6,21 @@ import CoreGraphics
 final class WindowPresentation: NSObject {
     static let shared = WindowPresentation()
 
+    /// Only explicit requests to present UI may undo a launch/login hide or ⌘H.
+    /// Leave activation to the target: Launcher and capture must preserve the external app.
+    static func prepareForPresentation(
+        policy: NSApplication.ActivationPolicy = NSApp.activationPolicy(),
+        isHidden: Bool = NSApp.isHidden,
+        unhide: () -> Void = { NSApp.unhideWithoutActivation() }
+    ) -> Bool {
+        guard policy != .prohibited else { return false }
+        if isHidden {
+            WindowDiagnostics.shared.record("presentation-unhide")
+            unhide()
+        }
+        return true
+    }
+
     struct WindowListEntry {
         let windowNumber: Int
         let ownerPID: pid_t
@@ -158,6 +173,7 @@ final class WindowPresentation: NSObject {
     }
 
     func show(_ window: NSWindow, level: NSWindow.Level = .normal, reveal: ((NSWindow, CGFloat) -> Void)? = nil) {
+        guard Self.prepareForPresentation() else { return }
         cancelPendingReopen()
         let windowID = ObjectIdentifier(window)
         managedWindows.add(window)

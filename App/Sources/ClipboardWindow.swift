@@ -445,7 +445,7 @@ final class ClipboardController {
             hostCallbacks.toggle()
             return
         }
-        panel.isVisible ? hide() : show()
+        !NSApp.isHidden && panel.isVisible ? hide() : show()
     }
 
     private func handleBlur() {
@@ -565,6 +565,7 @@ final class ClipboardController {
             hostCallbacks.show(initialQuery)
             return
         }
+        guard WindowPresentation.prepareForPresentation() else { return }
         preparePanel(query: initialQuery)
         panel.level = .floating
         panel.orderFrontRegardless()

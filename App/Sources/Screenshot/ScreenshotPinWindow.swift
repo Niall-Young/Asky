@@ -915,6 +915,11 @@ private final class PinMenuActionBox: NSObject {
 }
 
 class ScreenshotPinPanel: NSPanel {
+    override func orderFrontRegardless() {
+        guard WindowPresentation.prepareForPresentation() else { return }
+        super.orderFrontRegardless()
+    }
+
     var onKeyChange: ((Bool) -> Void)?
     var onFrameDidMove: (() -> Void)?
 

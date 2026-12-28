@@ -54,5 +54,6 @@ if [[ -n "$pid" ]]; then
     verify_debug "$pid"
     osascript -l JavaScript -e "ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationWithProcessIdentifier($pid).activateWithOptions(2)"
 else
+    # Never add -j (launch hidden). For a background launch use -g alone with -n.
     open -n "$APP"
 fi

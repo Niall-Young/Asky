@@ -42,6 +42,12 @@ final class LauncherPanel: NSPanel {
         isReleasedWhenClosed = false
     }
 
+    // Mode switches (including hosted clipboard) can reuse an already ordered panel.
+    override func makeKeyAndOrderFront(_ sender: Any?) {
+        guard WindowPresentation.prepareForPresentation() else { return }
+        super.makeKeyAndOrderFront(sender)
+    }
+
     override func sendEvent(_ event: NSEvent) {
         if editingForm {
             if onActionKey(event) { return }
@@ -323,7 +329,7 @@ final class LauncherController {
     }
 
     func toggle() {
-        if isVisible {
+        if !NSApp.isHidden && isVisible {
             if presentation.isClipboard {
                 switchToSearch(preserveExistingSearchState: true, query: nil)
             } else if model.isWindowSearch || model.isDirectFilterSession {
@@ -332,12 +338,12 @@ final class LauncherController {
                 hide(preservingState: true)
             }
         } else {
-            show()
+            showSearch()
         }
     }
 
     func toggleClipboard() {
-        if isVisible {
+        if !NSApp.isHidden && isVisible {
             if presentation.isClipboard {
                 hide()
             } else {
@@ -349,7 +355,7 @@ final class LauncherController {
     }
 
     func toggleWindowSearch() {
-        if isVisible && !presentation.isClipboard && model.isWindowSearch {
+        if !NSApp.isHidden && isVisible && !presentation.isClipboard && model.isWindowSearch {
             hide()
         } else {
             showWindowSearch()
@@ -451,7 +457,7 @@ final class LauncherController {
     }
 
     func toggleMenuSearch() {
-        if isVisible && !presentation.isClipboard && model.isMenuSearch {
+        if !NSApp.isHidden && isVisible && !presentation.isClipboard && model.isMenuSearch {
             hide()
         } else {
             showMenuSearch()
@@ -477,7 +483,7 @@ final class LauncherController {
     }
 
     func toggleLauncherFilter(_ filter: LauncherFilter) {
-        if isVisible && !presentation.isClipboard && model.filter == filter {
+        if !NSApp.isHidden && isVisible && !presentation.isClipboard && model.filter == filter {
             hide()
         } else {
             showLauncherFilter(filter)
@@ -669,6 +675,7 @@ final class LauncherController {
     }
 
     private func present(mode: InitialMode, on targetScreen: NSScreen? = nil) {
+        guard NSApp.activationPolicy() != .prohibited else { return }
         LauncherPresentationTrace.record("show-request", panel: panel)
         let isFirstOpen = hosting == nil
         WindowDiagnostics.shared.record("launcher-show-start", window: panel, includeEvent: true, extra: [

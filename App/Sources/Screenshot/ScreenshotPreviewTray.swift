@@ -76,7 +76,7 @@ final class ScreenshotPreviewTrayController {
     }
 
     func show(item: ScreenshotPreviewItem, position: ScreenshotPreviewPosition, autoDismissSeconds: Double) {
-        guard position.isEnabled else { return }
+        guard position.isEnabled, WindowPresentation.prepareForPresentation() else { return }
         currentPosition = position
         // Keep the stack on its original display when the pointer follows a drag elsewhere.
         if entries.isEmpty {

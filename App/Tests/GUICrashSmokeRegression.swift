@@ -130,21 +130,30 @@ enum GUICrashSmokeRegression {
         for x in [0, 1279] {
             for y in [0, 719] { source.fill(CGRect(x: x, y: y, width: 1, height: 1)) }
         }
+        let p3 = CGContext(data: nil, width: 1280, height: 720, bitsPerComponent: 8, bytesPerRow: 0,
+                           space: CGColorSpace(name: CGColorSpace.displayP3)!,
+                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        p3.draw(source.makeImage()!, in: CGRect(x: 0, y: 0, width: 1280, height: 720))
+        let secondary = CapturedDisplayFrame(displayID: 2, screenFrame: bounds.offsetBy(dx: -640, dy: 180),
+                                              scaleFactor: 2, image: p3.makeImage()!, windows: [])
+        precondition(ScreenshotFrost(frame: secondary) != nil)
         let frame = CapturedDisplayFrame(displayID: 1, screenFrame: bounds, scaleFactor: 2,
                                          image: source.makeImage()!, windows: [])
-        let loupe = ScreenshotLoupe(format: .hsla, frame: frame)
-        for point in points {
-            let box = loupe.box(at: point, within: bounds)
-            let badge = ScreenshotLoupe.badgeRect(size: CGSize(width: 230, height: 27), rect: box,
-                                                   safe: bounds.insetBy(dx: 10, dy: 10), avoiding: box)
-            precondition(bounds.contains(box) && bounds.contains(badge) && !badge.intersects(box))
-            let output = bitmap()
-            output.scaleBy(x: 2, y: 2)
-            let black = SampledRGB(red: 0, green: 0, blue: 0)
-            loupe.draw(output, box: box, pointer: point, sample: black, cutout: .null)
-            let center = CGPoint(x: box.midX, y: box.maxY - 55)
-            precondition(ScreenshotImageEncoder.sampleColor(in: output.makeImage()!, at: center,
-                                                             screenFrame: bounds) == black)
+        for frame in [frame, secondary] {
+            let loupe = ScreenshotLoupe(format: .hsla, frame: frame)
+            for point in points {
+                let box = loupe.box(at: point, within: bounds)
+                let badge = ScreenshotLoupe.badgeRect(size: CGSize(width: 230, height: 27), rect: box,
+                                                       safe: bounds.insetBy(dx: 10, dy: 10), avoiding: box)
+                precondition(bounds.contains(box) && bounds.contains(badge) && !badge.intersects(box))
+                let output = bitmap()
+                output.scaleBy(x: 2, y: 2)
+                let black = SampledRGB(red: 0, green: 0, blue: 0)
+                let center = CGPoint(x: box.midX, y: box.maxY - 55)
+                loupe.draw(output, box: box, pointer: point, sample: black, cutout: .null)
+                precondition(ScreenshotImageEncoder.sampleColor(in: output.makeImage()!, at: center,
+                                                                 screenFrame: bounds) == black)
+            }
         }
     }
 
@@ -482,12 +491,139 @@ enum GUICrashSmokeRegression {
         print("  [PASS] SettingsView all \(SettingsTab.allCases.count) tabs + ChatMath + AppUpdater + Notepad + SettingsMultilineTextEditor")
     }
 
+    private static func checkHiddenRecorder() {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 40),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        var transitions: [Bool] = []
+        let field = HotKeyRecorderField(label: "", allowsPlainKey: false, onRecordingChange: { transitions.append($0) }) {
+            _, _, _ in preconditionFailure("Hiding must not apply a shortcut")
+        }
+        window.contentView = field
+        let click = NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                       windowNumber: window.windowNumber, context: nil, eventNumber: 1,
+                                       clickCount: 1, pressure: 1)!
+        field.mouseDown(with: click)
+        precondition(field.recording && transitions == [true] && !window.isVisible)
+        NotificationCenter.default.post(name: NSApplication.willHideNotification, object: NSApp)
+        NotificationCenter.default.post(name: NSApplication.willHideNotification, object: NSApp)
+        precondition(!field.recording && field.popover == nil && transitions == [true, false])
+        precondition(!NSApp.isActive && !window.isVisible)
+        print("  [PASS] Hiding while recording resumes global shortcuts exactly once")
+    }
+
+    private static func checkHiddenPresentation() throws {
+        // Model a hidden UIElement without changing the test process's real activation policy.
+        for policy: NSApplication.ActivationPolicy in [.accessory, .regular, .prohibited] {
+            for initiallyHidden in [false, true] {
+                var hidden = initiallyHidden
+                var wakes = 0
+                var orders = 0
+                for _ in 0..<2 {
+                    guard WindowPresentation.prepareForPresentation(policy: policy, isHidden: hidden, unhide: {
+                        precondition(hidden && policy != .prohibited)
+                        wakes += 1
+                        hidden = false
+                    }) else { continue }
+                    precondition(!hidden, "Unhide must precede ordering")
+                    orders += 1
+                }
+                precondition(wakes == (initiallyHidden && policy != .prohibited ? 1 : 0))
+                precondition(orders == (policy == .prohibited ? 0 : 2))
+            }
+        }
+
+        func assertOffscreen() {
+            precondition(NSApp.activationPolicy() == .prohibited && !NSApp.isActive)
+            precondition(NSApp.keyWindow == nil && !NSApp.windows.contains(where: \.isVisible))
+        }
+        assertOffscreen()
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-wake-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        precondition(app.keychain.isIsolated)
+        app.preferences.notepadEnabled = true
+        app.preferences.systemActionsEnabled = true
+        let presentation = WindowPresentation()
+        let launcher = LauncherController(model: LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false))
+        launcher.toggle()
+        launcher.toggleWindowSearch()
+        launcher.showSearch(query: "query")
+        launcher.toggleClipboard()
+        launcher.clipboard.show()
+        ClipboardController(app: app, pasteTargetProvider: { .unavailable }).show()
+        assertOffscreen()
+
+        let agent = AgentWindowController(model: AgentModel(app: app), presentation: presentation)
+        agent.showNewConversation()
+        agent.showPrefilling(prompt: "draft")
+        precondition(agent.hasLoadedWindow && !agent.isVisible)
+        let settings = SettingsWindowController(app: app)
+        settings.onOpenChange = { _ in preconditionFailure("Must not promote a prohibited process to regular") }
+        let window = settings.show(presentation: presentation)
+        precondition(!window.isVisible)
+        NotepadWindowController(app: app).showNewNote()
+        QuickActionPanel().show(keepingFocusOn: nil)
+        SystemActionsMenuBarController(app: app, statusItemProvider: { nil }, onOpenLauncherSystemActions: {}).toggle()
+        assertOffscreen()
+
+        let frame = CapturedDisplayFrame(displayID: 1, screenFrame: CGRect(x: -320, y: 0, width: 320, height: 240),
+                                         scaleFactor: 1, image: makeSampleImage(), windows: [])
+        let overlay = ScreenshotSelectionOverlaySession(
+            frames: [frame], mode: .standard, colorFormat: .hex, includeWindowShadow: false, includeCursor: false,
+            onEnterEditor: { _, _, _, _ in preconditionFailure() }, onComplete: { _ in preconditionFailure() }
+        )
+        overlay.present()
+        precondition(!ScreenshotSelectionOverlaySession.isOverlayVisible && overlay.windowIDs.isEmpty)
+        assertOffscreen()
+        print("  [PASS] Hidden presentation policy, repeated wake and prohibited controller paths")
+    }
+
+    private static func checkSuppressedSelection() {
+        final class Panel: ScreenshotOverlayPanel {
+            var orders = 0
+            var suppressed = true
+            var ordered = false
+            var becameKey = false
+            override var isVisible: Bool { ordered }
+            override var isKeyWindow: Bool { ordered && becameKey }
+            override func orderFrontRegardless() {
+                orders += 1
+                ordered = !suppressed
+            }
+            override func makeKeyAndOrderFront(_ sender: Any?) {
+                orderFrontRegardless()
+                becameKey = ordered
+            }
+            override func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {
+                precondition(place == .out)
+            }
+        }
+        let left = Panel(contentRect: CGRect(x: -320, y: 0, width: 320, height: 240))
+        let right = Panel(contentRect: CGRect(x: 0, y: 0, width: 320, height: 240))
+        func verify() -> Bool {
+            ScreenshotSelectionOverlaySession.verifyPresentation(of: [left, right], target: left)
+        }
+        precondition(!verify() && left.orders == 1 && right.orders == 1, "Bound a failed retry")
+        left.suppressed = false
+        right.suppressed = false
+        right.ordered = true
+        defer { left.ordered = false; right.ordered = false }
+        precondition(verify() && left.isKeyWindow && right.isVisible && !right.isKeyWindow)
+        precondition(left.orders == 2 && right.orders == 1)
+        precondition(verify() && left.orders == 2 && right.orders == 1, "Do not reorder healthy panels")
+        print("  [PASS] Dual-display selection retries once and preserves the pointer display")
+    }
+
     static func main() {
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
         Task { @MainActor in
             do {
                 print("Running GUICrashSmokeRegression...")
+                checkHiddenRecorder()
+                try checkHiddenPresentation()
+                checkSuppressedSelection()
                 checkScreenshotOverlayDrawing()
                 checkLoupeEdges()
                 checkScreenshotFrost()
@@ -495,6 +631,8 @@ enum GUICrashSmokeRegression {
                 checkChatMarkdownStress()
                 try checkPluginFieldsRecursion()
                 try checkSettingsAllTabsAndSurfaces()
+                precondition(NSApp.activationPolicy() == .prohibited && !NSApp.isActive)
+                precondition(!NSApp.windows.contains(where: \.isVisible))
                 precondition(Keychain.systemOperationCount == 0)
                 print("PASS: GUICrashSmokeRegression completed with 0 crashes")
                 exit(0)

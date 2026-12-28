@@ -93,6 +93,8 @@ final class SettingsWindowController {
         }
         WindowDiagnostics.shared.record("open-settings", window: target, includeEvent: true,
                                         includeStack: true, extra: [("created", created ? "1" : "0")])
+        // Opening Settings normally promotes the app to .regular. Keep test processes offscreen.
+        guard WindowPresentation.prepareForPresentation() else { return target }
         onOpenChange?(true)
         presentation.show(target)
         return target

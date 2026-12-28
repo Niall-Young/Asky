@@ -7,7 +7,7 @@ enum AccessibilityAlertPresenter {
     private static var isPresenting = false
 
     static func present(for app: AppModel, message: String = L10n.text("窗口操作需要辅助功能权限，请在系统设置中允许 Asky")) async {
-        guard !isPresenting else { return }
+        guard !isPresenting, WindowPresentation.prepareForPresentation() else { return }
         let now = ContinuousClock.now
         if let lastPrompt, lastPrompt.duration(to: now) < .seconds(3) { return }
         lastPrompt = now

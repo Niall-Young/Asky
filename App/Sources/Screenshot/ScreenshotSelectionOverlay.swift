@@ -136,7 +136,11 @@ final class ScreenshotSelectionOverlaySession {
     }
 
     func present() {
-        guard !isPresented, !isCompleted else { return }
+        guard !isPresented, !isCompleted, !frames.isEmpty else { return }
+        let onscreen = WindowPresentation.prepareForPresentation()
+        let targets = frames.map { makePanel($0.screenFrame) }
+        // Only injected test doubles that intercept ordering and key requests can run offscreen.
+        guard onscreen || targets.allSatisfy(\.isOffscreenTestPanel) else { return }
         if let currentKey = NSApp.keyWindow, !(currentKey is ScreenshotOverlayPanel) {
             previousKeyWindow = currentKey
         }
@@ -145,8 +149,7 @@ final class ScreenshotSelectionOverlaySession {
         Self.visibleOverlaySessionCount += 1
         let pointer = NSEvent.mouseLocation
 
-        for frame in frames {
-            let panel = makePanel(frame.screenFrame)
+        for (frame, panel) in zip(frames, targets) {
             let canvas = ScreenshotOverlayCanvasView(
                 frame: CGRect(origin: .zero, size: frame.screenFrame.size),
                 displayFrame: frame,
@@ -199,16 +202,33 @@ final class ScreenshotSelectionOverlaySession {
             canvasViews[frame.displayID] = canvas
 
             if frame.screenFrame.contains(pointer) {
-                panel.makeKey()
                 canvas.updatePointerFromGlobal(pointer)
             }
         }
 
-        if panels.first(where: \.isKeyWindow) == nil {
-            panels.first?.makeKey()
+        // Order both displays before requesting key focus. A later order on the other
+        // display must not supersede the panel under the pointer.
+        let target = targets.first { $0.frame.contains(pointer) } ?? targets[0]
+        target.makeKey()
+        if onscreen {
+            guard Self.verifyPresentation(of: targets, target: target) else { finish(.cancel); return }
+            NSCursor.crosshair.set()
         }
-        NSCursor.crosshair.set()
         installKeyMonitor()
+    }
+
+    static func verifyPresentation(of panels: [ScreenshotOverlayPanel], target: ScreenshotOverlayPanel) -> Bool {
+        if !target.isKeyWindow || panels.contains(where: { !$0.isVisible }) {
+            WindowDiagnostics.shared.record("selection-reorder", window: target)
+            // One synchronous retry only. Never resurrect a session after focus/Space loss.
+            for panel in panels where panel !== target && !panel.isVisible { panel.orderFrontRegardless() }
+            target.makeKeyAndOrderFront(nil)
+        }
+        let visible = panels.filter(\.isVisible).count
+        WindowDiagnostics.shared.record("selection-present", window: target, extra: [
+            ("panels", "\(panels.count)"), ("visible", "\(visible)"),
+        ])
+        return visible > 0
     }
 
     private func installKeyMonitor() {
@@ -239,6 +259,7 @@ final class ScreenshotSelectionOverlaySession {
                     } else if name == NSApplication.didResignActiveNotification, self.isReturningFromEditor {
                         return
                     }
+                    WindowDiagnostics.shared.record("selection-focus-loss", extra: [("notification", name.rawValue)])
                     self.cancelAfterFocusLoss()
                 }
             }
@@ -281,7 +302,7 @@ final class ScreenshotSelectionOverlaySession {
         for canvas in canvasViews.values { canvas.deactivate() }
         for panel in panels { panel.orderOut(nil) }
         // This session still owns its panels and remains counted until dismissal.
-        NSCursor.arrow.set()
+        if NSApp.activationPolicy() != .prohibited { NSCursor.arrow.set() }
     }
 
     func resumeFromEditor(with artwork: ScreenshotArtwork) {
@@ -359,7 +380,7 @@ final class ScreenshotSelectionOverlaySession {
     }
 
     private func restoreStandardCursor() {
-        guard Self.activeSessionCount == 0 else { return }
+        guard Self.activeSessionCount == 0, NSApp.activationPolicy() != .prohibited else { return }
         NSCursor.arrow.set()
         for window in NSApp.windows where window.isVisible {
             if let contentView = window.contentView {
@@ -763,6 +784,8 @@ final class ScreenshotSelectionOverlaySession {
 // MARK: - Borderless Frozen Overlay Panel
 
 class ScreenshotOverlayPanel: NSPanel {
+    var isOffscreenTestPanel: Bool { false }
+
     init(contentRect: CGRect) {
         super.init(
             contentRect: contentRect,

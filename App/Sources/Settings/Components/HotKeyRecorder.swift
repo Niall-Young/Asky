@@ -368,6 +368,8 @@ final class HotKeyRecorderField: NSView {
         popoverState.liveModifiers = Self.modifierSymbols(for: NSEvent.modifierFlags)
         popoverState.rejectedTokens = []
         popoverState.errorMessage = nil
+        NotificationCenter.default.addObserver(self, selector: #selector(applicationWillHide),
+                                               name: NSApplication.willHideNotification, object: NSApp)
         onRecordingChange?(true)
         onVisualStateChange?(true, false)
         return true
@@ -381,7 +383,15 @@ final class HotKeyRecorderField: NSView {
         return super.resignFirstResponder()
     }
 
+    // AppKit may retain the window's first responder across a hide. Never leave
+    // global shortcuts unregistered while the recorder is inaccessible.
+    @objc private func applicationWillHide() {
+        if window?.firstResponder === self { window?.makeFirstResponder(nil) }
+        if recording { endRecording() }
+    }
+
     private func endRecording() {
+        NotificationCenter.default.removeObserver(self, name: NSApplication.willHideNotification, object: NSApp)
         let wasRecording = recording
         recording = false
         rejectedMessage = nil

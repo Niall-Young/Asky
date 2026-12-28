@@ -97,7 +97,7 @@ final class VoiceBottomOverlayWindow: VoicePresentation {
     }
 
     func showListening(_ controller: VoiceInputController) {
-        guard controller.origin == .globalDirect,
+        guard controller.origin == .globalDirect, WindowPresentation.prepareForPresentation(),
               let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
         else { return }
         let bounds = screen.frame
