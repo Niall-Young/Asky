@@ -43,6 +43,149 @@ private final class ComposerDrag: NSObject, NSDraggingInfo {
 
 @main @MainActor
 enum ComposerModelRegression {
+    static func checkEffortShortcuts(app: AppModel, adjustable: ModelProfile, fixed: ModelProfile) async throws {
+        let model = AgentModel(app: app)
+        // Check the single-option local case before mounting any view that could probe a provider.
+        var single = adjustable.configuration
+        single.localProvider = .codex
+        single.localEfforts = [.medium]
+        app.modelConfiguration = single
+        let revision = app.modelConfigurationRevision
+        model.stepReasoningEffort(by: 1)
+        model.stepReasoningEffort(by: -1)
+        precondition(model.reasoningEffort == .medium && app.modelConfigurationRevision == revision)
+
+        app.modelProfileCatalog = ModelProfileCatalog(profiles: [adjustable, fixed], activeID: adjustable.id)
+        let controller = AgentWindowController(model: model, presentation: WindowPresentation())
+        controller.prewarmIfNeeded()
+        defer {
+            model.prefillDraft("")
+            controller.releaseIfIdle()
+        }
+        let window = controller.window!
+        func settle() async throws {
+            window.contentView?.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(100))
+            window.contentView?.layoutSubtreeIfNeeded()
+            precondition(NSApp.activationPolicy() == .prohibited && !NSApp.isActive && NSApp.keyWindow == nil)
+            precondition(!NSApp.windows.contains(where: \.isVisible) && Keychain.systemOperationCount == 0)
+        }
+        try await settle()
+        guard let editor = window.initialFirstResponder as? ComposerTextView,
+              window.makeFirstResponder(editor) else { fatalError("Missing live composer") }
+        func triggerValue() -> String? {
+            var visited = Set<ObjectIdentifier>()
+            func walk(_ node: NSObject) -> String? {
+                guard visited.insert(ObjectIdentifier(node)).inserted else { return nil }
+                func read(_ selector: Selector) -> AnyObject? {
+                    guard node.responds(to: selector) else { return nil }
+                    return node.perform(selector)?.takeUnretainedValue()
+                }
+                // SwiftUI propagates the composer shell's identifier to its children.
+                let label = read(#selector(NSAccessibilityProtocol.accessibilityLabel)) as? String
+                if label == NSLocalizedString("思考强度", comment: ""),
+                   let value = read(#selector(NSAccessibilityProtocol.accessibilityValue)) as? String {
+                    return value
+                }
+                for child in read(#selector(NSAccessibilityProtocol.accessibilityChildren)) as? [NSObject] ?? [] {
+                    if let match = walk(child) { return match }
+                }
+                if let view = node as? NSView {
+                    for child in view.subviews {
+                        if let match = walk(child) { return match }
+                    }
+                }
+                return nil
+            }
+            return walk(window.contentView!)
+        }
+        func arrow(_ up: Bool, _ flags: NSEvent.ModifierFlags = [.control, .shift], repeatKey: Bool = false) -> NSEvent {
+            let key = up ? "\u{f700}" : "\u{f701}"
+            return NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags.union([.function, .numericPad]),
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: repeatKey,
+                keyCode: up ? 126 : 125)!
+        }
+        func press(_ up: Bool, expecting expected: ReasoningEffort?, repeated: Bool = false) async throws {
+            let draft = model.draft
+            let selection = editor.selectedRanges
+            let revision = app.modelConfigurationRevision
+            let previous = model.reasoningEffort
+            precondition(window.firstResponder === editor && editor.string == draft)
+            window.sendEvent(arrow(up, repeatKey: repeated))
+            try await settle()
+            precondition(window.firstResponder === editor && editor.string == draft && model.draft == draft)
+            precondition(editor.selectedRanges == selection && model.reasoningEffort == expected)
+            precondition(app.modelConfigurationRevision == revision + (previous == expected ? 0 : 1))
+            if let expected {
+                let value = triggerValue()
+                precondition(value?.hasSuffix("\n" + expected.localizedTitle) == true, "Unexpected effort label \(String(describing: value))")
+            } else {
+                precondition(triggerValue() == nil)
+            }
+        }
+        // DeepSeek skips medium and xhigh. Repeats must stay at both ends without a settings write.
+        for draft in ["", "第一行\n第二行\n第三行"] {
+            model.prefillDraft(draft)
+            try await settle()
+            if !draft.isEmpty {
+                for up in [true, false] {
+                    for flags: NSEvent.ModifierFlags in [[], .shift, .option, .command] {
+                        editor.setSelectedRange(NSRange(location: 6, length: 0))
+                        window.sendEvent(arrow(up, flags))
+                        let range = editor.selectedRange()
+                        precondition(flags == .shift ? range.length > 0 : range.length == 0 && range.location != 6)
+                        precondition(model.reasoningEffort == .off && editor.string == draft)
+                    }
+                }
+                editor.setSelectedRange(NSRange(location: 2, length: 6))
+            }
+            try await press(true, expecting: .low)
+            try await press(true, expecting: .high)
+            try await press(true, expecting: .max)
+            try await press(true, expecting: .max, repeated: true)
+            try await press(false, expecting: .high)
+            try await press(false, expecting: .low)
+            try await press(false, expecting: .off)
+            try await press(false, expecting: .off, repeated: true)
+        }
+        model.prefillDraft("正文")
+        try await settle()
+        editor.setSelectedRange(NSRange(location: 1, length: 0))
+        try await press(true, expecting: .low)
+        editor.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0), replacementRange: editor.selectedRange())
+        precondition(editor.hasMarkedText())
+        for up in [true, false] {
+            precondition(!window.performKeyEquivalent(with: arrow(up)))
+            precondition(editor.hasMarkedText() && model.reasoningEffort == .low)
+        }
+        editor.unmarkText()
+        try await settle()
+
+        let coordinator = app.shortcutCoordinator
+        for modifiers: UInt32 in [0, 512, 2048, 256] {
+            precondition(coordinator.applyLocal(.increaseReasoningEffort, code: 126, modifiers: modifiers,
+                                                label: "↑") != .accepted)
+        }
+        let down = app.preferences.shortcut(.decreaseReasoningEffort)
+        precondition(coordinator.applyLocal(.increaseReasoningEffort, code: down.code, modifiers: down.modifiers,
+                                            label: down.label) != .accepted)
+        precondition(coordinator.applyLocal(.increaseReasoningEffort, code: 126, modifiers: 6144, label: "⌃⌥ ↑") == .accepted)
+        precondition(!window.performKeyEquivalent(with: arrow(true)))
+        precondition(window.performKeyEquivalent(with: arrow(true, [.control, .option])))
+        precondition(model.reasoningEffort == .high)
+        precondition(coordinator.resetLocal(.increaseReasoningEffort) == .accepted)
+        precondition(window.makeFirstResponder(nil) && window.firstResponder !== editor)
+        precondition(window.performKeyEquivalent(with: arrow(true)) && model.reasoningEffort == .max)
+        precondition(window.makeFirstResponder(editor))
+        await model.switchModel(to: fixed.id)
+        try await settle()
+        precondition(model.modelCatalog.activeID == fixed.id && model.reasoningEffort == nil)
+        try await press(true, expecting: nil)
+        try await press(false, expecting: nil)
+        print("Offscreen effort shortcuts passed with native selection, IME, remapping, clamping and live labels")
+    }
+
     static func checkEffortTrack(model: AgentModel, profile: ModelProfile) async throws {
         let endpoint = ReasoningEffortMenu.trackWidth - ReasoningEffortMenu.endCapRadius
         for count in [2, 5] {
@@ -128,9 +271,12 @@ enum ComposerModelRegression {
 
     static func main() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
+        NSApp.finishLaunching()
+        AXUIElementSetAttributeValue(AXUIElementCreateApplication(getpid()), "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
+        precondition(app.keychain.isIsolated)
         let model = AgentModel(app: app)
         let profiles = ModelProviderPreset.all.flatMap { preset in
             preset.models.map { name in
@@ -141,6 +287,7 @@ enum ComposerModelRegression {
         let glm = profiles.first { $0.provider == "glm" }!
         let fixed = profiles.first { $0.provider == "openai" }!
         let deepSeek = profiles.filter { $0.provider == "deepseek" }
+        try await checkEffortShortcuts(app: app, adjustable: deepSeek[0], fixed: fixed)
         precondition(glm.menuTitle == "GLM 5.3 Flash")
         precondition(deepSeek.map(\.menuTitle) == ["DeepSeek Flash", "DeepSeek V4 Pro"])
         precondition(profiles.first { $0.configuration.modelName == "MiniMax-M3.1-Flash" }?.menuTitle == "MiniMax 3.1 Flash")
@@ -584,6 +731,7 @@ enum ComposerModelRegression {
         let adjacent = ChatItem(id: "pair", kind: .user, text: "\n查看", capabilityTags: [first, second])
         precondition(adjacent.copyableText == "@" + first.title + "@" + second.title + "\n查看")
 
+        precondition(Keychain.systemOperationCount == 0 && !NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
         print("Offscreen composer model checks passed, compact size \(size)")
     }
 }

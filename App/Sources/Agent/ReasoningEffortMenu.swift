@@ -101,6 +101,15 @@ struct ReasoningEffortPicker: View {
     @Binding var showing: Bool
     var isHiddenForOverlay: Bool = false
 
+    private func help(for active: ModelProfile) -> String {
+        guard active.configuration.availableEfforts.count > 1 else { return active.menuDetails }
+        let actions: [LocalShortcutAction] = [.increaseReasoningEffort, .decreaseReasoningEffort]
+        let hints = actions.map { action in
+            NSLocalizedString(action.title, comment: "") + "  " + model.shortcutPreferences.shortcut(action).label
+        }
+        return ([active.menuDetails] + hints).joined(separator: "\n")
+    }
+
     var body: some View {
         let catalog = model.modelCatalog
         if let active = catalog.activeProfile {
@@ -115,7 +124,7 @@ struct ReasoningEffortPicker: View {
                     .actionArrowCursor()
                     .opacity(isHiddenForOverlay ? 0 : 1)
                     .allowsHitTesting(!isHiddenForOverlay)
-                    .help(active.menuDetails)
+                    .help(help(for: active))
                     .accessibilityLabel(NSLocalizedString("思考强度", comment: ""))
                     .accessibilityValue(active.menuDetails + "\n" + effort.localizedTitle)
                     .anchorPreference(key: ReasoningEffortMenuAnchorKey.self, value: .bounds) { $0 }

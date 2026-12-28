@@ -1,4 +1,5 @@
 import AppKit
+import LocalStore
 import SwiftUI
 import Theme
 import ToolService
@@ -88,6 +89,24 @@ enum SettingsCellRegression {
                        commands.upperBound - divider[0] - 1, cards[3].count]
         print("\(scheme) switch, status, panel, command, picker + button: \(heights) px")
         precondition(heights.allSatisfy { $0 == Int(SettingsMetrics.singleLineRowHeight * 2) }, "Unexpected row heights: \(heights)")
+
+        let shortcuts = SettingsForm {
+            ShortcutsSettingsView(app: app).agentSection
+        }
+        .environment(\.isShortcutsSettingsPage, true)
+        .frame(width: SettingsMetrics.detailMinimumWidth, height: 240)
+        let chat = try await snapshot("chat-shortcuts", scheme, shortcuts)
+        let background = chat.colorAt(x: 0, y: 10)!.redComponent
+        let card = (0..<chat.pixelsHigh).filter {
+            abs(chat.colorAt(x: inset, y: $0)!.redComponent - background) > 0.015
+        }
+        let row = Int(SettingsMetrics.singleLineRowHeight * 2)
+        precondition(card.count == 3 * row + 2, "Unexpected chat shortcuts height: \(card.count) px")
+        for offset in [row, 2 * row + 1] {
+            let y = card[offset]
+            precondition(abs(chat.colorAt(x: gap, y: y)!.redComponent - chat.colorAt(x: inset, y: y)!.redComponent) > 0.02)
+        }
+        print("\(scheme) chat shortcuts: three \(row) px rows")
     }
 
     static func main() async throws {
@@ -95,6 +114,7 @@ enum SettingsCellRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
+        precondition(app.keychain.isIsolated)
         let width = SettingsMetrics.detailMinimumWidth - 2 * SettingsMetrics.contentHorizontalPadding
         let room = WindowRoom(name: "工作空间", items: [
             WindowRoomItem(bundleIdentifier: "com.apple.Safari", applicationName: "Safari", placement: .preset(.leftHalf)),
@@ -165,6 +185,7 @@ enum SettingsCellRegression {
                 SettingsRowLabel(title: longTitle)
             }, rowWidth: 222)
         }
+        precondition(Keychain.systemOperationCount == 0)
         print("Settings row icons align with the first title line in both appearances")
     }
 }

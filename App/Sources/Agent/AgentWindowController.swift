@@ -6,6 +6,7 @@ import Theme
 import ToolService
 
 final class AgentWindow: NSWindow {
+    weak var model: AgentModel?
     private weak var composerTextView: NSTextView?
     private var onComposerFocusApplied: () -> Void = {}
     private var onResetToolbarPointerState: () -> Void = {}
@@ -54,7 +55,28 @@ final class AgentWindow: NSWindow {
         super.orderOut(sender)
     }
 
+    // AppKit may try a key equivalent first or deliver the arrow straight to the text view.
+    private func handleEffortShortcut(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, let model,
+              (firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
+        let shortcuts = model.shortcutPreferences
+        if shortcuts.shortcut(.increaseReasoningEffort).matches(event) {
+            model.stepReasoningEffort(by: 1)
+        } else if shortcuts.shortcut(.decreaseReasoningEffort).matches(event) {
+            model.stepReasoningEffort(by: -1)
+        } else {
+            return false
+        }
+        // Consume even at an endpoint or on a model without adjustable effort.
+        return true
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        handleEffortShortcut(event) || super.performKeyEquivalent(with: event)
+    }
+
     override func sendEvent(_ event: NSEvent) {
+        if handleEffortShortcut(event) { return }
         endEditingIfOutsideClick(event)
         super.sendEvent(event)
     }
@@ -104,6 +126,7 @@ final class AgentWindowController {
                                              height: WindowMetrics.agentInitialSize.height),
                          styleMask: [.borderless, .miniaturizable, .fullSizeContentView],
                          backing: .buffered, defer: true)
+        w.model = model
         w.title = "Asky AI"
         w.hasShadow = true
         w.titlebarAppearsTransparent = true
