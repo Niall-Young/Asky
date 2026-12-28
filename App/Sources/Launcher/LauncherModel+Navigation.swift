@@ -81,28 +81,25 @@ extension LauncherModel {
     static let defaultExpandedAppLimit = 8
 
     func move(_ delta: Int) {
-        func destination(_ current: Int, count: Int) -> Int {
-            if delta == -1 && current == 0 { return count - 1 }
-            if delta == 1 && current == count - 1 { return 0 }
-            return current + min(max(delta, -current), count - 1 - current)
-        }
         if isActionsMenuPresented {
             let count = filteredSecondaryActions.count
-            guard count > 0 else {
-                actionSelection = 0
-                return
+            if let next = MenuSelectionNavigation.clampedIndex(current: actionSelection, count: count, delta: delta),
+               next != actionSelection {
+                actionSelection = next
+                actionNavigation.revealFromKeyboard(next)
             }
-            actionSelection = destination(actionSelection, count: count)
-            actionScrollRevision &+= 1
             return
         }
         guard !results.isEmpty else { return }
         if let sections = groupedResultSections {
             let order = sections.groups.flatMap(\.indices)
-            guard let position = order.firstIndex(of: selection) else { return }
-            selection = order[destination(position, count: order.count)]
-        } else {
-            selection = destination(selection, count: results.count)
+            guard let position = order.firstIndex(of: selection),
+                  let next = MenuSelectionNavigation.clampedIndex(current: position, count: order.count, delta: delta),
+                  next != position else { return }
+            selection = order[next]
+        } else if let next = MenuSelectionNavigation.clampedIndex(current: selection, count: results.count, delta: delta),
+                  next != selection {
+            selection = next
         }
     }
 
@@ -145,6 +142,11 @@ extension LauncherModel {
             menuSearchOpenedDirectly = false
         }
         if value != filter { filterOpenedDirectly = false }
+        if value != .scriptHistory {
+            scriptHistoryReturn = nil
+            scriptHistoryRecords = []
+            scriptHistoryRows = []
+        }
         if value != .snippets { snippetRows = [] }
         if value != .notepadSearch { notepadSearchRows = [] }
         if value != filter { selectedTags.removeAll() }
@@ -208,6 +210,15 @@ extension LauncherModel {
             return
         }
         guard hasScope else { return }
+        if filter == .scriptHistory {
+            if let previous = scriptHistoryReturn {
+                setFilter(.scriptSearch, query: previous.query)
+                selection = min(previous.selection, max(0, results.count - 1))
+                filterOpenedDirectly = previous.direct
+            } else if filterOpenedDirectly { onHide() }
+            else { setFilter(.all, query: "") }
+            return
+        }
         if isBrowserHistoryScope {
             inputState.replaceRawQuery("", keywords: app.keywords)
             update()
@@ -267,7 +278,7 @@ extension LauncherModel {
         guard showsBackButton else { return }
         typeMenu.close()
         closeActionsMenu()
-        if isClipboardScope || pluginScope != nil || isBrowserHistoryScope {
+        if filter == .scriptHistory || isClipboardScope || pluginScope != nil || isBrowserHistoryScope {
             leaveCommand()
         } else if let previous = folderStack.popLast() {
             if folderStack.isEmpty && filter == .all { fileType = .all }
@@ -622,6 +633,8 @@ extension LauncherModel {
             AppModel.commandAliases(for: id)
         case "clipboard":
             ["clipboard", "clipboard history", "search clipboard"]
+        case "script-history":
+            ["script run history", "脚本历史"]
         case "script-search":
             ["search script commands", "scripts", "搜索脚本"]
         case "shortcuts":

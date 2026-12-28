@@ -514,6 +514,7 @@ public enum FTSQuery {
 public final class LocalStore: Sendable {
     public let db: Database
     public let root: URL
+    public let scriptRunHistory: ScriptRunHistoryStore
     private let settingsRev = OSAllocatedUnfairLock<UInt64>(initialState: 0)
     public var settingsRevision: UInt64 { settingsRev.withLock { $0 } }
 
@@ -523,6 +524,7 @@ public final class LocalStore: Sendable {
 
     public init(root: URL) throws {
         self.root = root
+        scriptRunHistory = ScriptRunHistoryStore(root: root)
         if root.standardizedFileURL.path == Self.defaultRoot.standardizedFileURL.path {
             let attributes: [FileAttributeKey: Any] = [.posixPermissions: 0o700]
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: attributes)
@@ -538,6 +540,7 @@ public final class LocalStore: Sendable {
     /// In-memory store for tests.
     public init(inMemoryWithRoot root: URL) throws {
         self.root = root
+        scriptRunHistory = ScriptRunHistoryStore(root: root)
         db = try Database(path: ":memory:")
         try Schema.migrate(db)
     }

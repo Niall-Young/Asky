@@ -156,8 +156,7 @@ final class ClipboardController {
         }
     }
     var actionSelection = 0
-    /// Bumped only by keyboard navigation, so a row the pointer highlights never scrolls the menu.
-    var actionScrollRevision = 0
+    var actionNavigation = MoreActionsNavigation()
     var actionSearchQuery = "" {
         didSet { if actionSearchQuery != oldValue { actionSelection = 0 } }
     }
@@ -800,8 +799,11 @@ final class ClipboardController {
         if matches(.clipboardUp) || matches(.clipboardDown) {
             let delta = matches(.clipboardUp) ? -1 : 1
             if isActionsMenuPresented {
-                actionSelection = max(0, min(actionSelection + delta, actionKinds.count - 1))
-                actionScrollRevision &+= 1
+                if let next = MenuSelectionNavigation.clampedIndex(current: actionSelection, count: actionKinds.count, delta: delta),
+                   next != actionSelection {
+                    actionSelection = next
+                    actionNavigation.revealFromKeyboard(next)
+                }
             }
             else { moveSelection(delta) }
             return true
@@ -1428,7 +1430,7 @@ private struct ClipboardMorphingActions: View {
             SearchableActionsMenu(
                 query: $controller.actionSearchQuery, isPresented: controller.isActionsMenuPresented,
                 height: menuHeight, listHeight: MoreActionsLayout.flatListHeight(count: kinds.count),
-                scrollRevision: controller.actionScrollRevision, highlightedRow: { controller.actionSelection },
+                navigation: controller.actionNavigation,
                 lastID: kinds.indices.last, identifier: "clipboard-actions"
             ) {
                 ClipboardActionsMenu(controller: controller)
@@ -1441,7 +1443,6 @@ private struct ClipboardMorphingActions: View {
 private struct ClipboardActionsMenu: View {
     @Bindable var controller: ClipboardController
     @Environment(\.colorScheme) private var scheme
-    @State private var hoverGate = PointerHoverGate()
 
     var body: some View {
         VStack(spacing: 4) {
@@ -1459,7 +1460,7 @@ private struct ClipboardActionsMenu: View {
                 .background(controller.actionSelection == index ? ThemeColor.kInteractionHover.color(for: scheme) : Color.clear,
                             in: RoundedRectangle(cornerRadius: 10))
                 .focusable(false)
-                .onHover { if $0, hoverGate.allowsHover() { controller.actionSelection = index } }
+                .background(MoreActionPointer(index: index, selection: $controller.actionSelection))
                 .id(MoreActionsRowID(index))
                 .accessibilityIdentifier("clipboard-action-\(index)")
                 .accessibilityAddTraits(controller.actionSelection == index ? .isSelected : [])
@@ -1469,9 +1470,6 @@ private struct ClipboardActionsMenu: View {
         .padding(.bottom, 6)
         .foregroundStyle(ThemeColor.kText)
         .accessibilityIdentifier("clipboard-actions-menu")
-        // Rows appearing or moving under a resting pointer are not pointer movement.
-        .onChange(of: controller.isActionsMenuPresented) { _, _ in hoverGate.reset() }
-        .onChange(of: controller.actionSearchQuery) { _, _ in hoverGate.reset() }
     }
 }
 

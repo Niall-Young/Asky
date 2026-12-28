@@ -5,6 +5,7 @@ import os
 
 public enum ScriptTool: String, Sendable {
     case list = "scripts_list"
+    case run = "scripts_run"
     case create = "scripts_create"
     case update = "scripts_update"
 
@@ -12,7 +13,7 @@ public enum ScriptTool: String, Sendable {
     @TaskLocal package static var approvedPreview: ConfirmationPreview?
 
     public static func requiresApproval(_ name: String) -> Bool {
-        name == create.rawValue || name == update.rawValue
+        name == create.rawValue || name == update.rawValue || name == run.rawValue
     }
 }
 

@@ -58,7 +58,8 @@ final class QuicklinkApplicationMenu {
         switch event.keyCode {
         case 125, 126:
             let delta = event.keyCode == 125 ? 1 : -1
-            if let next = MenuSelectionNavigation.clampedID(in: results, id: \.id, current: highlighted, delta: delta) {
+            if let next = MenuSelectionNavigation.clampedID(in: results, id: \.id, current: highlighted, delta: delta),
+               next != highlighted {
                 highlighted = next
                 scrollRevision &+= 1
             }

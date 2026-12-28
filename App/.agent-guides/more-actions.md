@@ -8,6 +8,8 @@ For tables and other rich content blocks, use `ChatRichBlockActionBar` with Prev
 
 Use `SearchableActionsMenu` only in the Launcher, including its secondary pages, Clipboard History and Quick Preview. Pin search below the scrolling actions and cap the menu at 350 × 280 pt within the window.
 
+E40 guards the shared More list. Use deterministic action IDs and `MoreActionPointer` for motion-only highlights. Only a changed, clamped keyboard target or a search reset may scroll the list. Keep vertical elasticity off and size the viewport independently of fades and indicators. Run `python3 App/Tests/run-launcher-window-regression.py --menu-scroll` after a Debug build to check partial rows, wheel motion, repeated arrows at both ends and idle offsets offscreen.
+
 Keep Settings and AI chat “更多操作” menus compact and free of search fields. Fit Settings menus to their actions and use `AgentMenuLayout` for chat bubbles. In the shared preview window, enable action search only for previews opened from the Launcher.
 
 Use `SettingsRowActions` throughout Settings. Count only enabled actions, ignoring dividers. Show no control for zero actions, a direct icon button for one, and “更多操作” for two or more. In Configured Providers, keep “更多操作” even when Delete is the only action. In command rows, reveal either control only on row hover, while editing, or when the control has keyboard focus. Reserve its space while hidden. Rows that need no row action (快捷指令, 系统设置, Asky 设置) pass no actions at all.

@@ -351,6 +351,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.onLauncherPopToRootBehaviorChange = { [weak self] in
             self?.launcher.refreshPopToRootSchedule()
         }
+        model.onOpenScriptHistory = { [weak self] in self?.launcher.showLauncherFilter(.scriptHistory) }
         model.onOpenLauncherForm = { [weak self] form in
             guard let self else { return }
             self.launcher.expireSuspendedSessionIfNeeded()

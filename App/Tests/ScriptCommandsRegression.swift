@@ -21,6 +21,7 @@ enum ScriptCommandsRegression {
             return
         }
         try await interactionChecks(app)
+        try await historyChecks(app)
         let item = ScriptCommand(title: "解析网址", script: """
             import sys
             from urllib.parse import urlsplit
@@ -114,13 +115,17 @@ enum ScriptCommandsRegression {
             }
             editors.append(forms)
             launcher.append(try await launcherChecks(app, item, scheme))
-            browsers.append(try await browserChecks(app, item: item, scheme: scheme))
+            let browser = try await browserChecks(app, item: item, scheme: scheme)
+            checkInformationStripes(browser[1], scheme: scheme)
+            browsers.append(browser)
         }
         try save(Array(zip(browsers[0], browsers[1])).map { [$0.0, $0.1] },
                  to: target.appending(path: "launcher-script-browser-light-dark@2x.png"))
         try save([pages], to: target.appending(path: "settings-script-commands-light-dark@2x.png"))
+        try save([pages], to: target.appending(path: "settings-script-commands-with-scrh-light-dark@2x.png"))
         try save(Array(zip(editors[0], editors[1])).map { [$0.0, $0.1] },
                  to: target.appending(path: "launcher-script-form-light-dark@2x.png"))
+        try await keywordChecks(app, target: target)
         precondition(Keychain.systemOperationCount == 0)
         try save(Array(zip(launcher[0], launcher[1])).map { [$0.0, $0.1] },
                  to: target.appending(path: "launcher-script-run-light-dark@2x.png"))
@@ -284,6 +289,48 @@ enum ScriptCommandsRegression {
         return [createRow, search, input, panel]
     }
 
+    static func keywordChecks(_ app: AppModel, target: URL) async throws {
+        let script = ScriptCommand(title: "sa'da", script: "echo hello")
+        let plain = ScriptCommand(title: "查看日期", script: "date")
+        try app.scriptStore.replaceAll([script, plain])
+        app.reloadScriptCommands()
+        let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
+        model.isPresented = true
+        model.setFilter(.scriptSearch, query: "")
+        let browser = ScriptCommandBrowser(model: model)
+        let id = script.id.uuidString
+        let index = browser.rows.firstIndex { $0.id == id }!
+        model.selection = index
+        precondition(browser.rows.count == 2 && browser.rows.allSatisfy { $0.listSubtitle == nil })
+        app.preferences.scriptAliases[id] = "  \n"
+        precondition(browser.rows[index].listSubtitle == nil && !browser.metadata(script).contains { $0.source == "keyword" })
+        app.preferences.scriptAliases[id] = " sd "
+        let snippet = Snippet(name: script.title, content: script.script, keyword: " sd ")
+        precondition(snippet.listSubtitle == "sd" && browser.rows[index].listSubtitle == snippet.listSubtitle)
+        precondition(browser.metadata(script).first { $0.source == "keyword" }?.value == "sd")
+        app.preferences.scriptAliases[id] = "sd"
+        let state = LauncherPresentationState()
+        state.isPresented = true
+        state.hasExpanded = true
+        for scheme in [ColorScheme.light, .dark] {
+            NSApp.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            app.preferences.appearance = scheme == .dark ? "dark" : "light"
+            let view = LauncherView(model: model, presentation: state)
+                .frame(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight)
+            let image = try await render(view, scheme)
+            // Only the short title and icon precede the trailing keyword in these rows.
+            func hasSubtitle(_ row: Int) -> Bool {
+                let y = Int(LauncherLayout.inputHeight + LauncherLayout.listTopPadding + CGFloat(row) * LauncherLayout.rowHeight)
+                let background = image.colorAt(x: 400, y: 2 * (y + 20))!
+                return (2 * (y + 8)..<2 * (y + 32)).contains { py in
+                    (420..<516).contains { image.colorAt(x: $0, y: py) != background }
+                }
+            }
+            precondition(hasSubtitle(index) && !hasSubtitle(1 - index))
+            try save([[image]], to: target.appending(path: "scr-keyword-\(scheme == .dark ? "dark" : "light")@2x.png"))
+        }
+    }
+
     static func checkCopy(_ model: LauncherModel, row: SearchResult) -> AskyURLRoute {
         model.selection = model.results.firstIndex(of: row)!
         var copied: [URL] = []
@@ -317,6 +364,18 @@ enum ScriptCommandsRegression {
         window.displayIfNeeded()
         CATransaction.flush()
         return try await snapshot(window)
+    }
+
+    /// Sample the inset between the stripe edge and the labels in a 480 pt split browser.
+    static func checkInformationStripes(_ image: NSBitmapImageRep, scheme: ColorScheme) {
+        let scale = image.pixelsWide / Int(LauncherLayout.toolbarWidth)
+        let samples = [279, 308, 337, 366].map { y in
+            image.colorAt(x: 285 * scale, y: y * scale)!.usingColorSpace(.sRGB)!.brightnessComponent
+        }
+        let contrast = samples[1] - samples[0]
+        precondition(samples[0] == samples[2] && samples[1] == samples[3] &&
+                     (scheme == .dark ? contrast > 0 : contrast < 0), "Metadata stripes: \(samples)")
+        print("PASS metadata stripes", scheme, samples)
     }
 
     static func bitmap(_ size: NSSize) -> NSBitmapImageRep {

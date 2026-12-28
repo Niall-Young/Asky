@@ -3,6 +3,7 @@ import AVKit
 import PDFKit
 import QuartzCore
 import SwiftUI
+import LocalStore
 import Theme
 import ToolService
 import WebKit
@@ -107,6 +108,12 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         galleryState.clear()
         chromeState.configureTable(csvText: csvText, csvFileData: csvFileData)
         showContent(PreviewExpandedTableView(headers: headers, alignments: alignments, rows: rows))
+    }
+
+    func showScript(text: String, title: String, record: ScriptRunRecord, app: AppModel) {
+        galleryState.clear()
+        chromeState.configureScript(title: title, text: text, record: record, app: app)
+        showContent(ScriptPreviewOutput(state: chromeState))
     }
 
     func showCode(text: String, language: SyntaxLanguage?, title: String) {
@@ -639,6 +646,14 @@ private final class PreviewWindow: NSWindow {
     }
 }
 
+struct ScriptPreviewOutput: View {
+    let state: PreviewChromeState
+
+    var body: some View {
+        PreviewPlainText(text: state.customCopyText ?? "", highlights: [], label: state.title)
+    }
+}
+
 struct PreviewWindowChrome<Content: View>: View {
     let title: String
     let chromeState: PreviewChromeState
@@ -668,6 +683,29 @@ struct PreviewWindowChrome<Content: View>: View {
                                                onDoubleClick: { perform(.previewExpand) }))
                 .contentShape(.rect)
 
+                if let activity = chromeState.scriptActivity {
+                    Button(action: chromeState.rerunScript) {
+                        Group {
+                            if activity.isSlow { ProgressView().controlSize(.small) }
+                            else { Image(mingCute: "arrow.clockwise", size: 18) }
+                        }
+                        .frame(width: 28, height: 28).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.pressless)
+                    .foregroundStyle(ThemeColor.kIconSubtle)
+                    .help(L10n.text("重新运行") + " ⌘R")
+                    .accessibilityLabel(L10n.text("重新运行"))
+                    .accessibilityIdentifier("script-preview-rerun")
+                    Button { perform(.previewCopy) } label: {
+                        Image(mingCute: chromeState.copiedFeedback ? "checkmark" : "copy", size: 18)
+                            .frame(width: 28, height: 28).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.pressless)
+                    .foregroundStyle(ThemeColor.kIconSubtle)
+                    .help(L10n.text("复制输出"))
+                    .accessibilityLabel(L10n.text("复制输出"))
+                    .accessibilityIdentifier("script-preview-copy")
+                }
                 Button(action: close) {
                     Image(mingCute: "xmark", size: 12.5)
                         .foregroundStyle(ThemeColor.kIcon)
@@ -733,7 +771,6 @@ struct PreviewActionBar: View {
     let perform: (LocalShortcutAction) -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var hoverGate = PointerHoverGate()
 
     var body: some View {
         GeometryReader { geometry in
@@ -784,7 +821,7 @@ struct PreviewActionBar: View {
                     let actions = state.filteredMenuActions
                     let listHeight = MoreActionsLayout.flatListHeight(count: actions.count)
                     // Standalone chat menus use 8 pt bottom padding instead of the 6 pt above a search footer.
-                    let height = searchable ? MoreActionsLayout.height(listHeight: listHeight) : listHeight + 2
+                    let height = searchable ? MoreActionsLayout.height(listHeight: listHeight) : min(LauncherLayout.searchableActionsMenuMaxHeight, listHeight + 2)
                     let shortcut = state.shortcut(.previewMore).label
                     LauncherActionLabel(title: "更多", shortcut: shortcut)
                         .fixedSize()
@@ -804,14 +841,18 @@ struct PreviewActionBar: View {
                                     SearchableActionsMenu(
                                         query: $state.actionSearchQuery, isPresented: state.isMenuPresented,
                                         height: height, listHeight: listHeight,
-                                        scrollRevision: state.menuScrollRevision, highlightedRow: { state.selection },
+                                        navigation: state.actionNavigation,
                                         lastID: actions.indices.last, identifier: "content-preview-actions"
                                     ) {
                                         menu
                                     }
                                     .frame(width: menuWidth)
                                 } else {
-                                    menu.frame(width: menuWidth)
+                                    MoreActionsList(viewport: height, listHeight: listHeight + 2,
+                                                    navigation: state.actionNavigation, lastID: actions.indices.last) {
+                                        menu
+                                    }
+                                    .frame(width: menuWidth)
                                 }
                             }
                             .frame(height: state.isMenuPresented ? height : nil, alignment: .bottomTrailing)
@@ -887,7 +928,7 @@ struct PreviewActionBar: View {
                 .focusable(false)
                 .background(state.selection == index ? ThemeColor.kInteractionHover.color(for: scheme) : Color.clear,
                             in: RoundedRectangle(cornerRadius: 10))
-                .onHover { if $0, hoverGate.allowsHover() { state.selection = index } }
+                .background(MoreActionPointer(index: index, selection: $state.selection))
                 .accessibilityAddTraits(state.selection == index ? .isSelected : [])
                 .id(MoreActionsRowID(index))
                 .accessibilityIdentifier("content-preview-\(action.rawValue)")
@@ -897,9 +938,6 @@ struct PreviewActionBar: View {
         .padding(.bottom, state.origin == .launcher ? 6 : 8)
         .foregroundStyle(ThemeColor.kText)
         .accessibilityIdentifier("content-preview-actions-menu")
-        // Rows appearing or moving under a resting pointer are not pointer movement.
-        .onChange(of: state.isMenuPresented) { _, _ in hoverGate.reset() }
-        .onChange(of: state.actionSearchQuery) { _, _ in hoverGate.reset() }
     }
 
     private func actionIcon(for action: LocalShortcutAction) -> LauncherActionIcon {

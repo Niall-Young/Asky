@@ -1178,6 +1178,7 @@ extension AskyBuiltinToolsConfig {
     public func adapters() -> [any ToolAdapter] {
         [
             ScriptCommandTool(config: self, operation: .list),
+            ScriptCommandTool(config: self, operation: .run),
             ScriptCommandTool(config: self, operation: .create),
             ScriptCommandTool(config: self, operation: .update),
             SnippetsSearchTool(self),

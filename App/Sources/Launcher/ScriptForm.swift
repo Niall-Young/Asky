@@ -129,7 +129,8 @@ final class ScriptForm {
             return
         }
         model.closeForm()
-        guard !direct else { return }
+        // A history row refers to the original run. Saving the script must keep that row selected.
+        guard !direct, model.filter != .scriptHistory else { return }
         if model.scriptScope?.id == item.id {
             if item.requiresArgument { model.scriptScope = item }
             else { model.leaveCommand() }

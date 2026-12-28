@@ -95,20 +95,24 @@ final class ScrollIndicatorTarget {
 /// Placed inside a ScrollView's content so it can find the enclosing NSScrollView.
 struct ScrollIndicatorProbe: NSViewRepresentable {
     let target: ScrollIndicatorTarget
+    var boundsVerticalScroll = false
 
     func makeNSView(context: Context) -> ProbeView {
         let view = ProbeView()
+        view.boundsVerticalScroll = boundsVerticalScroll
         view.target = target
         return view
     }
 
     func updateNSView(_ view: ProbeView, context: Context) {
+        view.boundsVerticalScroll = boundsVerticalScroll
         view.target = target
         view.attach()
     }
 
     final class ProbeView: NSView {
         weak var target: ScrollIndicatorTarget?
+        var boundsVerticalScroll = false
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
         override func viewDidMoveToWindow() {
@@ -126,6 +130,11 @@ struct ScrollIndicatorProbe: NSViewRepresentable {
 
         func attach() {
             guard let scroll = enclosingScrollView else { return }
+            // A short More menu can otherwise stretch farther than its entire
+            // scroll range, then keep moving back after the gesture ends.
+            if boundsVerticalScroll, scroll.verticalScrollElasticity != .none {
+                scroll.verticalScrollElasticity = .none
+            }
             target?.attach(scroll)
         }
     }

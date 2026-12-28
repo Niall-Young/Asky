@@ -230,13 +230,20 @@ struct SettingsPageSearch: View {
     }
 }
 
+private struct SearchScrollMetrics: Equatable, Sendable {
+    var frame = CGRect.zero
+    var fades = EdgeInsets()
+}
+
 /// Fade and softly blur only the scrolled content. Search, dividers and the underlying material stay clear.
 struct SearchResultsScrollView<Content: View>: View {
     var topFade: CGFloat = 20
     var bottomFade: CGFloat = 0
+    var boundsVerticalScroll = false
     @ViewBuilder var content: () -> Content
-    @State private var fades = EdgeInsets()
-    @State private var contentFrame: CGRect = .zero
+
+    @State private var metrics = SearchScrollMetrics()
+    private var fades: EdgeInsets { metrics.fades }
     @State private var indicatorTarget = ScrollIndicatorTarget()
 
     private var blurSpec: ScrollEdgeBlurSpec {
@@ -257,17 +264,15 @@ struct SearchResultsScrollView<Content: View>: View {
         let bottomLimit = bottomFade
         ScrollView {
             content()
-                .onGeometryChange(for: EdgeInsets.self) { content in
-                    guard let viewport = content.bounds(of: .scrollView) else { return EdgeInsets() }
-                    return EdgeInsets(
+                .onGeometryChange(for: SearchScrollMetrics.self) { content in
+                    let frame = content.frame(in: .scrollView)
+                    guard let viewport = content.bounds(of: .scrollView) else { return SearchScrollMetrics(frame: frame) }
+                    return SearchScrollMetrics(frame: frame, fades: EdgeInsets(
                         top: min(topLimit, max(0, viewport.minY)), leading: 0,
                         bottom: min(bottomLimit, max(0, content.size.height - viewport.maxY)), trailing: 0
-                    )
-                } action: { fades = $0 }
-                .onGeometryChange(for: CGRect.self) { content in
-                    content.frame(in: .scrollView)
-                } action: { contentFrame = $0 }
-                .background(ScrollIndicatorProbe(target: indicatorTarget))
+                    ))
+                } action: { metrics = $0 }
+                .background(ScrollIndicatorProbe(target: indicatorTarget, boundsVerticalScroll: boundsVerticalScroll))
         }
         .scrollIndicators(.never)
         .mask {
@@ -289,9 +294,9 @@ struct SearchResultsScrollView<Content: View>: View {
         .overlay {
             GeometryReader { viewport in
                 let size = viewport.size
-                let total = contentFrame.height
+                let total = metrics.frame.height
                 if ScrollIndicatorStyle.isScrollable(viewport: size.height, total: total) {
-                    FadingScrollIndicator(offset: -contentFrame.minY, viewport: size.height,
+                    FadingScrollIndicator(offset: -metrics.frame.minY, viewport: size.height,
                                           total: total, axis: .vertical, target: indicatorTarget)
                         .frame(width: size.width, height: size.height)
                 }

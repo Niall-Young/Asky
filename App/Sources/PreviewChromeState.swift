@@ -1,5 +1,6 @@
 import AppKit
 import Observation
+import LocalStore
 import ToolService
 import UniformTypeIdentifiers
 
@@ -76,6 +77,31 @@ final class PreviewChromeState {
         self.origin = origin
     }
 
+    private(set) var scriptActivity: ScriptActivity?
+    private var repeatScript: (() -> Void)?
+
+    func configureScript(title: String, text: String, record: ScriptRunRecord, app: AppModel) {
+        configure(title: title, text: text)
+        let activity = ScriptActivity()
+        scriptActivity = activity
+        repeatScript = { [weak self, weak app] in
+            guard let self, let app else { return }
+            guard let script = app.scriptCommands.first(where: { $0.id == record.scriptID && $0.isEnabled }) else {
+                showToast(L10n.text("原脚本已删除"), kind: .warning)
+                return
+            }
+            activity.start(script, argument: record.argument, in: app.store) { [weak self] run in
+                guard let self, scriptActivity === activity else { return }
+                self.title = run.panelTitle
+                customCopyText = run.panelText
+                copiedFeedback = false
+                if let error = run.persistenceError { showToast(error, kind: .error) }
+            }
+        }
+    }
+
+    func rerunScript() { repeatScript?() }
+
     var isExpanded = false
     var title = ""
     var counter: String?
@@ -95,6 +121,8 @@ final class PreviewChromeState {
 
     func configure(title: String, file: PreviewFile? = nil, text: String? = nil, image: NSImage? = nil,
                    save: PreviewCustomSavePayload? = nil) {
+        scriptActivity = nil
+        repeatScript = nil
         toastTask?.cancel()
         copyTask?.cancel()
         toast = nil
@@ -160,8 +188,7 @@ final class PreviewChromeState {
         }
     }
     var selection = 0
-    /// Bumped only by keyboard navigation, so a row the pointer highlights never scrolls the menu.
-    var menuScrollRevision = 0
+    var actionNavigation = MoreActionsNavigation()
     var actionSearchQuery = "" {
         didSet { if actionSearchQuery != oldValue { selection = 0 } }
     }
@@ -209,6 +236,10 @@ final class PreviewChromeState {
         }
         if isAppMenuPresented { return false }
         if handleMenuKey(event, perform: perform) { return true }
+        if scriptActivity != nil, !isMenuPresented, ScriptRunOperation.rerun.shortcut?.matches(event) == true {
+            if !event.isARepeat { rerunScript() }
+            return true
+        }
         if preview.matches(event) || (flags == .command && event.keyCode == 13) {
             if !event.isARepeat && !isMenuPresented { close() }
             return true
@@ -238,12 +269,13 @@ final class PreviewChromeState {
         let items = filteredMenuActions
         switch event.keyCode {
         case 53: isMenuPresented = false
-        case 125:
-            selection = min(selection + 1, max(0, items.count - 1))
-            menuScrollRevision &+= 1
-        case 126:
-            selection = max(0, selection - 1)
-            menuScrollRevision &+= 1
+        case 125, 126:
+            let delta = event.keyCode == 125 ? 1 : -1
+            if let next = MenuSelectionNavigation.clampedIndex(current: selection, count: items.count, delta: delta),
+               next != selection {
+                selection = next
+                actionNavigation.revealFromKeyboard(next)
+            }
         case 36, 76:
             if !event.isARepeat, items.indices.contains(selection) { perform(items[selection]) }
         default: return false

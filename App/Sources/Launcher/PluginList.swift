@@ -15,7 +15,7 @@ extension Snippet: PluginListRow {
 
     var listIcon: PluginIcon? { nil }
     var listTitle: String { name }
-    var listSubtitle: String? { nil }
+    var listSubtitle: String? { hasKeyword ? normalizedKeyword : nil }
     var listGroup: String? { nil }
 }
 
@@ -28,10 +28,11 @@ extension PluginPage.Item: PluginListRow {
 
 struct LauncherListGlyph: View {
     let symbol: String
+    var failed = false
 
     var body: some View {
         Image(mingCute: symbol, size: 18)
-            .foregroundStyle(ThemeColor.kIconSubtle)
+            .foregroundStyle(failed ? ThemeColor.kTextNegative : ThemeColor.kIconSubtle)
             .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
             .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 6))
             .accessibilityHidden(true)
@@ -61,6 +62,7 @@ struct PluginList<Row: PluginListRow, Menu: View>: View {
     var subtitle: ((Row) -> String?)? = nil
     /// Clipboard-style leading artwork: a neutral box holding one MingCute glyph.
     var iconBox: ((Row) -> String?)? = nil
+    var failed: ((Row) -> Bool)? = nil
     @ViewBuilder let menu: (Row) -> Menu
     @State private var hoveredID: String?
     @State private var pointerSelection: Int?
@@ -118,7 +120,7 @@ struct PluginList<Row: PluginListRow, Menu: View>: View {
                     .foregroundStyle(ThemeColor.kIcon)
                     .accessibilityHidden(true)
             } else if let boxSymbol {
-                LauncherListGlyph(symbol: boxSymbol)
+                LauncherListGlyph(symbol: boxSymbol, failed: failed?(item) == true)
             }
             Text(item.listTitle)
                 .font(LauncherTypography.rowTitle)

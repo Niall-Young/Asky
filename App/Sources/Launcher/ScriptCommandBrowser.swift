@@ -5,10 +5,11 @@ import SwiftUI
 import ToolService
 
 enum ScriptOperation: CaseIterable {
-    case edit, copy, create
+    case edit, copy, create, history
 
     var shortcut: LauncherActionShortcut {
         switch self {
+        case .history: .init(code: UInt32(kVK_ANSI_H), modifiers: UInt32(cmdKey), label: "⌘ H")
         case .create: .init(code: UInt32(kVK_ANSI_N), modifiers: UInt32(cmdKey), label: "⌘ N")
         case .edit: .init(code: UInt32(kVK_ANSI_E), modifiers: UInt32(cmdKey), label: "⌘ E")
         case .copy: .init(code: UInt32(kVK_Return), modifiers: UInt32(cmdKey), label: "⌘ ↵")
@@ -16,6 +17,10 @@ enum ScriptOperation: CaseIterable {
     }
 
     var action: LauncherAction {
+        if self == .history {
+            return LauncherAction(title: "查看运行历史", icon: "arrow.counterclockwise", actionIcon: .glyph("arrow.counterclockwise"),
+                                  shortcut: shortcut.label, kind: .script(self), table: .localizable)
+        }
         if self == .create {
             return LauncherAction(title: AppModel.scriptCreate.1, icon: "plus", actionIcon: .command(.scriptCreate),
                                   shortcut: shortcut.label, kind: .script(self), table: .localizable)
@@ -42,12 +47,19 @@ extension LauncherModel {
     }
 
     var scriptOperations: [ScriptOperation] {
-        ScriptOperation.allCases.filter { $0 != .create || app.isSearchCommandEnabled(AppModel.scriptCreate.0) }
+        ScriptOperation.allCases.filter {
+            if $0 == .history { return filter == .scriptSearch && scriptScope == nil && app.isSearchCommandEnabled("script-history") }
+            return $0 != .create || app.isSearchCommandEnabled(AppModel.scriptCreate.0)
+        }
     }
 
     func performScriptOperation(_ operation: ScriptOperation) {
         closeActionsMenu()
         switch operation {
+        case .history:
+            guard scriptOperations.contains(.history) else { return }
+            scriptHistoryReturn = (inputText, selection, filterOpenedDirectly)
+            setFilter(.scriptHistory, query: "")
         case .create:
             guard app.isSearchCommandEnabled(AppModel.scriptCreate.0) else { return }
             activeForm = .script(ScriptForm(app: app, direct: false))
@@ -64,13 +76,23 @@ extension LauncherModel {
 struct ScriptCommandBrowser: View {
     @Bindable var model: LauncherModel
 
-    private struct Row: PluginListRow {
+    struct Row: PluginListRow {
         let result: SearchResult
         var id: String { result.target.identifier }
         var listIcon: PluginIcon? { nil }
         var listTitle: String { result.title }
-        var listSubtitle: String? { nil }
+        let listSubtitle: String?
         var listGroup: String? { nil }
+    }
+
+    private func keyword(for id: String) -> String? {
+        guard let value = model.app.preferences.scriptAliases[id]?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !value.isEmpty else { return nil }
+        return value
+    }
+
+    var rows: [Row] {
+        model.results.map { Row(result: $0, listSubtitle: keyword(for: $0.target.identifier)) }
     }
 
     var body: some View {
@@ -80,7 +102,7 @@ struct ScriptCommandBrowser: View {
             } else {
                 LauncherListDetail {
                     PluginList(selection: $model.selection, query: model.inputText, submit: { model.submit(.executeSelection) },
-                               rows: model.results.map(Row.init), iconBox: { _ in ScriptLauncherDomain.listGlyph }) { row in
+                               rows: rows, iconBox: { _ in ScriptLauncherDomain.listGlyph }) { row in
                         ForEach(model.scriptOperations, id: \.self) { operation in
                             Button {
                                 guard let index = model.results.firstIndex(of: row.result) else { return }
@@ -111,7 +133,7 @@ struct ScriptCommandBrowser: View {
         if script.requiresArgument {
             rows.append(.init(label: L10n.text("参数提示"), value: script.argumentPlaceholder))
         }
-        if let keyword = model.app.preferences.scriptAliases[id], !keyword.isEmpty {
+        if let keyword = keyword(for: id) {
             rows.append(.init(label: L10n.text("关键词"), value: keyword, source: "keyword"))
         }
         if let shortcut = model.app.preferences.scriptHotKeys[id] {

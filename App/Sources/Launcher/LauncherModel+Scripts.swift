@@ -1,6 +1,7 @@
 import Contracts
 import Foundation
 import LocalStore
+import Observation
 import ToolService
 
 extension Notification.Name {
@@ -13,38 +14,77 @@ enum ScriptPresentation: Equatable {
     case clipboard(String)
 }
 
+@MainActor @Observable
+final class ScriptActivity {
+    private(set) var running = false
+    private(set) var isSlow = false
+
+    func start(_ item: ScriptCommand, argument: String?, in store: LocalStore,
+               completion: @escaping (ScriptCommandRunner.Run) -> Void) {
+        guard !running else { return }
+        running = true
+        let delay = Task {
+            try await Task.sleep(for: .milliseconds(180))
+            isSlow = true
+        }
+        Task {
+            let run = await ScriptCommandRunner.runRecorded(item, argument: argument, in: store) {
+                delay.cancel()
+                self.isSlow = false
+            }
+            running = false
+            completion(run)
+        }
+    }
+}
+
+extension ScriptCommandRunner.Run {
+    var panelTitle: String {
+        guard !record.succeeded else { return record.scriptTitle }
+        let reason = record.errorMessage == nil ? L10n.format("脚本退出码 %d", Int(record.exitCode)) : L10n.text("失败")
+        return record.scriptTitle + " (" + reason + ")"
+    }
+
+    var panelText: String {
+        if case .success(let output) = result, !output.text.isEmpty { return output.text }
+        if let error = record.errorMessage { return error }
+        return record.succeeded ? L10n.text("执行成功，无终端输出") : L10n.format("脚本退出码 %d", Int(record.exitCode))
+    }
+}
+
 extension AppModel {
     func openScriptEditor(editing item: ScriptCommand? = nil) {
         onOpenLauncherForm?(.script(ScriptForm(app: self, editing: item, direct: true)))
     }
 
-    func runScript(_ command: ScriptCommand, argument: String? = nil, completion: (() -> Void)? = nil) {
-        Task {
-            defer { completion?() }
-            do {
-                let result = try await ScriptCommandRunner.run(command, argument: argument)
-                let failure = L10n.format("脚本退出码 %d", Int(result.exitCode))
-                let success = L10n.format("已执行：%@", command.title)
-                let ok = result.exitCode == 0
-                switch command.outputMode {
-                case .silent where ok:
+    func runScript(_ command: ScriptCommand, argument: String? = nil, activity: ScriptActivity = ScriptActivity(),
+                   completion: (() -> Void)? = nil) {
+        activity.start(command, argument: argument, in: store) { [self] run in
+            completion?()
+            if let error = run.persistenceError { WindowRoomHUD.shared.show(error, kind: .error) }
+            if command.outputMode == .previewPanel {
+                presentScript(.preview(title: run.panelTitle, text: run.panelText), record: run.record)
+                return
+            }
+            switch run.result {
+            case .failure(let error):
+                presentScript(.toast(error.localizedDescription, success: false), record: run.record)
+            case .success(let result):
+                let ok = run.record.succeeded
+                if ok && command.outputMode == .silent { return }
+                if ok && command.outputMode == .clipboard && !result.stdout.isEmpty {
+                    presentScript(.clipboard(result.stdout), record: run.record)
                     return
-                case .clipboard where ok && !result.stdout.isEmpty:
-                    presentScript(.clipboard(result.stdout))
-                case .previewPanel:
-                    presentScript(.preview(title: ok ? command.title : command.title + " (" + failure + ")",
-                                           text: result.text.isEmpty ? (ok ? success : failure) : result.text))
-                case .silentToast, .silent, .clipboard:
-                    let message = ok ? result.summary ?? success : result.summary.map { failure + ": " + $0 } ?? failure
-                    presentScript(.toast(message, success: ok))
                 }
-            } catch {
-                presentScript(.toast(error.localizedDescription, success: false))
+                let failure = L10n.format("脚本退出码 %d", Int(result.exitCode))
+                let message = ok ? result.summary ?? L10n.format("已执行：%@", command.title)
+                    : result.summary.map { failure + ": " + $0 } ?? failure
+                presentScript(.toast(message, success: ok), record: run.record)
             }
         }
     }
 
-    private func presentScript(_ presentation: ScriptPresentation) {
+    private func presentScript(_ presentation: ScriptPresentation, record: ScriptRunRecord) {
         #if DEBUG
         if let onScriptOutput { onScriptOutput(presentation); return }
         #endif
@@ -54,7 +94,7 @@ extension AppModel {
             WindowRoomHUD.shared.show(copied ? L10n.text("复制成功") : L10n.text("复制失败，请重试"),
                                       kind: copied ? .success : .error)
         case let .preview(title, text):
-            ContentPreviewWindow.quick.showCode(text: text, language: nil, title: title)
+            ContentPreviewWindow.quick.showScript(text: text, title: title, record: record, app: self)
         case let .toast(message, success):
             WindowRoomHUD.shared.show(message, kind: success ? .success : .error)
         }
@@ -102,11 +142,16 @@ struct ScriptLauncherDomain: LauncherDomainHandler {
     }
 
     func secondaryActions(for result: SearchResult, in model: LauncherModel) -> [LauncherAction]? {
+        if result.target.kind == "script-run" { return model.scriptRunOperations.map { $0.action() } }
         guard Self.owns(result) else { return nil }
         return model.scriptOperations.map(\.action)
     }
 
     func execute(_ result: SearchResult, action: ResultAction, in model: LauncherModel) -> Bool {
+        if result.target.kind == "script-run" {
+            if model.selectedActionResult == result { model.performScriptRunOperation(.rerun) }
+            return true
+        }
         guard Self.owns(result), action == .open else { return false }
         guard let item = model.app.scriptCommands.first(where: { $0.id.uuidString == result.target.identifier && $0.isEnabled })
         else { model.update(); return true }
@@ -119,8 +164,12 @@ struct ScriptLauncherDomain: LauncherDomainHandler {
         } else {
             let argument = item.requiresArgument ? model.scriptArgument : nil
             guard argument != "" else { return true }
-            model.onHide()
-            model.app.runScript(item, argument: argument)
+            let revision = model.inputRevision
+            model.app.runScript(item, argument: argument, activity: model.scriptActivity) { [weak model] in
+                guard let model, model.inputRevision == revision, model.selectedActionResult == result,
+                      model.activeForm == nil else { return }
+                model.onHide()
+            }
         }
         return true
     }

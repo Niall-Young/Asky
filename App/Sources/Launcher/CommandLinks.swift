@@ -90,6 +90,7 @@ private enum LauncherLinkTarget: String {
     case contactPermission = "contacts-permission"
     case calculatorHistory = "calculator-history"
     case colorHistory = "color-history"
+    case scriptRun = "script-run"
 
     static func classify(_ result: SearchResult) -> Self? {
         switch result.source {
@@ -163,6 +164,7 @@ extension LauncherModel {
             let argument = quicklinkScope?.id == item.id ? quicklinkText : pendingCommandArgument
             return .init(item.canOpenFromCommandLink ? .quicklink : .quicklinkSelection, id,
                          query: item.supportsQuery ? argument : nil)
+        case .scriptRun: return .init(.command, "script-history")
         case .script:
             if scriptScope?.id.uuidString == id { return .init(.script, id, query: scriptArgument) }
             let needsInput = !pendingCommandArgument.isEmpty && app.scriptCommands.contains {

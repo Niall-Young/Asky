@@ -387,7 +387,7 @@ struct CommandLinkDispatcher {
                 return Command(title) {
                     if filter == .windows {
                         launcher.showWindowSearch(query: text)
-                    } else if filter == .notepadSearch || filter == .scriptSearch || PanelCommand.tools.contains(where: { $0.filter == filter }) {
+                    } else if filter == .notepadSearch || filter == .scriptSearch || filter == .scriptHistory || PanelCommand.tools.contains(where: { $0.filter == filter }) {
                         launcher.showLauncherFilter(filter, query: text)
                     } else {
                         if filter == .menuItems { launcher.showCommand(query: "") }

@@ -6,6 +6,8 @@ import ToolService
 import UniformTypeIdentifiers
 
 struct ScriptCommandsSettingsView: View {
+    static let historyGlyph = "arrow.counterclockwise"
+
     @Bindable var app: AppModel
     @State private var anchor = AppDialogWeakViewBox()
     @FocusState private var focused: String?
@@ -26,6 +28,11 @@ struct ScriptCommandsSettingsView: View {
                     .settingsHighlightTarget("script-create", router: app.settingsRouter)
                     SettingsListAddRow(L10n.text("导入脚本…"), identifier: "script-import", action: selectFile)
                         .settingsHighlightTarget("script-import", router: app.settingsRouter)
+                    SettingsNavigationRow(L10n.text("脚本运行历史"), action: { app.onOpenScriptHistory?() }) {
+                        SettingsListGlyph(symbol: Self.historyGlyph)
+                    }
+                    .accessibilityIdentifier("script-history")
+                    .settingsHighlightTarget("script-history", router: app.settingsRouter)
                 }
                 if !app.scriptCommands.isEmpty {
                     Section {

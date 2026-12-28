@@ -52,6 +52,10 @@ final class LauncherModel {
     var filterText = ""
     var scriptScope: ScriptCommand?
     var scriptArgument = ""
+    let scriptActivity = ScriptActivity()
+    var scriptHistoryRows: [ScriptRunRecord] = []
+    var scriptHistoryRecords: [ScriptRunRecord] = []
+    var scriptHistoryReturn: (query: String, selection: Int, direct: Bool)?
     var quicklinkScope: Quicklink?
     var quicklinkText = ""
 
@@ -283,8 +287,7 @@ final class LauncherModel {
         }
     }
     var actionSelection = 0
-    /// Bumped only by keyboard navigation, so a row the pointer highlights never scrolls the menu.
-    var actionScrollRevision = 0
+    var actionNavigation = MoreActionsNavigation()
     var actionSearchQuery = "" {
         didSet {
             if actionSearchQuery != oldValue {
@@ -755,6 +758,9 @@ final class LauncherModel {
         typeMenu.close()
         fileType = .all
         inputRevision += 1
+        scriptHistoryReturn = nil
+        scriptHistoryRecords = []
+        scriptHistoryRows = []
         scriptScope = nil
         scriptArgument = ""
         quicklinkScope = nil
@@ -1038,6 +1044,7 @@ final class LauncherModel {
         if filter == .colorHistory { searchColorHistory(); return }
         if filter == .snippets { searchSnippets(); return }
         if filter == .scriptSearch { searchScripts(); return }
+        if filter == .scriptHistory { searchScriptHistory(); return }
         if filter == .notepadSearch { searchNotes(); return }
         if filter == .quickLinks { searchQuicklinks(); return }
         if filter == .windowManagement { searchWindowManagement(); return }
@@ -1850,7 +1857,7 @@ final class LauncherModel {
                 }
                 return nil
             }
-        case .applications, .files, .contacts, .menuItems, .systemSettings, .plugins, .notepadSearch, .scriptSearch:
+        case .applications, .files, .contacts, .menuItems, .systemSettings, .plugins, .notepadSearch, .scriptSearch, .scriptHistory:
             return nil
         }
     }

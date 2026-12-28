@@ -92,6 +92,7 @@ final class ShortcutsProvider: SearchProvider, @unchecked Sendable {
 enum LauncherFilter: String, CaseIterable, Identifiable {
     case all, applications, files, contacts, quickLinks, shortcuts, calculator, conversion, currency, calculatorHistory, colorHistory, windows, windowManagement, snippets, systemActions, systemSettings, plugins, menuItems
     case scriptSearch = "script-search"
+    case scriptHistory = "script-history"
     case notepadSearch = "notepad-search"
     static let commands: [(String, String, String)] = [
         ("windows", "搜索窗口", "sw"),
@@ -99,6 +100,7 @@ enum LauncherFilter: String, CaseIterable, Identifiable {
         ("menuItems", "搜索应用菜单", "menu"),
         SnippetCommand.search.entry,
         ("script-search", "搜索快捷脚本", "scr"),
+        ("script-history", "脚本运行历史", "scrh"),
         NotepadCommand.search.entry,
         ("systemActions", "系统动作", "sa"),
         ("systemSettings", "系统设置", "ss"),
@@ -130,6 +132,7 @@ enum LauncherFilter: String, CaseIterable, Identifiable {
         case .menuItems: "应用菜单"
         case .snippets: "文本片段"
         case .scriptSearch: "搜索快捷脚本"
+        case .scriptHistory: "脚本运行历史"
         case .notepadSearch: "搜索笔记"
         case .systemActions: "系统动作"
         case .systemSettings: "系统设置"
@@ -152,7 +155,7 @@ enum LauncherFilter: String, CaseIterable, Identifiable {
         case .windows: source == .app
         case .windowManagement: source == .keyword
         case .menuItems: source == .keyword
-        case .snippets, .scriptSearch, .colorHistory, .notepadSearch: source == .keyword
+        case .snippets, .scriptSearch, .scriptHistory, .colorHistory, .notepadSearch: source == .keyword
         case .systemActions: source == .keyword
         case .systemSettings: source == .keyword
         case .plugins: source == .keyword

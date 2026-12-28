@@ -50,6 +50,8 @@ Match labeled buttons to the surface behind them. Use Liquid Glass buttons only 
 
 The “Asky” nameplate below the chat avatar is part of the avatar badge. Keep its Liquid Glass capsule when restyling buttons.
 
+In the Snippets (`sn`) and Script Commands (`scr`) browsers, show the configured trigger keyword through `PluginListRow.listSubtitle` and use the same trimmed value in the detail pane. Leave missing or whitespace-only keywords blank. Keep the trailing slot empty in run history (`scrh`) and other history lists without triggers. Show timestamps only in the detail pane.
+
 In two-column Launcher and Clipboard detail panes, use `PreviewDetailPane` so the upper preview stage keeps a fixed height and overflowing metadata rows scroll independently below the divider rather than squeezing the preview.
 
 In AI chat and composer UI, reuse shared card templates, color tokens, and button styles (`ChatCardShell`, `ChatCardTokens`, `ComposerQuoteBanner`, and the composer's `showsCardsSlot` container) instead of inventing new card chrome, custom shadows, or bespoke corner radii.

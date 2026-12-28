@@ -221,6 +221,7 @@ struct LauncherView: View {
                 )
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
+                if model.scriptActivity.isSlow { ProgressView().controlSize(.small) }
                 if model.showsFileTypeFilter {
                     LauncherTypeButton(type: model.fileType.typeLabel, isPresented: model.typeMenu.isPresented,
                         shortcut: model.actionPreferences.shortcut(.typeFilter).label, toggle: model.toggleTypeMenu)
@@ -307,6 +308,8 @@ struct LauncherView: View {
                 TerminalOutputView(session: t, stop: model.stopTerminal)
             } else if let session = model.pluginUI, let page = session.page {
                 PluginContentView(model: model, session: session, page: page)
+            } else if model.filter == .scriptHistory {
+                ScriptRunHistoryBrowser(model: model)
             } else if model.filter == .scriptSearch && model.scriptScope == nil {
                 ScriptCommandBrowser(model: model)
             } else if model.filter == .snippets {

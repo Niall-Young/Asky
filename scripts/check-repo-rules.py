@@ -1906,7 +1906,7 @@ def check_menu_navigation_and_settings_bindings(root: Path) -> list[str]:
     if not app_sources.exists():
         return errors
 
-    modulo_count_re = re.compile(r'%\s*[A-Za-z0-9_.]+\.count\b')
+    modulo_count_re = re.compile(r'%\s*(?:[A-Za-z0-9_.]+\.)?count\b')
     for path in sorted(app_sources.rglob('*.swift')):
         raw = path.read_text(encoding='utf-8')
         if '%' not in raw:
@@ -2871,11 +2871,139 @@ def check_launcher_form_footer(root: Path) -> list[str]:
     return errors
 
 
+# Keep the scope on More. Clipboard and previews also host unrelated scroll views.
+_MORE_TYPES = {
+    'LauncherModel.swift': (),
+    'LauncherActions.swift': ('LauncherAction', 'LauncherActionsMenu', 'SearchableActionsMenu',
+                              'LauncherMorphingActions', 'MorphingActionsContainer'),
+    'MoreActionsList.swift': ('MoreActionsList', 'MoreActionPointer', 'MoreActionsNavigation'),
+    'Launcher/LauncherAppMenu.swift': ('LauncherMorphingAppMenu',),
+    'ClipboardWindow.swift': ('ClipboardMorphingActions', 'ClipboardActionsMenu'),
+    'ContentPreviewWindow.swift': ('PreviewActionBar',),
+    'Settings/Components/SettingsSearchField.swift': ('SearchResultsScrollView',),
+    'FadingScrollIndicator.swift': ('ScrollIndicatorProbe',),
+}
+_MORE_KEYS = {
+    'Launcher/LauncherModel+Navigation.swift': ('move', 'actionSelection'),
+    'Launcher/LauncherAppMenu.swift': ('moveFocus', 'selectedIndex'),
+    'ClipboardWindow.swift': ('handleActionKey', 'actionSelection'),
+    'PreviewChromeState.swift': ('handleMenuKey', 'selection'),
+}
+_MENU_MOVES = {
+    'Launcher/LauncherTypeMenu.swift': ('move', 'next != highlighted'),
+    'Launcher/SnippetTagMenu.swift': ('move', 'next != highlighted'),
+    'Launcher/QuicklinkApplicationPicker.swift': ('handleKey', 'next != highlighted'),
+    'Settings/Components/SettingsChoiceMenu.swift': ('moveHighlight', 'nextPosition != currentPos'),
+    'Settings/Components/SettingsMoreMenu.swift': ('moveHighlight', 'nextPosition != currentPos'),
+    'Settings/Pages/Model/ModelPicker.swift': ('move', 'next != highlighted'),
+    'AgentHeaderMenu.swift': ('moveFocus', 'next != focusedIndex'),
+    'Agent/AgentComposerView.swift': ('handleMentionKeyEvent', 'next != mentionSelectionIndex'),
+    'Notepad/NotepadModel.swift': ('moveListSelection', 'target != listSelectionIndex'),
+}
+_MENU_FILES = set(_MORE_TYPES) | set(_MORE_KEYS) | set(_MENU_MOVES) | {'MenuSelectionNavigation.swift'}
+
+
+def check_more_actions_scroll(root: Path) -> list[str]:
+    """E40: clamp menu navigation and scroll More only for changed keyboard targets or a query reset."""
+    errors = []
+    for name in sorted(_MENU_FILES):
+        rel = Path('App/Sources') / name
+        if not (root / rel).exists():
+            continue  # check_rule_targets owns missing files
+        code = _swift_code((root / rel).read_text(encoding='utf-8'))
+
+        def fail(pos, message):
+            errors.append(_runtime_error(rel, code, pos, '[E40] ' + message))
+
+        requests = list(re.finditer(r'\.\s*revealFromKeyboard\s*\(', code))
+        if name == 'MenuSelectionNavigation.swift':
+            clamps = _find_type_body(code, re.compile(r'\bfunc\s+clampedIndex\s*\([^{]*\{'))
+            # A special-case early return can wrap before reaching min/max.
+            if (len(clamps) != 1 or len(re.findall(r'\breturn\b', clamps[0][1])) != 4
+                    or 'returnmin(max(next,0),count-1)' not in re.sub(r'\s+', '', clamps[0][1])
+                    or re.search(r'\bdestination\s*\(|%', code)):
+                fail(0, 'Clamp the shared keyboard index to both boundaries.')
+        if name in _MORE_KEYS or name in _MENU_MOVES:
+            method, current = (_MORE_KEYS | _MENU_MOVES)[name]
+            handlers = _find_type_body(code, re.compile(r'\bfunc\s+' + method + r'\s*\([^{]*\{'))
+            if len(handlers) != 1:
+                fail(0, f'Expected one bounded menu handler {method}.')
+                continue
+            _, body, start = handlers[0]
+            compact = re.sub(r'\s+', '', body)
+            clamp = ('min(max(mentionSelectionIndex+step,0),options.count-1)' if method == 'handleMentionKeyEvent'
+                     else 'MenuSelectionNavigation.clamped')
+            if re.search(r'\bdestination\s*\(|%', body) or clamp not in compact:
+                fail(start, 'Menu navigation must clamp at both ends. Never wrap via destination or modulo.')
+            if name in _MENU_MOVES and current.replace(' ', '') not in compact:
+                fail(start, 'Ignore repeated menu moves at the boundary.')
+            if current == 'next != highlighted' and not re.search(r'\bhighlighted\s*=\s*next\s*(?:\}|scrollRevision)', body):
+                fail(start, 'Assign the clamped option directly without redirecting edge selections.')
+            if name == 'Launcher/LauncherModel+Navigation.swift':
+                if not all(token in compact for token in ('next!=positionelse{return}selection=order[next]',
+                                                          'next!=selection{selection=next}')):
+                    fail(start, 'Keep grouped and ungrouped launcher results bounded too.')
+            if name in _MORE_KEYS:
+                # Match the clamped assignment and request in the same changed-index branch.
+                gate = (rf'ifletnext=MenuSelectionNavigation\.clampedIndex\(current:{current},'
+                        rf'count:[\w.]+,delta:\w+\),next!={current}\{{{current}=next'
+                        r'actionNavigation\.revealFromKeyboard\(next\)\}')
+                writes = re.findall(r'\b' + current + r'\s*=(?!=)', body)
+                if len(requests) != 1 or len(writes) != 1 or not re.search(gate, compact):
+                    fail(start, 'Reveal only a changed, clamped keyboard selection, never an edge repeat.')
+        if name not in _MORE_KEYS and requests:
+            fail(requests[0].start(), 'Do not turn pointer or selection updates into keyboard requests.')
+
+        for kind in _MORE_TYPES.get(name, ()):
+            bodies = _find_type_body(code, re.compile(r'\bstruct\s+' + kind + r'\b[^{]*\{'))
+            if len(bodies) != 1:
+                fail(0, f'Expected one {kind}. Update the More scroll gate if moved.')
+                continue
+            _, body, start = bodies[0]
+            if kind in ('LauncherAction', 'LauncherActionsMenu', 'MoreActionsList', 'SearchableActionsMenu'):
+                random_id = re.search(r'\bUUID\s*(?:\.\s*init\s*)?\(\s*\)|\.\s*random\s*\(', body)
+                if random_id:
+                    fail(start + random_id.start(), 'Use stable action and row IDs, never random identities.')
+            if kind == 'LauncherAction' and not re.search(r'\bvar\s+id\s*:\s*Kind\s*\{\s*kind\s*\}', body):
+                fail(start, 'Derive LauncherAction.id from its operation and payload.')
+            if kind in ('LauncherActionsMenu', 'ClipboardActionsMenu', 'PreviewActionBar', 'LauncherMorphingAppMenu'):
+                if 'MoreActionPointer(' not in body or re.search(r'\.on(?:Continuous)?Hover\b', body):
+                    fail(start, 'Use MoreActionPointer for motion only. Row entry also fires during scrolling.')
+            if kind == 'MoreActionPointer' and re.search(r'\b(?:mouseEntered|mouseEnteredAndExited|revealFromKeyboard)\b', body):
+                fail(start, 'Pointer tracking must only highlight rows on movement.')
+            if kind == 'SearchResultsScrollView' and not re.search(r'\bboundsVerticalScroll\s*:\s*boundsVerticalScroll\b', body):
+                fail(start, 'Forward the bounded scrolling option to the native scroll view.')
+            if kind == 'ScrollIndicatorProbe' and not re.search(r'\.verticalScrollElasticity\s*=\s*\.none\b', body):
+                fail(start, 'Keep vertical elasticity off for bounded menus.')
+            allowed = set()
+            if kind == 'MoreActionsList':
+                if not re.search(r'\bboundsVerticalScroll\s*:\s*true\b', body):
+                    fail(start, 'Bound the menu to its document. Elastic overshoot reverses the wheel.')
+                if re.search(r'\.(?:onGeometryChange|onPreferenceChange|onScrollGeometryChange|id)\b', body):
+                    fail(start, 'Use fixed list and viewport heights. Do not resize or recreate the scroll view.')
+                for signal, target in [('navigation', r'request\.row'), ('query', '0')]:
+                    change = re.compile(r'\.onChange\s*\(\s*of:\s*' + signal + r'\s*\)\s*\{')
+                    before = len(allowed)
+                    for _, block, offset in _find_type_body(body, change):
+                        if re.search(r'\.on\w+\s*[(\{]', block):
+                            continue
+                        scroll = re.compile(r'\.scrollTo\s*\(\s*MoreActionsRowID\s*\(\s*' + target + r'\s*\)')
+                        allowed.update(offset + m.start() for m in scroll.finditer(block))
+                    if len(allowed) != before + 1:
+                        fail(start, f'Expected exactly one More scroll request for {signal}.')
+            for call in re.finditer(r'\.\s*(?:scrollTo|scrollPosition|scrollRectToVisible|scrollPoint)\b', body):
+                if call.start() not in allowed:
+                    fail(start + call.start(), 'More scrolling requires a keyboard request or query reset, never selection or hover.')
+    return errors
+
+
 # File-specific invariants must not turn green merely because their target moved.
 # Keep partial rule fixtures independent by doing this only at the repository entry point.
 _RULE_TARGETS = {
     'E38': ' '.join(_LINK_FILES),
     'E39': _LAUNCHER_FORM,
+    'E40': 'App/Tests/MoreActionsScrollRegression.swift ' + ' '.join(
+        'App/Sources/' + name for name in sorted(_MENU_FILES)),
     'E1': 'App/Sources Packages/KulaCore/Sources/AgentHost Packages/KulaCore/Sources/DirectActions MCPBridge/Sources',
     'E3': 'App/Sources/Settings/Pages/Extensions',
     'E4': 'App/Sources/SurfaceWindow.swift App/Sources/Launcher App/Sources/QuickActions App/Sources/Agent',
@@ -2960,6 +3088,7 @@ def run_all_checks(root: Path) -> list[str]:
         check_reply_protocol,
         check_launcher_deep_links,
         check_launcher_form_footer,
+        check_more_actions_scroll,
     ]
     errors: list[str] = []
     for check in checks:
@@ -2975,7 +3104,7 @@ def main() -> int:
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
-    print('PASS: all repository rule checks passed (E1-E39)')
+    print('PASS: all repository rule checks passed (E1-E40)')
     return 0
 
 

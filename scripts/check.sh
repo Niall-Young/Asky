@@ -33,6 +33,7 @@ fi
 if [[ "${1:-}" == "--app" ]]; then
   (cd "$ROOT" && xcodegen generate && xcodebuild -jobs "$JOBS" -project Asky.xcodeproj -scheme Asky -configuration Debug -derivedDataPath build/DerivedData -skipPackageUpdates build)
   "$ROOT/scripts/open-debug.sh" --verify
+  python3 "$ROOT/App/Tests/run-launcher-window-regression.py" --menu-scroll
   python3 "$ROOT/App/Tests/run-agent-reply-regression.py" --protocol-tags
   # Runtime E36 contracts need the signed app's modules and asset catalog. Never open a window.
   python3 "$ROOT/App/Tests/run-agent-reply-regression.py" --card-templates

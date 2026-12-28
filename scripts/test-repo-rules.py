@@ -22,6 +22,86 @@ rules = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rules)
 
 
+class MoreActionsScrollTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        for name in rules._MENU_FILES:
+            path = self.root / 'App/Sources' / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text((rules.ROOT / 'App/Sources' / name).read_text())
+
+    def reject(self, name, old, new):
+        path = self.root / 'App/Sources' / name
+        source = path.read_text()
+        self.assertIn(old, source)
+        path.write_text(source.replace(old, new, 1))
+        try:
+            errors = rules.check_more_actions_scroll(self.root)
+            self.assertTrue(errors and all('[E40]' in item for item in errors), errors)
+            with patch.object(rules, 'run_all_checks', rules.check_more_actions_scroll), \
+                 patch.object(sys, 'argv', ['check-repo-rules.py', '--root', str(self.root)]), \
+                 patch('sys.stderr'):
+                self.assertEqual(rules.main(), 1)
+        finally:
+            path.write_text(source)
+
+    def test_gated_keyboard_and_search(self):
+        self.assertEqual(rules.check_more_actions_scroll(self.root), [])
+
+    def test_menu_cannot_wrap(self):
+        for bad in ('destination(actionSelection, count: count)', '(actionSelection + delta + count) % count',
+                    'actionSelection == count - 1 ? 0 : next'):
+            self.reject('Launcher/LauncherModel+Navigation.swift', 'actionSelection = next', 'actionSelection = ' + bad)
+        self.reject('Launcher/LauncherTypeMenu.swift', 'highlighted = next', 'highlighted = rows[(i + 1) % rows.count]')
+        self.reject('MenuSelectionNavigation.swift', 'return min(max(next, 0), count - 1)', 'return next % count')
+
+    def test_no_manual_wrap_before_clamp(self):
+        self.reject('MenuSelectionNavigation.swift', 'let (next, overflow)',
+                    'if current == 0 && delta < 0 { return count - 1 }; let (next, overflow)')
+        self.reject('Launcher/LauncherTypeMenu.swift', 'highlighted = next',
+                    'highlighted = next == rows.last ? rows.first : next')
+        self.reject('Agent/AgentComposerView.swift', 'next != mentionSelectionIndex', 'true')
+        self.reject('Launcher/LauncherModel+Navigation.swift', 'selection = order[next]',
+                    'selection = order[next == order.count - 1 ? 0 : next]')
+
+    def test_menu_edges_must_not_reveal_again(self):
+        for name, (_, current) in rules._MORE_KEYS.items():
+            self.reject(name, 'next != ' + current, 'true')
+            self.reject(name, 'actionNavigation.revealFromKeyboard(next)',
+                        'actionNavigation.revealFromKeyboard(next); actionNavigation.revealFromKeyboard(next)')
+        self.reject('Launcher/LauncherTypeMenu.swift', 'next != highlighted', 'true')
+
+    def test_random_identity(self):
+        for bad in ('let id = UUID()', 'var id: UUID { UUID.init() }'):
+            self.reject('LauncherActions.swift', 'var id: Kind { kind }', bad)
+        self.reject('LauncherActions.swift', 'ForEach(Self.rows(actions))', 'ForEach(actions, id: UUID())')
+
+    def test_selection_and_hover_cannot_scroll(self):
+        self.reject('MoreActionsList.swift', 'onChange(of: navigation)', 'onChange(of: selection)')
+        self.reject('MoreActionsList.swift', 'MoreActionsRowID(request.row)', 'MoreActionsRowID(selection)')
+        self.reject('LauncherActions.swift', 'MoreActionsList(viewport:',
+                    'rows().onChange(of: selection) { proxy.scrollTo(selection) }\nMoreActionsList(viewport:')
+        self.reject('ContentPreviewWindow.swift', '.background(MoreActionPointer',
+                    '.onHover { proxy.scrollTo(index) }.background(MoreActionPointer')
+
+    def test_passive_tracking_cannot_navigate(self):
+        self.reject('MoreActionsList.swift', '.mouseMoved, .inVisibleRect', '.mouseEnteredAndExited, .inVisibleRect')
+        self.reject('LauncherModel.swift', 'var actionSelection = 0',
+                    'var actionSelection = 0 { didSet { actionNavigation.revealFromKeyboard(actionSelection) } }')
+        self.reject('ClipboardWindow.swift', 'controller.performSelectedAction(index)',
+                    'controller.actionNavigation.revealFromKeyboard(index)')
+
+    def test_geometry_and_elastic_overshoot(self):
+        self.reject('MoreActionsList.swift', 'boundsVerticalScroll: true', 'boundsVerticalScroll: false')
+        self.reject('Settings/Components/SettingsSearchField.swift', 'boundsVerticalScroll: boundsVerticalScroll',
+                    'boundsVerticalScroll: false')
+        self.reject('FadingScrollIndicator.swift', 'verticalScrollElasticity = .none', 'verticalScrollElasticity = .allowed')
+        self.reject('MoreActionsList.swift', '.frame(height: viewport)',
+                    '.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }')
+
+
 class LauncherFooterTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

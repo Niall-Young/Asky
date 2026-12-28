@@ -154,7 +154,7 @@ final class AppModel {
             return .tab(.calculator, highlightID: "command-\(id)")
         case "contacts", "contacts-create", "contacts-manage":
             return .tab(.contacts, highlightID: "command-\(id)")
-        case "script-search", Self.scriptCreate.0:
+        case "script-search", "script-history", Self.scriptCreate.0:
             return .tab(.scriptCommands, highlightID: "command-\(id)")
         case "snippets", "snippet-create", "snippet-manage":
             return .extensionModule(.snippets, highlightID: "command-\(id)")
@@ -184,7 +184,7 @@ final class AppModel {
         if Self.quicklinkCommandIDs.contains(id) || BuiltInSearchFeature.owner(of: id) != nil { return false }
         switch id {
         case "newChat", "clipboard", "files", "calculator", "conversion", "currency", "calculatorHistory", "snippets", "snippet-create", "snippet-manage", "notepad", "notepad-create", "notepad-search", "windowManagement", "systemActions", "systemSettings", "plugins",
-             "applications", "shortcuts", "contacts", "contacts-create", "contacts-manage", "script-search", Self.scriptCreate.0:
+             "applications", "shortcuts", "contacts", "contacts-create", "contacts-manage", "script-search", "script-history", Self.scriptCreate.0:
             return false
         case "windows": return false
         default:
@@ -254,6 +254,7 @@ final class AppModel {
     @ObservationIgnored var onApplicationHotKeysSync: (() -> Void)?
     @ObservationIgnored var onLocalShortcutChange: (() -> Void)?
     #endif
+    @ObservationIgnored var onOpenScriptHistory: (() -> Void)?
     @ObservationIgnored var onOpenLauncherForm: ((LauncherForm) -> Void)?
     @ObservationIgnored var onLauncherPopToRootBehaviorChange: (() -> Void)?
     @ObservationIgnored let quickActionRunner = QuickActionRunner()
@@ -903,7 +904,7 @@ final class AppModel {
     ]
 
     nonisolated static let scriptCreate = ("script-create", "新建快捷脚本", "scrc")
-    nonisolated static let scriptCommandIDs = [LauncherFilter.scriptSearch.rawValue, scriptCreate.0]
+    nonisolated static let scriptCommandIDs = [LauncherFilter.scriptSearch.rawValue, scriptCreate.0, LauncherFilter.scriptHistory.rawValue]
     nonisolated static let quicklinkCreate = ("quicklink-create", "创建快速链接", "qlc")
     nonisolated static let quicklinkCommandIDs = ["quickLinks", quicklinkCreate.0]
     nonisolated static let quicklinkCreateAliases = ["新建快速链接", "Create Quicklink", "New Quicklink", "quicklinks"]
