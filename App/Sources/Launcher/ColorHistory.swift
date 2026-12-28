@@ -33,6 +33,15 @@ final class ColorHistory {
         try save([Entry(color: color)] + recent.prefix(Self.limit - 1))
     }
 
+    func recordCopiedColor(_ color: ScreenColor, formatted: String) {
+        do {
+            try record(color)
+            WindowRoomHUD.shared.show("\(L10n.text("已复制")) \(formatted)", kind: .success)
+        } catch {
+            WindowRoomHUD.shared.show(L10n.text("无法更新取色历史"), kind: .warning)
+        }
+    }
+
     func delete(_ entry: Entry) throws {
         try save(entries.filter { $0.id != entry.id })
     }

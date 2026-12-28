@@ -210,9 +210,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         launcher.onOpenSettings = { [weak self] in self?.openSettings() }
         launcherModel.onOpenNewChat = { [weak self] in self?.openNewAgentConversation() }
         agentWindow = AgentWindowController(model: AgentModel(app: model), presentation: windowPresentation)
+        clipboard = ClipboardMonitor(app: model)
         screenshotCoordinator = ScreenshotCoordinator(
             app: model,
             agentWindow: agentWindow,
+            clipboard: clipboard,
             resolveTargetExternalApp: { [weak self] preferredPID in
                 self?.resolveExternalAppForWindowCapture(preferredExternalPID: preferredPID)
             }
@@ -306,7 +308,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.systemActionsStatusItem?.isVisible = visible
             if !visible { self?.systemActionsMenuBar?.hide() }
         }
-        clipboard = ClipboardMonitor(app: model)
         clipboard.start()
         syncPluginBackground()
         model.onLauncherFeaturesChange = { [weak self] in

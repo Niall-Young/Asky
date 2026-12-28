@@ -181,9 +181,6 @@ final class ScreenshotSelectionOverlaySession {
                     panel?.close()
                 }
             }
-            canvas.onCopyColor = { [weak self] sampled in
-                self?.finish(.copyColor(sampled))
-            }
             // Layer contents of the canvas itself are redrawn for the scrim. Keep
             // the frozen desktop in a sibling layer below that transparent view.
             let backing = NSView(frame: canvas.frame)
@@ -686,6 +683,15 @@ final class ScreenshotSelectionOverlaySession {
         }
     }
 
+    #if DEBUG
+    /// Exercise the actual event handler without installing global monitors or ordering a panel.
+    func handleKeyForTesting(_ event: NSEvent, canvas: ScreenshotOverlayCanvasView) -> Bool {
+        precondition(!isPresented && NSApp.activationPolicy() == .prohibited)
+        canvasViews[frames[0].displayID] = canvas
+        return handleKeyDown(event)
+    }
+    #endif
+
     private func handleKeyDown(_ event: NSEvent) -> Bool {
         if let canvas = annotationCanvas, !canvas.isHidden {
             if canvas.isEditingText { return false }
@@ -717,7 +723,7 @@ final class ScreenshotSelectionOverlaySession {
             }
             return true
         }
-        // 'C' copies currently hovered pixel color when no selection is finalized (or Shift+C anytime)
+        // C finishes the session with the hovered color. Command-C copies the selection.
         if event.charactersIgnoringModifiers?.lowercased() == "c",
            !event.modifierFlags.contains(.command),
            let pointerCanvas = canvasViews.values.first(where: { $0.hoveredColor != nil }),
@@ -804,7 +810,7 @@ final class ScreenshotOverlayCanvasView: NSView {
 
     private let displayFrame: CapturedDisplayFrame
     private let mode: ScreenshotOverlayMode
-    private let colorFormat: ScreenColorFormat
+    private let loupe: ScreenshotLoupe
 
     private var trackingAreaRef: NSTrackingArea?
     private var isActive = true
@@ -822,7 +828,6 @@ final class ScreenshotOverlayCanvasView: NSView {
     var onSelectionChanged: ((CGDirectDisplayID, CGRect?, ScreenshotWindowCandidate?, Bool) -> Void)?
     var onConfirmDefault: (() -> Void)?
     var onCancel: (() -> Void)?
-    var onCopyColor: ((SampledRGB) -> Void)?
 
     private static let handleHitRadius: CGFloat = 9
     private static let handleVisualRadius: CGFloat = 4.5
@@ -830,7 +835,7 @@ final class ScreenshotOverlayCanvasView: NSView {
     init(frame: CGRect, displayFrame: CapturedDisplayFrame, mode: ScreenshotOverlayMode, colorFormat: ScreenColorFormat) {
         self.displayFrame = displayFrame
         self.mode = mode
-        self.colorFormat = colorFormat
+        loupe = ScreenshotLoupe(format: colorFormat, frame: displayFrame)
         super.init(frame: frame)
         wantsLayer = true
     }
@@ -967,6 +972,7 @@ final class ScreenshotOverlayCanvasView: NSView {
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         pointerLocal = point
+        refreshHoverState(at: point)
 
         if event.clickCount == 2, let selectionLocal, selectionLocal.contains(point) {
             onConfirmDefault?()
@@ -1034,6 +1040,7 @@ final class ScreenshotOverlayCanvasView: NSView {
     override func mouseUp(with event: NSEvent) {
         let point = clampedToBounds(convert(event.locationInWindow, from: nil))
         pointerLocal = point
+        refreshHoverState(at: point)
         let finishedDrag = dragMode
         dragMode = .none
 
@@ -1089,24 +1096,26 @@ final class ScreenshotOverlayCanvasView: NSView {
         ctx.fillPath(using: .evenOdd)
         ctx.restoreGState()
 
-        // 4. Selection or smart window highlight border + size badge + anchors
-        if let cutout = activeCutout, cutout.width > 1, cutout.height > 1 {
-            let isConfirmedSelection = selectionLocal != nil
-            drawSelectionFrame(ctx: ctx, rect: cutout, isSelection: isConfirmedSelection)
-            drawDimensionBadge(ctx: ctx, rect: cutout, windowName: isConfirmedSelection ? selectedWindow?.ownerName : hoveredWindow?.ownerName)
-            if isConfirmedSelection, case .none = dragMode, annotations?.session.tool == nil {
-                drawResizeHandles(ctx: ctx, rect: cutout)
-            }
-        }
-
-        // 5. Pixel magnifier loupe during hover or active drag creation/resize
         let showLoupe: Bool = switch dragMode {
         case .creating, .resizing: true
         case .moving: false
         case .none: selectionLocal == nil && pointerLocal != nil
         }
-        if showLoupe, let pointerLocal {
-            drawLoupe(ctx: ctx, pointer: pointerLocal)
+        let box = showLoupe ? pointerLocal.map { loupe.box(at: $0, within: bounds) } : nil
+
+        // 4. Selection or smart window highlight border + size badge + anchors
+        if let cutout = activeCutout, cutout.width > 1, cutout.height > 1 {
+            let isConfirmedSelection = selectionLocal != nil
+            drawSelectionFrame(ctx: ctx, rect: cutout, isSelection: isConfirmedSelection)
+            drawDimensionBadge(ctx: ctx, rect: cutout, avoiding: box,
+                               windowName: isConfirmedSelection ? selectedWindow?.ownerName : hoveredWindow?.ownerName)
+            if isConfirmedSelection, case .none = dragMode, annotations?.session.tool == nil {
+                drawResizeHandles(ctx: ctx, rect: cutout)
+            }
+        }
+
+        if let box, let pointerLocal, let hoveredColor {
+            loupe.draw(ctx, box: box, pointer: pointerLocal, sample: hoveredColor, cutout: activeCutout ?? .null)
         }
     }
 
@@ -1142,7 +1151,7 @@ final class ScreenshotOverlayCanvasView: NSView {
         ctx.restoreGState()
     }
 
-    private func drawDimensionBadge(ctx: CGContext, rect: CGRect, windowName: String?) {
+    private func drawDimensionBadge(ctx: CGContext, rect: CGRect, avoiding box: CGRect?, windowName: String?) {
         let pixelW = Int((rect.width * displayFrame.scaleFactor).rounded())
         let pixelH = Int((rect.height * displayFrame.scaleFactor).rounded())
         let modeTag: String? = switch mode {
@@ -1151,157 +1160,9 @@ final class ScreenshotOverlayCanvasView: NSView {
         case .scrollOnly: L10n.text("滚动截长图")
         case .standard: nil
         }
-        let badgeFont: CTFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
         let labels = [modeTag, windowName].compactMap { $0 }.filter { !$0.isEmpty }
-        let context = ScreenshotOverlayTextRenderer.makeLine(
-            labels.joined(separator: "  "), font: badgeFont, color: CGColor(gray: 1, alpha: 0.72)
-        )
-        let dimensions = ScreenshotOverlayTextRenderer.makeLine(
-            "\(pixelW) × \(pixelH)", font: badgeFont, color: CGColor(gray: 1, alpha: 1)
-        )
-        let padH: CGFloat = 9
-        let padV: CGFloat = 4
-        let gap: CGFloat = labels.isEmpty ? 0 : 12
-        let contextWidth = max(0, min(context.size.width, bounds.width - 16 - padH * 2 - gap - dimensions.size.width))
-        let pillSize = CGSize(width: contextWidth + gap + dimensions.size.width + padH * 2,
-                              height: max(context.size.height, dimensions.size.height) + padV * 2)
-
-        var origin = CGPoint(x: rect.minX, y: rect.maxY + 8)
-        if origin.y + pillSize.height > bounds.maxY - 8 {
-            origin.y = max(bounds.minY + 8, rect.maxY - pillSize.height - 8)
-        }
-        origin.x = min(max(bounds.minX + 8, origin.x), bounds.maxX - 8 - pillSize.width)
-
-        let pillRect = CGRect(origin: origin, size: pillSize)
-        ctx.saveGState()
-        let path = CGPath(roundedRect: pillRect, cornerWidth: 6, cornerHeight: 6, transform: nil)
-        ctx.addPath(path)
-        ctx.setFillColor(NSColor.black.withAlphaComponent(0.74).cgColor)
-        ctx.fillPath()
-        ctx.addPath(path)
-        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.16).cgColor)
-        ctx.setLineWidth(0.75)
-        ctx.strokePath()
-        ctx.restoreGState()
-
-        if contextWidth > 0 {
-            ScreenshotOverlayTextRenderer.draw(
-                context, in: ctx, at: CGPoint(x: pillRect.minX + padH, y: pillRect.minY + padV), maxWidth: contextWidth
-            )
-        }
-        ScreenshotOverlayTextRenderer.draw(
-            dimensions, in: ctx, at: CGPoint(x: pillRect.maxX - padH - dimensions.size.width, y: pillRect.minY + padV)
-        )
-    }
-
-    func drawLoupe(ctx: CGContext, pointer: CGPoint) {
-        let loupeSize = CGSize(width: 144, height: 174)
-        let previewHeight: CGFloat = 104
-        let origin = ScreenshotCropGeometry.loupeOrigin(for: pointer, loupeSize: loupeSize, within: bounds)
-        let box = CGRect(origin: origin, size: loupeSize)
-        let previewRect = CGRect(x: box.minX, y: box.maxY - previewHeight, width: box.width, height: previewHeight)
-        let infoRect = CGRect(x: box.minX, y: box.minY, width: box.width, height: box.height - previewHeight)
-
-        ctx.saveGState()
-        let clipPath = CGPath(roundedRect: box, cornerWidth: 10, cornerHeight: 10, transform: nil)
-        ctx.addPath(clipPath)
-        ctx.clip()
-
-        // Pixelated zoom patch (15x11 pixels around pointer)
-        let screenPoint = toScreenPoint(pointer)
-        let pixelSize = CGSize(width: displayFrame.image.width, height: displayFrame.image.height)
-        if let px = ScreenshotCropGeometry.pixelPoint(for: screenPoint, screenFrame: displayFrame.screenFrame, imagePixelSize: pixelSize) {
-            let patchW = 15
-            let patchH = 11
-            let cropRect = CGRect(
-                x: max(0, min(displayFrame.image.width - patchW, px.x - patchW / 2)),
-                y: max(0, min(displayFrame.image.height - patchH, px.y - patchH / 2)),
-                width: min(patchW, displayFrame.image.width),
-                height: min(patchH, displayFrame.image.height)
-            )
-            if let patch = displayFrame.image.cropping(to: cropRect) {
-                ctx.interpolationQuality = .none
-                ctx.draw(patch, in: previewRect)
-            }
-        }
-
-        // Crosshair on center pixel
-        let cellW = previewRect.width / 15.0
-        let cellH = previewRect.height / 11.0
-        let centerCell = CGRect(
-            x: previewRect.midX - cellW / 2,
-            y: previewRect.midY - cellH / 2,
-            width: cellW,
-            height: cellH
-        )
-        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.95).cgColor)
-        ctx.setLineWidth(1.5)
-        ctx.stroke(centerCell)
-        ctx.setStrokeColor(NSColor.systemBlue.withAlphaComponent(0.9).cgColor)
-        ctx.setLineWidth(0.75)
-        ctx.stroke(centerCell.insetBy(dx: -1, dy: -1))
-
-        // Info footer
-        ctx.setFillColor(CGColor(srgbRed: 0.10, green: 0.10, blue: 0.10, alpha: 0.92))
-        ctx.fill(infoRect)
-
-        let sampled = hoveredColor ?? SampledRGB(red: 0, green: 0, blue: 0)
-        let formattedColor = formatSampledColor(sampled)
-
-        let swatchRect = CGRect(x: infoRect.minX + 10, y: infoRect.maxY - 22, width: 12, height: 12)
-        let swatchPath = CGPath(roundedRect: swatchRect, cornerWidth: 3, cornerHeight: 3, transform: nil)
-        ctx.addPath(swatchPath)
-        ctx.setFillColor(CGColor(
-            srgbRed: CGFloat(sampled.red) / 255.0,
-            green: CGFloat(sampled.green) / 255.0,
-            blue: CGFloat(sampled.blue) / 255.0,
-            alpha: 1
-        ))
-        ctx.fillPath()
-        ctx.addPath(swatchPath)
-        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.3).cgColor)
-        ctx.setLineWidth(0.75)
-        ctx.strokePath()
-
-        let colorFont: CTFont = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .medium)
-        let colorLine = ScreenshotOverlayTextRenderer.makeLine(
-            formattedColor,
-            font: colorFont,
-            color: CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
-        )
-        ScreenshotOverlayTextRenderer.draw(
-            colorLine,
-            in: ctx,
-            at: CGPoint(x: swatchRect.maxX + 6, y: infoRect.maxY - 22),
-            maxWidth: infoRect.width - 34
-        )
-
-        let hintFont: CTFont = NSFont.systemFont(ofSize: 10, weight: .regular)
-        let coordinates = ScreenshotOverlayTextRenderer.makeLine(
-            "(\(Int(pointer.x)), \(Int(bounds.height - pointer.y)))",
-            font: hintFont, color: CGColor(gray: 1, alpha: 0.9)
-        )
-        ScreenshotOverlayTextRenderer.draw(
-            coordinates, in: ctx, at: CGPoint(x: infoRect.minX + 10, y: infoRect.minY + 28),
-            maxWidth: infoRect.width - 20
-        )
-        let hint = ScreenshotOverlayTextRenderer.makeLine(
-            "C  \(L10n.text("复制色值"))", font: hintFont, color: CGColor(gray: 1, alpha: 0.65)
-        )
-        ScreenshotOverlayTextRenderer.draw(
-            hint, in: ctx, at: CGPoint(x: infoRect.minX + 10, y: infoRect.minY + 10),
-            maxWidth: infoRect.width - 20
-        )
-
-        ctx.restoreGState()
-
-        // Outer border of loupe
-        ctx.saveGState()
-        ctx.addPath(clipPath)
-        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.28).cgColor)
-        ctx.setLineWidth(1)
-        ctx.strokePath()
-        ctx.restoreGState()
+        loupe.drawBadge(ctx, dimensions: "\(pixelW) × \(pixelH)", label: labels.joined(separator: "  "),
+                        rect: rect, bounds: bounds, avoiding: box)
     }
 
     // MARK: Geometry & Helpers
@@ -1393,10 +1254,6 @@ final class ScreenshotOverlayCanvasView: NSView {
         screenRect.offsetBy(dx: -displayFrame.screenFrame.minX, dy: -displayFrame.screenFrame.minY)
     }
 
-    private func formatSampledColor(_ sampled: SampledRGB) -> String {
-        ScreenColor(red: sampled.red, green: sampled.green, blue: sampled.blue).formatted(colorFormat)
-    }
-
     #if DEBUG
     func setPreviewStateForTesting(
         pointer: CGPoint?,
@@ -1418,58 +1275,48 @@ final class ScreenshotOverlayCanvasView: NSView {
 /// Avoids AppKit `NSString.draw(at:/in:withAttributes:)` and `NSGraphicsContext.current`
 /// so `TAttributes::ApplyFont` never throws `NSInvalidArgumentException` on macOS 26/27.
 enum ScreenshotOverlayTextRenderer {
+    struct Style {
+        private let attributes: CFDictionary
+
+        init(size: CGFloat, weight: NSFont.Weight) {
+            attributes = [
+                kCTFontAttributeName: NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight),
+                kCTForegroundColorFromContextAttributeName: true
+            ] as CFDictionary
+        }
+
+        func line(_ text: String, limit: CGFloat = .infinity) -> MeasuredLine {
+            guard !text.isEmpty, limit > 0,
+                  let string = CFAttributedStringCreate(nil, text as CFString, attributes) else { return .init() }
+            let line = CTLineCreateWithAttributedString(string)
+            let measured = MeasuredLine(line)
+            guard measured.size.width > limit else { return measured }
+            let token = self.line("…")
+            guard limit >= token.size.width else { return .init() }
+            return MeasuredLine(CTLineCreateTruncatedLine(line, limit, .end, token.line))
+        }
+    }
+
     struct MeasuredLine {
-        let line: CTLine?
+        fileprivate let line: CTLine?
         let size: CGSize
-        let descent: CGFloat
-    }
+        private let descent: CGFloat
 
-    static func makeLine(_ text: String, font: CTFont, color: CGColor) -> MeasuredLine {
-        guard !text.isEmpty else {
-            return MeasuredLine(line: nil, size: .zero, descent: 0)
+        init(_ line: CTLine? = nil) {
+            self.line = line
+            var ascent: CGFloat = 0
+            var descent: CGFloat = 0
+            let width = line.map { CTLineGetTypographicBounds($0, &ascent, &descent, nil) } ?? 0
+            size = CGSize(width: ceil(width), height: ceil(ascent + descent))
+            self.descent = descent
         }
-        let attributes: [CFString: Any] = [
-            kCTFontAttributeName: font,
-            kCTForegroundColorAttributeName: color,
-        ]
-        guard let attributed = CFAttributedStringCreate(
-            kCFAllocatorDefault,
-            text as CFString,
-            attributes as CFDictionary
-        ) else {
-            return MeasuredLine(line: nil, size: .zero, descent: 0)
-        }
-        let line = CTLineCreateWithAttributedString(attributed)
-        var ascent: CGFloat = 0
-        var descent: CGFloat = 0
-        var leading: CGFloat = 0
-        let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
-        return MeasuredLine(
-            line: line,
-            size: CGSize(width: ceil(max(0, width)), height: ceil(max(0, ascent + descent))),
-            descent: descent
-        )
-    }
 
-    static func draw(
-        _ measured: MeasuredLine,
-        in ctx: CGContext,
-        at origin: CGPoint,
-        maxWidth: CGFloat? = nil
-    ) {
-        guard let line = measured.line else { return }
-        ctx.saveGState()
-        defer { ctx.restoreGState() }
-        if let maxWidth, maxWidth > 0 {
-            ctx.clip(to: CGRect(
-                x: origin.x,
-                y: origin.y - 2,
-                width: maxWidth,
-                height: measured.size.height + 4
-            ))
+        func draw(_ ctx: CGContext, x: CGFloat, midY: CGFloat, color: CGColor) {
+            guard let line else { return }
+            ctx.setFillColor(color)
+            ctx.textMatrix = .identity
+            ctx.textPosition = CGPoint(x: x, y: (midY - size.height / 2 + descent).rounded())
+            CTLineDraw(line, ctx)
         }
-        ctx.textMatrix = .identity
-        ctx.textPosition = CGPoint(x: origin.x, y: origin.y + measured.descent)
-        CTLineDraw(line, ctx)
     }
 }
