@@ -7,7 +7,8 @@ struct LauncherSingleColumn<Content: View>: View {
 
     var body: some View {
         let footer = LauncherLayout.actionBarHeight
-        LauncherScrollView(headerHeight: LauncherLayout.secondaryHeaderHeight, footerHeight: footer) {
+        LauncherScrollView(headerHeight: LauncherLayout.secondaryHeaderHeight, footerHeight: footer,
+                           indicatorTrailingInset: GlassWindowLayout.edgeInset - ScrollIndicatorStyle.edgeInset) {
             VStack(spacing: 22) { content }
                 .frame(maxWidth: .infinity)
                 .alignHorizontalFormLabels(singleColumn: true)

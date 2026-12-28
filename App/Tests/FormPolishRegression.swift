@@ -128,6 +128,75 @@ extension ScriptCommandsRegression {
         return xs
     }
 
+    /// NSTextField only reports the inner text area. Locate the painted strokes on both sides.
+    private static func fieldEdges(_ field: NSTextField, in root: NSView, image: NSBitmapImageRep) -> CGRect {
+        let text = field.convert(field.bounds, to: root)
+        let y = Int(text.midY * 2)
+        func brightness(_ x: Int) -> CGFloat {
+            image.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!.brightnessComponent
+        }
+        let left = Int(text.minX * 2), right = Int(text.maxX * 2)
+        let reference = brightness(left - 32)
+        guard let start = (left - 32..<left).first(where: { abs(brightness($0) - reference) > 0.08 }),
+              let end = (right..<right + 32).last(where: { abs(brightness($0) - reference) > 0.08 }) else {
+            fatalError("Missing field stroke near \(text)")
+        }
+        return CGRect(x: CGFloat(start) / 2, y: text.minY, width: CGFloat(end + 1 - start) / 2, height: text.height)
+    }
+
+    /// Asky hides the native scroller. Measure the real overlay by comparing the same offset before and after fade.
+    private static func checkIndicator(_ scroll: NSScrollView, in window: NSWindow, fields: [CGRect],
+                                       visible: NSBitmapImageRep, idle: NSBitmapImageRep) {
+        let root = window.contentView!
+        let viewport = scroll.convert(scroll.bounds, to: root)
+        let native = scroll.verticalScroller.map { $0.convert($0.bounds, to: root) }
+        if scroll.hasVerticalScroller, let native {
+            precondition(fields.allSatisfy { native.minX >= $0.maxX + 4 })
+        }
+        let columns = (Int((viewport.maxX - 24) * 2)..<Int(viewport.maxX * 2)).filter { x in
+            var count = 0
+            for y in max(0, Int(viewport.minY * 2))..<min(visible.pixelsHigh, Int(viewport.maxY * 2)) {
+                let a = visible.bitmapData![y * visible.bytesPerRow + x * 4]
+                let b = idle.bitmapData![y * idle.bytesPerRow + x * 4]
+                if abs(Int(a) - Int(b)) > 8 { count += 1 }
+            }
+            return count >= 24
+        }
+        guard let first = columns.first, let last = columns.last else { fatalError("Missing visible thumb \(viewport)") }
+        let minX = CGFloat(first) / 2, maxX = CGFloat(last + 1) / 2
+        precondition(maxX - minX == ScrollIndicatorStyle.thickness && !fields.isEmpty)
+        precondition(root.bounds.maxX - maxX >= GlassWindowLayout.edgeInset)
+        precondition(fields.allSatisfy { minX >= $0.maxX + 4 }, "Overlap \(fields) vs \(minX)")
+        print("INDICATOR", viewport, "native", scroll.hasVerticalScroller, native as Any,
+              "fields", fields.map(\.maxX), "thumb", minX, maxX)
+    }
+
+    private static func checkOtherColumns(_ model: LauncherModel, scheme: ColorScheme) async throws {
+        let snippet = SnippetFormView(model: model, form: SnippetForm(editing: nil))
+        let single = LauncherFormLayout(error: nil, cancel: {}, submit: {}) {
+            PluginFields(nodes: (0..<8).map { PluginPage.Field("item\($0)", "text", "Item \($0)") },
+                         focused: .constant(nil), binding: { _ in .constant("") }, submit: {})
+        }
+        for content in [AnyView(snippet), AnyView(single)] {
+            let window = mount(content, scheme, width: LauncherLayout.toolbarWidth, height: 280)
+            defer { window.close() }
+            _ = try await snapshot(window)
+            let root = window.contentView!
+            let fields = descendants(NSTextField.self, in: root).filter(\.isEditable)
+            let scroll = fields.first!.enclosingScrollView!
+            let document = scroll.documentView!
+            precondition(document.bounds.height > scroll.contentSize.height)
+            document.scrollToVisible(CGRect(x: 0, y: document.bounds.maxY - 1, width: 1, height: 1))
+            let visible = try await snapshot(window)
+            try await Task.sleep(for: ScrollIndicatorStyle.fadeDelay)
+            let idle = try await snapshot(window)
+            // Measure the last plain input above the snippet category picker or final single-column row.
+            let ordered = fields.sorted { $0.convert($0.bounds, to: root).midY < $1.convert($1.bounds, to: root).midY }
+            let field = fieldEdges(ordered[ordered.count - 2], in: root, image: idle)
+            checkIndicator(scroll, in: window, fields: [field], visible: visible, idle: idle)
+        }
+    }
+
     static func polishChecks(_ app: AppModel) async throws {
         NSApp.finishLaunching()
         AXUIElementSetAttributeValue(AXUIElementCreateApplication(getpid()), "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
@@ -185,13 +254,10 @@ extension ScriptCommandsRegression {
                 precondition(fields.count == 4 && fields.allSatisfy { $0.convert($0.bounds, to: root).minX > root.bounds.midX })
                 let scroll = fields.first!.enclosingScrollView!
                 let viewport = scroll.convert(scroll.bounds, to: root)
-                let button = frame("script-test", launcher)
-                precondition(scroll.documentVisibleRect.minY == 0 && viewport.contains(button), "\(button) \(viewport)")
-                precondition(fields.allSatisfy { $0.convert($0.bounds, to: root).maxY < button.minY })
+                precondition(scroll.documentVisibleRect.minY == 0)
                 let editor = form.editor!.enclosingScrollView!
                 precondition(abs(editor.convert(editor.bounds, to: root).maxY - viewport.maxY) <= 1)
-                print("DEFAULT", scheme, "scroll", scroll.documentVisibleRect.minY, "button", button)
-                try await checkHover("trial", button, in: launcher)
+                try await checkOtherColumns(model, scheme: scheme)
             }
             form.draft.script = "#!/bin/sh\necho OK"
             _ = try await snapshot(launcher)
@@ -216,9 +282,15 @@ extension ScriptCommandsRegression {
             precondition(viewport.minX > root.bounds.midX && argument.enclosingScrollView === scroll)
             precondition(title.maxX < viewport.minX && code.minY > title.maxY && code.maxX < viewport.minX)
             precondition(abs(code.maxY - viewport.maxY) <= 1 && abs(code.minY - viewport.minY - 26) <= 1, "\(code) \(viewport)")
+            let inputs = descendants(NSTextField.self, in: root).filter(\.isEditable)
+            precondition(inputs.count == 5 && inputs.allSatisfy { $0.enclosingScrollView === scroll })
+            let top = try await snapshot(launcher)
+            var edges = inputs.filter { $0 !== argument && $0 !== directory }.map { fieldEdges($0, in: root, image: top) }
             let document = scroll.documentView!
             document.scrollToVisible(CGRect(x: 0, y: document.bounds.maxY - 1, width: 1, height: 1))
-            _ = try await snapshot(launcher)
+            try await Task.sleep(for: ScrollIndicatorStyle.fadeDelay)
+            let bottom = try await snapshot(launcher)
+            edges += [directory, argument].map { fieldEdges($0, in: root, image: bottom) }
             let dir = directory.convert(directory.bounds, to: root)
             let arg = argument.convert(argument.bounds, to: root)
             let test = frame("script-test", launcher)
@@ -226,6 +298,10 @@ extension ScriptCommandsRegression {
             precondition(viewport.contains(test) && test.minY > arg.maxY && test.height == 32, "\(test) \(viewport) \(arg)")
             let cancel = frame("launcher-form-cancel", launcher)
             let submit = frame("launcher-form-submit", launcher)
+            precondition(edges.allSatisfy { abs(test.minX - $0.minX) <= 1 && $0.maxX == submit.maxX },
+                         "Fields \(edges) button \(test) save \(submit)")
+            precondition(test.width < edges[0].width / 2)
+            try await checkHover("trial", test, in: launcher)
             precondition(cancel.minY > test.maxY && submit.minX > cancel.maxX && abs(submit.midY - cancel.midY) <= 1)
             let footer = frames(launcher, role: .button).filter { $0.midX >= cancel.minX && abs($0.midY - cancel.midY) < 2 }
             precondition(footer.count == 2, "Unexpected footer \(footer)")
@@ -233,14 +309,17 @@ extension ScriptCommandsRegression {
             _ = element("script-test", in: root)!.perform(#selector(NSAccessibilityProtocol.accessibilityPerformPress))
             for _ in 0..<100 where form.testing { try await Task.sleep(for: .milliseconds(50)) }
             precondition(form.output?.contains("example.com") == true && !form.failed)
-            // Let the shared scroll indicator fade before capturing the output.
+            let visible = try await snapshot(launcher)
+            forms.append(visible)
             try await Task.sleep(for: ScrollIndicatorStyle.fadeDelay)
-            forms.append(try await snapshot(launcher))
+            let idle = try await snapshot(launcher)
+            checkIndicator(scroll, in: launcher, fields: edges, visible: visible, idle: idle)
             let result = frame("script-test-output", launcher)
             let moved = frame("script-test", launcher)
             precondition(viewport.contains(result) && result.minY > moved.maxY && moved.minY < test.minY, "\(result) \(moved) \(viewport)")
             precondition(editor.convert(editor.bounds, to: root) == code)
-            print("SCRIPT", scheme, "code", code, "viewport", viewport, "directory", dir, "argument", arg, "button", test, "after", moved, "output", result)
+            print("SCRIPT", scheme, "code", code, "directory", dir, "argument", arg,
+                  "button", test, "after", moved, "output", result, "submit", submit)
             dialogs.append(try await snapshot(dialog))
             try await checkHover("cancel-control", cancel, in: launcher, positive: true)
             try await checkHover("form", frame("launcher-back", launcher), in: launcher)
@@ -296,6 +375,7 @@ extension ScriptCommandsRegression {
             }
         }
         if !forms.isEmpty {
+            try save([forms], to: target.appending(path: "script-form-hug-btn-and-scrollbar-light-dark@2x.png"))
             try save([defaults, forms], to: target.appending(path: "script-form-right-bottom-testrun-light-dark@2x.png"))
             try save(pages, to: target.appending(path: "self-created-lists-right-menu-light-dark@2x.png"))
             try save([dialogs], to: target.appending(path: "settings-dialogs-aligned-labels-light-dark@2x.png"))

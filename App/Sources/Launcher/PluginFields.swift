@@ -88,7 +88,7 @@ struct PluginFields: View {
                     LauncherEditorColumns {
                         node(columns[0])
                     } details: {
-                        SettingsScrollView { node(columns[1]) }
+                        LauncherEditorScrollView { node(columns[1]) }
                     }
                 } else {
                     LauncherSingleColumn {

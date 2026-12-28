@@ -121,6 +121,7 @@ struct LauncherFormLayout<Content: View>: View {
     var cancelTitle = "取消"
     var submitTitle = "保存"
     var canSubmit = true
+    var trailingInset = GlassWindowLayout.edgeInset
     let error: String?
     var askAIShortcut: String? = nil
     var askAI: (() -> Void)? = nil
@@ -169,11 +170,30 @@ struct LauncherFormLayout<Content: View>: View {
                 }
                 .buttonStyle(LauncherActionButtonStyle())
             }
-            .padding([.horizontal, .bottom], GlassWindowLayout.edgeInset)
+            .padding([.leading, .bottom], GlassWindowLayout.edgeInset)
+            .padding(.trailing, trailingInset)
             .frame(height: LauncherLayout.actionBarHeight, alignment: .bottom)
         }
         .modifier(FormPickerOverlayPresentation(controller: picker, footerHeight: LauncherLayout.actionBarHeight))
         .environment(\.formPickerOverlay, picker)
+    }
+}
+
+extension LauncherLayout {
+    static let editorColumnsWidth: CGFloat = 640
+    static let editorColumnsInset = (toolbarWidth - editorColumnsWidth) / 2
+}
+
+/// Expand only the scrolling viewport so the thumb and its drag target stay outside the fields.
+struct LauncherEditorScrollView<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        let gutter = ScrollIndicatorStyle.hitWidth + ScrollIndicatorStyle.edgeInset
+        AskyScrollView {
+            content.padding(.trailing, gutter)
+        }
+        .padding(.trailing, -gutter)
     }
 }
 
@@ -190,7 +210,7 @@ struct LauncherEditorColumns<Editor: View, Details: View>: View {
                 .alignHorizontalFormLabels()
                 .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
         }
-        .frame(maxWidth: 640)
+        .frame(maxWidth: LauncherLayout.editorColumnsWidth)
         .toggleStyle(LauncherCheckboxStyle(usesTranslucentBorder: true))
         .font(.system(size: 13))
         .environment(\.settingsInputStyle, .translucent)
@@ -241,11 +261,10 @@ struct LauncherEditorField<Field: Hashable>: View {
     @Binding var text: String
     let focus: FocusState<Field?>.Binding
     let index: Field
-    var labelSpacing: CGFloat = 8
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: labelSpacing) {
+        VStack(alignment: .leading, spacing: 8) {
             Text(title).frame(minHeight: 18)
             TextField(title, text: $text, prompt: Text(prompt).foregroundStyle(ThemeColor.kTextSubtlest))
                 .labelsHidden()

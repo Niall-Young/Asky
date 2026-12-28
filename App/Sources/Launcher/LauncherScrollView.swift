@@ -20,6 +20,7 @@ struct LauncherScrollView<Content: View>: View {
     var fadeEnd: CGFloat = LauncherScrollDefaults.fadeEnd
     var origin: String?
     var continuousText = false
+    var indicatorTrailingInset: CGFloat = 0
     @ViewBuilder let content: Content
     @State private var metrics = LauncherScrollMetrics()
     @State private var indicatorTarget = ScrollIndicatorTarget()
@@ -126,6 +127,7 @@ struct LauncherScrollView<Content: View>: View {
                 }
             }
             .padding(.bottom, footerHeight)
+            .padding(.trailing, indicatorTrailingInset)
             .accessibilityHidden(true)
         }
     }
