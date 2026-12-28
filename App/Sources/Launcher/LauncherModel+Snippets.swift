@@ -203,7 +203,12 @@ extension LauncherModel {
     func performSnippetOperation(_ operation: SnippetOperation) {
         closeActionsMenu()
         guard app.preferences.snippetsEnabled else { return }
-        if operation == .create { editSnippet(nil); return }
+        if operation == .create {
+            let query = emptyCreationQuery
+            editSnippet(nil)
+            if let query { snippetForm?.draft.name = query }
+            return
+        }
         guard let snippet = selectedSnippet, app.snippets.contains(snippet) else { return }
         switch operation {
         case .copy: runSnippet(snippet, copy: true)

@@ -317,7 +317,8 @@ struct LauncherView: View {
             } else if model.filter == .notepadSearch {
                 NotepadSearchBrowser(model: model)
             } else if let title = model.emptySearchTitle {
-                SearchEmptyState(title: title)
+                SearchEmptyState(title: title, browser: model.filter == .quickLinks ? .quicklinks : nil,
+                                 create: model.emptyCreationAction)
                     .overlay(alignment: .bottom) {
                         LauncherActionBar(model: model)
                     }

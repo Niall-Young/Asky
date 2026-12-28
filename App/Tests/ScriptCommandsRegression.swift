@@ -15,6 +15,13 @@ enum ScriptCommandsRegression {
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
         precondition(app.keychain.isIsolated)
+        if CommandLine.arguments.contains("--launcher-visuals") {
+            try await launcherVisuals(app)
+            precondition(Keychain.systemOperationCount == 0)
+            precondition(!NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
+            print("PASS launcher visuals, system SecItem calls:", Keychain.systemOperationCount)
+            return
+        }
         if CommandLine.arguments.contains("--form-polish") {
             try await polishChecks(app)
             precondition(Keychain.systemOperationCount == 0)

@@ -6,6 +6,7 @@ import DirectActions
 public enum Route: Sendable, Equatable {
     case empty
     case calculation(expression: String, value: Double)
+    case timestamp(UnixTimestampConversion)
     case conversion(ConversionResult)
     case currency(CurrencyQuery)
     case timeZone(TimeZoneQuery)
@@ -54,6 +55,7 @@ public struct IntentRouter: Sendable {
             let cmd = command.trimmingCharacters(in: .whitespacesAndNewlines)
             return cmd.isEmpty ? .search(query: input) : .terminal(command: cmd)
         }
+        if let timestamp = UnixTimestampConversion(input) { return .timestamp(timestamp) }
         if let v = Calculator.evaluate(input) { return .calculation(expression: input, value: v) }
         if let c = UnitConverter.convert(input) { return .conversion(c) }
         if let q = CurrencyQuery.parse(input, defaultTarget: defaultCurrencyCode) { return .currency(q) }
@@ -80,7 +82,7 @@ public struct IntentRouter: Sendable {
     public func includesSearch(_ route: Route) -> Bool {
         switch route {
         case .search: true
-        case .empty, .terminal, .calculation, .conversion, .currency, .timeZone, .keyword, .conversation: false
+        case .empty, .terminal, .calculation, .timestamp, .conversion, .currency, .timeZone, .keyword, .conversation: false
         }
     }
 
@@ -102,6 +104,9 @@ public struct IntentRouter: Sendable {
             let s = Calculator.format(v, groupingSeparator: useNumberGroupingSeparator)
             return [SearchResult(source: .calculator, target: TargetRef(kind: "calc", identifier: expr),
                                  title: s, subtitle: expr, actions: [.copy(s)], score: 100)]
+        case .timestamp(let value):
+            return [SearchResult(source: .calculator, target: TargetRef(kind: "calc", identifier: value.input),
+                                 title: value.output, subtitle: value.input, actions: [.copy(value.output)], score: 100)]
         case .conversion(let c):
             let v = c.formattedValue(groupingSeparator: useNumberGroupingSeparator)
             let display = c.display(groupingSeparator: useNumberGroupingSeparator)

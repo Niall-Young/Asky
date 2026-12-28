@@ -9,8 +9,9 @@ struct SnippetBrowser: View {
     var body: some View {
         Group {
             if model.snippetRows.isEmpty {
-                SearchEmptyState(title: L10n.text(model.inputText.isEmpty && model.selectedTags.isEmpty
-                                                   ? "暂无文本片段" : "没有匹配的文本片段", table: .launcher))
+                SearchEmptyState(title: L10n.text(model.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.selectedTags.isEmpty
+                                                   ? "暂无文本片段" : "没有匹配的文本片段", table: .launcher),
+                                 browser: .snippets, create: model.emptyCreationAction)
             } else {
                 LauncherListDetail {
                     list

@@ -55,27 +55,48 @@ extension LauncherModel {
 }
 
 struct SearchEmptyState: View {
+    enum Browser: String, CaseIterable {
+        case scripts = "brackets-angle"
+        case scriptHistory = "arrow.counterclockwise"
+        case snippets = "news"
+        case quicklinks = "link"
+        case notes = "note.text"
+        case clipboard = "doc.on.clipboard"
+    }
+
     let title: String
-    var detail: String? = nil
+    var browser: Browser?
+    var create: LauncherAction?
 
     var body: some View {
         ViewThatFits(in: .vertical) {
-            VStack(spacing: 16) {
-                LauncherIllustration(symbol: .search)
+            VStack(spacing: 12) {
+                if let browser {
+                    Image(mingCute: browser.rawValue, size: 38)
+                        .foregroundStyle(ThemeColor.kIconSubtle)
+                        .accessibilityHidden(true)
+                } else {
+                    LauncherIllustration(symbol: .search)
+                }
                 message
             }
             message
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.bottom, browser == nil ? 0 : LauncherLayout.actionBarHeight)
         .allowsHitTesting(false)
     }
 
     private var message: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
             Text(title).font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtle)
-            if let detail {
-                Text(detail).textStyle(.secondary).foregroundStyle(ThemeColor.kTextSubtlest)
+            if let create, let shortcut = create.shortcut {
+                HStack(spacing: 5) {
+                    Text(create.localizedTitle).font(.system(size: 12))
+                    LauncherActionKeyCap(value: shortcut, size: .compact)
+                }
+                .foregroundStyle(ThemeColor.kTextSubtlest)
             }
         }
     }

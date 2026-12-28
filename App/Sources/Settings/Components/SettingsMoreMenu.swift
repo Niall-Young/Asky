@@ -86,17 +86,9 @@ struct SettingsMoreMenuPlacement: Equatable {
             if entry.trailingIcon != nil { return titleWidth + SettingsChoiceLayout.iconSpacing + SettingsChoiceLayout.iconSize }
             guard let shortcut = entry.shortcut, !shortcut.isEmpty else { return titleWidth }
             let tokens = LauncherActionKeyCap.tokens(for: shortcut)
-            let capsWidth = tokens.reduce(CGFloat(0)) { partial, token in
-                switch token {
-                case .icon:
-                    return partial + LauncherActionKeyCap.tagMinWidth
-                case .text(let label):
-                    let textW = ceil((label as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium)]).width)
-                    let pad: CGFloat = label.count == 1 ? 8 : 12
-                    return partial + max(LauncherActionKeyCap.tagMinWidth, textW + pad)
-                }
-            }
-            let spacing = CGFloat(max(0, tokens.count - 1)) * LauncherActionKeyCap.tagSpacing
+            let size = KeycapBadge.Size.compact
+            let capsWidth = tokens.reduce(CGFloat(0)) { $0 + size.width(of: $1) }
+            let spacing = CGFloat(max(0, tokens.count - 1)) * size.spacing
             return titleWidth + 12 + capsWidth + spacing
         }.max() ?? 0
 
@@ -554,7 +546,7 @@ private struct SettingsMoreMenuRowView: View {
                     Image(mingCute: trailingIcon, size: SettingsChoiceLayout.checkmarkSize)
                         .foregroundStyle(ThemeColor.kIconSubtle)
                 } else if let shortcut, !shortcut.isEmpty {
-                    LauncherActionKeyCap(value: shortcut)
+                    LauncherActionKeyCap(value: shortcut, size: .compact)
                         .fixedSize()
                         .opacity(disabled ? 0.45 : 1)
                 }

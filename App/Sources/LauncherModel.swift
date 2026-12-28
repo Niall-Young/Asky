@@ -1357,7 +1357,9 @@ final class LauncherModel {
         publishedRevision = inputRevision
         let limit = isTabScope || isBookmarkScope || isBrowserHistoryScope ? LauncherFilter.categoryLimit : filter.displayLimit
         var merged = direct + ResultMerger.merge(batches, limit: limit)
-        merged.removeAll { !filter.includes($0.source) || !isPermitted($0) }
+        // The unit converter also accepts timestamps, whose copy and history actions are calculator actions.
+        let resultFilter: LauncherFilter = filter == .conversion && timestampConversion != nil ? .calculator : filter
+        merged.removeAll { !resultFilter.includes($0.source) || !isPermitted($0) }
         var preferAI = false
         var rootSearch = false
         if filter == .all, !hasScope, case .search(let text) = cachedRoute {
@@ -1543,7 +1545,9 @@ final class LauncherModel {
             onAskAI(text)
         case .executeSelection:
             if let pluginUI { pluginUI.invoke(0); return }
-            if (filter == .quickLinks || filter == .notepadSearch || filter == .scriptSearch), results.isEmpty, !hasStaleResults, let action = primaryLauncherAction {
+            if results.isEmpty, !hasStaleResults, !isSearching, activeForm == nil,
+               filter == .quickLinks || filter == .notepadSearch || filter == .scriptSearch || emptyCreationQuery != nil,
+               let action = primaryLauncherAction {
                 performLauncherAction(action)
                 return
             }

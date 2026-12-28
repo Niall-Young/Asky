@@ -2,8 +2,9 @@ import DirectActions
 import SwiftUI
 import Theme
 
-/// The pair occupies one selectable result. Keep the two values equidistant from the divider.
+/// The pair occupies one selectable result. Keep the two values equidistant from the arrow.
 struct AnswerPairView: View {
+    static let valueFont = DINish.bold(36)
     let model: LauncherModel
     let selected: Bool
     var hovered = false
@@ -13,7 +14,12 @@ struct AnswerPairView: View {
         let grouping = model.useNumberGroupingSeparator
         let shape = RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius)
         Group {
-            if let calculation = model.calculation {
+            if let timestamp = model.timestampConversion {
+                let unix = L10n.text("Unix 时间戳", table: .launcher)
+                let local = L10n.text("本地时间", table: .launcher)
+                pair(source: timestamp.input, sourceLabel: timestamp.fromDate ? local : unix,
+                     target: timestamp.output, targetLabel: timestamp.fromDate ? unix : local)
+            } else if let calculation = model.calculation {
                 pair(source: calculation.expression, sourceLabel: L10n.text("算式", table: .launcher),
                      target: calculation.result, targetLabel: L10n.text("结果", table: .launcher),
                      isCalculation: true)
@@ -60,22 +66,21 @@ struct AnswerPairView: View {
                       detail: String? = nil, isCalculation: Bool = false) -> some View {
         HStack(spacing: 0) {
             column(value: source, label: sourceLabel, isExpression: isCalculation)
-            VStack(spacing: 6) {
-                Rectangle().fill(ThemeColor.kBorder).frame(width: 1)
-                Image(mingCute: "arrow.up", size: 16)
-                    .rotationEffect(.degrees(90))
-                    .foregroundStyle(ThemeColor.kText)
-                if let detail, !detail.isEmpty {
-                    Text(detail)
-                        .font(.system(size: 11))
-                        .monospacedDigit()
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+            Image(mingCute: "arrow.right", size: 22)
+                .foregroundStyle(ThemeColor.kIconSubtle)
+                .frame(width: detail == nil ? 32 : 90)
+                .overlay(alignment: .top) {
+                    if let detail, !detail.isEmpty {
+                        Text(detail)
+                            .font(.system(size: 11))
+                            .monospacedDigit()
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .offset(y: 36)
+                    }
                 }
-                Rectangle().fill(ThemeColor.kBorder).frame(width: 1)
-            }
-            .frame(width: isCalculation ? 32 : 120)
+                .padding(.bottom, 24)
             column(value: target, label: targetLabel)
         }
     }
@@ -99,26 +104,23 @@ struct AnswerPairView: View {
     }
 
     private func column(value: String, label: String, isExpression: Bool = false) -> some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 6) {
             (isExpression ? Text(Self.formattedExpression(value, in: colorScheme)) : Text(value))
-                .font(.system(size: 25, weight: .semibold))
-                .monospacedDigit()
+                .font(Font(Self.valueFont))
+                .foregroundStyle(ThemeColor.kText)
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .minimumScaleFactor(isExpression ? 0.7 : 0.5)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .minimumScaleFactor(0.55)
+                .frame(height: 44)
                 .help(value)
             Text(label)
-                .font(.system(size: 11, weight: .medium))
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(ThemeColor.kTextSubtle)
                 .lineLimit(1)
-                .minimumScaleFactor(0.85)
-                .padding(.horizontal, 8)
-                .frame(height: 20)
-                .background(ThemeColor.kBorder, in: RoundedRectangle(cornerRadius: 6))
+                .minimumScaleFactor(0.8)
+                .frame(height: 18)
         }
-        .foregroundStyle(ThemeColor.kText)
-        .padding(.horizontal, 12)
-        .padding(.bottom, 12)
+        .padding(.horizontal, 10)
         .frame(minWidth: 0, maxWidth: .infinity)
     }
 }

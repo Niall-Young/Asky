@@ -122,7 +122,7 @@ struct MenuItemResultRow: View {
             }
             Spacer(minLength: 0)
             if let shortcutBadge, !shortcutBadge.isEmpty {
-                LauncherActionKeyCap(value: shortcutBadge)
+                LauncherActionKeyCap(value: shortcutBadge, size: .compact)
                     .fixedSize()
             }
         }
@@ -336,7 +336,7 @@ struct ResultRow: View {
                 Spacer(minLength: 12)
                 HStack(spacing: 8) {
                     if let shortcutBadge, !shortcutBadge.isEmpty {
-                        LauncherActionKeyCap(value: shortcutBadge)
+                        LauncherActionKeyCap(value: shortcutBadge, size: .compact)
                             .fixedSize()
                     }
                     if category == .command {

@@ -34,6 +34,8 @@ Search, clipboard, and AI in one native macOS launcher.
 
 本地索引遵循 `.gitignore`。同一文件有多个版本时，Asky 结合修改时间和近期使用频率，让新版排在常用旧版之前。用 `{query}` 和 `{clipboard}` 创建快速链接，就能把搜索词或剪贴板内容直接带到常用网站。
 
+在快捷脚本 `scr`、文本片段 `sn` 或快速链接 `ql` 中搜索不到结果时，按回车即可新建。搜索词会填入名称。新建快速链接时，以 `http://` 或 `https://` 开头的内容会填入地址。按 Esc 或保存后回到原搜索页。
+
 在「设置 › 功能 › 浏览器搜索」中打开「内置网页搜索」，即可启用或停用各项网页和 AI 搜索指令，设置别名与快捷键。例如，输入 `gh SwiftUI` 即可搜索 GitHub。
 
 在「浏览器搜索」主页，可将「搜索打开方式」设为系统默认浏览器或指定的本机浏览器。指定的浏览器卸载后会自动回退到系统默认浏览器。
@@ -63,6 +65,7 @@ Search, clipboard, and AI in one native macOS launcher.
 - **剪贴板历史**在本机保存文本、图片和文件。离线 OCR 让你凭截图里的一句话找回原图，再以 PNG 或 TIFF 格式粘贴。
 - **快速预览**贯穿启动器、剪贴板、记事本和 AI 对话。按 `⌘Y` 查看文件、链接、片段或笔记。在对话中放大表格或图表后，按同一快捷键即可收起。
 - **计算与取色**直接在搜索框里完成。输入算式，或试试单位换算 `2 km to m`、汇率换算 `1 USD in JPY` 和时区换算 `UTC 8 in Tokyo`。屏幕取色器保留最近 200 种颜色，支持 HEX、RGB 和 HSL 等格式。
+- **Unix 时间戳**　输入 10 位秒数或 13 位毫秒数（如 `1798444800000`）查看本地时间，或按 `YYYY-MM-DD HH:mm:ss` 输入本地时间换算成秒数。仅识别 2000 至 2100 年元旦之间的时间，按回车复制结果。
 
 #### 原生 AI 助手
 
@@ -233,6 +236,8 @@ Press `⌥Space` to find apps, files, contacts, open windows, and menu commands 
 
 The local index respects `.gitignore`. When you save a new revision, Asky weighs modification dates and recent use so the latest file can take the old favorite’s place. Build Quicklinks with `{query}` and `{clipboard}` to send a search term or copied text straight to a website.
 
+When a search in Script Commands (`scr`), Snippets (`sn`), or Quicklinks (`ql`) returns no matches, press Return to create an item. Asky fills in the name with your search text. For Quicklinks, text starting with `http://` or `https://` goes into the URL field instead. Press Esc or save to return to your search.
+
 In **Settings › Features › Browser Search**, open **Built-in Web Searches** to enable or disable individual web and AI searches and set their aliases and shortcuts. For example, type `gh SwiftUI` to search GitHub.
 
 On the main **Browser Search** page, use **Open Searches With** to choose the system default or a browser installed on this Mac. If you uninstall that browser, Asky falls back to the system default.
@@ -262,6 +267,7 @@ Scripts run with your account’s permissions. Review the source before running 
 - **Clipboard history** keeps text, images, and files on your Mac. Find a screenshot by a phrase inside it with offline OCR, then paste it as PNG or TIFF.
 - **Quick Preview** works across the launcher, clipboard, Notepad, and AI chat. Press `⌘Y` to preview files, links, snippets, or notes. The same shortcut closes expanded tables and diagrams in chat.
 - **Calculator and color picker** work from the search field. Enter an expression or convert units, currencies, and time zones with `2 km to m`, `1 USD in JPY`, or `UTC 8 in Tokyo`. Pick a screen color in HEX, RGB, or HSL and revisit your last 200 colors.
+- **Unix timestamps** work in both directions from January 1, 2000 through January 1, 2100. Enter 10 digits for seconds or 13 for milliseconds (for example, `1798444800000`) to see local time. Enter local time as `YYYY-MM-DD HH:mm:ss` to get Unix seconds. Press Return to copy the result.
 
 #### Native AI assistant
 
