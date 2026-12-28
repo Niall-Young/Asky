@@ -125,6 +125,7 @@ enum ScriptCommandsRegression {
         try save([pages], to: target.appending(path: "settings-script-commands-with-scrh-light-dark@2x.png"))
         try save(Array(zip(editors[0], editors[1])).map { [$0.0, $0.1] },
                  to: target.appending(path: "launcher-script-form-light-dark@2x.png"))
+        try await keywordChecks(app, target: target)
         precondition(Keychain.systemOperationCount == 0)
         try save(Array(zip(launcher[0], launcher[1])).map { [$0.0, $0.1] },
                  to: target.appending(path: "launcher-script-run-light-dark@2x.png"))
@@ -286,6 +287,48 @@ enum ScriptCommandsRegression {
         precondition(checkCopy(model, row: page) == .settings(tab: .scriptCommands))
         print("PASS ⇧⌘C + More, script / script?q / create / settings, external consent")
         return [createRow, search, input, panel]
+    }
+
+    static func keywordChecks(_ app: AppModel, target: URL) async throws {
+        let script = ScriptCommand(title: "sa'da", script: "echo hello")
+        let plain = ScriptCommand(title: "查看日期", script: "date")
+        try app.scriptStore.replaceAll([script, plain])
+        app.reloadScriptCommands()
+        let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
+        model.isPresented = true
+        model.setFilter(.scriptSearch, query: "")
+        let browser = ScriptCommandBrowser(model: model)
+        let id = script.id.uuidString
+        let index = browser.rows.firstIndex { $0.id == id }!
+        model.selection = index
+        precondition(browser.rows.count == 2 && browser.rows.allSatisfy { $0.listSubtitle == nil })
+        app.preferences.scriptAliases[id] = "  \n"
+        precondition(browser.rows[index].listSubtitle == nil && !browser.metadata(script).contains { $0.source == "keyword" })
+        app.preferences.scriptAliases[id] = " sd "
+        let snippet = Snippet(name: script.title, content: script.script, keyword: " sd ")
+        precondition(snippet.listSubtitle == "sd" && browser.rows[index].listSubtitle == snippet.listSubtitle)
+        precondition(browser.metadata(script).first { $0.source == "keyword" }?.value == "sd")
+        app.preferences.scriptAliases[id] = "sd"
+        let state = LauncherPresentationState()
+        state.isPresented = true
+        state.hasExpanded = true
+        for scheme in [ColorScheme.light, .dark] {
+            NSApp.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            app.preferences.appearance = scheme == .dark ? "dark" : "light"
+            let view = LauncherView(model: model, presentation: state)
+                .frame(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight)
+            let image = try await render(view, scheme)
+            // Only the short title and icon precede the trailing keyword in these rows.
+            func hasSubtitle(_ row: Int) -> Bool {
+                let y = Int(LauncherLayout.inputHeight + LauncherLayout.listTopPadding + CGFloat(row) * LauncherLayout.rowHeight)
+                let background = image.colorAt(x: 400, y: 2 * (y + 20))!
+                return (2 * (y + 8)..<2 * (y + 32)).contains { py in
+                    (420..<516).contains { image.colorAt(x: $0, y: py) != background }
+                }
+            }
+            precondition(hasSubtitle(index) && !hasSubtitle(1 - index))
+            try save([[image]], to: target.appending(path: "scr-keyword-\(scheme == .dark ? "dark" : "light")@2x.png"))
+        }
     }
 
     static func checkCopy(_ model: LauncherModel, row: SearchResult) -> AskyURLRoute {

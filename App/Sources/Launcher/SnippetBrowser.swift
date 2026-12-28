@@ -43,7 +43,7 @@ struct SnippetBrowser: View {
     private func value(_ source: String, _ snippet: Snippet) -> String? {
         switch source {
         case "name": snippet.name
-        case "keyword": snippet.hasKeyword ? snippet.normalizedKeyword : nil
+        case "keyword": snippet.listSubtitle
         case "shortcut": model.app.preferences.snippetHotKeys[snippet.id]?.label
         case "length": String(snippet.content.count)
         case "updated": snippet.updatedAt.formatted(.dateTime.year().month().day().hour().minute())

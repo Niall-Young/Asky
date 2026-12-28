@@ -76,13 +76,23 @@ extension LauncherModel {
 struct ScriptCommandBrowser: View {
     @Bindable var model: LauncherModel
 
-    private struct Row: PluginListRow {
+    struct Row: PluginListRow {
         let result: SearchResult
         var id: String { result.target.identifier }
         var listIcon: PluginIcon? { nil }
         var listTitle: String { result.title }
-        var listSubtitle: String? { nil }
+        let listSubtitle: String?
         var listGroup: String? { nil }
+    }
+
+    private func keyword(for id: String) -> String? {
+        guard let value = model.app.preferences.scriptAliases[id]?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !value.isEmpty else { return nil }
+        return value
+    }
+
+    var rows: [Row] {
+        model.results.map { Row(result: $0, listSubtitle: keyword(for: $0.target.identifier)) }
     }
 
     var body: some View {
@@ -92,7 +102,7 @@ struct ScriptCommandBrowser: View {
             } else {
                 LauncherListDetail {
                     PluginList(selection: $model.selection, query: model.inputText, submit: { model.submit(.executeSelection) },
-                               rows: model.results.map(Row.init), iconBox: { _ in ScriptLauncherDomain.listGlyph }) { row in
+                               rows: rows, iconBox: { _ in ScriptLauncherDomain.listGlyph }) { row in
                         ForEach(model.scriptOperations, id: \.self) { operation in
                             Button {
                                 guard let index = model.results.firstIndex(of: row.result) else { return }
@@ -123,7 +133,7 @@ struct ScriptCommandBrowser: View {
         if script.requiresArgument {
             rows.append(.init(label: L10n.text("参数提示"), value: script.argumentPlaceholder))
         }
-        if let keyword = model.app.preferences.scriptAliases[id], !keyword.isEmpty {
+        if let keyword = keyword(for: id) {
             rows.append(.init(label: L10n.text("关键词"), value: keyword, source: "keyword"))
         }
         if let shortcut = model.app.preferences.scriptHotKeys[id] {

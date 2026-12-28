@@ -46,7 +46,7 @@ Search, clipboard, and AI in one native macOS launcher.
 
 在设置里，双击自建脚本、文本片段或快速链接即可编辑。行末的「更多」只提供编辑和删除。旧版本中停用的脚本和片段会恢复可用，原有快捷键也会重新生效。
 
-在启动器输入「搜索快捷脚本」或默认关键词 `scr`，可在两栏视图中筛选脚本并查看源码。按回车运行、⌘N 新建、⌘E 编辑、⌘↵ 复制源码，也可以直接输入脚本名称或别名，或按全局快捷键运行。
+在启动器输入「搜索快捷脚本」或默认关键词 `scr`，可在两栏视图中筛选脚本并查看源码。快捷脚本和文本片段（`sn`）的左栏会在名称右侧显示已配置的关键词。按回车运行、⌘N 新建、⌘E 编辑、⌘↵ 复制源码，也可以直接输入脚本名称或别名，或按全局快捷键运行。
 
 填了参数提示时，启动器会先收取一段文本，以单个参数传给脚本。运行成功后可以显示轻提示、打开输出面板、静默完成或把标准输出复制到剪贴板。
 
@@ -239,7 +239,7 @@ In Settings, you can change the keywords, assign global hotkeys, or disable the 
 
 In Settings, double-click a saved script, snippet, or custom Quicklink to edit it. The **More** menu at the end of the row offers only **Edit** and **Delete**. Previously disabled scripts and snippets become available again, including their assigned hotkeys.
 
-In the launcher, enter **Search Script Commands** or the default keyword `scr` to filter the list and preview the selected script. Press Return to run it, ⌘N to create a script, ⌘E to edit it, or ⌘↵ to copy its source. You can also run a script by name, alias, or global hotkey.
+In the launcher, enter **Search Script Commands** or the default keyword `scr` to filter the list and preview the selected script. The script and snippet (`sn`) lists show configured keywords to the right of each name. Press Return to run it, ⌘N to create a script, ⌘E to edit it, or ⌘↵ to copy its source. You can also run a script by name, alias, or global hotkey.
 
 If you set a placeholder, the launcher asks for text and passes it as a single argument. On success, show a brief notification, open the output panel, stay silent, or copy standard output to the clipboard.
 

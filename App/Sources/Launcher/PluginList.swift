@@ -15,7 +15,7 @@ extension Snippet: PluginListRow {
 
     var listIcon: PluginIcon? { nil }
     var listTitle: String { name }
-    var listSubtitle: String? { nil }
+    var listSubtitle: String? { hasKeyword ? normalizedKeyword : nil }
     var listGroup: String? { nil }
 }
 
