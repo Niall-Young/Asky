@@ -117,7 +117,7 @@ brew install --cask niall-young/asky/asky
 | 记事本 | `⌥N` 或 `note` 打开，`nc` 新建，`ns` 搜索 |
 | 快速预览 | `⌘Y` 预览，`⌘K` 更多操作 |
 | 截图 | `cap` 选区或窗口，`capl` 长图，`capf` 全屏 |
-| 截图取色 | 放大镜显示时按 `C` 复制中心像素的色值并退出截图，桌面会显示已复制的色值 |
+| 截图取色 | 放大镜读数和选区尺寸会随背景明暗自动切换深浅底色。放大镜显示时按 `C` 复制中心像素的色值并退出截图，桌面会显示已复制的色值 |
 | 截图处理 | `capo` 取字，`capp` 贴图，`capa` 截图问 AI |
 | 文本片段 | `sn` 搜索，`snc` 新建，`snm` 管理 |
 | 快速链接 | `ql` 搜索，`qlc` 新建 |
@@ -299,7 +299,7 @@ Or download the DMG from [Releases](https://github.com/Niall-Young/Asky/releases
 | Notepad | `⌥N` or `note` open, `nc` create, `ns` search |
 | Quick Preview | `⌘Y` preview, `⌘K` more actions |
 | Screenshots | `cap` region or window, `capl` scrolling, `capf` full screen |
-| Pick a color during capture | With the loupe visible, press `C` to copy the center pixel’s color and exit capture. A desktop confirmation shows the copied value. |
+| Pick a color during capture | The loupe readout and selection dimensions switch between light and dark backgrounds for contrast. With the loupe visible, press `C` to copy the center pixel’s color and exit capture. A desktop confirmation shows the copied value. |
 | Screenshot tools | `capo` OCR, `capp` pin, `capa` ask AI |
 | Snippets | `sn` search, `snc` create, `snm` manage |
 | Quicklinks | `ql` search, `qlc` create |

@@ -132,7 +132,7 @@ enum GUICrashSmokeRegression {
         }
         let frame = CapturedDisplayFrame(displayID: 1, screenFrame: bounds, scaleFactor: 2,
                                          image: source.makeImage()!, windows: [])
-        let loupe = ScreenshotLoupe(format: .hsla, displaySize: bounds.size)
+        let loupe = ScreenshotLoupe(format: .hsla, frame: frame)
         for point in points {
             let box = loupe.box(at: point, within: bounds)
             let badge = ScreenshotLoupe.badgeRect(size: CGSize(width: 230, height: 27), rect: box,
@@ -141,11 +141,77 @@ enum GUICrashSmokeRegression {
             let output = bitmap()
             output.scaleBy(x: 2, y: 2)
             let black = SampledRGB(red: 0, green: 0, blue: 0)
-            loupe.draw(output, box: box, pointer: point, frame: frame, sample: black)
+            loupe.draw(output, box: box, pointer: point, sample: black, cutout: .null)
             let center = CGPoint(x: box.midX, y: box.maxY - 55)
             precondition(ScreenshotImageEncoder.sampleColor(in: output.makeImage()!, at: center,
                                                              screenFrame: bounds) == black)
         }
+    }
+
+    private static func checkScreenshotFrost() {
+        let bounds = CGRect(x: 0, y: 0, width: 1200, height: 360)
+        func bitmap() -> CGContext {
+            let ctx = CGContext(data: nil, width: 2400, height: 720, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            ctx.scaleBy(x: 2, y: 2)
+            return ctx
+        }
+        let source = bitmap()
+        for (index, gray) in [1.0, 0.49, 0.0].enumerated() {
+            source.setFillColor(CGColor(srgbRed: gray, green: gray, blue: gray, alpha: 1))
+            source.fill(CGRect(x: index * 400, y: 0, width: 400, height: 360))
+        }
+        let frame = CapturedDisplayFrame(displayID: 1, screenFrame: bounds.offsetBy(dx: -1200, dy: 180),
+                                         scaleFactor: 2, image: source.makeImage()!, windows: [])
+        let frost = ScreenshotFrost(frame: frame)!
+        let white = CGRect(x: 80, y: 40, width: 150, height: 62)
+        precondition(frost.brightness(in: white) > 0.99)
+        let edge = frost.brightness(in: CGRect(x: 397, y: 60, width: 6, height: 20))
+        precondition(edge > 0.60 && edge < 0.90)
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency,
+           !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
+            let output = bitmap()
+            let cutout = CGRect(x: 0, y: 0, width: white.midX, height: bounds.height)
+            frost.draw(output, in: white, cutout: cutout, tone: .dark)
+            let image = output.makeImage()!
+            func red(_ x: CGFloat) -> UInt8 {
+                ScreenshotImageEncoder.sampleColor(in: image, at: CGPoint(x: x, y: white.midY),
+                                                    screenFrame: bounds)!.red
+            }
+            precondition(red(white.minX + 10) > red(white.midX) && red(white.midX) > red(white.maxX - 10))
+        }
+        precondition(ScreenshotFrost.Tone.inverted(over: 0.419, previous: .dark) == .light)
+        precondition(ScreenshotFrost.Tone.inverted(over: 0.561, previous: .light) == .dark)
+        for luma: CGFloat in [0.42, 0.49, 0.56] {
+            precondition(ScreenshotFrost.Tone.inverted(over: luma, previous: .light) == .light)
+            precondition(ScreenshotFrost.Tone.inverted(over: luma, previous: .dark) == .dark)
+        }
+
+        let saved = SurfaceCompatibility.state.liquidGlassEnabled
+        defer { SurfaceCompatibility.state.liquidGlassEnabled = saved }
+        for enabled in [false, true] {
+            SurfaceCompatibility.state.liquidGlassEnabled = enabled
+            let loupe = ScreenshotLoupe(format: .hex, frame: frame)
+            // Move the two surfaces in opposite directions through the same gray band.
+            for (band, darkFooter) in [(0, true), (1, true), (2, false), (1, false), (0, true)] {
+                let output = bitmap()
+                let point = CGPoint(x: 18 + 400 * band, y: 260)
+                let box = loupe.box(at: point, within: bounds)
+                let selection = CGRect(x: 40 + (2 - band) * 400, y: 30, width: 300, height: 330)
+                loupe.draw(output, box: box, pointer: point, sample: SampledRGB(red: 1, green: 2, blue: 3),
+                           cutout: bounds)
+                loupe.drawBadge(output, dimensions: "600 × 660", label: "Palette",
+                                rect: selection, bounds: bounds, avoiding: box)
+                let result = output.makeImage()!
+                func dark(_ point: CGPoint) -> Bool {
+                    ScreenshotImageEncoder.sampleColor(in: result, at: point, screenFrame: bounds)!.red < 128
+                }
+                precondition(dark(CGPoint(x: box.midX, y: box.minY + 30)) == darkFooter)
+                precondition(dark(CGPoint(x: selection.minX + 7, y: selection.maxY - 22)) != darkFooter)
+            }
+        }
+        print("  [PASS] Frosted loupe and dimensions, blur, scrim and independent polarity hysteresis")
     }
 
     private static func checkScreenshotColorCopy() async throws {
@@ -424,6 +490,7 @@ enum GUICrashSmokeRegression {
                 print("Running GUICrashSmokeRegression...")
                 checkScreenshotOverlayDrawing()
                 checkLoupeEdges()
+                checkScreenshotFrost()
                 try await checkScreenshotColorCopy()
                 checkChatMarkdownStress()
                 try checkPluginFieldsRecursion()

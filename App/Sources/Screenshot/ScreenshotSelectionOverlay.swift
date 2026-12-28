@@ -835,7 +835,7 @@ final class ScreenshotOverlayCanvasView: NSView {
     init(frame: CGRect, displayFrame: CapturedDisplayFrame, mode: ScreenshotOverlayMode, colorFormat: ScreenColorFormat) {
         self.displayFrame = displayFrame
         self.mode = mode
-        loupe = ScreenshotLoupe(format: colorFormat, displaySize: displayFrame.screenFrame.size)
+        loupe = ScreenshotLoupe(format: colorFormat, frame: displayFrame)
         super.init(frame: frame)
         wantsLayer = true
     }
@@ -1115,7 +1115,7 @@ final class ScreenshotOverlayCanvasView: NSView {
         }
 
         if let box, let pointerLocal, let hoveredColor {
-            loupe.draw(ctx, box: box, pointer: pointerLocal, frame: displayFrame, sample: hoveredColor)
+            loupe.draw(ctx, box: box, pointer: pointerLocal, sample: hoveredColor, cutout: activeCutout ?? .null)
         }
     }
 
@@ -1161,8 +1161,8 @@ final class ScreenshotOverlayCanvasView: NSView {
         case .standard: nil
         }
         let labels = [modeTag, windowName].compactMap { $0 }.filter { !$0.isEmpty }
-        ScreenshotLoupe.drawBadge(ctx, dimensions: "\(pixelW) × \(pixelH)", label: labels.joined(separator: "  "),
-                                  rect: rect, bounds: bounds, avoiding: box)
+        loupe.drawBadge(ctx, dimensions: "\(pixelW) × \(pixelH)", label: labels.joined(separator: "  "),
+                        rect: rect, bounds: bounds, avoiding: box)
     }
 
     // MARK: Geometry & Helpers
@@ -1278,10 +1278,10 @@ enum ScreenshotOverlayTextRenderer {
     struct Style {
         private let attributes: CFDictionary
 
-        init(size: CGFloat, weight: NSFont.Weight, alpha: CGFloat) {
+        init(size: CGFloat, weight: NSFont.Weight) {
             attributes = [
                 kCTFontAttributeName: NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight),
-                kCTForegroundColorAttributeName: CGColor(gray: 1, alpha: alpha)
+                kCTForegroundColorFromContextAttributeName: true
             ] as CFDictionary
         }
 
@@ -1311,8 +1311,9 @@ enum ScreenshotOverlayTextRenderer {
             self.descent = descent
         }
 
-        func draw(_ ctx: CGContext, x: CGFloat, midY: CGFloat) {
+        func draw(_ ctx: CGContext, x: CGFloat, midY: CGFloat, color: CGColor) {
             guard let line else { return }
+            ctx.setFillColor(color)
             ctx.textMatrix = .identity
             ctx.textPosition = CGPoint(x: x, y: (midY - size.height / 2 + descent).rounded())
             CTLineDraw(line, ctx)
