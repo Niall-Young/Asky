@@ -18,7 +18,7 @@ struct ScriptCommandTool: ToolAdapter {
         var properties: [String: JSONValue] = [
             "title": Args.stringProp, "script": Args.stringProp,
             "interpreter": ["type": "string", "enum": .array(ScriptCommand.Interpreter.allCases.map { .string($0.rawValue) })],
-            "outputMode": ["type": "string", "enum": ["silentToast", "previewPanel"]],
+            "outputMode": ["type": "string", "enum": .array(ScriptCommand.OutputMode.allCases.map { .string($0.rawValue) })],
             "argumentPlaceholder": Args.stringProp, "workingDirectory": Args.stringProp
         ]
         if updating { properties["id"] = Args.stringProp }

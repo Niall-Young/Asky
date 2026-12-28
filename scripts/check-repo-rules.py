@@ -2758,14 +2758,19 @@ def check_launcher_deep_links(root: Path) -> list[str]:
             fail(_LINK_FILES[0], f'Unexpected nil link for .{name}.')
     builtins = block(dispatch, r'func resolveBuiltIn\(')
     commands = set(re.findall(r'\.init\(\.command,\s*"([^"]+)"', generation))
-    for source, start, end in ((app, 'static let standaloneCommands', 'static let quicklinkCreate'),
+    for source, start, end in ((app, 'static let standaloneCommands', 'static let scriptCreate'),
                                (app, 'static let searchCommands', 'func commandKeyword'),
                                (filters, 'static let commands:', 'init?(commandID:')):
         catalog = source.partition(start)[2].partition(end)[0]
         if not catalog:
             fail(_LINK_FILES[0], f'Missing command catalog {start}.')
         commands.update(re.findall(r'\(\s*"([\w-]+)"\s*,', catalog))
+    # Include tuple constants referenced by name in searchCommands.
+    named = dict(re.findall(r'static let (\w+) = \("([\w-]+)",\s*"[^"]+",\s*"[^"]*"\)', app))
+    catalog = app.partition('static let searchCommands')[2].partition('func commandKeyword')[0]
+    commands.update(value for name, value in named.items() if re.search(rf'\b{name}\b', catalog))
     destinations = set(re.findall(r'"([\w-]+)"', builtins))
+    destinations.update(named[name] for name in re.findall(r'case AppModel\.(\w+)\.0:', builtins) if name in named)
     if 'LauncherFilter(commandID: id)' in builtins:
         destinations.update(enum_values(filters, 'LauncherFilter').values())
     if 'ScreenshotCommand(rawValue: id)' in builtins:

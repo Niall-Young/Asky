@@ -40,11 +40,13 @@ Search, clipboard, and AI in one native macOS launcher.
 
 #### 快捷脚本
 
-在「设置 › 启动器 › 快捷脚本」编写或导入 Shell、Python、AppleScript 和 Node.js 脚本。导入时会读取 Raycast 的标题、输出模式、首个参数提示和工作目录。试跑时可传入一个临时值，保存脚本时会丢弃它。
+在启动器输入 `scrc` 新建快捷脚本。在「设置 › 启动器 › 快捷脚本」点新建或编辑也会打开同一个启动器表单。用 ⌥Tab 缩进代码，点「试跑」查看输出或错误，按 ⌘↵ 保存。试跑参数不会保存。
 
-在启动器输入「搜索快捷脚本」或默认关键词 `scr`，可在两栏视图中筛选脚本并查看源码。按回车运行、⌘E 编辑、⌘↵ 复制源码，也可以直接输入脚本名称或别名，或按全局快捷键运行。
+在设置里可以分别修改搜索和新建指令的关键词、录制全局快捷键或停用入口。也可以导入 Shell、Python、AppleScript 和 Node.js 脚本。导入时会读取 Raycast 的标题、输出模式、首个参数提示和工作目录。
 
-填了参数提示时，启动器会先收取一段文本，以单个参数传给脚本。结果可以显示为轻提示或可复制的输出面板。
+在启动器输入「搜索快捷脚本」或默认关键词 `scr`，可在两栏视图中筛选脚本并查看源码。按回车运行、⌘N 新建、⌘E 编辑、⌘↵ 复制源码，也可以直接输入脚本名称或别名，或按全局快捷键运行。
+
+填了参数提示时，启动器会先收取一段文本，以单个参数传给脚本。运行成功后可以显示轻提示、打开输出面板、静默完成或把标准输出复制到剪贴板。
 
 脚本以当前用户的权限运行，请先核对来源。应用内 AI 每次新建或修改脚本都需要你确认，即使已开启完全访问。保存不会执行脚本。导出快捷脚本备份时会包含源码，请勿在脚本里写入密钥。
 
@@ -223,11 +225,13 @@ On the main **Browser Search** page, use **Open Searches With** to choose the sy
 
 #### Script Commands
 
-Write or import shell, Python, AppleScript, and Node.js scripts in **Settings › Launcher › Script Commands**. Imports recognize Raycast titles, output modes, first argument placeholders, and working directories. **Test Run** accepts an optional value that is discarded when you save.
+Type `scrc` in the launcher to create a script. Creating or editing a script in **Settings › Launcher › Script Commands** opens the same launcher form. Use ⌥Tab to indent code, **Test Run** to see output or errors, and ⌘↵ to save. Test arguments are discarded when you save.
 
-In the launcher, enter **Search Script Commands** or the default keyword `scr` to filter the list and preview the selected script. Press Return to run it, ⌘E to edit it, or ⌘↵ to copy its source. You can also run a script by name, alias, or global hotkey.
+In Settings, you can change the keywords, assign global hotkeys, or disable the search and creation commands individually. You can also import shell, Python, AppleScript, and Node.js scripts. Imports recognize Raycast titles, output modes, first argument placeholders, and working directories.
 
-If you set a placeholder, the launcher asks for text and passes it as a single argument. Choose a brief notification or a panel with copyable output.
+In the launcher, enter **Search Script Commands** or the default keyword `scr` to filter the list and preview the selected script. Press Return to run it, ⌘N to create a script, ⌘E to edit it, or ⌘↵ to copy its source. You can also run a script by name, alias, or global hotkey.
+
+If you set a placeholder, the launcher asks for text and passes it as a single argument. On success, show a brief notification, open the output panel, stay silent, or copy standard output to the clipboard.
 
 Scripts run with your account’s permissions. Review the source before running one. The in-app AI needs your approval each time it creates or edits a script, even with full access. Saving a script does not run it. Script backups include the source code, so keep secrets out of your scripts.
 

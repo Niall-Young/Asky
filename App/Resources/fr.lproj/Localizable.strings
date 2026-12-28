@@ -1818,6 +1818,9 @@
 "导入脚本…" = "Importer un script";
 "解释器" = "Interpréteur";
 "输出模式" = "Mode de sortie";
+"静默" = "Silencieux";
+"试跑中" = "Test en cours";
+"脚本已更改，请重新打开" = "Le script a changé. Rouvrez-le.";
 "静默轻提示" = "Notification brève";
 "输出面板" = "Panneau de sortie";
 "参数提示" = "Aide à la saisie";

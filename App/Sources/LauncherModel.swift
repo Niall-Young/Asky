@@ -1406,7 +1406,7 @@ final class LauncherModel {
                 generic[result.source, default: []].append(result)
             } else if rootSearch && !explicitAIQuery && isExactTrigger(result, query: trimmed) {
                 triggers.append(result)
-            } else if !isShowingDefaultExpandedResults && (kind == "search-command" || kind == "script" || kind == "script-create" || kind == "plugin-command"
+            } else if !isShowingDefaultExpandedResults && (kind == "search-command" || kind == "script" || kind == "plugin-command"
                         || (explicitAIQuery && kind == AICapabilitiesLauncherDomain.targetKind)) {
                 commands.append(result)
             } else if isPriorityMatch(result, query: trimmed) {
@@ -1536,7 +1536,7 @@ final class LauncherModel {
             onAskAI(text)
         case .executeSelection:
             if let pluginUI { pluginUI.invoke(0); return }
-            if (filter == .quickLinks || filter == .notepadSearch), results.isEmpty, !hasStaleResults, let action = primaryLauncherAction {
+            if (filter == .quickLinks || filter == .notepadSearch || filter == .scriptSearch), results.isEmpty, !hasStaleResults, let action = primaryLauncherAction {
                 performLauncherAction(action)
                 return
             }

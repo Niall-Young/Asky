@@ -19,7 +19,6 @@ enum LauncherCommandArtworkRegression {
         verifySettingsSidebar()
         try verifySettingsPageArtwork()
         var kinds = AppModel.searchCommands.map { Kind.searchCommand($0.0) }
-        kinds.append(.scriptCreate)
         precondition(Snippet.listGlyph == "news" && ScriptLauncherDomain.listGlyph == "brackets-angle")
         for glyph in [Snippet.listGlyph, ScriptLauncherDomain.listGlyph] {
             precondition(MingCute.hasSymbol(glyph) && MingCute.image(glyph).isTemplate)

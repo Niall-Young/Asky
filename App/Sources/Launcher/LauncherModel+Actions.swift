@@ -105,8 +105,9 @@ extension LauncherModel {
                 return true
             }
         }
-        if selectedActionResult?.target.kind == "script",
-           let operation = ScriptOperation.allCases.first(where: { $0.shortcut.matches(event) }) {
+        if selectedActionResult?.target.kind == "script" || filter == .scriptSearch,
+           let operation = scriptOperations.first(where: { $0.shortcut.matches(event) }),
+           operation == .create || selectedScript != nil {
             if !event.isARepeat { performLauncherAction(operation.action) }
             return true
         }
@@ -212,6 +213,9 @@ extension LauncherModel {
         if calendarBrowser != nil { return openCalendarAction }
         if let pluginUI { return pluginUI.launcherAction(0) }
         if filter == .quickLinks && results.isEmpty { return createQuicklinkAction(primary: true) }
+        if filter == .scriptSearch && results.isEmpty && scriptOperations.contains(.create) {
+            return ScriptOperation.create.action
+        }
         if filter == .snippets && results.isEmpty { return SnippetOperation.create.action }
         if filter == .notepadSearch && results.isEmpty {
             return NotepadSearchOperation.create.action(

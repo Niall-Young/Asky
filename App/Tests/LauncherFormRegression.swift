@@ -2,6 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import Contracts
 import DirectActions
+import LocalStore
 import SwiftUI
 import ToolService
 
@@ -346,6 +347,7 @@ private enum LauncherFormRegression {
             precondition(app.preferences.quicklinks.last?.iconSymbol == nil)
             precondition(WindowRoomHUD.shared.current?.message == L10n.text("已保存快速链接", table: .commands))
             app.preferences.quicklinks.removeAll()
+            app.preferences.windowManagementEnabled = true
             let room = WindowRoomCaptureForm(app: app, direct: false) {
                 [WindowRoomCapturedWindow(id: "sample", bundleIdentifier: "com.apple.Safari",
                     applicationName: "Safari", applicationPath: "/Applications/Safari.app", windowTitle: "Asky",
@@ -453,5 +455,35 @@ private enum LauncherFormRegression {
         model.editSnippet(nil, direct: true)
         precondition(press(kVK_Escape) && dismissed == 10)
         precondition(QuickActionBubble.radius == LauncherLayout.shellCornerRadius)
+
+        model.isPresented = true
+        model.query = "scrc"
+        guard let create = model.results.first(where: { $0.target.identifier == "script-create" }) else {
+            throw CocoaError(.coderValueNotFound)
+        }
+        model.execute(create, action: .open)
+        guard case .script(let script) = model.activeForm, !script.direct else { throw CocoaError(.coderValueNotFound) }
+        script.draft.title = "Draft"
+        script.draft.script = #"printf '%s' "$1""#
+        script.draft.argumentPlaceholder = "Value"
+        script.argument = "a & b"
+        script.test()
+        for _ in 0..<100 where script.testing { try await Task.sleep(for: .milliseconds(50)) }
+        precondition(script.output == "a & b" && app.scriptCommands.isEmpty)
+        script.keyword = "bad keyword"
+        precondition(press(kVK_Return, .command) && script.error != nil && app.scriptCommands.isEmpty)
+        script.keyword = "scriptdraft"
+        precondition(press(kVK_Return, .command) && model.activeForm == nil && model.query == "scrc" && dismissed == 10)
+        guard let savedScript = app.scriptCommands.first else { throw CocoaError(.coderValueNotFound) }
+        precondition(app.preferences.scriptAliases[savedScript.id.uuidString] == "scriptdraft")
+        let direct = ScriptForm(app: app, editing: savedScript, direct: true)
+        model.activeForm = .script(direct)
+        precondition(direct.argument.isEmpty && direct.keyword == "scriptdraft")
+        var changed = savedScript
+        changed.script = "#!/opt/local/bin/lua -v\nprint(42)"
+        try app.scriptStore.upsert(changed)
+        precondition(press(kVK_Return, .command) && direct.error != nil)
+        precondition(press(kVK_Escape) && dismissed == 11)
+        precondition(Keychain.systemOperationCount == 0)
     }
 }

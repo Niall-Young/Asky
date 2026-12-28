@@ -73,7 +73,7 @@ enum ScriptCommandsRegression {
         app.settingsRouter.selectTab(.scriptCommands)
         let target = URL(filePath: ProcessInfo.processInfo.environment["ASKY_SCRIPT_IMAGES"] ?? "build")
         try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
-        var pages: [NSBitmapImageRep] = [], editors: [NSBitmapImageRep] = [], launcher: [[NSBitmapImageRep]] = []
+        var pages: [NSBitmapImageRep] = [], editors: [[NSBitmapImageRep]] = [], launcher: [[NSBitmapImageRep]] = []
         var browsers: [[NSBitmapImageRep]] = []
         for scheme in [ColorScheme.light, .dark] {
             NSApp.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
@@ -82,15 +82,40 @@ enum ScriptCommandsRegression {
             window.isReleasedWhenClosed = false
             defer { window.close() }
             precondition(app.settingsRouter.selectedTab == .scriptCommands)
+            window.setContentSize(NSSize(width: SettingsWindow.initialSize.width, height: 800))
             pages.append(try await snapshot(window))
-            editors.append(try await render(ScriptEditorDialog(app: app, draft: item, editing: true, close: {}).padding(24), scheme))
+            let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
+            let state = LauncherPresentationState()
+            state.isPresented = true
+            state.hasExpanded = true
+            var forms: [NSBitmapImageRep] = []
+            let samples: [(ScriptCommand?, Bool)] = [(nil, false), (item, false), (item, true)]
+            for (original, trial) in samples {
+                let form = ScriptForm(app: app, editing: original, direct: true)
+                model.activeForm = .script(form)
+                let view = LauncherView(model: model, presentation: state)
+                    .frame(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight)
+                    .background(SolidWindowPalette.settingsDialogBackground(scheme),
+                                in: RoundedRectangle(cornerRadius: LauncherLayout.shellCornerRadius))
+                    .padding(16)
+                if trial {
+                    form.argument = "https://example.com/docs?lang=zh"
+                    form.test()
+                    for _ in 0..<100 where form.testing { try await Task.sleep(for: .milliseconds(50)) }
+                    precondition(form.output?.contains("example.com") == true && !form.failed, form.output ?? "No trial output")
+                }
+                forms.append(try await render(view, scheme))
+            }
+            editors.append(forms)
             launcher.append(try await launcherChecks(app, item, scheme))
             browsers.append(try await browserChecks(app, item: item, scheme: scheme))
         }
         try save(Array(zip(browsers[0], browsers[1])).map { [$0.0, $0.1] },
                  to: target.appending(path: "launcher-script-browser-light-dark@2x.png"))
         try save([pages], to: target.appending(path: "settings-script-commands-light-dark@2x.png"))
-        try save([editors], to: target.appending(path: "script-editor-dialog-light-dark@2x.png"))
+        try save(Array(zip(editors[0], editors[1])).map { [$0.0, $0.1] },
+                 to: target.appending(path: "launcher-script-form-light-dark@2x.png"))
+        precondition(Keychain.systemOperationCount == 0)
         try save(Array(zip(launcher[0], launcher[1])).map { [$0.0, $0.1] },
                  to: target.appending(path: "launcher-script-run-light-dark@2x.png"))
         precondition(!NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
@@ -98,6 +123,27 @@ enum ScriptCommandsRegression {
     }
 
     static func backupChecks(_ app: AppModel) throws {
+        let create = "script-create"
+        guard let panel = PanelCommand.standalone.first(where: { $0.id == create }) else { fatalError("Create hotkey") }
+        let shortcut = LauncherActionShortcut(code: 8, modifiers: 6656, label: "⌃⌥⇧ C")
+        panel.writeHotKey(shortcut, into: &app.preferences)
+        _ = try app.commandCoordinator.saveLauncherKeyword("newscriptcmd", for: create).get()
+        precondition(HotKeyManager.bindings(in: app.shortcutCoordinator.activePreferences)[.panel(panel)] == shortcut)
+        precondition(SettingsSearchIndex.search("newscriptcmd", app: app).contains {
+            $0.destination == .tab(.scriptCommands, highlightID: "command-script-create")
+        })
+        app.preferences.disabledSearchCommands.insert(create)
+        precondition(HotKeyManager.bindings(in: app.shortcutCoordinator.activePreferences)[.panel(panel)] == nil)
+        let commands = try ConfigurationBackupCodec.encode(ConfigurationBackupService.makeBackup(from: app), sections: [.commands])
+        _ = try app.commandCoordinator.resetLauncherKeyword(for: create).get()
+        app.preferences.disabledSearchCommands.remove(create)
+        panel.writeHotKey(nil, into: &app.preferences)
+        _ = try ConfigurationBackupService.applyImport(ConfigurationBackupCodec.decodeAndValidate(commands), mode: .replace, into: app)
+        precondition(!app.isSearchCommandEnabled(create) && panel.hotKey(in: app.preferences) == shortcut)
+        precondition(app.commandKeyword(create) == "newscriptcmd")
+        app.preferences.disabledSearchCommands.remove(create)
+        panel.writeHotKey(nil, into: &app.preferences)
+        _ = try app.commandCoordinator.resetLauncherKeyword(for: create).get()
         let backup = ConfigurationBackupService.makeBackup(from: app)
         let data = try ConfigurationBackupCodec.encode(backup, sections: [.scriptCommands])
         let scripts = try ConfigurationBackupCodec.decodeAndValidate(data)
@@ -206,7 +252,7 @@ enum ScriptCommandsRegression {
         precondition(model.scriptScope == item && model.scriptArgument == "hello $USER; echo INJECTED")
         model.leaveCommand()
         model.query = L10n.text("新建快捷脚本")
-        guard let create = model.results.first(where: { $0.target.kind == "script-create" }) else {
+        guard let create = model.results.first(where: { $0.target.kind == "search-command" && $0.target.identifier == "script-create" }) else {
             fatalError("Missing create action")
         }
         model.selection = model.results.firstIndex(of: create)!
@@ -214,9 +260,15 @@ enum ScriptCommandsRegression {
         let createRow = try await render(view, scheme)
         guard case .command(let editorLink) = checkCopy(model, row: create),
               let edit = await dispatcher.resolve(editorLink) else { fatalError("Missing editor deep link") }
+        precondition(editorLink.url?.absoluteString == "asky://command/script-create")
+        app.onOpenLauncherForm = { model.activeForm = $0 }
+        var hidden = false
+        model.onHide = { hidden = true }
         if scheme == .light { model.execute(create, action: .open) } else { edit.run() }
-        precondition(app.settingsRouter.selectedTab == .scriptCommands && app.settingsRouter.createScript)
-        app.settingsRouter.createScript = false
+        guard case .script(let form) = model.activeForm, form.direct == (scheme == .dark) else { fatalError("Create route") }
+        model.closeForm()
+        precondition(hidden == form.direct && model.activeForm == nil)
+        app.onOpenLauncherForm = nil
         model.query = L10n.text("快捷脚本")
         guard let page = model.results.first(where: {
             $0.target.kind == SettingsPageCommands.resultKind && $0.target.identifier == SettingsTab.scriptCommands.rawValue

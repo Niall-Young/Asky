@@ -23,6 +23,7 @@ enum LauncherForm {
     case calendar(LauncherCalendar)
     case contact(ContactForm)
     case snippet(SnippetForm)
+    case script(ScriptForm)
     case quickAction(QuickActionForm)
     case quicklink(QuicklinkForm)
     case capture(WindowRoomCaptureForm)
@@ -69,6 +70,7 @@ enum LauncherForm {
                 case .calendar(let form): form.submit(model)
                 case .contact(let form): form.submit(model)
                 case .snippet(let form): form.submit(model)
+                case .script(let form): form.submit(model)
                 case .quickAction(let form): form.submit(model)
                 case .quicklink(let form): form.submit(model)
                 case .capture(let form): form.submit(model)
@@ -76,6 +78,9 @@ enum LauncherForm {
                 }
             }
         default:
+            if case .script(let form) = self {
+                return form.navigate(key: Int(event.keyCode), modifiers: modifiers)
+            }
             guard case .snippet(let form) = self else { return false }
             return form.navigate(key: Int(event.keyCode), modifiers: modifiers)
         }
@@ -95,11 +100,13 @@ extension LauncherModel {
                 return
             }
         }
+        if case .script(let form) = activeForm { form.cancelTest() }
         self.activeForm = nil
         switch activeForm {
         case .calendar(let form) where !form.direct: return
         case .contact(let form) where !form.direct: return
         case .snippet(let form) where !form.direct: return
+        case .script(let form) where !form.direct: return
         case .quicklink(let form) where !form.direct: return
         case .capture(let form) where !form.direct: return
         case .pluginItem(let form) where !form.direct: return
@@ -117,6 +124,7 @@ struct LauncherFormLayout<Content: View>: View {
     let error: String?
     var askAIShortcut: String? = nil
     var askAI: (() -> Void)? = nil
+    var secondaryAction: AnyView? = nil
     let cancel: () -> Void
     let submit: () -> Void
     @ViewBuilder let content: Content
@@ -146,6 +154,7 @@ struct LauncherFormLayout<Content: View>: View {
                     Button(action: cancel) {
                         LauncherActionLabel(title: cancelTitle, shortcut: "Esc", tableName: "Localizable")
                     }
+                    secondaryAction
                     if let askAI {
                         Button(action: askAI) {
                             LauncherActionLabel(title: "询问 AI", shortcut: askAIShortcut, tableName: "Launcher")
@@ -194,6 +203,7 @@ struct LauncherMultilineEditor: View {
     let label: String
     var placeholder = ""
     var toolbar: AnyView? = nil
+    var monospaced = false
     var richText = false
     var styleRuns: Binding<[SnippetTextStyleRun]?>? = nil
     var onStyleStateChange: ((SnippetTextStyle) -> Void)? = nil
@@ -204,7 +214,7 @@ struct LauncherMultilineEditor: View {
         VStack(spacing: 0) {
             SettingsMultilineTextEditor(
                 text: $text, isFocused: $isFocused, placeholder: placeholder, accessibilityLabel: label,
-                scrollsContent: true, richText: richText, styleRuns: styleRuns,
+                scrollsContent: true, monospaced: monospaced, richText: richText, styleRuns: styleRuns,
                 onStyleStateChange: onStyleStateChange,
                 minHeight: 0, verticalInset: 8,
                 onAttach: onAttach

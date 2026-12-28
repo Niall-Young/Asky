@@ -1111,7 +1111,14 @@ enum SettingsRegression {
                             }
                         }
                         // Only scoped commands accept more input after selection.
-                        if command.0 == "quicklink-create" {
+                        if command.0 == "script-create" {
+                            searchLauncher.submit(.executeSelection)
+                            guard case .script(let draft) = searchLauncher.activeForm else {
+                                fatalError("New Script Command must open the Launcher editor")
+                            }
+                            precondition(draft.original == nil && !draft.direct)
+                            searchLauncher.closeForm()
+                        } else if command.0 == "quicklink-create" {
                             searchLauncher.submit(.executeSelection)
                             guard case .quicklink(let draft) = searchLauncher.activeForm else {
                                 fatalError("Create Quicklink must open the Launcher editor")

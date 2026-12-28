@@ -92,10 +92,8 @@ enum SettingsSearchIndex {
                 destination: .tab(.scriptCommands, highlightID: "script-" + id)))
         }
 
-        for (id, title) in [("script-create", L10n.text("新建快捷脚本")), ("script-import", L10n.text("导入脚本…"))] {
-            items.append(SettingsSearchItem(id: id, title: title, breadcrumb: scripts.title, iconAsset: scripts.iconAsset,
-                                            keywords: ["script"], destination: .tab(.scriptCommands, highlightID: id)))
-        }
+        items.append(SettingsSearchItem(id: "script-import", title: L10n.text("导入脚本…"), breadcrumb: scripts.title,
+            iconAsset: scripts.iconAsset, keywords: ["script"], destination: .tab(.scriptCommands, highlightID: "script-import")))
 
         // MARK: General
         let generalCrumb = SettingsTab.general.title

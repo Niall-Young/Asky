@@ -40,6 +40,7 @@ class LauncherLinkTests(unittest.TestCase):
             (0, 'switch target {', 'switch target { default: return nil'),
             (0, 'return .init(.snippet, id)', 'return nil'),
             (0, 'return .init(.command, "files", query: id)', 'return .init(.command, "ghost", query: id)'),
+            (1, 'case AppModel.scriptCreate.0:', 'case "missing":'),
             (9, '("newChat",', '("future",'),
             (0, 'case .systemSetting:', 'case .unused:'),
             (0, 'asky://settings/', 'asky://unhandled/'),

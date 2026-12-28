@@ -11,7 +11,7 @@ public struct ScriptCommand: Identifiable, Codable, Equatable, Sendable {
     }
 
     public enum OutputMode: String, Codable, CaseIterable, Sendable {
-        case silentToast, previewPanel
+        case silentToast, previewPanel, silent, clipboard
     }
 
     public let id: UUID

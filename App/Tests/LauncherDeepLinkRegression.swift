@@ -301,7 +301,20 @@ private enum LauncherDeepLinkRegression {
         guard let noteRow = model.results.first else { throw NSError(domain: "missing note", code: 1) }
         try check(try await verify(noteRow) == .note(id: note.id), "note")
         panel.sendEvent(event(kVK_Escape))
-        try await verify(row("script-create", "script-create"))
+        let create = AskyCommandLink(.command, "script-create")
+        app.onOpenLauncherForm = { model.activeForm = $0 }
+        guard let resolved = await dispatcher.resolve(create) else { throw CocoaError(.coderInvalidValue) }
+        resolved.run()
+        guard case .script(let form) = model.activeForm else { throw CocoaError(.coderValueNotFound) }
+        try check(form.direct && form.original == nil, "direct script creation")
+        model.closeForm()
+        app.preferences.disabledSearchCommands.insert(create.id)
+        try check(await dispatcher.resolve(create) == nil, "disabled script creation")
+        resolved.run()
+        try check(model.activeForm == nil, "stale create route")
+        app.preferences.disabledSearchCommands.remove(create.id)
+        try check(await dispatcher.resolve(.init(.command, "script-create", query: "echo ignored")) == nil, "create query")
+        app.onOpenLauncherForm = nil
         let argument = "C++ 中文 & % # / 🦊"
         for placeholder in [nil, "query"] {
             let script = ScriptCommand(title: "Sample", script: "true", argumentPlaceholder: placeholder)
