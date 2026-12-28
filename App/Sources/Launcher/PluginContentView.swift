@@ -90,22 +90,30 @@ struct PluginDetail: View {
 
     var body: some View {
         PreviewDetailPane(showsMetadata: !metadata.isEmpty) {
-            LauncherScrollView(topInset: GlassWindowLayout.contentInset, continuousText: true) {
-                if let title, !title.isEmpty {
-                    Text(verbatim: title).font(.headline).textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+            let overlap = metadata.isEmpty ? LauncherLayout.actionBarHeight + GlassWindowLayout.contentInset : 0
+            LauncherScrollView(topInset: GlassWindowLayout.contentInset,
+                               footerHeight: metadata.isEmpty ? LauncherLayout.actionBarHeight : 0,
+                               continuousText: true) {
+                // Measure title and body as one scroll document.
+                VStack(alignment: .leading, spacing: 0) {
+                    if let title, !title.isEmpty {
+                        Text(verbatim: title).font(.headline).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, GlassWindowLayout.contentInset)
+                            .padding(.bottom, 8)
+                    }
+                    Group {
+                        if monospaced { content.font(.system(size: 13, design: .monospaced)) }
+                        else { content.textStyle(.resultPrimary) }
+                    }
+                        .textSelection(.enabled)
+                        .environment(\.openURL, OpenURLAction { _ in .discarded })
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
                         .padding(.horizontal, GlassWindowLayout.contentInset)
-                        .padding(.bottom, 8)
                 }
-                Group {
-                    if monospaced { content.font(.system(size: 13, design: .monospaced)) }
-                    else { content.textStyle(.resultPrimary) }
-                }
-                    .textSelection(.enabled)
-                    .environment(\.openURL, OpenURLAction { _ in .discarded })
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-                    .padding(.horizontal, GlassWindowLayout.contentInset)
+                .padding(.bottom, overlap)
             }
+            .padding(.bottom, -overlap)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } metadata: {
             let rows = metadata.map { entry in

@@ -527,6 +527,7 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
     @ViewBuilder var content: Content
 
     @State private var bottomState = TranscriptBottomState()
+    @State private var fade = ScrollEdgeFade()
     @State private var indicatorTarget = ScrollIndicatorTarget()
     @State private var bottomTask: Task<Void, Never>?
     @State private var submissionTask: Task<Void, Never>?
@@ -551,6 +552,7 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
     }
 
     var body: some View {
+        let bottom = composerCompact.isCompact ? AgentLayout.compactComposerOuterHeight : bottomInset
         ScrollView {
             content.background {
                 ZStack {
@@ -577,16 +579,22 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
                 }
             }
             .background(ScrollIndicatorProbe(target: indicatorTarget))
+            .onGeometryChange(for: ScrollEdgeFade.self) { geometry in
+                ScrollEdgeFade(frame: geometry.frame(in: .scrollView),
+                               viewport: geometry.bounds(of: .scrollView)?.height ?? 0,
+                               header: AgentLayout.headerHeight, footer: bottom,
+                               fadeEnd: max(0.35, 1 - 40 / max(1, bottom)))
+            } action: { fade = $0 }
             .anchorPreference(key: TranscriptBoundsKey.self, value: .bounds) { $0 }
         }
         .coordinateSpace(name: "transcriptScroll")
         .environment(\.transcriptVisibleInsets, EdgeInsets(top: AgentLayout.headerHeight + 8, leading: 0, bottom: bottomInset + 8, trailing: 0))
         .scrollIndicators(.never)
+        .scrollEdgeFade(fade)
         .overlayPreferenceValue(TranscriptBoundsKey.self) { anchor in
             GeometryReader { geometry in
                 if let anchor {
                     let frame = geometry[anchor]
-                    let bottom = composerCompact.isCompact ? AgentLayout.compactComposerOuterHeight : bottomInset
                     let covered = AgentLayout.headerHeight + bottom
                     let height = geometry.size.height - covered
                     if height > 0, frame.height > geometry.size.height + 1 {

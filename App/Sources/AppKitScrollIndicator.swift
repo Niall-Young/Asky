@@ -12,6 +12,12 @@ final class AppKitScrollIndicatorView: NSView {
     private weak var observedClip: NSClipView?
     private weak var observedDocument: NSView?
     private var trackingArea: NSTrackingArea?
+    private var edgeMask: CAGradientLayer?
+    private var edgeBlur: ScrollEdgeBlurOverlay.EdgeBlurHostView?
+    private var pinnedHeader: CGFloat = 0
+    private var insets: NSEdgeInsets { scrollView?.contentInsets ?? NSEdgeInsets() }
+    private var trackTop: CGFloat { max(pinnedHeader, insets.top) }
+    private var previousFade: ScrollEdgeFade?
 
     private var lastVerticalOffset: CGFloat?
     private var lastHorizontalOffset: CGFloat?
@@ -177,9 +183,10 @@ final class AppKitScrollIndicatorView: NSView {
         let visible = scrollView.contentView.bounds
         let size = document.frame.size
         if axis == .vertical {
-            let maxY = max(0, size.height - visible.height)
-            let offset = document.isFlipped ? visible.minY : maxY - visible.minY
-            return (offset, visible.height, size.height)
+            let height = size.height + insets.top + insets.bottom
+            let maxY = max(0, height - visible.height)
+            let offset = document.isFlipped ? visible.minY + insets.top : maxY - visible.minY - insets.bottom
+            return (offset, visible.height, height)
         } else {
             return (visible.minX, visible.width, size.width)
         }
@@ -188,7 +195,8 @@ final class AppKitScrollIndicatorView: NSView {
     private func metrics(for axis: Axis) -> AxisMetrics? {
         guard let raw = rawMetrics(for: axis) else { return nil }
         let scrollable = ScrollIndicatorStyle.isScrollable(viewport: raw.viewport, total: raw.total)
-        let resolved = ScrollIndicatorStyle.metrics(offset: raw.offset, viewport: raw.viewport, total: raw.total)
+        let covered = axis == .vertical ? trackTop + insets.bottom : 0
+        let resolved = ScrollIndicatorStyle.metrics(offset: raw.offset, viewport: raw.viewport - covered, total: raw.total - covered)
         return AxisMetrics(offset: raw.offset, viewport: raw.viewport, total: raw.total,
                            isScrollable: scrollable, metrics: resolved)
     }
@@ -212,10 +220,53 @@ final class AppKitScrollIndicatorView: NSView {
         if containsHorizontal { lastHorizontalOffset = metrics(for: .horizontal)?.offset }
     }
 
+    /// Keep the native thumb and the outer frame outside the document clip mask.
+    fileprivate func enableEdgeFade(header: CGFloat) {
+        guard let clip = scrollView?.contentView else { return }
+        pinnedHeader = header
+        clip.wantsLayer = true
+        if edgeMask == nil { edgeMask = CAGradientLayer() }
+        refreshMetricsAndReveal()
+    }
+
+    private func updateEdgeFade(_ current: AxisMetrics) {
+        guard let mask = edgeMask, let clip = observedClip, let layer = clip.layer else { return }
+        let fade = ScrollEdgeFade(offset: current.offset, viewport: current.viewport, total: current.total,
+                                  header: trackTop, footer: insets.bottom)
+        if fade.blurSpec.isActive, edgeBlur == nil, let scrollView {
+            let host = ScrollEdgeBlurOverlay.EdgeBlurHostView()
+            scrollView.addSubview(host, positioned: .below, relativeTo: self)
+            edgeBlur = host
+        }
+        if let host = edgeBlur, host.spec != fade.blurSpec || host.frame != clip.frame {
+            host.spec = fade.blurSpec
+            host.frame = clip.frame
+            host.sync()
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        if fade.top == 0, fade.bottom == 0 {
+            if layer.mask === mask { layer.mask = nil }
+            return
+        }
+        if previousFade != fade || mask.bounds.height != clip.bounds.height {
+            let stops = fade.stops(height: clip.bounds.height)
+            mask.colors = stops.map { NSColor($0.color).cgColor }
+            mask.locations = stops.map { NSNumber(value: Double($0.location)) }
+            mask.startPoint = CGPoint(x: 0.5, y: clip.isFlipped ? 0 : 1)
+            mask.endPoint = CGPoint(x: 0.5, y: clip.isFlipped ? 1 : 0)
+            previousFade = fade
+        }
+        mask.frame = layer.bounds
+        if layer.mask !== mask { layer.mask = mask }
+    }
+
     private func refreshMetricsAndReveal() {
         var anyScrollable = false
         var scrolled = false
         if containsVertical, let current = metrics(for: .vertical) {
+            updateEdgeFade(current)
             if current.isScrollable {
                 anyScrollable = true
                 if let previous = lastVerticalOffset, abs(current.offset - previous) > 0.05 {
@@ -299,9 +350,9 @@ final class AppKitScrollIndicatorView: NSView {
     private var hitStripRect: NSRect {
         var rect = NSRect.zero
         if containsVertical, isScrollable(.vertical) {
-            rect = rect.union(NSRect(x: max(0, bounds.maxX - ScrollIndicatorStyle.hitWidth), y: 0,
+            rect = rect.union(NSRect(x: max(0, bounds.maxX - ScrollIndicatorStyle.hitWidth), y: trackTop,
                                      width: min(ScrollIndicatorStyle.hitWidth, bounds.width),
-                                     height: bounds.height))
+                                     height: max(0, bounds.height - trackTop - insets.bottom)))
         }
         if containsHorizontal, isScrollable(.horizontal) {
             rect = rect.union(NSRect(x: 0, y: max(0, bounds.maxY - ScrollIndicatorStyle.hitWidth),
@@ -314,6 +365,7 @@ final class AppKitScrollIndicatorView: NSView {
     private func axis(at point: NSPoint) -> Axis? {
         guard bounds.contains(point) else { return nil }
         let inVertical = containsVertical && isScrollable(.vertical)
+            && point.y >= trackTop && point.y <= bounds.maxY - insets.bottom
             && bounds.maxX - point.x <= ScrollIndicatorStyle.hitWidth
         if inVertical { return .vertical }
         let inHorizontal = containsHorizontal && isScrollable(.horizontal)
@@ -373,7 +425,7 @@ final class AppKitScrollIndicatorView: NSView {
             NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scrollView)
         }
         let resolved = current.metrics
-        let along = picked == .vertical ? local.y : local.x
+        let along = picked == .vertical ? local.y - trackTop : local.x
         let thumbStart = ScrollIndicatorStyle.trackPadding + resolved.offset
         let onThumb = along >= thumbStart && along <= thumbStart + resolved.length
         dragGrab = onThumb ? along - thumbStart : resolved.length / 2
@@ -408,7 +460,7 @@ final class AppKitScrollIndicatorView: NSView {
     private func applyDrag(at point: NSPoint) {
         guard let picked = dragAxis, let current = metrics(for: picked) else { return }
         let resolved = current.metrics
-        let along = picked == .vertical ? point.y : point.x
+        let along = picked == .vertical ? point.y - trackTop : point.x
         let grab = dragGrab ?? resolved.length / 2
         let travel = max(1, resolved.travel)
         let progress = min(1, max(0,
@@ -425,9 +477,9 @@ final class AppKitScrollIndicatorView: NSView {
         let size = document.frame.size
         var origin = visible.origin
         if axis == .vertical {
-            let maxY = max(0, size.height - visible.height)
+            let maxY = max(0, size.height + insets.top + insets.bottom - visible.height)
             let target = progress * maxY
-            origin.y = document.isFlipped ? target : maxY - target
+            origin.y = document.isFlipped ? target - insets.top : maxY - target - insets.bottom
         } else {
             let maxX = max(0, size.width - visible.width)
             origin.x = progress * maxX
@@ -457,7 +509,7 @@ final class AppKitScrollIndicatorView: NSView {
             let rect: NSRect
             if axis == .vertical {
                 rect = NSRect(x: bounds.maxX - ScrollIndicatorStyle.edgeInset - ScrollIndicatorStyle.thickness,
-                              y: thumbOffset,
+                              y: thumbOffset + trackTop,
                               width: ScrollIndicatorStyle.thickness,
                               height: resolved.length)
             } else {
@@ -473,6 +525,10 @@ final class AppKitScrollIndicatorView: NSView {
 }
 
 extension NSScrollView {
+    func installAskyFadingViewport(axes: Axis.Set = .vertical, header: CGFloat = 0) {
+        installAskyScrollIndicator(axes: axes).enableEdgeFade(header: header)
+    }
+
     @discardableResult
     func installAskyScrollIndicator(axes: Axis.Set = .vertical) -> AppKitScrollIndicatorView {
         AppKitScrollIndicatorView.install(on: self, axes: axes)

@@ -30,6 +30,7 @@ struct SettingsSidebar: View {
 
     @State private var plugins: [InstalledPlugin] = []
     @State private var hoveredTab: String?
+    @State private var fade = ScrollEdgeFade()
     @State private var indicatorTarget = ScrollIndicatorTarget()
     @FocusState private var searchFocused: Bool
     @Environment(\.colorScheme) private var scheme
@@ -69,9 +70,9 @@ struct SettingsSidebar: View {
                     .padding(.top, Self.headerInset)
                     .padding(.bottom, 14)
                     .background(ScrollIndicatorProbe(target: indicatorTarget))
-                    .settingsScrollContent()
+                    .settingsScrollContent(fade: $fade, header: Self.headerInset)
                 }
-                .mask { headerFade }
+                .scrollEdgeFade(fade)
                 .settingsScrollIndicator(topInset: Self.headerInset, target: indicatorTarget)
                 .id(isSearching)
             }
@@ -141,24 +142,6 @@ struct SettingsSidebar: View {
         .background { SettingsTitlebarDragArea() }
     }
 
-    private var headerFade: some View {
-        VStack(spacing: 0) {
-            if usesTransparency {
-                LinearGradient(stops: [
-                    .init(color: .clear, location: 0),
-                    .init(color: .black.opacity(0.12), location: 0.3),
-                    .init(color: .black.opacity(0.22), location: 0.8),
-                    .init(color: .black.opacity(0.32), location: 0.9),
-                    .init(color: .black, location: 1)
-                ], startPoint: .top, endPoint: .bottom)
-                .frame(height: Self.headerInset)
-            } else {
-                Color.clear.frame(height: Self.headerInset)
-            }
-            Color.black
-        }
-    }
-
     private func sidebarGroup(_ group: SettingsSidebarGroup, isFirst: Bool, compact: Bool,
                               proxy: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: compact ? 0 : 2) {
@@ -168,7 +151,6 @@ struct SettingsSidebar: View {
                 .padding(.horizontal, 10)
                 .padding(.top, isFirst ? 2 : (compact ? 8 : 14))
                 .padding(.bottom, compact ? 2 : 4)
-                .sidebarHeaderBlur(inset: Self.headerInset)
 
             ForEach(group.tabs) { tab in
                 let selected = router.selectedTab == tab && router.selectedPlugin == nil
@@ -218,7 +200,6 @@ struct SettingsSidebar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressless)
-        .sidebarHeaderBlur(inset: Self.headerInset)
         .onHover { hovering in
             if hovering {
                 hoveredTab = id
@@ -295,7 +276,6 @@ struct SettingsSidebar: View {
                         }
                         .buttonStyle(.pressless)
                     }
-                    .sidebarHeaderBlur(inset: Self.headerInset)
                     .accessibilityIdentifier("settings-search-result-\(item.id)")
                 }
             }
@@ -354,15 +334,5 @@ private struct SearchResultHover<Content: View>: View {
             .background(hovered ? SolidWindowPalette.sidebarHover(scheme) : Color.clear,
                         in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .onHover { hovered = $0 }
-    }
-}
-
-private extension View {
-    /// Keep the list crisp until a row moves behind the pinned controls.
-    func sidebarHeaderBlur(inset: CGFloat) -> some View {
-        visualEffect { content, geometry in
-            let y = geometry.frame(in: .scrollView).midY
-            return content.blur(radius: min(2.5, max(0, (inset - y) / 10)))
-        }
     }
 }

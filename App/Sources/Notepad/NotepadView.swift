@@ -43,23 +43,6 @@ struct NotepadView: View {
                     onTextChange: model.userDidEditText
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .mask {
-                    GeometryReader { geometry in
-                        let height = max(1, geometry.size.height)
-                        let topClear = min(1, 16 / height)
-                        let topSolid = min(1, (Self.headerInset + 10) / height)
-                        let bottomSolid = max(topSolid, min(1, (height - Self.footerInset - 12) / height))
-                        let bottomClear = max(bottomSolid, min(1, (height - 16) / height))
-                        LinearGradient(stops: [
-                            .init(color: .clear, location: 0),
-                            .init(color: .clear, location: topClear),
-                            .init(color: .black, location: topSolid),
-                            .init(color: .black, location: bottomSolid),
-                            .init(color: .clear, location: bottomClear),
-                            .init(color: .clear, location: 1),
-                        ], startPoint: .top, endPoint: .bottom)
-                    }
-                }
             }
         }
         .overlay(alignment: .top) { header }

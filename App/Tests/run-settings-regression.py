@@ -92,13 +92,13 @@ elif "--form-polish" in sys.argv:
     environment.setdefault("ASKY_SCRIPT_IMAGES", str(root / "build"))
     for language in ("zh-Hans", "en", "zh-Hant", "ja", "ko", "de", "fr", "es", "pt"):
         with tempfile.TemporaryDirectory(prefix="asky-layout-") as home:
-            environment.update(CFFIXED_USER_HOME=home, TMPDIR=home + "/", ASKY_ISOLATED_CREDENTIALS="1",
+            environment.update(HOME=home, CFFIXED_USER_HOME=home, TMPDIR=home + "/", ASKY_ISOLATED_CREDENTIALS="1",
                                ASKY_LAYOUT_LANGUAGE=language, SWIFT_BACKTRACE="enable=no")
             subprocess.run([str(executable), *sys.argv[1:], "-AppleLanguages", f"({language})", "--preview-legacy-material"],
                            env=environment, cwd=home, check=True, timeout=90)
 elif "--script-commands" in sys.argv:
     with tempfile.TemporaryDirectory(prefix="asky-script-ui-") as home:
-        environment.update(ASKY_ISOLATED_CREDENTIALS="1", CFFIXED_USER_HOME=home, TMPDIR=home + "/", XDG_CACHE_HOME=home,
+        environment.update(HOME=home, ASKY_ISOLATED_CREDENTIALS="1", CFFIXED_USER_HOME=home, TMPDIR=home + "/", XDG_CACHE_HOME=home,
                            SWIFT_BACKTRACE="enable=no")
         environment.setdefault("ASKY_SCRIPT_IMAGES", str(root / "build"))
         subprocess.run([str(executable), *sys.argv[1:], "-AppleLanguages", "(zh-Hans)"],

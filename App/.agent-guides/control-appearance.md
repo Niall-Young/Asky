@@ -1,5 +1,5 @@
 ---
-description: Use when styling back buttons, date and time pickers, Settings headers, rows and inputs, Launcher search bars, two-column detail panes, link results, form layouts and checkboxes, labeled buttons, AI chat cards and composer slots, the chat avatar badge, or the user-selected brand color.
+description: Use when styling back buttons, date and time pickers, Settings headers, rows and inputs, Launcher search bars, scrolling viewports, two-column detail panes, link results, form layouts and checkboxes, labeled buttons, AI chat cards and composer slots, the chat avatar badge, or the user-selected brand color.
 ---
 
 Back chevrons keep their rectangular hit area and accessibility label. Hover must leave every pixel unchanged. Keep hover feedback on ordinary actions such as Cancel and Save.
@@ -51,6 +51,10 @@ Match labeled buttons to the surface behind them. Use Liquid Glass buttons only 
 The “Asky” nameplate below the chat avatar is part of the avatar badge. Keep its Liquid Glass capsule when restyling buttons.
 
 In the Snippets (`sn`) and Script Commands (`scr`) browsers, show the configured trigger keyword through `PluginListRow.listSubtitle` and use the same trimmed value in the detail pane. Leave missing or whitespace-only keywords blank. Keep the trailing slot empty in run history (`scrh`) and other history lists without triggers. Show timestamps only in the detail pane.
+
+E41 pairs progressive blur with the Launcher opacity curve on every exposed vertical viewport. Keep fitting content clear. Enable the top effect only after scrolling and remove the bottom effect within 1 pt of the end. Apply `scrollEdgeFade` before the indicator and keep fixed controls and borders outside the effect. Use `installAskyFadingViewport` for native previews and lists. Bordered multiline editors retain their own interior scrolling.
+
+Let `LauncherEditorColumns` wrap its right column in one `LauncherEditorScrollView`. Use the real header and footer heights to scroll beneath both bars, with matching document padding so resting fields stay clear. Keep the fixed editor aligned with the first label and preserve the 8 pt field-to-thumb gap and symmetric footer insets. Run `python3 App/Tests/run-settings-regression.py --form-polish` to verify both appearances, the three scroll positions and the 2× layer renders.
 
 In two-column Launcher and Clipboard detail panes, use `PreviewDetailPane` so the upper preview stage keeps a fixed height and overflowing metadata rows scroll independently below the divider rather than squeezing the preview.
 

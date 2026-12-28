@@ -45,12 +45,14 @@ struct PreviewDetailPane<Preview: View, Metadata: View>: View {
                         .fill(ThemeColor.kBorder)
                         .frame(height: 1)
                         .padding(.horizontal, GlassWindowLayout.contentInset)
-                    AskyScrollView {
+                    // The stage ends at the divider. Only metadata continues under the actions.
+                    LauncherScrollView(headerHeight: 0, footerHeight: LauncherLayout.actionBarHeight) {
                         metadata()
                             .frame(maxWidth: .infinity, alignment: .topLeading)
                             .padding(.top, Self.metadataTopPadding)
-                            .padding(.bottom, Self.metadataBottomPadding)
+                            .padding(.bottom, Self.metadataBottomPadding + LauncherLayout.actionBarHeight)
                     }
+                    .padding(.bottom, -LauncherLayout.actionBarHeight)
                     .scrollBounceBehavior(.basedOnSize)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }

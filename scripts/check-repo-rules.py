@@ -1357,17 +1357,21 @@ def _pipe_errors(rel: Path, source: str) -> list[str]:
     return errors
 
 
+def _scroll_call_end(source: str, end: int) -> int:
+    if source[end] == '(':
+        end = _skip_balanced(source, end, '(', ')')
+        while end < len(source) and source[end].isspace():
+            end += 1
+    if source.startswith('{', end):
+        end = _skip_balanced(source, end, '{', '}')
+    return end
+
+
 def _scroll_indicator_errors(rel: Path, source: str) -> list[str]:
     """E24: Check each SwiftUI scroller independently, including nested views."""
     errors = []
     for call in re.finditer(r'\b(?:ScrollView|List)\b(?:\s*\.init)?\s*(?=[({])', source):
-        end = call.end()
-        if source[end] == '(':
-            end = _skip_balanced(source, end, '(', ')')
-            while end < len(source) and source[end].isspace():
-                end += 1
-        if source.startswith('{', end):
-            end = _skip_balanced(source, end, '{', '}')
+        end = _scroll_call_end(source, call.end())
         modifiers = list(_modifier_calls(source, end))
         settings = any(name == '.settingsScrollIndicator' for name, _ in modifiers)
         hidden = any(name == '.scrollIndicators' and re.fullmatch(r'\s*\(\s*\.never\s*\)\s*', args)
@@ -2997,9 +3001,140 @@ def check_more_actions_scroll(root: Path) -> list[str]:
     return errors
 
 
+# A native SwiftUI viewport belongs to one of these wrappers. Check the
+# modifier on that exact call, never a sibling or a nested view's mask.
+_FADE_WRAPPERS = {
+    'FadingScrollIndicator.swift': ('AskyScrollView', '.scrollEdgeFade', 'metrics.fade'),
+    'Settings/Components/SettingsSearchField.swift': ('SearchResultsScrollView', '.scrollEdgeFade', 'metrics.fade'),
+    'Settings/Components/SettingsForm.swift': ('SettingsScrollView', '.scrollEdgeFade', 'fade'),
+    'Settings/Chrome/SettingsSidebar.swift': ('SettingsSidebar', '.scrollEdgeFade', 'fade'),
+    'Launcher/LauncherScrollView.swift': ('LauncherScrollView', '.scrollEdgeFade', 'metrics.fade'),
+    'ChatMarkdownTableView.swift': ('ChatMarkdownTable', '.mask', 'ChatTableScrollFadeMask('),
+    'Agent/TranscriptView.swift': ('CompatibleTranscriptScroll', '.scrollEdgeFade', 'fade'),
+}
+
+_FADE_CONTRACTS = {
+    'Launcher/ScriptForm.swift': {'ScriptFormView': ('LauncherEditorColumns{',)},
+    'Launcher/PluginFields.swift': {'PluginFields': ('LauncherEditorColumns{',)},
+    'Launcher/QuicklinkForm.swift': {'QuicklinkEditor': ('LauncherEditorColumns{',)},
+    'Launcher/QuickActionForm.swift': {'QuickActionEditor': ('LauncherEditorColumns{',)},
+    'Settings/Components/SettingsForm.swift': {
+        'SettingsScrollView': ('.settingsScrollContent(fade:$fade,',),
+        'SettingsForm': ('.background(LegacyFormScrollProbe())',),
+    },
+    'Settings/Chrome/SettingsSidebar.swift': {'SettingsSidebar': ('.settingsScrollContent(fade:$fade,',)},
+    'FadingScrollIndicator.swift': {'AskyScrollView': ('ScrollViewportMetrics($0)',)},
+    'Settings/Components/SettingsSearchField.swift': {'SearchResultsScrollView': ('ScrollViewportMetrics($0,compact:true)',)},
+    'Launcher/LauncherForm.swift': {
+        'LauncherEditorColumns': ('LauncherEditorScrollView{',),
+        'LauncherEditorScrollView': (
+            'LauncherScrollView(headerHeight:LauncherLayout.secondaryHeaderHeight,'
+            'topInset:LauncherLayout.editorVerticalInset,footerHeight:LauncherLayout.actionBarHeight)',
+            'content.padding(.trailing,gutter).padding(.bottom,bottom)',
+            '.padding(.bottom,-bottom).padding(.trailing,-gutter)',
+            'letbottom=LauncherLayout.actionBarHeight+LauncherLayout.editorVerticalInset',
+        ),
+        'LauncherFormLayout': ('.frame(height:LauncherLayout.actionBarHeight,alignment:.bottom).zIndex(1)',),
+    },
+    'Launcher/LauncherScrollView.swift': {
+        'LauncherScrollView': ('ScrollViewportMetrics(geometry,header:headerHeight,footer:footerHeight,fadeEnd:fadeEnd)',
+                               '.padding(.top,overlap)', '.padding(.top,-overlap)', '.padding(.bottom,footerHeight)'),
+    },
+    'ScrollEdgeBlur.swift': {
+        'ScrollEdgeFade': ('ScrollEdgeFadeCurve.topHeaderStops(', 'ScrollEdgeFadeCurve.bottomFooterStops(',
+                           'blurSpec.topMaxRadius=min(', 'blurSpec.bottomMaxRadius=min(',
+                           'iftopProgress>0', 'ifbottomProgress>0'),
+        'ScrollEdgeBlurOverlay': ('layer.filters=[filter]', 'ScrollEdgeFadeCurve.blurWeight(',
+                                  'configureEdge(backdrop:&topBackdrop', 'configureEdge(backdrop:&bottomBackdrop'),
+        'ScrollViewportMetrics': ('ScrollEdgeFade(frame:',),
+    },
+    'Agent/TranscriptView.swift': {'CompatibleTranscriptScroll': ('ScrollEdgeFade(frame:',)},
+    'AppKitScrollIndicator.swift': {
+        'AppKitScrollIndicatorView': ('updateEdgeFade(current)', 'fade.stops(height:', 'layer.mask=mask',
+                                       'host.spec=fade.blurSpec', 'addSubview(host,positioned:.below,relativeTo:self)'),
+    },
+    'PreviewInformation.swift': {'PreviewDetailPane': (
+        'LauncherScrollView(headerHeight:0,footerHeight:LauncherLayout.actionBarHeight)',
+        '.padding(.bottom,-LauncherLayout.actionBarHeight)',
+    )},
+}
+
+
+def check_scroll_edge_fades(root: Path) -> list[str]:
+    """E41: vertical viewports share progressive blur and fade underneath the thumb."""
+    errors = []
+    app = root / 'App/Sources'
+    sources = {}
+    native_types = {'NSScrollView'}
+    for path in sorted(app.rglob('*.swift')):
+        source = path.read_text(encoding='utf-8')
+        name = path.relative_to(app).as_posix()
+        if name in _FADE_CONTRACTS or name in _FADE_WRAPPERS or re.search(r'ScrollView|scrollableTextView|\bList\b', source):
+            code = _swift_code(source)
+            sources[name] = code
+            native_types.update(re.findall(r'\bclass\s+(\w+)\s*:\s*(?:AppKit\.)?NSScrollView\b', code))
+    native = re.compile(r'\b(?:' + '|'.join(sorted(native_types)) + r')(?:\s*\.\s*init)?\s*\(|\b\w+\.scrollableTextView\s*\(')
+    for name, code in sources.items():
+        rel = Path('App/Sources') / name
+
+        def fail(pos, message):
+            errors.append(_runtime_error(rel, code, pos, '[E41] ' + message))
+
+        def scope(kind):
+            return _find_type_body(code, re.compile(r'\b(?:struct|class)\s+' + kind + r'\b[^{]*\{'))
+
+        for kind, required in _FADE_CONTRACTS.get(name, {}).items():
+            bodies = scope(kind)
+            body = re.sub(r'\s+', '', bodies[0][1]) if bodies else ''
+            if len(bodies) != 1 or not all(token in body for token in required) or (
+                    kind == 'LauncherEditorScrollView' and '.clipped(' in body):
+                fail(bodies[0][2] if bodies else 0, f'{kind} must preserve the shared dynamic scroll edge fade.')
+        if name == 'ScrollEdgeBlur.swift' and not re.search(
+                r'funcscrollEdgeFade\([^{}]*\)[^{]*\{mask\{GeometryReader\{[^{}]*fade\.stops\([^{}]*\}\}'
+                r'\.overlay\{iffade\.blurSpec\.isActive\{ScrollEdgeBlurOverlay\(spec:fade\.blurSpec\)'
+                r'\.allowsHitTesting\(false\)', re.sub(r'\s+', '', code)):
+            fail(0, 'Keep the shared gradient and noninteractive variable blur together before the thumb.')
+        if name == 'AppKitScrollIndicator.swift' and not re.search(r'installAskyScrollIndicator\([^)]*\)\.enableEdgeFade\(header:\s*header\)', code):
+            fail(0, 'The native viewport must install its clip mask.')
+
+        wrapper = _FADE_WRAPPERS.get(name)
+        owners = scope(wrapper[0]) if wrapper else []
+        calls = list(re.finditer(r'\b(?:ScrollView|List)\b(?:\s*\.\s*init)?\s*(?=[({])', code))
+        if wrapper and (len(calls) != 1 or len(owners) != 1):
+            fail(0, f'Expected one controlled viewport in {wrapper[0]}.')
+        for call in calls:
+            if not any(start <= call.start() < start + len(body) for _, body, start in owners):
+                fail(call.start(), 'Use AskyScrollView or a shared fading scroll wrapper, never a bare viewport.')
+                continue
+            end = _scroll_call_end(code, call.end())
+            modifiers = list(_modifier_calls(code, end))
+            mask = next((i for i, (mod, args) in enumerate(modifiers)
+                         if mod == wrapper[1] and wrapper[2] in re.sub(r'\s+', '', args)), None)
+            if mask is None or any(mod == '.settingsScrollIndicator' or 'FadingScrollIndicator(' in args
+                                   for mod, args in modifiers[:mask]):
+                fail(call.start(), f'{wrapper[0]} needs its own dynamic edge mask before the indicator.')
+
+        for call in native.finditer(code):
+            # Only the existing editable text surfaces own internal scrolling.
+            if (name, call.group().split('(')[0]) in {
+                ('Settings/Components/SettingsMultilineTextEditor.swift', 'NSScrollView'),
+                ('Settings/Components/SettingsMultilineTextEditor.swift', 'SettingsPassthroughScrollView'),
+                ('ComposerTextEditor.swift', 'ComposerScrollView'),
+            }:
+                continue
+            line = code[code.rfind('\n', 0, call.start()) + 1:call.start()]
+            binding = re.search(r'\b(\w+)\s*(?::\s*\w+\s*)?=\s*(?:AppKit\.)?$', line)
+            _, owner = _enclosing_func_body(code, call.start())
+            if not binding or not re.search(r'\b' + binding[1] + r'\.installAskyFadingViewport\s*\(', owner):
+                fail(call.start(), 'Use installAskyFadingViewport on this NSScrollView.')
+    return errors
+
+
 # File-specific invariants must not turn green merely because their target moved.
 # Keep partial rule fixtures independent by doing this only at the repository entry point.
 _RULE_TARGETS = {
+    'E41': 'App/Tests/FormPolishRegression.swift ' + ' '.join(
+        'App/Sources/' + name for name in sorted(_FADE_WRAPPERS.keys() | _FADE_CONTRACTS.keys())),
     'E38': ' '.join(_LINK_FILES),
     'E39': _LAUNCHER_FORM,
     'E40': 'App/Tests/MoreActionsScrollRegression.swift ' + ' '.join(
@@ -3089,6 +3224,7 @@ def run_all_checks(root: Path) -> list[str]:
         check_launcher_deep_links,
         check_launcher_form_footer,
         check_more_actions_scroll,
+        check_scroll_edge_fades,
     ]
     errors: list[str] = []
     for check in checks:
@@ -3104,7 +3240,7 @@ def main() -> int:
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
-    print('PASS: all repository rule checks passed (E1-E40)')
+    print('PASS: all repository rule checks passed (E1-E41)')
     return 0
 
 

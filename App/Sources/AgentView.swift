@@ -75,14 +75,6 @@ struct AgentView: View {
                         composerCompact: composerCompact
                     )
                         .id("continuous-transcript")
-                        .mask {
-                            TranscriptEdgeFadeMask(
-                                topClear: 24,
-                                topSolid: AgentLayout.headerHeight + 12,
-                                composerHeight: composerHeight,
-                                compactState: composerCompact
-                            )
-                        }
                         .transition(conversationTransition).zIndex(1)
                 }
             }
@@ -317,66 +309,6 @@ struct AgentView: View {
                 model.clearConversationHistory()
             }
         ]
-    }
-}
-
-private struct TranscriptEdgeFadeMask: View {
-    let topClear: CGFloat
-    let topSolid: CGFloat
-    let composerHeight: CGFloat
-    let compactState: ComposerCompactState
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private static let fadeCurve: [(progress: CGFloat, occlusion: CGFloat)] = [
-        (0.00, 1.00),
-        (0.18, 0.90),
-        (0.38, 0.68),
-        (0.58, 0.40),
-        (0.76, 0.16),
-        (0.90, 0.04),
-        (1.00, 0.00),
-    ]
-
-    private var activeBottomHeight: CGFloat {
-        compactState.isCompact ? AgentLayout.compactComposerOuterHeight : composerHeight
-    }
-
-    private func stops(for height: CGFloat) -> [Gradient.Stop] {
-        let clampedHeight = max(height, 1)
-        let topClearRatio = min(1, max(0, topClear / clampedHeight))
-        let topSolidRatio = min(1, max(topClearRatio, topSolid / clampedHeight))
-
-        let bottomTotal = activeBottomHeight + 8
-        let bottomFadeBand = min(40, activeBottomHeight * 0.65)
-        let bottomClearBand = max(bottomTotal - bottomFadeBand, 0)
-        let bottomSolidRatio = max(topSolidRatio, min(1, (clampedHeight - bottomTotal) / clampedHeight))
-        let bottomClearRatio = max(bottomSolidRatio, min(1, (clampedHeight - bottomClearBand) / clampedHeight))
-
-        var result: [Gradient.Stop] = [.init(color: .clear, location: 0)]
-        for sample in Self.fadeCurve {
-            let location = topClearRatio + sample.progress * (topSolidRatio - topClearRatio)
-            result.append(.init(color: .black.opacity(1 - sample.occlusion), location: location))
-        }
-        for sample in Self.fadeCurve.reversed() {
-            let location = bottomSolidRatio + (1 - sample.progress) * (bottomClearRatio - bottomSolidRatio)
-            result.append(.init(color: .black.opacity(1 - sample.occlusion), location: location))
-        }
-        result.append(.init(color: .clear, location: 1))
-        return result
-    }
-
-    var body: some View {
-        GeometryReader { geometry in
-            LinearGradient(stops: stops(for: geometry.size.height), startPoint: .top, endPoint: .bottom)
-        }
-        .animation(
-            ComposerMorphMotion.animation(isCompact: compactState.isCompact, reduceMotion: reduceMotion),
-            value: compactState.isCompact
-        )
-        .animation(
-            ComposerMorphMotion.heightAnimation(reduceMotion: reduceMotion),
-            value: composerHeight
-        )
     }
 }
 

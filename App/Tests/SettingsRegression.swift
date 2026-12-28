@@ -4497,9 +4497,11 @@ enum SettingsRegression {
     private static func assertModuleTitleCollapse(_ model: AppModel) async throws {
         let bar = SettingsPageLayout.headerHeight
         let band = SettingsPageLayout.topFadeHeight
-        precondition(SettingsPageLayout.fadeHeight(offset: -10) <= SettingsMetrics.contentTopSpacing)
-        precondition(SettingsPageLayout.fadeHeight(offset: 0) <= SettingsMetrics.contentTopSpacing)
-        precondition(band >= 36 && SettingsPageLayout.fadeHeight(offset: 80) == band)
+        for offset: CGFloat in [-10, 0, 80] {
+            let fade = ScrollEdgeFade(offset: offset, viewport: 480, total: 640, header: bar)
+            precondition(fade.top == (offset > 0 ? bar + bar * 0.125 : 0))
+            precondition(fade.blurSpec.isTopActive == (offset > 0))
+        }
         precondition(SettingsPageLayout.titleProgress(top: bar + band) == 0)
         precondition(SettingsPageLayout.titleProgress(top: bar + band / 2) == 0.5)
         precondition(SettingsPageLayout.titleProgress(top: bar) == 1)

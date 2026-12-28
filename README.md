@@ -192,6 +192,8 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 
 Debug 构建后，运行 `python3 App/Tests/run-settings-regression.py --status-menu` 可离屏验证菜单栏的菜单项、快捷键和勾选状态，并测量主菜单构建、刷新和布局耗时。
 
+Debug 构建后，运行 `python3 App/Tests/run-settings-regression.py --form-polish` 可离屏检查九种语言的表单布局，并验证滚动边缘的渐进模糊与透明渐变。测试用 Metal 导出浅深色 2× 对照图，展示启动器与快捷脚本表单的穿栏效果，以及表单置顶、滚动中和到底时的状态。
+
 用 `python3 App/Tests/run-settings-regression.py --settings-interactions` 离屏点击设置侧栏、搜索结果、二级页和欢迎引导。用 `python3 App/Tests/run-configuration-backup-regression.py` 验证全部和部分配置恢复。两项测试都使用隔离的内存凭据。
 
 运行 `./scripts/check.sh --app` 可追加 Debug 构建、验签和离屏测试，覆盖「更多」菜单滚动、回复协议、表情角标与 AI 卡片。资源紧张时可用 `ASKY_BUILD_JOBS=3 ASKY_SERIAL_TESTS=1 ./scripts/check.sh --app` 限制构建并发并串行运行 KulaCore 测试。
@@ -385,6 +387,8 @@ Run `./scripts/check.sh` for repository rules, code health, diff review, the MCP
 Build Release in the same DerivedData directory, then run `./scripts/run-stress.sh --suite ui --app-configuration Release` to measure screenshot beautification, Settings navigation, toggles and scrolling offscreen.
 
 After a Debug build, run `python3 App/Tests/run-settings-regression.py --status-menu` to check menu bar items, shortcuts, and checkmarks offscreen and measure how long the main status menu takes to build, refresh, and lay out.
+
+After a Debug build, run `python3 App/Tests/run-settings-regression.py --form-polish` to check form layout in nine languages offscreen. It checks progressive blur and opacity at scroll edges. Metal renders 2× light and dark comparisons of content scrolling beneath the Launcher and Script Commands controls, plus the form at the top, middle and bottom.
 
 Run `python3 App/Tests/run-settings-regression.py --settings-interactions` to exercise the Settings sidebar, search results, subpages and onboarding offscreen. Run `python3 App/Tests/run-configuration-backup-regression.py` to check full and selective restores. Both tests use isolated in-memory credentials.
 

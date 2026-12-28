@@ -1927,7 +1927,6 @@ struct NotepadEditorView: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let scrollView = NotepadScrollView()
         scrollView.borderType = .noBorder
-        scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
         scrollView.drawsBackground = false
@@ -1977,6 +1976,7 @@ struct NotepadEditorView: NSViewRepresentable {
         textView.replaceEntireDocument(text)
 
         scrollView.documentView = textView
+        scrollView.installAskyFadingViewport()
         textView.usesFindBar = true
         textView.isIncrementalSearchingEnabled = true
         onReady(textView)

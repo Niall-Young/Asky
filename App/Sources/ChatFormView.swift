@@ -1551,7 +1551,6 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
     final class ContainerView: NSView {
         let scrollView = ColumnScrollView()
         let documentView = ColumnDocumentView()
-        private let maskLayer = CAGradientLayer()
         var onLayout: (() -> Void)?
 
         override var mouseDownCanMoveWindow: Bool { false }
@@ -1570,18 +1569,8 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
             scrollView.horizontalScrollElasticity = .none
             scrollView.documentView = documentView
             scrollView.contentView.postsBoundsChangedNotifications = true
-            scrollView.installAskyScrollIndicator(axes: .vertical)
+            scrollView.installAskyFadingViewport(axes: .vertical)
             addSubview(scrollView)
-
-            maskLayer.colors = [
-                NSColor.clear.cgColor,
-                NSColor.black.cgColor,
-                NSColor.black.cgColor,
-                NSColor.clear.cgColor,
-            ]
-            maskLayer.startPoint = CGPoint(x: 0.5, y: 0)
-            maskLayer.endPoint = CGPoint(x: 0.5, y: 1)
-            layer?.mask = maskLayer
         }
 
         required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -1589,14 +1578,6 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
         override func layout() {
             super.layout()
             scrollView.frame = bounds
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            maskLayer.frame = bounds
-            let h = max(bounds.height, 1)
-            let fade = min(14 / h, 0.45) as NSNumber
-            let endFade = max(1 - (14 / h), 0.55) as NSNumber
-            maskLayer.locations = [0, fade, endFade, 1]
-            CATransaction.commit()
             onLayout?()
         }
     }
