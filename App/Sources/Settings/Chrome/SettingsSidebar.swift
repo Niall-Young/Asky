@@ -153,7 +153,7 @@ struct SettingsSidebar: View {
                 .padding(.bottom, compact ? 2 : 4)
 
             ForEach(group.tabs) { tab in
-                let selected = router.selectedTab == tab && router.selectedPlugin == nil
+                let selected = router.isSidebarTabSelected(tab)
                 sidebarRow(id: tab.rawValue, title: tab.title, icon: tab,
                            isSelected: selected, compact: compact, proxy: proxy) {
                     if selected { subpageChrome.popToRoot() }

@@ -66,7 +66,7 @@ enum SettingsInteractionRegression {
             else { throw Failure("Hidden menu target") }
         app.preferences.showSystemActionsMenuBarIcon = true
         app.preferences.windowManagementEnabled = true
-        app.preferences.windowRooms = [WindowRoom(name: "QA Room")]
+        app.preferences.windowRooms = (1...3).map { WindowRoom(name: "QA Room \($0)") }
         app.settings.mcpEnabled = false
         let client = MCPInstance(name: "Test client", appPath: "/tmp/Example.app", bundleIdentifier: "test.client")
         try MCPInstanceStore(app.store).save(client, credentialHash: "unpaired-fixture")
@@ -77,6 +77,7 @@ enum SettingsInteractionRegression {
         app.preferences.aliases = [LauncherAlias(alias: "qaapp", kind: "app", target: "/tmp/QA App.app"),
                                    LauncherAlias(alias: "qasc", kind: "shortcut", target: "QA Shortcut")]
         app.preferences.quicklinks = [Quicklink(name: "QA Quicklink", template: "https://example.com")]
+        try await coldWindowSearch(app)
         let window = SettingsWindow.make(app: app)
         window.isReleasedWhenClosed = false
         defer { window.close() }
@@ -94,6 +95,35 @@ enum SettingsInteractionRegression {
         if only == nil || only == "onboarding" { try await onboarding(app) }
         guard Keychain.systemOperationCount == 0 else { throw Failure("Regression accessed live credentials") }
         print("PASS system credential operations = 0")
+    }
+
+    /// Jump before the first preparation task can run, including a row below the viewport.
+    static func coldWindowSearch(_ app: AppModel) async throws {
+        let router = app.settingsRouter
+        let items = SettingsSearchIndex.buildItems(app: app)
+        guard let options = items.first(where: { $0.id == "windows-options" }),
+              let command = items.last(where: { $0.id.hasPrefix("win-cmd-") }) else {
+            throw Failure("Missing window search fixtures")
+        }
+        for item in [options, command] {
+            let window = SettingsWindow.make(app: app)
+            window.isReleasedWhenClosed = false
+            defer {
+                router.didMountHighlight = nil
+                window.close()
+                router.selectTab(.general)
+            }
+            window.contentView?.layoutSubtreeIfNeeded()
+            var mounted: [UInt64: String] = [:]
+            router.didMountHighlight = { id, nonce in mounted[nonce] = id }
+            router.navigate(to: item.destination)
+            window.contentView?.layoutSubtreeIfNeeded()
+            guard router.selectedTab == .windows, let anchor = router.highlightTargetID else {
+                throw Failure("Incorrect window search route " + item.id)
+            }
+            try await wait("cold " + anchor) { mounted[router.highlightNonce] == anchor }
+            print("COLD " + anchor)
+        }
     }
 
     static func pause(_ ms: Int = 60) async throws {
@@ -165,6 +195,19 @@ enum SettingsInteractionRegression {
     static func tab(_ tab: SettingsTab, _ app: AppModel, _ root: NSView) async throws {
         try await click("settings-sidebar-" + tab.id, root)
         try await wait("selected " + tab.id) { app.settingsRouter.selectedTab == tab }
+        guard SettingsTab.allCases.filter({ app.settingsRouter.isSidebarTabSelected($0) }) == [tab] else {
+            throw Failure("Sidebar selection diverged from " + tab.id)
+        }
+    }
+
+    // SwiftUI can keep a prepared page in the hierarchy at zero ancestor opacity.
+    static func isDisplayed(_ view: NSView) -> Bool {
+        var ancestor: NSView? = view
+        while let current = ancestor {
+            if current.isHidden || current.alphaValue == 0 { return false }
+            ancestor = current.superview
+        }
+        return !view.visibleRect.isEmpty
     }
 
     static func pages(_ app: AppModel, _ root: NSView) async throws {
@@ -181,7 +224,12 @@ enum SettingsInteractionRegression {
             try await wait("mounted " + page.id) { states[page] != nil }
             guard let image = root.bitmapImageRepForCachingDisplay(in: root.bounds) else { throw Failure(page.id) }
             root.cacheDisplay(in: root.bounds, to: image)
-            let scroll = views(NSScrollView.self, root).filter { $0.bounds.width > 400 }.max { $0.bounds.height < $1.bounds.height }
+            let scroll = views(NSScrollView.self, root)
+                .filter { $0.bounds.width > 400 && isDisplayed($0) }
+                .max { $0.bounds.height < $1.bounds.height }
+            if page == .permissions || page == .windows {
+                guard scroll != nil else { throw Failure("Missing visible scroll view for " + page.id) }
+            }
             var travel: CGFloat = 0
             guard let state = states[page] else { throw Failure(page.id) }
             var fade = state.fadeHeight
@@ -260,6 +308,10 @@ enum SettingsInteractionRegression {
                     router.selectedPlugin?.id == expected.selectedPlugin?.id &&
                     (expected.selectedTab != .shortcuts || anchor == nil || router.shortcutScope == expected.shortcutScope) &&
                     router.extensionPath == expected.extensionPath && router.dataAndMCPPath == expected.dataAndMCPPath
+            }
+            let selected = SettingsTab.allCases.filter { router.isSidebarTabSelected($0) }
+            guard selected == (expected.selectedPlugin == nil ? [expected.selectedTab] : []) else {
+                throw Failure("Sidebar selection after " + item.id)
             }
             if let anchor {
                 let nonce = router.highlightNonce

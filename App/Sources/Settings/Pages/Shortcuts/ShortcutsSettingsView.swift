@@ -296,6 +296,7 @@ struct LauncherSearchCommandRow: View {
     @State private var keywordError: String?
     @State private var resetRequest = 0
     @Environment(\.isShortcutsSettingsPage) private var shortcutsPage
+    @Environment(\.settingsPreparation) private var preparation
 
     private var displayTitle: String {
         L10n.text(titleKey ?? AppModel.searchCommands.first(where: { $0.0 == commandID })?.1 ?? commandID)
@@ -375,7 +376,7 @@ struct LauncherSearchCommandRow: View {
                                  router: app.settingsRouter)
         .task(id: router.pendingCommandEditToken) {
             // An offscreen editor can only accept focus after its row has mounted.
-            guard router.pendingCommandEditID == commandID else { return }
+            guard preparation == .visible, router.pendingCommandEditID == commandID else { return }
             await Task.yield()
             guard !Task.isCancelled, router.pendingCommandEditID == commandID else { return }
             (focus ?? $localFocus).wrappedValue = commandID

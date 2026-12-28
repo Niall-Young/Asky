@@ -220,6 +220,7 @@ final class AppModel {
         set { settingsRouter.navigate(legacyTabID: newValue) }
     }
     let settingsToast = SettingsToastModel()
+    let permissionSettings = PermissionSettingsModel()
     let credentialSession = ModelCredentialSession()
     var hotKeyStatus = ""
     var windowSearchHotKeyStatus = ""
@@ -1132,6 +1133,7 @@ final class AppModel {
     }
 
     func start() async {
+        permissionSettings.prewarmIfNeeded()
         Task { [exchange] in await ToolService.prefetchLauncherCurrency(service: exchange) }
         let settingsReader = SettingsReader(store: store)
         let notifyMemorySync: @Sendable () -> Void = { [weak self] in

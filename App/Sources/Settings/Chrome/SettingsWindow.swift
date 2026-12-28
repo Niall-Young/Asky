@@ -8,6 +8,7 @@ enum SettingsWindow {
     static let minimumSize = SettingsMetrics.windowMinimumSize
 
     static func make(app: AppModel) -> NSWindow {
+        app.permissionSettings.prewarmIfNeeded()
         let controller = SettingsContainerController(app: app)
         let window = SettingsEditingWindow(contentRect: NSRect(origin: .zero, size: initialSize),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -303,6 +304,8 @@ private final class SettingsSplitViewController: NSSplitViewController {
             self?.updateChrome()
         })
         sidebar.safeAreaRegions = []
+        // The split item fixes both width limits. Avoid fitting all sidebar rows on navigation.
+        sidebar.sizingOptions = []
         let sidebarItem = NSSplitViewItem(viewController: sidebar)
         sidebarItem.minimumThickness = SettingsMetrics.sidebarWidth
         sidebarItem.maximumThickness = SettingsMetrics.sidebarWidth
@@ -353,6 +356,8 @@ private final class SettingsDetailViewController: NSViewController {
     init(app: AppModel, subpageChrome: SettingsSubpageChrome) {
         hosting = NSHostingController(rootView: AnyView(SettingsView(app: app).environment(subpageChrome)))
         hosting.safeAreaRegions = []
+        // The detail host fills its pane on all four edges, independent of the current page.
+        hosting.sizingOptions = []
         super.init(nibName: nil, bundle: nil)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
