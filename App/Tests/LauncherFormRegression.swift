@@ -57,6 +57,7 @@ private enum LauncherFormRegression {
     }
 
     static func check() async throws {
+        AXUIElementSetAttributeValue(AXUIElementCreateApplication(getpid()), "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
         try await checkLabelAlignment()
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -144,7 +145,29 @@ private enum LauncherFormRegression {
                 return nil
             }
 
+            func footerFrame(_ id: String) -> CGRect {
+                var visited = Set<ObjectIdentifier>()
+                func find(_ node: NSObject) -> CGRect? {
+                    guard visited.insert(ObjectIdentifier(node)).inserted else { return nil }
+                    func value(_ selector: Selector) -> AnyObject? {
+                        guard node.responds(to: selector) else { return nil }
+                        return node.perform(selector)?.takeUnretainedValue()
+                    }
+                    if value(#selector(NSAccessibilityProtocol.accessibilityIdentifier)) as? String == id,
+                       let rect = (node.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue {
+                        return view.convert(panel.convertFromScreen(rect), from: nil)
+                    }
+                    for child in value(#selector(NSAccessibilityProtocol.accessibilityChildren)) as? [NSObject] ?? [] {
+                        if let rect = find(child) { return rect }
+                    }
+                    return (node as? NSView)?.subviews.compactMap(find).first
+                }
+                guard let rect = find(view), !rect.isEmpty else { fatalError("Missing \(id)") }
+                return rect
+            }
+
             try await capture("snippet")
+            let snippetSubmit = footerFrame("launcher-form-submit")
             guard let snippet = model.snippetForm else { throw CocoaError(.coderValueNotFound) }
             guard let scroll = snippet.editor?.enclosingScrollView else { throw CocoaError(.coderValueNotFound) }
             let editor = scroll.convert(scroll.bounds, to: view)
@@ -166,6 +189,14 @@ private enum LauncherFormRegression {
             precondition(press(kVK_Tab) && snippet.focusIndex == 1)
             try await capture("snippet-name")
             precondition(press(kVK_Tab, .shift) && snippet.focusIndex == 0)
+            precondition(press(kVK_Escape) && model.activeForm == nil)
+            model.activeForm = .script(ScriptForm(app: app, direct: false))
+            try await capture("script")
+            let scriptSubmit = footerFrame("launcher-form-submit")
+            let menu = footerFrame("launcher-app-menu-button")
+            precondition(scriptSubmit.maxX == snippetSubmit.maxX && menu.minX == GlassWindowLayout.edgeInset &&
+                         size.width - scriptSubmit.maxX == menu.minX, "\(scriptSubmit) \(snippetSubmit) \(menu)")
+            print("FOOTER", appearance.rawValue, scriptSubmit.maxX, snippetSubmit.maxX, menu.minX)
             precondition(press(kVK_Escape) && model.activeForm == nil)
             // Exercise the disabled form without requesting permission or reading real events.
             app.calendarEnabled = false

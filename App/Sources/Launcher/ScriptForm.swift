@@ -148,8 +148,7 @@ struct ScriptFormView: View {
     @FocusState private var focus: ScriptForm.Field?
 
     var body: some View {
-        LauncherFormLayout(canSubmit: form.draft.isValid, trailingInset: LauncherLayout.editorColumnsInset,
-                           error: form.error,
+        LauncherFormLayout(canSubmit: form.draft.isValid, error: form.error,
                            cancel: model.closeForm, submit: { form.submit(model) }) {
             LauncherEditorColumns {
                 Text(L10n.text("脚本代码"))

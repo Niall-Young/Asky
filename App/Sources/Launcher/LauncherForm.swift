@@ -121,7 +121,6 @@ struct LauncherFormLayout<Content: View>: View {
     var cancelTitle = "取消"
     var submitTitle = "保存"
     var canSubmit = true
-    var trailingInset = GlassWindowLayout.edgeInset
     let error: String?
     var askAIShortcut: String? = nil
     var askAI: (() -> Void)? = nil
@@ -170,8 +169,7 @@ struct LauncherFormLayout<Content: View>: View {
                 }
                 .buttonStyle(LauncherActionButtonStyle())
             }
-            .padding([.leading, .bottom], GlassWindowLayout.edgeInset)
-            .padding(.trailing, trailingInset)
+            .padding([.horizontal, .bottom], GlassWindowLayout.edgeInset)
             .frame(height: LauncherLayout.actionBarHeight, alignment: .bottom)
         }
         .modifier(FormPickerOverlayPresentation(controller: picker, footerHeight: LauncherLayout.actionBarHeight))
@@ -181,7 +179,6 @@ struct LauncherFormLayout<Content: View>: View {
 
 extension LauncherLayout {
     static let editorColumnsWidth: CGFloat = 640
-    static let editorColumnsInset = (toolbarWidth - editorColumnsWidth) / 2
 }
 
 /// Expand only the scrolling viewport so the thumb and its drag target stay outside the fields.

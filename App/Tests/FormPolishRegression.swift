@@ -298,7 +298,11 @@ extension ScriptCommandsRegression {
             precondition(viewport.contains(test) && test.minY > arg.maxY && test.height == 32, "\(test) \(viewport) \(arg)")
             let cancel = frame("launcher-form-cancel", launcher)
             let submit = frame("launcher-form-submit", launcher)
-            precondition(edges.allSatisfy { abs(test.minX - $0.minX) <= 1 && $0.maxX == submit.maxX },
+            let menu = frame("launcher-app-menu-button", launcher)
+            let shell = root.bounds.insetBy(dx: (root.bounds.width - LauncherLayout.toolbarWidth) / 2, dy: 0)
+            precondition(menu.minX - shell.minX == GlassWindowLayout.edgeInset &&
+                         shell.maxX - submit.maxX == GlassWindowLayout.edgeInset, "Menu \(menu) save \(submit)")
+            precondition(edges.allSatisfy { abs(test.minX - $0.minX) <= 1 && $0.maxX == shell.midX + 320 },
                          "Fields \(edges) button \(test) save \(submit)")
             precondition(test.width < edges[0].width / 2)
             try await checkHover("trial", test, in: launcher)
