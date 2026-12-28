@@ -1200,12 +1200,13 @@ struct ComposerMediaTray: View {
         AskyScrollView(.horizontal) {
             HStack(spacing: 8) {
                 ForEach(items) { item in
-                    switch item {
-                    case .attachment(let ref):
-                        Group {
+                    let hovering = hover.id == item.id
+                    Group {
+                        switch item {
+                        case .attachment(let ref):
                             if ref.kind == .image {
                                 MuseImageTile(
-                                    attachment: ref, hovering: hover.id == ref.id,
+                                    attachment: ref, hovering: hovering,
                                     onPreview: { onPreviewImage(ref.id) },
                                     thumbnail: thumbnails[ref.id],
                                     linkedSource: linkedSources[ref.id],
@@ -1213,20 +1214,20 @@ struct ComposerMediaTray: View {
                                 )
                             } else {
                                 MuseFileTile(
-                                    attachment: ref, hovering: hover.id == ref.id,
+                                    attachment: ref, hovering: hovering,
                                     onRemove: { onRemoveAttachment(ref) }
                                 )
                             }
+                        case .pastedText(let snippet):
+                            MusePastedTextTile(
+                                snippet: snippet, hovering: hovering,
+                                onRemove: { onRemovePastedText(snippet.id) },
+                                onExpandToDraft: { onExpandPastedText(snippet) }
+                            )
                         }
-                        .onHover { hover.update(ref.id, inside: $0) }
-                        .onDisappear { hover.update(ref.id, inside: false) }
-                    case .pastedText(let snippet):
-                        MusePastedTextTile(
-                            snippet: snippet,
-                            onRemove: { onRemovePastedText(snippet.id) },
-                            onExpandToDraft: { onExpandPastedText(snippet) }
-                        )
                     }
+                    .onHover { hover.update(item.id, inside: $0) }
+                    .onDisappear { hover.update(item.id, inside: false) }
                 }
             }
         }
@@ -1242,9 +1243,9 @@ private struct TileCloseBadge: View {
 
     var body: some View {
         Button(action: action) {
-            Image(mingCute: "xmark", size: 9.5)
+            Image(mingCute: "xmark", size: 9)
                 .foregroundStyle(.white.opacity(0.94))
-                .frame(width: 20, height: 20)
+                .frame(width: 16, height: 16)
                 .background(
                     Circle()
                         .fill(Color.black.opacity(hovering ? 0.72 : 0.52))
@@ -1255,7 +1256,7 @@ private struct TileCloseBadge: View {
         .buttonStyle(.pressScale)
         .actionArrowCursor()
         .onHover { hovering = $0 }
-        .padding(5)
+        .padding(4)
         .accessibilityLabel(accessibilityLabel)
     }
 }
@@ -1416,9 +1417,9 @@ private struct MuseFileTile: View {
 
 private struct MusePastedTextTile: View {
     let snippet: MessagePastedText
+    let hovering: Bool
     let onRemove: () -> Void
     let onExpandToDraft: () -> Void
-    @State private var hovering = false
     @State private var showingPopover = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -1477,13 +1478,14 @@ private struct MusePastedTextTile: View {
         .background(shape.fill(surfaceFill))
         .overlay(shape.strokeBorder(colorScheme == .dark ? .white.opacity(0.09) : .black.opacity(0.07), lineWidth: 0.5))
         .contentShape(shape)
-        .onHover { hovering = $0 }
         .onTapGesture { showingPopover = true }
         .overlay(alignment: .topTrailing) {
-            TileCloseBadge(
-                accessibilityLabel: NSLocalizedString("移除粘贴文本", comment: ""),
-                action: onRemove
-            )
+            if hovering {
+                TileCloseBadge(
+                    accessibilityLabel: NSLocalizedString("移除粘贴文本", comment: ""),
+                    action: onRemove
+                )
+            }
         }
         .popover(isPresented: $showingPopover, arrowEdge: .top) {
             PastedTextPreviewPopover(

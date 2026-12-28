@@ -89,7 +89,7 @@ final class AgentWindow: NSWindow {
             guard !event.isARepeat, !reserved.contains(where: { shortcuts.shortcut($0).matches(event) }),
                   NSApp.keyWindow == nil || isKeyWindow else { return false }
             let target = model.attachmentHover.id.flatMap { id in
-                model.attachments.contains { $0.id == id && $0.kind == .image } ? id : nil
+                model.attachments.first { $0.kind == .image && ComposerTrayItem.attachment($0).id == id }?.id
             }
             // Draft selections are preserved. A selection elsewhere belongs to that responder.
             if target == nil, let text = firstResponder as? NSTextView, text !== composerTextView {

@@ -46,6 +46,12 @@ extension ComposerModelRegression {
             try Data(draft.utf8).write(to: file)
             model.attach(fileURL: file)
             let document = model.attachments[2]
+            // Deliberately collide raw IDs to exercise the tray's separate namespaces.
+            let snippet = MessagePastedText(id: first.id, text: String(repeating: "设计评审记录\n快捷键与窗口交互，附件列表与预览。\n", count: 64))
+            model.pastedTexts = [snippet]
+            let imageID = ComposerTrayItem.attachment(first).id
+            let fileID = ComposerTrayItem.attachment(document).id
+            let textID = ComposerTrayItem.pastedText(snippet).id
             let window = AgentWindow(contentRect: CGRect(x: 0, y: 0, width: 560, height: 210),
                                      styleMask: .borderless, backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
@@ -113,14 +119,24 @@ extension ComposerModelRegression {
             composers.append(snapshot(host))
             let removeLabel = String(format: NSLocalizedString("删除附件：%@", comment: ""), white.lastPathComponent)
             let fileLabel = String(format: NSLocalizedString("删除附件：%@", comment: ""), file.lastPathComponent)
-            func visible(_ label: String) -> Bool { composerButton(in: host, label: label) != nil }
-            precondition(!visible(removeLabel) && !visible(fileLabel))
-            model.attachmentHover.update(first.id, inside: true)
+            let otherImageLabel = String(format: NSLocalizedString("删除附件：%@", comment: ""), launcher.lastPathComponent)
+            let textLabel = NSLocalizedString("移除粘贴文本", comment: "")
+            func checkBadges(_ expected: String? = nil) {
+                for label in [removeLabel, otherImageLabel, fileLabel, textLabel] {
+                    if label == expected {
+                        precondition(buttonFrame(label).size == CGSize(width: 16, height: 16))
+                    } else {
+                        precondition(composerButton(in: host, label: label) == nil, "Unexpected badge: \(label)")
+                    }
+                }
+            }
+            checkBadges()
+            model.attachmentHover.update(imageID, inside: true)
             try await settle(host)
             let composer = snapshot(host)
             composers.append(composer)
             let badge = buttonFrame(removeLabel)
-            precondition(badge.size == CGSize(width: 20, height: 20) && !visible(fileLabel))
+            checkBadges(removeLabel)
             precondition(buttonFrame(L10n.text("图片预览")).size == CGSize(
                 width: ComposerCardMetrics.mediaCardWidth, height: ComposerCardMetrics.mediaCardHeight))
             // Sample the neutral disc away from the white X on the white screenshot.
@@ -129,14 +145,19 @@ extension ComposerModelRegression {
             precondition(pixel.redComponent < 0.8 && abs(pixel.redComponent - pixel.greenComponent) < 0.06 &&
                          abs(pixel.redComponent - pixel.blueComponent) < 0.06, "Unexpected removal color \(pixel)")
 
-            model.attachmentHover.update(document.id, inside: true)
-            model.attachmentHover.update(first.id, inside: false)
+            model.attachmentHover.update(fileID, inside: true)
+            model.attachmentHover.update(imageID, inside: false)
             try await settle(host)
-            precondition(!visible(removeLabel) && buttonFrame(fileLabel).size == badge.size)
+            checkBadges(fileLabel)
             composers.append(snapshot(host))
-            model.attachmentHover.update(document.id, inside: false)
+            model.attachmentHover.update(textID, inside: true)
+            model.attachmentHover.update(fileID, inside: false)
             try await settle(host)
-            precondition(!visible(removeLabel) && !visible(fileLabel))
+            checkBadges(textLabel)
+            composers.append(snapshot(host))
+            model.attachmentHover.update(textID, inside: false)
+            try await settle(host)
+            checkBadges()
             editor.setSelectedRange(selection)
             precondition(window.performKeyEquivalent(with: key(16, in: window)))
             let panel = preview.window!
@@ -160,10 +181,10 @@ extension ComposerModelRegression {
             precondition(!window.performKeyEquivalent(with: key(16, in: window)))
             precondition(!preview.isShowing(from: window))
             SurfaceCompatibility.state.liquidGlassEnabled = true
-            model.attachmentHover.update(first.id, inside: true)
+            model.attachmentHover.update(imageID, inside: true)
             window.sendEvent(key(16, in: window))
             precondition(preview.isShowing(from: window) && preview.window?.title == white.lastPathComponent)
-            model.attachmentHover.update(first.id, inside: false)
+            model.attachmentHover.update(imageID, inside: false)
             try await close(53)
             other.removeFromSuperview()
 
@@ -176,16 +197,22 @@ extension ComposerModelRegression {
             try await settle(host)
             precondition(preview.isShowing(from: window) && preview.window?.title == white.lastPathComponent)
             try await close(53)
-            model.attachmentHover.update(first.id, inside: true)
+            model.attachmentHover.update(imageID, inside: true)
             try await settle(host)
             click(removeLabel)
             try await settle(host)
             precondition(!preview.isShowing(from: window) && model.attachments.map(\.id) == [second.id, document.id])
-            model.attachmentHover.update(document.id, inside: true)
+            model.attachmentHover.update(fileID, inside: true)
             try await settle(host)
             click(fileLabel)
             try await settle(host)
-            precondition(model.attachments.map(\.id) == [second.id])
+            precondition(model.attachments.map(\.id) == [second.id] && model.pastedTexts == [snippet])
+            model.attachmentHover.update(textID, inside: true)
+            try await settle(host)
+            click(textLabel)
+            try await settle(host)
+            precondition(model.pastedTexts.isEmpty && model.attachments == [second] && model.draft == draft)
+            checkBadges()
             precondition(window.makeFirstResponder(editor))
             editor.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0), replacementRange: selection)
             precondition(!window.performKeyEquivalent(with: key(16, in: window)))

@@ -66,7 +66,7 @@ Search, clipboard, and AI in one native macOS launcher.
 
 连接本机的 Codex、Claude Code、Cursor、OpenCode 2 或兼容 OpenAI 的服务。拖入截图、PDF，或链接当前应用窗口，让 AI 结合画面和窗口内容回答。
 
-- **发送前看图**　点击缩略图，或按 `⌘Y` 预览鼠标悬停的图片。没有悬停时从最后添加的图片开始。用 `←` / `→` 翻看，按 `⌘Y` 或 `Esc` 回到草稿原来的光标或选区。要移除图片或文件，将鼠标悬停在附件上，再点右上角的 ×。
+- **发送前看图**　点击缩略图，或按 `⌘Y` 预览鼠标悬停的图片。没有悬停时从最后添加的图片开始。用 `←` / `→` 翻看，按 `⌘Y` 或 `Esc` 回到草稿原来的光标或选区。要移除图片、文件或大段粘贴文本，将鼠标悬停在对应卡片上，再点右上角的 ×。
 - **单窗并行**　最多 3 个任务在同一窗口独立流式回复，可随时对其中一路补充指令或叫停。内联表单等待填写时释放运行资源，上滚填完即可继续，其他任务照常进行。
 - **并行调研**　联网检索无需额外搜索密钥。一次调研可同时查证最多 4 个问题，子任务只读且不会再派生任务。
 - **记忆与人设**　在「设置 › 智能体」中，点「人设」编辑 `SOUL.md`，点「记忆」编辑 `MEMORY.md`。你也可以在对话里要求调整人设。Asky 保留你的原话，支持跨语言检索长期记忆、本机月志和你允许使用的过往对话。
@@ -260,7 +260,7 @@ Scripts run with your account’s permissions. Review the source before running 
 
 Connect a local CLI such as Codex, Claude Code, Cursor, or OpenCode 2, or use an OpenAI-compatible service. Drop in a screenshot or PDF, or link the active app to share its window and context.
 
-- **Check images before sending.** Click a thumbnail or press `⌘Y` to preview the image under the pointer. With no thumbnail under the pointer, the newest image opens first. Browse with `←` / `→`, then press `⌘Y` or `Esc` to return to your draft with the cursor or selection intact. To remove an image or file, hover over it and click the × in the upper-right corner.
+- **Check images before sending.** Click a thumbnail or press `⌘Y` to preview the image under the pointer. With no thumbnail under the pointer, the newest image opens first. Browse with `←` / `→`, then press `⌘Y` or `Esc` to return to your draft with the cursor or selection intact. To remove an image, a file, or a block of pasted text, hover over its card and click the × in the upper-right corner.
 - **Run up to three tasks in one window.** Each reply streams independently. Steer or stop one task without interrupting the others. An unanswered form frees up its task slot. Scroll back and fill it in to resume.
 - **Research in parallel.** Web search works without a separate API key. The assistant can investigate up to four questions at once with read-only tasks that cannot spawn further tasks.
 - **Memory and persona.** In Settings › Agent, open Persona to edit `SOUL.md` or Memory to edit `MEMORY.md`. You can also ask Asky to adjust its persona in chat. Asky keeps your original wording and can search across languages in memory, local monthly journals and past conversations you allow it to use.
