@@ -214,9 +214,32 @@ extension LauncherModel {
                        kind: .createQuicklink, table: .commands)
     }
 
+    /// Only offer a prefilled draft for a settled, empty browser search.
+    var emptyCreationQuery: String? {
+        guard results.isEmpty, !isSearching, !hasStaleResults, status == nil, activeForm == nil,
+              scriptScope == nil, quicklinkScope == nil,
+              [.scriptSearch, .snippets, .quickLinks].contains(filter) else { return nil }
+        let query = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return query.isEmpty ? nil : query
+    }
+
+    var emptyCreationAction: LauncherAction? {
+        guard emptyCreationQuery != nil else { return nil }
+        let action: LauncherAction
+        switch filter {
+        case .scriptSearch where scriptOperations.contains(.create): action = ScriptOperation.create.action
+        case .snippets where app.preferences.snippetsEnabled: action = SnippetOperation.create.action
+        case .quickLinks: action = createQuicklinkAction(primary: true)
+        default: return nil
+        }
+        return LauncherAction(title: "新建", icon: "plus", actionIcon: action.actionIcon,
+                              shortcut: actionPreferences.shortcut(.execute).label, kind: action.kind)
+    }
+
     var primaryLauncherAction: LauncherAction? {
         if calendarBrowser != nil { return openCalendarAction }
         if let pluginUI { return pluginUI.launcherAction(0) }
+        if let emptyCreationAction { return emptyCreationAction }
         if filter == .quickLinks && results.isEmpty { return createQuicklinkAction(primary: true) }
         if filter == .scriptHistory {
             guard selectedRunScript != nil else { return nil }
@@ -625,6 +648,11 @@ extension LauncherModel {
             else { showToast(L10n.text("无法打开「通讯录」"), kind: .error) }
         case .createQuicklink:
             let form = QuicklinkForm(direct: false)
+            if let query = emptyCreationQuery {
+                let lower = query.lowercased()
+                if lower.hasPrefix("https://") || lower.hasPrefix("http://") { form.template = query }
+                else { form.name = query }
+            }
             if filter == .quickLinks, selectedTags.count == 1 { form.tag = selectedTags.first ?? "" }
             activeForm = .quicklink(form)
         case .pluginItem(let id, let create):

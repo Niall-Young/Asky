@@ -26,6 +26,28 @@ import DirectActions
         #expect(!router.includesSearch(router.route("1+2")))
     }
 
+    @Test func unixTimestamps() throws {
+        let zone = try #require(TimeZone(secondsFromGMT: 8 * 3600))
+        let local = "2026-12-28 16:00:00"
+        for input in ["1798444800", "1798444800000", "1798444800999"] {
+            #expect(UnixTimestampConversion(input, timeZone: zone)?.output == local)
+            let route = router.route(input)
+            guard case .timestamp(let value) = route else { Issue.record("Missing timestamp"); return }
+            #expect(!router.includesSearch(route))
+            #expect(router.directResults(for: route).first?.primaryAction == .copy(value.output))
+        }
+        #expect(UnixTimestampConversion(local, timeZone: zone)?.output == "1798444800")
+        for input in ["0946684800", "0946684800000", "4102444800", "4102444800000"] {
+            #expect(UnixTimestampConversion(input, timeZone: zone) != nil)
+        }
+        for input in ["0946684799", "4102444801", "4102444800001", "13800138000", "946684800",
+                      "123456", "1234567", "12345678", "123456789012", "1798444800+1", "+1798444800",
+                      "2026-02-30 12:00:00", "2026-12-28 24:00:00", "2026-12-28"] {
+            #expect(UnixTimestampConversion(input, timeZone: zone) == nil)
+        }
+        #expect(router.route("1798444800+1") == .calculation(expression: "1798444800+1", value: 1798444801))
+    }
+
     @Test func numberGroupingSeparatorInDirectResults() throws {
         let grouped = IntentRouter(useNumberGroupingSeparator: true)
         let calcRoute = grouped.route("1234567 + 1")

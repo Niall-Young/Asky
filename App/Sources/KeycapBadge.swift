@@ -1,0 +1,67 @@
+import SwiftUI
+import Theme
+
+/// A key has the same optical center whether it contains a MingCute vector or a text glyph.
+struct KeycapBadge: View {
+    enum Size: CGFloat, CaseIterable {
+        case compact = 18, standard = 20, recording = 34
+        var height: CGFloat { rawValue }
+        var radius: CGFloat { self == .recording ? 9 : 6 }
+        var spacing: CGFloat { self == .compact ? 3 : 4 }
+        var iconSize: CGFloat { self == .recording ? 19 : 12 }
+        var fontSize: CGFloat { self == .recording ? 14 : 11 }
+
+        func padding(_ text: String) -> CGFloat {
+            if self == .recording { return text.count > 1 ? 8 : 0 }
+            return text.count > 1 ? 5 : 3
+        }
+
+        func width(of token: LauncherShortcutToken) -> CGFloat {
+            guard case .text(let text) = token else { return height }
+            let font = NSFont.systemFont(ofSize: fontSize, weight: .medium)
+            let width = (text as NSString).size(withAttributes: [.font: font]).width
+            return max(height, ceil(width) + 2 * padding(text))
+        }
+    }
+
+    let token: LauncherShortcutToken
+    let size: Size
+    var rejected = false
+    @Environment(\.colorScheme) private var scheme
+
+    init(token: LauncherShortcutToken, size: Size) {
+        self.token = token
+        self.size = size
+    }
+
+    init(key: String, size: Size, rejected: Bool = false) {
+        token = LauncherActionKeyCap.tokens(for: key).first ?? .text(key)
+        self.size = size
+        self.rejected = rejected
+    }
+
+    var body: some View {
+        let dark = scheme == .dark
+        let shape = RoundedRectangle(cornerRadius: size.radius, style: .continuous)
+        let ink = (rejected ? ThemeColor.kTextNegative : ThemeColor.kTextSubtle).color(for: scheme)
+        let tint = rejected ? ink : (dark ? Color.white : Color.black)
+        Group {
+            switch token {
+            case .icon(let symbol):
+                Image(mingCute: symbol, size: size.iconSize)
+            case .text(let label):
+                Text(label)
+                    .font(.system(size: size.fontSize, weight: .medium))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, size.padding(label))
+                    .offset(y: size == .recording ? -0.5 : 0)
+            }
+        }
+        .foregroundStyle(ink)
+        .frame(minWidth: size.height)
+        .frame(height: size.height)
+        .background(tint.opacity(dark ? 0.08 : 0.045), in: shape)
+        .overlay(shape.strokeBorder(tint.opacity(rejected ? 0.5 : dark ? 0.18 : 0.13), lineWidth: 0.5))
+    }
+}

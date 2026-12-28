@@ -263,13 +263,6 @@ final class ClipboardController {
         selection = index
     }
 
-    var emptyStateDescription: String? {
-        if scope == .all {
-            return NSLocalizedString("复制文字或图片后会显示在这里", comment: "")
-        }
-        return scope.localizedDescription
-    }
-
     var selectedItem: ClipboardItem? {
         items.indices.contains(selection) ? items[selection] : nil
     }
@@ -1274,11 +1267,12 @@ struct ClipboardShellContentView: View {
                     Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     SearchEmptyState(
-                        title: controller.query.isEmpty && controller.scope == .all
+                        title: controller.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && controller.scope == .all
                             ? NSLocalizedString("暂无剪贴板历史", comment: "")
                             : NSLocalizedString("没有匹配的内容", comment: ""),
-                        detail: controller.emptyStateDescription
+                        symbol: .clipboard
                     )
+                    .padding(.bottom, LauncherLayout.actionBarHeight)
                     .overlay(alignment: .bottom) {
                         ClipboardActionBar(controller: controller)
                     }

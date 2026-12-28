@@ -1810,7 +1810,7 @@
 "快捷脚本" = "Comandos de script";
 "通过别名或快捷键运行本机脚本" = "Ejecuta scripts locales con alias o atajos de teclado";
 "搜索快捷脚本" = "Buscar comandos de script";
-"暂无启用的快捷脚本" = "No hay comandos de script activados";
+"暂无快捷脚本" = "No hay scripts";
 "新建快捷脚本" = "Nuevo comando de script";
 "编辑快捷脚本" = "Editar comando de script";
 "删除快捷脚本" = "Eliminar comando de script";

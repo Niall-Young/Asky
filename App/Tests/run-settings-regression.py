@@ -11,7 +11,7 @@ import shutil
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
-if "--form-polish" in sys.argv and "--script-commands" not in sys.argv:
+if ("--form-polish" in sys.argv or "--launcher-visuals" in sys.argv) and "--script-commands" not in sys.argv:
     sys.argv.append("--script-commands")
 derived_data = Path(os.environ.get("ASKY_DERIVED_DATA", os.environ.get("KULAHERE_DERIVED_DATA", root / "build/DerivedData")))
 products = derived_data / "Build/Products/Debug"
@@ -42,7 +42,8 @@ test_source = ("SettingsInteractionRegression.swift" if "--settings-interactions
                "LocalShortcutsRegression.swift" if "--local-shortcuts" in sys.argv or "--shortcut-conflicts" in sys.argv else "SettingsRegression.swift")
 test_files = [root / "App/Tests" / test_source]
 if "--script-commands" in sys.argv:
-    test_files += [root / "App/Tests/ScriptInteractionRegression.swift", root / "App/Tests/FormPolishRegression.swift"]
+    test_files += [root / "App/Tests/ScriptInteractionRegression.swift", root / "App/Tests/FormPolishRegression.swift",
+                   root / "App/Tests/LauncherVisualRegression.swift"]
 if "--status-menu" in sys.argv:
     # The standard regression linker omits the app entry point. Include its real delegate.
     command += ["-D", "ASKY_STATUS_MENU_TEST"]

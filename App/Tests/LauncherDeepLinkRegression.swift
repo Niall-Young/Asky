@@ -14,7 +14,10 @@ import ToolService
 @main @MainActor
 private enum LauncherDeepLinkRegression {
     static func main() async {
-        do { try await run() }
+        do {
+            try await run()
+            precondition(Keychain.systemOperationCount == 0)
+        }
         catch {
             print("FAIL \(error)")
             exit(1)
@@ -34,6 +37,7 @@ private enum LauncherDeepLinkRegression {
                                      enabled: true, configuration: [:])
         store.setCodableSetting("plugins.installed", [plugin])
         let app = try AppModel(root: root)
+        precondition(app.keychain.isIsolated)
         for feature in BuiltInSearchFeature.allCases { app.preferences[keyPath: feature.enabledKey] = true }
         app.preferences.contactsEnabled = true
         app.preferences.disabledSearchCommands = []

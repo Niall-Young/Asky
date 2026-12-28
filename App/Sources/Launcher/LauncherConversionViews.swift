@@ -4,6 +4,7 @@ import Theme
 
 /// The pair occupies one selectable result. Keep the two values equidistant from the divider.
 struct AnswerPairView: View {
+    static let valueFont = DINish.bold(36)
     let model: LauncherModel
     let selected: Bool
     var hovered = false
@@ -13,7 +14,12 @@ struct AnswerPairView: View {
         let grouping = model.useNumberGroupingSeparator
         let shape = RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius)
         Group {
-            if let calculation = model.calculation {
+            if let timestamp = model.timestampConversion {
+                let unix = L10n.text("Unix 时间戳", table: .launcher)
+                let local = L10n.text("本地时间", table: .launcher)
+                pair(source: timestamp.input, sourceLabel: timestamp.fromDate ? local : unix,
+                     target: timestamp.output, targetLabel: timestamp.fromDate ? unix : local)
+            } else if let calculation = model.calculation {
                 pair(source: calculation.expression, sourceLabel: L10n.text("算式", table: .launcher),
                      target: calculation.result, targetLabel: L10n.text("结果", table: .launcher),
                      isCalculation: true)
@@ -75,7 +81,7 @@ struct AnswerPairView: View {
                 }
                 Rectangle().fill(ThemeColor.kBorder).frame(width: 1)
             }
-            .frame(width: isCalculation ? 32 : 120)
+            .frame(width: isCalculation || model.timestampConversion != nil ? 32 : 120)
             column(value: target, label: targetLabel)
         }
     }
@@ -101,11 +107,10 @@ struct AnswerPairView: View {
     private func column(value: String, label: String, isExpression: Bool = false) -> some View {
         VStack(spacing: 0) {
             (isExpression ? Text(Self.formattedExpression(value, in: colorScheme)) : Text(value))
-                .font(.system(size: 25, weight: .semibold))
-                .monospacedDigit()
+                .font(Font(Self.valueFont))
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .minimumScaleFactor(isExpression ? 0.7 : 0.5)
+                .minimumScaleFactor(0.55)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .help(value)
             Text(label)
@@ -114,7 +119,7 @@ struct AnswerPairView: View {
                 .minimumScaleFactor(0.85)
                 .padding(.horizontal, 8)
                 .frame(height: 20)
-                .background(ThemeColor.kBorder, in: RoundedRectangle(cornerRadius: 6))
+                .background(ThemeColor.kBorder, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
         .foregroundStyle(ThemeColor.kText)
         .padding(.horizontal, 12)

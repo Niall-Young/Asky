@@ -1,5 +1,4 @@
 import Combine
-import CoreText
 import LocalStore
 import SwiftUI
 import Theme
@@ -108,19 +107,7 @@ struct UsageSettingsView: View {
 }
 
 struct UsageNumbers: View {
-    static let countFont = loadCountFont(in: .main)
-
-    static func loadCountFont(in bundle: Bundle) -> NSFont {
-        let size: CGFloat = 42
-        guard let url = bundle.url(forResource: "DINish-Bold", withExtension: "ttf", subdirectory: "ThirdParty/DINish"),
-              let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
-              let descriptor = descriptors.first else {
-            return .systemFont(ofSize: size, weight: .bold)
-        }
-        // Register once per process. Use the bundled descriptor even if another version is installed.
-        CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
-        return CTFontCreateWithFontDescriptor(descriptor, size, nil)
-    }
+    static let countFont = DINish.bold(42)
 
     @Environment(\.colorScheme) private var scheme
     let snapshot: UsageSnapshot

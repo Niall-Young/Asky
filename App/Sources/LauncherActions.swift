@@ -350,13 +350,14 @@ enum LauncherShortcutToken: Equatable, Sendable {
 }
 
 struct LauncherActionKeyCap: View {
-    nonisolated static let tagHeight: CGFloat = 20
-    nonisolated static let tagMinWidth: CGFloat = 20
-    nonisolated static let tagCornerRadius: CGFloat = 6
-    nonisolated static let tagSpacing: CGFloat = 4
-    nonisolated static let iconSize: CGFloat = 11
+    nonisolated static let tagHeight = KeycapBadge.Size.standard.height
+    nonisolated static let tagMinWidth = tagHeight
+    nonisolated static let tagCornerRadius = KeycapBadge.Size.standard.radius
+    nonisolated static let tagSpacing = KeycapBadge.Size.standard.spacing
+    nonisolated static let iconSize = KeycapBadge.Size.standard.iconSize
 
     let value: String
+    var size: KeycapBadge.Size = .standard
 
     nonisolated static func tokens(for value: String) -> [LauncherShortcutToken] {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -419,45 +420,12 @@ struct LauncherActionKeyCap: View {
 
     var body: some View {
         let items = Self.tokens(for: value)
-        HStack(spacing: Self.tagSpacing) {
+        HStack(spacing: size.spacing) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, token in
-                LauncherKeyCapTag(token: token)
+                KeycapBadge(token: token, size: size)
             }
         }
         .accessibilityHidden(true)
-    }
-}
-
-struct LauncherKeyCapTag: View {
-    let token: LauncherShortcutToken
-
-    init(token: LauncherShortcutToken) {
-        self.token = token
-    }
-
-    init(text: String) {
-        self.token = .text(text)
-    }
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: LauncherActionKeyCap.tagCornerRadius, style: .continuous)
-        Group {
-            switch token {
-            case .icon(let symbol):
-                Image(mingCute: symbol, size: LauncherActionKeyCap.iconSize)
-                    .padding(.horizontal, 4)
-            case .text(let label):
-                Text(label)
-                    .font(.system(size: 11, weight: .medium))
-                    .lineLimit(1)
-                    .fixedSize()
-                    .padding(.horizontal, label.count == 1 ? 4 : 6)
-            }
-        }
-        .foregroundStyle(ThemeColor.kTextSubtle)
-        .frame(minWidth: LauncherActionKeyCap.tagMinWidth, minHeight: LauncherActionKeyCap.tagHeight)
-        .frame(height: LauncherActionKeyCap.tagHeight)
-        .overlay(shape.strokeBorder(ThemeColor.kBorderPrimary, lineWidth: 1))
     }
 }
 
@@ -502,7 +470,7 @@ struct MoreActionRowLabel: View {
             }
             Text(title).lineLimit(1)
             Spacer(minLength: minimumGap)
-            if let shortcut { LauncherActionKeyCap(value: shortcut).fixedSize() }
+            if let shortcut { LauncherActionKeyCap(value: shortcut, size: .compact).fixedSize() }
         }
         .font(LauncherTypography.menuRowTitle)
         .padding(.horizontal, 10)

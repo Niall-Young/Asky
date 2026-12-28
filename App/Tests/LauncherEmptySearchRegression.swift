@@ -3,6 +3,7 @@ import AppKit
 import Contacts
 import Contracts
 import DirectActions
+import LocalStore
 import Search
 import SwiftUI
 import ToolService
@@ -29,6 +30,7 @@ private enum LauncherEmptySearchRegression {
                     app.appearance = NSAppearance(named: name)
                     try await check(name)
                 }
+                precondition(Keychain.systemOperationCount == 0)
                 print("PASS: launcher empty search, recovery and offscreen rendering in both appearances")
                 exit(0)
             } catch {
@@ -337,11 +339,15 @@ private enum LauncherEmptySearchRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-empty-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
+        precondition(app.keychain.isIsolated)
         // Scope availability is independent of the injected providers below.
         app.browserSearch.tabsEnabled = [.chrome]
         app.browserSearch.bookmarkEnabled = [.chrome]
         let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
-        try require(model.emptySearchTitle == nil)
+        try require(model.emptySearchTitle == nil && model.emptySearchSymbol == .search)
+        model.setFilter(.plugins, query: "")
+        try require(model.emptySearchSymbol == .plugin)
+        model.reset()
         model.query = "calc "
         // A cold history snapshot is loaded asynchronously, as is a later invalidation.
         await model.calculatorHistoryTask?.value
@@ -573,7 +579,7 @@ private enum LauncherEmptySearchRegression {
         try require(browser.results.count == 1 && browser.selectedSplitResult?.title == "Projects")
         try await snapshot(secondary, "browse-ql-filtered", expanded: false)
         browser.inputText = "docs"
-        try require(browser.results.isEmpty && browser.primaryLauncherAction != nil)
+        try require(browser.results.isEmpty && browser.primaryLauncherAction != nil && browser.emptySearchSymbol == .quicklinks)
         try await snapshot(secondary, "browse-ql-empty", expanded: false)
         browser.reset()
 
@@ -602,7 +608,15 @@ private enum LauncherEmptySearchRegression {
         clipboard.isActionsMenuPresented = true
         try require(clipboard.handleActionKey(key(35, .command)) && !clipboard.isActionsMenuPresented)
         try require(clipboard.typeMenu.matches == [.all, .text, .image, .file, .link, .email, .video])
-        try require(clipboard.handleActionKey(key(126)) && clipboard.typeMenu.highlighted == .video)
+        let firstRevision = clipboard.typeMenu.scrollRevision
+        try require(clipboard.handleActionKey(key(126)) && clipboard.typeMenu.highlighted == .all)
+        try require(clipboard.typeMenu.scrollRevision == firstRevision)
+        for option in clipboard.typeMenu.matches.dropFirst() {
+            try require(clipboard.handleActionKey(key(125)) && clipboard.typeMenu.highlighted == option)
+        }
+        let lastRevision = clipboard.typeMenu.scrollRevision
+        try require(clipboard.handleActionKey(key(125)) && clipboard.typeMenu.highlighted == .video)
+        try require(clipboard.typeMenu.scrollRevision == lastRevision)
         try await snapshot(history, "clipboard-types", expanded: true)
         try require(clipboard.typeMenu.isPresented)
         clipboard.typeMenu.query = "zzzzzz"

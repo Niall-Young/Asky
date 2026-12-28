@@ -140,12 +140,9 @@ struct ScriptRunHistoryBrowser: View {
     var body: some View {
         Group {
             if model.scriptHistoryRows.isEmpty {
-                VStack(spacing: 14) {
-                    Image(mingCute: "brackets-angle", size: 42).foregroundStyle(ThemeColor.kIconSubtle)
-                    Text(model.inputText.isEmpty ? L10n.text("暂无脚本运行历史") : L10n.text("无匹配的运行记录"))
-                        .font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtle)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                SearchEmptyState(title: model.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                 ? L10n.text("暂无脚本运行历史") : L10n.text("无匹配的运行记录"),
+                                 symbol: .scriptHistory)
                 .padding(.bottom, LauncherLayout.actionBarHeight)
             } else {
                 LauncherListDetail {

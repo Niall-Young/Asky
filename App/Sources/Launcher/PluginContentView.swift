@@ -12,7 +12,8 @@ struct PluginContentView: View {
             if page.type == "detail" {
                 PluginDetail(title: page.title, text: page.text ?? "", metadata: page.metadata ?? [], markdown: true)
             } else if session.rows.isEmpty {
-                SearchEmptyState(title: page.empty ?? L10n.text("没有匹配结果", table: .plugins))
+                SearchEmptyState(title: page.empty ?? L10n.text("没有匹配结果", table: .plugins), symbol: .plugin)
+                    .padding(.bottom, LauncherLayout.actionBarHeight)
             } else {
                 HStack(spacing: 0) {
                     let split = session.rows.contains { $0.detail != nil || $0.metadata != nil }

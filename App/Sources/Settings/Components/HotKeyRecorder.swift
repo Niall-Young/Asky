@@ -75,20 +75,14 @@ struct HotKeyRecorder: View {
 
     var body: some View {
         let tokens = HotKeyRecorderField.keyCaps(for: label)
-        HStack(spacing: 2) {
+        HStack(spacing: KeycapBadge.Size.compact.spacing) {
             if tokens.isEmpty {
                 Text(L10n.text("录制快捷键"))
                     .font(.system(size: 13))
                     .foregroundStyle(ThemeColor.kTextSubtlest)
             } else {
                 ForEach(Array(tokens.enumerated()), id: \.offset) { _, token in
-                    Text(token)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(ThemeColor.kText)
-                        .padding(.horizontal, token.count > 1 ? 5 : 2)
-                        .frame(minWidth: 18, minHeight: 18)
-                        .background(scheme == .dark ? Color.white.opacity(0.13) : Color.black.opacity(0.09),
-                                    in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    KeycapBadge(key: token, size: .compact)
                 }
             }
         }
@@ -207,28 +201,9 @@ private struct HotKeyRecorderPopoverView: View {
     }
 
     var body: some View {
-        let isDark = scheme == .dark
-        let keyFill = isError
-            ? ThemeColor.kTextNegative.color(for: scheme).opacity(isDark ? 0.22 : 0.12)
-            : (isDark ? Color.white.opacity(0.11) : Color.black.opacity(0.06))
-        let keyStroke = isError
-            ? ThemeColor.kTextNegative.color(for: scheme).opacity(isDark ? 0.55 : 0.38)
-            : (isDark ? Color.white.opacity(0.14) : Color.black.opacity(0.08))
-        let keyText = isError
-            ? ThemeColor.kTextNegative.color(for: scheme)
-            : ThemeColor.kText.color(for: scheme)
-
         VStack(spacing: 0) {
             HStack {
-                Text("esc")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(ThemeColor.kTextSubtle.color(for: scheme))
-                    .padding(.horizontal, 8)
-                    .frame(height: 20)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(isDark ? Color.white.opacity(0.10) : Color.black.opacity(0.06))
-                    )
+                KeycapBadge(key: "Esc", size: .standard)
                     .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     .onTapGesture(perform: onCancel)
                 Spacer()
@@ -241,30 +216,12 @@ private struct HotKeyRecorderPopoverView: View {
             HStack(spacing: 7) {
                 if displayedTokens.isEmpty {
                     ForEach(["⌃", "⌥", "⇧", "⌘"], id: \.self) { symbol in
-                        Text(symbol)
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(ThemeColor.kTextSubtlest.color(for: scheme))
-                            .frame(minWidth: 32, minHeight: 32)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(isDark ? Color.white.opacity(0.06) : Color.black.opacity(0.04))
-                            )
+                        KeycapBadge(key: symbol, size: .recording)
+                            .opacity(0.6)
                     }
                 } else {
                     ForEach(Array(displayedTokens.enumerated()), id: \.offset) { _, token in
-                        Text(token)
-                            .font(.system(size: token.count > 1 ? 13.5 : 16, weight: .medium))
-                            .foregroundStyle(keyText)
-                            .padding(.horizontal, token.count > 1 ? 10 : 0)
-                            .frame(minWidth: 34, minHeight: 34)
-                            .background(
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .fill(keyFill)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .strokeBorder(keyStroke, lineWidth: isError ? 1 : 0.5)
-                            )
+                        KeycapBadge(key: token, size: .recording, rejected: isError)
                     }
                 }
             }

@@ -1,5 +1,5 @@
 ---
-description: Use when styling back buttons, date and time pickers, Settings headers, rows and inputs, Launcher search bars, scrolling viewports, three-part headers and footers, two-column detail panes, link results, form layouts and checkboxes, labeled buttons, AI chat cards and composer slots, the chat avatar badge, or the user-selected brand color.
+description: Use when styling back buttons, date and time pickers, Settings headers, rows and inputs, shortcut keycaps, Launcher answer cards, search bars, browser empty states, scrolling viewports, three-part headers and footers, two-column detail panes, link results, form layouts and checkboxes, labeled buttons, AI chat cards and composer slots, the chat avatar badge, or the user-selected brand color.
 ---
 
 Back chevrons keep their rectangular hit area and accessibility label. Hover must leave every pixel unchanged. Keep hover feedback on ordinary actions such as Cancel and Save.
@@ -51,6 +51,10 @@ Put each list's creation actions first, above its items or empty state. Use one 
 Match labeled buttons to the surface behind them. Use Liquid Glass buttons only on glass windows or glass dialogs. On solid surfaces such as Settings and AI chat, use solid rounded rectangles like the Settings buttons, with height suited to the layout. Avoid capsules there.
 
 The “Asky” nameplate below the chat avatar is part of the avatar badge. Keep its Liquid Glass capsule when restyling buttons.
+
+Use `KeycapBadge` for shortcut badges in recorders, footers, menus and result rows. Keep modifier symbols and text optically centered to within 1 pt. Use the shared DINish Bold font for numeric answer cards.
+
+Use `SearchEmptyState` with a scene-specific 120 × 84 pt `LauncherIllustration` and one short localized title. Hide the illustration when height is limited. For a completed nonempty search with no matches in `scr`, `sn` or `ql`, show the creation action only in the footer. Return opens a prefilled form and Esc returns to the search. Check both appearances with `python3 App/Tests/run-settings-regression.py --launcher-visuals`.
 
 In the Snippets (`sn`) and Script Commands (`scr`) browsers, show the configured alias through `PluginListRow.listSubtitle` and use the same trimmed value in the detail pane. Leave missing or whitespace-only aliases blank. Keep the trailing slot empty in run history (`scrh`) and other history lists without triggers. Show timestamps only in the detail pane.
 

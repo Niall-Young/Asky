@@ -58,7 +58,7 @@ extension LauncherModel {
         case .calculator, .conversion, .currency:
             let route = router.route(query)
             switch (filter, route) {
-            case (.calculator, .calculation), (.conversion, .conversion), (.currency, .currency):
+            case (.calculator, .calculation), (.calculator, .timestamp), (.conversion, .timestamp), (.conversion, .conversion), (.currency, .currency):
                 return route
             default:
                 return .empty
@@ -68,7 +68,13 @@ extension LauncherModel {
         }
     }
 
+    var timestampConversion: UnixTimestampConversion? {
+        guard case .timestamp(let value) = cachedRoute else { return nil }
+        return value
+    }
+
     var calculation: (expression: String, result: String)? {
+        if let timestampConversion { return (timestampConversion.input, timestampConversion.output) }
         guard case .calculation(_, let value) = cachedRoute else { return nil }
         return (query, Calculator.format(value, groupingSeparator: useNumberGroupingSeparator))
     }
@@ -80,7 +86,7 @@ extension LauncherModel {
 
     var hasAnswerCard: Bool {
         if case .calculation = cachedRoute { return true }
-        return unitConversion != nil || currencyConversion != nil || timeZoneConversions.count == 1
+        return timestampConversion != nil || unitConversion != nil || currencyConversion != nil || timeZoneConversions.count == 1
     }
 
     var calculationCompletion: String? { calculation.map { "= " + $0.result } }
