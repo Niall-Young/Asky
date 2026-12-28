@@ -136,6 +136,7 @@ struct LocalFileCrawlPolicy: Sendable, Equatable {
     let coversAllConfiguredScopes: Bool
     let homePath: String
     let protectedPaths: Set<String>
+    private let ignoredEventSegments: Set<Substring>
     let configFingerprint: UInt64
 
     init(scopes: [URL], excluded: [String], allowProtectedFolders: Bool,
@@ -163,6 +164,8 @@ struct LocalFileCrawlPolicy: Sendable, Equatable {
         effectiveExcluded.append(".Trash")
         let compiledExclusions = LauncherFileExclusions(effectiveExcluded, homeDirectoryPath: resolvedHome)
         self.exclusions = compiledExclusions
+        ignoredEventSegments = Set(compiledExclusions.excludedNames
+            .union(compiledExclusions.excludedDirectoryNames).map { $0[...] })
 
         var candidateRoots: [String] = []
         var seenRoots = Set<String>()
@@ -228,6 +231,12 @@ struct LocalFileCrawlPolicy: Sendable, Equatable {
         }
         for name in ["Library", ".Trash"] { add(LocalFileCrawler.joinPath(homePath, name)) }
         for entry in exclusions.absolutePrefixes { add(entry.prefix) }
+        // Prefer frequent writers over alphabetically early names. Only add
+        // configurable build folders when the crawler would also prune them.
+        for name in [".cache", ".git", ".build", "build", "DerivedData", "node_modules"]
+            where name.hasPrefix(".") || ignoredEventSegments.contains(name[...]) {
+            for root in roots { add(LocalFileCrawler.joinPath(root, name)) }
+        }
         for path in protectedPaths.sorted() { add(path) }
         for name in exclusions.excludedNames.union(exclusions.excludedDirectoryNames).sorted() {
             for root in roots { add(LocalFileCrawler.joinPath(root, name)) }
@@ -237,9 +246,20 @@ struct LocalFileCrawlPolicy: Sendable, Equatable {
 
     /// Purely lexical. Do not stat or resolve a noisy event before rejecting it.
     func excludesEventPath(_ path: String) -> Bool {
-        path.contains("/.") || path.contains("/Library/") || path.hasSuffix("/Library")
-            || protectedPaths.contains(where: { Self.isAncestor($0, of: path) })
-            || exclusions.contains(path, isDirectory: true)
+        // One pass, constant-time set lookup per component. Reject these
+        // before any split, wildcard evaluation, realpath or parent fallback.
+        var rest = path[...]
+        while !rest.isEmpty {
+            if rest.first == "." { return true }
+            let end = rest.firstIndex(of: "/") ?? rest.endIndex
+            if ignoredEventSegments.contains(rest[..<end]) { return true }
+            if end == rest.endIndex { break }
+            rest = rest[rest.index(after: end)...]
+        }
+        if protectedPaths.contains(where: { Self.isAncestor($0, of: path) }) { return true }
+        guard !exclusions.singleSegmentGlobs.isEmpty || !exclusions.complexPathGlobs.isEmpty
+                || !exclusions.absolutePrefixes.isEmpty else { return false }
+        return exclusions.contains(path, isDirectory: true)
     }
 
     func isPathAllowed(_ fullPath: String) -> Bool {
@@ -363,7 +383,8 @@ enum LocalFileCrawler {
         of directoryPath: String,
         policy: LocalFileCrawlPolicy,
         parentIgnoreStack: GitignoreStack?,
-        scratchBuffer: UnsafeMutableRawBufferPointer? = nil
+        scratchBuffer: UnsafeMutableRawBufferPointer? = nil,
+        sorted: Bool = true
     ) -> (children: [DiskChild], ignoreStack: GitignoreStack)? {
         let owned = scratchBuffer == nil
         let buffer = scratchBuffer ?? UnsafeMutableRawBufferPointer.allocate(byteCount: 64 * 1024, alignment: 8)
@@ -486,7 +507,7 @@ enum LocalFileCrawler {
                 activeStack = .empty
             }
 
-            if children.count > 1 {
+            if sorted && children.count > 1 {
                 children.sort { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) }
             }
             return (children, activeStack)

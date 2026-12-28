@@ -177,8 +177,8 @@ public final class LocalFileIndex: @unchecked Sendable {
         var refreshing = Set<LauncherFileType>()
     }
     private let recentCache = OSAllocatedUnfairLock(initialState: RecentState())
-    // Only writers wait for other scans. Launcher readers never acquire this lock.
-    private let scanLock = NSLock()
+    // Serialize explicit syncs and watcher deltas without holding a lock during I/O.
+    private let eventQueueKey = DispatchSpecificKey<Void>()
     private let watcherLock = NSLock()
     private var watcher: LocalDirectoryWatcher?
     private var buildTask: (id: UUID, task: Task<Void, Never>)?
@@ -201,6 +201,7 @@ public final class LocalFileIndex: @unchecked Sendable {
         self.usageStore = usageStore
         self.compactionThreshold = compactionThreshold
         self.delayForCompaction = delayForCompaction
+        eventQueue.setSpecific(key: eventQueueKey, value: ())
     }
 
     deinit {
@@ -280,7 +281,7 @@ public final class LocalFileIndex: @unchecked Sendable {
             } else {
                 // A synchronous cache hit bypasses scheduleBuild's cancellation.
                 guard stopWatcherAndBuild(generation: shouldStart.generation) else { return }
-                installSnapshot(cached, policy: newPolicy, generation: shouldStart.generation)
+                installSnapshot(cached, policy: newPolicy, generation: shouldStart.generation, cached: true)
             }
             return
         }
@@ -351,7 +352,7 @@ public final class LocalFileIndex: @unchecked Sendable {
             if delay > .zero, self.state.withLock({ $0.deltaCount < self.compactionThreshold }) { return }
 
             if let cached {
-                self.installSnapshot(cached, policy: policy, generation: generation)
+                self.installSnapshot(cached, policy: policy, generation: generation, cached: true)
                 return
             }
             let built = LocalFileCrawler.buildSnapshotFile(policy: policy, outputURL: targetURL)
@@ -381,7 +382,8 @@ public final class LocalFileIndex: @unchecked Sendable {
         return previous != nil
     }
 
-    private func installSnapshot(_ snapshot: LocalFileSnapshot, policy: LocalFileCrawlPolicy, generation: UInt64) {
+    private func installSnapshot(_ snapshot: LocalFileSnapshot, policy: LocalFileCrawlPolicy,
+                                 generation: UInt64, cached: Bool = false) {
         let pinyin = SnapshotPinyin(snapshot)
         guard !Task.isCancelled else { return }
         let next = State(
@@ -400,13 +402,22 @@ public final class LocalFileIndex: @unchecked Sendable {
             return
         }
         lastInstall = .now
+        let pending = LocalFileEventBatch(replayingCache: cached)
         watcher = LocalDirectoryWatcher(
             paths: snapshot.roots,
             since: snapshot.eventID,
             exclusionPaths: policy.watcherExclusions,
             queue: eventQueue
         ) { [weak self] events in
-            self?.handleFSEvents(events)
+            guard let self else { return }
+            let startWindow = pending.isEmpty
+            pending.append(events, policy: policy)
+            guard startWindow, !pending.isEmpty else { return }
+            // Fixed window: continuous writes must not starve updates. The
+            // stream's immutable policy rejects noise before any lock or I/O.
+            self.eventQueue.asyncAfter(deadline: .now() + .milliseconds(120)) { [weak self] in
+                self?.handleFSEvents(pending, policy: policy, snapshot: snapshot, generation: generation)
+            }
         }
         watcherLock.unlock()
 
@@ -422,75 +433,69 @@ public final class LocalFileIndex: @unchecked Sendable {
                 flags: FSEventStreamEventFlags(recursive ? kFSEventStreamEventFlagMustScanSubDirs : 0)
             )
         }
-        handleFSEvents(events)
+        let (policy, snapshot, generation) = state.withLock { ($0.policy, $0.snapshot, $0.generation) }
+        guard let policy, let snapshot else { return }
+        let batch = LocalFileEventBatch()
+        batch.append(events, policy: policy)
+        guard !batch.isEmpty else { return }
+        let apply = {
+            self.handleFSEvents(batch, policy: policy, snapshot: snapshot, generation: generation)
+        }
+        // A synchronous change observer may request another reconciliation.
+        if DispatchQueue.getSpecific(key: eventQueueKey) != nil { apply() }
+        else { eventQueue.sync(execute: apply) }
     }
 
-    private func handleFSEvents(_ events: [LocalDirectoryWatcher.Event]) {
-        guard let policy = state.withLock({ $0.policy }) else { return }
-        var foldersToSync: [String: Bool] = [:]
-        for ev in events where !ev.has(kFSEventStreamEventFlagHistoryDone) {
-            if ev.has(kFSEventStreamEventFlagRootChanged) || ev.has(kFSEventStreamEventFlagEventIdsWrapped) {
-                rebuild()
-                return
+    private func handleFSEvents(_ pending: LocalFileEventBatch, policy: LocalFileCrawlPolicy,
+                                snapshot: LocalFileSnapshot, generation: UInt64) {
+        func isCurrent() -> Bool {
+            state.withLock { $0.generation == generation && $0.snapshot === snapshot }
+        }
+        // For a broad, old replay, walk once in the background and replay
+        // from the crawl's start ID. Never loop on a fresh build's own replay.
+        guard let folders = pending.drain(entryCount: snapshot.entryCount) else {
+            let next = state.withLock { current -> UInt64? in
+                guard current.generation == generation, current.snapshot === snapshot else { return nil }
+                current.generation &+= 1
+                return current.generation
             }
-            guard !policy.excludesEventPath(ev.path) else { continue }
-            var cleaned = ev.path
-            if cleaned.count > 1 && cleaned.hasSuffix("/") {
-                cleaned.removeLast()
+            if let next { scheduleBuild(policy: policy, generation: next) }
+            return
+        }
+        var canonical: [String: Bool] = [:]
+        for (path, recursive) in folders {
+            guard isCurrent() else { return }
+            let resolved = LocalFileCrawlPolicy.canonicalPath(path) ?? path
+            guard policy.containsInScope(resolved), resolved == path || !policy.excludesEventPath(resolved) else { continue }
+            canonical[resolved] = recursive || canonical[resolved] == true
+        }
+        var working = state.withLock { $0 }
+        guard working.snapshot === snapshot, working.generation == generation else { return }
+        let batch = GitignoreStack.Batch()
+        var visited = Set<String>()
+        var changed = false
+        for (path, recursive) in LocalFileEventBatch.fold(canonical) where !visited.contains(path) {
+            guard isCurrent() else { return }
+            if syncSingleFolder(path, recursive: recursive, policy: policy, snapshot: snapshot,
+                                batch: batch, state: &working, visited: &visited, isCurrent: isCurrent) {
+                changed = true
             }
-            let recursive = ev.has(kFSEventStreamEventFlagMustScanSubDirs)
-            foldersToSync[cleaned] = (foldersToSync[cleaned] ?? false) || recursive
         }
-        guard !foldersToSync.isEmpty else { return }
-
-        // Deduplicate before realpath, including aliases of a configured root.
-        var canonicalFolders: [String: Bool] = [:]
-        for (path, recursive) in foldersToSync {
-            let canonical = LocalFileCrawlPolicy.canonicalPath(path) ?? path
-            guard policy.containsInScope(canonical), !policy.excludesEventPath(canonical) else { continue }
-            canonicalFolders[canonical] = recursive || canonicalFolders[canonical] == true
-        }
-        guard !canonicalFolders.isEmpty else { return }
-
-        // Process shallower paths first so newly created parent folders land before child notifications.
-        let sortedFolders = canonicalFolders.sorted { lhs, rhs in
-            let lDepth = lhs.key.utf8.filter { $0 == 0x2F }.count
-            let rDepth = rhs.key.utf8.filter { $0 == 0x2F }.count
-            if lDepth != rDepth { return lDepth < rDepth }
-            return lhs.key < rhs.key
-        }
-
-        // FSEvents and explicit syncDirectories calls may race. Reconcile one private
-        // copy per batch. Unchanged buckets and bitmap pages stay shared.
-        let update = scanLock.withLock { () -> (policy: LocalFileCrawlPolicy, generation: UInt64, compact: LocalFileSnapshot?)? in
-            var working = state.withLock { $0 }
-            guard let snapshot = working.snapshot, working.policy == policy else { return nil }
-            let batch = GitignoreStack.Batch()
-            var changed = false
-            for (path, recursive) in sortedFolders {
-                if syncSingleFolder(path, recursive: recursive, policy: policy, snapshot: snapshot,
-                                    batch: batch, state: &working) {
-                    changed = true
-                }
-            }
-            guard changed else { return nil }
-            working.revision &+= 1
-            working.status = .ready(itemCount: working.liveItemCount,
-                                    includesProtectedFolders: snapshot.includesProtectedFolders,
-                                    builtAt: snapshot.builtAt)
-            guard publish(working, replacing: snapshot) else { return nil }
-            return (policy, working.generation, working.deltaCount >= compactionThreshold ? snapshot : nil)
-        }
-        guard let update else { return }
+        guard changed else { return }
+        working.revision &+= 1
+        working.status = .ready(itemCount: working.liveItemCount,
+                                includesProtectedFolders: snapshot.includesProtectedFolders,
+                                builtAt: snapshot.builtAt)
+        guard publish(working, replacing: snapshot) else { return }
         onChanged?()
-
-        if let snapshot = update.compact {
-            scheduleBuild(policy: update.policy, generation: update.generation, compacting: snapshot)
+        if working.deltaCount >= compactionThreshold {
+            scheduleBuild(policy: policy, generation: generation, compacting: snapshot)
         }
     }
 
     private func syncSingleFolder(_ rawPath: String, recursive: Bool, policy: LocalFileCrawlPolicy,
-                                  snapshot: LocalFileSnapshot, batch: GitignoreStack.Batch, state s: inout State) -> Bool {
+                                  snapshot: LocalFileSnapshot, batch: GitignoreStack.Batch, state s: inout State,
+                                  visited: inout Set<String>, isCurrent: () -> Bool) -> Bool {
         var path = rawPath
         var forceWalk = recursive
         var rootRow: Int?
@@ -519,8 +524,12 @@ public final class LocalFileIndex: @unchecked Sendable {
             }
             let parent = State.parentPath(of: path)
             guard parent != path, policy.containsInScope(parent) else { return false }
+            // Unknown or vanished paths only need a shallow parent diff.
+            // Newly discovered branches are already descended below. Never
+            // promote this to a recursive rescan of every unchanged sibling.
             path = parent
-            forceWalk = true
+            forceWalk = false
+            if visited.contains(path) { return false }
         }
 
         // Visit each folder once, passing the snapshot row and ignore rules down
@@ -531,8 +540,10 @@ public final class LocalFileIndex: @unchecked Sendable {
         defer { buffer.deallocate() }
         var changed = false
         while let folder = pending.popLast() {
+            guard isCurrent() else { return false }
+            guard visited.insert(folder.path).inserted else { continue }
             guard let listed = LocalFileCrawler.listImmediateChildrenWithIgnoreStack(
-                of: folder.path, policy: policy, parentIgnoreStack: folder.ignore, scratchBuffer: buffer
+                of: folder.path, policy: policy, parentIgnoreStack: folder.ignore, scratchBuffer: buffer, sorted: false
             ) else {
                 if let row = folder.row {
                     s.killSnapshotSubtree(row, in: snapshot)
