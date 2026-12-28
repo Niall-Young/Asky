@@ -2,7 +2,7 @@ import DirectActions
 import SwiftUI
 import Theme
 
-/// The pair occupies one selectable result. Keep the two values equidistant from the arrow.
+/// The pair occupies one selectable result. Keep the two values equidistant from the divider.
 struct AnswerPairView: View {
     static let valueFont = DINish.bold(36)
     let model: LauncherModel
@@ -66,21 +66,22 @@ struct AnswerPairView: View {
                       detail: String? = nil, isCalculation: Bool = false) -> some View {
         HStack(spacing: 0) {
             column(value: source, label: sourceLabel, isExpression: isCalculation)
-            Image(mingCute: "arrow.right", size: 22)
-                .foregroundStyle(ThemeColor.kIconSubtle)
-                .frame(width: detail == nil ? 32 : 90)
-                .overlay(alignment: .top) {
-                    if let detail, !detail.isEmpty {
-                        Text(detail)
-                            .font(.system(size: 11))
-                            .monospacedDigit()
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .offset(y: 36)
-                    }
+            VStack(spacing: 6) {
+                Rectangle().fill(ThemeColor.kBorder).frame(width: 1)
+                Image(mingCute: "arrow.up", size: 16)
+                    .rotationEffect(.degrees(90))
+                    .foregroundStyle(ThemeColor.kText)
+                if let detail, !detail.isEmpty {
+                    Text(detail)
+                        .font(.system(size: 11))
+                        .monospacedDigit()
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
-                .padding(.bottom, 24)
+                Rectangle().fill(ThemeColor.kBorder).frame(width: 1)
+            }
+            .frame(width: isCalculation || model.timestampConversion != nil ? 32 : 120)
             column(value: target, label: targetLabel)
         }
     }
@@ -104,23 +105,25 @@ struct AnswerPairView: View {
     }
 
     private func column(value: String, label: String, isExpression: Bool = false) -> some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 0) {
             (isExpression ? Text(Self.formattedExpression(value, in: colorScheme)) : Text(value))
                 .font(Font(Self.valueFont))
-                .foregroundStyle(ThemeColor.kText)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .minimumScaleFactor(0.55)
-                .frame(height: 44)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .help(value)
             Text(label)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(ThemeColor.kTextSubtle)
+                .font(.system(size: 11, weight: .medium))
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(height: 18)
+                .minimumScaleFactor(0.85)
+                .padding(.horizontal, 8)
+                .frame(height: 20)
+                .background(ThemeColor.kBorder, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
-        .padding(.horizontal, 10)
+        .foregroundStyle(ThemeColor.kText)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 12)
         .frame(minWidth: 0, maxWidth: .infinity)
     }
 }
