@@ -287,8 +287,7 @@ final class LauncherModel {
         }
     }
     var actionSelection = 0
-    /// Bumped only by keyboard navigation, so a row the pointer highlights never scrolls the menu.
-    var actionScrollRevision = 0
+    var actionNavigation = MoreActionsNavigation()
     var actionSearchQuery = "" {
         didSet {
             if actionSearchQuery != oldValue {

@@ -140,8 +140,10 @@ enum LauncherActionGroup: Hashable, Sendable {
     case destructive
 }
 
-struct LauncherAction {
-    enum Kind {
+struct LauncherAction: Identifiable {
+    var id: Kind { kind }
+
+    enum Kind: Hashable {
         case copyCommandLink(URL), askAIScoped
         case tileWindow(WindowTilingCommandID), moveWindowDisplay(Int), minimizeWindow, hideWindowApplication, quitWindowApplication, closeWindow
         case continueCalculation, deleteCalculation, deleteColor
@@ -513,7 +515,6 @@ struct MoreActionRowLabel: View {
 struct LauncherActionsMenu: View {
     @Bindable var model: LauncherModel
     @Environment(\.colorScheme) private var colorScheme
-    @State private var hoverGate = PointerHoverGate()
 
     static func icon(for action: LauncherAction) -> LauncherActionIcon {
         switch action.actionIcon {
@@ -521,6 +522,26 @@ struct LauncherActionsMenu: View {
             action.actionIcon
         case .glyph, .command, .asky, .asset:
             .glyph(action.icon == "plus" ? "add-circle-dash" : action.icon)
+        }
+    }
+
+    // Distinct contact fields can have the same copy payload.
+    struct Row: Identifiable {
+        struct ID: Hashable {
+            let kind: LauncherAction.Kind
+            let occurrence: Int
+        }
+        let id: ID
+        let index: Int
+        let action: LauncherAction
+    }
+
+    static func rows(_ actions: [LauncherAction]) -> [Row] {
+        var occurrences: [LauncherAction.Kind: Int] = [:]
+        return actions.enumerated().map { index, action in
+            let occurrence = occurrences[action.id, default: 0]
+            occurrences[action.id] = occurrence + 1
+            return Row(id: .init(kind: action.id, occurrence: occurrence), index: index, action: action)
         }
     }
 
@@ -533,7 +554,9 @@ struct LauncherActionsMenu: View {
                 MoreActionsEmptyRow()
                     .accessibilityIdentifier("launcher-actions-empty")
             } else {
-                ForEach(Array(actions.enumerated()), id: \.offset) { index, action in
+                ForEach(Self.rows(actions)) { row in
+                    let index = row.index
+                    let action = row.action
                     if index > 0 {
                         if actions[index - 1].group != action.group {
                             SettingsChoiceMenuDivider()
@@ -554,7 +577,7 @@ struct LauncherActionsMenu: View {
                     .focusable(false)
                     .background(model.actionSelection == index ? ThemeColor.kInteractionHover.color(for: colorScheme) : Color.clear,
                                 in: RoundedRectangle(cornerRadius: 10))
-                    .onHover { if $0, hoverGate.allowsHover() { model.actionSelection = index } }
+                    .background(MoreActionPointer(index: index, selection: $model.actionSelection))
                     .accessibilityAddTraits(model.actionSelection == index ? .isSelected : [])
                     .id(MoreActionsRowID(index))
                     .accessibilityIdentifier("launcher-action-\(index)")
@@ -567,9 +590,6 @@ struct LauncherActionsMenu: View {
         .frame(idealWidth: LauncherLayout.searchableActionsMenuWidth, maxWidth: .infinity)
         .foregroundStyle(ThemeColor.kText)
         .accessibilityIdentifier("launcher-actions-menu")
-        // Rows appearing or moving under a resting pointer are not pointer movement.
-        .onChange(of: model.isActionsMenuPresented) { _, _ in hoverGate.reset() }
-        .onChange(of: model.actionSearchQuery) { _, _ in hoverGate.reset() }
     }
 }
 
@@ -631,10 +651,7 @@ struct SearchableActionsMenu<Rows: View>: View {
     let isPresented: Bool
     let height: CGFloat
     let listHeight: CGFloat
-    /// Bumped only by keyboard navigation, so a row the pointer highlights never scrolls the list.
-    let scrollRevision: Int
-    /// Highlighted row read when the request arrives, so the list never scrolls to a stale row.
-    let highlightedRow: () -> Int?
+    let navigation: MoreActionsNavigation
     let lastID: Int?
     let identifier: String
     @ViewBuilder let rows: () -> Rows
@@ -642,23 +659,8 @@ struct SearchableActionsMenu<Rows: View>: View {
     var body: some View {
         let viewport = max(0, height - LauncherActionsSearchFooter.totalHeight)
         VStack(spacing: 0) {
-            Group {
-                if listHeight <= viewport {
-                    rows()
-                } else {
-                    ScrollViewReader { proxy in
-                        SearchResultsScrollView(bottomFade: 18) { rows() }
-                            .focusable(false)
-                            .onChange(of: scrollRevision) { _, _ in
-                                guard let selected = highlightedRow() else { return }
-                                let atEdge = selected == 0 || selected == lastID
-                                proxy.scrollTo(MoreActionsRowID(selected), anchor: atEdge ? .center : nil)
-                            }
-                    }
-                    .id(query)
-                }
-            }
-            .frame(height: viewport)
+            MoreActionsList(viewport: viewport, listHeight: listHeight, navigation: navigation,
+                            lastID: lastID, query: query, rows: rows)
             LauncherActionsSearchFooter(query: $query, isPresented: isPresented, identifier: identifier)
         }
         .frame(height: height)
@@ -850,7 +852,7 @@ struct LauncherMorphingActions: View {
             SearchableActionsMenu(
                 query: $model.actionSearchQuery, isPresented: model.isActionsMenuPresented,
                 height: menuHeight, listHeight: Self.listHeight(for: actions),
-                scrollRevision: model.actionScrollRevision, highlightedRow: { model.actionSelection },
+                navigation: model.actionNavigation,
                 lastID: actions.indices.last, identifier: "launcher-actions"
             ) {
                 LauncherActionsMenu(model: model, menuActions: actions)

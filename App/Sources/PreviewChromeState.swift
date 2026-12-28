@@ -188,8 +188,7 @@ final class PreviewChromeState {
         }
     }
     var selection = 0
-    /// Bumped only by keyboard navigation, so a row the pointer highlights never scrolls the menu.
-    var menuScrollRevision = 0
+    var actionNavigation = MoreActionsNavigation()
     var actionSearchQuery = "" {
         didSet { if actionSearchQuery != oldValue { selection = 0 } }
     }
@@ -272,10 +271,10 @@ final class PreviewChromeState {
         case 53: isMenuPresented = false
         case 125:
             selection = min(selection + 1, max(0, items.count - 1))
-            menuScrollRevision &+= 1
+            actionNavigation.revealFromKeyboard(selection)
         case 126:
             selection = max(0, selection - 1)
-            menuScrollRevision &+= 1
+            actionNavigation.revealFromKeyboard(selection)
         case 36, 76:
             if !event.isARepeat, items.indices.contains(selection) { perform(items[selection]) }
         default: return false

@@ -235,9 +235,8 @@ private struct LauncherMorphingAppMenu: View {
     let onWillOpen: () -> Void
 
     @State private var selectedIndex = 0
-    @State private var scrollRevision = 0
+    @State private var actionNavigation = MoreActionsNavigation()
     @State private var menuAnchor = AppMenuAnchor()
-    @State private var hoverGate = PointerHoverGate()
     @State private var isTriggerPressed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -333,12 +332,10 @@ private struct LauncherMorphingAppMenu: View {
             selectedIndex = 0
             if presented {
                 isTriggerPressed = false
-                hoverGate.reset()
             }
         }
         .onChange(of: searchQuery) { _, _ in
             selectedIndex = 0
-            hoverGate.reset()
         }
         .background {
             ChatLocalEventMonitor(
@@ -401,8 +398,7 @@ private struct LauncherMorphingAppMenu: View {
             isPresented: isPresented,
             height: menuHeight,
             listHeight: listHeight,
-            scrollRevision: scrollRevision,
-            highlightedRow: { items.indices.contains(selectedIndex) ? selectedIndex : nil },
+            navigation: actionNavigation,
             lastID: items.indices.last,
             identifier: "launcher-app-menu"
         ) {
@@ -445,7 +441,7 @@ private struct LauncherMorphingAppMenu: View {
                         selectedIndex == index ? ThemeColor.kInteractionHover.color(for: scheme) : Color.clear,
                         in: RoundedRectangle(cornerRadius: 10)
                     )
-                    .onHover { if $0, hoverGate.allowsHover() { selectedIndex = index } }
+                    .background(MoreActionPointer(index: index, selection: $selectedIndex))
                     .accessibilityAddTraits(selectedIndex == index ? .isSelected : [])
                     .id(MoreActionsRowID(index))
                     .accessibilityIdentifier("launcher-app-menu-\(item.id)")
@@ -471,7 +467,7 @@ private struct LauncherMorphingAppMenu: View {
         let next = max(0, min(selectedIndex + step, items.count - 1))
         if next != selectedIndex {
             selectedIndex = next
-            scrollRevision &+= 1
+            actionNavigation.revealFromKeyboard(next)
         }
     }
 

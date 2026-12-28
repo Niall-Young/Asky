@@ -93,7 +93,7 @@ extension LauncherModel {
                 return
             }
             actionSelection = destination(actionSelection, count: count)
-            actionScrollRevision &+= 1
+            actionNavigation.revealFromKeyboard(actionSelection)
             return
         }
         guard !results.isEmpty else { return }

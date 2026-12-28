@@ -10,4 +10,4 @@ For AppKit, call `installAskyScrollIndicator(axes:)` on the scroll view. The dif
 
 Keep hover highlights independent of scroll requests. Use `PointerHoverGate` when moving rows can change the highlight under a stationary pointer. Trigger `scrollTo` from explicit navigation and verify that hovering a partially visible first row preserves the scroll offset. E25 catches direct hover assignments that drive `scrollTo` through `onChange` in the same view.
 
-In scrollable menus, stop at the first and last items. Repeated Up or Down at the corresponding edge must leave the selection and scroll position unchanged. Never wrap to the opposite end.
+Launcher More supports keyboard wraparound as covered by the deep-link regression. In other scrollable menus, stop at the first and last items. Repeated Up or Down at the corresponding edge must leave the selection and scroll position unchanged. Never wrap to the opposite end.
