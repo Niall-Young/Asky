@@ -128,16 +128,13 @@ extension LauncherModel {
 struct ScriptRunHistoryBrowser: View {
     @Bindable var model: LauncherModel
 
-    private struct Row: PluginListRow {
+    struct Row: PluginListRow {
         let record: ScriptRunRecord
         var id: String { record.id.uuidString }
         var listIcon: PluginIcon? { nil }
         var listTitle: String { record.scriptTitle }
         var listGroup: String? { nil }
-        var listSubtitle: String? {
-            record.startedAt.formatted(date: Calendar.current.isDateInToday(record.startedAt) ? .omitted : .numeric,
-                                       time: .shortened)
-        }
+        var listSubtitle: String? { nil }
     }
 
     var body: some View {
@@ -202,26 +199,30 @@ struct ScriptRunDetail: View {
                 .padding(.horizontal, GlassWindowLayout.contentInset)
             }
         } metadata: {
-            VStack(spacing: 10) {
-                field(L10n.text("脚本"), record.scriptTitle, deleted: deleted)
-                if let argument = record.argument { field(L10n.text("参数"), argument) }
-                field(L10n.text("状态"), record.statusText, failed: !record.succeeded)
-                field(L10n.text("耗时"), record.durationText)
-                field(L10n.text("时间"), record.startedAt.formatted(date: .abbreviated, time: .standard))
-            }
-            .padding(.horizontal, GlassWindowLayout.contentInset)
+            PreviewInformation(
+                .init(L10n.text("脚本")) {
+                    HStack(spacing: 6) {
+                        Text(verbatim: record.scriptTitle).help(record.scriptTitle)
+                        if deleted { Text(L10n.text("已删除")).fixedSize() }
+                    }
+                },
+                record.argument.map { argument in
+                    .init(L10n.text("参数")) {
+                        Text(verbatim: argument).truncationMode(.middle).help(argument)
+                    }
+                },
+                .init(L10n.text("状态")) {
+                    Text(verbatim: record.statusText)
+                        .foregroundStyle(record.succeeded ? ThemeColor.kTextSubtlest : ThemeColor.kTextNegative)
+                },
+                .init(L10n.text("耗时")) { Text(verbatim: record.durationText) },
+                .init(L10n.text("时间")) {
+                    Text(verbatim: record.startedAt.formatted(date: .abbreviated, time: .standard))
+                }
+            )
+            .lineLimit(1)
+            .textSelection(.enabled)
         }
         .padding(.bottom, LauncherLayout.actionBarHeight)
-    }
-
-    private func field(_ label: String, _ value: String, failed: Bool = false, deleted: Bool = false) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(label).foregroundStyle(ThemeColor.kTextSubtle).fixedSize()
-            Spacer(minLength: 4)
-            Text(verbatim: value).monospaced().foregroundStyle(failed ? ThemeColor.kTextNegative : ThemeColor.kText)
-                .multilineTextAlignment(.trailing).textSelection(.enabled)
-            if deleted { Text(L10n.text("已删除")).foregroundStyle(ThemeColor.kTextSubtlest) }
-        }
-        .font(.system(size: 13))
     }
 }

@@ -414,7 +414,7 @@ extension ScriptCommandsRegression {
         let slow = ScriptCommand(title: "读取时间戳", script: "sleep 0.3; date +%s%N")
         try app.scriptStore.replaceAll([success, failure, slow])
         app.reloadScriptCommands()
-        let argument = "Asky/Sources"
+        let argument = "https://example.com/Asky/Sources/Launcher/ScriptRunHistoryBrowser.swift?mode=preview"
         let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false, clipboardTextProvider: { "" })
         model.isPresented = true
         var output: ScriptPresentation?
@@ -460,6 +460,10 @@ extension ScriptCommandsRegression {
         precondition(records[0].durationMs >= 300 && records[2].durationMs < 180)
         precondition(records[1].exitCode == 2 && records[1].output == "boom\n")
         precondition(records[2].argument == argument && records[2].output.contains(argument))
+        for record in records {
+            let row = ScriptRunHistoryBrowser.Row(record: record)
+            precondition(row.listTitle == record.scriptTitle && row.listSubtitle == nil)
+        }
         let backup = try ConfigurationBackupCodec.encode(ConfigurationBackupService.makeBackup(from: app))
         precondition(!String(decoding: backup, as: UTF8.self).contains(records[2].id.uuidString))
         print("RUN ms", records.map(\.durationMs), "exit", records.map(\.exitCode))
@@ -494,11 +498,13 @@ extension ScriptCommandsRegression {
             model.inputText = ""
             model.selection = 2
             successes.append(try await snapshot(launcher))
+            checkInformationStripes(successes.last!, scheme: scheme)
             try await checkHover("script-history", frame("launcher-back", launcher), in: launcher)
             model.selection = 1
             precondition(model.selectedRun?.logText == "boom\n" && model.selectedRun?.statusText == "退出码 2")
             precondition(model.scriptRunOperations.allSatisfy { !$0.action().isNegative })
             failures.append(try await snapshot(launcher))
+            checkInformationStripes(failures.last!, scheme: scheme)
             let chrome = PreviewChromeState(origin: .launcher)
             chrome.configureScript(title: success.title, text: records[2].output, record: records[2], app: app)
             let view = PreviewWindowChrome(title: success.title, chromeState: chrome, perform: { action in

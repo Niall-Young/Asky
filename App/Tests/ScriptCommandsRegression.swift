@@ -115,7 +115,9 @@ enum ScriptCommandsRegression {
             }
             editors.append(forms)
             launcher.append(try await launcherChecks(app, item, scheme))
-            browsers.append(try await browserChecks(app, item: item, scheme: scheme))
+            let browser = try await browserChecks(app, item: item, scheme: scheme)
+            checkInformationStripes(browser[1], scheme: scheme)
+            browsers.append(browser)
         }
         try save(Array(zip(browsers[0], browsers[1])).map { [$0.0, $0.1] },
                  to: target.appending(path: "launcher-script-browser-light-dark@2x.png"))
@@ -319,6 +321,18 @@ enum ScriptCommandsRegression {
         window.displayIfNeeded()
         CATransaction.flush()
         return try await snapshot(window)
+    }
+
+    /// Sample the inset between the stripe edge and the labels in a 480 pt split browser.
+    static func checkInformationStripes(_ image: NSBitmapImageRep, scheme: ColorScheme) {
+        let scale = image.pixelsWide / Int(LauncherLayout.toolbarWidth)
+        let samples = [279, 308, 337, 366].map { y in
+            image.colorAt(x: 285 * scale, y: y * scale)!.usingColorSpace(.sRGB)!.brightnessComponent
+        }
+        let contrast = samples[1] - samples[0]
+        precondition(samples[0] == samples[2] && samples[1] == samples[3] &&
+                     (scheme == .dark ? contrast > 0 : contrast < 0), "Metadata stripes: \(samples)")
+        print("PASS metadata stripes", scheme, samples)
     }
 
     static func bitmap(_ size: NSSize) -> NSBitmapImageRep {
