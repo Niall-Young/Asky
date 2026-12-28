@@ -29,6 +29,7 @@ enum NotepadRegression {
         Task { @MainActor in
             do {
                 try await run()
+                precondition(Keychain.systemOperationCount == 0)
                 print("Notepad native regression passed")
                 exit(0)
             } catch {
@@ -886,7 +887,13 @@ enum NotepadRegression {
         let imageReference = try model.images.save(imageData)
         model.userDidEditText("# 杭州的周末\n\n" + imageReference + "\n\n- [x] 订好往返车票\n- [ ] 带上相机和备用电池")
         let imageID = model.selectedNoteID!
+        let deleted = NotepadModel(store: try LocalStore(root: root.appendingPathComponent("last-note")))
+        deleted.userDidEditText("Last note")
+        try require(deleted.performDelete(id: deleted.notes[0].id) && deleted.showingPostDeleteEmptyState,
+                    "The last deletion must enter the illustrated state")
+        deleted.handleWindowWillHide()
         let modes: [(name: String, configure: () -> Void)] = [
+            ("post-delete", {}),
             ("image", { model.selectNote(id: imageID) }),
             ("edit", { model.selectNote(id: projectID) }),
             ("commands", { model.openActions() }),
@@ -1006,8 +1013,9 @@ enum NotepadRegression {
                 renderWindow.isOpaque = false
                 renderWindow.backgroundColor = .clear
                 renderWindow.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+                let renderedModel = mode.name == "post-delete" ? deleted : (mode.name == "list" ? sample : model)
                 let host = NSHostingView(
-                    rootView: NotepadView(model: mode.name == "list" ? sample : model, deleteNote: { _ in })
+                    rootView: NotepadView(model: renderedModel, deleteNote: { _ in })
                         .frame(width: renderSize.width, height: renderSize.height)
                         .ignoresSafeArea()
                         .environment(\.colorScheme, scheme)
@@ -1030,6 +1038,10 @@ enum NotepadRegression {
                         if let match = descendant(type, in: child) { return match }
                     }
                     return nil
+                }
+                if mode.name == "post-delete" {
+                    try require(descendant(NotepadTextView.self, in: host) == nil && !renderWindow.isVisible && !NSApp.isActive,
+                                "The empty page must replace the editor and remain offscreen")
                 }
                 if mode.name == "list-hover" || mode.name == "list-menu" {
                     guard let anchor = descendant(SettingsMoreMenuAnchorView.self, in: host),

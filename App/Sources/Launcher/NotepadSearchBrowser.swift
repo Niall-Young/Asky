@@ -38,8 +38,9 @@ struct NotepadSearchBrowser: View {
                         model.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                             ? "暂无笔记" : "没有匹配的笔记",
                         table: .notepad
-                    ), browser: .notes
+                    ), symbol: .notepad
                 )
+                .padding(.bottom, LauncherLayout.actionBarHeight)
             } else {
                 LauncherListDetail {
                     list

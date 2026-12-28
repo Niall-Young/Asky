@@ -1270,8 +1270,9 @@ struct ClipboardShellContentView: View {
                         title: controller.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && controller.scope == .all
                             ? NSLocalizedString("暂无剪贴板历史", comment: "")
                             : NSLocalizedString("没有匹配的内容", comment: ""),
-                        browser: .clipboard
+                        symbol: .clipboard
                     )
+                    .padding(.bottom, LauncherLayout.actionBarHeight)
                     .overlay(alignment: .bottom) {
                         ClipboardActionBar(controller: controller)
                     }

@@ -54,7 +54,7 @@ The “Asky” nameplate below the chat avatar is part of the avatar badge. Keep
 
 Use `KeycapBadge` for shortcut badges in recorders, footers, menus and result rows. Keep modifier symbols and text optically centered to within 1 pt. Use the shared DINish Bold font for numeric answer cards.
 
-Use `SearchEmptyState` with a registered MingCute glyph and one short title in Launcher and Clipboard browsers. For a completed nonempty search with no matches in `scr`, `sn` or `ql`, keep the creation hint and footer bound to the same action. Return opens a prefilled form and Esc returns to the search. Check both appearances with `python3 App/Tests/run-settings-regression.py --launcher-visuals`.
+Use `SearchEmptyState` with a scene-specific 120 × 84 pt `LauncherIllustration` and one short localized title. Hide the illustration when height is limited. For a completed nonempty search with no matches in `scr`, `sn` or `ql`, show the creation action only in the footer. Return opens a prefilled form and Esc returns to the search. Check both appearances with `python3 App/Tests/run-settings-regression.py --launcher-visuals`.
 
 In the Snippets (`sn`) and Script Commands (`scr`) browsers, show the configured alias through `PluginListRow.listSubtitle` and use the same trimmed value in the detail pane. Leave missing or whitespace-only aliases blank. Keep the trailing slot empty in run history (`scrh`) and other history lists without triggers. Show timestamps only in the detail pane.
 

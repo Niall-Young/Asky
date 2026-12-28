@@ -96,7 +96,8 @@ struct ScriptCommandBrowser: View {
             if model.results.isEmpty {
                 SearchEmptyState(title: model.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                  ? L10n.text("暂无启用的快捷脚本") : L10n.text("无匹配结果"),
-                                 browser: .scripts, create: model.emptyCreationAction)
+                                 symbol: .scripts)
+                .padding(.bottom, LauncherLayout.actionBarHeight)
             } else {
                 LauncherListDetail {
                     PluginList(selection: $model.selection, query: model.inputText, submit: { model.submit(.executeSelection) },

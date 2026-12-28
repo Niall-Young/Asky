@@ -11,7 +11,8 @@ struct SnippetBrowser: View {
             if model.snippetRows.isEmpty {
                 SearchEmptyState(title: L10n.text(model.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.selectedTags.isEmpty
                                                    ? "暂无文本片段" : "没有匹配的文本片段", table: .launcher),
-                                 browser: .snippets, create: model.emptyCreationAction)
+                                 symbol: .snippets)
+                .padding(.bottom, LauncherLayout.actionBarHeight)
             } else {
                 LauncherListDetail {
                     list

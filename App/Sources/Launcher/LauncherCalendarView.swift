@@ -150,7 +150,8 @@ struct LauncherCalendarBrowser<Retry: View>: View {
                     }
                 } else if form.events.isEmpty {
                     VStack(spacing: 12) {
-                        SearchEmptyState(title: L10n.text("暂无日程"))
+                        let unfiltered = form.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && form.selectedIDs.isEmpty
+                        SearchEmptyState(title: unfiltered ? L10n.text("暂无日程") : L10n.text("无匹配结果"), symbol: .calendar)
                         HStack(spacing: 20) {
                             CalendarPageButton(form: form, direction: .earlier)
                             CalendarPageButton(form: form, direction: .later)

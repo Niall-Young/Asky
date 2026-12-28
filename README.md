@@ -34,7 +34,7 @@ Search, clipboard, and AI in one native macOS launcher.
 
 本地索引遵循 `.gitignore`。同一文件有多个版本时，Asky 结合修改时间和近期使用频率，让新版排在常用旧版之前。用 `{query}` 和 `{clipboard}` 创建快速链接，就能把搜索词或剪贴板内容直接带到常用网站。
 
-在快捷脚本 `scr`、文本片段 `sn` 或快速链接 `ql` 中搜索不到结果时，按回车即可新建。搜索词会填入名称。新建快速链接时，以 `http://` 或 `https://` 开头的内容会填入地址。按 Esc 或保存后回到原搜索页。
+在快捷脚本 `scr`、文本片段 `sn` 或快速链接 `ql` 中搜索不到结果时，窗口中央会显示对应的插画和短标题。按回车或点击右下角的「新建」，即可打开表单，名称会自动填入搜索词。新建快速链接时，以 `http://` 或 `https://` 开头的内容会填入地址。按 Esc 或保存后回到原搜索页。
 
 在「设置 › 功能 › 浏览器搜索」中打开「内置网页搜索」，即可启用或停用各项网页和 AI 搜索指令，设置别名与快捷键。例如，输入 `gh SwiftUI` 即可搜索 GitHub。
 
@@ -236,7 +236,7 @@ Press `⌥Space` to find apps, files, contacts, open windows, and menu commands 
 
 The local index respects `.gitignore`. When you save a new revision, Asky weighs modification dates and recent use so the latest file can take the old favorite’s place. Build Quicklinks with `{query}` and `{clipboard}` to send a search term or copied text straight to a website.
 
-When a search in Script Commands (`scr`), Snippets (`sn`), or Quicklinks (`ql`) returns no matches, press Return to create an item. Asky fills in the name with your search text. For Quicklinks, text starting with `http://` or `https://` goes into the URL field instead. Press Esc or save to return to your search.
+When a search in Script Commands (`scr`), Snippets (`sn`), or Quicklinks (`ql`) returns no matches, Asky shows an illustration and a short title. Press Return or click **Create** in the lower-right corner to open a form with your search text in the name field. For Quicklinks, text starting with `http://` or `https://` goes into the URL field instead. Press Esc or save to return to your search.
 
 In **Settings › Features › Browser Search**, open **Built-in Web Searches** to enable or disable individual web and AI searches and set their aliases and shortcuts. For example, type `gh SwiftUI` to search GitHub.
 

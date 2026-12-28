@@ -205,10 +205,8 @@ struct PluginExtensionSettingsView: View {
             VStack(alignment: .leading, spacing: SettingsMetrics.sectionHeaderSpacing) {
                 if !plugins.isEmpty { catalogHeader }
                 if entries.isEmpty {
-                    Text(pluginLabel("未找到匹配的插件"))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                        .settingsCardRow()
-                        .settingsCardSurface()
+                    SearchEmptyState(title: pluginLabel("未找到匹配的插件"), symbol: .plugin)
+                        .padding(.vertical, 40)
                         .accessibilityIdentifier("plugin-no-results")
                 } else {
                     let highlight = app.settingsRouter.highlightTargetID ?? ""
@@ -242,19 +240,13 @@ struct PluginExtensionSettingsView: View {
     }
 
     private var emptyCatalog: some View {
-        VStack(spacing: 16) {
-            LauncherIllustration(symbol: .plugin)
-            VStack(spacing: 12) {
-                Text(pluginLabel("尚未安装插件"))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-                SettingsButton(pluginLabel("阅读插件开发指南")) {
-                    _ = ToolService.openLauncherURL(URL(string: "https://github.com/Niall-Young/Asky/blob/main/docs/plugins.md")!)
-                }
-                .accessibilityIdentifier("plugin-development-guide")
+        VStack(spacing: 12) {
+            SearchEmptyState(title: pluginLabel("尚未安装插件"), symbol: .plugin)
+            SettingsButton(pluginLabel("阅读插件开发指南")) {
+                _ = ToolService.openLauncherURL(URL(string: "https://github.com/Niall-Young/Asky/blob/main/docs/plugins.md")!)
             }
+            .accessibilityIdentifier("plugin-development-guide")
         }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
         .padding(.vertical, 40)
     }
 

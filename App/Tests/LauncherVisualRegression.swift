@@ -16,23 +16,63 @@ extension ScriptCommandsRegression {
         let url = CTFontCopyAttribute(font, kCTFontURLAttribute) as? URL
         precondition(font.fontName == "DINish-Bold" && font.pointSize == 36)
         precondition(url?.lastPathComponent == "DINish-Bold.ttf" && UsageNumbers.countFont.pointSize == 42)
-        for icon in SearchEmptyState.Browser.allCases.map(\.rawValue) + ["arrow.right"] {
+        for icon in ["magnifyingglass", "arrow.right"] {
             precondition(MingCute.hasSymbol(icon) && MingCute.image(icon).isTemplate)
         }
         app.preferences.snippetsEnabled = true
         app.preferences.useNumberGroupingSeparator = false
         var cards: [NSBitmapImageRep] = []
         var browsers: [NSBitmapImageRep] = []
-        print("Font", font.fontName, font.pointSize, "browser icons", SearchEmptyState.Browser.allCases.count)
+        var galleries: [NSBitmapImageRep] = []
+        print("Font", font.fontName, font.pointSize)
         for scheme in [ColorScheme.light, .dark] {
             NSApp.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
+            galleries.append(try await illustrationGallery(scheme))
             try await measureKeys(scheme)
             cards.append(try await answers(app, scheme))
             browsers.append(try await emptyBrowsers(app, scheme))
         }
+        try save([galleries], to: output.appending(path: "empty-state-illustrations-gallery-light-dark@2x.png"))
         try save([cards], to: output.appending(path: "calc-dinish-hero-card-light-dark@2x.png"))
         try save([browsers], to: output.appending(path: "keycaps-and-empty-create-light-dark@2x.png"))
         try createChecks(app)
+    }
+
+    private static func illustrationGallery(_ scheme: ColorScheme) async throws -> NSBitmapImageRep {
+        let samples: [(LauncherIllustration.Symbol, String)] = [
+            (.search, L10n.text("无匹配结果")), (.scripts, L10n.text("暂无启用的快捷脚本")),
+            (.scriptHistory, L10n.text("暂无脚本运行历史")), (.snippets, L10n.text("暂无文本片段", table: .launcher)),
+            (.quicklinks, L10n.text("暂无快速链接", table: .launcher)), (.clipboard, L10n.text("暂无剪贴板历史")),
+            (.notepad, L10n.text("暂无笔记", table: .notepad)), (.calendar, L10n.text("暂无日程")),
+            (.plugin, L10n.text("尚未安装插件", table: .plugins))
+        ]
+        precondition(samples.map { $0.0 } == LauncherIllustration.Symbol.allCases)
+        let gallery = Grid(horizontalSpacing: 0, verticalSpacing: 0) {
+            ForEach(0..<3) { row in
+                GridRow {
+                    ForEach(0..<3) { column in
+                        let sample = samples[row * 3 + column]
+                        SearchEmptyState(title: sample.1, symbol: sample.0)
+                            .frame(width: 192, height: 160)
+                    }
+                }
+            }
+        }.padding(16)
+        let image = try await render(gallery, scheme)
+        precondition(image.pixelsWide == 1216 && image.pixelsHigh == 1024)
+        // The short layout must keep the label centered and discard the entire illustration.
+        let compact = try await render(SearchEmptyState(title: samples[0].1).frame(width: 192, height: 72), scheme)
+        func hasContent(_ range: Range<Int>) -> Bool {
+            let background = compact.colorAt(x: 0, y: 0)!
+            return range.contains { y in
+                stride(from: 0, to: compact.pixelsWide, by: 2).contains { x in
+                    compact.colorAt(x: x, y: y)! != background
+                }
+            }
+        }
+        precondition(!hasContent(0..<48) && hasContent(48..<96) && !hasContent(96..<144))
+        print("PASS", scheme, "nine illustrations and compact title")
+        return image
     }
 
     private static func key(_ code: Int, _ flags: NSEvent.ModifierFlags = []) -> NSEvent {

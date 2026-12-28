@@ -22,7 +22,8 @@ struct NotepadView: View {
         let surface = RoundedRectangle(cornerRadius: NotepadWindowController.cornerRadius, style: .circular)
         ZStack {
             if model.showingPostDeleteEmptyState {
-                postDeleteEmptyState
+                SearchEmptyState(title: L10n.text("暂无笔记", table: .notepad), symbol: .notepad)
+                    .padding(.vertical, Self.headerInset)
             } else {
                 NotepadEditorView(
                     text: model.draftText,
@@ -266,26 +267,6 @@ struct NotepadView: View {
         }) {
             model.requestFormat(action)
         }
-    }
-
-    private var postDeleteEmptyState: some View {
-        VStack(spacing: 12) {
-            LauncherFunctionIcon(kind: .notepad)
-                .scaleEffect(1.35)
-                .frame(width: 32, height: 32)
-            Text(L10n.text("暂无笔记", table: .notepad))
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(ThemeColor.kText)
-            NotepadPrimaryPillButton(
-                title: L10n.text("新建笔记"),
-                identifier: "notepad-empty-create-button"
-            ) {
-                model.prepareForNewNote()
-            }
-            .padding(.top, 4)
-        }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
