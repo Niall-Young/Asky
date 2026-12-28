@@ -266,9 +266,14 @@ struct OnboardingView: View {
                     .buttonStyle(OnboardingButtonStyle())
                 }
             } else {
-                navigationButton("chevron.left", title: L10n.text("上一步", table: .onboarding)) {
-                    navigate(.back)
+                Button { navigate(.back) } label: {
+                    Image(mingCute: "chevron.left", size: 16)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.pressScale)
+                .accessibilityLabel(L10n.text("上一步", table: .onboarding))
+                .help(L10n.text("上一步", table: .onboarding))
                 .accessibilityIdentifier("onboarding-back")
             }
             Spacer()

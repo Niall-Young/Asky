@@ -528,7 +528,7 @@
 "新建文本片段模板（支持占位符与可选展开关键词）" = "Créer un modèle d'extrait de texte (prend en charge les espaces réservés et le mot-clé d'expansion)";
 "展开关键词：%@" = "Mot-clé d'expansion : %@";
 "展开关键词已被其他文本片段占用：%@" = "Le mot-clé d'expansion est déjà utilisé par un autre extrait : %@";
-"修改已有文本片段的名称、正文、关键词或启用状态" = "Modifier le nom, le contenu, le mot-clé ou l'état d'activation d'un extrait existant";
+"修改已有文本片段的名称、正文或关键词" = "Modifier le nom, le contenu ou le mot-clé d'un extrait existant";
 "未找到指定的文本片段" = "L'extrait de texte spécifié est introuvable";
 "名称：%@" = "Nom : %@";
 "删除指定的文本片段" = "Supprimer l'extrait de texte spécifié";

@@ -88,21 +88,20 @@ struct SnippetsExtensionSettingsView: View {
             .lazyCommandSections(router: app.settingsRouter, lazyRows: true)
         }
         .onChange(of: SearchInput(query: query, snippets: app.snippets), initial: true) { _, input in
-            filteredSnippets = SnippetSearch.search(input.query, in: input.snippets, includeDisabled: true,
-                                                     searchFields: SnippetCommand.searchFields).map(\.snippet)
+            filteredSnippets = SnippetSearch.search(input.query, in: input.snippets, searchFields: SnippetCommand.searchFields).map(\.snippet)
         }
         .onChange(of: app.settingsRouter.highlightNonce) { _, _ in query = "" }
     }
 
     private func snippetRow(_ snippet: Snippet) -> some View {
-        SettingsCommandRow(title: snippet.name, actions: snippetActions(snippet),
+        SettingsCommandRow(title: snippet.name, record: snippetActions(snippet),
                            editing: focusedKeyword == snippet.id) {
             SettingsListGlyph(symbol: Snippet.listGlyph)
             VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
                 Text(snippet.name)
                     .settingsRowTitle()
                     .font(.system(size: SettingsMetrics.rowTitleSize))
-                    .foregroundStyle(snippet.enabled ? ThemeColor.kText : ThemeColor.kTextSubtle)
+                    .foregroundStyle(ThemeColor.kText)
                     .lineLimit(1)
                 Text(snippet.previewLine.isEmpty ? " " : snippet.previewLine)
                     .font(.system(size: SettingsMetrics.rowSubtitleSize))
@@ -133,33 +132,22 @@ struct SnippetsExtensionSettingsView: View {
                 return .accepted
             }
             .help(app.snippetHotKeyErrors[snippet.id] ?? L10n.text("快捷键"))
-        } checkbox: {
-            Toggle(snippet.name, isOn: Binding(
-                get: { snippet.enabled },
-                set: { app.setSnippetEnabled(id: snippet.id, enabled: $0) }
-            ))
-            .toggleStyle(SettingsCheckboxStyle())
-            .accessibilityIdentifier("snippet-enabled-\(snippet.id)")
         }
         .commandLinkMenu(app, .snippet, snippet.id)
         .settingsHighlightTarget("snippet-\(snippet.id)", router: app.settingsRouter)
     }
 
-    private func snippetActions(_ snippet: Snippet) -> [SettingsMoreMenuItem] {
-        [
-            .action(L10n.text("编辑片段", table: .snippets), icon: "edit-3") {
-                app.onOpenLauncherForm?(.snippet(SnippetForm(editing: snippet)))
-            },
-            .divider,
-            .action(L10n.text("删除片段", table: .snippets), icon: "trash", destructive: true) {
-                let window = NSApp.keyWindow
-                Task { @MainActor in
-                    if await app.confirmSnippetDeletion(snippet, in: window) {
-                        app.settingsToast.showSuccess(L10n.text("已删除文本片段", table: .snippets))
-                    }
+    private func snippetActions(_ snippet: Snippet) -> SettingsRecordActions {
+        SettingsRecordActions(edit: {
+            app.onOpenLauncherForm?(.snippet(SnippetForm(editing: snippet)))
+        }, delete: {
+            let window = NSApp.keyWindow
+            Task { @MainActor in
+                if await app.confirmSnippetDeletion(snippet, in: window) {
+                    app.settingsToast.showSuccess(L10n.text("已删除文本片段", table: .snippets))
                 }
             }
-        ]
+        })
     }
 }
 

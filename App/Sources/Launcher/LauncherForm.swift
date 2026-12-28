@@ -23,6 +23,7 @@ enum LauncherForm {
     case calendar(LauncherCalendar)
     case contact(ContactForm)
     case snippet(SnippetForm)
+    case script(ScriptForm)
     case quickAction(QuickActionForm)
     case quicklink(QuicklinkForm)
     case capture(WindowRoomCaptureForm)
@@ -69,6 +70,7 @@ enum LauncherForm {
                 case .calendar(let form): form.submit(model)
                 case .contact(let form): form.submit(model)
                 case .snippet(let form): form.submit(model)
+                case .script(let form): form.submit(model)
                 case .quickAction(let form): form.submit(model)
                 case .quicklink(let form): form.submit(model)
                 case .capture(let form): form.submit(model)
@@ -76,6 +78,9 @@ enum LauncherForm {
                 }
             }
         default:
+            if case .script(let form) = self {
+                return form.navigate(key: Int(event.keyCode), modifiers: modifiers)
+            }
             guard case .snippet(let form) = self else { return false }
             return form.navigate(key: Int(event.keyCode), modifiers: modifiers)
         }
@@ -95,11 +100,13 @@ extension LauncherModel {
                 return
             }
         }
+        if case .script(let form) = activeForm { form.cancelTest() }
         self.activeForm = nil
         switch activeForm {
         case .calendar(let form) where !form.direct: return
         case .contact(let form) where !form.direct: return
         case .snippet(let form) where !form.direct: return
+        case .script(let form) where !form.direct: return
         case .quicklink(let form) where !form.direct: return
         case .capture(let form) where !form.direct: return
         case .pluginItem(let form) where !form.direct: return
@@ -134,7 +141,7 @@ struct LauncherFormLayout<Content: View>: View {
             .contentShape(Rectangle())
             .zIndex(1)
 
-            content
+            content.alignHorizontalFormLabels()
 
             HStack(spacing: 8) {
                 LauncherAppMenuTriggerPlaceholder()
@@ -146,6 +153,7 @@ struct LauncherFormLayout<Content: View>: View {
                     Button(action: cancel) {
                         LauncherActionLabel(title: cancelTitle, shortcut: "Esc", tableName: "Localizable")
                     }
+                    .accessibilityIdentifier("launcher-form-cancel")
                     if let askAI {
                         Button(action: askAI) {
                             LauncherActionLabel(title: "询问 AI", shortcut: askAIShortcut, tableName: "Launcher")
@@ -155,6 +163,7 @@ struct LauncherFormLayout<Content: View>: View {
                         LauncherActionLabel(title: isPrompt ? "确定" : submitTitle, shortcut: isPrompt ? "↵" : "⌘ ↵",
                                             tableName: "Localizable")
                     }
+                    .accessibilityIdentifier("launcher-form-submit")
                     .disabled(!canSubmit)
                     .opacity(canSubmit ? 1 : 0.5)
                 }
@@ -168,6 +177,23 @@ struct LauncherFormLayout<Content: View>: View {
     }
 }
 
+extension LauncherLayout {
+    static let editorColumnsWidth: CGFloat = 640
+}
+
+/// Expand only the scrolling viewport so the thumb and its drag target stay outside the fields.
+struct LauncherEditorScrollView<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        let gutter = ScrollIndicatorStyle.hitWidth + ScrollIndicatorStyle.edgeInset
+        AskyScrollView {
+            content.padding(.trailing, gutter)
+        }
+        .padding(.trailing, -gutter)
+    }
+}
+
 struct LauncherEditorColumns<Editor: View, Details: View>: View {
     @ViewBuilder let editor: Editor
     @ViewBuilder let details: Details
@@ -175,11 +201,13 @@ struct LauncherEditorColumns<Editor: View, Details: View>: View {
     var body: some View {
         HStack(alignment: .top, spacing: 24) {
             VStack(alignment: .leading, spacing: 8) { editor }
+                .alignHorizontalFormLabels()
                 .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             VStack(alignment: .leading, spacing: 18) { details }
+                .alignHorizontalFormLabels()
                 .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
         }
-        .frame(maxWidth: 640)
+        .frame(maxWidth: LauncherLayout.editorColumnsWidth)
         .toggleStyle(LauncherCheckboxStyle(usesTranslucentBorder: true))
         .font(.system(size: 13))
         .environment(\.settingsInputStyle, .translucent)
@@ -194,6 +222,7 @@ struct LauncherMultilineEditor: View {
     let label: String
     var placeholder = ""
     var toolbar: AnyView? = nil
+    var monospaced = false
     var richText = false
     var styleRuns: Binding<[SnippetTextStyleRun]?>? = nil
     var onStyleStateChange: ((SnippetTextStyle) -> Void)? = nil
@@ -204,7 +233,7 @@ struct LauncherMultilineEditor: View {
         VStack(spacing: 0) {
             SettingsMultilineTextEditor(
                 text: $text, isFocused: $isFocused, placeholder: placeholder, accessibilityLabel: label,
-                scrollsContent: true, richText: richText, styleRuns: styleRuns,
+                scrollsContent: true, monospaced: monospaced, richText: richText, styleRuns: styleRuns,
                 onStyleStateChange: onStyleStateChange,
                 minHeight: 0, verticalInset: 8,
                 onAttach: onAttach

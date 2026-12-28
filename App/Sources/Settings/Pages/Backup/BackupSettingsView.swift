@@ -251,7 +251,6 @@ struct ConfigurationImportConfirmDialog: View {
                         (ConfigurationImportMode.merge, NSLocalizedString("合并保留本机现有项", comment: "")),
                     ]).fixedSize()
                 }
-                .labeledContentStyle(SettingsLabelStyle())
 
                 SettingsDialogCard {
                     SettingsScrollView {

@@ -528,7 +528,7 @@
 "新建文本片段模板（支持占位符与可选展开关键词）" = "Criar um modelo de fragmento de texto (suporta espaços reservados e palavra-chave opcional)";
 "展开关键词：%@" = "Palavra-chave de expansão: %@";
 "展开关键词已被其他文本片段占用：%@" = "A palavra-chave de expansão já está em uso por outro fragmento: %@";
-"修改已有文本片段的名称、正文、关键词或启用状态" = "Atualizar o nome, conteúdo, palavra-chave ou estado de um fragmento existente";
+"修改已有文本片段的名称、正文或关键词" = "Atualizar o nome, conteúdo ou palavra-chave de um fragmento existente";
 "未找到指定的文本片段" = "O fragmento de texto especificado não foi encontrado";
 "名称：%@" = "Nome: %@";
 "删除指定的文本片段" = "Excluir o fragmento de texto especificado";

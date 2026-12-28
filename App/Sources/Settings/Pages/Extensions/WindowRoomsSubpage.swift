@@ -152,11 +152,8 @@ struct WindowRoomSettingsRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            SettingsCommandRow(title: room.name, actions: [
-                .action(L10n.text("编辑"), icon: "edit-3", onEdit),
-                .divider,
-                .action(NSLocalizedString("删除场景", comment: ""), icon: "trash", destructive: true, onDelete),
-            ]) {
+            SettingsCommandRow(title: room.name, record: .init(edit: onEdit, delete: onDelete),
+                               editing: keywordFocus == room.id) {
                 LauncherFunctionIcon(kind: .windowRoom(room.iconSymbol))
                     .settingsListIcon()
 

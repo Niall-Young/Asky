@@ -672,8 +672,9 @@ struct PreviewGalleryView: View {
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(ThemeColor.kIcon)
                                 .frame(width: 32, height: 32)
+                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(GlassCircleButtonStyle())
+                        .buttonStyle(.pressScale)
                         .help(NSLocalizedString("上一张图片", comment: ""))
                         .accessibilityLabel(NSLocalizedString("上一张图片", comment: ""))
                     }

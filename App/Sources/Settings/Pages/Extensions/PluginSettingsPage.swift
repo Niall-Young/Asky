@@ -54,13 +54,8 @@ struct PluginSettingsPage: View {
                         Section(list.title) {
                             SettingsListAddRow(identifier: "plugin-create-item") { openEditor(list) }
                             ForEach(items, id: \.name) { item in
-                                row(item, actions: [
-                                    .action(list.editTitle, icon: "edit-3") { open(item, list: list) },
-                                    .divider,
-                                    .action(L10n.text("删除"), icon: "trash", destructive: true) {
-                                        open(item, list: list, deleting: true)
-                                    }
-                                ])
+                                row(item, record: .init(edit: { open(item, list: list) },
+                                                        delete: { open(item, list: list, deleting: true) }))
                             }
                         }
                         .disabled(!rowsActive)
@@ -107,8 +102,9 @@ struct PluginSettingsPage: View {
         app.onOpenLauncherForm?(.pluginItem(PluginItemForm(plugin: plugin, list: list, original: original)))
     }
 
-    private func row(_ command: PluginCommand, actions: [SettingsMoreMenuItem]) -> some View {
-        PluginSettingsCommandRow(app: app, plugin: plugin, command: command, actions: actions)
+    private func row(_ command: PluginCommand, actions: [SettingsMoreMenuItem] = [],
+                     record: SettingsRecordActions? = nil) -> some View {
+        PluginSettingsCommandRow(app: app, plugin: plugin, command: command, actions: actions, record: record)
             .settingsHighlightTarget("plugin-field/" + plugin.id + "/cmd-" + command.name, router: app.settingsRouter)
     }
 
@@ -173,27 +169,27 @@ private struct PluginSettingsCommandRow: View {
     let plugin: InstalledPlugin
     let command: PluginCommand
     let actions: [SettingsMoreMenuItem]
+    let record: SettingsRecordActions?
     @State private var resetRevision = 0
     @FocusState private var focused: String?
 
     private var id: String { plugin.id + "/" + command.name }
-    private var isRecord: Bool {
-        command.indexedID != nil && command.entryName == plugin.manifest.settingsList?.command
-    }
     private var keywordKey: String { "$keyword." + command.name }
     private var keyword: String { plugin.configuration[keywordKey]?.stringValue ?? command.keyword ?? "" }
     private var disabledKey: String { "$disabled." + command.name }
     private var parentDisabled: Bool {
         command.indexedID != nil && plugin.configuration["$disabled." + command.entryName]?.boolValue == true
     }
-    private var visible: Bool { !parentDisabled && plugin.configuration[disabledKey]?.boolValue != true }
+    private var visible: Bool { !parentDisabled && (record != nil || plugin.configuration[disabledKey]?.boolValue != true) }
     private var shortcut: LauncherActionShortcut? { app.preferences.pluginHotKeys[id] }
 
     var body: some View {
-        SettingsCommandRow(title: command.title, actions: actions, editing: focused == id, error: app.pluginHotKeyErrors[id]) {
-            if isRecord {
+        SettingsCommandRow(title: command.title, actions: actions, record: record, editing: focused == id, error: app.pluginHotKeyErrors[id]) {
+            if record != nil {
+                LauncherFunctionIcon(kind: .pluginCommand(command, logo: app.pluginLogo(plugin.id)))
+                    .settingsListIcon()
                 VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                    Text(command.title).lineLimit(1)
+                    Text(command.title).lineLimit(1).settingsRowTitle()
                     if let subtitle = command.subtitle, !subtitle.isEmpty {
                         Text(subtitle).font(.system(size: SettingsMetrics.rowSubtitleSize))
                             .foregroundStyle(ThemeColor.kTextSubtlest).lineLimit(1)

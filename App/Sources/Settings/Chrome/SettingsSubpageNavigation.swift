@@ -463,8 +463,9 @@ struct SettingsSubpageHeader: View {
                     Image(nsImage: MingCute.image("chevron.left", size: 12))
                         .foregroundStyle(ThemeColor.kText)
                         .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(GlassCircleButtonStyle())
+                .buttonStyle(.pressScale)
                 .help(NSLocalizedString("返回", comment: ""))
                 .accessibilityLabel(NSLocalizedString("返回", comment: ""))
                 .accessibilityIdentifier("settings-subpage-back")

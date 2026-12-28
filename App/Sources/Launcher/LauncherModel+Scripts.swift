@@ -10,13 +10,12 @@ extension Notification.Name {
 enum ScriptPresentation: Equatable {
     case preview(title: String, text: String)
     case toast(String, success: Bool)
+    case clipboard(String)
 }
 
 extension AppModel {
-    func openScriptEditor(editing id: UUID? = nil) {
-        settingsRouter.editScriptID = id
-        settingsRouter.createScript = id == nil
-        openSettings(.tab(.scriptCommands))
+    func openScriptEditor(editing item: ScriptCommand? = nil) {
+        onOpenLauncherForm?(.script(ScriptForm(app: self, editing: item, direct: true)))
     }
 
     func runScript(_ command: ScriptCommand, argument: String? = nil, completion: (() -> Void)? = nil) {
@@ -27,10 +26,15 @@ extension AppModel {
                 let failure = L10n.format("脚本退出码 %d", Int(result.exitCode))
                 let success = L10n.format("已执行：%@", command.title)
                 let ok = result.exitCode == 0
-                if command.outputMode == .previewPanel {
+                switch command.outputMode {
+                case .silent where ok:
+                    return
+                case .clipboard where ok && !result.stdout.isEmpty:
+                    presentScript(.clipboard(result.stdout))
+                case .previewPanel:
                     presentScript(.preview(title: ok ? command.title : command.title + " (" + failure + ")",
                                            text: result.text.isEmpty ? (ok ? success : failure) : result.text))
-                } else {
+                case .silentToast, .silent, .clipboard:
                     let message = ok ? result.summary ?? success : result.summary.map { failure + ": " + $0 } ?? failure
                     presentScript(.toast(message, success: ok))
                 }
@@ -45,6 +49,10 @@ extension AppModel {
         if let onScriptOutput { onScriptOutput(presentation); return }
         #endif
         switch presentation {
+        case .clipboard(let text):
+            let copied = ToolService.copyPluginText(text)
+            WindowRoomHUD.shared.show(copied ? L10n.text("复制成功") : L10n.text("复制失败，请重试"),
+                                      kind: copied ? .success : .error)
         case let .preview(title, text):
             ContentPreviewWindow.quick.showCode(text: text, language: nil, title: title)
         case let .toast(message, success):
@@ -57,11 +65,11 @@ struct ScriptLauncherDomain: LauncherDomainHandler {
     nonisolated static let listGlyph = "brackets-angle"
 
     nonisolated static func owns(_ result: SearchResult) -> Bool {
-        result.target.kind == "script" || result.target.kind == "script-create"
+        result.target.kind == "script"
     }
 
     nonisolated static func isSearchEntry(_ result: SearchResult) -> Bool {
-        result.target.kind == "search-command" && result.target.identifier == LauncherFilter.scriptSearch.rawValue
+        result.target.kind == "search-command" && AppModel.scriptCommandIDs.contains(result.target.identifier)
     }
 
     static func row(_ item: ScriptCommand) -> SearchResult {
@@ -82,36 +90,24 @@ struct ScriptLauncherDomain: LauncherDomainHandler {
 
     func rootSearchResults(for query: String, pinyinQuery: [UInt8]?, in model: LauncherModel) -> [SearchResult] {
         guard !query.isEmpty else { return [] }
-        var rows = Self.matches(query, in: model)
-        let title = L10n.text("新建快捷脚本")
-        if title.localizedStandardContains(query) || "New Script Command".localizedStandardContains(query)
-            || PinyinMatcher.matches(query, in: title) {
-            rows.append(SearchResult(source: .keyword, target: TargetRef(kind: "script-create", identifier: "script-create"),
-                                     title: title, actions: [.open], score: 90))
-        }
-        return rows
+        return Self.matches(query, in: model)
     }
 
     func primaryAction(for result: SearchResult, action: ResultAction, in model: LauncherModel) -> LauncherAction? {
         guard Self.owns(result) else { return nil }
-        return LauncherAction(title: result.target.kind == "script" ? "运行" : "新建快捷脚本", icon: "play",
-                              actionIcon: result.target.kind == "script" ? .glyph(Self.listGlyph) : .command(.scriptCreate),
+        return LauncherAction(title: "运行", icon: "play",
+                              actionIcon: .glyph(Self.listGlyph),
                               shortcut: model.actionPreferences.shortcut(.execute).label,
                               kind: .result(action), table: .localizable)
     }
 
     func secondaryActions(for result: SearchResult, in model: LauncherModel) -> [LauncherAction]? {
         guard Self.owns(result) else { return nil }
-        return result.target.kind == "script" ? ScriptOperation.allCases.map(\.action) : []
+        return model.scriptOperations.map(\.action)
     }
 
     func execute(_ result: SearchResult, action: ResultAction, in model: LauncherModel) -> Bool {
         guard Self.owns(result), action == .open else { return false }
-        if result.target.kind == "script-create" {
-            model.onHide()
-            model.app.openScriptEditor()
-            return true
-        }
         guard let item = model.app.scriptCommands.first(where: { $0.id.uuidString == result.target.identifier && $0.isEnabled })
         else { model.update(); return true }
         if let scoped = model.scriptScope, scoped != item {

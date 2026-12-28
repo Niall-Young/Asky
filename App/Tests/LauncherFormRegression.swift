@@ -2,6 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import Contracts
 import DirectActions
+import LocalStore
 import SwiftUI
 import ToolService
 
@@ -56,11 +57,19 @@ private enum LauncherFormRegression {
     }
 
     static func check() async throws {
+        AXUIElementSetAttributeValue(AXUIElementCreateApplication(getpid()), "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
         try await checkLabelAlignment()
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
         let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
+        let manifest = try JSONDecoder().decode(PluginManifest.self, from: Data(contentsOf:
+            URL(filePath: "examples/plugins/studio/asky-plugin.json")))
+        let plugin = InstalledPlugin(manifest: manifest, repository: root.path, commit: "fixture",
+                                     enabled: true, configuration: [:])
+        guard let list = manifest.settingsList, let command = plugin.availableCommands.first else {
+            throw CocoaError(.coderValueNotFound)
+        }
         var dismissed = 0
         model.onHide = { dismissed += 1 }
         func press(_ code: Int, _ flags: NSEvent.ModifierFlags = []) -> Bool {
@@ -98,7 +107,7 @@ private enum LauncherFormRegression {
             let backdrop = appearance == .aqua
                 ? [Color(red: 0.87, green: 0.78, blue: 0.73), Color(red: 1, green: 0.83, blue: 0.86)]
                 : [Color(red: 0.23, green: 0.21, blue: 0.21), Color(red: 0.19, green: 0.20, blue: 0.22)]
-            let view = NSHostingView(rootView: LauncherView(model: model, presentation: presentation)
+            var view: NSView = NSHostingView(rootView: LauncherView(model: model, presentation: presentation)
                 .background(LinearGradient(colors: backdrop, startPoint: .leading, endPoint: .trailing),
                             in: RoundedRectangle(cornerRadius: LauncherLayout.shellCornerRadius, style: .circular)))
             panel.contentView = view
@@ -107,6 +116,11 @@ private enum LauncherFormRegression {
                 try await Task.sleep(for: .milliseconds(150))
                 view.layoutSubtreeIfNeeded()
                 precondition(!panel.isVisible && !NSApp.isActive && view.bounds.size == size)
+                let submit = footerFrame("launcher-form-submit")
+                let menu = footerFrame("launcher-app-menu-button")
+                precondition(submit.maxX == view.bounds.width - GlassWindowLayout.edgeInset &&
+                             menu.minX == GlassWindowLayout.edgeInset, "\(name) submit \(submit) menu \(menu)")
+                print("FOOTER", appearance.rawValue, name, submit.maxX, menu.minX)
                 guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
                     throw CocoaError(.fileWriteUnknown)
                 }
@@ -143,7 +157,29 @@ private enum LauncherFormRegression {
                 return nil
             }
 
+            func footerFrame(_ id: String) -> CGRect {
+                var visited = Set<ObjectIdentifier>()
+                func find(_ node: NSObject) -> CGRect? {
+                    guard visited.insert(ObjectIdentifier(node)).inserted else { return nil }
+                    func value(_ selector: Selector) -> AnyObject? {
+                        guard node.responds(to: selector) else { return nil }
+                        return node.perform(selector)?.takeUnretainedValue()
+                    }
+                    if value(#selector(NSAccessibilityProtocol.accessibilityIdentifier)) as? String == id,
+                       let rect = (node.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue {
+                        return view.convert(panel.convertFromScreen(rect), from: nil)
+                    }
+                    for child in value(#selector(NSAccessibilityProtocol.accessibilityChildren)) as? [NSObject] ?? [] {
+                        if let rect = find(child) { return rect }
+                    }
+                    return (node as? NSView)?.subviews.compactMap(find).first
+                }
+                guard let rect = find(view), !rect.isEmpty else { fatalError("Missing \(id)") }
+                return rect
+            }
+
             try await capture("snippet")
+            let snippetSubmit = footerFrame("launcher-form-submit")
             guard let snippet = model.snippetForm else { throw CocoaError(.coderValueNotFound) }
             guard let scroll = snippet.editor?.enclosingScrollView else { throw CocoaError(.coderValueNotFound) }
             let editor = scroll.convert(scroll.bounds, to: view)
@@ -161,10 +197,15 @@ private enum LauncherFormRegression {
             precondition(picker.activeOverlay?.model.searchPlaceholder == L10n.text("搜索占位符或片段…", table: .snippets))
             picker.dismiss(animated: false)
             precondition(snippet.draft.enabled)
-            snippet.draft.enabled = false
+            precondition(!SnippetFormView(model: model, form: snippet).nodes.flatMap(\.inputs).contains { $0.id == "enabled" })
             precondition(press(kVK_Tab) && snippet.focusIndex == 1)
-            try await capture("disabled")
+            try await capture("snippet-name")
             precondition(press(kVK_Tab, .shift) && snippet.focusIndex == 0)
+            precondition(press(kVK_Escape) && model.activeForm == nil)
+            model.activeForm = .script(ScriptForm(app: app, direct: false))
+            try await capture("script")
+            let scriptSubmit = footerFrame("launcher-form-submit")
+            precondition(scriptSubmit.maxX == snippetSubmit.maxX)
             precondition(press(kVK_Escape) && model.activeForm == nil)
             // Exercise the disabled form without requesting permission or reading real events.
             app.calendarEnabled = false
@@ -346,6 +387,7 @@ private enum LauncherFormRegression {
             precondition(app.preferences.quicklinks.last?.iconSymbol == nil)
             precondition(WindowRoomHUD.shared.current?.message == L10n.text("已保存快速链接", table: .commands))
             app.preferences.quicklinks.removeAll()
+            app.preferences.windowManagementEnabled = true
             let room = WindowRoomCaptureForm(app: app, direct: false) {
                 [WindowRoomCapturedWindow(id: "sample", bundleIdentifier: "com.apple.Safari",
                     applicationName: "Safari", applicationPath: "/Applications/Safari.app", windowTitle: "Asky",
@@ -425,8 +467,23 @@ private enum LauncherFormRegression {
             try await capture("contact-restored")
             precondition(entryFrames() == inputs && choices().count == 2)
             precondition(press(kVK_Escape) && model.activeForm == nil)
+            model.activeForm = .pluginItem(PluginItemForm(plugin: plugin, list: list, original: nil, direct: false))
+            try await capture("plugin-item")
             model.reset()
             precondition(model.activeForm == nil)
+
+            // Host the plugin page directly so the fixture never starts a plugin process.
+            let page = try JSONDecoder().decode(PluginPage.self, from: Data(#"{"type":"form"}"#.utf8))
+            let session = PluginUISession(command, model: model)
+            view = NSHostingView(rootView: PluginFormView(model: model, session: session, page: page)
+                .overlayPreferenceValue(LauncherAppMenuAnchorKey.self) { anchor in
+                    if let anchor {
+                        LauncherAppMenuOverlay(anchor: anchor, isPresented: .constant(false),
+                            actions: .standard(app: app, beforeOpen: {}), onWillOpen: {}, onMenuFrameChange: { _ in })
+                    }
+                })
+            panel.contentView = view
+            try await capture("plugin-form")
         }
         precondition(dismissed == 6)
         let new = QuickActionForm(nil)
@@ -453,5 +510,51 @@ private enum LauncherFormRegression {
         model.editSnippet(nil, direct: true)
         precondition(press(kVK_Escape) && dismissed == 10)
         precondition(QuickActionBubble.radius == LauncherLayout.shellCornerRadius)
+
+        model.isPresented = true
+        model.query = "scrc"
+        guard let create = model.results.first(where: { $0.target.identifier == "script-create" }) else {
+            throw CocoaError(.coderValueNotFound)
+        }
+        model.execute(create, action: .open)
+        guard case .script(let script) = model.activeForm, !script.direct else { throw CocoaError(.coderValueNotFound) }
+        script.draft.title = "Draft"
+        func checkTabOrder(_ order: [ScriptForm.Field]) {
+            precondition(script.focus == .source)
+            for next in order + [.source] {
+                precondition(press(kVK_Tab) && script.focus == next)
+            }
+            for previous in order.reversed() + [.source] {
+                precondition(press(kVK_Tab, .shift) && script.focus == previous)
+            }
+        }
+        script.draft.script = "echo OK"
+        checkTabOrder([.name, .interpreter, .output, .keyword, .hint, .directory])
+        script.draft.script = "#!/bin/sh\necho OK"
+        checkTabOrder([.name, .output, .keyword, .hint, .directory])
+        script.draft.argumentPlaceholder = "Value"
+        script.draft.script = "#!/usr/bin/env python3\nimport sys\nprint(sys.argv[1])"
+        checkTabOrder([.name, .output, .keyword, .hint, .directory, .argument])
+        script.draft.script = #"printf '%s' "$1""#
+        checkTabOrder([.name, .interpreter, .output, .keyword, .hint, .directory, .argument])
+        script.argument = "a & b"
+        script.test()
+        for _ in 0..<100 where script.testing { try await Task.sleep(for: .milliseconds(50)) }
+        precondition(script.output == "a & b" && app.scriptCommands.isEmpty)
+        script.keyword = "bad keyword"
+        precondition(press(kVK_Return, .command) && script.error != nil && app.scriptCommands.isEmpty)
+        script.keyword = "scriptdraft"
+        precondition(press(kVK_Return, .command) && model.activeForm == nil && model.query == "scrc" && dismissed == 10)
+        guard let savedScript = app.scriptCommands.first else { throw CocoaError(.coderValueNotFound) }
+        precondition(app.preferences.scriptAliases[savedScript.id.uuidString] == "scriptdraft")
+        let direct = ScriptForm(app: app, editing: savedScript, direct: true)
+        model.activeForm = .script(direct)
+        precondition(direct.argument.isEmpty && direct.keyword == "scriptdraft")
+        var changed = savedScript
+        changed.script = "#!/opt/local/bin/lua -v\nprint(42)"
+        try app.scriptStore.upsert(changed)
+        precondition(press(kVK_Return, .command) && direct.error != nil)
+        precondition(press(kVK_Escape) && dismissed == 11)
+        precondition(Keychain.systemOperationCount == 0)
     }
 }

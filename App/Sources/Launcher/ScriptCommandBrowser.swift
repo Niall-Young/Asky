@@ -5,16 +5,21 @@ import SwiftUI
 import ToolService
 
 enum ScriptOperation: CaseIterable {
-    case edit, copy
+    case edit, copy, create
 
     var shortcut: LauncherActionShortcut {
         switch self {
+        case .create: .init(code: UInt32(kVK_ANSI_N), modifiers: UInt32(cmdKey), label: "⌘ N")
         case .edit: .init(code: UInt32(kVK_ANSI_E), modifiers: UInt32(cmdKey), label: "⌘ E")
         case .copy: .init(code: UInt32(kVK_Return), modifiers: UInt32(cmdKey), label: "⌘ ↵")
         }
     }
 
     var action: LauncherAction {
+        if self == .create {
+            return LauncherAction(title: AppModel.scriptCreate.1, icon: "plus", actionIcon: .command(.scriptCreate),
+                                  shortcut: shortcut.label, kind: .script(self), table: .localizable)
+        }
         let icon = self == .edit ? "edit-3" : "copy"
         return LauncherAction(title: self == .edit ? "编辑快捷脚本" : "复制代码", icon: icon, actionIcon: .glyph(icon),
                               shortcut: shortcut.label, kind: .script(self), table: .localizable)
@@ -36,13 +41,21 @@ extension LauncherModel {
         return app.scriptCommands.first { $0.id.uuidString == result.target.identifier && $0.isEnabled }
     }
 
+    var scriptOperations: [ScriptOperation] {
+        ScriptOperation.allCases.filter { $0 != .create || app.isSearchCommandEnabled(AppModel.scriptCreate.0) }
+    }
+
     func performScriptOperation(_ operation: ScriptOperation) {
-        guard let script = selectedScript, let result = selectedActionResult else { return }
+        closeActionsMenu()
         switch operation {
+        case .create:
+            guard app.isSearchCommandEnabled(AppModel.scriptCreate.0) else { return }
+            activeForm = .script(ScriptForm(app: app, direct: false))
         case .edit:
-            onHide()
-            app.openScriptEditor(editing: script.id)
+            guard let script = selectedScript else { return }
+            activeForm = .script(ScriptForm(app: app, editing: script, direct: false))
         case .copy:
+            guard let script = selectedScript, let result = selectedActionResult else { return }
             copyLauncherResult(script.script, for: result)
         }
     }
@@ -68,7 +81,7 @@ struct ScriptCommandBrowser: View {
                 LauncherListDetail {
                     PluginList(selection: $model.selection, query: model.inputText, submit: { model.submit(.executeSelection) },
                                rows: model.results.map(Row.init), iconBox: { _ in ScriptLauncherDomain.listGlyph }) { row in
-                        ForEach(ScriptOperation.allCases, id: \.self) { operation in
+                        ForEach(model.scriptOperations, id: \.self) { operation in
                             Button {
                                 guard let index = model.results.firstIndex(of: row.result) else { return }
                                 model.selection = index
@@ -90,9 +103,9 @@ struct ScriptCommandBrowser: View {
 
     func metadata(_ script: ScriptCommand) -> [PluginPage.Metadata] {
         let id = script.id.uuidString
-        let mode = script.outputMode == .previewPanel ? L10n.text("输出面板") : L10n.text("静默轻提示")
+        let mode = script.outputMode.displayName
         var rows: [PluginPage.Metadata] = [
-            .init(label: L10n.text("解释器"), value: ScriptEditorDialog.interpreterName(script.effectiveInterpreter)),
+            .init(label: L10n.text("解释器"), value: ScriptForm.interpreterName(script.effectiveInterpreter)),
             .init(label: L10n.text("输出模式"), value: mode)
         ]
         if script.requiresArgument {

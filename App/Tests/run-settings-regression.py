@@ -11,6 +11,8 @@ import shutil
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
+if "--form-polish" in sys.argv and "--script-commands" not in sys.argv:
+    sys.argv.append("--script-commands")
 derived_data = Path(os.environ.get("ASKY_DERIVED_DATA", os.environ.get("KULAHERE_DERIVED_DATA", root / "build/DerivedData")))
 products = derived_data / "Build/Products/Debug"
 if not (products / "Search.o").exists():
@@ -40,17 +42,19 @@ test_source = ("SettingsInteractionRegression.swift" if "--settings-interactions
                "LocalShortcutsRegression.swift" if "--local-shortcuts" in sys.argv or "--shortcut-conflicts" in sys.argv else "SettingsRegression.swift")
 test_files = [root / "App/Tests" / test_source]
 if "--script-commands" in sys.argv:
-    test_files.append(root / "App/Tests/ScriptInteractionRegression.swift")
+    test_files += [root / "App/Tests/ScriptInteractionRegression.swift", root / "App/Tests/FormPolishRegression.swift"]
 if "--status-menu" in sys.argv:
     # The standard regression linker omits the app entry point. Include its real delegate.
     command += ["-D", "ASKY_STATUS_MENU_TEST"]
     test_files = [root / "App/Sources/AskyApp.swift", root / "App/Tests/StatusMenuRegression.swift"]
 _, link_args = built_app_link_args(root, derived_data, products, sources, test_files)
 command += link_args
-binary = root / "build/settings-regression"
+output = root / "build/FormPolish" if "--form-polish" in sys.argv else root / "build"
+output.mkdir(parents=True, exist_ok=True)
+binary = output / "settings-regression"
 command += ["-lsqlite3", "-lcurl", "-lxml2", "-o", str(binary)]
 subprocess.run(command, env=environment, cwd=root, check=True)
-bundle = root / "build/SettingsRegression.app/Contents"
+bundle = output / "SettingsRegression.app/Contents"
 (bundle / "MacOS").mkdir(parents=True, exist_ok=True)
 (bundle / "Resources").mkdir(exist_ok=True)
 copy_core_resources(products, bundle / "Resources")
@@ -68,6 +72,14 @@ with (bundle / "Info.plist").open("wb") as output:
                   "CFBundleShortVersionString": app_info.get("CFBundleShortVersionString", "0.1.0"),
                   "CFBundleVersion": app_info.get("CFBundleVersion", "1"),
                   "CFBundleDevelopmentRegion": "zh-Hans", "CFBundlePackageType": "APPL", "LSUIElement": True}, output)
+# German is a layout stress fixture, separate from the shipping language catalogs.
+german = bundle / "Resources/de.lproj"
+if "--form-polish" in sys.argv and not (root / "App/Resources/de.lproj").is_dir():
+    german.mkdir(exist_ok=True)
+    with (german / "Localizable.strings").open("wb") as strings:
+        plistlib.dump({"解释器": "Interpreter", "输出模式": "Ausgabemodus", "供应商": "Anbieter",
+                       "模型名": "Modellname", "API 地址": "API-Adresse", "API Key": "API-Schlüssel",
+                       "模型": "Modell", "思考强度": "Denkaufwand"}, strings)
 # Refresh the bundle signature after replacing its executable and resources.
 subprocess.run(["codesign", "--force", "--sign", "-", str(bundle.parent)], check=True)
 if "--settings-interactions" in sys.argv:
@@ -76,6 +88,14 @@ if "--settings-interactions" in sys.argv:
                            SWIFT_BACKTRACE="enable=no")
         subprocess.run([str(executable), *sys.argv[1:], "-AppleLanguages", "(zh-Hans)"],
                        env=environment, cwd=home, check=True, timeout=900)
+elif "--form-polish" in sys.argv:
+    environment.setdefault("ASKY_SCRIPT_IMAGES", str(root / "build"))
+    for language in ("zh-Hans", "en", "zh-Hant", "ja", "ko", "de", "fr", "es", "pt"):
+        with tempfile.TemporaryDirectory(prefix="asky-layout-") as home:
+            environment.update(CFFIXED_USER_HOME=home, TMPDIR=home + "/", ASKY_ISOLATED_CREDENTIALS="1",
+                               ASKY_LAYOUT_LANGUAGE=language, SWIFT_BACKTRACE="enable=no")
+            subprocess.run([str(executable), *sys.argv[1:], "-AppleLanguages", f"({language})", "--preview-legacy-material"],
+                           env=environment, cwd=home, check=True, timeout=90)
 elif "--script-commands" in sys.argv:
     with tempfile.TemporaryDirectory(prefix="asky-script-ui-") as home:
         environment.update(HOME=home, CFFIXED_USER_HOME=home, TMPDIR=home + "/", XDG_CACHE_HOME=home,

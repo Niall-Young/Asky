@@ -68,7 +68,6 @@ private enum LauncherLinkTarget: String {
     case keyword = "keyword-match"
     case scopedAI = "scoped-ask-ai"
     case aiExtension = "ai-extension"
-    case scriptCreate = "script-create"
     case quicklinkKeyword = "quicklink-keyword-match"
     case quicklinkExpanded = "quicklink-expanded"
     case capture = "window-room-capture"
@@ -170,7 +169,7 @@ extension LauncherModel {
                 $0.id.uuidString == id && $0.requiresArgument
             }
             return .init(.script, id, query: needsInput ? pendingCommandArgument : nil)
-        case .scriptCreate, .search: return .init(.command, id)
+        case .search: return .init(.command, id)
         case .contact:
             guard result.contact != nil, canAccessContacts else { return nil }
             return .init(.contact, id)

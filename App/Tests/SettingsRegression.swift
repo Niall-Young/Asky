@@ -1111,7 +1111,14 @@ enum SettingsRegression {
                             }
                         }
                         // Only scoped commands accept more input after selection.
-                        if command.0 == "quicklink-create" {
+                        if command.0 == "script-create" {
+                            searchLauncher.submit(.executeSelection)
+                            guard case .script(let draft) = searchLauncher.activeForm else {
+                                fatalError("New Script Command must open the Launcher editor")
+                            }
+                            precondition(draft.original == nil && !draft.direct)
+                            searchLauncher.closeForm()
+                        } else if command.0 == "quicklink-create" {
                             searchLauncher.submit(.executeSelection)
                             guard case .quicklink(let draft) = searchLauncher.activeForm else {
                                 fatalError("Create Quicklink must open the Launcher editor")
@@ -2488,9 +2495,9 @@ enum SettingsRegression {
         app.settingsRouter.selectedTab = .snippets
         let snippet = Snippet(name: "工作邮箱", content: "hello@example.com", keyword: ";mail")
         app.upsertSnippet(snippet)
-        let disabled = Snippet(name: "备用邮箱", content: "other@example.com", keyword: ";other")
+        let disabled = Snippet(name: "备用邮箱", content: "other@example.com", keyword: ";other", enabled: false)
         app.upsertSnippet(disabled)
-        app.setSnippetEnabled(id: disabled.id, enabled: false)
+        precondition(SnippetSearch.search(";other", in: app.snippets).first?.snippet.id == disabled.id)
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         for scheme in [ColorScheme.light, .dark] {
             for width in [SettingsMetrics.detailMinimumWidth, SettingsMetrics.windowInitialSize.width - SettingsMetrics.sidebarWidth] {
@@ -2531,7 +2538,7 @@ enum SettingsRegression {
                     let frame = recorder.convert(recorder.bounds, to: host)
                     precondition(rect.maxX < frame.minX)
                     if let menu {
-                        precondition(menu.convert(menu.bounds, to: host).maxX < rect.minX)
+                        precondition(menu.convert(menu.bounds, to: host).minX > frame.maxX)
                     }
                     precondition(frame.width > 0 && frame.height == SettingsMetrics.controlHeight)
                     precondition(recorder.placeholder == L10n.text("录制快捷键"))
@@ -2550,8 +2557,7 @@ enum SettingsRegression {
                     firstColumn = rect.minX
                     if keyword.hasPrefix(";") {
                         snippetCenters.append(frame.midY)
-                        precondition(menu?.itemTitles == [L10n.text("编辑片段", table: .snippets),
-                            L10n.text("删除片段", table: .snippets)])
+                        precondition(menu?.itemTitles == [L10n.text("编辑"), L10n.text("删除")])
                         precondition(!recorder.allowsDoubleTapModifier && !recorder.allowsPlainKey)
                     } else {
                         precondition(menu == nil, "Feature pages must not offer command resets")
@@ -2610,8 +2616,17 @@ enum SettingsRegression {
                 precondition(recorders.count == count)
                 for recorder in recorders {
                     let frame = recorder.convert(recorder.bounds, to: host)
-                    precondition(abs(frame.maxX - SettingsMetrics.hotkeyHorizontalPadding - trailingEdge) <= 1,
-                                 "Unexpected trailing space on \(name): \(frame)")
+                    if name == "rooms" {
+                        let menus = views.compactMap { $0 as? SettingsMoreMenuAnchorView }
+                        precondition(menus.contains {
+                            let menu = $0.convert($0.bounds, to: host)
+                            return abs(menu.midY - frame.midY) <= 1 && menu.minX > frame.maxX &&
+                                $0.itemTitles == [L10n.text("编辑"), L10n.text("删除")]
+                        })
+                    } else {
+                        precondition(abs(frame.maxX - SettingsMetrics.hotkeyHorizontalPadding - trailingEdge) <= 1,
+                                     "Unexpected trailing space on \(name): \(frame)")
+                    }
                     recorder.onVisualStateChange?(true, false)
                     try await Task.sleep(for: .milliseconds(40))
                     host.layoutSubtreeIfNeeded()
@@ -2627,32 +2642,15 @@ enum SettingsRegression {
                              keyword: "docs", applicationPath: "/Applications/Safari.app", iconSymbol: "book", tag: "Work")
         let page = CommandsAndAliasesSettingsView(app: app, selectedTab: .quicklinks)
         let shortcut = CommandShortcut(app: app, panel: .quicklink(item.id))
-        let url = AskyCommandLink(.quicklink, item.id.uuidString).url!
-        let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally() }
-        let actions = page.quicklinkActions(item, commandURL: url, shortcut: shortcut) {
-            precondition(ClipboardAccess.copyText($0, to: board))
-        }
-        func invoke(_ title: String) {
-            for case let .action(label, _, _, _, false, _, run) in actions where label == title {
-                run()
-                return
-            }
-            preconditionFailure("Missing Quicklink action: \(title)")
-        }
-        invoke(L10n.text("复制链接"))
-        precondition(board.string(forType: .string) == item.template)
-        invoke(L10n.text("复制深层链接"))
-        precondition(board.string(forType: .string) == url.absoluteString)
-
-        var copy: QuicklinkForm?
-        app.onOpenLauncherForm = { if case .quicklink(let draft) = $0 { copy = draft } }
+        let actions = page.quicklinkActions(item, shortcut: shortcut)
+        var editor: QuicklinkForm?
+        app.onOpenLauncherForm = { if case .quicklink(let draft) = $0 { editor = draft } }
         defer { app.onOpenLauncherForm = nil }
-        invoke(L10n.text("创建副本", table: .commands))
-        guard let copy else { throw CocoaError(.coderValueNotFound) }
-        precondition(copy.isNew && copy.direct && copy.id != item.id && copy.name != item.name)
-        precondition(copy.template == item.template && copy.applicationPath == item.applicationPath)
-        precondition(copy.iconSymbol == item.iconSymbol && copy.tag == item.tag && copy.keyword.isEmpty)
+        actions.edit()
+        guard let editor else { throw CocoaError(.coderValueNotFound) }
+        precondition(editor.direct && !editor.isNew && editor.id == item.id && editor.template == item.template)
+        app.preferences.quicklinks = [item]
+        actions.delete()
         precondition(app.preferences.quicklinks.isEmpty)
     }
 
@@ -2756,9 +2754,7 @@ enum SettingsRegression {
                     let action = hasDefault ? L10n.text("恢复默认快捷键") : L10n.text("清除快捷键", table: .windowManagement)
                     if tab == .quicklinks && ["gm", "ex"].contains(keyword) {
                         guard let menu else { fatalError("Missing Quicklink menu for \(keyword)") }
-                        var titles = [L10n.text("编辑"), L10n.text("创建副本", table: .commands), L10n.text("复制链接")]
-                        if keyword == "gm" { titles.append(L10n.text("复制深层链接")) }
-                        precondition(menu.itemTitles == titles + [L10n.text("删除")])
+                        precondition(menu.itemTitles == [L10n.text("编辑"), L10n.text("删除")])
                         menu.openMenu()
                         guard let overlay = SettingsMoreMenuPresenter.shared.activeOverlay?.model else {
                             preconditionFailure("Quicklink menu did not open")
@@ -3262,7 +3258,7 @@ enum SettingsRegression {
                          abs(checked.blueComponent - surface.blueComponent) < 0.03,
                          "Checked boxes must retain their neutral background for every brand")
             let expected = NSColor(SolidWindowPalette.actionFill(scheme)).usingColorSpace(bitmap.colorSpace)!
-            for (id, height) in [("settings-save", CGFloat(32)), ("chat-form-submit", ChatFormMetrics.controlHeight)] {
+            for (id, height) in [("settings-save", CGFloat(32)), ("chat-form-submit", ChatCardTokens.buttonHeight)] {
                 guard let view = marker(id, in: host) else { fatalError("Missing \(id)") }
                 let rect = host.convert(view.bounds, from: view)
                 precondition(rect.height == height)

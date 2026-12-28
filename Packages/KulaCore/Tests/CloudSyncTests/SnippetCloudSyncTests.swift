@@ -91,8 +91,8 @@ struct SnippetCloudSyncTests {
         edited.textStyles = [
             SnippetTextStyleRun(location: 0, length: 4, style: SnippetTextStyle(underline: true))
         ]
+        edited.enabled = false
         snippetsA.upsert(edited)
-        snippetsA.setEnabled(id: "snip-1", enabled: false)
 
         await pair.coordA.syncNow()
         await pair.coordB.syncNow()
@@ -101,7 +101,7 @@ struct SnippetCloudSyncTests {
         #expect(updatedB.name == "Formal Sign-off")
         #expect(updatedB.content == "Kind regards, Engineering")
         #expect(updatedB.keyword == ";formal")
-        #expect(updatedB.enabled == false)
+        #expect(updatedB.enabled)
         #expect(updatedB.attributes == ["category": "formal"])
         #expect(updatedB.textStyles == edited.textStyles)
 

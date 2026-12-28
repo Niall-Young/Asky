@@ -220,13 +220,12 @@ public struct SnippetsUpdateTool: ToolAdapter {
     public var definition: ToolDefinition {
         ToolDefinition(
             name: "snippets_update",
-            summary: CoreLocalization.text("修改已有文本片段的名称、正文、关键词或启用状态"),
+            summary: CoreLocalization.text("修改已有文本片段的名称、正文或关键词"),
             inputSchema: Args.schema([
                 "id": Args.stringProp,
                 "name": Args.stringProp,
                 "content": Args.stringProp,
                 "keyword": Args.stringProp,
-                "enabled": ["type": "boolean"],
             ], required: ["id"]),
             source: .snippets,
             effect: .write,
@@ -274,9 +273,6 @@ public struct SnippetsUpdateTool: ToolAdapter {
                 throw ToolError(.conflict, CoreLocalization.format("展开关键词已被其他文本片段占用：%@", trimmed))
             }
             item.keyword = trimmed
-        }
-        if let enabled = a["enabled"]?.boolValue {
-            item.enabled = enabled
         }
         snippetStore.upsert(item)
         config.onSnippetsChanged?()

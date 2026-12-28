@@ -15,10 +15,10 @@ struct LauncherBackButton: View {
             Image(mingCute: "chevron.left", size: LauncherLayout.searchIconSize)
                 .foregroundStyle(ThemeColor.kIconSubtle.color(for: colorScheme))
                 .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
-                .contentShape(Circle())
-                .glassHoverFeedback(in: Circle())
+                .contentShape(Rectangle())
         }
         .buttonStyle(.pressScale)
+        .accessibilityIdentifier("launcher-back")
         .accessibilityLabel(L10n.text("返回"))
     }
 }
@@ -143,6 +143,7 @@ struct LauncherView: View {
                 case .contact(let form): ContactEditor(model: model, form: form).id(ObjectIdentifier(form))
                 case .snippet(let form): SnippetFormView(model: model, form: form).id(ObjectIdentifier(form))
                 case .quickAction(let form): QuickActionEditor(model: model, form: form).id(ObjectIdentifier(form))
+                case .script(let form): ScriptFormView(model: model, form: form).id(ObjectIdentifier(form))
                 case .quicklink(let form): QuicklinkEditor(model: model, form: form).id(ObjectIdentifier(form))
                 case .capture(let form): WindowRoomCaptureView(model: model, form: form).id(ObjectIdentifier(form))
                 case .pluginItem(let form): PluginItemEditor(model: model, form: form).id(ObjectIdentifier(form))

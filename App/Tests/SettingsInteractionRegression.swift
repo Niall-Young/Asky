@@ -233,7 +233,7 @@ enum SettingsInteractionRegression {
         }) else { throw Failure("Built-in web search routes") }
         for (id, destination) in [
             ("about-author", SettingsDestination.tab(.about, highlightID: "about-author")),
-            ("script-create", .tab(.scriptCommands, highlightID: "script-create")),
+            ("cmd-search-script-create", .tab(.scriptCommands, highlightID: "command-script-create")),
             ("skill-directories", .tab(.aiCapabilities, highlightID: "skill-directories")),
             ("agent-instructions", .tab(.agent, highlightID: "agent-instructions"))
         ] where !items.contains(where: { $0.id == id && $0.destination == destination }) {

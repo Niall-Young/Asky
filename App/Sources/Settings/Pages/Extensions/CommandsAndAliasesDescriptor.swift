@@ -31,7 +31,7 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
             return ("\(featureCrumb) › \(SettingsTab.calculator.title)", SettingsTab.calculator.iconAsset)
         case "contacts", "contacts-create", "contacts-manage":
             return ("\(featureCrumb) › \(SettingsTab.contacts.title)", SettingsTab.contacts.iconAsset)
-        case "script-search":
+        case _ where AppModel.scriptCommandIDs.contains(id):
             return ("\(launcherCrumb) › \(SettingsTab.scriptCommands.title)", SettingsTab.scriptCommands.iconAsset)
         case "snippets", "snippet-create", "snippet-manage":
             return ("\(featureCrumb) › \(SettingsTab.snippets.title)", SettingsTab.snippets.iconAsset)

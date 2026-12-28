@@ -19,8 +19,6 @@ final class SettingsRouter {
     var pendingAgentRoute: AgentSettingsDeepLink?
     var pendingCommandEditID: String?
     var pendingCommandEditToken = UUID()
-    var createScript = false
-    var editScriptID: UUID?
     var pendingQuicklinkEditID: UUID?
     var pendingQuicklinkEditToken = UUID()
     var pendingAppAliasTarget: String?

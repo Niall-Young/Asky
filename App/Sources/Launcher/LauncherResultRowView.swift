@@ -532,6 +532,7 @@ struct ResultRow: View {
         if NotepadCommand(rawValue: commandID) != nil {
             return L10n.text("记事本")
         }
+        if AppModel.scriptCommandIDs.contains(commandID) { return L10n.text("快捷脚本") }
         if AppModel.quicklinkCommandIDs.contains(commandID) {
             return L10n.text("快速链接", table: .launcher)
         }
@@ -690,8 +691,6 @@ struct ResultRow: View {
             LauncherSystemArtwork.systemSetting(pane)
         } else if result.target.kind == SettingsPageCommands.resultKind {
             LauncherFunctionIcon(kind: .settingsPage(result.target.identifier))
-        } else if result.target.kind == "script-create" {
-            LauncherFunctionIcon(kind: .searchCommand(result.target.kind))
         } else if result.target.kind == "search-command" {
             LauncherFunctionIcon(kind: .searchCommand(result.target.identifier))
         } else if result.target.kind == LauncherModel.fileSearchKind {

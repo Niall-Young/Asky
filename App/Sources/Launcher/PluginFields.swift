@@ -88,7 +88,7 @@ struct PluginFields: View {
                     LauncherEditorColumns {
                         node(columns[0])
                     } details: {
-                        SettingsScrollView { node(columns[1]) }
+                        LauncherEditorScrollView { node(columns[1]) }
                     }
                 } else {
                     LauncherSingleColumn {
@@ -190,11 +190,7 @@ struct PluginFields: View {
                 choice(option, field: field, value: value)
             }
         case "file", "folder":
-            HStack {
-                if !singleColumn {
-                    Text(field.label)
-                    Spacer()
-                }
+            let picker = HStack {
                 Text(verbatim: value.wrappedValue).fileNameLineLimit(1)
                 Button(L10n.text(field.type == "file" ? "选择文件…" : "选择文件夹…")) {
                     guard let window = NSApp.keyWindow else { return }
@@ -208,6 +204,8 @@ struct PluginFields: View {
                     }
                 }.buttonStyle(.pressless)
             }
+            if singleColumn { picker }
+            else { LabeledContent(field.label) { picker } }
         case "password" where !singleColumn:
             VStack(alignment: .leading, spacing: 8) {
                 Text(field.label)

@@ -1818,13 +1818,16 @@
 "导入脚本…" = "Import Script";
 "解释器" = "Interpreter";
 "输出模式" = "Output Mode";
+"静默" = "Silent";
+"试运行中" = "Running";
+"脚本已更改，请重新打开" = "The script changed. Reopen it to continue.";
 "静默轻提示" = "Brief Notification";
 "输出面板" = "Output Panel";
 "参数提示" = "Argument Hint";
 "例如：输入要解析的网址" = "e.g. Enter the URL to parse";
 "可选，仅在试跑时传入" = "Optional value for this test only";
 "试跑参数" = "Test Argument";
-"试跑" = "Test Run";
+"试运行" = "Test Run";
 "可选" = "Optional";
 "脚本代码" = "Script Code";
 "已执行：%@" = "Ran %@";

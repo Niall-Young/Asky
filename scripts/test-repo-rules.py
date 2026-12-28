@@ -22,6 +22,39 @@ rules = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rules)
 
 
+class LauncherFooterTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.path = self.root / rules._LAUNCHER_FORM
+        self.path.parent.mkdir(parents=True)
+        self.source = (SCRIPTS_DIR.parent / rules._LAUNCHER_FORM).read_text()
+
+    def test_shared_edges(self):
+        self.path.write_text(self.source)
+        self.assertEqual(rules.check_launcher_form_footer(self.root), [])
+
+    def test_edge_overrides(self):
+        padding = '.padding([.horizontal, .bottom], GlassWindowLayout.edgeInset)'
+        for before, after in (
+            ('var isPrompt', 'var trailingInset = GlassWindowLayout.edgeInset\n    var isPrompt'),
+            ('var isPrompt', 'let leadingInset: CGFloat\n    var isPrompt'),
+            ('var isPrompt', 'let footerInset: CGFloat\n    var isPrompt'),
+            ('var isPrompt', 'let actionBarInset: CGFloat\n    var isPrompt'),
+            (padding, '.padding(.trailing, 55) // ' + padding),
+            (padding, padding + '\n            .padding(.leading, 4)'),
+            (padding, '.padding([.horizontal, .bottom], 8)'),
+            (padding, padding + '.offset(x: -12)'),
+        ):
+            with self.subTest(change=after):
+                self.assertIn(before, self.source)
+                self.path.write_text(self.source.replace(before, after, 1))
+                errors = rules.check_launcher_form_footer(self.root)
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn('[E39]', errors[0])
+
+
 class LauncherLinkTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -40,6 +73,7 @@ class LauncherLinkTests(unittest.TestCase):
             (0, 'switch target {', 'switch target { default: return nil'),
             (0, 'return .init(.snippet, id)', 'return nil'),
             (0, 'return .init(.command, "files", query: id)', 'return .init(.command, "ghost", query: id)'),
+            (1, 'case AppModel.scriptCreate.0:', 'case "missing":'),
             (9, '("newChat",', '("future",'),
             (0, 'case .systemSetting:', 'case .unused:'),
             (0, 'asky://settings/', 'asky://unhandled/'),

@@ -246,7 +246,7 @@ struct PluginUIRegression {
         try await wait(model, {
             content.layoutSubtreeIfNeeded()
             return views(content).compactMap { $0 as? SettingsMoreMenuAnchorView }.contains {
-                $0.itemTitles == [list.editTitle, L10n.text("删除")]
+                $0.itemTitles == [L10n.text("编辑"), L10n.text("删除")]
             }
         })
         precondition(!window.isVisible && !window.isKeyWindow)

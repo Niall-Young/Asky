@@ -31,14 +31,14 @@ private final class DeleteConfirmation: NSObject, AppDialogPresenting {
 }
 
 extension ScriptCommandsRegression {
-    private static func descendants<T: NSView>(_ type: T.Type, in view: NSView) -> [T] {
+    static func descendants<T: NSView>(_ type: T.Type, in view: NSView) -> [T] {
         var found = [T]()
         if let match = view as? T { found.append(match) }
         for child in view.subviews { found += descendants(type, in: child) }
         return found
     }
 
-    private static func element(_ id: String, in root: NSView) -> NSObject? {
+    static func element(_ id: String, in root: NSView) -> NSObject? {
         var seen = Set<ObjectIdentifier>()
         func find(_ node: NSObject) -> NSObject? {
             guard seen.insert(ObjectIdentifier(node)).inserted else { return nil }
@@ -82,8 +82,8 @@ extension ScriptCommandsRegression {
     }
 
     static func interactionChecks(_ app: AppModel) async throws {
-        precondition(ScriptEditorDialog.interpreterName("/opt/tools/lua -v") == "lua")
-        precondition(ScriptEditorDialog.interpreterName("/usr/bin/env -S python3 -u") == "Python 3")
+        precondition(ScriptForm.interpreterName("/opt/tools/lua -v") == "lua")
+        precondition(ScriptForm.interpreterName("/usr/bin/env -S python3 -u") == "Python 3")
         // Materialize SwiftUI accessibility nodes only in this prohibited-activation test process.
         NSApp.finishLaunching()
         AXUIElementSetAttributeValue(AXUIElementCreateApplication(getpid()), "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
@@ -99,74 +99,137 @@ extension ScriptCommandsRegression {
         defer { app.onScriptOutput = nil; AppDialog.presenter = previous; window.close() }
         root.layoutSubtreeIfNeeded()
         _ = try await snapshot(window)
-        try await click("script-create", in: root)
-        func dialog() async throws -> SettingsDialogOverlay {
-            try await waitFor("script dialog") { descendants(SettingsDialogOverlay.self, in: root).first }
+        let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false,
+                                  clipboardTextProvider: { "" })
+        let panel = LauncherPanel()
+        let presentation = LauncherPresentationState()
+        presentation.isPresented = true
+        presentation.hasExpanded = true
+        model.isPresented = true
+        var hides = 0
+        app.onOpenLauncherForm = { model.activeForm = $0 }
+        defer { app.onOpenLauncherForm = nil; panel.close() }
+        panel.setContentSize(NSSize(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight))
+        let card = NSHostingView(rootView: LauncherView(model: model, presentation: presentation))
+        panel.contentView = card
+        panel.editingForm = true
+        panel.onActionKey = { model.activeForm?.handle($0, model: model) == true }
+        func key(_ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
+            panel.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                windowNumber: panel.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
+                isARepeat: false, keyCode: code)!)
         }
-        let card = try await dialog()
+
+        let commands = descendants(NSTextField.self, in: root).filter { $0.isEditable && ["scr", "scrc"].contains($0.stringValue) }
+        guard let search = commands.first(where: { $0.stringValue == "scr" }),
+              let create = commands.first(where: { $0.stringValue == "scrc" }) else { fatalError("Missing script command rows") }
+        let spacing = abs(create.convert(create.bounds, to: root).midY - search.convert(search.bounds, to: root).midY)
+        precondition(abs(spacing - 56) <= 1, "Unexpected row spacing \(spacing)")
+        let createY = create.convert(create.bounds, to: root).midY
+        guard let recorder = descendants(HotKeyRecorderField.self, in: root).first(where: {
+            abs($0.convert($0.bounds, to: root).midY - createY) < 2
+        }) else { fatalError("Create shortcut recorder") }
+        precondition(app.hotKeyManager == nil && !window.isVisible)
+        let clickEvent = NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                           windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        recorder.mouseDown(with: clickEvent)
+        recorder.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.control, .option, .shift],
+            timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "C", charactersIgnoringModifiers: "C",
+            isARepeat: false, keyCode: 8)!)
+        guard let panelCommand = PanelCommand.standalone.first(where: { $0.id == "script-create" }),
+              let binding = HotKeyManager.bindings(in: app.shortcutCoordinator.activePreferences)[.panel(panelCommand)],
+              binding.code == 8, !recorder.recording else { fatalError("Create hotkey binding") }
+        let dispatcher = CommandLinkDispatcher(app: app, model: model, launcher: LauncherController(model: model),
+                                               performWindowCommand: { _ in preconditionFailure() })
+        model.onHide = { hides += 1 }
+        let command = await dispatcher.resolve(.init(.command, panelCommand.id))
+        command?.run()
+        guard case .script(let direct) = model.activeForm, direct.direct else { fatalError("Hotkey create") }
+        key(53)
+        precondition(hides == 1 && model.activeForm == nil)
+        hides = 0
+        app.shortcutCoordinator.clearPanelHotKey(panelCommand)
+        let keyword = try type("makecmd", into: create)
+        keyword.insertNewline(nil)
+        window.makeFirstResponder(nil)
+        try await Task.sleep(for: .milliseconds(100))
+        precondition(app.commandKeyword("script-create") == "makecmd")
+        model.query = "makecmd"
+        precondition(model.results.first?.target.identifier == "script-create")
+        try await click("search-command-enabled-script-create", in: root)
+        model.update()
+        precondition(!app.isSearchCommandEnabled("script-create") && !model.results.contains { $0.target.identifier == "script-create" })
+        try await click("search-command-enabled-script-create", in: root)
+        precondition(app.isSearchCommandEnabled("script-create"))
+        _ = try app.commandCoordinator.resetLauncherKeyword(for: "script-create").get()
+        try await click("script-create", in: root)
+        guard case .script(let form) = model.activeForm, form.direct, form.original == nil else { fatalError("Direct new form") }
+        precondition(descendants(SettingsDialogOverlay.self, in: root).isEmpty)
+        _ = try await snapshot(panel)
         let choices = descendants(SettingsChoiceAnchorView.self, in: card)
         precondition(choices.contains { $0.itemTitles == ["Shell (zsh)", "Shell (bash)", "Python 3", "AppleScript", "Node.js", "Shell (sh)"] })
         func fill(_ field: String, _ value: String, in view: NSView) async throws {
             let input = try await waitFor(field) {
                 let inputs = descendants(NSTextField.self, in: view).filter { $0.isEditable }
                 switch field {
-                case "script-name": return inputs.first
-                case "script-hint": return inputs.first { $0.placeholderString == L10n.text("例如：输入要解析的网址") }
-                case "script-argument": return inputs.first { $0.placeholderString == L10n.text("可选，仅在试跑时传入") }
-                default: return inputs.first { $0.placeholderString == L10n.text("关键词") }
+                case "script-name": return inputs.first { ($0.placeholderAttributedString?.string ?? $0.placeholderString) == L10n.text("名称") }
+                case "script-hint": return inputs.first { ($0.placeholderAttributedString?.string ?? $0.placeholderString) == L10n.text("例如：输入要解析的网址") }
+                case "script-argument": return inputs.first { ($0.placeholderAttributedString?.string ?? $0.placeholderString) == L10n.text("可选，仅在试跑时传入") }
+                default: return inputs.first { ($0.placeholderAttributedString?.string ?? $0.placeholderString) == L10n.text("关键词") }
                 }
             }
             let editor = try type(value, into: input)
             if field.hasPrefix("script-keyword") { editor.insertNewline(nil) }
-            window.makeFirstResponder(nil)
+            input.window?.makeFirstResponder(nil)
             try await Task.sleep(for: .milliseconds(90))
         }
         try await fill("script-name", "Original", in: card)
         try await fill("script-hint", "Enter value", in: card)
-        try await fill("script-argument", "test 123", in: card)
-        let source = try await waitFor("script source") {
-            descendants(NSTextView.self, in: card).first { $0.accessibilityIdentifier() == "script-source" }
-        }
+        let source = try await waitFor("script source") { form.editor }
+        precondition(source.font?.isFixedPitch == true)
+        panel.makeFirstResponder(source)
+        try await Task.sleep(for: .milliseconds(90))
+        key(48, .option)
+        precondition(form.draft.script == "\t")
+        key(48)
+        try await Task.sleep(for: .milliseconds(90))
+        precondition(form.focus == .name && (panel.firstResponder as? NSTextView)?.isFieldEditor == true)
+        key(48, .shift)
+        try await Task.sleep(for: .milliseconds(90))
+        precondition(form.focus == .source && panel.firstResponder === source)
         let code = #"""
             if [ -z "$1" ]; then echo missing >&2; exit 7; fi
             sleep 0.3
             printf 'value=%s' "$1"
             """#
-        source.insertText(code, replacementRange: NSRange(location: 0, length: 0))
+        source.insertText(code, replacementRange: NSRange(location: 0, length: source.string.utf16.count))
         try await Task.sleep(for: .milliseconds(100))
+        try await fill("script-argument", "test 123", in: card)
+        let inputs = descendants(NSTextField.self, in: card).filter(\.isEditable)
+        let argument = inputs.first { $0.stringValue == "test 123" }!
+        let directory = inputs.first { ($0.placeholderAttributedString?.string ?? $0.placeholderString) == "~" }!
+        let dir = directory.convert(directory.bounds, to: card)
+        let arg = argument.convert(argument.bounds, to: card)
+        precondition(arg.minX == dir.minX && arg.minX > card.bounds.midX && arg.minY > dir.maxY)
         try await click("script-test", in: card)
         try await click("script-test", in: card)
-        let trial = try await waitFor("test run output") { output.first }
-        precondition(trial == .toast("value=test 123", success: true) && app.scriptCommands.isEmpty)
-        try await Task.sleep(for: .milliseconds(320))
-        precondition(output.count == 1)
+        let trial = try await waitFor("test run output") { form.output }
+        precondition(trial == "value=test 123" && !form.failed && app.scriptCommands.isEmpty && output.isEmpty)
         try await fill("script-argument", "", in: card)
         try await click("script-test", in: card)
-        let failure = try await waitFor("failed trial") { output.count == 2 ? output.last : nil }
-        precondition(failure == .toast(L10n.format("脚本退出码 %d", 7) + ": missing", success: false))
+        let failure = try await waitFor("failed trial") { form.failed ? form.output : nil }
+        precondition(failure.contains(L10n.format("脚本退出码 %d", 7)) && failure.contains("missing"))
         let mode = choices.first { $0.itemTitles.contains(L10n.text("输出面板")) }!
+        precondition(mode.itemTitles == ScriptCommand.OutputMode.allCases.map(\.displayName))
         mode.selectItem(at: 1)
-        window.setContentSize(SettingsWindow.minimumSize)
-        try await Task.sleep(for: .milliseconds(150))
-        root.layoutSubtreeIfNeeded()
-        _ = try await snapshot(window)
-        precondition(card.bounds.insetBy(dx: 0, dy: 6).contains(card.card.frame))
-        func save(_ overlay: SettingsDialogOverlay) async throws {
-            let save = try await waitFor("enabled Save") {
-                descendants(NSButton.self, in: overlay).first { $0.title == L10n.text("保存") && $0.isEnabled }
-            }
-            save.performClick(nil)
-            try await Task.sleep(for: .milliseconds(200))
-        }
-        try await save(card)
+        try await fill("keyword", "initialcmd", in: card)
+        key(36, .command)
+        precondition(hides == 1 && model.activeForm == nil)
         let item = try await waitFor("saved command") { app.scriptCommands.first }
         precondition(item.script == code && item.argumentPlaceholder == "Enter value" && item.outputMode == .previewPanel)
         let id = item.id.uuidString
-        for enabled in [false, true] {
-            try await click("script-enabled-" + id, in: root)
-            let saved = try app.scriptStore.command(id: item.id)
-            precondition(saved?.isEnabled == enabled)
-        }
+        precondition(app.preferences.scriptAliases[id] == "initialcmd")
+        precondition(element("script-enabled-" + id, in: root) == nil)
         try await fill("script-keyword-" + id, "xqs44", in: root)
         precondition(app.preferences.scriptAliases[id] == "xqs44")
         func menu(_ title: String) async throws {
@@ -183,10 +246,23 @@ extension ScriptCommandsRegression {
             try await Task.sleep(for: .milliseconds(300))
         }
         try await menu(L10n.text("编辑"))
-        let editing = try await dialog()
-        try await fill("script-name", "Edited", in: editing)
-        try await save(editing)
+        guard case .script(let editing) = model.activeForm, editing.direct, editing.original == app.scriptCommands.first,
+              editing.keyword == "xqs44", editing.argument.isEmpty else { fatalError("Direct edit") }
+        _ = try await snapshot(panel)
+        try await fill("script-name", "Edited", in: card)
+        key(36, .command)
+        precondition(hides == 2 && model.activeForm == nil)
+        try await click("script-create", in: root)
+        key(53)
+        precondition(hides == 3 && model.activeForm == nil)
         precondition(app.scriptCommands.count == 1 && app.scriptCommands.first?.title == "Edited")
+        for mode in [ScriptCommand.OutputMode.silent, .clipboard] {
+            output.removeAll()
+            var done = false
+            app.runScript(ScriptCommand(title: "Output", script: "printf sample", outputMode: mode)) { done = true }
+            _ = try await waitFor("Output mode") { done ? true : nil }
+            precondition(output == (mode == .silent ? [] : [.clipboard("sample")]))
+        }
         let silent = ScriptCommand(title: "Silent", script: "echo first; echo finished")
         try app.scriptStore.upsert(silent)
         app.reloadScriptCommands()
@@ -226,7 +302,7 @@ extension ScriptCommandsRegression {
         try await menu(L10n.text("删除"))
         let remaining = try app.scriptStore.all()
         precondition(confirmation.presses == 2 && remaining.isEmpty && app.preferences.scriptAliases[id] == nil)
-        print("PASS create, test once, save, enable, alias, edit, Launcher Return + HUD/preview, cancel/confirm delete")
+        print("PASS create, test once, save, alias, edit, Launcher Return + HUD/preview, cancel/confirm delete")
     }
 
     static func browserChecks(_ app: AppModel, item: ScriptCommand, scheme: ColorScheme) async throws -> [NSBitmapImageRep] {
@@ -252,7 +328,7 @@ extension ScriptCommandsRegression {
             let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
                                          windowNumber: window.windowNumber, context: nil, characters: "",
                                          charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!
-            precondition(model.handleActionKey(event))
+            precondition(model.activeForm?.handle(event, model: model) ?? model.handleActionKey(event))
         }
         _ = try type(L10n.text("搜索快捷脚本"), into: field)
         let entry = try await waitFor("Search Script Commands") {
@@ -267,7 +343,7 @@ extension ScriptCommandsRegression {
         precondition(LauncherResultSections.section(for: entry, at: model.selection, in: model.results) == L10n.text("快捷脚本"))
         let entryImage = try await snapshot(window)
         key(36)
-        precondition(model.filter == .scriptSearch && model.results.count == 3 && model.selection == 0)
+        precondition(model.filter == .scriptSearch && model.results.count == 4 && model.selection == 0)
         let first = model.selectedScript
         key(125)
         precondition(model.selection == 1 && first != model.selectedScript)
@@ -280,12 +356,14 @@ extension ScriptCommandsRegression {
         precondition(model.selectedScript == item && model.secondaryActions.filter {
             if case .script = $0.kind { return true }
             return false
-        }.count == 2)
+        }.count == 3)
         let splitImage = try await snapshot(window)
         key(36, .command)
         precondition(copied == [item.script])
         _ = try type("lines", into: field)
-        precondition(model.results.isEmpty && model.selectedScript == nil)
+        guard let lines = model.selectedScript, lines.title == "统计文本行数" else { fatalError("Legacy script missing") }
+        let count = try await ScriptCommandRunner.run(lines, argument: "one\ntwo")
+        precondition(count.text.trimmingCharacters(in: .whitespacesAndNewlines) == "2")
         _ = try type("urlp", into: field)
         precondition(model.results.count == 1 && model.selectedScript == item)
         _ = try await snapshot(window)
@@ -294,8 +372,31 @@ extension ScriptCommandsRegression {
         model.leaveCommand()
         precondition(model.filter == .scriptSearch && model.inputText == "urlp" && model.selectedScript == item)
         key(14, .command)
-        precondition(app.settingsRouter.selectedTab == .scriptCommands && app.settingsRouter.editScriptID == item.id)
-        app.settingsRouter.editScriptID = nil
+        guard case .script(let editing) = model.activeForm, !editing.direct, editing.original == item else {
+            fatalError("Browser Cmd-E must edit in place")
+        }
+        key(53)
+        precondition(model.activeForm == nil && model.filter == .scriptSearch && model.selectedScript == item)
+        key(45, .command)
+        guard case .script(let creating) = model.activeForm, !creating.direct, creating.original == nil else {
+            fatalError("Browser Cmd-N")
+        }
+        key(53)
+        precondition(model.toggleActionsMenu())
+        guard let editIndex = model.filteredSecondaryActions.firstIndex(where: {
+            if case .script(.edit) = $0.kind { return true }
+            return false
+        }) else { fatalError("Browser More edit") }
+        model.actionSelection = editIndex
+        model.performHighlightedAction()
+        guard case .script(let editor) = model.activeForm, !editor.direct else { fatalError("Browser editor") }
+        editor.draft.title += "!"
+        editor.draft.script += "\n# updated"
+        key(36, .command)
+        precondition(model.filter == .scriptSearch && model.inputText == "urlp" && model.activeForm == nil)
+        precondition(model.selectedScript?.script == editor.draft.script && model.results.first?.title == editor.draft.title)
+        try app.scriptStore.upsert(item)
+        app.reloadScriptCommands()
         model.setFilter(.all, query: "")
         model.query = app.commandKeyword("script-search") + " 解析"
         precondition(model.filter == .scriptSearch && model.selectedScript == item)

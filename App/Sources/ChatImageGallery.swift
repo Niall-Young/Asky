@@ -64,10 +64,12 @@ struct ChatImageGallery: View {
         .frame(height: tileSize)
     }
 
-    private func navigationButton(_ icon: String, label: LocalizedStringKey,
+    @ViewBuilder private func navigationButton(_ icon: String, label: LocalizedStringKey,
                                   action: @escaping () -> Void) -> some View {
-        Button(action: action) { ChatImageActionIcon(name: icon) }
-            .buttonStyle(ChatImageActionButtonStyle()).help(label).accessibilityLabel(label)
+        let button = Button(action: action) { ChatImageActionIcon(name: icon).contentShape(Rectangle()) }
+            .help(label).accessibilityLabel(label)
+        if icon == "chevron.left" { button.buttonStyle(.pressScale) }
+        else { button.buttonStyle(ChatImageActionButtonStyle()) }
     }
 
     private func move(to index: Int, proxy: ScrollViewProxy) {

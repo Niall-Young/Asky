@@ -534,8 +534,8 @@ private struct SettingsMoreMenuRowView: View {
                     LauncherActionIconView(icon: actionIcon, size: SettingsChoiceLayout.iconSize)
                         .frame(width: menuRows.iconSlotWidth)
                         .padding(.trailing, menuRows.iconSpacing)
-                        .foregroundStyle(foregroundStyle)
-                        .opacity(destructive && disabled ? 0.45 : (disabled ? 0.45 : 1))
+                        .foregroundStyle(actionIcon == .glyph("trash") ? ThemeColor.kIconSubtle : foregroundStyle)
+                        .opacity(disabled ? 0.45 : 1)
                 }
                 Text(title)
                     .font(menuRows.font)

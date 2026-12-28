@@ -382,6 +382,7 @@ extension LauncherModel {
         }
         if result.target.kind == "search-command",
            AppModel.quicklinkCommandIDs.contains(result.target.identifier)
+            || AppModel.scriptCommandIDs.contains(result.target.identifier)
             || SnippetCommand(rawValue: result.target.identifier) != nil
             || ContactsCommand(rawValue: result.target.identifier) != nil || CalendarCommand(rawValue: result.target.identifier) != nil {
             let keyword = app.commandKeyword(result.target.identifier)
@@ -542,7 +543,8 @@ extension LauncherModel {
             let snippetCommand = SnippetCommand(rawValue: command.id)
             let notepadCommand = NotepadCommand(rawValue: command.id)
             let calendarCommand = CalendarCommand(rawValue: command.id)
-            let isCategory = command.id == AppModel.quicklinkCreate.0 || calendarCommand != nil || snippetCommand != nil || notepadCommand != nil
+            let isCategory = command.id == AppModel.quicklinkCreate.0 || command.id == AppModel.scriptCreate.0
+                || calendarCommand != nil || snippetCommand != nil || notepadCommand != nil
                 || ContactsCommand(rawValue: command.id) != nil || LauncherFilter(commandID: command.id) != nil
                 || ["newChat", "clipboard", "bookmark", "browserHistory", "tabs", "link", "colorPicker",
                     "screenshotArea", "screenshotFullScreen", "screenshotScroll", "screenshotOCR", "screenshotPin", "screenshotAskAI",
@@ -616,7 +618,7 @@ extension LauncherModel {
             ["ask ai", "window ai", "capture window", "window to ai", "link window", "截取当前窗口到 AI", "截取窗口到 AI", "窗口截图", "当前窗口", "截屏问 AI", "链接窗口"]
         case "colorHistory":
             ["color history", "颜色历史"]
-        case "link", "quickLinks", AppModel.quicklinkCreate.0:
+        case "link", "quickLinks", AppModel.quicklinkCreate.0, AppModel.scriptCreate.0:
             AppModel.commandAliases(for: id)
         case "clipboard":
             ["clipboard", "clipboard history", "search clipboard"]
@@ -689,6 +691,10 @@ extension LauncherModel {
         if let notepadCommand = NotepadCommand(rawValue: r.target.identifier), notepadCommand != .search {
             onHide()
             onOpenNotepad?(notepadCommand)
+            return
+        }
+        if r.target.identifier == AppModel.scriptCreate.0 {
+            performScriptOperation(.create)
             return
         }
         if r.target.identifier == AppModel.quicklinkCreate.0 {

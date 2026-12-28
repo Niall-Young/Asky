@@ -154,8 +154,8 @@ final class AppModel {
             return .tab(.calculator, highlightID: "command-\(id)")
         case "contacts", "contacts-create", "contacts-manage":
             return .tab(.contacts, highlightID: "command-\(id)")
-        case "script-search":
-            return .tab(.scriptCommands, highlightID: "command-script-search")
+        case "script-search", Self.scriptCreate.0:
+            return .tab(.scriptCommands, highlightID: "command-\(id)")
         case "snippets", "snippet-create", "snippet-manage":
             return .extensionModule(.snippets, highlightID: "command-\(id)")
         case "notepad", "notepad-create", "notepad-search":
@@ -184,7 +184,7 @@ final class AppModel {
         if Self.quicklinkCommandIDs.contains(id) || BuiltInSearchFeature.owner(of: id) != nil { return false }
         switch id {
         case "newChat", "clipboard", "files", "calculator", "conversion", "currency", "calculatorHistory", "snippets", "snippet-create", "snippet-manage", "notepad", "notepad-create", "notepad-search", "windowManagement", "systemActions", "systemSettings", "plugins",
-             "applications", "shortcuts", "contacts", "contacts-create", "contacts-manage", "script-search":
+             "applications", "shortcuts", "contacts", "contacts-create", "contacts-manage", "script-search", Self.scriptCreate.0:
             return false
         case "windows": return false
         default:
@@ -858,10 +858,6 @@ final class AppModel {
         snippetStore.delete(id: id); preferences.snippetHotKeys.removeValue(forKey: id)
         snippetsRevision &+= 1; onSnippetsConfigChange?(); notifyCloudSyncSnippetsChanged()
     }
-    func setSnippetEnabled(id: String, enabled: Bool) {
-        snippetStore.setEnabled(id: id, enabled: enabled); snippetsRevision &+= 1; onSnippetsConfigChange?(); notifyCloudSyncSnippetsChanged()
-    }
-
     func snippetKeywordProblem(_ value: String, excludingSnippetID id: String? = nil) -> String? {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -906,6 +902,8 @@ final class AppModel {
         NotepadCommand.create.entry,
     ]
 
+    nonisolated static let scriptCreate = ("script-create", "新建快捷脚本", "scrc")
+    nonisolated static let scriptCommandIDs = [LauncherFilter.scriptSearch.rawValue, scriptCreate.0]
     nonisolated static let quicklinkCreate = ("quicklink-create", "创建快速链接", "qlc")
     nonisolated static let quicklinkCommandIDs = ["quickLinks", quicklinkCreate.0]
     nonisolated static let quicklinkCreateAliases = ["新建快速链接", "Create Quicklink", "New Quicklink", "quicklinks"]
@@ -915,6 +913,7 @@ final class AppModel {
         case "link": ["links", "open link", "search links", "搜索链接", L10n.text("搜索链接")]
         case "quickLinks": ["quicklink", "quicklinks", "search quicklinks", "快速链接", "搜索指令", L10n.text("搜索指令")]
         case quicklinkCreate.0: quicklinkCreateAliases
+        case scriptCreate.0: ["新建脚本", "Create Script Command", "New Script Command"]
         default: []
         }
     }
@@ -924,7 +923,7 @@ final class AppModel {
         ("clipboard", "剪贴板历史", "cb"),
         NotepadCommand.open.entry,
     ] + standaloneCommands
-        + LauncherFilter.commands + [quicklinkCreate, SnippetCommand.create.entry, SnippetCommand.manage.entry,
+        + LauncherFilter.commands + [quicklinkCreate, scriptCreate, SnippetCommand.create.entry, SnippetCommand.manage.entry,
                                      ContactsCommand.create.entry, ContactsCommand.manage.entry]
         + CalendarCommand.allCases.map(\.entry)
 

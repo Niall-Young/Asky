@@ -118,24 +118,6 @@ public final class SnippetStore: Sendable {
         }
     }
 
-    public func setEnabled(id: String, enabled: Bool) {
-        migrateIfNeeded()
-        let now = Date()
-        try? store.db.transaction {
-            let changed = try store.db.run(
-                "UPDATE snippets SET enabled = ?, updated_at = ? WHERE id = ? AND enabled != ?",
-                [enabled, now.timeIntervalSinceReferenceDate, id, enabled]
-            )
-            if changed > 0 {
-                try syncMetadata.markDirty(
-                    entityType: Self.cloudSyncEntityType,
-                    entityID: id,
-                    localUpdatedAt: now
-                )
-            }
-        }
-    }
-
     /// Inserts or updates a snippet received from CloudSync without marking it dirty.
     public func upsertSyncedSnippet(_ snippet: Snippet, sortOrder: Int? = nil) throws {
         migrateIfNeeded()
@@ -265,7 +247,8 @@ public final class SnippetStore: Sendable {
             name: name,
             content: content,
             keyword: row.string("keyword") ?? "",
-            enabled: row.bool("enabled"),
+            // Old databases, cloud records and backup payloads can contain enabled=false.
+            enabled: true,
             createdAt: Date(timeIntervalSinceReferenceDate: created),
             updatedAt: Date(timeIntervalSinceReferenceDate: updated),
             textStyles: JSONText.decode(row.string("text_styles_json"), as: [SnippetTextStyleRun].self)

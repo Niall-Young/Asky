@@ -2758,14 +2758,19 @@ def check_launcher_deep_links(root: Path) -> list[str]:
             fail(_LINK_FILES[0], f'Unexpected nil link for .{name}.')
     builtins = block(dispatch, r'func resolveBuiltIn\(')
     commands = set(re.findall(r'\.init\(\.command,\s*"([^"]+)"', generation))
-    for source, start, end in ((app, 'static let standaloneCommands', 'static let quicklinkCreate'),
+    for source, start, end in ((app, 'static let standaloneCommands', 'static let scriptCreate'),
                                (app, 'static let searchCommands', 'func commandKeyword'),
                                (filters, 'static let commands:', 'init?(commandID:')):
         catalog = source.partition(start)[2].partition(end)[0]
         if not catalog:
             fail(_LINK_FILES[0], f'Missing command catalog {start}.')
         commands.update(re.findall(r'\(\s*"([\w-]+)"\s*,', catalog))
+    # Include tuple constants referenced by name in searchCommands.
+    named = dict(re.findall(r'static let (\w+) = \("([\w-]+)",\s*"[^"]+",\s*"[^"]*"\)', app))
+    catalog = app.partition('static let searchCommands')[2].partition('func commandKeyword')[0]
+    commands.update(value for name, value in named.items() if re.search(rf'\b{name}\b', catalog))
     destinations = set(re.findall(r'"([\w-]+)"', builtins))
+    destinations.update(named[name] for name in re.findall(r'case AppModel\.(\w+)\.0:', builtins) if name in named)
     if 'LauncherFilter(commandID: id)' in builtins:
         destinations.update(enum_values(filters, 'LauncherFilter').values())
     if 'ScreenshotCommand(rawValue: id)' in builtins:
@@ -2832,10 +2837,45 @@ def check_launcher_deep_links(root: Path) -> list[str]:
     return errors
 
 
+_LAUNCHER_FORM = 'App/Sources/Launcher/LauncherForm.swift'
+
+
+def check_launcher_form_footer(root: Path) -> list[str]:
+    """E39: all Launcher forms share the same window-relative action bar."""
+    path = root / _LAUNCHER_FORM
+    if not path.is_file():
+        return []  # check_rule_targets reports missing files.
+    code = _swift_code(path.read_text())
+    layouts = _find_type_body(code, re.compile(r'\bstruct\s+LauncherFormLayout\b'))
+    if len(layouts) != 1:
+        return [f'{_LAUNCHER_FORM}:1: [E39] Expected one LauncherFormLayout definition.']
+    _, body, start = layouts[0]
+    errors = []
+    override = re.search(r'\b\w*(?:inset|padding|offset|margin)\w*\s*(?::|=)', body, re.I)
+    if override:
+        errors.append(_runtime_error(Path(_LAUNCHER_FORM), code, start + override.start(),
+                                     '[E39] LauncherFormLayout must not expose per-form edge overrides.'))
+    footer = re.search(r'\bHStack\s*(?:\([^{}]*\))?\s*\{\s*LauncherAppMenuTriggerPlaceholder\s*\(', body)
+    if not footer:
+        return errors + [f'{_LAUNCHER_FORM}:1: [E39] Missing shared Launcher action bar.']
+    block = _extract_brace_block(body, body.index('{', footer.start()))
+    padding = r'\.padding\s*\(\s*\[\s*\.horizontal\s*,\s*\.bottom\s*\]\s*,\s*GlassWindowLayout\.edgeInset\s*\)'
+    expected = re.compile(r'\s*' + padding).match(body, block[1]) if block else None
+    # Check nested controls and outer modifiers too, while allowing the header's own padding.
+    extra_spacing = re.compile(r'\.(?:padding|offset)\s*\(')
+    if (not expected or extra_spacing.search(body, footer.start(), expected.start())
+            or extra_spacing.search(body, expected.end())):
+        errors.append(_runtime_error(Path(_LAUNCHER_FORM), code, start + footer.start(),
+                                     '[E39] Keep only .padding([.horizontal, .bottom], GlassWindowLayout.edgeInset) '
+                                     'on the Launcher action bar.'))
+    return errors
+
+
 # File-specific invariants must not turn green merely because their target moved.
 # Keep partial rule fixtures independent by doing this only at the repository entry point.
 _RULE_TARGETS = {
     'E38': ' '.join(_LINK_FILES),
+    'E39': _LAUNCHER_FORM,
     'E1': 'App/Sources Packages/KulaCore/Sources/AgentHost Packages/KulaCore/Sources/DirectActions MCPBridge/Sources',
     'E3': 'App/Sources/Settings/Pages/Extensions',
     'E4': 'App/Sources/SurfaceWindow.swift App/Sources/Launcher App/Sources/QuickActions App/Sources/Agent',
@@ -2919,6 +2959,7 @@ def run_all_checks(root: Path) -> list[str]:
         check_chat_card_templates,
         check_reply_protocol,
         check_launcher_deep_links,
+        check_launcher_form_footer,
     ]
     errors: list[str] = []
     for check in checks:
@@ -2934,7 +2975,7 @@ def main() -> int:
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
-    print('PASS: all repository rule checks passed (E1-E38)')
+    print('PASS: all repository rule checks passed (E1-E39)')
     return 0
 
 

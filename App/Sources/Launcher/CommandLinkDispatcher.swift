@@ -318,9 +318,12 @@ struct CommandLinkDispatcher {
                 launcher.showCommand(query: "")
                 model.execute(row("terminal-command", app.settings.terminalCommandKeyword, ""), action: .open)
             }
-        case "script-create":
-            guard text.isEmpty else { return nil }
-            return Command(L10n.text("新建快捷脚本")) { app.openScriptEditor() }
+        case AppModel.scriptCreate.0:
+            guard app.isSearchCommandEnabled(id), text.isEmpty else { return nil }
+            return Command(L10n.text(AppModel.scriptCreate.1)) {
+                guard app.isSearchCommandEnabled(id) else { return }
+                app.openScriptEditor()
+            }
         case "contacts-create":
             guard app.isSearchCommandEnabled(id), text.isEmpty else { return nil }
             return Command(L10n.text(ContactsCommand.create.entry.1)) {

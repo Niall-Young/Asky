@@ -107,9 +107,7 @@ struct WindowRoomEditorDialog: View {
                     }
                     SettingsCardDivider()
                     SettingsCardRow {
-                        HStack(spacing: SettingsMetrics.rowSpacing) {
-                            Text(NSLocalizedString("全局快捷键", comment: ""))
-                            Spacer(minLength: 12)
+                        LabeledContent(NSLocalizedString("全局快捷键", comment: "")) {
                             HotKeyRecorder(
                                 label: hotKey?.label ?? "",
                                 allowsPlainKey: false,
