@@ -102,15 +102,11 @@ struct CommandsAndAliasesSettingsView: View {
         guard showsShortcuts else { return }
         loadingShortcuts = true
         defer { if !Task.isCancelled { loadingShortcuts = false } }
-        do {
-            let names = try await loadShortcutNames()
-            guard !Task.isCancelled else { return }
-            let entries = app.launcherShortcuts.replaceNames(names)
-            if entries.map(\.name) != shortcuts.map(\.target) {
-                shortcuts = entries.map { LauncherCatalogItem(kind: .shortcut, target: $0.name) }
-            }
-        } catch {
-            if !Task.isCancelled && selectedTab == .shortcut { app.settingsToast.showError(error.localizedDescription) }
+        // Page entry and app activation refresh the catalog silently. Keep the last good list.
+        guard let names = try? await loadShortcutNames(), !Task.isCancelled else { return }
+        let entries = app.launcherShortcuts.replaceNames(names)
+        if entries.map(\.name) != shortcuts.map(\.target) {
+            shortcuts = entries.map { LauncherCatalogItem(kind: .shortcut, target: $0.name) }
         }
     }
 
@@ -316,7 +312,7 @@ struct CommandsAndAliasesSettingsView: View {
                     let commandURL = item.canOpenFromCommandLink ? AskyCommandLink(.quicklink, item.id.uuidString).url : nil
                     let actions = quicklinkActions(item, shortcut: shortcut)
                     SettingsCommandRow(title: item.name, record: actions,
-                                       editing: focusedCommand == item.id.uuidString, error: shortcut.error) {
+                                       editing: focusedCommand == item.id.uuidString) {
                         QuicklinkArtwork(item: item).settingsListIcon()
                         Text(item.name)
                             .font(.system(size: SettingsMetrics.rowTitleSize))
@@ -380,29 +376,22 @@ struct CommandsAndAliasesSettingsView: View {
     private func catalogRow(_ item: LauncherCatalogItem) -> some View {
         let shortcut = item.kind == .shortcut ? CommandShortcut(app: app, panel: .shortcutAlias(item.aliasID, item.target)) : nil
         let enabled = Binding(get: { item.enabled }, set: { item.setEnabled($0, in: &app.preferences) })
-        return VStack(alignment: .leading, spacing: 4) {
-            SettingsCommandRow(title: item.title,
-                               editing: focusedCommand == item.id) {
-                AliasTargetIcon(kind: item.kind.rawValue, target: item.target)
-                    .settingsListIcon()
-                Text(item.title).fileNameLineLimit(1).help(item.target)
-            } controls: {
-                SettingsAliasField(
-                    placeholder: L10n.text("别名"), accessibilityLabel: item.title + " " + L10n.text("别名"),
-                    identifier: "alias-keyword-" + item.id, initialValue: item.alias?.alias ?? "",
-                    width: SettingsMetrics.aliasInputWidth, focus: $focusedCommand, focusValue: item.id
-                ) { item.saveAlias($0, in: app) }
-                if let shortcut { shortcut.recorder(app) }
-                else { applicationRecorder(path: item.target, label: item.hotKey?.label ?? "") }
-            } checkbox: {
-                Toggle(item.title, isOn: enabled)
-                    .toggleStyle(SettingsCheckboxStyle())
-                    .accessibilityIdentifier("alias-enabled-" + item.id)
-            }
-            if let shortcut { shortcut.errorMessage }
-            else if let error = app.applicationHotKeyErrors[item.target] {
-                Text(error).font(.system(size: SettingsMetrics.errorTextSize)).foregroundStyle(ThemeColor.kTextNegative)
-            }
+        return SettingsCommandRow(title: item.title, editing: focusedCommand == item.id) {
+            AliasTargetIcon(kind: item.kind.rawValue, target: item.target)
+                .settingsListIcon()
+            Text(item.title).fileNameLineLimit(1).help(item.target)
+        } controls: {
+            SettingsAliasField(
+                placeholder: L10n.text("别名"), accessibilityLabel: item.title + " " + L10n.text("别名"),
+                identifier: "alias-keyword-" + item.id, initialValue: item.alias?.alias ?? "",
+                width: SettingsMetrics.aliasInputWidth, focus: $focusedCommand, focusValue: item.id
+            ) { item.saveAlias($0, in: app) }
+            if let shortcut { shortcut.recorder(app) }
+            else { applicationRecorder(path: item.target, label: item.hotKey?.label ?? "") }
+        } checkbox: {
+            Toggle(item.title, isOn: enabled)
+                .toggleStyle(SettingsCheckboxStyle())
+                .accessibilityIdentifier("alias-enabled-" + item.id)
         }
         .commandLinkMenu(app, url: item.kind == .shortcut ? AskyCommandLink(.shortcut, item.target).url : nil)
         .settingsHighlightTarget("alias-" + item.aliasID.uuidString, router: app.settingsRouter)

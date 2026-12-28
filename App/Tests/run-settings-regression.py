@@ -89,12 +89,12 @@ if "--settings-interactions" in sys.argv:
                            SWIFT_BACKTRACE="enable=no")
         subprocess.run([str(executable), *sys.argv[1:], "-AppleLanguages", "(zh-Hans)"],
                        env=environment, cwd=home, check=True, timeout=900)
-elif "--permission-rows" in sys.argv or "--cell-layout" in sys.argv:
+elif any(flag in sys.argv for flag in ("--permission-rows", "--cell-layout", "--toast")):
     with tempfile.TemporaryDirectory(prefix="asky-settings-rows-") as home:
         environment.update(HOME=home, ASKY_ISOLATED_CREDENTIALS="1", CFFIXED_USER_HOME=home, TMPDIR=home + "/",
                            XDG_CACHE_HOME=home, SWIFT_BACKTRACE="enable=no")
         subprocess.run([str(executable), *sys.argv[1:], "-AppleLanguages", "(zh-Hans)"],
-                       env=environment, cwd=root, check=True, timeout=90)
+                       env=environment, cwd=root, check=True, timeout=120)
 elif "--form-polish" in sys.argv:
     environment.setdefault("ASKY_SCRIPT_IMAGES", str(root / "build"))
     for language in ("zh-Hans", "en", "zh-Hant", "ja", "ko", "de", "fr", "es", "pt"):

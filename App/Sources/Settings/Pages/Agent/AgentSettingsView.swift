@@ -101,14 +101,20 @@ struct AgentSettingsView: View {
             }
 
             Section(NSLocalizedString("数据控制", comment: "")) {
-                Toggle(NSLocalizedString("开启记忆", comment: ""), isOn: Binding(
-                    get: { !app.settings.memoryExtractionPaused },
-                    set: { app.settings.memoryExtractionPaused = !$0 }
-                ))
-                .settingsHighlightTarget("agent-memory-enabled", router: app.settingsRouter)
-                if shouldShowMemoryHealthRow {
-                    AgentMemoryHealthRow(app: app, health: app.memoryMaintenanceHealth)
+                HStack(spacing: SettingsMetrics.rowSpacing) {
+                    Text(NSLocalizedString("开启记忆", comment: ""))
+                    Spacer(minLength: 8)
+                    if shouldShowMemoryHealthRow {
+                        AgentMemoryHealthActions(app: app, health: app.memoryMaintenanceHealth)
+                    }
+                    Toggle(NSLocalizedString("开启记忆", comment: ""), isOn: Binding(
+                        get: { !app.settings.memoryExtractionPaused },
+                        set: { app.settings.memoryExtractionPaused = !$0 }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.settingsSwitch(showsLabel: false))
                 }
+                .settingsHighlightTarget("agent-memory-enabled", router: app.settingsRouter)
                 LabeledContent(NSLocalizedString("保留时间", comment: "")) {
                     HStack(spacing: 12) {
                         SettingsChoice(selection: $app.settings.conversationRetention, options: [
@@ -199,23 +205,9 @@ struct AgentSettingsView: View {
     }
 }
 
-private struct AgentMemoryHealthRow: View {
+private struct AgentMemoryHealthActions: View {
     @Bindable var app: AppModel
     let health: MemoryMaintenanceHealth
-
-    private var badge: (title: String, tone: SettingsStatusBadge.Tone) {
-        switch health.lastReason {
-        case .keychainInteractionBlocked, .missingModelConfig:
-            return (NSLocalizedString("已受阻", comment: ""), .warning)
-        case .requestFailed:
-            return (NSLocalizedString("请求失败", comment: ""), .negative)
-        case .healthy:
-            if health.consecutiveFailures > 0 {
-                return (NSLocalizedString("请求失败", comment: ""), .negative)
-            }
-            return (NSLocalizedString("待整理积压", comment: ""), .warning)
-        }
-    }
 
     private var detailText: String {
         switch health.lastReason {
@@ -243,35 +235,19 @@ private struct AgentMemoryHealthRow: View {
     }
 
     var body: some View {
-        let status = badge
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                HStack(spacing: 8) {
-                    Text(NSLocalizedString("记忆维护状态", comment: ""))
-                        .font(.system(size: SettingsMetrics.rowTitleSize))
-                        .foregroundStyle(ThemeColor.kText)
-                    SettingsStatusBadge(title: status.title, tone: status.tone)
-                }
-                Text(detailText)
-                    .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-                    .fixedSize(horizontal: false, vertical: true)
+        SettingsRowActions(items: [
+            .action(NSLocalizedString("记忆维护状态", comment: ""), icon: "info.circle") {
+                app.settingsToast.show(detailText, kind: .warning)
+            },
+            .action(NSLocalizedString("立即重试", comment: ""), icon: "arrow.clockwise",
+                    disabled: app.isRunningMemoryMaintenance) {
+                app.retryMemoryMaintenanceNow()
+            },
+            .action(NSLocalizedString("查看模型设置", comment: ""), icon: "gearshape") {
+                app.openSettings(.model)
             }
-            Spacer(minLength: 8)
-            HStack(spacing: SettingsMetrics.rowSpacing) {
-                SettingsButton(
-                    NSLocalizedString("立即重试", comment: ""),
-                    isLoading: app.isRunningMemoryMaintenance
-                ) {
-                    app.retryMemoryMaintenanceNow()
-                }
-                SettingsButton(NSLocalizedString("查看模型设置", comment: "")) {
-                    app.openSettings(.model)
-                }
-            }
-            .fixedSize()
-        }
-        .accessibilityElement(children: .contain)
+        ], rowTitle: NSLocalizedString("记忆维护状态", comment: ""))
+        .accessibilityHint(detailText)
         .accessibilityIdentifier("agent-memory-health-row")
     }
 }

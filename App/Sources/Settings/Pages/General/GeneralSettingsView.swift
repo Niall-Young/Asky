@@ -13,11 +13,14 @@ final class LaunchAtLoginModel {
     var isEnabled: Bool { pending ?? (status == .enabled) }
     private var refreshTask: Task<Void, Never>?
     private var completion: ((LaunchAtLoginStatus, String?) -> Void)?
+    private let openSettings: () -> Void
     private let query: @Sendable () -> LaunchAtLoginStatus
     private let write: @Sendable (Bool) throws -> LaunchAtLoginStatus
 
     init(query: @escaping @Sendable () -> LaunchAtLoginStatus = ToolService.queryLaunchAtLoginStatus,
-         write: @escaping @Sendable (Bool) throws -> LaunchAtLoginStatus = ToolService.setLaunchAtLogin) {
+         write: @escaping @Sendable (Bool) throws -> LaunchAtLoginStatus = ToolService.setLaunchAtLogin,
+         openSettings: @escaping () -> Void = { ToolService.openLoginItemSettings() }) {
+        self.openSettings = openSettings
         self.query = query
         self.write = write
     }
@@ -100,8 +103,16 @@ struct GeneralSettingsView: View {
                     }
                     LauncherWindowModeSetting(selection: $app.preferences.launcherWindowMode)
                         .settingsHighlightTarget("general-window-mode", router: app.settingsRouter)
-                    LabeledContent {
-                        SettingsChoice(selection: $app.preferences.language, options: [
+                    LabeledContent(NSLocalizedString("应用语言", comment: "")) {
+                        SettingsChoice(selection: Binding(
+                            get: { app.preferences.language },
+                            set: { language in
+                                app.preferences.language = language
+                                if language != app.launchLanguage {
+                                    app.settingsToast.showSuccess(NSLocalizedString("已保存，下次启动生效。", comment: ""))
+                                }
+                            }
+                        ), options: [
                             (ApplicationLanguage.system, NSLocalizedString("跟随系统", comment: "")),
                             (ApplicationLanguage.simplifiedChinese, "简体中文"),
                             (ApplicationLanguage.traditionalChinese, "繁體中文"),
@@ -112,13 +123,6 @@ struct GeneralSettingsView: View {
                             (ApplicationLanguage.french, "Français"),
                             (ApplicationLanguage.portuguese, "Português")
                         ]).fixedSize()
-                    } label: {
-                        SettingsRowLabel(
-                            title: NSLocalizedString("应用语言", comment: ""),
-                            subtitle: app.preferences.language != app.launchLanguage
-                                ? NSLocalizedString("已保存，下次启动生效。", comment: "")
-                                : nil
-                        )
                     }
                     .settingsHighlightTarget("general-language", router: app.settingsRouter)
                 }
@@ -141,51 +145,38 @@ struct GeneralSettingsView: View {
 
 struct LaunchAtLoginRow: View {
     let app: AppModel
-    private let login = LaunchAtLoginModel.shared
-    private var loginStatus: LaunchAtLoginStatus { login.status }
+    private var login: LaunchAtLoginModel { app.settingsLoginItem }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Toggle(isOn: Binding(
-                get: { login.isEnabled },
-                set: { on in
-                    login.setEnabled(on) { _, error in
-                        if let error { app.settingsToast.showError(error) }
-                    }
-                }
-            )) {
-                SettingsRowLabel(
-                    title: NSLocalizedString("登录时启动", comment: ""),
-                    subtitle: loginStatusSubtitle?.text,
-                    subtitleColor: loginStatusSubtitle?.color ?? .kTextSubtlest
-                )
-            }
-            if showsLoginItemSettingsButton {
-                SettingsButton(NSLocalizedString("打开登录项设置…", comment: "")) {
-                    ToolService.openLoginItemSettings()
-                }
-            }
-        }
+        // Track the pending value and the system readback in this view's observation scope.
+        let enabled = login.isEnabled
+        Toggle(NSLocalizedString("登录时启动", comment: ""), isOn: Binding(
+            get: { enabled },
+            set: { login.setFromSettings($0, toast: app.settingsToast) }
+        ))
         .toggleStyle(.settingsSwitch)
+        // A failed write can finish before the native switch completes its animation.
+        // Reconcile its thumb with the last settled system value.
+        .id(enabled)
+        .accessibilityIdentifier("settings-launch-at-login")
         .onAppear { login.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
             login.refresh()
         }
     }
+}
 
-    private var loginStatusSubtitle: (text: String, color: ThemeColor)? {
-        switch loginStatus {
-        case .requiresApproval:
-            return (NSLocalizedString("请在系统设置中允许 Asky 登录时启动。", comment: ""), .kTextSubtlest)
-        case .notFound, .unknown:
-            return (NSLocalizedString("无法确认登录项状态，请在系统设置中检查。", comment: ""), .kWarning)
-        case .enabled, .notRegistered:
-            return nil
+extension LaunchAtLoginModel {
+    func setFromSettings(_ enabled: Bool, toast: SettingsToastModel) {
+        setEnabled(enabled) { [openSettings] status, _ in
+            guard enabled, status != .enabled else { return }
+            let approval = status == .requiresApproval
+            let message = approval
+                ? NSLocalizedString("请在系统设置中允许 Asky 登录时启动。", comment: "")
+                : NSLocalizedString("无法确认登录项状态，请在系统设置中检查。", comment: "")
+            toast.show(message, kind: approval ? .warning : .error,
+                       actionTitle: NSLocalizedString("打开登录项设置", comment: ""), action: openSettings)
         }
-    }
-
-    private var showsLoginItemSettingsButton: Bool {
-        loginStatus == .requiresApproval || loginStatus == .notFound || loginStatus == .unknown
     }
 }
 

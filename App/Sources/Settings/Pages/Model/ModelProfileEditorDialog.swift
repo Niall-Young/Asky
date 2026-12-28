@@ -17,7 +17,6 @@ struct ModelProfileEditorDialog: View {
 
     @State private var draft = ModelConfigurationDraft(provider: "custom", baseURL: nil, model: nil)
     @State private var key = ""
-    @State private var message: String?
     @State private var saving = false
     @State private var loaded = false
 
@@ -45,7 +44,6 @@ struct ModelProfileEditorDialog: View {
                             SettingsChoice(selection: Binding(get: { draft.provider }, set: { value in
                                 draft.select(value)
                                 key = ""
-                                message = nil
                             }), options: ModelProviderPreset.all.map { ($0.id, NSLocalizedString($0.name, comment: "")) } + [
                                 ("custom", NSLocalizedString("完全自定义", comment: ""))
                             ])
@@ -97,12 +95,6 @@ struct ModelProfileEditorDialog: View {
                 }
                 .disabled(saving)
 
-                if let message {
-                    Text(message)
-                        .font(.system(size: SettingsMetrics.errorTextSize))
-                        .foregroundStyle(ThemeColor.kTextNegative)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
             }
         }
         .labeledContentStyle(SettingsLabelStyle())
@@ -175,7 +167,6 @@ struct ModelProfileEditorDialog: View {
     }
 
     private func save() async {
-        message = nil
         key = key.trimmingCharacters(in: .whitespacesAndNewlines)
         saving = true
         defer { saving = false }
@@ -183,19 +174,19 @@ struct ModelProfileEditorDialog: View {
         guard let url = URL(string: draft.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)),
               let host = url.host, !host.isEmpty, (try? ModelHTTPConnection.endpoint(url.absoluteString)) != nil,
               !name.isEmpty else {
-            message = NSLocalizedString("请填写有效的 https 地址与模型名。", comment: "")
+            app.settingsToast.showError(NSLocalizedString("请填写有效的 https 地址与模型名。", comment: ""))
             return
         }
         do {
             let targetID = savedProfile?.id ?? UUID().uuidString
             let willAffectActive = app.modelProfileCatalog.activeID == targetID || app.modelProfileCatalog.activeID == nil
             if willAffectActive, let agent = app.agent, await agent.state == .busy {
-                message = NSLocalizedString("请等待当前 AI 任务结束后保存模型设置。", comment: "")
+                app.settingsToast.showError(NSLocalizedString("请等待当前 AI 任务结束后保存模型设置。", comment: ""))
                 return
             }
             let account = savedProfile?.configuration.credentialRef ?? ModelSettings.keyAccount(forProfileID: targetID)
             guard !key.isEmpty || canReuseKey else {
-                message = NSLocalizedString("请填写此服务商的 API Key；切换 API 地址后不能沿用原来的 Key。", comment: "")
+                app.settingsToast.showError(NSLocalizedString("请填写此服务商的 API Key；切换 API 地址后不能沿用原来的 Key。", comment: ""))
                 return
             }
             if !key.isEmpty {
@@ -222,7 +213,7 @@ struct ModelProfileEditorDialog: View {
             }
             onSaved(profile)
         } catch {
-            message = String(format: NSLocalizedString("钥匙串写入失败：%@", comment: ""), String(describing: error))
+            app.settingsToast.showError(String(format: NSLocalizedString("钥匙串写入失败：%@", comment: ""), String(describing: error)))
         }
     }
 }

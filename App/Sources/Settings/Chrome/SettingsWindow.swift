@@ -207,6 +207,9 @@ private final class SettingsContainerController: NSViewController {
                     overlay.topAnchor.constraint(greaterThanOrEqualTo: view.topAnchor),
                 ])
                 toastOverlay = overlay
+            } else if let overlay = toastOverlay, view.subviews.last !== overlay {
+                // A dialog may have mounted while a previous toast was fading out.
+                view.addSubview(overlay, positioned: .above, relativeTo: nil)
             }
         } else if toastOverlay != nil {
             toastDetachTask?.cancel()
@@ -251,7 +254,20 @@ private final class SettingsDetailBackgroundView: NSView {
 }
 
 private final class SettingsToastHostingView<Content: View>: NSHostingView<Content> {
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    // Let controls behind the overlay receive clicks everywhere except on the action.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let action = actionFrame(in: self),
+              action.bounds.contains(action.convert(point, from: superview)) else { return nil }
+        return super.hitTest(point)
+    }
+
+    private func actionFrame(in view: NSView) -> NSView? {
+        for child in view.subviews {
+            if child.accessibilityIdentifier() == "settings-toast-action-frame" { return child }
+            if let match = actionFrame(in: child) { return match }
+        }
+        return nil
+    }
 }
 
 /// Paints an opaque 1pt hairline divider so the clear Settings window never exposes a translucent gap between panes.

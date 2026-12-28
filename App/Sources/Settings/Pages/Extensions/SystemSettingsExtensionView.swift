@@ -101,56 +101,48 @@ struct SystemSettingCommandRow: View {
     private var registrationError: String? { app.systemSettingHotKeyErrors[pane.id] }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            let title = L10n.text(pane.titleKey, table: .systemSettings)
-            SettingsCommandRow(title: title, editing: aliasFocus.wrappedValue == pane.id) {
-                LauncherSystemArtwork.systemSetting(pane)
-                    .settingsListIcon()
-                Text(title).lineLimit(1).help(title)
-            } controls: {
-                SettingsAliasField(
-                    placeholder: L10n.text("别名"), accessibilityLabel: L10n.text("别名"),
-                    identifier: "system-setting-alias-" + pane.id.rawValue,
-                    initialValue: app.preferences.systemSettingAlias(pane.id),
-                    width: SettingsMetrics.aliasInputWidth, focus: aliasFocus, focusValue: pane.id
-                ) { app.commandCoordinator.saveAlias($0, for: .systemSetting(pane.id.rawValue)) }
-                .disabled(!featureEnabled || !isEnabled)
-                .opacity((featureEnabled && isEnabled) ? 1 : 0.45)
+        let title = L10n.text(pane.titleKey, table: .systemSettings)
+        SettingsCommandRow(title: title, editing: aliasFocus.wrappedValue == pane.id) {
+            LauncherSystemArtwork.systemSetting(pane)
+                .settingsListIcon()
+            Text(title).lineLimit(1).help(title)
+        } controls: {
+            SettingsAliasField(
+                placeholder: L10n.text("别名"), accessibilityLabel: L10n.text("别名"),
+                identifier: "system-setting-alias-" + pane.id.rawValue,
+                initialValue: app.preferences.systemSettingAlias(pane.id),
+                width: SettingsMetrics.aliasInputWidth, focus: aliasFocus, focusValue: pane.id
+            ) { app.commandCoordinator.saveAlias($0, for: .systemSetting(pane.id.rawValue)) }
+            .disabled(!featureEnabled || !isEnabled)
+            .opacity((featureEnabled && isEnabled) ? 1 : 0.45)
 
-                HotKeyRecorder(
-                    label: shortcut?.label ?? "",
-                    allowsPlainKey: false,
-                    allowsDoubleTapModifier: false,
-                    onClear: { app.shortcutCoordinator.clearSystemSettingHotKey(pane.id) },
-                    onRecordingChange: { app.onHotKeyRecordingChange?($0) },
-                    apply: { code, modifiers, label in
-                        app.shortcutCoordinator.applySystemSettingHotKey(pane.id, code: code, modifiers: modifiers, label: label)
+            HotKeyRecorder(
+                label: shortcut?.label ?? "",
+                allowsPlainKey: false,
+                allowsDoubleTapModifier: false,
+                onClear: { app.shortcutCoordinator.clearSystemSettingHotKey(pane.id) },
+                onRecordingChange: { app.onHotKeyRecordingChange?($0) },
+                apply: { code, modifiers, label in
+                    app.shortcutCoordinator.applySystemSettingHotKey(pane.id, code: code, modifiers: modifiers, label: label)
+                }
+            )
+            .help(registrationError ?? L10n.text("快捷键"))
+            .accessibilityIdentifier("system-setting-hotkey-" + pane.id.rawValue)
+        } checkbox: {
+            Toggle(title, isOn: Binding(
+                get: { isEnabled },
+                set: { visible in
+                    if visible {
+                        app.preferences.disabledSystemSettings.remove(pane.id.rawValue)
+                    } else {
+                        app.preferences.disabledSystemSettings.insert(pane.id.rawValue)
                     }
-                )
-                .accessibilityIdentifier("system-setting-hotkey-" + pane.id.rawValue)
-            } checkbox: {
-                Toggle(title, isOn: Binding(
-                    get: { isEnabled },
-                    set: { visible in
-                        if visible {
-                            app.preferences.disabledSystemSettings.remove(pane.id.rawValue)
-                        } else {
-                            app.preferences.disabledSystemSettings.insert(pane.id.rawValue)
-                        }
-                    }
-                ))
-                .toggleStyle(SettingsCheckboxStyle())
-                .disabled(!featureEnabled)
-                .help(L10n.text("在启动器中显示此系统设置项", table: .systemSettings))
-                .accessibilityIdentifier("system-setting-enabled-" + pane.id.rawValue)
-            }
-
-            if let registrationError, !registrationError.isEmpty {
-                Text(registrationError)
-                    .font(.system(size: SettingsMetrics.errorTextSize))
-                    .foregroundStyle(ThemeColor.kTextNegative)
-                    .padding(.leading, SettingsMetrics.listTextInset)
-            }
+                }
+            ))
+            .toggleStyle(SettingsCheckboxStyle())
+            .disabled(!featureEnabled)
+            .help(L10n.text("在启动器中显示此系统设置项", table: .systemSettings))
+            .accessibilityIdentifier("system-setting-enabled-" + pane.id.rawValue)
         }
     }
 }

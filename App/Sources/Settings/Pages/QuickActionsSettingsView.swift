@@ -44,17 +44,19 @@ struct QuickActionsSettingsView: View {
                     }
                 }
                 Section(L10n.text("模型")) {
-                    QuickActionModelPicker(app: app, selection: $app.preferences.quickActions.modelChoice,
-                                           defaultTitle: L10n.text("当前 AI 对话模型", table: .quickActions))
-                    if let config = defaultConfiguration {
-                        if let effort = config.resolvedEffort(settings.effort ?? config.reasoningEffort) {
-                            LabeledContent(L10n.text("思考强度")) {
-                                SettingsChoice(selection: Binding(get: { effort }, set: { app.preferences.quickActions.effort = $0 }),
-                                               options: config.availableEfforts.map { ($0, $0.localizedTitle) })
-                            }
+                    HStack(spacing: SettingsMetrics.rowSpacing) {
+                        QuickActionModelPicker(app: app, selection: $app.preferences.quickActions.modelChoice,
+                                               defaultTitle: L10n.text("当前 AI 对话模型", table: .quickActions))
+                        if defaultConfiguration == nil {
+                            SettingsButton(L10n.text("模型配置")) { app.settingsRouter.navigate(to: .tab(.model)) }
                         }
-                    } else {
-                        SettingsButton(L10n.text("模型配置")) { app.settingsRouter.navigate(to: .tab(.model)) }
+                    }
+                    if let config = defaultConfiguration,
+                       let effort = config.resolvedEffort(settings.effort ?? config.reasoningEffort) {
+                        LabeledContent(L10n.text("思考强度")) {
+                            SettingsChoice(selection: Binding(get: { effort }, set: { app.preferences.quickActions.effort = $0 }),
+                                           options: config.availableEfforts.map { ($0, $0.localizedTitle) })
+                        }
                     }
                 }
                 Section(L10n.text("翻译", table: .quickActions)) {
@@ -109,12 +111,7 @@ struct QuickActionsSettingsView: View {
                                   record: record, editing: focusedAlias == item.id) {
             LauncherFunctionIcon(kind: .quickAction(item.preset))
                 .settingsListIcon()
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.title).lineLimit(1).settingsRowTitle()
-                if let error = app.quickActionHotKeyErrors[item.id] {
-                    Text(error).foregroundStyle(ThemeColor.kTextNegative).font(.caption)
-                }
-            }
+            Text(item.title).lineLimit(1).settingsRowTitle()
         } controls: {
             SettingsChoice(selection: binding.replace, options: [(false, L10n.text("预览")), (true, L10n.text("替换", table: .quickActions))])
                 .disabled(item.preset == .summarize)
@@ -139,6 +136,7 @@ struct QuickActionsSettingsView: View {
                 binding.shortcut.wrappedValue = .init(code: code, modifiers: modifiers, label: label)
                 return .accepted
             }
+            .help(app.quickActionHotKeyErrors[item.id] ?? L10n.text("快捷键"))
         } checkbox: {
             Toggle(item.title, isOn: binding.enabled).toggleStyle(SettingsCheckboxStyle())
         }

@@ -121,6 +121,8 @@ brew install --cask niall-young/asky/asky
 3. **快捷键**　在「设置 › 快捷键」录制组合键或双击修饰键，也可自定义指令词。
 4. **AI（可选）**　在「设置 › 智能 › 模型配置」连接已登录的本机 CLI 或模型服务。
 
+在「设置 › 通用」开启「登录时启动」时，如果 macOS 要求批准，点浮层提示中的「打开登录项设置」即可前往授权。进入设置页或关闭开关时不会弹出提示。
+
 ### 常用快捷键与指令
 
 | 功能 | 默认快捷键与指令 |
@@ -322,6 +324,8 @@ Or download the DMG from [Releases](https://github.com/Niall-Young/Asky/releases
 2. **Grant permissions** in Settings › System Permissions, where permissions are grouped by status. Click Grant Access as needed. Accessibility enables auto-paste and window management. Screen Recording enables capture.
 3. **Set shortcuts** in Settings › Shortcuts. Record a key combination, double-tap a modifier, or customize command aliases.
 4. **Connect AI (optional)** in Settings › Intelligence › Model Configuration with a signed-in CLI or a model provider.
+
+If macOS asks for approval when you turn on **Launch at login** in Settings › General, click **Open Login Items Settings** in the toast to allow Asky to start automatically. Opening a settings page or turning a switch off shows no toast.
 
 ### Shortcuts & Commands
 

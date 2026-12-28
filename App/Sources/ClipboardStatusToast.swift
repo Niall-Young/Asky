@@ -40,7 +40,10 @@ struct SettingsToastItem: Equatable {
     let message: String
     let kind: StatusToastKind
 
-    init(id: UUID = UUID(), message: String, kind: StatusToastKind) {
+    let actionTitle: String?
+
+    init(id: UUID = UUID(), message: String, kind: StatusToastKind, actionTitle: String? = nil) {
+        self.actionTitle = actionTitle
         self.id = id
         self.message = message
         self.kind = kind
@@ -53,27 +56,37 @@ final class SettingsToastModel {
     static let defaultDuration: Duration = .seconds(2.6)
     static let errorDuration: Duration = .seconds(4.2)
 
+    @ObservationIgnored private var action: (() -> Void)?
     private(set) var current: SettingsToastItem?
+    #if DEBUG
+    // Catch duplicate and immediately dismissed presentations in offscreen regressions.
+    @ObservationIgnored private(set) var presentationCount = 0
+    #endif
     @ObservationIgnored private var dismissTask: Task<Void, Never>?
 
     @discardableResult
-    func show(_ message: String, kind: StatusToastKind = .neutral, duration: Duration? = nil) -> UUID {
+    func show(_ message: String, kind: StatusToastKind = .neutral, duration: Duration? = nil,
+              actionTitle: String? = nil, action: (() -> Void)? = nil) -> UUID {
         dismissTask?.cancel()
         dismissTask = nil
-        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.action = nil
+        let trimmed = message.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else {
             current = nil
             return UUID()
         }
-        let item = SettingsToastItem(message: trimmed, kind: kind)
+        let item = SettingsToastItem(message: trimmed, kind: kind, actionTitle: action == nil ? nil : actionTitle)
+        if actionTitle != nil { self.action = action }
+        #if DEBUG
+        presentationCount += 1
+        #endif
         current = item
         if kind != .loading {
-            let timeout = duration ?? (kind == .error ? Self.errorDuration : Self.defaultDuration)
+            let timeout = duration ?? (kind == .error || action != nil ? Self.errorDuration : Self.defaultDuration)
             dismissTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: timeout)
                 guard !Task.isCancelled, self?.current?.id == item.id else { return }
-                self?.current = nil
-                self?.dismissTask = nil
+                self?.dismiss()
             }
         }
         return item.id
@@ -98,7 +111,14 @@ final class SettingsToastModel {
         if let id, current?.id != id { return }
         dismissTask?.cancel()
         dismissTask = nil
+        action = nil
         current = nil
+    }
+
+    func performAction(id: UUID) {
+        guard current?.id == id, let action else { return }
+        dismiss()
+        action()
     }
 
     func dismissNonLoading() {
@@ -125,6 +145,8 @@ struct ClipboardStatusToast: View {
     let kind: StatusToastKind
     var lineLimit: Int? = nil
     var inPanel = false
+    var actionTitle: String?
+    var action: (() -> Void)?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -148,6 +170,20 @@ struct ClipboardStatusToast: View {
         }
     }
 
+    private func toastText(_ title: String, isAction: Bool = false) -> some View {
+        Text(title)
+            .underline(isAction)
+            .textStyle(.resultPrimary)
+            .foregroundStyle(ThemeColor.kText)
+            #if DEBUG
+            .background {
+                if actionTitle != nil {
+                    SettingsToastFrameProbe(identifier: isAction ? "settings-toast-link-text" : "settings-toast-message-text")
+                }
+            }
+            #endif
+    }
+
     private var content: some View {
         let accent = kind.accent.color(for: scheme)
         let edge = ThemeColor.kIcon.color(for: scheme)
@@ -169,9 +205,7 @@ struct ClipboardStatusToast: View {
                     .frame(width: 54, height: 54)
             }
             .accessibilityHidden(true)
-            Text(Self.displayMessage(message, locale: locale))
-                .textStyle(.resultPrimary)
-                .foregroundStyle(ThemeColor.kText)
+            toastText(Self.displayMessage(message, locale: locale))
                 .lineLimit(lineLimit)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
@@ -179,6 +213,18 @@ struct ClipboardStatusToast: View {
                     // Subtract the extra lines without changing single-line alignment.
                     text[VerticalAlignment.center] - (text[.lastTextBaseline] - text[.firstTextBaseline]) / 2
                 }
+            if let actionTitle, let action {
+                Button(action: action) {
+                    toastText(actionTitle, isAction: true)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.pressless)
+                .accessibilityIdentifier("settings-toast-action")
+                .background(SettingsToastFrameProbe(identifier: "settings-toast-action-frame"))
+            }
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 15)
@@ -223,10 +269,12 @@ struct SettingsToastOverlay: View {
         let toast = model.current
         ZStack(alignment: .bottom) {
             if let toast {
-                ClipboardStatusToast(message: toast.message, kind: toast.kind, lineLimit: 4)
+                ClipboardStatusToast(message: toast.message, kind: toast.kind, lineLimit: 1,
+                                     actionTitle: toast.actionTitle, action: { model.performAction(id: toast.id) })
+                    .background(SolidWindowPalette.settingsWindowBackground(scheme), in: Capsule())
                     .background(SettingsToastFrameProbe().allowsHitTesting(false))
                     .shadow(color: .black.opacity(scheme == .dark ? 0.36 : 0.14), radius: 14, x: 0, y: 4)
-                    .accessibilityElement(children: .combine)
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("settings-status-toast")
                     .padding(.top, 20)
                     .padding(.bottom, 24)
@@ -239,7 +287,7 @@ struct SettingsToastOverlay: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .bottom)
-        .allowsHitTesting(false)
+        .allowsHitTesting(toast?.actionTitle != nil)
         .animation(
             reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.24, dampingFraction: 0.86),
             value: toast
@@ -248,9 +296,11 @@ struct SettingsToastOverlay: View {
 }
 
 private struct SettingsToastFrameProbe: NSViewRepresentable {
+    var identifier = "settings-status-toast-surface"
+
     func makeNSView(context: Context) -> NSView {
         let view = PassiveProbeView()
-        view.setAccessibilityIdentifier("settings-status-toast-surface")
+        view.setAccessibilityIdentifier(identifier)
         return view
     }
 

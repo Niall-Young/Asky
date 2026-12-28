@@ -199,7 +199,7 @@ struct SystemActionSettingsRow: View {
         let title = L10n.text(action.titleKey, table: .systemActions)
         let detail = L10n.text(action.detailKey, table: .systemActions)
         let shortcut = CommandShortcut(app: app, panel: .systemAction(action.id))
-        SettingsCommandRow(title: title, actions: rowActions, editing: aliasFocus.wrappedValue == action.id, error: shortcut.error) {
+        SettingsCommandRow(title: title, actions: rowActions, editing: aliasFocus.wrappedValue == action.id) {
             HStack(spacing: SettingsMetrics.listIconSpacing) {
                 LauncherFunctionIcon(kind: .systemAction(action))
                     .settingsListIcon()

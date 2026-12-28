@@ -50,7 +50,7 @@ struct ScriptCommandsSettingsView: View {
         let shortcut = CommandShortcut(app: app, panel: .script(item.id))
         let record = SettingsRecordActions(edit: { app.openScriptEditor(editing: item) },
                                            delete: { confirmDelete(item) })
-        return SettingsCommandRow(title: item.title, record: record, editing: focused == id, error: shortcut.error) {
+        return SettingsCommandRow(title: item.title, record: record, editing: focused == id) {
             SettingsListGlyph(symbol: ScriptLauncherDomain.listGlyph)
             Text(item.title)
                 .settingsRowTitle()
@@ -79,7 +79,7 @@ struct ScriptCommandsSettingsView: View {
                     let item = try await Task.detached(priority: .userInitiated) { try ScriptCommand.importing(url) }.value
                     try app.scriptStore.upsert(item)
                     app.reloadScriptCommands()
-                } catch { WindowRoomHUD.shared.show(error.localizedDescription, kind: .error) }
+                } catch { app.settingsToast.showError(error.localizedDescription) }
             }
         }
     }
@@ -99,7 +99,7 @@ struct ScriptCommandsSettingsView: View {
                 app.preferences.scriptAliases[item.id.uuidString] = nil
                 app.preferences.scriptHotKeys[item.id.uuidString] = nil
                 app.reloadScriptCommands()
-            } catch { WindowRoomHUD.shared.show(error.localizedDescription, kind: .error) }
+            } catch { app.settingsToast.showError(error.localizedDescription) }
         }
     }
 }

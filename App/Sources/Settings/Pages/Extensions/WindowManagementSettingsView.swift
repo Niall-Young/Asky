@@ -280,52 +280,44 @@ struct WindowCommandSettingsRow: View {
     private var registrationError: String? { app.windowCommandHotKeyErrors[command.id] }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            let title = L10n.text(command.titleKey, table: .windowManagement)
-            SettingsCommandRow(title: title, editing: aliasFocus.wrappedValue == command.id) {
-                LauncherFunctionIcon(kind: .windowTiling(command))
-                    .settingsListIcon()
-                Text(title).lineLimit(1).help(title)
-            } controls: {
-                SettingsAliasField(
-                    placeholder: L10n.text("别名"), accessibilityLabel: L10n.text("别名"),
-                    identifier: "window-command-alias-" + command.id.rawValue,
-                    initialValue: app.preferences.windowCommandAlias(command.id),
-                    width: SettingsMetrics.aliasInputWidth, focus: aliasFocus, focusValue: command.id
-                ) { app.commandCoordinator.saveAlias($0, for: .windowCommand(command.id.rawValue)) }
-                .disabled(!featureEnabled || !showsInLauncher || !isVisible)
-                .opacity((featureEnabled && showsInLauncher && isVisible) ? 1 : 0.45)
+        let title = L10n.text(command.titleKey, table: .windowManagement)
+        SettingsCommandRow(title: title, editing: aliasFocus.wrappedValue == command.id) {
+            LauncherFunctionIcon(kind: .windowTiling(command))
+                .settingsListIcon()
+            Text(title).lineLimit(1).help(title)
+        } controls: {
+            SettingsAliasField(
+                placeholder: L10n.text("别名"), accessibilityLabel: L10n.text("别名"),
+                identifier: "window-command-alias-" + command.id.rawValue,
+                initialValue: app.preferences.windowCommandAlias(command.id),
+                width: SettingsMetrics.aliasInputWidth, focus: aliasFocus, focusValue: command.id
+            ) { app.commandCoordinator.saveAlias($0, for: .windowCommand(command.id.rawValue)) }
+            .disabled(!featureEnabled || !showsInLauncher || !isVisible)
+            .opacity((featureEnabled && showsInLauncher && isVisible) ? 1 : 0.45)
 
-                HotKeyRecorder(
-                    label: shortcut?.label ?? "",
-                    allowsPlainKey: false,
-                    allowsDoubleTapModifier: false,
-                    onClear: { app.shortcutCoordinator.clearWindowCommand(command.id) },
-                    onRecordingChange: { app.onHotKeyRecordingChange?($0) },
-                    apply: { code, modifiers, label in
-                        app.shortcutCoordinator.applyWindowCommand(command.id, code: code, modifiers: modifiers, label: label)
-                    }
-                )
-            } checkbox: {
-                Toggle(title, isOn: Binding(
-                    get: { isVisible },
-                    set: { visible in
-                        if visible { app.preferences.disabledWindowCommands.remove(command.id.rawValue) }
-                        else { app.preferences.disabledWindowCommands.insert(command.id.rawValue) }
-                    }
-                ))
-                .toggleStyle(SettingsCheckboxStyle())
-                .disabled(!featureEnabled || !showsInLauncher)
-                .help(L10n.text("在启动器中显示此指令", table: .windowManagement))
-                .accessibilityIdentifier("window-command-visible-" + command.id.rawValue)
-            }
-
-            if let registrationError, !registrationError.isEmpty {
-                Text(registrationError)
-                    .font(.system(size: SettingsMetrics.errorTextSize))
-                    .foregroundStyle(ThemeColor.kTextNegative)
-                    .padding(.leading, SettingsMetrics.listTextInset)
-            }
+            HotKeyRecorder(
+                label: shortcut?.label ?? "",
+                allowsPlainKey: false,
+                allowsDoubleTapModifier: false,
+                onClear: { app.shortcutCoordinator.clearWindowCommand(command.id) },
+                onRecordingChange: { app.onHotKeyRecordingChange?($0) },
+                apply: { code, modifiers, label in
+                    app.shortcutCoordinator.applyWindowCommand(command.id, code: code, modifiers: modifiers, label: label)
+                }
+            )
+            .help(registrationError ?? L10n.text("快捷键"))
+        } checkbox: {
+            Toggle(title, isOn: Binding(
+                get: { isVisible },
+                set: { visible in
+                    if visible { app.preferences.disabledWindowCommands.remove(command.id.rawValue) }
+                    else { app.preferences.disabledWindowCommands.insert(command.id.rawValue) }
+                }
+            ))
+            .toggleStyle(SettingsCheckboxStyle())
+            .disabled(!featureEnabled || !showsInLauncher)
+            .help(L10n.text("在启动器中显示此指令", table: .windowManagement))
+            .accessibilityIdentifier("window-command-visible-" + command.id.rawValue)
         }
     }
 }

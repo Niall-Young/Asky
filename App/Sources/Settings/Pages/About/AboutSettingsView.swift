@@ -13,13 +13,11 @@ struct AboutSettingsView: View {
             SettingsForm {
                 Section {
                     HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                            Text(NSLocalizedString("软件更新", comment: ""))
-                            updateDetail
-                                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                                .foregroundStyle(ThemeColor.kTextSubtlest)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
+                        Text(NSLocalizedString("软件更新", comment: "")).fixedSize()
+                        updateDetail
+                            .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                            .foregroundStyle(ThemeColor.kTextSubtlest)
+                            .lineLimit(1)
                         Spacer(minLength: 0)
                         actionButton
                     }
@@ -49,6 +47,9 @@ struct AboutSettingsView: View {
                     }
                 }
             }
+        }
+        .onChange(of: updater.status) { _, status in
+            if case .failed(let message) = status { app.settingsToast.showError(message) }
         }
         .environment(\.openURL, OpenURLAction { url in
             let opened = ToolService.openLauncherURL(url)
@@ -85,7 +86,7 @@ struct AboutSettingsView: View {
 
     @ViewBuilder private var updateDetail: some View {
         switch updater.status {
-        case .idle:
+        case .idle, .failed:
             Text(currentVersionText).textSelection(.enabled)
         case .checking, .upToDate:
             HStack(spacing: 10) {
@@ -107,8 +108,6 @@ struct AboutSettingsView: View {
             releaseDetail(staged.release, format: NSLocalizedString("新版本 %@ 已就绪", comment: ""))
         case .installing:
             progress(NSLocalizedString("正在安装…", comment: ""))
-        case .failed(let message):
-            Text(message).foregroundStyle(ThemeColor.kTextNegative)
         }
     }
 

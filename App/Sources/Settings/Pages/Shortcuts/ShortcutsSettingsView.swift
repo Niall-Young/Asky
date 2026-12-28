@@ -238,17 +238,10 @@ struct CommandShortcut {
             label: label, allowsPlainKey: false, allowsDoubleTapModifier: true,
             onClear: clear, onRecordingChange: { app.onHotKeyRecordingChange?($0) }, apply: apply
         )
+        .help(error ?? L10n.text("快捷键"))
     }
 
     var error: String? { status.isEmpty || status == L10n.text("已注册") ? nil : status }
-
-    @ViewBuilder var errorMessage: some View {
-        if let error {
-            Text(error)
-                .font(.system(size: SettingsMetrics.errorTextSize))
-                .foregroundStyle(ThemeColor.kTextSubtlest)
-        }
-    }
 
     static func launcher(_ app: AppModel, commandID: String) -> CommandShortcut {
         if let panel = PanelCommand.launcherCommands.first(where: { $0.id == commandID }) {
@@ -293,7 +286,6 @@ struct LauncherSearchCommandRow: View {
     var linkURL: URL? = nil
     var focus: FocusState<String?>.Binding? = nil
     @FocusState private var localFocus: String?
-    @State private var keywordError: String?
     @State private var resetRequest = 0
     @Environment(\.isShortcutsSettingsPage) private var shortcutsPage
     @Environment(\.settingsPreparation) private var preparation
@@ -327,7 +319,6 @@ struct LauncherSearchCommandRow: View {
             identifier: commandID == "clipboard" ? "clipboard-launcher-command-keyword" : "command-keyword-" + commandID,
             initialValue: app.commandKeyword(commandID),
             width: keywordWidth,
-            onErrorChange: { keywordError = $0 },
             resetRequest: resetRequest,
             focus: focus ?? $localFocus,
             focusValue: commandID,
@@ -341,35 +332,26 @@ struct LauncherSearchCommandRow: View {
         @Bindable var router = app.settingsRouter
         let shortcut = CommandShortcut.launcher(app, commandID: commandID)
         let checkboxID = builtIn ? "command-enabled-" : "search-command-enabled-"
-        VStack(alignment: .leading, spacing: 4) {
-            SettingsCommandRow(title: displayTitle, actions: shortcutsPage ? menuItems(for: shortcut) : [],
-                               editing: (focus ?? $localFocus).wrappedValue == commandID) {
-                Group {
-                    if builtIn {
-                        CommandIcon(keyword: commandID)
-                    } else {
-                        LauncherFunctionIcon(kind: .searchCommand(commandID))
-                    }
+        SettingsCommandRow(title: displayTitle, actions: shortcutsPage ? menuItems(for: shortcut) : [],
+                           editing: (focus ?? $localFocus).wrappedValue == commandID) {
+            Group {
+                if builtIn {
+                    CommandIcon(keyword: commandID)
+                } else {
+                    LauncherFunctionIcon(kind: .searchCommand(commandID))
                 }
-                .settingsListIcon()
-                Text(displayTitle)
-                    .lineLimit(1)
-                    .help(displayTitle)
-            } controls: {
-                keywordField
-                shortcut.recorder(app)
-            } checkbox: {
-                Toggle(displayTitle, isOn: enabled)
-                    .toggleStyle(SettingsCheckboxStyle())
-                    .accessibilityIdentifier(commandID == "clipboard" ? "clipboard-launcher-command-enabled" : checkboxID + commandID)
             }
-            if let keywordError {
-                Text(keywordError)
-                    .font(.system(size: SettingsMetrics.errorTextSize))
-                    .foregroundStyle(ThemeColor.kTextNegative)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            shortcut.errorMessage
+            .settingsListIcon()
+            Text(displayTitle)
+                .lineLimit(1)
+                .help(displayTitle)
+        } controls: {
+            keywordField
+            shortcut.recorder(app)
+        } checkbox: {
+            Toggle(displayTitle, isOn: enabled)
+                .toggleStyle(SettingsCheckboxStyle())
+                .accessibilityIdentifier(commandID == "clipboard" ? "clipboard-launcher-command-enabled" : checkboxID + commandID)
         }
         .commandLinkMenu(app, url: linkURL ?? AskyCommandLink(.command, commandID).url)
         .settingsHighlightTarget(commandID == "clipboard" ? "clipboard-launcher-command" : "command-" + commandID,

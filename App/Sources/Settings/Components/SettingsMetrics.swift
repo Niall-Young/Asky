@@ -52,7 +52,6 @@ enum SettingsMetrics {
     static let sectionHeaderSize: CGFloat = 13.5
     static let rowTitleSize: CGFloat = 14
     static let rowSubtitleSize: CGFloat = 12.5
-    static let errorTextSize: CGFloat = 12.5
     static let badgeTextSize: CGFloat = 12
 }
 
@@ -122,7 +121,6 @@ struct SettingsCommandRow<Label: View, Controls: View, Checkbox: View>: View {
     let actions: [SettingsMoreMenuItem]
     let record: SettingsRecordActions?
     let editing: Bool
-    let error: String?
     let label: Label
     let controls: Controls
     let checkbox: Checkbox
@@ -131,14 +129,13 @@ struct SettingsCommandRow<Label: View, Controls: View, Checkbox: View>: View {
     @Environment(\.isShortcutsSettingsPage) private var shortcutsPage
 
     init(title: String, actions: [SettingsMoreMenuItem] = [], record: SettingsRecordActions? = nil,
-         editing: Bool = false, error: String? = nil,
+         editing: Bool = false,
          @ViewBuilder label: () -> Label, @ViewBuilder controls: () -> Controls,
          @ViewBuilder checkbox: () -> Checkbox = { EmptyView() }) {
         self.title = title
         self.actions = record?.items ?? actions
         self.record = record
         self.editing = editing
-        self.error = error
         self.label = label()
         self.controls = controls()
         self.checkbox = checkbox()
@@ -165,26 +162,18 @@ struct SettingsCommandRow<Label: View, Controls: View, Checkbox: View>: View {
         let hasActions = actions.contains(where: \.isAvailableAction)
         let trailingActions = shortcutsPage || record != nil
         let useColumn = trailingActions ? hasActions : Checkbox.self != EmptyView.self
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                SettingsIconLabel {
-                    label
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if !trailingActions && hasActions { rowActions }
-                controls
-                    .environment(\.shortcutLayout, useColumn ? .column : .trailing)
-                if trailingActions {
-                    if hasActions { rowActions.settingsTrailingIcon() }
-                } else {
-                    checkbox
-                }
+        HStack(spacing: 8) {
+            SettingsIconLabel {
+                label
             }
-            if let error {
-                Text(error)
-                    .font(.system(size: SettingsMetrics.errorTextSize))
-                    .foregroundStyle(ThemeColor.kTextNegative)
-                    .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if !trailingActions && hasActions { rowActions }
+            controls
+                .environment(\.shortcutLayout, useColumn ? .column : .trailing)
+            if trailingActions {
+                if hasActions { rowActions.settingsTrailingIcon() }
+            } else {
+                checkbox
             }
         }
         .environment(\.settingsInputStyle, .solid)
@@ -433,7 +422,6 @@ struct SettingsAliasField<FocusID: Hashable>: View {
     let identifier: String?
     let initialValue: String
     let width: CGFloat
-    var onErrorChange: ((String?) -> Void)? = nil
     var resetRequest: Int? = nil
     var focus: FocusState<FocusID?>.Binding
     let focusValue: FocusID
@@ -441,7 +429,6 @@ struct SettingsAliasField<FocusID: Hashable>: View {
     var onReset: (() -> Result<(value: String, changed: Bool), CommandValidationError>)? = nil
 
     @State private var draft = ""
-    @State private var error: String?
     @Environment(\.colorScheme) private var scheme
     @Environment(SettingsToastModel.self) private var settingsToast: SettingsToastModel?
 
@@ -449,19 +436,13 @@ struct SettingsAliasField<FocusID: Hashable>: View {
 
     var body: some View {
         field
-            .onChange(of: error) { _, value in
-                if let onErrorChange { onErrorChange(value) }
-                else if let value { settingsToast?.showError(value) }
-            }
             .onChange(of: resetRequest) { _, _ in performReset() }
             .onChange(of: initialValue, initial: true) { _, value in
                 draft = value
-                error = nil
             }
             .onChange(of: focused) { _, isFocused in
                 if !isFocused { commit() }
             }
-            .onChange(of: draft) { _, _ in error = nil }
     }
 
     @ViewBuilder
@@ -496,9 +477,9 @@ struct SettingsAliasField<FocusID: Hashable>: View {
         switch onCommit(draft) {
         case .success(let normalized):
             draft = normalized
-            error = nil
         case .failure(let err):
-            error = err.message
+            draft = initialValue
+            settingsToast?.showError(err.message)
         }
     }
 
@@ -508,12 +489,12 @@ struct SettingsAliasField<FocusID: Hashable>: View {
         case .success(let outcome):
             let changed = outcome.changed || draft != outcome.value
             draft = outcome.value
-            error = nil
             if changed {
                 settingsToast?.showSuccess(NSLocalizedString("已恢复默认", comment: ""))
             }
         case .failure(let err):
-            error = err.message
+            draft = initialValue
+            settingsToast?.showError(err.message)
         }
     }
 }

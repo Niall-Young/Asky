@@ -22,6 +22,51 @@ rules = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rules)
 
 
+class SettingsCellFeedbackTests(unittest.TestCase):
+    def scan(self, source, directory='Settings/Pages'):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / 'App/Sources' / directory / 'Example.swift'
+            path.parent.mkdir(parents=True)
+            path.write_text(source)
+            return rules.check_settings_cell_feedback(root)
+
+    def test_feedback_cannot_grow_rows_or_forms(self):
+        for source in (
+            'VStack { Toggle(title) {}\n if let error { Text(error) } }',
+            'VStack { if let message { Text(message).foregroundStyle(ThemeColor.kTextNegative) } }',
+            'struct LoginCell: View { var body: some View { if let warning { Text(warning) } } }',
+            'VStack { if showsLoginItemSettingsButton { SettingsButton(title) {} } }',
+            'SettingsCardRow { VStack { if !hotKeyStatus.isEmpty { Text(hotKeyStatus) } } }',
+            'Section { if case .permissionDenied = state { HStack { SettingsButton(title) {} } } }',
+            'VStack { switch result { case .failed(let reason): Text(reason) } }',
+            'SettingsDialogCard { if let validationError { errorLabel(validationError) } }',
+            'SettingsRowLabel(title: title,\n subtitle: loginStatusSubtitle?.text)',
+            'SettingsCommandRow(title: title, error: shortcut.error) { controls }',
+            'HStack { VStack { if let conflict = recorder.conflict { Text(conflict) } } }',
+            'VStack { if\n state.unavailable { SettingsButton(title) {} } }',
+        ):
+            with self.subTest(source=source):
+                errors = self.scan(source, 'Settings/Components')
+                self.assertTrue(errors and all('[E43]' in item and 'Example.swift:' in item for item in errors), errors)
+
+    def test_normal_content_and_non_layout_feedback(self):
+        self.assertEqual(self.scan("""
+            SettingsPageScrollView { if failed { HStack { Text(message); SettingsButton(title) {} } } }
+            VStack {
+                // if let error { Text(error) }
+                /* if warning { SettingsButton(title) {} } */
+                Text("if warning { Text(error) }")
+                SettingsRowLabel(title: title, subtitle: description)
+                HStack { if permissionDenied { SettingsButton(title) {} } }
+                if let error { toast.showError(error) }
+                if let status { SettingsStatusBadge(title: status, tone: .neutral) }
+                if expanded { Text(detail) }
+            }.overlay { if let error { Text(error) } }
+        """), [])
+        self.assertEqual(self.scan('VStack { if failed { Text(message) } }', 'Launcher'), [])
+
+
 class ScrollEdgeFadeTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

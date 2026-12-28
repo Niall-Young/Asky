@@ -5,6 +5,7 @@ import DirectActions
 import LocalStore
 import Router
 import SwiftUI
+import Theme
 import ToolService
 
 /// In-process accessibility presses on the actual split view. No desktop event injection.
@@ -83,6 +84,13 @@ enum SettingsInteractionRegression {
         app.preferences.aliases = [LauncherAlias(alias: "qaapp", kind: "app", target: "/tmp/QA App.app"),
                                    LauncherAlias(alias: "qasc", kind: "shortcut", target: "QA Shortcut")]
         app.preferences.quicklinks = [Quicklink(name: "QA Quicklink", template: "https://example.com")]
+        let only = ProcessInfo.processInfo.environment["ASKY_INTERACTION_GROUP"]
+        if only == nil || only == "feedback" { try await feedback(app) }
+        if only == "feedback" {
+            guard Keychain.systemOperationCount == 0 else { throw Failure("Regression accessed live credentials") }
+            print("PASS system credential operations = 0")
+            return
+        }
         try await coldWindowSearch(app)
         let window = SettingsWindow.make(app: app)
         window.isReleasedWhenClosed = false
@@ -90,7 +98,6 @@ enum SettingsInteractionRegression {
         let root = window.contentView!
         root.layoutSubtreeIfNeeded()
         try await pause(250)
-        let only = ProcessInfo.processInfo.environment["ASKY_INTERACTION_GROUP"]
         if let only, !["pages", "subpages", "search", "onboarding"].contains(only) {
             throw Failure("Unknown interaction group " + only)
         }
@@ -183,6 +190,274 @@ enum SettingsInteractionRegression {
         guard PermissionGroup.groups(in: model.states).map(\.enabled) == [false]
         else { throw Failure("Expected one disabled group") }
         print("PASS permission grouping, grant, refresh, search and single-group states")
+    }
+
+    static func loginFeedback() async throws {
+        let toast = SettingsToastModel()
+        for status in [LaunchAtLoginStatus.notRegistered, .notFound, .unknown, .requiresApproval, .enabled] {
+            for throwsError in [false, true] {
+                let login = LaunchAtLoginModel(query: { status }, write: { _ in
+                    if throwsError { throw Failure("offline") }
+                    return status
+                })
+                let before = toast.presentationCount
+                login.setFromSettings(false, toast: toast)
+                try await wait("login disable") { login.pending == nil }
+                guard toast.presentationCount == before, login.status == status else { throw Failure("Disable \(status)") }
+                login.setFromSettings(true, toast: toast)
+                try await wait("login enable") { login.pending == nil }
+                let failed = status != .enabled
+                guard toast.presentationCount == before + (failed ? 1 : 0), login.isEnabled == !failed,
+                      !failed || toast.current?.actionTitle == L10n.text("打开登录项设置")
+                else { throw Failure("Enable \(status)") }
+                toast.dismiss()
+            }
+        }
+        print("PASS login readback and throwing writes, 10 silent disables, one toast per failed enable")
+    }
+
+    static func syncFeedback() async throws {
+        // The isolated HOME has no CloudDocs directory. Exercise the actual coordinator offline.
+        let store = try LocalStore(root: FileManager.default.temporaryDirectory.appending(path: "sync-store"))
+        store.setCodableSetting(CloudSyncPreferences.storageKey, CloudSyncPreferences(isEnabled: true))
+        let app = try AppModel(root: store.root)
+        let sync = app.cloudSync
+        let toast = app.settingsToast
+        let actions = sync.viewActions
+        guard app.keychain.isIsolated, sync.status.backendKind == .iCloudDrive else { throw Failure("Cloud isolation") }
+        await sync.refreshAvailability()
+        guard !sync.viewState.canEnable, sync.preferences.isEnabled, toast.presentationCount == 0
+        else { throw Failure("Passive iCloud failure") }
+        func persisted() -> CloudSyncPreferences? {
+            store.codableSetting(CloudSyncPreferences.storageKey, as: CloudSyncPreferences.self)
+        }
+        for (set, key) in [(actions.setSyncNotepad, \CloudSyncPreferences.syncNotepad),
+                           (actions.setSyncSnippets, \.syncSnippets), (actions.setSyncMemory, \.syncMemory),
+                           (actions.setSyncSettings, \.syncSettings)] {
+            let before = toast.presentationCount
+            set(false)
+            try await wait("sync item disabled") { persisted()?[keyPath: key] == false }
+            try await pause()
+            guard toast.presentationCount == before else { throw Failure("Sync disable \(key)") }
+            set(true)
+            try await wait("sync item rollback") {
+                !sync.preferences[keyPath: key] && persisted()?[keyPath: key] == false && toast.current != nil
+            }
+            guard toast.presentationCount == before + 1 else { throw Failure("Sync enable \(key)") }
+            toast.dismiss()
+        }
+        for action in [actions.syncNow, actions.recheckAvailability] {
+            let before = toast.presentationCount
+            action()
+            try await wait("sync action") { toast.current?.kind == .warning }
+            guard toast.presentationCount == before + 1 else { throw Failure("Duplicate sync action toast") }
+            toast.dismiss()
+        }
+        let before = toast.presentationCount
+        actions.setEnabled(false)
+        try await wait("sync disabled") { persisted()?.isEnabled == false && sync.status.phase == .disabled }
+        actions.setEnabled(true)
+        actions.setEnabled(false)
+        try await pause()
+        guard toast.presentationCount == before, !sync.preferences.isEnabled else { throw Failure("Sync disable") }
+        actions.setEnabled(true)
+        try await wait("sync unavailable") { toast.current?.kind == .warning }
+        guard toast.presentationCount == before + 1, !sync.preferences.isEnabled, persisted()?.isEnabled == false
+        else { throw Failure("Sync preflight rollback") }
+        toast.dismiss()
+        print("PASS iCloud silent refresh, five silent disables, superseded enable, five rollbacks and two manual failures")
+    }
+
+    static func externalMCPFeedback(_ app: AppModel) async throws {
+        // A removed server makes both writes throw without opening a connection.
+        let toast = app.settingsToast
+        for tool in [nil, "fixture"] {
+            let before = toast.presentationCount
+            await MCPServerState.setEnabled(false, app: app, id: "removed", tool: tool)
+            guard toast.presentationCount == before else { throw Failure("MCP disable") }
+            await MCPServerState.setEnabled(true, app: app, id: "removed", tool: tool)
+            guard toast.presentationCount == before + 1, toast.current?.kind == .error else { throw Failure("MCP enable") }
+            toast.dismiss()
+        }
+        print("PASS external MCP server and tool write failures, silent disable and single enable error")
+    }
+
+    static func shortcutRefresh(_ app: AppModel) async throws {
+        var loads = 0
+        let before = app.settingsToast.presentationCount
+        let host = NSHostingView(rootView: CommandsAndAliasesSettingsView(app: app, selectedTab: .shortcut) {
+            loads += 1
+            throw Failure("offline")
+        }.frame(width: 708, height: 620))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 708, height: 620),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        try await wait("shortcut load") { loads > 0 }
+        let initial = loads
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        try await wait("shortcut reactivation") { loads > initial }
+        guard app.settingsToast.presentationCount == before else { throw Failure("Automatic shortcut feedback") }
+        print("PASS silent shortcut load and reactivation failures")
+    }
+
+    static func assertToastText(_ root: NSView, _ item: SettingsToastItem, style: String) throws {
+        func textFrame(_ id: String, _ value: String) throws -> CGRect {
+            guard let probe = views(NSView.self, root).first(where: { $0.accessibilityIdentifier() == id })
+            else { throw Failure("Missing text probe \(id)") }
+            let frame = probe.convert(probe.bounds, to: root)
+            let reference = NSHostingView(rootView: Text(value).textStyle(.resultPrimary).fixedSize()).fittingSize
+            guard abs(frame.width - reference.width) <= 1, abs(frame.height - reference.height) <= 1
+            else { throw Failure("\(id) \(frame) expected \(reference)") }
+            return frame
+        }
+        let message = ClipboardStatusToast.displayMessage(item.message, locale: Locale(identifier: "zh-Hans"))
+        let body = try textFrame("settings-toast-message-text", message)
+        let link = try textFrame("settings-toast-link-text", item.actionTitle ?? "")
+        let delta = abs(body.midY - link.midY)
+        guard delta <= 0.5, abs(body.height - link.height) <= 0.5 else { throw Failure("Text drift \(body) \(link)") }
+        print("TEXT \(style) \(TextStyle.resultPrimary.size) pt weight \(TextStyle.resultPrimary.weight) body=\(body) link=\(link) center delta=\(delta) pt")
+    }
+
+    /// Use the real Settings window with a synthetic login item. Never register or open System Settings.
+    static func feedback(_ app: AppModel) async throws {
+        guard #available(macOS 15, *), !SurfaceCompatibility.useMacOS14Compatibility else { return }
+        let toast = app.settingsToast
+        try await loginFeedback()
+        try await syncFeedback()
+        try await externalMCPFeedback(app)
+        try await shortcutRefresh(app)
+        let previous = app.settingsLoginItem
+        let appearance = app.preferences.appearance
+        defer {
+            app.settingsLoginItem = previous
+            app.preferences.appearance = appearance
+            app.hotKeyStatus = ""
+            toast.dismiss()
+        }
+        app.settingsRouter.selectTab(.general)
+        app.preferences.showDockIcon = false
+        for style in ["light", "dark"] {
+            let initialCount = toast.presentationCount
+            var opened = 0
+            app.preferences.appearance = style
+            app.settingsLoginItem = LaunchAtLoginModel(query: { .notRegistered }, write: { _ in .enabled },
+                                                       openSettings: { opened += 1 })
+            let window = SettingsWindow.make(app: app)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            window.appearance = NSAppearance(named: style == "dark" ? .darkAqua : .aqua)
+            let root = window.contentView!
+            let size = root.bounds.size
+            func snapshot(_ name: String) throws -> [Int] {
+                root.layoutSubtreeIfNeeded()
+                let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2),
+                    pixelsHigh: Int(size.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                    isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+                bitmap.size = size
+                // A 1× display otherwise upscales cached glyphs. Redraw only vector drawing
+                // layers for export, leaving pre-rendered symbols and artwork intact.
+                if window.backingScaleFactor < 2, let layer = root.layer {
+                    func redrawText(_ layer: CALayer) {
+                        if String(describing: Swift.type(of: layer)) == "CGDrawingLayer", layer.contentsScale < 2 {
+                            layer.contentsScale = 2
+                            layer.setNeedsDisplay()
+                            layer.displayIfNeeded()
+                        }
+                        layer.sublayers?.forEach { redrawText($0) }
+                    }
+                    redrawText(layer)
+                }
+                root.cacheDisplay(in: root.bounds, to: bitmap)
+                if let path = ProcessInfo.processInfo.environment["ASKY_FEEDBACK_IMAGES"] {
+                    try bitmap.representation(using: .png, properties: [:])!.write(
+                        to: URL(filePath: path).appending(path: "\(name)-\(style)@2x.png"))
+                }
+                let inset = Int(2 * (SettingsMetrics.sidebarWidth + 1 + SettingsMetrics.contentHorizontalPadding
+                                     + SettingsMetrics.rowHorizontalPadding - 1))
+                func red(_ x: Int, _ y: Int) -> CGFloat { bitmap.colorAt(x: x, y: y)!.redComponent }
+                let card = (0..<bitmap.pixelsHigh).filter { abs(red(inset, $0) - red(bitmap.pixelsWide - 10, $0)) > 0.015 }
+                // AppKit may host an offscreen window on a 1x screen. The 2x bitmap
+                // then contains two pixels for the native one-pixel divider.
+                let divider = Int(2 / window.backingScaleFactor)
+                let height = 6 * 112 + 5 * divider
+                guard let top = card.first, card.count > height else { throw Failure("Missing startup card \(name)") }
+                let rows = (0..<6).map { top + $0 * (112 + divider) }
+                guard card[height - 1] == top + height - 1, card[height] > top + height,
+                      rows.dropFirst().allSatisfy({ abs(red(inset + 6, $0 - 1) - red(inset, $0 - 1)) > 0.02 })
+                else { throw Failure("Unexpected startup card \(name) \(rows) \(card[height])") }
+                print("GEOMETRY \(style) \(name) @2x rows=\(rows) height=112 next=\(card[height])")
+                // Compare the thumb with the reference off switch directly above it.
+                let dock = rows[4] + 56
+                let login = rows[5] + 56
+                let right = bitmap.pixelsWide - 2 * Int(SettingsMetrics.contentHorizontalPadding + SettingsMetrics.rowHorizontalPadding)
+                let drift = (10...76).map { abs(red(right - $0, dock) - red(right - $0, login)) }.max()!
+                guard drift < 0.05 else { throw Failure("Login switch not visually off \(name) \(drift)") }
+                return rows + [card[height]]
+            }
+            root.layoutSubtreeIfNeeded()
+            try await wait("initial login query") { app.settingsLoginItem.status == .notRegistered }
+            try await pause(350)
+            let baseline = try snapshot("baseline")
+            let login = LaunchAtLoginModel(query: { .unknown }, write: { _ in throw Failure("offline") },
+                                           openSettings: { opened += 1 })
+            app.settingsLoginItem = login
+            login.refresh()
+            app.hotKeyStatus = L10n.text("组合键已被占用，请换一个")
+            try await wait("passive query") { login.status == .unknown }
+            NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+            try await pause(150)
+            guard toast.presentationCount == initialCount, toast.current == nil, try snapshot("clean") == baseline else { throw Failure("Passive login feedback") }
+            try await click("settings-launch-at-login", root)
+            try await wait("failed write") { login.pending == nil && toast.current?.kind == .error }
+            try await pause(350)
+            guard !login.isEnabled, toast.presentationCount == initialCount + 1, let item = toast.current,
+                  item.actionTitle == L10n.text("打开登录项设置"), try snapshot("error") == baseline,
+                  let action = views(NSView.self, root).first(where: { $0.accessibilityIdentifier() == "settings-toast-action-frame" }),
+                  let overlay = root.subviews.last else { throw Failure("Failed login rollback or geometry") }
+            try assertToastText(root, item, style: style)
+            let rect = action.convert(action.bounds, to: root)
+            let hit = root.hitTest(NSPoint(x: rect.midX, y: rect.midY))
+            guard hit === overlay || hit?.isDescendant(of: overlay) == true,
+                  overlay.hitTest(NSPoint(x: 2, y: rect.midY)) == nil else { throw Failure("Toast hit testing") }
+            let stale = toast.current!.id
+            try await click("settings-toast-action", root)
+            toast.performAction(id: stale)
+            guard opened == 1, toast.current == nil else { throw Failure("Action did not dismiss exactly once") }
+            let approval = LaunchAtLoginModel(query: { .requiresApproval }, write: { _ in .requiresApproval },
+                                              openSettings: { opened += 1 })
+            app.settingsLoginItem = approval
+            approval.refresh()
+            try await wait("approval query") { approval.status == .requiresApproval }
+            try await pause()
+            guard toast.current == nil else { throw Failure("Passive approval toast") }
+            try await click("settings-launch-at-login", root)
+            try await wait("requires approval") { toast.current?.kind == .warning && !approval.isEnabled }
+            try await pause(350)
+            guard try snapshot("approval") == baseline else { throw Failure("Approval shifted startup card") }
+            let replaced = toast.current!.id
+            toast.showError("fixture", duration: .milliseconds(100))
+            toast.performAction(id: replaced)
+            guard opened == 1, toast.current?.message == "fixture" else { throw Failure("Stale action") }
+            try await wait("auto dismissal") { toast.current == nil }
+            guard let recorder = views(HotKeyRecorderField.self, root).first(where: isDisplayed),
+                  !window.isVisible else { throw Failure("Missing offscreen recorder") }
+            let original = recorder.label
+            recorder.mouseDown(with: NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!)
+            recorder.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "j",
+                charactersIgnoringModifiers: "j", isARepeat: false, keyCode: 38)!)
+            try await pause(350)
+            guard recorder.label == original, let rejection = recorder.rejectedMessage, toast.current?.message == rejection,
+                  try snapshot("rejected-shortcut") == baseline else { throw Failure("Shortcut rejection") }
+            window.makeFirstResponder(nil)
+            toast.dismiss()
+            app.hotKeyStatus = ""
+            print("PASS \(style) 56 pt rows, delta 0.0 pt, passive, rollback, approval, hit testing and expiry")
+        }
     }
 
     /// Jump before the first preparation task can run, including a row below the viewport.
@@ -303,6 +578,7 @@ enum SettingsInteractionRegression {
         var states: [SettingsTab: SettingsPageScrollState] = [:]
         SettingsPageScrollState.didMount = { tab, state in states[tab ?? app.settingsRouter.selectedTab] = state }
         defer { SettingsPageScrollState.didMount = nil }
+        let initialCount = app.settingsToast.presentationCount
         try await tab(.about, app, root)
         for page in SettingsTab.allCases {
             states[page] = nil
@@ -339,6 +615,7 @@ enum SettingsInteractionRegression {
                     scroll.reflectScrolledClipView(scroll.contentView)
                 }
             }
+            guard app.settingsToast.presentationCount == initialCount else { throw Failure("Passive toast on \(page.id)") }
             print("TAB \(page.id) \(page.title) scroll=\(Int(travel)) fade=\(Int(fade)) title=\(title)")
         }
     }

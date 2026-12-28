@@ -362,7 +362,7 @@
 /* Notes folder connection */
 "连接备忘录" = "Connecter Notes";
 "刷新文件夹" = "Actualiser les dossiers";
-"打开自动化权限设置…" = "Ouvrir les réglages d’Automatisation";
+"打开自动化权限设置" = "Ouvrir les réglages d’Automatisation";
 
 "联网搜索" = "Recherche web";
 
@@ -774,7 +774,7 @@
 
 /* Login item authorization */
 "请在系统设置中允许 Asky 登录时启动。" = "Autorisez Asky à s’ouvrir à la session dans Réglages Système.";
-"打开登录项设置…" = "Ouvrir les réglages d’ouverture";
+"打开登录项设置" = "Ouvrir les réglages d’ouverture";
 "无法确认登录项状态，请在系统设置中检查。" = "Impossible de vérifier l’état d’ouverture à la session. Vérifiez dans Réglages Système.";
 
 /* Chat selection */
