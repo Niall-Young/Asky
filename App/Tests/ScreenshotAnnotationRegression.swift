@@ -1597,6 +1597,7 @@ private enum ScreenshotAnnotationRegression {
 
     private static func checkOverlayConcurrencyAndCleanup() async throws {
         final class OffscreenOverlayPanel: ScreenshotOverlayPanel {
+            override var isOffscreenTestPanel: Bool { true }
             var isOffscreenVisible = false
             var closedCount = 0
             var keyRequests = 0

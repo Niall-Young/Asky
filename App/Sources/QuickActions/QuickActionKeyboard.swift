@@ -84,6 +84,11 @@ final class QuickActionPanel: SurfacePanel {
 
     func show(keepingFocusOn target: NSRunningApplication?) {
         stopRouting()
+        guard WindowPresentation.prepareForPresentation() else {
+            // Preserve the inactive editor's appearance for offscreen rendering without a key tap.
+            syncActiveAppearance(true)
+            return
+        }
         guard let target else { showAsKey(); return }
         guard !target.isTerminated else { onBlur(); return }
         guard target.isActive else { showAsKey(); return }

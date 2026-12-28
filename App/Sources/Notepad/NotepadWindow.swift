@@ -98,7 +98,7 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
             hide(force: true)
             return
         }
-        if isVisible {
+        if !NSApp.isHidden && isVisible {
             hide()
         } else {
             show()
@@ -225,6 +225,7 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
     }
 
     private func presentPanel() {
+        guard WindowPresentation.prepareForPresentation() else { return }
         let panel = ensurePanel()
         WindowSurface.reconcile(panel)
         if panel.isMiniaturized {

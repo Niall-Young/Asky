@@ -1,6 +1,22 @@
+import Carbon.HIToolbox
 import Foundation
 import ScreenshotCore
 import ToolService
+
+// Never log a shortcut's keys, user-defined names, paths, IDs or arguments.
+extension ShortcutBindingID {
+    var diagnosticName: String {
+        switch self {
+        case .global(let slot): slot.rawValue
+        case .panel(.notepad): "notepad"
+        case .panel(.command(let id, _)) where ScreenshotCommand(rawValue: id) != nil: "screenshot"
+        case .panel: "panel"
+        case .quickAction: "quickAction"
+        case .settingsPage: "settings"
+        default: "other"
+        }
+    }
+}
 
 /// Owns all system registrations. The delegate supplies the action for each stable binding ID.
 @MainActor
@@ -24,6 +40,7 @@ final class HotKeyManager {
     func setPaused(_ paused: Bool) {
         guard isPaused != paused else { return }
         isPaused = paused
+        WindowDiagnostics.shared.record(paused ? "hotkeys-paused" : "hotkeys-resumed")
         if paused { app.voiceInputController.forceTeardown(); unregisterAll() } else { syncAll() }
     }
 
@@ -71,9 +88,21 @@ final class HotKeyManager {
                     self?.perform(id)
                 }
             } catch {
+                let status: String = switch error {
+                case HotKey.Failure.alreadyInUse:
+                    key.code == DoubleTapModifier.sentinelKeyCode ? "duplicate-modifier" : String(eventHotKeyExistsErr)
+                case HotKey.Failure.failed(let code): String(code)
+                default: "unknown"
+                }
+                WindowDiagnostics.shared.record("hotkey-registration-failed", extra: [
+                    ("binding", id.diagnosticName), ("status", status),
+                ])
                 errors[id] = L10n.text("组合键已被占用，请换一个")
             }
         }
+        WindowDiagnostics.shared.record("hotkeys-synced", extra: [
+            ("requested", "\(bindings.count)"), ("registered", "\(registered.count)"), ("errors", "\(errors.count)"),
+        ])
         publish(errors)
     }
 

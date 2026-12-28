@@ -259,6 +259,7 @@ final class ReminderBannerCenter {
     #if DEBUG
     /// Developer preview: two sample cards, no calendar or scheduler records.
     func showPreview() {
+        guard WindowPresentation.prepareForPresentation() else { return }
         show(ReminderBannerItem(source: NSLocalizedString("情境提醒", comment: "Reminder preview"), timeLabel: NSLocalizedString("15 分钟后", comment: "Reminder preview"),
                                 title: NSLocalizedString("产品讨论会", comment: "Reminder preview"), body: NSLocalizedString("14:30 – 15:30\n3 号会议室\n上次会议约定要带上新版原型，记得提前准备。", comment: "Reminder preview"),
                                 symbol: "calendar",

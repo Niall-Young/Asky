@@ -35,6 +35,7 @@ final class WindowDiagnostics: NSObject {
         var fields: [(String, String)] = [
             ("uptime", String(format: "%.3f", CACurrentMediaTime() - startTime)),
             ("appActive", NSApp.isActive ? "1" : "0"),
+            ("appHidden", NSApp.isHidden ? "1" : "0"),
         ]
         if let window {
             fields.append(("win", describe(window)))
