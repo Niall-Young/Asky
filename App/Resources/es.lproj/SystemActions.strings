@@ -1,6 +1,6 @@
 // System Actions localization strings.
 
-"搜索系统动作或关键词" = "Buscar acciones del sistema o palabras clave";
+"搜索系统动作或别名" = "Buscar acciones del sistema o alias";
 "启用系统动作" = "Activar acciones del sistema";
 "部分开关需要辅助功能权限" = "Algunos controles requieren permiso de Accesibilidad";
 "未找到匹配的系统动作" = "No se encontraron acciones del sistema coincidentes";

@@ -525,10 +525,10 @@
 "本机 AI 已断开，请重新连接" = "IA local desconectada. Reconecte para continuar.";
 "插件状态数据超过大小上限（%d KB）" = "Os dados de estado do plugin excedem o limite de tamanho (%d KB)";
 "搜索或读取用户的文本片段模板与展开内容" = "Pesquisar ou ler os modelos de fragmentos de texto do usuário e seu conteúdo expandido";
-"新建文本片段模板（支持占位符与可选展开关键词）" = "Criar um modelo de fragmento de texto (suporta espaços reservados e palavra-chave opcional)";
-"展开关键词：%@" = "Palavra-chave de expansão: %@";
-"展开关键词已被其他文本片段占用：%@" = "A palavra-chave de expansão já está em uso por outro fragmento: %@";
-"修改已有文本片段的名称、正文或关键词" = "Atualizar o nome, conteúdo ou palavra-chave de um fragmento existente";
+"新建文本片段模板（支持占位符与可选展开别名）" = "Criar um modelo de fragmento de texto (suporta espaços reservados e apelido opcional)";
+"展开别名：%@" = "Apelido de expansão: %@";
+"展开别名已被其他文本片段占用：%@" = "O apelido de expansão já está em uso por outro fragmento: %@";
+"修改已有文本片段的名称、正文或别名" = "Atualizar o nome, conteúdo ou apelido de um fragmento existente";
 "未找到指定的文本片段" = "O fragmento de texto especificado não foi encontrado";
 "名称：%@" = "Nome: %@";
 "删除指定的文本片段" = "Excluir o fragmento de texto especificado";
@@ -621,7 +621,7 @@
 "Asky 运行概况、各模块计数与近期使用统计" = "Visão geral de execução do Asky, contagens por módulo e uso recente";
 "Asky 运行状态" = "Status de execução do Asky";
 "会话：%@" = "Conversa: %@";
-"修改已有快速链接的名称、链接模板或关键词" = "Atualiza o nome, modelo ou palavra-chave de um link rápido existente";
+"修改已有快速链接的名称、链接模板或别名" = "Atualiza o nome, modelo ou apelido de um link rápido existente";
 "列出 Asky 中近期保存的 AI 对话会话列表" = "Lista as conversas de IA salvas recentemente no Asky";
 "列出 Asky 已安装的插件和技能" = "Liste os plugins e as habilidades instalados no Asky";
 "列出或按关键词搜索 Asky 内置记事本中的所有笔记" = "Lista ou pesquisa notas no Bloco de Notas integrado do Asky";
@@ -640,7 +640,7 @@
 "当前上下文不支持界面导航" = "A navegação de interface não está disponível no contexto atual";
 "当前没有可采集的普通应用窗口" = "Nenhuma janela de aplicativo padrão disponível para capturar";
 "快速链接模板无效或协议不受支持" = "Modelo de link rápido inválido ou esquema não suportado";
-"所有已保存的文本片段模板与关键词" = "Todos os modelos de trechos e palavras-chave salvos";
+"所有已保存的文本片段模板与别名" = "Todos os modelos de trechos e apelidos salvos";
 "所有已配置的快速链接模板" = "Todos os modelos de links rápidos configurados";
 "打开 Asky AI 对话" = "Abrir chat Asky AI";
 "打开 Asky AI 对话窗口，可指定新对话、已有会话或预填提问内容" = "Abre a janela do chat Asky AI com nova conversa, conversa existente ou prompt preenchido";

@@ -102,6 +102,47 @@ extension ScriptCommandsRegression {
 
     @Observable final class Visibility { var expanded = false }
 
+    private static func checkDialogKeys(_ app: AppModel) async throws {
+        let window = SettingsEditingWindow(contentRect: CGRect(x: 0, y: 0, width: 680, height: 580),
+                                           styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        var closed = false
+        let dialog = SettingsDialogOverlay(content: AnyView(ModelProfileEditorDialog(
+            app: app, initialProfileID: nil, onSaved: { _ in preconditionFailure() }, close: { closed = true })))
+        let root = window.contentView!
+        dialog.frame = root.bounds
+        root.addSubview(dialog)
+        _ = try await snapshot(window)
+        let fields = dialog.keyControls
+        let inputs = fields.filter { $0 is SettingsChoiceAnchorView || $0 is NSTextField }
+        precondition(inputs.first is SettingsChoiceAnchorView && inputs.last is NSTextField, "Dialog fields \(inputs)")
+        precondition(fields.filter { $0 is SettingsChoiceAnchorView }.count >= 2)
+        func send(_ code: UInt16, backwards: Bool = false) async throws {
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: backwards ? .shift : [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
+                isARepeat: false, keyCode: code)!
+            if SettingsChoicePresenter.shared.activeOverlay != nil { NSApp.sendEvent(event) }
+            else { window.sendEvent(event) }
+            try await Task.sleep(for: .milliseconds(80))
+            precondition(!closed && !window.isVisible && !NSApp.isActive)
+        }
+        precondition(window.makeFirstResponder(dialog))
+        for reverse in [false, true] {
+            let order = reverse ? Array(fields.dropLast().reversed()) : fields
+            for target in order {
+                try await send(48, backwards: reverse)
+                precondition(window.firstResponder === target || (target as? NSTextField)?.currentEditor() === window.firstResponder)
+            }
+        }
+        for _ in 0..<fields.firstIndex(of: inputs[0])! { try await send(48) }
+        try await send(49)
+        precondition(SettingsChoicePresenter.shared.activeOverlay != nil)
+        try await send(53)
+        try await Task.sleep(for: .milliseconds(300))
+        precondition(SettingsChoicePresenter.shared.activeOverlay == nil && window.firstResponder === inputs[0])
+    }
+
     private static func checkResize(_ scheme: ColorScheme) async throws -> [CGFloat] {
         let visibility = Visibility()
         let view = SettingsDialogCard {
@@ -137,9 +178,10 @@ extension ScriptCommandsRegression {
             image.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!.brightnessComponent
         }
         let left = Int(text.minX * 2), right = Int(text.maxX * 2)
+        let trailing = (field.placeholderAttributedString?.string ?? field.placeholderString) == "~" ? 88 : 32
         let reference = brightness(left - 32)
         guard let start = (left - 32..<left).first(where: { abs(brightness($0) - reference) > 0.08 }),
-              let end = (right..<right + 32).last(where: { abs(brightness($0) - reference) > 0.08 }) else {
+              let end = (right..<right + trailing).last(where: { abs(brightness($0) - reference) > 0.08 }) else {
             fatalError("Missing field stroke near \(text)")
         }
         return CGRect(x: CGFloat(start) / 2, y: text.minY, width: CGFloat(end + 1 - start) / 2, height: text.height)
@@ -514,6 +556,7 @@ extension ScriptCommandsRegression {
         app.preferences.quicklinks = [Quicklink(name: "项目文档", template: "https://example.com/docs", keyword: "docs")]
         var comparisons = [[NSBitmapImageRep]](), standard = [[NSBitmapImageRep]]()
         var defaults: [NSBitmapImageRep] = [], forms: [NSBitmapImageRep] = [], dialogs: [NSBitmapImageRep] = []
+        var focused: [NSBitmapImageRep] = [], expandedMenus: [NSBitmapImageRep] = []
         var pages = [[NSBitmapImageRep]](repeating: [], count: 6)
         for scheme in [ColorScheme.light, .dark] {
             NSApp.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
@@ -558,6 +601,24 @@ extension ScriptCommandsRegression {
                 let editor = form.editor!.enclosingScrollView!
                 precondition(abs(editor.convert(editor.bounds, to: root).maxY - viewport.maxY + 64) <= 1)
                 try await checkOtherColumns(model, scheme: scheme)
+                precondition(launcher.makeFirstResponder(form.editor))
+                for code: UInt16 in [48, 48, 49] {
+                    let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                        windowNumber: launcher.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
+                        isARepeat: false, keyCode: code)!
+                    precondition(FormKeyLoop.handle(key, in: launcher))
+                    let image = try await snapshot(launcher)
+                    if code == 48 && form.focus == .interpreter {
+                        precondition(launcher.firstResponder is SettingsChoiceAnchorView && choices(launcher).map(\.minX) == scriptX)
+                        focused.append(image)
+                    }
+                }
+                precondition(SettingsChoicePresenter.shared.activeOverlay?.model.isExpanded == true)
+                expandedMenus.append(try await snapshot(launcher))
+                SettingsChoicePresenter.shared.dismiss(animated: false)
+                precondition(frame("script-choose-directory", launcher).height == 28)
+                precondition(launcher.makeFirstResponder(form.editor))
+                try await checkDialogKeys(app)
             }
             form.draft.script = "#!/bin/sh\necho OK"
             _ = try await snapshot(launcher)
@@ -712,6 +773,8 @@ extension ScriptCommandsRegression {
             try save(comparisons, to: target.appending(path: "script-form-vs-launcher-progressive-blur-light-dark@2x.png"))
             try save(standard, to: target.appending(path: "script-form-scroll-fade-top-mid-bottom-light-dark@2x.png"))
             try save(standard, to: target.appending(path: "script-form-scroll-fade-standard-light-dark@2x.png"))
+            precondition(focused.count == 2 && expandedMenus.count == 2)
+            try save([focused, expandedMenus], to: target.appending(path: "script-form-unified-select-focus-and-folder@2x.png"))
             try save([forms], to: target.appending(path: "script-form-hug-btn-and-scrollbar-light-dark@2x.png"))
             try save([defaults, forms], to: target.appending(path: "script-form-right-bottom-testrun-light-dark@2x.png"))
             try save(pages, to: target.appending(path: "self-created-lists-right-menu-light-dark@2x.png"))

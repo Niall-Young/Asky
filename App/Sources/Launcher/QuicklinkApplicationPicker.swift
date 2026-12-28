@@ -63,7 +63,7 @@ final class QuicklinkApplicationMenu {
                 highlighted = next
                 scrollRevision &+= 1
             }
-        case 36, 76:
+        case 36, 76, 49:
             if !event.isARepeat, let highlighted, results.contains(where: { $0.id == highlighted }) {
                 choose(highlighted)
             }
@@ -78,7 +78,9 @@ struct QuicklinkApplicationPicker: View {
     let form: QuicklinkForm
     @Environment(\.formPickerOverlay) private var overlay
     @Environment(\.colorScheme) private var scheme
-    @State private var anchor = ChatBubbleAnchorBox()
+    @State private var anchor = SettingsChoiceAnchorBox()
+    @State private var focused = false
+    @Environment(\.isEnabled) private var enabled
     @State private var menu = QuicklinkApplicationMenu()
     @State private var apps: [(name: String, path: String)] = []
     @State private var defaultPath: String?
@@ -103,11 +105,16 @@ struct QuicklinkApplicationPicker: View {
                         .rotationEffect(.degrees(isOpen ? 180 : 0))
                 }
                 .font(.system(size: 14))
-                .settingsInputSurface(scheme: scheme, focused: isOpen)
+                .settingsInputSurface(scheme: scheme, focused: focused || isOpen)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.pressless)
-            .background(ChatBubbleAnchorReader(box: anchor).allowsHitTesting(false))
+            .background(SettingsChoiceAnchorReader(
+                box: anchor, titles: menu.options.map(\.title),
+                selectedIndex: menu.options.firstIndex { $0.id == form.applicationPath } ?? -1,
+                isMenuOpen: isOpen, onOpen: toggle, onSelect: { _ in }, onClose: { overlay?.dismiss() },
+                canFocus: enabled, focusChanged: { focused = $0 }
+            ).allowsHitTesting(false))
             .accessibilityIdentifier(pickerID)
             .accessibilityLabel(title)
             .accessibilityValue(name)
@@ -145,9 +152,10 @@ struct QuicklinkApplicationPicker: View {
     }
 
     private func toggle() {
-        guard let overlay, let rect = anchor.swiftUIFrameInWindow(),
+        guard let overlay, let view = anchor.view, let rect = view.resolveWindowPlacement()?.rect,
               let height = anchor.view?.window?.contentView?.bounds.height else { return }
         if isOpen { overlay.dismiss(); return }
+        view.window?.makeFirstResponder(view)
         let selected = form.applicationPath
         menu.open(selected: selected)
         let below = height - LauncherLayout.actionBarHeight - rect.maxY
@@ -160,7 +168,7 @@ struct QuicklinkApplicationPicker: View {
             overlay?.dismiss()
         }
         let menu = menu
-        overlay.toggle(id: pickerID, anchor: rect, preferredSize: size, onKeyDown: {
+        overlay.toggle(id: pickerID, anchor: rect, preferredSize: size, returnFocus: view, onKeyDown: {
             menu.handleKey($0, choose: choose)
         }) { [weak overlay, pickerID] in
             AnyView(QuicklinkApplicationList(menu: menu, selected: selected,

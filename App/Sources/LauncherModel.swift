@@ -1717,7 +1717,7 @@ final class LauncherModel {
         let draftContent = form.draft.content.trimmingCharacters(in: .whitespacesAndNewlines)
         var payloadLines: [String] = []
         if !draftName.isEmpty { payloadLines.append("当前草稿名称：\(draftName)") }
-        if !draftKeyword.isEmpty { payloadLines.append("当前草稿关键词：\(draftKeyword)") }
+        if !draftKeyword.isEmpty { payloadLines.append("当前草稿别名：\(draftKeyword)") }
         if !draftContent.isEmpty { payloadLines.append("当前草稿内容：\n\(String(draftContent.prefix(1_500)))") }
         let contextTitle: String? = !draftName.isEmpty
             ? draftName
@@ -1764,7 +1764,7 @@ final class LauncherModel {
                 return AgentCapabilityCatalog.tag(
                     for: .snippets,
                     contextTitle: String(snippet.name.prefix(32)),
-                    contextPayload: "名称：\(snippet.name)\n关键词：\(snippet.normalizedKeyword)\n内容：\n\(String(snippet.content.prefix(1_500)))"
+                    contextPayload: "名称：\(snippet.name)\n别名：\(snippet.normalizedKeyword)\n内容：\n\(String(snippet.content.prefix(1_500)))"
                 )
             }
             return AgentCapabilityCatalog.tag(for: .snippets)
@@ -1841,7 +1841,7 @@ final class LauncherModel {
                     return AgentCapabilityCatalog.tag(
                         for: .snippets,
                         contextTitle: String(snippet.name.prefix(32)),
-                        contextPayload: "名称：\(snippet.name)\n关键词：\(snippet.normalizedKeyword)\n内容：\n\(String(snippet.content.prefix(1_500)))"
+                        contextPayload: "名称：\(snippet.name)\n别名：\(snippet.normalizedKeyword)\n内容：\n\(String(snippet.content.prefix(1_500)))"
                     )
                 }
                 if Self.isQuicklinkKind(r.target.kind), app.settings.enabledSources.contains(.quicklinks),

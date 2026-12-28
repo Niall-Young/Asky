@@ -490,15 +490,8 @@ final class SettingsDialogOverlay: NSView {
     }
 
     func moveFocus(backwards: Bool) {
-        let controls = keyControls
-        guard !controls.isEmpty, let window else { return }
-        let responder: NSResponder? = (window.firstResponder as? NSTextView).flatMap {
-            $0.isFieldEditor ? $0.delegate as? NSResponder : $0
-        } ?? window.firstResponder
-        let current = controls.firstIndex { $0 === responder }
-        let next = current.map { ($0 + (backwards ? -1 : 1) + controls.count) % controls.count }
-            ?? (backwards ? controls.count - 1 : 0)
-        window.makeFirstResponder(controls[next])
+        guard let window else { return }
+        _ = FormKeyLoop.move(in: window, controls: keyControls, backwards: backwards)
     }
 
     var initialFocusControl: NSView? {
@@ -507,13 +500,6 @@ final class SettingsDialogOverlay: NSView {
     }
 
     var keyControls: [NSView] {
-        func collect(_ view: NSView) -> [NSView] {
-            if let editor = view as? NSTextView, editor.isEditable, !editor.isFieldEditor,
-               editor.acceptsFirstResponder, !editor.isHidden { return [editor] }
-            if view.acceptsFirstResponder, !view.isHidden,
-               let control = view as? NSControl, control.isEnabled { return [view] }
-            return view.subviews.flatMap(collect)
-        }
-        return collect(card)
+        FormKeyLoop.controls(in: card, includeControls: true)
     }
 }

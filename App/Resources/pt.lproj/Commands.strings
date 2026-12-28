@@ -13,12 +13,11 @@
 "例如：Linear 搜索、项目目录" = "ex. Busca Linear, Pasta de Projetos";
 "链接或路径" = "Link ou caminho";
 "选择路径…" = "Escolher caminho";
-"关键词（可选）" = "Palavra-chave (opcional)";
 "打开方式" = "Abrir com";
 "默认应用…" = "App padrão";
 "默认" = "Padrão";
 
-"应用别名" = "Aliases de aplicativos";
+"应用别名" = "Apelidos de aplicativos";
 "应用快捷键" = "Atalhos de aplicativos";
 "添加应用快捷键" = "Adicionar atalho de aplicativo";
 "编辑应用快捷键" = "Editar atalho de aplicativo";
@@ -28,5 +27,5 @@
 "快速链接已删除" = "Este link rápido foi excluído";
 "已创建快速链接" = "Link rápido criado";
 "已保存快速链接" = "Link rápido salvo";
-"此关键词已被使用，搜索时将显示多个结果" = "Esta palavra-chave já está em uso. A busca mostrará vários resultados.";
+"此别名已被使用，搜索时将显示多个结果" = "Este apelido já está em uso. A busca mostrará vários resultados.";
 "搜索词" = "Termo de pesquisa";

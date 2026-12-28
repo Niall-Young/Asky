@@ -46,7 +46,7 @@
 "停止" = "Arrêter";
 "停止生成" = "Arrêter la génération";
 "全选" = "Tout sélectionner";
-"关键词命令" = "Commande par mot-clé";
+"别名指令" = "Commande par alias";
 "关闭对话窗口" = "Fermer la fenêtre de discussion";
 "提升思考强度" = "Augmenter le niveau de réflexion";
 "降低思考强度" = "Réduire le niveau de réflexion";
@@ -481,7 +481,7 @@
 "清除搜索" = "Effacer la recherche";
 
 "指令与快捷键" = "Commandes et raccourcis";
-"恢复默认指令" = "Rétablir le mot-clé par défaut";
+"恢复默认指令" = "Rétablir l’alias par défaut";
 "恢复默认快捷键" = "Rétablir le raccourci par défaut";
 "搜索指令" = "Commandes de recherche";
 "搜索链接" = "Rechercher des liens";
@@ -834,14 +834,14 @@
 "查看和管理 Asky 使用的系统权限" = "Consultez et gérez les autorisations système d’Asky";
 "用别名或快捷键打开常用应用" = "Ouvrez vos apps préférées avec des alias ou des raccourcis";
 "用内置指令打开网站或在站内搜索" = "Ouvrez des sites ou lancez une recherche avec les commandes intégrées";
-"为启动器中的搜索功能设置关键词和快捷键" = "Définissez les mots-clés et raccourcis de recherche du lanceur";
+"为启动器中的搜索功能设置别名和快捷键" = "Définissez les alias et raccourcis de recherche du lanceur";
 "从启动器切换系统开关或执行常用操作" = "Modifiez les réglages système et lancez des actions depuis le lanceur";
 "从启动器直接打开 macOS 的各项系统设置" = "Accédez aux réglages système de macOS depuis le lanceur";
 "用别名或快捷键直达 Asky 的设置页面" = "Accédez aux réglages d’Asky avec des alias ou des raccourcis";
 "创建自定义链接，快速打开网页或发起搜索" = "Créez des liens pour ouvrir des pages ou lancer des recherches";
 "在启动器中搜索并运行 Mac 上的快捷指令" = "Recherchez et exécutez les raccourcis du Mac depuis le lanceur";
 "查找并复用之前复制的文字、图片和文件" = "Retrouvez et réutilisez les textes, images et fichiers copiés";
-"输入简短的关键词，自动展开常用文本" = "Transformez des mots-clés courts en textes fréquents";
+"输入简短的别名，自动展开常用文本" = "Transformez des alias courts en textes fréquents";
 "拾取屏幕上的颜色，按指定格式复制色值" = "Prélevez une couleur à l’écran et copiez sa valeur au format choisi";
 "在启动器中搜索网页、书签、已打开的标签页和历史记录" = "Recherchez sur le Web, dans les favoris, les onglets ouverts et l’historique depuis le lanceur";
 "搜索 Mac 上的文件和文件夹，选择要索引的目录" = "Recherchez des fichiers sur le Mac et choisissez les dossiers à indexer";
@@ -856,7 +856,7 @@
 "让外部客户端连接 Asky，并管理各自的访问权限" = "Connectez des clients externes à Asky et gérez leurs accès";
 "安装和更新插件，为 Asky 添加新功能" = "Installez, mettez à jour et gérez les extensions d’Asky";
 "导出选定的设置，或从备份中恢复" = "Exportez les réglages choisis ou restaurez-les depuis une sauvegarde";
-"管理此插件的指令、关键词和快捷键" = "Gérez les commandes, mots-clés et raccourcis de cette extension";
+"管理此插件的指令、别名和快捷键" = "Gérez les commandes, alias et raccourcis de cette extension";
 
 /* Onboarding */
 "搜索、剪贴板与 AI，一个快捷键呼出" = "Recherche, presse-papiers et IA en un seul raccourci";
@@ -1015,7 +1015,7 @@
 "指令与别名" = "Commandes et alias";
 "剪贴板历史保留、隐私排除与搜索指令" = "Conservation de l'historique, exclusions et commandes de recherche";
 "搜索指令、内置网站指令、应用与快捷指令别名" = "Commandes de recherche, sites intégrés et alias d'apps";
-"终端触发指令、执行终端与默认工作目录" = "Mot-clé du terminal, application et répertoire de travail";
+"终端触发指令、执行终端与默认工作目录" = "Commande du terminal, application et répertoire de travail";
 "功能插件的安装、更新与配置" = "Installer, mettre à jour et configurer les extensions utilitaires";
 "搜索设置…" = "Rechercher";
 "未找到匹配的设置" = "Aucun réglage correspondant";
@@ -1030,10 +1030,9 @@
 "管理文本片段" = "Gérer les extraits";
 "搜索文本片段" = "Rechercher des extraits";
 "没有匹配的文本片段" = "Aucun extrait correspondant";
-"关键词" = "Mot-clé";
-"关键词不能包含空格" = "Le mot-clé ne peut pas contenir d'espaces";
-"关键词不能超过 %d 个字符" = "Le mot-clé ne peut pas dépasser %d caractères";
-"该关键词已被其他文本片段使用" = "Ce mot-clé est déjà utilisé par un autre extrait";
+"别名不能包含空格" = "L’alias ne peut pas contenir d'espaces";
+"别名不能超过 %d 个字符" = "L’alias ne peut pas dépasser %d caractères";
+"该别名已被其他文本片段使用" = "Cet alias est déjà utilisé par un autre extrait";
 
 "系统动作" = "Actions système";
 "已启用 %d 项" = "%d activées";
@@ -1069,7 +1068,7 @@
 "配置文件内容校验未通过：%@" = "La validation de la configuration a échoué : %@";
 "写入配置失败，已自动回滚至导入前状态：%@" = "Échec de l'enregistrement de la configuration ; retour à l'état précédent : %@";
 "启动器 %@\n附加自定义快捷键 %d 项" = "Lanceur %@\n%d raccourcis personnalisés";
-"自定义关键词 %d 项\n别名 %d 项" = "%d mots-clés personnalisés\n%d alias";
+"自定义指令 %d 项\n别名 %d 项" = "%d commandes personnalisées\n%d alias";
 "%d 项快速链接" = "%d liens rapides";
 "%d 项文本片段" = "%d extraits de texte";
 "已开启" = "Activé";
@@ -1809,7 +1808,7 @@
 "无法处理录音，请重试" = "Impossible de traiter l’enregistrement. Réessayez";
 "长期记忆" = "Mémoire à long terme";
 "快捷脚本" = "Commandes de script";
-"通过关键词或快捷键运行本机脚本" = "Lancez des scripts locaux avec un mot-clé ou un raccourci clavier";
+"通过别名或快捷键运行本机脚本" = "Lancez des scripts locaux avec un alias ou un raccourci clavier";
 "搜索快捷脚本" = "Rechercher des commandes de script";
 "暂无启用的快捷脚本" = "Aucune commande de script activée";
 "新建快捷脚本" = "Nouvelle commande de script";

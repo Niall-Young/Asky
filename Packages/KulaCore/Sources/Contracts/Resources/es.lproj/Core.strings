@@ -525,10 +525,10 @@
 "本机 AI 已断开，请重新连接" = "IA local desconectada. Vuelve a conectarte.";
 "插件状态数据超过大小上限（%d KB）" = "Los datos de estado del complemento superan el límite de tamaño (%d KB)";
 "搜索或读取用户的文本片段模板与展开内容" = "Buscar o leer las plantillas de fragmentos de texto del usuario y su contenido expandido";
-"新建文本片段模板（支持占位符与可选展开关键词）" = "Crear una plantilla de fragmento de texto (admite marcadores y palabra clave opcional)";
-"展开关键词：%@" = "Palabra clave de expansión: %@";
-"展开关键词已被其他文本片段占用：%@" = "La palabra clave de expansión ya está en uso por otro fragmento: %@";
-"修改已有文本片段的名称、正文或关键词" = "Actualizar el nombre, contenido o palabra clave de un fragmento existente";
+"新建文本片段模板（支持占位符与可选展开别名）" = "Crear una plantilla de fragmento de texto (admite marcadores y alias opcional)";
+"展开别名：%@" = "Alias de expansión: %@";
+"展开别名已被其他文本片段占用：%@" = "El alias de expansión ya está en uso por otro fragmento: %@";
+"修改已有文本片段的名称、正文或别名" = "Actualizar el nombre, contenido o alias de un fragmento existente";
 "未找到指定的文本片段" = "No se encontró el fragmento de texto especificado";
 "名称：%@" = "Nombre: %@";
 "删除指定的文本片段" = "Eliminar el fragmento de texto especificado";
@@ -621,7 +621,7 @@
 "Asky 运行概况、各模块计数与近期使用统计" = "Resumen de ejecución de Asky, recuentos por módulo y estadísticas recientes";
 "Asky 运行状态" = "Estado de ejecución de Asky";
 "会话：%@" = "Conversación: %@";
-"修改已有快速链接的名称、链接模板或关键词" = "Actualiza el nombre, plantilla o palabra clave de un enlace rápido";
+"修改已有快速链接的名称、链接模板或别名" = "Actualiza el nombre, plantilla o alias de un enlace rápido";
 "列出 Asky 中近期保存的 AI 对话会话列表" = "Lista las conversaciones de IA guardadas recientemente en Asky";
 "列出 Asky 已安装的插件和技能" = "Lista los complementos y habilidades instalados en Asky";
 "列出或按关键词搜索 Asky 内置记事本中的所有笔记" = "Lista o busca notas en el Bloc de notas integrado de Asky";
@@ -640,7 +640,7 @@
 "当前上下文不支持界面导航" = "La navegación de interfaz no está disponible en el contexto actual";
 "当前没有可采集的普通应用窗口" = "No hay ventanas de aplicaciones estándar disponibles para capturar";
 "快速链接模板无效或协议不受支持" = "Plantilla de enlace rápido no válida o esquema no compatible";
-"所有已保存的文本片段模板与关键词" = "Todas las plantillas de fragmentos y palabras clave guardadas";
+"所有已保存的文本片段模板与别名" = "Todas las plantillas de fragmentos y alias guardados";
 "所有已配置的快速链接模板" = "Todas las plantillas de enlaces rápidos configuradas";
 "打开 Asky AI 对话" = "Abrir chat de Asky AI";
 "打开 Asky AI 对话窗口，可指定新对话、已有会话或预填提问内容" = "Abre la ventana de chat de Asky AI con una conversación nueva, existente o consulta prellenada";

@@ -14,7 +14,7 @@ private enum LauncherFormRegression {
         Task { @MainActor in
             do {
                 try await check()
-                print("PASS: launcher forms in both appearances")
+                print("PASS: launcher forms in both appearances, system Keychain operations=0")
                 exit(0)
             } catch {
                 print(error)
@@ -62,6 +62,7 @@ private enum LauncherFormRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
+        precondition(app.keychain.isIsolated)
         let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
         let manifest = try JSONDecoder().decode(PluginManifest.self, from: Data(contentsOf:
             URL(filePath: "examples/plugins/studio/asky-plugin.json")))
@@ -111,6 +112,51 @@ private enum LauncherFormRegression {
                 .background(LinearGradient(colors: backdrop, startPoint: .leading, endPoint: .trailing),
                             in: RoundedRectangle(cornerRadius: LauncherLayout.shellCornerRadius, style: .circular)))
             panel.contentView = view
+            panel.editingForm = true
+            panel.onActionKey = { model.activeForm?.handle($0, model: model) == true }
+            func key(_ code: Int, _ modifiers: NSEvent.ModifierFlags = []) async throws {
+                let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+                    windowNumber: panel.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
+                    isARepeat: false, keyCode: UInt16(code))!
+                if SettingsChoicePresenter.shared.activeOverlay != nil || FormPickerOverlayController.active != nil {
+                    NSApp.sendEvent(event)
+                } else {
+                    panel.sendEvent(event)
+                }
+                try await Task.sleep(for: .milliseconds(90))
+                precondition(!panel.isVisible && !NSApp.isActive && model.activeForm != nil)
+            }
+            func tour(_ start: NSTextView, prompts: [String]) async throws {
+                precondition(panel.makeFirstResponder(start))
+                try await Task.sleep(for: .milliseconds(90))
+                for reverse in [false, true] {
+                    let order = reverse ? Array(prompts.reversed()) : prompts
+                    for prompt in order + ["editor"] {
+                        try await key(kVK_Tab, reverse ? .shift : [])
+                        let responder = panel.firstResponder
+                        if prompt == "editor" {
+                            precondition(responder === start, "Expected multiline editor, got \(String(describing: responder))")
+                        } else if prompt == "choice" {
+                            precondition(responder is SettingsChoiceAnchorView, "Missing application picker")
+                        } else {
+                            let field = (responder as? NSTextView)?.delegate as? NSTextField
+                            let actual = field?.placeholderAttributedString?.string ?? field?.placeholderString
+                            precondition(actual == prompt, "Expected \(prompt), got \(String(describing: actual))")
+                        }
+                        if prompt != "editor" {
+                            let control = (responder as? SettingsChoiceAnchorView) as NSView?
+                                ?? ((responder as? NSTextView)?.delegate as? NSTextField)
+                            guard let control else { fatalError("Missing focused control") }
+                            let frame = control.convert(control.bounds, to: nil)
+                            let halfHeight = max(frame.height, SettingsMetrics.controlHeight) / 2
+                            let shell = panel.contentLayoutRect
+                            precondition(frame.midY - halfHeight >= shell.minY + LauncherLayout.actionBarHeight &&
+                                         frame.midY + halfHeight <= shell.maxY - LauncherLayout.secondaryHeaderHeight,
+                                         "Tab reverse=\(reverse) \(prompt) under chrome: \(frame) in \(shell)")
+                        }
+                    }
+                }
+            }
             func capture(_ name: String) async throws {
                 view.layoutSubtreeIfNeeded()
                 try await Task.sleep(for: .milliseconds(150))
@@ -150,7 +196,7 @@ private enum LauncherFormRegression {
             }
 
             func tokenButton(in parent: NSView) -> SettingsChoiceAnchorView? {
-                if let trigger = parent as? SettingsChoiceAnchorView { return trigger }
+                if let trigger = parent as? SettingsChoiceAnchorView, !trigger.canFocus { return trigger }
                 for child in parent.subviews {
                     if let trigger = tokenButton(in: child) { return trigger }
                 }
@@ -204,6 +250,44 @@ private enum LauncherFormRegression {
             precondition(press(kVK_Escape) && model.activeForm == nil)
             model.activeForm = .script(ScriptForm(app: app, direct: false))
             try await capture("script")
+            guard case .script(let active) = model.activeForm, let codeEditor = active.editor else { fatalError("Script editor") }
+            active.draft.title = "Test"
+            active.draft.script = "echo ok"
+            active.draft.argumentPlaceholder = "value"
+            try await Task.sleep(for: .milliseconds(150))
+            let prompts = [L10n.text("名称"), "choice", "choice", L10n.text("别名"),
+                           L10n.text("例如：输入要解析的网址"), "~", L10n.text("可选，仅在试跑时传入")]
+            try await tour(codeEditor, prompts: prompts)
+            active.draft.script = "#!/bin/sh\necho ok"
+            try await Task.sleep(for: .milliseconds(120))
+            var shebangPrompts = prompts
+            shebangPrompts.remove(at: 1)
+            try await tour(codeEditor, prompts: shebangPrompts)
+            active.draft.script = "echo ok"
+            try await Task.sleep(for: .milliseconds(120))
+            try await key(kVK_Tab)
+            try await key(kVK_Tab)
+            let interpreter = panel.firstResponder as! SettingsChoiceAnchorView
+            precondition(active.focus == .interpreter)
+            try await key(kVK_Space)
+            precondition(picker.activeOverlay?.model.selectedIndex == 0)
+            try await key(kVK_DownArrow)
+            try await key(kVK_Return)
+            try await Task.sleep(for: .milliseconds(320))
+            precondition(active.draft.interpreter == .bash && panel.firstResponder === interpreter)
+            try await key(kVK_Tab)
+            let output = panel.firstResponder as! SettingsChoiceAnchorView
+            precondition(active.focus == .output && output !== interpreter)
+            try await key(kVK_Return)
+            precondition(picker.activeOverlay != nil)
+            try await key(kVK_Escape)
+            try await Task.sleep(for: .milliseconds(320))
+            precondition(panel.firstResponder === output && picker.activeOverlay == nil)
+            try await key(kVK_DownArrow)
+            try await key(kVK_DownArrow)
+            try await key(kVK_Space)
+            try await Task.sleep(for: .milliseconds(320))
+            precondition(active.draft.outputMode == .previewPanel && panel.firstResponder === output)
             let scriptSubmit = footerFrame("launcher-form-submit")
             precondition(scriptSubmit.maxX == snippetSubmit.maxX)
             precondition(press(kVK_Escape) && model.activeForm == nil)
@@ -330,6 +414,26 @@ private enum LauncherFormRegression {
             precondition(press(kVK_Return, .command) && link.attemptedSave && model.activeForm != nil)
             try await capture("quicklink-errors")
             guard let linkEditor = link.editor else { throw CocoaError(.coderValueNotFound) }
+            try await tour(linkEditor, prompts: [L10n.text("例如：Linear 搜索、项目目录", table: .commands),
+                "choice", L10n.text("不能包含空格，不区分大小写。", table: .commands), L10n.text("输入或选择标签", table: .snippets)])
+            try await key(kVK_Tab)
+            try await key(kVK_Tab)
+            let application = panel.firstResponder as! SettingsChoiceAnchorView
+            try await key(kVK_Space)
+            precondition(FormPickerOverlayController.active?.isOpen("quicklink-application") == true)
+            try await key(kVK_DownArrow)
+            try await key(kVK_Return)
+            precondition(FormPickerOverlayController.active == nil, "App menu stayed open after Return")
+            precondition(panel.firstResponder === application, "After Return: \(String(describing: panel.firstResponder)) vs \(application)")
+            if application.itemTitles.count > 1 { precondition(!link.applicationPath.isEmpty) }
+            try await key(kVK_UpArrow)
+            precondition(FormPickerOverlayController.active?.isOpen("quicklink-application") == true)
+            try await key(kVK_Escape)
+            precondition(FormPickerOverlayController.active == nil, "App menu stayed open after Escape")
+            precondition(panel.firstResponder === application, "After Escape: \(String(describing: panel.firstResponder)) vs \(application)")
+            link.applicationPath = ""
+            panel.makeFirstResponder(linkEditor)
+            try await Task.sleep(for: .milliseconds(100))
             link.pasteClipboard(" \thttps://example.com/?q=\r\n")
             link.insert("{query}")
             precondition(link.template == "https://example.com/?q={query}" && link.templateError == nil)
@@ -529,27 +633,27 @@ private enum LauncherFormRegression {
             }
         }
         script.draft.script = "echo OK"
-        checkTabOrder([.name, .interpreter, .output, .keyword, .hint, .directory])
+        checkTabOrder([.name, .interpreter, .output, .alias, .hint, .directory])
         script.draft.script = "#!/bin/sh\necho OK"
-        checkTabOrder([.name, .output, .keyword, .hint, .directory])
+        checkTabOrder([.name, .output, .alias, .hint, .directory])
         script.draft.argumentPlaceholder = "Value"
         script.draft.script = "#!/usr/bin/env python3\nimport sys\nprint(sys.argv[1])"
-        checkTabOrder([.name, .output, .keyword, .hint, .directory, .argument])
+        checkTabOrder([.name, .output, .alias, .hint, .directory, .argument])
         script.draft.script = #"printf '%s' "$1""#
-        checkTabOrder([.name, .interpreter, .output, .keyword, .hint, .directory, .argument])
+        checkTabOrder([.name, .interpreter, .output, .alias, .hint, .directory, .argument])
         script.argument = "a & b"
         script.test()
         for _ in 0..<100 where script.testing { try await Task.sleep(for: .milliseconds(50)) }
         precondition(script.output == "a & b" && app.scriptCommands.isEmpty)
-        script.keyword = "bad keyword"
+        script.alias = "bad keyword"
         precondition(press(kVK_Return, .command) && script.error != nil && app.scriptCommands.isEmpty)
-        script.keyword = "scriptdraft"
+        script.alias = "scriptdraft"
         precondition(press(kVK_Return, .command) && model.activeForm == nil && model.query == "scrc" && dismissed == 10)
         guard let savedScript = app.scriptCommands.first else { throw CocoaError(.coderValueNotFound) }
         precondition(app.preferences.scriptAliases[savedScript.id.uuidString] == "scriptdraft")
         let direct = ScriptForm(app: app, editing: savedScript, direct: true)
         model.activeForm = .script(direct)
-        precondition(direct.argument.isEmpty && direct.keyword == "scriptdraft")
+        precondition(direct.argument.isEmpty && direct.alias == "scriptdraft")
         var changed = savedScript
         changed.script = "#!/opt/local/bin/lua -v\nprint(42)"
         try app.scriptStore.upsert(changed)

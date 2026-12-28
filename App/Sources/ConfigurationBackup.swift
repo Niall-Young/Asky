@@ -1106,7 +1106,7 @@ enum ConfigurationBackupService {
                 let count = prefs.localShortcuts.count + (prefs.menuSearchHotKey == nil ? 0 : 1)
                 detail = L10n.format("启动器 %@\n附加自定义快捷键 %d 项", prefs.hotKeyLabel, count)
             case .commands:
-                detail = L10n.format("自定义关键词 %d 项\n别名 %d 项", prefs.commandKeywords.count,
+                detail = L10n.format("自定义指令 %d 项\n别名 %d 项", prefs.commandKeywords.count,
                                      prefs.aliases.count + prefs.systemActionAliases.count)
             case .quicklinks: detail = L10n.format("%d 项快速链接", prefs.quicklinks.count)
             case .scriptCommands: detail = L10n.format("%d 项", backup.scriptCommands?.count ?? 0)

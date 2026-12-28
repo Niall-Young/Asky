@@ -373,7 +373,7 @@ extension LauncherModel {
         case "keyword-match", "quicklink-keyword-match", "launcher-alias", "terminal-command": return true
         case "snippet": return result.score >= 1000
         case SettingsPageCommands.resultKind: trigger = app.preferences.settingsPageAliases[id]
-        case "script": trigger = app.preferences.scriptAliases[id]
+        case "script": trigger = app.preferences.scriptAlias(for: id)
         case "search-command": trigger = app.commandKeyword(id)
         case "plugin-command": trigger = pluginCommands.first { $0.id == id }?.command.keyword
         case SystemSettingsLauncherDomain.resultKind: trigger = app.preferences.systemSettingAliases[id]
@@ -385,7 +385,7 @@ extension LauncherModel {
 
     func keyword(for result: SearchResult) -> String? {
         guard result.source == .keyword else { return nil }
-        if result.target.kind == "script" { return app.preferences.scriptAliases[result.target.identifier] }
+        if result.target.kind == "script" { return app.preferences.scriptAlias(for: result.target.identifier) }
         if result.target.kind == "application-menu-item"
             || result.target.kind == "application-menu-permission"
             || result.target.kind == AICapabilitiesLauncherDomain.targetKind {
@@ -439,7 +439,7 @@ extension LauncherModel {
     func commandTag(for result: SearchResult) -> String? {
         let kind = result.target.kind
         let id = result.target.identifier
-        if kind == "script" { return scriptScope == nil ? app.preferences.scriptAliases[id] : nil }
+        if kind == "script" { return scriptScope == nil ? app.preferences.scriptAlias(for: id) : nil }
         if kind == "quicklink-expanded"
             || kind == "application-menu-item"
             || kind == "application-menu-permission"

@@ -22,13 +22,13 @@ struct CommandCoordinator {
             return nil
         }
         guard !value.contains(where: \.isWhitespace) else {
-            return NSLocalizedString("指令不能为空或包含空格。", comment: "")
+            return NSLocalizedString("别名不能包含空格", comment: "")
         }
         // Text expansion runs without a result picker, so only snippets compete with each other.
         if case .snippet(let id) = owner, app.snippets.contains(where: {
             $0.id != id && $0.normalizedKeyword.caseInsensitiveCompare(value) == .orderedSame
         }) {
-            return NSLocalizedString("该关键词已被其他文本片段使用", comment: "")
+            return NSLocalizedString("该别名已被其他文本片段使用", comment: "")
         }
         return nil
     }

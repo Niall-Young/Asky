@@ -198,13 +198,13 @@ struct QuicklinkEditor: View {
                 }
                 QuicklinkApplicationPicker(model: model, form: form)
                 VStack(alignment: .leading, spacing: 6) {
-                    LauncherEditorField(title: L10n.text("关键词（可选）", table: .commands),
+                    LauncherEditorField(title: L10n.text("别名"),
                                         prompt: L10n.text("不能包含空格，不区分大小写。", table: .commands),
                                         text: $form.keyword, focus: $focus, index: "keyword")
                     if let error = form.keywordError(model.app) {
                         errorLabel(error)
                     } else if model.app.commandCoordinator.isSharedQuicklinkKeyword(form.keyword, excluding: form.id) {
-                        Text(L10n.text("此关键词已被使用，搜索时将显示多个结果", table: .commands))
+                        Text(L10n.text("此别名已被使用，搜索时将显示多个结果", table: .commands))
                             .font(.system(size: 12)).foregroundStyle(ThemeColor.kTextSubtle)
                     }
                 }

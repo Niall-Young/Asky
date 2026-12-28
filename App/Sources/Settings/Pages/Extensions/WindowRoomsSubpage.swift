@@ -179,10 +179,10 @@ struct WindowRoomSettingsRow: View {
             } controls: {
                 SettingsButton(NSLocalizedString("恢复", comment: ""), action: onRestore)
                     .disabled(!enabled || room.items.isEmpty)
-                SettingsKeywordField(
-                    placeholder: L10n.text("关键词"), accessibilityLabel: room.name + " " + L10n.text("关键词"),
+                SettingsAliasField(
+                    placeholder: L10n.text("别名"), accessibilityLabel: room.name + " " + L10n.text("别名"),
                     identifier: "room-keyword-" + room.id.uuidString, initialValue: room.keyword ?? "",
-                    width: SettingsMetrics.keywordInputWidth, focus: $keywordFocus, focusValue: room.id
+                    width: SettingsMetrics.aliasInputWidth, focus: $keywordFocus, focusValue: room.id
                 ) { value in
                     app.commandCoordinator.saveWindowRoomKeyword(value, for: room.id)
                 }

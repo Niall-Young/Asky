@@ -185,7 +185,7 @@ struct SnippetFormView: View {
             Field("body", "group", "", children: body),
             Field("properties", "group", "", children: [
                 Field("name", "text", L10n.text("名称"), prompt: L10n.text("例如：邮件签名", table: .snippets)),
-                Field("keyword", "text", L10n.text("关键词"), prompt: L10n.text("可选，例如 ;sig 或 //date", table: .snippets)),
+                Field("keyword", "text", L10n.text("别名"), prompt: L10n.text("可选，例如 ;sig 或 //date", table: .snippets)),
                 Field("extra.category", "combo", L10n.text("分类", table: .snippets),
                       prompt: L10n.text("输入或选择标签", table: .snippets), options: tagOptions)
             ])

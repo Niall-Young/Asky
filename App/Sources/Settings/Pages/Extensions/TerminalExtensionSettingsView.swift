@@ -22,10 +22,10 @@ struct TerminalExtensionSettingsView: View {
                             .settingsListIcon()
                         Text(NSLocalizedString("触发指令", comment: "")).settingsRowTitle()
                     } controls: {
-                        SettingsKeywordField(
+                        SettingsAliasField(
                             placeholder: LauncherInputState.defaultTerminalKeyword, accessibilityLabel: L10n.text("触发指令"),
                             identifier: "terminal-keyword", initialValue: app.settings.terminalCommandKeyword,
-                            width: SettingsMetrics.keywordInputWidth, onErrorChange: { keywordError = $0 },
+                            width: SettingsMetrics.aliasInputWidth, onErrorChange: { keywordError = $0 },
                             focus: $focus, focusValue: "terminal"
                         ) { raw in
                             let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)

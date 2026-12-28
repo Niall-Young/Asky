@@ -2,7 +2,7 @@
 "macOS 系统设置面板直达与全局快捷键" = "Acceso directo y atajos globales para los paneles de Ajustes del Sistema de macOS";
 "启用系统设置" = "Activar Ajustes del Sistema";
 "打开系统设置面板" = "Abrir comandos de Ajustes del Sistema";
-"搜索系统设置项或关键词" = "Buscar ajustes del sistema o palabras clave";
+"搜索系统设置项或别名" = "Buscar ajustes del sistema o alias";
 "未找到匹配的系统设置项" = "No se encontraron ajustes del sistema coincidentes";
 "暂无启用的系统设置项" = "No hay ajustes del sistema activados";
 "在启动器中显示此系统设置项" = "Mostrar este panel de Ajustes del Sistema en el lanzador";

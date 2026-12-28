@@ -278,11 +278,11 @@ struct WindowCommandSettingsRow: View {
                     .settingsListIcon()
                 Text(title).lineLimit(1).help(title)
             } controls: {
-                SettingsKeywordField(
+                SettingsAliasField(
                     placeholder: L10n.text("别名"), accessibilityLabel: L10n.text("别名"),
                     identifier: "window-command-alias-" + command.id.rawValue,
                     initialValue: app.preferences.windowCommandAlias(command.id),
-                    width: SettingsMetrics.keywordInputWidth, focus: aliasFocus, focusValue: command.id
+                    width: SettingsMetrics.aliasInputWidth, focus: aliasFocus, focusValue: command.id
                 ) { app.commandCoordinator.saveAlias($0, for: .windowCommand(command.id.rawValue)) }
                 .disabled(!featureEnabled || !showsInLauncher || !isVisible)
                 .opacity((featureEnabled && showsInLauncher && isVisible) ? 1 : 0.45)

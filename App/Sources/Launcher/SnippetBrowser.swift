@@ -53,7 +53,7 @@ struct SnippetBrowser: View {
 
     func metadata(_ snippet: Snippet) -> [PluginPage.Metadata] {
         let defaults: [PluginPage.Metadata] = [
-            .init(label: "名称", source: "name"), .init(label: "关键词", source: "keyword"),
+            .init(label: "名称", source: "name"), .init(label: "别名", source: "keyword"),
             .init(label: "分类", source: "extra.category"),
             .init(label: "快捷键", source: "shortcut", keycap: true), .init(label: "字符数", source: "length"),
             .init(label: "修改时间", source: "updated")

@@ -150,7 +150,7 @@ public struct SnippetsCreateTool: ToolAdapter {
     public var definition: ToolDefinition {
         ToolDefinition(
             name: "snippets_create",
-            summary: CoreLocalization.text("新建文本片段模板（支持占位符与可选展开关键词）"),
+            summary: CoreLocalization.text("新建文本片段模板（支持占位符与可选展开别名）"),
             inputSchema: Args.schema([
                 "name": Args.stringProp,
                 "content": Args.stringProp,
@@ -170,7 +170,7 @@ public struct SnippetsCreateTool: ToolAdapter {
         let keyword = (try Args.string(a["keyword"], "keyword", required: false)) ?? ""
         var changes = [String(content.prefix(120))]
         if !keyword.isEmpty {
-            changes.append(CoreLocalization.format("展开关键词：%@", keyword))
+            changes.append(CoreLocalization.format("展开别名：%@", keyword))
         }
         return ConfirmationPreview(target: name, changes: changes)
     }
@@ -182,7 +182,7 @@ public struct SnippetsCreateTool: ToolAdapter {
         let snippetStore = SnippetStore(config.store)
         if !keyword.isEmpty,
            snippetStore.all().contains(where: { $0.normalizedKeyword.caseInsensitiveCompare(keyword) == .orderedSame }) {
-            throw ToolError(.conflict, CoreLocalization.format("展开关键词已被其他文本片段占用：%@", keyword))
+            throw ToolError(.conflict, CoreLocalization.format("展开别名已被其他文本片段占用：%@", keyword))
         }
         let item = Snippet(name: name, content: content, keyword: keyword, enabled: true)
         snippetStore.upsert(item)
@@ -220,7 +220,7 @@ public struct SnippetsUpdateTool: ToolAdapter {
     public var definition: ToolDefinition {
         ToolDefinition(
             name: "snippets_update",
-            summary: CoreLocalization.text("修改已有文本片段的名称、正文或关键词"),
+            summary: CoreLocalization.text("修改已有文本片段的名称、正文或别名"),
             inputSchema: Args.schema([
                 "id": Args.stringProp,
                 "name": Args.stringProp,
@@ -245,7 +245,7 @@ public struct SnippetsUpdateTool: ToolAdapter {
             changes.append(CoreLocalization.format("名称：%@", name))
         }
         if let keyword = a["keyword"]?.stringValue {
-            changes.append(CoreLocalization.format("展开关键词：%@", keyword))
+            changes.append(CoreLocalization.format("展开别名：%@", keyword))
         }
         if let content = try Args.string(a["content"], "content", required: false) {
             changes.append(String(content.prefix(120)))
@@ -270,7 +270,7 @@ public struct SnippetsUpdateTool: ToolAdapter {
             let trimmed = rawKeyword.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty,
                snippetStore.all().contains(where: { $0.id != id && $0.normalizedKeyword.caseInsensitiveCompare(trimmed) == .orderedSame }) {
-                throw ToolError(.conflict, CoreLocalization.format("展开关键词已被其他文本片段占用：%@", trimmed))
+                throw ToolError(.conflict, CoreLocalization.format("展开别名已被其他文本片段占用：%@", trimmed))
             }
             item.keyword = trimmed
         }

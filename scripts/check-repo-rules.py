@@ -3130,11 +3130,81 @@ def check_scroll_edge_fades(root: Path) -> list[str]:
     return errors
 
 
+_FORM_CONTRACTS = {
+    'App/Sources/Settings/Components/FormKeyLoop.swift': (
+        'view is SettingsChoiceAnchorView', 'window.makeFirstResponder(next)', 'choice.openMenu()', 'kVK_Tab'),
+    'App/Sources/Settings/Components/SettingsChoiceMenu.swift': (
+        'override var acceptsFirstResponder: Bool { canFocus }',
+        'canFocus: enabled && actionTitle == nil && !options.isEmpty', 'session.returnFocus = anchor'),
+    'App/Sources/Settings/Pages/Model/ModelPicker.swift': ('SettingsChoiceAnchorReader(', 'canFocus: enabled'),
+    'App/Sources/Launcher/QuicklinkApplicationPicker.swift': ('SettingsChoiceAnchorReader(', 'canFocus: enabled'),
+    'App/Sources/Settings/Components/SettingsDialog.swift': ('FormKeyLoop.controls(in: card',),
+    'App/Sources/Settings/Chrome/SettingsEditingWindow.swift': ('FormKeyLoop.handle(event, in: self)',),
+    'App/Sources/Launcher/LauncherPanelController.swift': ('FormKeyLoop.handle(event, in: self)',),
+    'App/Sources/Launcher/ScriptForm.swift': (
+        'scriptAlias(for:', 'saveAlias(alias, for: .script(id))', 'text: $form.alias', 'L10n.text("别名")'),
+    'App/Sources/Settings/Pages/Extensions/ScriptCommandsSettingsView.swift': (
+        'scriptAlias(for:', 'saveAlias($0, for: .script(id))', 'L10n.text("别名")'),
+    'App/Sources/Launcher/ScriptCommandBrowser.swift': ('scriptAlias(for:', 'L10n.text("别名")'),
+    'App/Sources/Launcher/LauncherModel+Scripts.swift': ('scriptAlias(for:',),
+    'App/Sources/Settings/Architecture/SettingsSearchIndex.swift': ('scriptAlias(for:',),
+    'App/Sources/Settings/Architecture/SettingsPreferences.swift': ('scriptAliases[id]?.trimmingCharacters',),
+    'App/Sources/Settings/Architecture/CommandCoordinator.swift': ('case .script(let id): app.preferences.scriptAliases[id] = alias',),
+    'Packages/KulaCore/Sources/LocalStore/ScriptCommandStore.swift': (),
+}
+
+
+def check_form_choices_and_aliases(root: Path) -> list[str]:
+    """E42: gate the shared focus path and the single persisted script alias."""
+    errors = []
+    for rel, required in _FORM_CONTRACTS.items():
+        path = root / rel
+        if not path.exists():
+            continue
+        text = _swift_strip_comments(path.read_text(encoding='utf-8'))
+        compact = re.sub(r'\s+', '', text)
+        for token in required:
+            if re.sub(r'\s+', '', token) not in compact:
+                errors.append(f'{rel}:1: [E42] Restore the shared form contract: {token}')
+        if path.name in ('ScriptCommandStore.swift', 'ScriptForm.swift', 'SettingsPreferences.swift'):
+            forbidden = r'\b(?:var|let)\s+(?:keyword|scriptKeywords?|scriptCommandAliases)\b'
+            if path.name == 'ScriptCommandStore.swift':
+                forbidden += r'|\b(?:var|let)\s+alias\b'
+            for match in re.finditer(forbidden, _swift_code(text), re.I):
+                errors.append(_runtime_error(Path(rel), text, match.start(), '[E42] Store script aliases only in scriptAliases.'))
+    for area in ('Launcher', 'Settings'):
+        for path in (root / 'App/Sources' / area).rglob('*.swift'):
+            text = _swift_strip_comments(path.read_text(encoding='utf-8'))
+            for match in re.finditer(r'"(?:关键词(?:（可选）)?|Keyword(?: \(Optional\))?)"', text):
+                errors.append(_runtime_error(path.relative_to(root), text, match.start(),
+                                             '[E42] Use the shared Alias label for command triggers.'))
+    for lang in BUNDLED_LANGUAGES:
+        directory = root / 'App/Resources' / (lang + '.lproj')
+        if not directory.is_dir():
+            continue
+        for name in ('Localizable', 'Commands', 'Snippets'):
+            path = directory / (name + '.strings')
+            if not path.exists():
+                continue
+            values = dict(STRINGS_ENTRY.findall(path.read_text(encoding='utf-8')))
+            if name == 'Localizable':
+                alias = values.get('别名', '').casefold()
+                subtitle = values.get('通过别名或快捷键运行本机脚本', '').casefold()
+                if not alias or alias not in subtitle:
+                    errors.append(f'{path.relative_to(root)}:1: [E42] Script description must use the shared alias term.')
+            for key, value in values.items():
+                if key in ('关键词', '关键词（可选）') or re.fullmatch(
+                        r'关键词(?:（可选）)?|關鍵[詞字](?:（選填）)?|Keyword(?: \(Optional\))?', value, re.I):
+                    errors.append(f'{path.relative_to(root)}:1: [E42] Retired trigger label in {key!r}.')
+    return errors
+
+
 # File-specific invariants must not turn green merely because their target moved.
 # Keep partial rule fixtures independent by doing this only at the repository entry point.
 _RULE_TARGETS = {
     'E41': 'App/Tests/FormPolishRegression.swift ' + ' '.join(
         'App/Sources/' + name for name in sorted(_FADE_WRAPPERS.keys() | _FADE_CONTRACTS.keys())),
+    'E42': ' '.join(_FORM_CONTRACTS),
     'E38': ' '.join(_LINK_FILES),
     'E39': _LAUNCHER_FORM,
     'E40': 'App/Tests/MoreActionsScrollRegression.swift ' + ' '.join(
@@ -3225,6 +3295,7 @@ def run_all_checks(root: Path) -> list[str]:
         check_launcher_form_footer,
         check_more_actions_scroll,
         check_scroll_edge_fades,
+        check_form_choices_and_aliases,
     ]
     errors: list[str] = []
     for check in checks:
@@ -3240,7 +3311,7 @@ def main() -> int:
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
-    print('PASS: all repository rule checks passed (E1-E41)')
+    print('PASS: all repository rule checks passed (E1-E42)')
     return 0
 
 

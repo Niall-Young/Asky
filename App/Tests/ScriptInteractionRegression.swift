@@ -191,14 +191,15 @@ extension ScriptCommandsRegression {
             let input = try await waitFor(field) {
                 let inputs = descendants(NSTextField.self, in: view).filter { $0.isEditable }
                 switch field {
+                case let id where id.hasPrefix("script-alias-"): return inputs.first { $0.stringValue == "initialcmd" }
                 case "script-name": return inputs.first { ($0.placeholderAttributedString?.string ?? $0.placeholderString) == L10n.text("名称") }
                 case "script-hint": return inputs.first { ($0.placeholderAttributedString?.string ?? $0.placeholderString) == L10n.text("例如：输入要解析的网址") }
                 case "script-argument": return inputs.first { ($0.placeholderAttributedString?.string ?? $0.placeholderString) == L10n.text("可选，仅在试跑时传入") }
-                default: return inputs.first { ($0.placeholderAttributedString?.string ?? $0.placeholderString) == L10n.text("关键词") }
+                default: return inputs.first { ($0.placeholderAttributedString?.string ?? $0.placeholderString) == L10n.text("别名") }
                 }
             }
             let editor = try type(value, into: input)
-            if field.hasPrefix("script-keyword") { editor.insertNewline(nil) }
+            if field.hasPrefix("script-alias") { editor.insertNewline(nil) }
             input.window?.makeFirstResponder(nil)
             try await Task.sleep(for: .milliseconds(90))
         }
@@ -230,6 +231,33 @@ extension ScriptCommandsRegression {
         let dir = directory.convert(directory.bounds, to: card)
         let arg = argument.convert(argument.bounds, to: card)
         precondition(arg.minX == dir.minX && arg.minX > card.bounds.midX && arg.minY > dir.maxY)
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        var blurs = 0
+        panel.onBlur = { blurs += 1 }
+        precondition(home.path == ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"])
+        let project = home.appending(path: "Project")
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        let picks: [(URL?, String)] = [(project, "~/Project"), (nil, "~/Project"), (home, "~"),
+                                       (URL(fileURLWithPath: "/Volumes/External"), "/Volumes/External")]
+        for (selected, expected) in picks {
+            form.draft.workingDirectory = "~/Project"
+            var completed = false
+            form.pickDirectory = { window, initial in
+                precondition(window === panel && panel.selectingPath && initial.path == project.path)
+                panel.resignKey()
+                precondition(blurs == 0 && model.activeForm != nil && form.draft.title == "Original")
+                completed = true
+                return selected
+            }
+            try await click("script-choose-directory", in: card)
+            _ = try await waitFor("Directory focus") {
+                completed && !panel.selectingPath && directory.currentEditor() === panel.firstResponder ? true : nil
+            }
+            precondition(form.draft.workingDirectory == expected && form.focus == .directory && hides == 0)
+        }
+        panel.resignKey()
+        precondition(blurs == 1)
+        form.draft.workingDirectory = nil
         try await click("script-test", in: card)
         try await click("script-test", in: card)
         let trial = try await waitFor("test run output") { form.output }
@@ -243,7 +271,7 @@ extension ScriptCommandsRegression {
         let mode = choices.first { $0.itemTitles.contains(L10n.text("输出面板")) }!
         precondition(mode.itemTitles == ScriptCommand.OutputMode.allCases.map(\.displayName))
         mode.selectItem(at: 1)
-        try await fill("keyword", "initialcmd", in: card)
+        try await fill("alias", "initialcmd", in: card)
         key(36, .command)
         precondition(hides == 1 && model.activeForm == nil)
         let item = try await waitFor("saved command") { app.scriptCommands.first }
@@ -251,7 +279,7 @@ extension ScriptCommandsRegression {
         let id = item.id.uuidString
         precondition(app.preferences.scriptAliases[id] == "initialcmd")
         precondition(element("script-enabled-" + id, in: root) == nil)
-        try await fill("script-keyword-" + id, "xqs44", in: root)
+        try await fill("script-alias-" + id, "xqs44", in: root)
         precondition(app.preferences.scriptAliases[id] == "xqs44")
         func menu(_ title: String) async throws {
             let anchor = try await waitFor("row actions") {
@@ -268,7 +296,7 @@ extension ScriptCommandsRegression {
         }
         try await menu(L10n.text("编辑"))
         guard case .script(let editing) = model.activeForm, editing.direct, editing.original == app.scriptCommands.first,
-              editing.keyword == "xqs44", editing.argument.isEmpty else { fatalError("Direct edit") }
+              editing.alias == "xqs44", editing.argument.isEmpty else { fatalError("Direct edit") }
         _ = try await snapshot(panel)
         try await fill("script-name", "Edited", in: card)
         key(36, .command)

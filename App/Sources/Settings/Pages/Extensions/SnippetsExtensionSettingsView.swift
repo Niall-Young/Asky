@@ -27,7 +27,7 @@ struct SnippetsExtensionSettingsView: View {
 
     var body: some View {
         SettingsPageScaffold(tab: .snippets,
-            search: .init(query: $query, prompt: L10n.text("搜索片段名称、关键词或内容", table: .snippets),
+            search: .init(query: $query, prompt: L10n.text("搜索片段名称、别名或内容", table: .snippets),
                           identifier: "snippets-search")) {
             SettingsForm {
                 Section {
@@ -44,7 +44,7 @@ struct SnippetsExtensionSettingsView: View {
                 }
                 Section(L10n.text("全局自动展开", table: .snippets)) {
                     Toggle(
-                        L10n.text("全局关键词自动展开", table: .snippets),
+                        L10n.text("全局别名自动展开", table: .snippets),
                         isOn: $app.preferences.snippetAutoExpandEnabled
                     )
                     .accessibilityIdentifier("snippets-auto-expand-toggle")
@@ -109,12 +109,12 @@ struct SnippetsExtensionSettingsView: View {
                     .lineLimit(1)
             }
         } controls: {
-            SettingsKeywordField(
-                placeholder: L10n.text("关键词"),
-                accessibilityLabel: snippet.name + " " + L10n.text("关键词"),
+            SettingsAliasField(
+                placeholder: L10n.text("别名"),
+                accessibilityLabel: snippet.name + " " + L10n.text("别名"),
                 identifier: "snippet-keyword-\(snippet.id)",
                 initialValue: snippet.normalizedKeyword,
-                width: SettingsMetrics.keywordInputWidth,
+                width: SettingsMetrics.aliasInputWidth,
                 focus: $focusedKeyword,
                 focusValue: snippet.id,
                 onCommit: { app.commandCoordinator.saveSnippetKeyword($0, for: snippet.id) }
@@ -162,10 +162,10 @@ struct SnippetsExtensionDescriptor: SettingsExtensionDescriptor {
         var items = [
             SettingsSearchItem(
                 id: "snippets-auto-expand",
-                title: L10n.text("全局关键词自动展开", table: .snippets),
+                title: L10n.text("全局别名自动展开", table: .snippets),
                 breadcrumb: crumb,
                 iconAsset: iconAsset,
-                keywords: ["snippets", "文本片段", "自动展开", "关键词", "占位符", "expand", "keyword", "placeholder"],
+                keywords: ["snippets", "文本片段", "自动展开", "别名", "占位符", "expand", "alias", "placeholder"],
                 destination: .extensionModule(.snippets, highlightID: "snippets-auto-expand")
             ),
         ]

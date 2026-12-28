@@ -13,7 +13,6 @@
 "例如：Linear 搜索、项目目录" = "ex. Recherche Linear, Dossier Projets";
 "链接或路径" = "Lien ou chemin";
 "选择路径…" = "Choisir un chemin";
-"关键词（可选）" = "Mot-clé (facultatif)";
 "打开方式" = "Ouvrir avec";
 "默认应用…" = "App par défaut";
 "默认" = "Par défaut";
@@ -28,5 +27,5 @@
 "快速链接已删除" = "Ce lien rapide a été supprimé";
 "已创建快速链接" = "Lien rapide créé";
 "已保存快速链接" = "Lien rapide enregistré";
-"此关键词已被使用，搜索时将显示多个结果" = "Ce mot-clé est déjà utilisé. La recherche affichera plusieurs résultats.";
+"此别名已被使用，搜索时将显示多个结果" = "Cet alias est déjà utilisé. La recherche affichera plusieurs résultats.";
 "搜索词" = "Terme de recherche";

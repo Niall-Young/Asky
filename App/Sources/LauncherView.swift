@@ -271,17 +271,17 @@ struct LauncherView: View {
         if model.isAIScope { return L10n.text("询问 AI") }
         if model.isLinkScope { return L10n.text("打开链接") }
         if let command = model.commandInput?.command { return L10n.text(command.name, comment: "Built-in website command") }
-        return L10n.text("关键词命令")
+        return L10n.text("别名指令")
     }
 
     private var searchFieldPlaceholder: String {
         if let placeholder = model.scriptScope?.argumentPlaceholder { return placeholder }
         if let placeholder = model.pluginUI?.page?.placeholder { return placeholder }
         if model.filter == .quickLinks { return L10n.text("搜索快速链接") }
-        if model.filter == .snippets { return L10n.text("搜索片段名称、关键词或内容", table: .snippets) }
+        if model.filter == .snippets { return L10n.text("搜索片段名称、别名或内容", table: .snippets) }
         if model.filter == .notepadSearch { return L10n.text("搜索笔记…", table: .notepad) }
-        if model.filter == .systemActions { return L10n.text("搜索系统动作或关键词", table: .systemActions) }
-        if model.filter == .systemSettings { return L10n.text("搜索系统设置项或关键词", table: .systemSettings) }
+        if model.filter == .systemActions { return L10n.text("搜索系统动作或别名", table: .systemActions) }
+        if model.filter == .systemSettings { return L10n.text("搜索系统设置项或别名", table: .systemSettings) }
         if model.filter == .plugins { return L10n.text("搜索插件或命令") }
         if model.filter == .windowManagement { return L10n.text("搜索分屏指令或窗口场景") }
         if let quicklink = model.quicklinkScope {
