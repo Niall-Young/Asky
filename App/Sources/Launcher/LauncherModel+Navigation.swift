@@ -145,6 +145,11 @@ extension LauncherModel {
             menuSearchOpenedDirectly = false
         }
         if value != filter { filterOpenedDirectly = false }
+        if value != .scriptHistory {
+            scriptHistoryReturn = nil
+            scriptHistoryRecords = []
+            scriptHistoryRows = []
+        }
         if value != .snippets { snippetRows = [] }
         if value != .notepadSearch { notepadSearchRows = [] }
         if value != filter { selectedTags.removeAll() }
@@ -208,6 +213,15 @@ extension LauncherModel {
             return
         }
         guard hasScope else { return }
+        if filter == .scriptHistory {
+            if let previous = scriptHistoryReturn {
+                setFilter(.scriptSearch, query: previous.query)
+                selection = min(previous.selection, max(0, results.count - 1))
+                filterOpenedDirectly = previous.direct
+            } else if filterOpenedDirectly { onHide() }
+            else { setFilter(.all, query: "") }
+            return
+        }
         if isBrowserHistoryScope {
             inputState.replaceRawQuery("", keywords: app.keywords)
             update()
@@ -267,7 +281,7 @@ extension LauncherModel {
         guard showsBackButton else { return }
         typeMenu.close()
         closeActionsMenu()
-        if isClipboardScope || pluginScope != nil || isBrowserHistoryScope {
+        if filter == .scriptHistory || isClipboardScope || pluginScope != nil || isBrowserHistoryScope {
             leaveCommand()
         } else if let previous = folderStack.popLast() {
             if folderStack.isEmpty && filter == .all { fileType = .all }
@@ -622,6 +636,8 @@ extension LauncherModel {
             AppModel.commandAliases(for: id)
         case "clipboard":
             ["clipboard", "clipboard history", "search clipboard"]
+        case "script-history":
+            ["script run history", "脚本历史"]
         case "script-search":
             ["search script commands", "scripts", "搜索脚本"]
         case "shortcuts":

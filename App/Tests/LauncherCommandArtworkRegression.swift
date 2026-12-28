@@ -23,6 +23,7 @@ enum LauncherCommandArtworkRegression {
         for glyph in [Snippet.listGlyph, ScriptLauncherDomain.listGlyph] {
             precondition(MingCute.hasSymbol(glyph) && MingCute.image(glyph).isTemplate)
         }
+        precondition(Kind.searchCommand("script-history").assetName == "Launcher-script-history")
         precondition(Kind.searchCommand("script-search").assetName == "Launcher-script-search")
         precondition(Kind.searchCommand("script-create").assetName == "Launcher-script-create")
         kinds += QuickAction.Preset.allCases.map { Kind.quickAction($0) }

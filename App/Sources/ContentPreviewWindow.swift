@@ -3,6 +3,7 @@ import AVKit
 import PDFKit
 import QuartzCore
 import SwiftUI
+import LocalStore
 import Theme
 import ToolService
 import WebKit
@@ -107,6 +108,12 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         galleryState.clear()
         chromeState.configureTable(csvText: csvText, csvFileData: csvFileData)
         showContent(PreviewExpandedTableView(headers: headers, alignments: alignments, rows: rows))
+    }
+
+    func showScript(text: String, title: String, record: ScriptRunRecord, app: AppModel) {
+        galleryState.clear()
+        chromeState.configureScript(title: title, text: text, record: record, app: app)
+        showContent(ScriptPreviewOutput(state: chromeState))
     }
 
     func showCode(text: String, language: SyntaxLanguage?, title: String) {
@@ -639,6 +646,14 @@ private final class PreviewWindow: NSWindow {
     }
 }
 
+struct ScriptPreviewOutput: View {
+    let state: PreviewChromeState
+
+    var body: some View {
+        PreviewPlainText(text: state.customCopyText ?? "", highlights: [], label: state.title)
+    }
+}
+
 struct PreviewWindowChrome<Content: View>: View {
     let title: String
     let chromeState: PreviewChromeState
@@ -668,15 +683,39 @@ struct PreviewWindowChrome<Content: View>: View {
                                                onDoubleClick: { perform(.previewExpand) }))
                 .contentShape(.rect)
 
-                Button(action: close) {
-                    Image(mingCute: "xmark", size: 12.5)
-                        .foregroundStyle(ThemeColor.kIcon)
-                        .frame(width: 28, height: 28)
+                if let activity = chromeState.scriptActivity {
+                    Button(action: chromeState.rerunScript) {
+                        Group {
+                            if activity.isSlow { ProgressView().controlSize(.small) }
+                            else { Image(mingCute: "arrow.clockwise", size: 18) }
+                        }
+                        .frame(width: 28, height: 28).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.pressless)
+                    .foregroundStyle(ThemeColor.kIconSubtle)
+                    .help(L10n.text("重新运行") + " ⌘R")
+                    .accessibilityLabel(L10n.text("重新运行"))
+                    .accessibilityIdentifier("script-preview-rerun")
+                    Button { perform(.previewCopy) } label: {
+                        Image(mingCute: chromeState.copiedFeedback ? "checkmark" : "copy", size: 18)
+                            .frame(width: 28, height: 28).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.pressless)
+                    .foregroundStyle(ThemeColor.kIconSubtle)
+                    .help(L10n.text("复制输出"))
+                    .accessibilityLabel(L10n.text("复制输出"))
+                    .accessibilityIdentifier("script-preview-copy")
+                } else {
+                    Button(action: close) {
+                        Image(mingCute: "xmark", size: 12.5)
+                            .foregroundStyle(ThemeColor.kIcon)
+                            .frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(GlassCircleButtonStyle())
+                    .help(NSLocalizedString("关闭", comment: ""))
+                    .accessibilityLabel(NSLocalizedString("关闭", comment: ""))
+                    .accessibilityIdentifier("content-preview-close")
                 }
-                .buttonStyle(GlassCircleButtonStyle())
-                .help(NSLocalizedString("关闭", comment: ""))
-                .accessibilityLabel(NSLocalizedString("关闭", comment: ""))
-                .accessibilityIdentifier("content-preview-close")
             }
             .padding(.horizontal, GlassWindowLayout.contentInset)
             .padding(.top, GlassWindowLayout.contentInset)

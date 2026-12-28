@@ -67,3 +67,38 @@ public enum ScriptCommandRunner {
         return Output(stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode)
     }
 }
+
+extension ScriptCommandRunner {
+    public struct Run: Sendable {
+        public let record: ScriptRunRecord
+        public let result: Result<Output, Error>
+        public let persistenceError: String?
+    }
+
+    /// Only saved commands use this entry point. The form's draft test calls run directly.
+    public static func runRecorded(_ item: ScriptCommand, argument: String?, in store: LocalStore,
+                                   timeout: TimeInterval = 30, finished: (@MainActor @Sendable () -> Void)? = nil) async -> Run {
+        let startedAt = Date()
+        let start = DispatchTime.now().uptimeNanoseconds
+        let result: Result<Output, Error>
+        do { result = .success(try await run(item, argument: argument, timeout: timeout)) }
+        catch { result = .failure(error) }
+        let elapsed = Int((DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)
+        await finished?()
+        let record: ScriptRunRecord
+        switch result {
+        case .success(let output):
+            record = ScriptRunRecord(command: item, argument: argument, exitCode: output.exitCode, errorMessage: nil,
+                                     durationMs: elapsed, startedAt: startedAt, output: output.text)
+        case .failure(let error):
+            record = ScriptRunRecord(command: item, argument: argument, exitCode: -1, errorMessage: error.localizedDescription,
+                                     durationMs: elapsed, startedAt: startedAt, output: "")
+        }
+        do {
+            try await store.scriptRunHistory.append(record)
+            return Run(record: record, result: result, persistenceError: nil)
+        } catch {
+            return Run(record: record, result: result, persistenceError: error.localizedDescription)
+        }
+    }
+}

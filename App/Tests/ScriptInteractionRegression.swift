@@ -120,11 +120,30 @@ extension ScriptCommandsRegression {
                 isARepeat: false, keyCode: code)!)
         }
 
-        let commands = descendants(NSTextField.self, in: root).filter { $0.isEditable && ["scr", "scrc"].contains($0.stringValue) }
+        let commands = descendants(NSTextField.self, in: root).filter { $0.isEditable && ["scr", "scrc", "scrh"].contains($0.stringValue) }
         guard let search = commands.first(where: { $0.stringValue == "scr" }),
               let create = commands.first(where: { $0.stringValue == "scrc" }) else { fatalError("Missing script command rows") }
         let spacing = abs(create.convert(create.bounds, to: root).midY - search.convert(search.bounds, to: root).midY)
         precondition(abs(spacing - 56) <= 1, "Unexpected row spacing \(spacing)")
+        guard let history = commands.first(where: { $0.stringValue == "scrh" }) else { fatalError("Missing history") }
+        let historySpacing = abs(history.convert(history.bounds, to: root).midY - create.convert(create.bounds, to: root).midY)
+        precondition(abs(historySpacing - 56) <= 1 && SettingsMetrics.singleLineRowHeight == 56)
+        precondition(SettingsSearchIndex.search("scrh", app: app).contains { $0.id == "script-history" })
+        guard let historyCommand = PanelCommand.standalone.first(where: { $0.id == "script-history" }) else {
+            fatalError("Missing script history shortcut")
+        }
+        let historyKey = LauncherActionShortcut(code: 4, modifiers: 6656, label: "⌃⌥⇧ H")
+        historyCommand.writeHotKey(historyKey, into: &app.preferences)
+        precondition(HotKeyManager.bindings(in: app.shortcutCoordinator.activePreferences)[.panel(historyCommand)] == historyKey)
+        app.preferences.disabledSearchCommands.insert("script-history")
+        precondition(HotKeyManager.bindings(in: app.shortcutCoordinator.activePreferences)[.panel(historyCommand)] == nil)
+        app.preferences.disabledSearchCommands.remove("script-history")
+        historyCommand.writeHotKey(nil, into: &app.preferences)
+        var openedHistory = false
+        app.onOpenScriptHistory = { openedHistory = true }
+        try await click("script-history", in: root)
+        precondition(openedHistory)
+        app.onOpenScriptHistory = nil
         let createY = create.convert(create.bounds, to: root).midY
         guard let recorder = descendants(HotKeyRecorderField.self, in: root).first(where: {
             abs($0.convert($0.bounds, to: root).midY - createY) < 2
@@ -214,6 +233,8 @@ extension ScriptCommandsRegression {
         try await click("script-test", in: card)
         try await click("script-test", in: card)
         let trial = try await waitFor("test run output") { form.output }
+        let draftHistory = try await app.store.scriptRunHistory.records()
+        precondition(draftHistory.isEmpty)
         precondition(trial == "value=test 123" && !form.failed && app.scriptCommands.isEmpty && output.isEmpty)
         try await fill("script-argument", "", in: card)
         try await click("script-test", in: card)
@@ -356,7 +377,7 @@ extension ScriptCommandsRegression {
         precondition(model.selectedScript == item && model.secondaryActions.filter {
             if case .script = $0.kind { return true }
             return false
-        }.count == 3)
+        }.count == 4)
         let splitImage = try await snapshot(window)
         key(36, .command)
         precondition(copied == [item.script])

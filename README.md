@@ -42,7 +42,7 @@ Search, clipboard, and AI in one native macOS launcher.
 
 在启动器输入 `scrc` 新建快捷脚本。在「设置 › 启动器 › 快捷脚本」点新建或编辑也会打开同一个启动器表单。在左栏用 ⌥Tab 缩进代码。设置「参数提示」后，可在右栏「工作目录」下方填写「试跑参数」。点右栏底部的「试运行」查看输出或错误。按 ⌘↵ 保存脚本时不会保存试跑参数。
 
-在设置里可以分别修改搜索和新建指令的关键词、录制全局快捷键或停用入口。也可以导入 Shell、Python、AppleScript 和 Node.js 脚本。导入时会读取 Raycast 的标题、输出模式、首个参数提示和工作目录。
+在设置里可以分别修改搜索、新建和运行历史指令的关键词、录制全局快捷键或停用入口。也可以导入 Shell、Python、AppleScript 和 Node.js 脚本。导入时会读取 Raycast 的标题、输出模式、首个参数提示和工作目录。
 
 在设置里，双击自建脚本、文本片段或快速链接即可编辑。行末的「更多」只提供编辑和删除。旧版本中停用的脚本和片段会恢复可用，原有快捷键也会重新生效。
 
@@ -50,7 +50,11 @@ Search, clipboard, and AI in one native macOS launcher.
 
 填了参数提示时，启动器会先收取一段文本，以单个参数传给脚本。运行成功后可以显示轻提示、打开输出面板、静默完成或把标准输出复制到剪贴板。
 
-脚本以当前用户的权限运行，请先核对来源。应用内 AI 每次新建或修改脚本都需要你确认，即使已开启完全访问。保存不会执行脚本。导出快捷脚本备份时会包含源码，请勿在脚本里写入密钥。
+输入 `scrh` 或在脚本列表按 ⌘H 打开运行历史，可搜索脚本名、参数、输出和错误。按回车或 ⌘R 用原参数运行当前版本，⌘E 编辑，⌘C 复制输出，⌃⌫ 删除记录。输出面板也支持 ⌘R 原地重跑和复制全文。超过 180 毫秒的运行会显示进度提示。
+
+本机保留最近 200 次正式运行的参数和日志，每条输出最多 64 KiB。试运行不留记录。运行历史不参与配置备份和 iCloud 同步。删除脚本后仍可查看历史，可在「更多」中清空。
+
+脚本以当前用户的权限运行，请先核对来源。应用内 AI 每次新建、修改或运行脚本都需要你确认，即使已开启完全访问。保存不会执行脚本。导出快捷脚本备份时会包含源码，请勿在脚本里写入密钥。
 
 #### 剪贴板、快速预览与计算取色
 
@@ -157,6 +161,7 @@ brew install --cask niall-young/asky/asky
 | `asky://script/<UUID>?q=Asky` | 向已保存的快捷脚本传入一个参数 |
 | `asky://command/script-search` | 搜索快捷脚本 |
 | `asky://command/script-create` | 新建快捷脚本 |
+| `asky://command/script-history` | 打开脚本运行历史 |
 | `asky://settings/scriptCommands` | 打开快捷脚本设置 |
 | `asky://quick-action/<id>` | 对选中文字执行快速操作 |
 | `asky://snippet/<id>` | 展开文本片段 |
@@ -229,7 +234,7 @@ On the main **Browser Search** page, use **Open Searches With** to choose the sy
 
 Type `scrc` in the launcher to create a script. Creating or editing a script in **Settings › Launcher › Script Commands** opens the same launcher form. Use ⌥Tab to indent code on the left. Fill in **Argument Hint** to show **Test Argument** below **Working directory** on the right. Click **Test Run** at the bottom of that column to see output or errors. Press ⌘↵ to save the script without the test argument.
 
-In Settings, you can change the keywords, assign global hotkeys, or disable the search and creation commands individually. You can also import shell, Python, AppleScript, and Node.js scripts. Imports recognize Raycast titles, output modes, first argument placeholders, and working directories.
+In Settings, you can change the keywords, assign global hotkeys, or disable the search, creation, and history commands individually. You can also import shell, Python, AppleScript, and Node.js scripts. Imports recognize Raycast titles, output modes, first argument placeholders, and working directories.
 
 In Settings, double-click a saved script, snippet, or custom Quicklink to edit it. The **More** menu at the end of the row offers only **Edit** and **Delete**. Previously disabled scripts and snippets become available again, including their assigned hotkeys.
 
@@ -237,7 +242,11 @@ In the launcher, enter **Search Script Commands** or the default keyword `scr` t
 
 If you set a placeholder, the launcher asks for text and passes it as a single argument. On success, show a brief notification, open the output panel, stay silent, or copy standard output to the clipboard.
 
-Scripts run with your account’s permissions. Review the source before running one. The in-app AI needs your approval each time it creates or edits a script, even with full access. Saving a script does not run it. Script backups include the source code, so keep secrets out of your scripts.
+Enter `scrh` or press ⌘H in the script list to search run history by name, argument, output, or error. Press Return or ⌘R to run the current script with the original argument, ⌘E to edit, ⌘C to copy output, or ⌃⌫ to delete a record. The output panel also supports ⌘R to rerun in place and a button to copy the full text. A progress indicator appears after 180 ms.
+
+Asky stores the last 200 runs on this Mac, including arguments and up to 64 KiB of output per run. Test runs stay out of history. Configuration backups and iCloud sync exclude history. Deleting a script leaves its records available. Use **More** to clear them.
+
+Scripts run with your account’s permissions. Review the source before running one. The in-app AI needs your approval each time it creates, edits, or runs a script, even with full access. Saving a script does not run it. Script backups include the source code, so keep secrets out of your scripts.
 
 #### Clipboard, Quick Preview, and calculations
 
@@ -344,6 +353,7 @@ Press `⇧⌘C` in the launcher to copy a deep link for Apple Shortcuts or `open
 | `asky://script/<UUID>?q=Asky` | Pass an argument to a saved Script Command |
 | `asky://command/script-search` | Search Script Commands |
 | `asky://command/script-create` | Create a Script Command |
+| `asky://command/script-history` | Open Script Run History |
 | `asky://settings/scriptCommands` | Open Script Commands settings |
 | `asky://quick-action/<id>` | Run a Quick Action on selected text |
 | `asky://snippet/<id>` | Expand a snippet |

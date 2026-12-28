@@ -335,7 +335,7 @@ extension ScriptCommandsRegression {
             for (index, tab) in [SettingsTab.scriptCommands, .snippets, .quicklinks].enumerated() {
                 app.settingsRouter.selectTab(tab)
                 let page = mount(SettingsView(app: app).environment(\.previewRecordActions, true),
-                                 scheme, width: 608, height: [652, 896, 630][index])
+                                 scheme, width: 608, height: [780, 896, 630][index])
                 defer { page.close() }
                 _ = try await snapshot(page)
                 let root = page.contentView!
@@ -346,7 +346,7 @@ extension ScriptCommandsRegression {
                     return input.convert(input.bounds, to: root)
                 }
                 let item = field(["urlp", ";mail", "docs"][index])
-                for keyword in [["scr", "scrc"], ["sn", "snc", "snm"], ["ql", "qlc"]][index] {
+                for keyword in [["scr", "scrc", "scrh"], ["sn", "snc", "snm"], ["ql", "qlc"]][index] {
                     let command = field(keyword)
                     precondition(boxes.contains { abs($0.midY - command.midY) < 2 && $0.minX > command.maxX }, "\(keyword) \(boxes)")
                 }
@@ -385,5 +385,176 @@ extension ScriptCommandsRegression {
             try save([dialogs], to: target.appending(path: "settings-dialogs-aligned-labels-light-dark@2x.png"))
         }
         precondition(!NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
+    }
+}
+
+extension ScriptCommandsRegression {
+    static func historyChecks(_ app: AppModel) async throws {
+        let history = app.store.scriptRunHistory
+        try await history.clear()
+        let saved = app.scriptCommands
+        let success = ScriptCommand(title: "解析项目路径", script: #"printf 'Project: %s\nRun: %s\n' "$1" "$$""#,
+                                    outputMode: .previewPanel, argumentPlaceholder: "项目")
+        let failure = ScriptCommand(title: "检查构建结果", script: "echo boom >&2; exit 2")
+        let slow = ScriptCommand(title: "读取时间戳", script: "sleep 0.3; date +%s%N")
+        try app.scriptStore.replaceAll([success, failure, slow])
+        app.reloadScriptCommands()
+        let argument = "Asky/Sources"
+        let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false, clipboardTextProvider: { "" })
+        model.isPresented = true
+        var output: ScriptPresentation?
+        app.onScriptOutput = { output = $0 }
+        defer { app.onScriptOutput = nil }
+        func event(_ code: UInt16, _ flags: NSEvent.ModifierFlags = []) -> NSEvent {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+                             context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!
+        }
+        func press(_ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
+            let key = event(code, flags)
+            precondition(model.activeForm?.handle(key, model: model) ?? model.handleActionKey(key))
+        }
+        func wait(_ condition: () -> Bool, line: Int = #line) async throws {
+            for _ in 0..<250 {
+                if condition() { return }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            fatalError("Missing history update at \(line)")
+        }
+        for item in [success, failure, slow] {
+            output = nil
+            if item == success {
+                model.query = item.title
+                guard let index = model.results.firstIndex(where: { $0.title == item.title }) else { fatalError("Root script") }
+                model.selection = index
+                press(36)
+                model.inputText = argument
+            } else { model.setFilter(.scriptSearch, query: item.title) }
+            press(36)
+            press(36)
+            precondition(model.scriptActivity.running && !model.scriptActivity.isSlow)
+            var appeared = false
+            try await wait {
+                appeared = appeared || model.scriptActivity.isSlow
+                return output != nil
+            }
+            precondition(appeared == (item == slow))
+            if item == success { model.leaveCommand() }
+        }
+        let records = try await ScriptRunHistoryStore(root: app.store.root).records()
+        precondition(records.map(\.scriptID) == [slow.id, failure.id, success.id])
+        precondition(records[0].durationMs >= 300 && records[2].durationMs < 180)
+        precondition(records[1].exitCode == 2 && records[1].output == "boom\n")
+        precondition(records[2].argument == argument && records[2].output.contains(argument))
+        let backup = try ConfigurationBackupCodec.encode(ConfigurationBackupService.makeBackup(from: app))
+        precondition(!String(decoding: backup, as: UTF8.self).contains(records[2].id.uuidString))
+        print("RUN ms", records.map(\.durationMs), "exit", records.map(\.exitCode))
+        let target = URL(filePath: ProcessInfo.processInfo.environment["ASKY_SCRIPT_IMAGES"] ?? "build")
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        let state = LauncherPresentationState()
+        state.isPresented = true
+        state.hasExpanded = true
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        var successes: [NSBitmapImageRep] = [], failures: [NSBitmapImageRep] = [], panels: [NSBitmapImageRep] = []
+        for scheme in [ColorScheme.light, .dark] {
+            NSApp.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            app.preferences.appearance = scheme == .dark ? "dark" : "light"
+            model.setFilter(.all, query: "scrh")
+            guard let entry = model.results.first(where: { $0.target.identifier == "script-history" }) else { fatalError("scrh") }
+            precondition(checkCopy(model, row: entry) == .command(.init(.command, "script-history")))
+            model.execute(entry, action: .open)
+            precondition(model.filter == .scriptHistory)
+            let launcher = mount(LauncherView(model: model, presentation: state), scheme,
+                                 width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight)
+            defer { launcher.close() }
+            try await wait { model.scriptHistoryRows == records }
+            for term in ["boom", failure.title] {
+                model.inputText = term
+                precondition(model.scriptHistoryRows == [records[1]])
+            }
+            model.inputText = argument
+            precondition(model.scriptHistoryRows == [records[2]])
+            model.inputText = "unmatched"
+            precondition(model.results.isEmpty)
+            model.inputText = ""
+            model.selection = 2
+            successes.append(try await snapshot(launcher))
+            try await checkHover("script-history", frame("launcher-back", launcher), in: launcher)
+            model.selection = 1
+            precondition(model.selectedRun?.logText == "boom\n" && model.selectedRun?.statusText == "退出码 2")
+            precondition(model.scriptRunOperations.allSatisfy { !$0.action().isNegative })
+            failures.append(try await snapshot(launcher))
+            let chrome = PreviewChromeState(origin: .launcher)
+            chrome.configureScript(title: success.title, text: records[2].output, record: records[2], app: app)
+            let view = PreviewWindowChrome(title: success.title, chromeState: chrome, perform: { action in
+                precondition(action == .previewCopy)
+                board.clearContents()
+                if board.setString(chrome.customCopyText!, forType: .string) { chrome.didCopy() }
+            }, close: {}) { ScriptPreviewOutput(state: chrome) }
+            let panel = mount(view, scheme, width: LauncherLayout.toolbarWidth, height: 300)
+            defer { panel.close() }
+            panels.append(try await snapshot(panel))
+            for id in ["script-preview-rerun", "script-preview-copy"] {
+                try await checkHover(id, frame(id, panel), in: panel)
+            }
+            if scheme == .dark {
+                let key = event(15, .command)
+                for _ in 0..<2 {
+                    precondition(chrome.handleShortcut(key, preview: chrome.shortcut(.launcherPreview), firstResponder: nil,
+                                                       perform: { _ in preconditionFailure() }, close: { preconditionFailure() }))
+                }
+                try await wait { model.scriptHistoryRows.count == 4 && chrome.customCopyText != records[2].output }
+                let text = chrome.customCopyText!
+                precondition(text.contains(argument) && model.scriptHistoryRows[0].output == text)
+                try await wait { descendants(NSTextView.self, in: panel.contentView!).contains { $0.string == text } }
+                _ = element("script-preview-copy", in: panel.contentView!)!.perform(#selector(NSAccessibilityProtocol.accessibilityPerformPress))
+                try await wait { chrome.copiedFeedback }
+                precondition(board.string(forType: .string) == text && chrome.toast?.message == L10n.text("复制成功"))
+                chrome.configure(title: "Preview", text: "Ordinary")
+                precondition(chrome.scriptActivity == nil)
+                model.selection = 3
+                for (index, key) in [event(36), event(15, .command)].enumerated() {
+                    precondition(model.handleActionKey(key))
+                    try await wait { model.scriptHistoryRows.count == index + 5 && !model.scriptActivity.running }
+                    precondition(model.selection == 0 && model.selectedRun?.argument == argument && model.selectedRun?.succeeded == true)
+                }
+                press(14, .command)
+                guard case .script(let form) = model.activeForm, !form.direct, form.original == success else { fatalError("Edit") }
+                press(53)
+                precondition(model.activeForm == nil && model.filter == .scriptHistory)
+                model.selection = 5
+                let selectedID = model.selectedRun?.id
+                press(14, .command)
+                guard case .script(let editor) = model.activeForm else { fatalError("Reopen") }
+                editor.draft.script = #"printf 'Edited: %s' "$1""#
+                press(36, .command)
+                precondition(model.activeForm == nil && model.selectedRun?.id == selectedID)
+                press(36)
+                try await wait { model.scriptHistoryRows.count == 7 && !model.scriptActivity.running }
+                precondition(model.selectedRun?.output == "Edited: " + argument)
+                press(51, .control)
+                try await wait { model.scriptHistoryRows.count == 6 }
+                try app.scriptStore.delete(id: success.id)
+                app.reloadScriptCommands()
+                precondition(model.primaryLauncherAction == nil && model.selectedRun?.scriptTitle == success.title)
+                model.performScriptRunOperation(.clear)
+                try await wait { model.results.isEmpty }
+            }
+        }
+        model.setFilter(.scriptSearch, query: failure.title)
+        press(4, .command)
+        precondition(model.filter == .scriptHistory)
+        model.navigateBack()
+        precondition(model.filter == .scriptSearch && model.inputText == failure.title)
+        var hidden = false
+        model.onHide = { hidden = true }
+        model.enterLauncherFilter(.scriptHistory, directly: true)
+        model.leaveCommand()
+        precondition(hidden)
+        try save([successes, failures], to: target.appending(path: "launcher-script-history-browser-light-dark@2x.png"))
+        try save([panels], to: target.appending(path: "script-output-panel-rerun-light-dark@2x.png"))
+        try app.scriptStore.replaceAll(saved)
+        app.reloadScriptCommands()
+        print("PASS script history, live updates, preview rerun, private clipboard, deletion, navigation")
     }
 }

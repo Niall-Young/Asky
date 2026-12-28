@@ -8,7 +8,15 @@ struct ScriptCommandTool: ToolAdapter {
     let operation: ScriptTool
     private var store: ScriptCommandStore { ScriptCommandStore(config.store) }
 
+    var executionTimeout: Duration? { operation == .run ? .seconds(35) : nil }
+
     var definition: ToolDefinition {
+        if operation == .run {
+            return ToolDefinition(name: operation.rawValue, summary: CoreLocalization.text("运行快捷脚本"),
+                                  inputSchema: Args.schema(["id": Args.stringProp, "argument": Args.stringProp], required: ["id"]),
+                                  source: .launcher, effect: .write, writeKind: .handoff,
+                                  confirmation: .always, externallyExposable: false)
+        }
         if operation == .list {
             return ToolDefinition(name: operation.rawValue, summary: CoreLocalization.text("查询本机快捷脚本"),
                                   inputSchema: Args.schema([:], required: []), source: .launcher,
@@ -53,7 +61,22 @@ struct ScriptCommandTool: ToolAdapter {
     }
 
     func preview(_ arguments: JSONValue) async throws -> ConfirmationPreview {
-        confirmation(try draft(arguments))
+        if operation == .run { return try runRequest(arguments).preview }
+        return confirmation(try draft(arguments))
+    }
+
+    private func runRequest(_ args: JSONValue) throws -> (item: ScriptCommand, argument: String?, preview: ConfirmationPreview) {
+        let argument = args["argument"]?.stringValue
+        guard let id = UUID(uuidString: try Args.requiredString(args, "id")),
+              let item = try store.command(id: id), item.isEnabled,
+              item.requiresArgument == (argument?.isEmpty == false) else {
+            throw ToolError(.invalidArguments, CoreLocalization.text("快捷脚本或参数无效"))
+        }
+        var changes = [item.effectiveInterpreter]
+        if let path = item.workingDirectory { changes.append(path) }
+        let preview = ConfirmationPreview(target: item.title, changes: changes, note: argument,
+                                          title: CoreLocalization.text("运行快捷脚本"), details: item.script)
+        return (item, argument, preview)
     }
 
     private func confirmation(_ item: ScriptCommand) -> ConfirmationPreview {
@@ -73,6 +96,17 @@ struct ScriptCommandTool: ToolAdapter {
                  "isEnabled": .bool(item.isEnabled)]
             }
             return AdapterOutput(output: ["scripts": .array(rows)])
+        }
+        if operation == .run {
+            let request = try runRequest(arguments)
+            guard ScriptTool.approvedPreview == request.preview else {
+                throw ToolError(.conflict, CoreLocalization.text("脚本已更改，请重新确认"))
+            }
+            let run = await ScriptCommandRunner.runRecorded(request.item, argument: request.argument, in: config.store)
+            _ = try run.result.get()
+            var response: [String: JSONValue] = ["exitCode": .number(Double(run.record.exitCode)), "output": .string(run.record.output)]
+            if let error = run.persistenceError { response["historyError"] = .string(error) }
+            return AdapterOutput(output: .object(response))
         }
         let saved = try config.store.db.transaction {
             let item = try draft(arguments)

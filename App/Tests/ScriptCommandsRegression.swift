@@ -21,6 +21,7 @@ enum ScriptCommandsRegression {
             return
         }
         try await interactionChecks(app)
+        try await historyChecks(app)
         let item = ScriptCommand(title: "解析网址", script: """
             import sys
             from urllib.parse import urlsplit
@@ -119,6 +120,7 @@ enum ScriptCommandsRegression {
         try save(Array(zip(browsers[0], browsers[1])).map { [$0.0, $0.1] },
                  to: target.appending(path: "launcher-script-browser-light-dark@2x.png"))
         try save([pages], to: target.appending(path: "settings-script-commands-light-dark@2x.png"))
+        try save([pages], to: target.appending(path: "settings-script-commands-with-scrh-light-dark@2x.png"))
         try save(Array(zip(editors[0], editors[1])).map { [$0.0, $0.1] },
                  to: target.appending(path: "launcher-script-form-light-dark@2x.png"))
         precondition(Keychain.systemOperationCount == 0)

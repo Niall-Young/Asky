@@ -26,6 +26,10 @@ struct ScriptCommandsSettingsView: View {
                     .settingsHighlightTarget("script-create", router: app.settingsRouter)
                     SettingsListAddRow(L10n.text("导入脚本…"), identifier: "script-import", action: selectFile)
                         .settingsHighlightTarget("script-import", router: app.settingsRouter)
+                    SettingsListAddRow(L10n.text("脚本运行历史"), identifier: "script-history") {
+                        app.onOpenScriptHistory?()
+                    }
+                    .settingsHighlightTarget("script-history", router: app.settingsRouter)
                 }
                 if !app.scriptCommands.isEmpty {
                     Section {

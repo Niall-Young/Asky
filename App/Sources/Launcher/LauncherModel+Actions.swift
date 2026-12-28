@@ -105,9 +105,14 @@ extension LauncherModel {
                 return true
             }
         }
+        if filter == .scriptHistory, let operation = ScriptRunOperation.allCases.first(where: { $0.shortcut?.matches(event) == true }) {
+            if operation == .copy, ((NSApp.keyWindow?.firstResponder as? NSTextView)?.selectedRange().length ?? 0) > 0 { return false }
+            if !event.isARepeat { performScriptRunOperation(operation) }
+            return true
+        }
         if selectedActionResult?.target.kind == "script" || filter == .scriptSearch,
            let operation = scriptOperations.first(where: { $0.shortcut.matches(event) }),
-           operation == .create || selectedScript != nil {
+           operation == .create || operation == .history || selectedScript != nil {
             if !event.isARepeat { performLauncherAction(operation.action) }
             return true
         }
@@ -213,6 +218,10 @@ extension LauncherModel {
         if calendarBrowser != nil { return openCalendarAction }
         if let pluginUI { return pluginUI.launcherAction(0) }
         if filter == .quickLinks && results.isEmpty { return createQuicklinkAction(primary: true) }
+        if filter == .scriptHistory {
+            guard selectedRunScript != nil else { return nil }
+            return ScriptRunOperation.rerun.action(primary: actionPreferences.shortcut(.execute).label)
+        }
         if filter == .scriptSearch && results.isEmpty && scriptOperations.contains(.create) {
             return ScriptOperation.create.action
         }
@@ -381,6 +390,7 @@ extension LauncherModel {
     }
 
     private var emptySelectionAction: LauncherAction? {
+        if filter == .scriptSearch, scriptOperations.contains(.history) { return ScriptOperation.history.action }
         if let createContactAction { return createContactAction }
         guard hasScope, !isAIScope, currentAICapabilityTag(includingSelection: false) != nil else { return nil }
         return LauncherAction(title: "询问 AI", icon: "sparkles", actionIcon: .command(.ai),
@@ -596,6 +606,8 @@ extension LauncherModel {
             }
         }
         switch action.kind {
+        case .scriptRun(let operation):
+            performScriptRunOperation(operation)
         case .script(let operation):
             performScriptOperation(operation)
         case .calendar(let operation):

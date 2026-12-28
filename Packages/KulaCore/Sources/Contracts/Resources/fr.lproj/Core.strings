@@ -747,3 +747,4 @@
 "创建快捷脚本，确认后保存但不执行" = "Créer une commande après confirmation sans l’exécuter";
 "更新快捷脚本，确认后保存但不执行" = "Modifier une commande après confirmation sans l’exécuter";
 "脚本已更改，请重新确认" = "Le script a changé. Veuillez le confirmer à nouveau";
+"运行快捷脚本" = "Exécuter le script";

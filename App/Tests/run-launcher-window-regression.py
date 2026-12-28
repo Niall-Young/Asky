@@ -114,7 +114,7 @@ if "--plugin-ui" in sys.argv:
     subprocess.run(["codesign", "--force", "-s", "-", str(bundle.parent)], check=True)
 if "--deep-links" in sys.argv:
     with tempfile.TemporaryDirectory(prefix="Asky-Link-") as home:
-        environment.update(HOME=home, CFFIXED_USER_HOME=home, TMPDIR=home)
+        environment.update(ASKY_ISOLATED_CREDENTIALS="1", CFFIXED_USER_HOME=home, TMPDIR=home)
         subprocess.run([str(executable), *sys.argv[1:]], env=environment, cwd=root, check=True, timeout=180)
 else:
     subprocess.run([str(executable), *sys.argv[1:]], env=environment, cwd=root, check=True)

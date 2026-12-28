@@ -143,3 +143,68 @@ import os
         await #expect(throws: ToolError.self) { _ = try await ScriptCommandRunner.run(item) }
     }
 }
+
+extension ScriptCommandTests {
+    @Test func runRequiresFreshConsentAndUsesSharedHistory() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try LocalStore(root: root)
+        let item = ScriptCommand(title: "Echo", script: #"printf %s "$1""#, argumentPlaceholder: "Text")
+        try ScriptCommandStore(db).upsert(item)
+        let argument = "a b $(false)"
+        let requests = OSAllocatedUnfairLock(initialState: [ConfirmationRequest]())
+        let service = ToolService(store: db, policy: { PolicySnapshot(enabledSources: [.launcher], approvalMode: .fullAccess) },
+            presenter: { request in
+                let count = requests.withLock { $0.append(request); return $0.count }
+                if count == 3 {
+                    var updated = item
+                    updated.script = "echo changed"
+                    try? ScriptCommandStore(db).upsert(updated)
+                }
+                return count == 2 ? .rejected : .approvedForSession
+            })
+        for adapter in AskyBuiltinToolsConfig(store: db).adapters() { await service.register(adapter) }
+        func submit() async -> ExecutionResult {
+            await service.submit(ActionRequest(tool: "scripts_run",
+                arguments: ["id": .string(item.id.uuidString), "argument": .string(argument)],
+                origin: .agent(sessionID: "local"), intent: .explicitRequest))
+        }
+        #expect(await submit().status == .completed)
+        #expect(await submit().status == .rejected)
+        #expect(await submit().error?.code == .conflict)
+        let prompts = requests.withLock { $0 }
+        #expect(prompts.count == 3 && prompts.first?.details == item.script && prompts.first?.note == argument)
+        let rows = try await db.scriptRunHistory.records()
+        #expect(rows.count == 1 && rows.first?.output == argument && rows.first?.argument == argument)
+    }
+
+    @Test func localHistoryBoundsAndErrors() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try LocalStore(root: root)
+        let item = ScriptCommand(title: "Timeout", script: "sleep 3")
+        let timeout = await ScriptCommandRunner.runRecorded(item, argument: nil, in: db, timeout: 0.1)
+        #expect(!timeout.record.succeeded && timeout.record.errorMessage != nil)
+        var invalid = item
+        invalid.workingDirectory = root.appending(path: "absent").path
+        let failed = await ScriptCommandRunner.runRecorded(invalid, argument: "", in: db)
+        #expect(!failed.record.succeeded && failed.record.argument == nil)
+        let saved = try await ScriptRunHistoryStore(root: root).records()
+        #expect(saved == [failed.record, timeout.record])
+        let history = db.scriptRunHistory
+        let prefix = String(repeating: "a", count: 65535)
+        let date = Date()
+        for n in (0...200).reversed() {
+            let record = ScriptRunRecord(command: item, argument: nil, exitCode: 0, errorMessage: nil, durationMs: n,
+                                         startedAt: date.addingTimeInterval(Double(n)), output: n == 0 ? "" : "ok")
+            try await history.append(record)
+        }
+        let large = ScriptRunRecord(command: item, argument: nil, exitCode: 0, errorMessage: nil, durationMs: 201,
+                                    startedAt: date.addingTimeInterval(201), output: prefix + "字")
+        try await history.append(large)
+        let latest = try await ScriptRunHistoryStore(root: root).records()
+        #expect(latest.count == 200 && latest.first?.output == prefix && latest.last?.durationMs == 2)
+        try await history.delete(large.id)
+        #expect(try await history.records().count == 199)
+        try await history.clear()
+        #expect(try await ScriptRunHistoryStore(root: root).records().isEmpty)
+    }
+}

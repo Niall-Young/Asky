@@ -239,6 +239,12 @@ private enum LauncherDeepLinkRegression {
             let route = try await verify(row("search-command", id))
             try check(route == .command(.init(.command, id)), id)
         }
+        let history = AskyCommandLink(.command, "script-history")
+        try check(history.url?.absoluteString == "asky://command/script-history", "script history URL")
+        try check(await dispatcher.resolve(history) != nil, "script history route")
+        app.preferences.disabledSearchCommands.insert("script-history")
+        try check(await dispatcher.resolve(history) == nil, "disabled script history")
+        app.preferences.disabledSearchCommands.remove("script-history")
         for (term, id) in [("Search Snippets", "snippets"), ("new note", "notepad-create"),
                            ("管理片段", "snippet-manage"), ("搜索笔记", "notepad-search")] {
             try check(model.matchSearchCommands(for: term, pinyinQuery: nil).contains { $0.target.identifier == id },
