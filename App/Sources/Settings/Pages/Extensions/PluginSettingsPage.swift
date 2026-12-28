@@ -28,7 +28,7 @@ struct PluginSettingsPage: View {
     var body: some View {
         SettingsPageScaffold(
             tab: .extensions, title: plugin.manifest.name,
-            subtitle: L10n.text("管理此插件的指令、关键词和快捷键"),
+            subtitle: L10n.text("管理此插件的指令、别名和快捷键"),
             search: .init(query: $query, prompt: L10n.text("搜索指令或名称"),
                           identifier: "plugin-command-search")
         ) {
@@ -206,10 +206,10 @@ private struct PluginSettingsCommandRow: View {
                 .help(command.subtitle ?? command.title)
             }
         } controls: {
-            SettingsKeywordField(
-                placeholder: L10n.text("关键词"), accessibilityLabel: command.title + " " + L10n.text("关键词"),
+            SettingsAliasField(
+                placeholder: L10n.text("别名"), accessibilityLabel: command.title + " " + L10n.text("别名"),
                 identifier: "plugin-keyword-" + id, initialValue: keyword,
-                width: SettingsMetrics.keywordInputWidth, focus: $focused, focusValue: id,
+                width: SettingsMetrics.aliasInputWidth, focus: $focused, focusValue: id,
                 onCommit: commitKeyword
             )
                 .id(resetRevision)

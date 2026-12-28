@@ -2,7 +2,7 @@
 "macOS 系统设置面板直达与全局快捷键" = "Direct access and global hotkeys for macOS System Settings panes";
 "启用系统设置" = "Enable System Settings";
 "打开系统设置面板" = "Open System Settings Commands";
-"搜索系统设置项或关键词" = "Search System Settings or keywords";
+"搜索系统设置项或别名" = "Search System Settings or aliases";
 "未找到匹配的系统设置项" = "No matching System Settings found";
 "暂无启用的系统设置项" = "No enabled System Settings items";
 "在启动器中显示此系统设置项" = "Show this System Settings pane in Launcher";

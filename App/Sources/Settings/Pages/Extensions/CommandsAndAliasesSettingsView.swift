@@ -324,10 +324,10 @@ struct CommandsAndAliasesSettingsView: View {
                             .lineLimit(1)
                             .help(item.template)
                     } controls: {
-                        SettingsKeywordField(
-                            placeholder: L10n.text("关键词"), accessibilityLabel: item.name + " " + L10n.text("关键词"),
+                        SettingsAliasField(
+                            placeholder: L10n.text("别名"), accessibilityLabel: item.name + " " + L10n.text("别名"),
                             identifier: "quicklink-keyword-" + item.id.uuidString, initialValue: item.normalizedKeyword ?? "",
-                            width: SettingsMetrics.keywordInputWidth, focus: $focusedCommand, focusValue: item.id.uuidString
+                            width: SettingsMetrics.aliasInputWidth, focus: $focusedCommand, focusValue: item.id.uuidString
                         ) { raw in
                             let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
                             if let problem = app.commandCoordinator.quicklinkKeywordProblem(value, excludingQuicklinkID: item.id) {
@@ -387,10 +387,10 @@ struct CommandsAndAliasesSettingsView: View {
                     .settingsListIcon()
                 Text(item.title).fileNameLineLimit(1).help(item.target)
             } controls: {
-                SettingsKeywordField(
+                SettingsAliasField(
                     placeholder: L10n.text("别名"), accessibilityLabel: item.title + " " + L10n.text("别名"),
                     identifier: "alias-keyword-" + item.id, initialValue: item.alias?.alias ?? "",
-                    width: SettingsMetrics.keywordInputWidth, focus: $focusedCommand, focusValue: item.id
+                    width: SettingsMetrics.aliasInputWidth, focus: $focusedCommand, focusValue: item.id
                 ) { item.saveAlias($0, in: app) }
                 if let shortcut { shortcut.recorder(app) }
                 else { applicationRecorder(path: item.target, label: item.hotKey?.label ?? "") }

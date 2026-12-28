@@ -41,7 +41,7 @@ struct SystemActionsSettingsView: View {
 
     var body: some View {
         SettingsPageScaffold(tab: .systemActions,
-            search: .init(query: $query, prompt: L10n.text("搜索系统动作或关键词", table: .systemActions),
+            search: .init(query: $query, prompt: L10n.text("搜索系统动作或别名", table: .systemActions),
                           identifier: "system-action-search")) {
             SettingsForm {
                 if !enabled {
@@ -208,11 +208,11 @@ struct SystemActionSettingsRow: View {
             .contentShape(Rectangle())
             .help(detail)
         } controls: {
-            SettingsKeywordField(
-                placeholder: L10n.text("关键词"), accessibilityLabel: L10n.text("关键词"),
+            SettingsAliasField(
+                placeholder: L10n.text("别名"), accessibilityLabel: L10n.text("别名"),
                 identifier: "system-action-alias-" + action.id.rawValue,
                 initialValue: app.preferences.systemActionAlias(action.id),
-                width: SettingsMetrics.keywordInputWidth, focus: aliasFocus, focusValue: action.id
+                width: SettingsMetrics.aliasInputWidth, focus: aliasFocus, focusValue: action.id
             ) { app.commandCoordinator.saveAlias($0, for: .systemAction(action.id.rawValue)) }
             .disabled(!featureEnabled || !isEnabled)
             .opacity((featureEnabled && isEnabled) ? 1 : 0.45)
@@ -560,7 +560,7 @@ struct SystemActionsMenuBarConfigDialog: View {
                 SettingsSearchField(
                     query: $query,
                     focus: $searchFocused,
-                    placeholder: L10n.text("搜索系统动作或关键词", table: .systemActions),
+                    placeholder: L10n.text("搜索系统动作或别名", table: .systemActions),
                     identifier: "system-actions-menubar-dialog-search",
                     surface: .settings
                 )

@@ -99,6 +99,12 @@ struct SettingsChoice<Value: Hashable>: View {
     @State private var anchorBox: SettingsChoiceAnchorBox
     @State private var activeSessionID: UUID?
     @State private var isPresenting = false
+    @State private var keyboardFocused = false
+    private var onFocus: (() -> Void)?
+    private var focusRequested = false
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.settingsInputStyle) private var inputStyle
     @Environment(\.isEnabled) private var enabled
 
     init(selection: Binding<Value>, options: [(Value, String)], images: [Value: NSImage] = [:],
@@ -165,6 +171,15 @@ struct SettingsChoice<Value: Hashable>: View {
             }
         }
         .buttonStyle(SettingsChoiceTriggerButtonStyle(cornerRadius: triggerSize.cornerRadius))
+        .overlay {
+            if keyboardFocused {
+                let border = inputStyle == .translucent
+                    ? TranslucentInputPalette.border(scheme, focused: true, contrast: contrast)
+                    : SettingsPalette.focusBorder(scheme, contrast: contrast)
+                RoundedRectangle(cornerRadius: triggerSize.cornerRadius, style: .continuous)
+                    .strokeBorder(border, lineWidth: 1).allowsHitTesting(false)
+            }
+        }
         .opacity(isPresenting ? 0 : 1)
         .allowsHitTesting(!isPresenting)
         .background(
@@ -175,12 +190,22 @@ struct SettingsChoice<Value: Hashable>: View {
                 isMenuOpen: isPresenting,
                 onOpen: openMenu,
                 onSelect: selectOption(at:),
-                onClose: closeMenu
+                onClose: closeMenu,
+                canFocus: enabled && actionTitle == nil && !options.isEmpty,
+                focusChanged: { value in
+                    keyboardFocused = value
+                    if value { onFocus?() }
+                }
             )
             .allowsHitTesting(false)
         )
         .accessibilityValue(selectedTitle)
         .accessibilityIdentifier("settings-choice-trigger")
+        .onChange(of: focusRequested, initial: true) { _, requested in
+            guard requested, let anchor = anchorBox.view, anchor.acceptsFirstResponder,
+                  let window = anchor.window, window.firstResponder !== anchor else { return }
+            window.makeFirstResponder(anchor)
+        }
         .onDisappear {
             if let activeSessionID {
                 SettingsChoicePresenter.shared.dismiss(sessionID: activeSessionID, animated: false)
@@ -190,8 +215,16 @@ struct SettingsChoice<Value: Hashable>: View {
         }
     }
 
+    func onChoiceFocus(when requested: Bool = false, _ action: @escaping () -> Void) -> Self {
+        var choice = self
+        choice.focusRequested = requested
+        choice.onFocus = action
+        return choice
+    }
+
     private func openMenu() {
         guard enabled, !options.isEmpty, let anchor = anchorBox.view else { return }
+        if anchor.acceptsFirstResponder { anchor.window?.makeFirstResponder(anchor) }
         let items = options.enumerated().map { index, option in
             SettingsChoiceOption(
                 id: index,
@@ -490,6 +523,26 @@ final class SettingsChoiceAnchorView: NSView {
     var openAction: (() -> Void)?
     var selectAction: ((Int) -> Void)?
     var closeAction: (() -> Void)?
+    var canFocus = false
+    var focusChanged: (Bool) -> Void = { _ in }
+    override var acceptsFirstResponder: Bool { canFocus }
+
+    override func becomeFirstResponder() -> Bool {
+        guard super.becomeFirstResponder() else { return false }
+        focusChanged(true)
+        return true
+    }
+
+    override func resignFirstResponder() -> Bool {
+        guard super.resignFirstResponder() else { return false }
+        focusChanged(false)
+        return true
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if let window, FormKeyLoop.handle(event, in: window) { return }
+        super.keyDown(with: event)
+    }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
@@ -523,6 +576,8 @@ struct SettingsChoiceAnchorReader: NSViewRepresentable {
     let onOpen: () -> Void
     let onSelect: (Int) -> Void
     let onClose: () -> Void
+    var canFocus = false
+    var focusChanged: (Bool) -> Void = { _ in }
 
     func makeNSView(context: Context) -> SettingsChoiceAnchorView {
         let view = SettingsChoiceAnchorView()
@@ -542,6 +597,8 @@ struct SettingsChoiceAnchorReader: NSViewRepresentable {
         view.openAction = onOpen
         view.selectAction = onSelect
         view.closeAction = onClose
+        view.canFocus = canFocus
+        view.focusChanged = focusChanged
     }
 }
 
@@ -1062,7 +1119,7 @@ final class SettingsChoicePresenter {
             },
             onMoveHighlight: { model.moveHighlight(delta: $0) },
             onConfirm: { [weak self] isSpace in
-                if isSpace && model.searchable { return false }
+                if isSpace && model.actionTitle != nil { return false }
                 if let targetID = model.activeSelectionID {
                     self?.choose(index: targetID, sessionID: sessionID, apply: onSelect)
                 } else {
@@ -1072,6 +1129,7 @@ final class SettingsChoicePresenter {
             },
             onDismissed: { onOpenChanged(false) }
         )
+        if anchor.acceptsFirstResponder { session.returnFocus = anchor }
         // NSGlassEffectView composites only children of its content holder.
         let container: NSView
         if #available(macOS 26, *), let glass = resolved.contentView as? GlassSurfaceView {

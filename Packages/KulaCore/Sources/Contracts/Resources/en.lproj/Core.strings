@@ -525,10 +525,10 @@
 "本机 AI 已断开，请重新连接" = "Local AI disconnected. Reconnect to continue.";
 "插件状态数据超过大小上限（%d KB）" = "Plugin state data exceeds the maximum size limit (%d KB)";
 "搜索或读取用户的文本片段模板与展开内容" = "Search or read the user's text snippet templates and expanded text";
-"新建文本片段模板（支持占位符与可选展开关键词）" = "Create a text snippet template (supports placeholders and optional expansion keyword)";
-"展开关键词：%@" = "Expansion keyword: %@";
-"展开关键词已被其他文本片段占用：%@" = "Expansion keyword is already used by another snippet: %@";
-"修改已有文本片段的名称、正文或关键词" = "Update an existing text snippet's name, content, or keyword";
+"新建文本片段模板（支持占位符与可选展开别名）" = "Create a text snippet template (supports placeholders and optional alias)";
+"展开别名：%@" = "Alias: %@";
+"展开别名已被其他文本片段占用：%@" = "Alias is already used by another snippet: %@";
+"修改已有文本片段的名称、正文或别名" = "Update an existing text snippet's name, content, or alias";
 "未找到指定的文本片段" = "The specified text snippet was not found";
 "名称：%@" = "Name: %@";
 "删除指定的文本片段" = "Delete the specified text snippet";
@@ -621,7 +621,7 @@
 "Asky 运行概况、各模块计数与近期使用统计" = "Asky runtime overview, module counts, and recent usage statistics";
 "Asky 运行状态" = "Asky Runtime Status";
 "会话：%@" = "Conversation: %@";
-"修改已有快速链接的名称、链接模板或关键词" = "Update an existing Quicklink's name, template, or keyword";
+"修改已有快速链接的名称、链接模板或别名" = "Update an existing Quicklink's name, template, or alias";
 "列出 Asky 中近期保存的 AI 对话会话列表" = "List recent AI conversations saved in Asky";
 "列出 Asky 已安装的插件和技能" = "List installed Asky plugins and skills";
 "列出或按关键词搜索 Asky 内置记事本中的所有笔记" = "List or search notes in Asky's built-in Notepad";
@@ -640,7 +640,7 @@
 "当前上下文不支持界面导航" = "UI navigation is unavailable in the current context";
 "当前没有可采集的普通应用窗口" = "No standard application windows are currently available to capture";
 "快速链接模板无效或协议不受支持" = "Invalid Quicklink template or unsupported URL scheme";
-"所有已保存的文本片段模板与关键词" = "All saved snippet templates and keywords";
+"所有已保存的文本片段模板与别名" = "All saved snippet templates and aliases";
 "所有已配置的快速链接模板" = "All configured Quicklink templates";
 "打开 Asky AI 对话" = "Open Asky AI Chat";
 "打开 Asky AI 对话窗口，可指定新对话、已有会话或预填提问内容" = "Open Asky AI Chat window with an optional new conversation, existing conversation, or prefilled prompt";

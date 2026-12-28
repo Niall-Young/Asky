@@ -1,11 +1,11 @@
 // Text Snippets localization strings.
 
-"搜索片段名称、关键词或内容" = "Buscar por nombre, palabra clave o contenido";
+"搜索片段名称、别名或内容" = "Buscar por nombre, alias o contenido";
 "新建片段" = "Nuevo fragmento";
 "编辑片段" = "Editar fragmento";
 "删除片段" = "Eliminar fragmento";
 "全局自动展开" = "Expansión automática global";
-"全局关键词自动展开" = "Expansión automática global por palabra clave";
+"全局别名自动展开" = "Expansión automática global por alias";
 "已删除文本片段" = "Fragmento eliminado";
 "已创建文本片段" = "Fragmento creado";
 "已保存文本片段" = "Fragmento guardado";

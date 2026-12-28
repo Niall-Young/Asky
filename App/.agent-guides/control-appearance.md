@@ -36,13 +36,13 @@ Use `LauncherSingleColumn` and `LauncherField` for single-column Launcher forms.
 
 Use `SettingsCommandRow` for command and shortcut lists. Keep the icon and title on the left. In Settings › Shortcuts, put row actions after the recorder in place of the enable checkbox. Only this page offers command and shortcut resets or a clear shortcut action. On feature rows with an enable checkbox, keep the checkbox at the end and place other actions before the fields. Clear a shortcut with Delete in its recorder.
 
-Use `SettingsRecordActions` for editable, deletable records. Place More after the keyword and recorder, with only Edit and Delete and a neutral trash icon. Double-click edits the record. Omit per-record checkboxes and treat legacy disabled records as available. Keep built-in command checkboxes and parent switches. Run `python3 App/Tests/run-settings-regression.py --form-polish` for geometry, menu and hover checks.
+Use `SettingsRecordActions` for editable, deletable records. Place More after the alias and recorder, with only Edit and Delete and a neutral trash icon. Double-click edits the record. Omit per-record checkboxes and treat legacy disabled records as available. Keep built-in command checkboxes and parent switches. Run `python3 App/Tests/run-settings-regression.py --form-polish` for geometry, menu and hover checks.
 
 In Settings, show the Launcher snippet list glyph without its box beside each snippet's name and preview. Custom Quicklinks use a single row with the Launcher’s purple gradient tile, white glyph and name. Keep their quick menu animation and omit the URL preview. Use the link glyph when no icon is selected. Use the neutral outlined `SettingsCheckboxStyle` for Settings checkboxes. Configured Providers lists connections by icon and provider name. Keep model selection in the chat composer and Quick Actions.
 
 In Launcher browser results and Quicklink lists, show the title and keep URLs in hover help. Use the host for untitled pages. Keep local file paths visible for Quicklinks.
 
-Keep rounded input borders visible at rest except for inline command keywords and shortcut recorders. Show their background and border only during editing or validation. Align the first bound keycap with the start of the empty recorder prompt.
+Keep rounded input borders visible at rest except for inline command aliases and shortcut recorders. Show their background and border only during editing or validation. Align the first bound keycap with the start of the empty recorder prompt.
 
 Put each list's creation actions first, above its items or empty state. Use one `SettingsListAddRow` per action with the MingCute `add-square` icon, a left-aligned title and a trailing chevron. Keep the existing creation flow. Keep list add actions out of page and section headers. Dialogs and buttons that submit an inline input keep their own placement.
 
@@ -50,7 +50,7 @@ Match labeled buttons to the surface behind them. Use Liquid Glass buttons only 
 
 The “Asky” nameplate below the chat avatar is part of the avatar badge. Keep its Liquid Glass capsule when restyling buttons.
 
-In the Snippets (`sn`) and Script Commands (`scr`) browsers, show the configured trigger keyword through `PluginListRow.listSubtitle` and use the same trimmed value in the detail pane. Leave missing or whitespace-only keywords blank. Keep the trailing slot empty in run history (`scrh`) and other history lists without triggers. Show timestamps only in the detail pane.
+In the Snippets (`sn`) and Script Commands (`scr`) browsers, show the configured alias through `PluginListRow.listSubtitle` and use the same trimmed value in the detail pane. Leave missing or whitespace-only aliases blank. Keep the trailing slot empty in run history (`scrh`) and other history lists without triggers. Show timestamps only in the detail pane.
 
 E41 pairs progressive blur with the Launcher opacity curve on every exposed vertical viewport. Keep fitting content clear. Enable the top effect only after scrolling and remove the bottom effect within 1 pt of the end. Apply `scrollEdgeFade` before the indicator and keep fixed controls and borders outside the effect. Use `installAskyFadingViewport` for native previews and lists. Bordered multiline editors retain their own interior scrolling.
 

@@ -85,14 +85,8 @@ struct ScriptCommandBrowser: View {
         var listGroup: String? { nil }
     }
 
-    private func keyword(for id: String) -> String? {
-        guard let value = model.app.preferences.scriptAliases[id]?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !value.isEmpty else { return nil }
-        return value
-    }
-
     var rows: [Row] {
-        model.results.map { Row(result: $0, listSubtitle: keyword(for: $0.target.identifier)) }
+        model.results.map { Row(result: $0, listSubtitle: model.app.preferences.scriptAlias(for: $0.target.identifier)) }
     }
 
     var body: some View {
@@ -114,7 +108,7 @@ struct ScriptCommandBrowser: View {
                 } detail: {
                     if let script = model.selectedScript {
                         PluginDetail(text: script.script, metadata: metadata(script), monospaced: true,
-                                     tagSources: ["keyword"]).id(script.id)
+                                     tagSources: ["alias"]).id(script.id)
                     }
                 }
             }
@@ -133,8 +127,8 @@ struct ScriptCommandBrowser: View {
         if script.requiresArgument {
             rows.append(.init(label: L10n.text("参数提示"), value: script.argumentPlaceholder))
         }
-        if let keyword = keyword(for: id) {
-            rows.append(.init(label: L10n.text("关键词"), value: keyword, source: "keyword"))
+        if let alias = model.app.preferences.scriptAlias(for: id) {
+            rows.append(.init(label: L10n.text("别名"), value: alias, source: "alias"))
         }
         if let shortcut = model.app.preferences.scriptHotKeys[id] {
             rows.append(.init(label: L10n.text("快捷键"), value: shortcut.label, keycap: true))

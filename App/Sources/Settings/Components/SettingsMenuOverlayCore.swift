@@ -234,6 +234,7 @@ final class SettingsMenuSessionController<Overlay: NSView> {
     final class Session {
         let id: UUID
         weak var window: NSWindow?
+        weak var returnFocus: NSView?
         let overlay: Overlay
         let motion: SettingsMenuMotion
         let backdropCursor = ActionArrowCursor.CursorView()
@@ -333,6 +334,10 @@ final class SettingsMenuSessionController<Overlay: NSView> {
         }
 
         removeMonitors(for: session)
+        if let anchor = session.returnFocus, let window = session.window, anchor.window === window,
+           anchor.acceptsFirstResponder {
+            window.makeFirstResponder(anchor)
+        }
         let shouldAnimate = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if !shouldAnimate {
             teardownImmediately()

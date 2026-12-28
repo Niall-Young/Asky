@@ -173,7 +173,7 @@ enum SettingsCellRegression {
                 SystemActionsNowPlayingToggle(isOn: .constant(true)))
             try await capture("backup", title: BackupSection.commands.title,
                 BackupToggle(section: .commands, selection: .constant([.commands]),
-                    detail: L10n.format("自定义关键词 %d 项\n别名 %d 项", 12, 3)), iconSize: 20)
+                    detail: L10n.format("自定义指令 %d 项\n别名 %d 项", 12, 3)), iconSize: 20)
             try await capture("window-room", title: room.name, WindowRoomSettingsRow(app: app, room: room, enabled: true,
                 shortcutWidth: 0, onRestore: {}, onEdit: {}, onDelete: {}))
             let singleTitle = L10n.text("多窗口场景")

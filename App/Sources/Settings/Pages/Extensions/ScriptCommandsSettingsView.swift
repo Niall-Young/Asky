@@ -58,9 +58,9 @@ struct ScriptCommandsSettingsView: View {
                 .foregroundStyle(ThemeColor.kText)
                 .lineLimit(1)
         } controls: {
-            SettingsKeywordField(placeholder: L10n.text("关键词"), accessibilityLabel: item.title + " " + L10n.text("关键词"),
-                                 identifier: "script-keyword-" + id, initialValue: app.preferences.scriptAliases[id] ?? "",
-                                 width: SettingsMetrics.keywordInputWidth, focus: $focused, focusValue: id) {
+            SettingsAliasField(placeholder: L10n.text("别名"), accessibilityLabel: item.title + " " + L10n.text("别名"),
+                                 identifier: "script-alias-" + id, initialValue: app.preferences.scriptAlias(for: id) ?? "",
+                                 width: SettingsMetrics.aliasInputWidth, focus: $focused, focusValue: id) {
                 app.commandCoordinator.saveAlias($0, for: .script(id))
             }
             shortcut.recorder(app)

@@ -166,6 +166,13 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var systemSettingHotKeys: [String: LauncherActionShortcut] = [:]
     var systemSettingsHotKey: LauncherActionShortcut? = nil
     var scriptAliases: [String: String] = [:]
+
+    func scriptAlias(for id: String) -> String? {
+        guard let alias = scriptAliases[id]?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !alias.isEmpty else { return nil }
+        return alias
+    }
+
     var scriptHotKeys: [String: LauncherActionShortcut] = [:]
     /// Launcher aliases, global hotkeys and launcher visibility for opening individual Settings pages, keyed by `SettingsTab.rawValue`.
     var settingsPageAliases: [String: String] = [:]

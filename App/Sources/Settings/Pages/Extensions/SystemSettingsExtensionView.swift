@@ -35,7 +35,7 @@ struct SystemSettingsExtensionView: View {
 
     var body: some View {
         SettingsPageScaffold(tab: .systemSettings,
-            search: .init(query: $query, prompt: L10n.text("搜索系统设置项或关键词", table: .systemSettings),
+            search: .init(query: $query, prompt: L10n.text("搜索系统设置项或别名", table: .systemSettings),
                           identifier: "system-setting-search")) {
             SettingsForm {
                 if !enabled {
@@ -108,11 +108,11 @@ struct SystemSettingCommandRow: View {
                     .settingsListIcon()
                 Text(title).lineLimit(1).help(title)
             } controls: {
-                SettingsKeywordField(
-                    placeholder: L10n.text("关键词"), accessibilityLabel: L10n.text("关键词"),
+                SettingsAliasField(
+                    placeholder: L10n.text("别名"), accessibilityLabel: L10n.text("别名"),
                     identifier: "system-setting-alias-" + pane.id.rawValue,
                     initialValue: app.preferences.systemSettingAlias(pane.id),
-                    width: SettingsMetrics.keywordInputWidth, focus: aliasFocus, focusValue: pane.id
+                    width: SettingsMetrics.aliasInputWidth, focus: aliasFocus, focusValue: pane.id
                 ) { app.commandCoordinator.saveAlias($0, for: .systemSetting(pane.id.rawValue)) }
                 .disabled(!featureEnabled || !isEnabled)
                 .opacity((featureEnabled && isEnabled) ? 1 : 0.45)

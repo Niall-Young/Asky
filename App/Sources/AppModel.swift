@@ -863,10 +863,10 @@ final class AppModel {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         if trimmed.contains(where: \.isWhitespace) {
-            return NSLocalizedString("关键词不能包含空格", comment: "")
+            return NSLocalizedString("别名不能包含空格", comment: "")
         }
         if trimmed.count > SnippetKeywordBuffer.maxAllowedLength {
-            return String(format: NSLocalizedString("关键词不能超过 %d 个字符", comment: ""), SnippetKeywordBuffer.maxAllowedLength)
+            return String(format: NSLocalizedString("别名不能超过 %d 个字符", comment: ""), SnippetKeywordBuffer.maxAllowedLength)
         }
         return commandCoordinator.validateKeyword(trimmed, for: .snippet(id))
     }

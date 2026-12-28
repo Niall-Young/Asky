@@ -47,6 +47,7 @@ final class FormPickerOverlayController {
     @ObservationIgnored private var contentBuilder: (() -> AnyView)?
     @ObservationIgnored private var onKeyDown: ((NSEvent) -> Bool)?
     @ObservationIgnored private var monitor: Any?
+    @ObservationIgnored private weak var returnFocus: NSView?
     @ObservationIgnored weak var panelView: NSView?
 
     var isPresented: Bool { targetID != nil }
@@ -59,6 +60,7 @@ final class FormPickerOverlayController {
         id: String,
         anchor: CGRect,
         preferredSize: CGSize,
+        returnFocus: NSView? = nil,
         onKeyDown: ((NSEvent) -> Bool)? = nil,
         content: @escaping () -> AnyView
     ) {
@@ -73,6 +75,7 @@ final class FormPickerOverlayController {
             self.anchorRect = anchor
             self.preferredSize = preferredSize
             self.contentBuilder = content
+            self.returnFocus = returnFocus
             self.onKeyDown = onKeyDown
             self.revision &+= 1
             Self.active = self
@@ -91,6 +94,8 @@ final class FormPickerOverlayController {
     func dismiss(animated: Bool = true) {
         guard sessionID != nil else { return }
         stopMonitoring()
+        if let returnFocus { returnFocus.window?.makeFirstResponder(returnFocus) }
+        returnFocus = nil
         let teardown = {
             self.targetID = nil
             self.sessionID = nil
@@ -151,8 +156,11 @@ final class FormPickerOverlayController {
         }
         if event.type == .keyDown {
             if let onKeyDown {
-                guard let window, window === panelView?.window,
-                      (window.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
+                // The trigger remains attached while SwiftUI replaces the animated overlay.
+                // Nonactivating panels may also receive events without an event.window.
+                guard let owner = returnFocus?.window ?? panelView?.window,
+                      window === owner || (window == nil && returnFocus != nil),
+                      (owner.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
                 if onKeyDown(event) { return true }
             }
             guard event.keyCode == 53 else { return false }

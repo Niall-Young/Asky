@@ -1,11 +1,11 @@
 // Text Snippets localization strings.
 
-"搜索片段名称、关键词或内容" = "Pesquisar nome, palavra-chave ou conteúdo";
+"搜索片段名称、别名或内容" = "Pesquisar nome, apelido ou conteúdo";
 "新建片段" = "Novo snippet";
 "编辑片段" = "Editar snippet";
 "删除片段" = "Excluir snippet";
 "全局自动展开" = "Expansão automática global";
-"全局关键词自动展开" = "Expansão automática global por palavra-chave";
+"全局别名自动展开" = "Expansão automática global por apelido";
 "已删除文本片段" = "Snippet excluído";
 "已创建文本片段" = "Snippet criado";
 "已保存文本片段" = "Snippet salvo";

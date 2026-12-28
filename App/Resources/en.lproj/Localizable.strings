@@ -46,7 +46,7 @@
 "停止" = "Stop";
 "停止生成" = "Stop generating";
 "全选" = "Select All";
-"关键词命令" = "Keyword command";
+"别名指令" = "Alias command";
 "关闭对话窗口" = "Close chat window";
 "提升思考强度" = "Increase reasoning effort";
 "降低思考强度" = "Decrease reasoning effort";
@@ -481,7 +481,7 @@
 "清除搜索" = "Clear search";
 
 "指令与快捷键" = "Commands and Shortcuts";
-"恢复默认指令" = "Restore Default Keyword";
+"恢复默认指令" = "Restore Default Alias";
 "恢复默认快捷键" = "Restore Default Shortcut";
 "搜索指令" = "Search Commands";
 "搜索链接" = "Search links";
@@ -834,14 +834,14 @@
 "查看和管理 Asky 使用的系统权限" = "Review and manage Asky’s system permissions";
 "用别名或快捷键打开常用应用" = "Open your favorite apps with aliases or keyboard shortcuts";
 "用内置指令打开网站或在站内搜索" = "Open or search websites with built-in commands";
-"为启动器中的搜索功能设置关键词和快捷键" = "Set keywords and shortcuts for searches in the launcher";
+"为启动器中的搜索功能设置别名和快捷键" = "Set aliases and shortcuts for searches in the launcher";
 "从启动器切换系统开关或执行常用操作" = "Toggle system settings and run common actions from the launcher";
 "从启动器直接打开 macOS 的各项系统设置" = "Jump to a macOS System Settings pane from the launcher";
 "用别名或快捷键直达 Asky 的设置页面" = "Jump to any Asky settings page with an alias or keyboard shortcut";
 "创建自定义链接，快速打开网页或发起搜索" = "Create custom links to open pages or start searches";
 "在启动器中搜索并运行 Mac 上的快捷指令" = "Find and run shortcuts on your Mac from the launcher";
 "查找并复用之前复制的文字、图片和文件" = "Find and reuse text, images and files you copied earlier";
-"输入简短的关键词，自动展开常用文本" = "Expand short keywords into text you use often";
+"输入简短的别名，自动展开常用文本" = "Expand short aliases into text you use often";
 "拾取屏幕上的颜色，按指定格式复制色值" = "Pick a color on screen and copy it in your preferred format";
 "在启动器中搜索网页、书签、已打开的标签页和历史记录" = "Search the web, bookmarks, open tabs, and history in the launcher";
 "搜索 Mac 上的文件和文件夹，选择要索引的目录" = "Find files on your Mac and choose which folders to index";
@@ -856,7 +856,7 @@
 "让外部客户端连接 Asky，并管理各自的访问权限" = "Connect external clients to Asky and manage their access";
 "安装和更新插件，为 Asky 添加新功能" = "Install, update and manage plugins that extend Asky";
 "导出选定的设置，或从备份中恢复" = "Export selected settings or restore them from a backup";
-"管理此插件的指令、关键词和快捷键" = "Manage this plugin’s commands, keywords and shortcuts";
+"管理此插件的指令、别名和快捷键" = "Manage this plugin’s commands, aliases and shortcuts";
 
 /* Onboarding */
 "搜索、剪贴板与 AI，一个快捷键呼出" = "Search, clipboard, and AI in one shortcut";
@@ -1015,7 +1015,7 @@
 "指令与别名" = "Commands & Aliases";
 "剪贴板历史保留、隐私排除与搜索指令" = "History retention, privacy exclusions and search commands";
 "搜索指令、内置网站指令、应用与快捷指令别名" = "Search commands, built-in web commands, app and shortcut aliases";
-"终端触发指令、执行终端与默认工作目录" = "Terminal trigger keyword, preferred app and working directory";
+"终端触发指令、执行终端与默认工作目录" = "Terminal command, preferred app and working directory";
 "功能插件的安装、更新与配置" = "Install, update and configure utility plugins";
 "搜索设置…" = "Search settings";
 "未找到匹配的设置" = "No matching settings";
@@ -1030,10 +1030,9 @@
 "管理文本片段" = "Manage Snippets";
 "搜索文本片段" = "Search Snippets";
 "没有匹配的文本片段" = "No matching snippets";
-"关键词" = "Keyword";
-"关键词不能包含空格" = "Keyword cannot contain spaces";
-"关键词不能超过 %d 个字符" = "Keyword cannot exceed %d characters";
-"该关键词已被其他文本片段使用" = "This keyword is already used by another snippet";
+"别名不能包含空格" = "Alias cannot contain spaces";
+"别名不能超过 %d 个字符" = "Alias cannot exceed %d characters";
+"该别名已被其他文本片段使用" = "This alias is already used by another snippet";
 
 "系统动作" = "System Actions";
 "已启用 %d 项" = "%d enabled";
@@ -1069,7 +1068,7 @@
 "配置文件内容校验未通过：%@" = "Configuration validation failed: %@";
 "写入配置失败，已自动回滚至导入前状态：%@" = "Failed to save configuration; rolled back to previous state: %@";
 "启动器 %@\n附加自定义快捷键 %d 项" = "Launcher %@\n%d custom shortcuts";
-"自定义关键词 %d 项\n别名 %d 项" = "%d custom keywords\n%d aliases";
+"自定义指令 %d 项\n别名 %d 项" = "%d custom commands\n%d aliases";
 "%d 项快速链接" = "%d Quicklinks";
 "%d 项文本片段" = "%d Snippets";
 "已开启" = "Enabled";
@@ -1809,7 +1808,7 @@
 "无法处理录音，请重试" = "Couldn’t process the recording. Try again";
 "长期记忆" = "Long-term memory";
 "快捷脚本" = "Script Commands";
-"通过关键词或快捷键运行本机脚本" = "Run local scripts with keywords or keyboard shortcuts";
+"通过别名或快捷键运行本机脚本" = "Run local scripts with aliases or keyboard shortcuts";
 "搜索快捷脚本" = "Search Script Commands";
 "暂无启用的快捷脚本" = "No enabled script commands";
 "新建快捷脚本" = "New Script Command";

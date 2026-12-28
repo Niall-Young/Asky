@@ -11,11 +11,12 @@ struct ModelPicker: View {
     @State private var anchor = SettingsChoiceAnchorBox()
     @State private var sessions = SettingsMenuSessionController<NSHostingView<ModelPickerOverlay>>()
     @State private var isOpen = false
+    @State private var focused = false
     @Environment(\.isEnabled) private var enabled
 
     var body: some View {
         Button(action: open) {
-            ModelTags(names: names)
+            ModelTags(names: names, focused: focused)
         }
         .buttonStyle(.pressless)
         .opacity(isOpen ? 0 : 1)
@@ -24,7 +25,8 @@ struct ModelPicker: View {
         .background {
             SettingsChoiceAnchorReader(
                 box: anchor, titles: names, selectedIndex: -1, isMenuOpen: isOpen,
-                onOpen: open, onSelect: { _ in }, onClose: { sessions.dismiss(animated: true) }
+                onOpen: open, onSelect: { _ in }, onClose: { sessions.dismiss(animated: true) },
+                canFocus: enabled, focusChanged: { focused = $0 }
             ).allowsHitTesting(false)
         }
         .onDisappear { sessions.teardownImmediately() }
@@ -55,12 +57,15 @@ struct ModelPicker: View {
             },
             onDismissed: { isOpen = false }
         )
+        session.returnFocus = anchor.view
+        if let view = anchor.view { window.makeFirstResponder(view) }
         sessions.mount(session: session, in: placement.contentView) { isOpen = $0 }
     }
 }
 
 private struct ModelTags: View {
     let names: [String]
+    var focused = false
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -81,7 +86,7 @@ private struct ModelTags: View {
                 .frame(width: 16).accessibilityHidden(true)
         }
         .padding(.trailing, 4)
-        .settingsInputSurface(scheme: scheme, focused: false, horizontalPadding: 6)
+        .settingsInputSurface(scheme: scheme, focused: focused, horizontalPadding: 6)
         .frame(width: 260)
         .contentShape(Rectangle())
     }

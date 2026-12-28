@@ -42,11 +42,13 @@ Search, clipboard, and AI in one native macOS launcher.
 
 在启动器输入 `scrc` 新建快捷脚本。在「设置 › 启动器 › 快捷脚本」点新建或编辑也会打开同一个启动器表单。在左栏用 ⌥Tab 缩进代码。设置「参数提示」后，可在右栏「工作目录」下方填写「试跑参数」。点右栏底部的「试运行」查看输出或错误。按 ⌘↵ 保存脚本时不会保存试跑参数。
 
-在设置里可以分别修改搜索、新建和运行历史指令的关键词、录制全局快捷键或停用入口。也可以导入 Shell、Python、AppleScript 和 Node.js 脚本。导入时会读取 Raycast 的标题、输出模式、首个参数提示和工作目录。
+用 Tab 或 ⇧Tab 在输入框和下拉菜单之间移动。按空格、回车或方向键 ↑ ↓ 展开菜单，按 Esc 只收起菜单。「工作目录」可直接输入路径，也可点文件夹图标选择。脚本表单和设置行共用同一个别名，快捷键在设置行录制。
+
+在设置里可以分别修改搜索、新建和运行历史指令的别名、录制全局快捷键或停用入口。也可以导入 Shell、Python、AppleScript 和 Node.js 脚本。导入时会读取 Raycast 的标题、输出模式、首个参数提示和工作目录。
 
 在设置里，双击自建脚本、文本片段或快速链接即可编辑。行末的「更多」只提供编辑和删除。旧版本中停用的脚本和片段会恢复可用，原有快捷键也会重新生效。
 
-在启动器输入「搜索快捷脚本」或默认关键词 `scr`，可在两栏视图中筛选脚本并查看源码。快捷脚本和文本片段（`sn`）的左栏会在名称右侧显示已配置的关键词。按回车运行、⌘N 新建、⌘E 编辑、⌘↵ 复制源码，也可以直接输入脚本名称或别名，或按全局快捷键运行。
+在启动器输入「搜索快捷脚本」或默认别名 `scr`，可在两栏视图中筛选脚本并查看源码。快捷脚本和文本片段（`sn`）的左栏会在名称右侧显示已配置的别名。按回车运行、⌘N 新建、⌘E 编辑、⌘↵ 复制源码，也可以直接输入脚本名称或别名，或按全局快捷键运行。
 
 填了参数提示时，启动器会先收取一段文本，以单个参数传给脚本。运行成功后可以显示轻提示、打开输出面板、静默完成或把标准输出复制到剪贴板。
 
@@ -77,7 +79,7 @@ Search, clipboard, and AI in one native macOS launcher.
 #### 内置效率工具
 
 - **[记事本](docs/notepad.md)**　用 `⌥N` 呼出实时 Markdown 浮窗，支持代码高亮、任务列表和插图。按 `⌘P` 检索标题或正文，或用 `ns` 在启动器中并排浏览笔记列表与预览。
-- **[文本片段](docs/snippets.md)**　在双栏编辑器中编写富文本、设置标签和动态占位符。按标签筛选常用回复，或在其他应用里输入关键词自动展开。
+- **[文本片段](docs/snippets.md)**　在双栏编辑器中编写富文本、设置标签和动态占位符。按标签筛选常用回复，或在其他应用里输入别名自动展开。
 - **截图与「截图问 AI」**　用 `capa` 直接截取当前外部应用窗口并带入 AI 对话。截图可冻结多屏、吸附窗口、放大像素，支持自动识别固定顶栏和底栏的长截图 `capl`、贴图置顶 `capp` 和离线取字 `capo`。用箭头、步骤编号或马赛克标注，再从 25 套渐变、内置壁纸和自选图片中挑选背景。
 - **日历**显示今天起的日程和下一场会议倒计时，也支持新建日程。用**窗口管理**的分屏命令排列窗口，保存为场景后即可一键恢复多个窗口的布局。
 - **系统动作**让你从原生液态玻璃菜单栏面板切换外观、调节音量和控制播放。
@@ -196,7 +198,7 @@ Debug 构建后，运行 `python3 App/Tests/run-settings-regression.py --form-po
 
 用 `python3 App/Tests/run-settings-regression.py --settings-interactions` 离屏点击设置侧栏、搜索结果、二级页和欢迎引导。用 `python3 App/Tests/run-configuration-backup-regression.py` 验证全部和部分配置恢复。两项测试都使用隔离的内存凭据。
 
-运行 `./scripts/check.sh --app` 可追加 Debug 构建、验签和离屏测试，覆盖「更多」菜单滚动、回复协议、表情角标与 AI 卡片。资源紧张时可用 `ASKY_BUILD_JOBS=3 ASKY_SERIAL_TESTS=1 ./scripts/check.sh --app` 限制构建并发并串行运行 KulaCore 测试。
+运行 `./scripts/check.sh --app` 可追加 Debug 构建、验签和离屏测试，覆盖八种语言、表单键盘导航、快捷脚本、「更多」菜单滚动、回复协议、表情角标与 AI 卡片。资源紧张时可用 `ASKY_BUILD_JOBS=3 ASKY_SERIAL_TESTS=1 ./scripts/check.sh --app` 限制构建并发并串行运行 KulaCore 测试。
 
 已有 Debug 构建时，单独运行 `python3 App/Tests/run-agent-reply-regression.py --card-catalog`，可在 `build/` 下生成浅色和深色的 AI 对话卡片图鉴，并生成图标与改动统计特写 `ai-card-logos-diff-fixed.png` 和模板总图 `ai-card-system-spec-sheet.png`。总图展示顶栏图标组、标题、底部按钮和五种正文布局。
 
@@ -238,11 +240,13 @@ On the main **Browser Search** page, use **Open Searches With** to choose the sy
 
 Type `scrc` in the launcher to create a script. Creating or editing a script in **Settings › Launcher › Script Commands** opens the same launcher form. Use ⌥Tab to indent code on the left. Fill in **Argument Hint** to show **Test Argument** below **Working directory** on the right. Click **Test Run** at the bottom of that column to see output or errors. Press ⌘↵ to save the script without the test argument.
 
-In Settings, you can change the keywords, assign global hotkeys, or disable the search, creation, and history commands individually. You can also import shell, Python, AppleScript, and Node.js scripts. Imports recognize Raycast titles, output modes, first argument placeholders, and working directories.
+Press Tab or ⇧Tab to move between fields and menus. Press Space, Return, ↑ or ↓ to open a menu and Esc to close it. Type a working directory or click the folder icon to choose one. The script form and its Settings row share one alias. Record a keyboard shortcut in Settings.
+
+In Settings, you can change the aliases, assign global hotkeys, or disable the search, creation, and history commands individually. You can also import shell, Python, AppleScript, and Node.js scripts. Imports recognize Raycast titles, output modes, first argument placeholders, and working directories.
 
 In Settings, double-click a saved script, snippet, or custom Quicklink to edit it. The **More** menu at the end of the row offers only **Edit** and **Delete**. Previously disabled scripts and snippets become available again, including their assigned hotkeys.
 
-In the launcher, enter **Search Script Commands** or the default keyword `scr` to filter the list and preview the selected script. The script and snippet (`sn`) lists show configured keywords to the right of each name. Press Return to run it, ⌘N to create a script, ⌘E to edit it, or ⌘↵ to copy its source. You can also run a script by name, alias, or global hotkey.
+In the launcher, enter **Search Script Commands** or the default alias `scr` to filter the list and preview the selected script. The script and snippet (`sn`) lists show configured aliases to the right of each name. Press Return to run it, ⌘N to create a script, ⌘E to edit it, or ⌘↵ to copy its source. You can also run a script by name, alias, or global hotkey.
 
 If you set a placeholder, the launcher asks for text and passes it as a single argument. On success, show a brief notification, open the output panel, stay silent, or copy standard output to the clipboard.
 
@@ -273,7 +277,7 @@ Connect a local CLI such as Codex, Claude Code, Cursor, or OpenCode 2, or use an
 #### Built-in tools
 
 - **[Notepad](docs/notepad.md)** opens a floating live Markdown editor with `⌥N`. Add highlighted code blocks, task lists, and images, then search with `⌘P` or use `ns` for a two-pane preview.
-- **[Snippets](docs/snippets.md)** combines a rich-text editor with tags and dynamic placeholders. Filter by tag or type a keyword to expand a snippet in another app.
+- **[Snippets](docs/snippets.md)** combines a rich-text editor with tags and dynamic placeholders. Filter by tag or type an alias to expand a snippet in another app.
 - **Screenshots and Ask AI** bring the active window into a chat draft with `capa`. Freeze all displays, snap to windows, magnify pixels, or capture a scrolling page with fixed header and footer detection (`capl`). Pin (`capp`), extract text offline (`capo`), or add arrows, numbered steps, and blur over a choice of 25 gradients, wallpapers, or custom backgrounds.
 - **Calendar** shows events from today onward, counts down to the next one, and lets you add events. Use **Window Management** to tile windows and save a layout as a Window Room to restore it in one action.
 - **System Actions** put appearance, volume, and playback controls in a native Liquid Glass menu bar panel.
@@ -309,12 +313,12 @@ Or download the DMG from [Releases](https://github.com/Niall-Young/Asky/releases
 
 1. **Launch** from the menu bar or press `⌥Space`, type an app name, and press `Return`.
 2. **Grant permissions** as needed. Accessibility enables auto-paste and window management. Screen Recording enables capture.
-3. **Set shortcuts** in Settings › Shortcuts. Record a key combination, double-tap a modifier, or customize command keywords.
+3. **Set shortcuts** in Settings › Shortcuts. Record a key combination, double-tap a modifier, or customize command aliases.
 4. **Connect AI (optional)** in Settings › Intelligence › Model Configuration with a signed-in CLI or a model provider.
 
 ### Shortcuts & Commands
 
-| Feature | Default shortcuts and keywords |
+| Feature | Default shortcuts and aliases |
 | --- | --- |
 | Quick Search | `⌥Space` open, `app` apps, `file` files, `menu` menu commands |
 | Clipboard history | `⌃⇧C` or `cb` |
@@ -392,7 +396,7 @@ After a Debug build, run `python3 App/Tests/run-settings-regression.py --form-po
 
 Run `python3 App/Tests/run-settings-regression.py --settings-interactions` to exercise the Settings sidebar, search results, subpages and onboarding offscreen. Run `python3 App/Tests/run-configuration-backup-regression.py` to check full and selective restores. Both tests use isolated in-memory credentials.
 
-Run `./scripts/check.sh --app` to also build and verify the signed Debug app and test More menu scrolling, reply protocols, reaction badges and AI cards offscreen. On busy machines, use `ASKY_BUILD_JOBS=3 ASKY_SERIAL_TESTS=1 ./scripts/check.sh --app` to limit build concurrency and run KulaCore tests serially.
+Run `./scripts/check.sh --app` to also build and verify the signed Debug app and test localization, form navigation, Script Commands, More menu scrolling, reply protocols, reaction badges and AI cards offscreen. On busy machines, use `ASKY_BUILD_JOBS=3 ASKY_SERIAL_TESTS=1 ./scripts/check.sh --app` to limit build concurrency and run KulaCore tests serially.
 
 With a Debug build available, run `python3 App/Tests/run-agent-reply-regression.py --card-catalog` to render light and dark AI chat card catalogs in `build/`. The same command saves a close-up of source icons and line change counts as `ai-card-logos-diff-fixed.png`. The template sheet `ai-card-system-spec-sheet.png` shows header icons, titles, footer actions and the five body layouts.
 

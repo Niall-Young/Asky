@@ -273,19 +273,34 @@ struct LauncherEditorField<Field: Hashable>: View {
     @Binding var text: String
     let focus: FocusState<Field?>.Binding
     let index: Field
+    var chooseDirectory: (() -> Void)?
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).frame(minHeight: 18)
                 .accessibilityIdentifier("launcher-editor-label-\(title)")
-            TextField(title, text: $text, prompt: Text(prompt).foregroundStyle(ThemeColor.kTextSubtlest))
-                .labelsHidden()
-                .textFieldStyle(.plain)
-                .font(.system(size: 14))
-                .focused(focus, equals: index)
-                .settingsInputSurface(scheme: scheme, focused: focus.wrappedValue == index)
-                .accessibilityLabel(title)
+            HStack(spacing: 4) {
+                TextField(title, text: $text, prompt: Text(prompt).foregroundStyle(ThemeColor.kTextSubtlest))
+                    .labelsHidden()
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 14))
+                    .focused(focus, equals: index)
+                    .accessibilityLabel(title)
+                if let chooseDirectory {
+                    Button(action: chooseDirectory) {
+                        Image(mingCute: "folder.open", size: 16)
+                            .foregroundStyle(ThemeColor.kIconSubtle)
+                            .frame(width: 24, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.pressless)
+                    .accessibilityIdentifier("script-choose-directory")
+                    .accessibilityLabel(L10n.text("选择文件夹…"))
+                    .help(L10n.text("选择文件夹…"))
+                }
+            }
+            .settingsInputSurface(scheme: scheme, focused: focus.wrappedValue == index)
         }
         .contentShape(Rectangle())
         .onTapGesture { focus.wrappedValue = index }

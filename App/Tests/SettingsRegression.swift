@@ -2546,7 +2546,7 @@ enum SettingsRegression {
                     let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
                     let y = Int((host.isFlipped ? frame.midY : host.bounds.height - frame.midY) * scale)
                     let card = bitmap.colorAt(x: Int((frame.minX - 4) * scale), y: y)!
-                    for rightEdge in [rect.midX + SettingsMetrics.keywordInputWidth / 2, frame.maxX] {
+                    for rightEdge in [rect.midX + SettingsMetrics.aliasInputWidth / 2, frame.maxX] {
                         for inset in [0.5, 3] {
                             let pixel = bitmap.colorAt(x: Int((rightEdge - inset) * scale), y: y)!
                             precondition(abs(pixel.redComponent - card.redComponent) < 0.01,
@@ -2606,7 +2606,7 @@ enum SettingsRegression {
                 let views = descendants(host)
                 if name == "rooms" {
                     let keywords = views.compactMap { $0 as? NSTextField }.filter {
-                        $0.isEditable && $0.bounds.width <= SettingsMetrics.keywordInputWidth
+                        $0.isEditable && $0.bounds.width <= SettingsMetrics.aliasInputWidth
                     }
                     let starts = keywords.map { $0.convert($0.bounds, to: host).minX }
                     precondition(starts.count == count && starts.allSatisfy { abs($0 - starts[0]) <= 1 },
@@ -2705,7 +2705,7 @@ enum SettingsRegression {
                 let fields = views.compactMap { $0 as? NSTextField }.filter(\.isEditable)
                 let recorders = views.compactMap { $0 as? HotKeyRecorderField }
                 let actionAliases = fields.filter {
-                    tab == .systemActions && $0.stringValue.isEmpty && $0.bounds.width <= SettingsMetrics.keywordInputWidth
+                    tab == .systemActions && $0.stringValue.isEmpty && $0.bounds.width <= SettingsMetrics.aliasInputWidth
                 }
                 let standalone = tab == .shortcuts ? 2 : (tab == .general ? 1 : 0)
                 let expected = keywords.count + standalone + actionAliases.count
@@ -3004,8 +3004,8 @@ enum SettingsRegression {
             var body: some View {
                 VStack(spacing: 12) {
                     ForEach([";qq", ";gmail", ";163mail", "askyquick"], id: \.self) { keyword in
-                        SettingsKeywordField(placeholder: "", accessibilityLabel: keyword, identifier: nil,
-                                             initialValue: keyword, width: SettingsMetrics.keywordInputWidth,
+                        SettingsAliasField(placeholder: "", accessibilityLabel: keyword, identifier: nil,
+                                             initialValue: keyword, width: SettingsMetrics.aliasInputWidth,
                                              focus: $focus, focusValue: keyword, onCommit: { .success($0) })
                     }
                 }
@@ -4479,10 +4479,10 @@ enum SettingsRegression {
             for target in owners + others {
                 precondition(commands.validateKeyword("uniquetest", for: target) == nil)
             }
-            precondition(commands.saveAlias("a b", for: owner) == .failure(.invalid(L10n.text("指令不能为空或包含空格。"))))
+            precondition(commands.saveAlias("a b", for: owner) == .failure(.invalid(L10n.text("别名不能包含空格"))))
             precondition(commands.saveAlias("", for: owner) == .success(""))
         }
-        precondition(commands.aliasProblem("two words", excludingAliasID: UUID()) == L10n.text("指令不能为空或包含空格。"))
+        precondition(commands.aliasProblem("two words", excludingAliasID: UUID()) == L10n.text("别名不能包含空格"))
         let panel = PanelCommand.systemSettings
         precondition(SettingsSearchIndex.search(panel.localizedTitle, app: model).contains {
             $0.id == panel.highlightID && $0.destination == .extensionModule(.systemSettings, highlightID: panel.highlightID)
@@ -4762,7 +4762,7 @@ enum SettingsRegression {
         window.contentView = dialog
         dialog.layoutSubtreeIfNeeded()
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
-        let prompt = L10n.text("搜索系统动作或关键词", table: .systemActions)
+        let prompt = L10n.text("搜索系统动作或别名", table: .systemActions)
         guard let field = descendants(dialog).compactMap({ $0 as? NSTextField }).first(where: {
             ($0.placeholderString ?? $0.placeholderAttributedString?.string) == prompt
         }), window.makeFirstResponder(field), let editor = field.currentEditor() as? NSTextView else {
@@ -5324,9 +5324,9 @@ enum SettingsRegression {
             .shortcutAliases: ("command-search", L10n.text("搜索指令或名称")),
             .settingsPages: ("settings-page-search", L10n.text("搜索设置页面或别名")),
             .extensions: ("plugin-search", L10n.text("搜索插件或命令")),
-            .snippets: ("snippets-search", L10n.text("搜索片段名称、关键词或内容", table: .snippets)),
-            .systemSettings: ("system-setting-search", L10n.text("搜索系统设置项或关键词", table: .systemSettings)),
-            .systemActions: ("system-action-search", L10n.text("搜索系统动作或关键词", table: .systemActions))
+            .snippets: ("snippets-search", L10n.text("搜索片段名称、别名或内容", table: .snippets)),
+            .systemSettings: ("system-setting-search", L10n.text("搜索系统设置项或别名", table: .systemSettings)),
+            .systemActions: ("system-action-search", L10n.text("搜索系统动作或别名", table: .systemActions))
         ]
         // The field is mounted before the glass finishes moving. Check the
         // actual layout rather than relying on a fixed animation duration.

@@ -36,7 +36,7 @@ enum SettingsMetrics {
     static let controlHeight: CGFloat = 32
     static let inputHorizontalPadding: CGFloat = 12
     static let standardInputWidth: CGFloat = 260
-    static let keywordInputWidth: CGFloat = 84
+    static let aliasInputWidth: CGFloat = 84
     static let hotkeyHorizontalPadding: CGFloat = 5
     // Only rows with a following checkbox or action need a shared leading edge.
     static var hotkeyColumnMinWidth: CGFloat {
@@ -425,9 +425,9 @@ private struct SettingsTooltip: View {
 
 // MARK: - Unified Inline Keyword / Alias Editor
 
-/// Shared monospaced trigger-keyword editor used uniformly across Search Commands, Built-in Commands,
+/// Shared monospaced alias editor used uniformly across Search Commands, Built-in Commands,
 /// and Window Command Aliases.
-struct SettingsKeywordField<FocusID: Hashable>: View {
+struct SettingsAliasField<FocusID: Hashable>: View {
     let placeholder: String
     let accessibilityLabel: String
     let identifier: String?

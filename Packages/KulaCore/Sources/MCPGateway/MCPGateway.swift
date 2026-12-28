@@ -547,7 +547,7 @@ public struct MCPGateway: Sendable {
             out.append(MCPResourceDescriptor(
                 uri: "asky://snippets",
                 name: CoreLocalization.text("Asky 文本片段"),
-                description: CoreLocalization.text("所有已保存的文本片段模板与关键词"),
+                description: CoreLocalization.text("所有已保存的文本片段模板与别名"),
                 mimeType: "application/json",
                 source: .snippets
             ))

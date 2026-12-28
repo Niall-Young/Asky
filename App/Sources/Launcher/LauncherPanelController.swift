@@ -11,6 +11,16 @@ import ToolService
 /// Floating, non-activating launcher panel that still takes key focus for the input field.
 final class LauncherPanel: NSPanel {
     var editingForm = false
+    private(set) var selectingPath = false
+
+    /// Cover the gap before AppKit attaches a file sheet and while it detaches.
+    func selectPath(_ present: () async -> URL?) async -> URL? {
+        guard !selectingPath, attachedSheet == nil else { return nil }
+        selectingPath = true
+        defer { selectingPath = false }
+        return await present()
+    }
+
     var showingClipboard = false
     var onEscape: () -> Void = {}
     var onBlur: () -> Void = {}
@@ -50,6 +60,7 @@ final class LauncherPanel: NSPanel {
 
     override func sendEvent(_ event: NSEvent) {
         if editingForm {
+            if FormKeyLoop.handle(event, in: self) { return }
             if onActionKey(event) { return }
             if openSettingsIfMatched(event) { return }
             super.sendEvent(event)
@@ -119,7 +130,7 @@ final class LauncherPanel: NSPanel {
     override func resignKey() {
         super.resignKey()
         onKeyChange(false)
-        onBlur()
+        if !selectingPath { onBlur() }
     }
 }
 
@@ -928,7 +939,7 @@ final class LauncherController {
         }
         outsideClickDismissal.show(contains: { [weak self] point in
             guard let self else { return false }
-            if self.panel.attachedSheet != nil || self.model.requestingContactsAccess || self.model.isConfirmingQuit || self.model.isConfirmingAction || self.model.isConfirmingPluginCommand
+            if self.panel.selectingPath || self.panel.attachedSheet != nil || self.model.requestingContactsAccess || self.model.isConfirmingQuit || self.model.isConfirmingAction || self.model.isConfirmingPluginCommand
                 || self.clipboard.isConfirmingClearAllDialog
                 || AppDialogPresenter.shared.isPresenting(in: self.panel) { return true }
             if ContentPreviewWindow.quick.contains(point, from: self.panel) { return true }
@@ -936,6 +947,7 @@ final class LauncherController {
             return surfaces.contains { $0.isVisible && !$0.ignoresMouseEvents && $0.alphaValue > 0 && $0.frame.contains(point) }
         }, dismiss: { [weak self] in
             guard let self else { return }
+            guard !self.panel.selectingPath else { return }
             if self.clipboard.suppressAutoDismiss && self.presentation.isClipboard {
                 self.clipboard.isActionsMenuPresented = false
             } else {

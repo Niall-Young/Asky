@@ -18,13 +18,13 @@ extension ScriptCommand.OutputMode {
 
 @MainActor @Observable
 final class ScriptForm {
-    enum Field: Hashable { case source, name, interpreter, output, keyword, hint, directory, argument }
+    enum Field: Hashable { case source, name, interpreter, output, alias, hint, directory, argument }
 
     let direct: Bool
     let original: ScriptCommand?
-    private let originalKeyword: String
+    private let originalAlias: String
     var draft: ScriptCommand
-    var keyword: String
+    var alias: String
     var argument = ""
     var focus = Field.source
     var error: String?
@@ -32,15 +32,41 @@ final class ScriptForm {
     private(set) var failed = false
     private var testTask: Task<Void, Never>?
     var testing: Bool { testTask != nil }
+    @ObservationIgnored var pickDirectory: @MainActor (NSWindow, URL) async -> URL? = { window, initial in
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = initial
+        return await panel.beginSheetModal(for: window) == .OK ? panel.url : nil
+    }
+
+    func chooseDirectory(in window: LauncherPanel) async {
+        let path = draft.workingDirectory ?? ""
+        let result = await window.selectPath {
+            let initial = await Task.detached(priority: .userInitiated) {
+                let expanded = (path as NSString).expandingTildeInPath
+                var directory: ObjCBool = false
+                guard expanded.hasPrefix("/"), FileManager.default.fileExists(atPath: expanded, isDirectory: &directory),
+                      directory.boolValue else { return FileManager.default.homeDirectoryForCurrentUser }
+                return URL(fileURLWithPath: expanded, isDirectory: true)
+            }.value
+            return await pickDirectory(window, initial)
+        }
+        if let result { draft.workingDirectory = (result.path as NSString).abbreviatingWithTildeInPath }
+        focus = .directory
+    }
+
     @ObservationIgnored weak var editor: NSTextView?
 
     init(app: AppModel, editing item: ScriptCommand? = nil, direct: Bool) {
         original = item
         self.direct = direct
         draft = item ?? ScriptCommand()
-        let alias = item.flatMap { app.preferences.scriptAliases[$0.id.uuidString] } ?? ""
-        keyword = alias
-        originalKeyword = alias
+        let alias = item.flatMap { app.preferences.scriptAlias(for: $0.id.uuidString) } ?? ""
+        self.alias = alias
+        originalAlias = alias
     }
 
     static func interpreterName(_ line: String) -> String {
@@ -67,7 +93,7 @@ final class ScriptForm {
         guard modifiers.isEmpty || modifiers == .shift else { return false }
         var fields: [Field] = [.source, .name]
         if !draft.script.hasPrefix("#!") { fields.append(.interpreter) }
-        fields += [.output, .keyword, .hint, .directory]
+        fields += [.output, .alias, .hint, .directory]
         if draft.requiresArgument { fields.append(.argument) }
         let index = fields.firstIndex(of: focus) ?? 0
         focus = fields[(index + (modifiers == .shift ? -1 : 1) + fields.count) % fields.count]
@@ -106,10 +132,10 @@ final class ScriptForm {
         guard case .script(let current) = model.activeForm, current === self, draft.isValid else { return }
         let app = model.app
         let id = draft.id.uuidString
-        let alias = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        let alias = self.alias.trimmingCharacters(in: .whitespacesAndNewlines)
         if let problem = app.commandCoordinator.validateKeyword(alias, for: .script(id)) {
             error = problem
-            focus = .keyword
+            focus = .alias
             return
         }
         var item = draft
@@ -117,7 +143,7 @@ final class ScriptForm {
         item.updatedAt = Date()
         do {
             guard try app.scriptStore.command(id: item.id) == original,
-                  (app.preferences.scriptAliases[id] ?? "") == originalKeyword else {
+                  (app.preferences.scriptAlias(for: id) ?? "") == originalAlias else {
                 error = L10n.text("脚本已更改，请重新打开")
                 return
             }
@@ -146,6 +172,7 @@ struct ScriptFormView: View {
     let model: LauncherModel
     @Bindable var form: ScriptForm
     @Environment(\.colorScheme) private var scheme
+    @State private var directoryAnchor = AppDialogWeakViewBox()
     @FocusState private var focus: ScriptForm.Field?
 
     var body: some View {
@@ -162,15 +189,19 @@ struct ScriptFormView: View {
                 } details: {
                     details
                 }
-                .onChange(of: form.focus) { _, field in proxy.scrollTo(field, anchor: .center) }
+                .onChange(of: form.focus) { _, field in
+                    if field != .source { proxy.scrollTo(field, anchor: .center) }
+                }
                 .onChange(of: form.output, initial: true) { _, output in
                     if output != nil { proxy.scrollTo(LauncherEditorAnchor.end, anchor: .bottom) }
                 }
             }
         }
-        .onChange(of: form.focus, initial: true) { _, field in focus = field == .source ? nil : field }
+        .onChange(of: form.focus, initial: true) { _, field in
+            if ![.source, .interpreter, .output].contains(field) { focus = field }
+        }
         .onChange(of: focus) { _, field in if let field { form.focus = field } }
-        .onChange(of: form.keyword) { form.error = nil }
+        .onChange(of: form.alias) { form.error = nil }
         .onDisappear { form.cancelTest() }
     }
 
@@ -208,22 +239,31 @@ struct ScriptFormView: View {
                 } else {
                     SettingsChoice(selection: $form.draft.interpreter, options: ScriptCommand.Interpreter.allCases.map {
                         ($0, ScriptForm.interpreterName($0.rawValue))
-                    }).focused($focus, equals: .interpreter)
+                    }).onChoiceFocus { form.focus = .interpreter }
                 }
             }.id(ScriptForm.Field.interpreter)
             LabeledContent(L10n.text("输出模式")) {
                 SettingsChoice(selection: $form.draft.outputMode, options: ScriptCommand.OutputMode.allCases.map {
                     ($0, $0.displayName)
-                }).focused($focus, equals: .output)
+                }).onChoiceFocus { form.focus = .output }
             }.id(ScriptForm.Field.output)
-            LauncherEditorField(title: L10n.text("关键词（可选）", table: .commands), prompt: L10n.text("关键词"),
-                                text: $form.keyword, focus: $focus, index: .keyword)
-                .id(ScriptForm.Field.keyword)
+            LauncherEditorField(title: L10n.text("别名"), prompt: L10n.text("别名"),
+                                text: $form.alias, focus: $focus, index: .alias)
+                .id(ScriptForm.Field.alias)
             LauncherEditorField(title: L10n.text("参数提示"), prompt: L10n.text("例如：输入要解析的网址"),
                                 text: optional(\.argumentPlaceholder), focus: $focus, index: .hint)
                 .id(ScriptForm.Field.hint)
             LauncherEditorField(title: L10n.text("工作目录"), prompt: "~",
-                                text: optional(\.workingDirectory), focus: $focus, index: .directory)
+                                text: optional(\.workingDirectory), focus: $focus, index: .directory,
+                                chooseDirectory: {
+                                    guard let window = directoryAnchor.view?.window as? LauncherPanel,
+                                          !window.selectingPath else { return }
+                                    Task {
+                                        await form.chooseDirectory(in: window)
+                                        if case .script(let current) = model.activeForm, current === form { focus = .directory }
+                                    }
+                                })
+                .background(AppDialogViewReader(box: directoryAnchor))
                 .id(ScriptForm.Field.directory)
             if form.draft.requiresArgument {
                 LauncherEditorField(title: L10n.text("试跑参数"), prompt: L10n.text("可选，仅在试跑时传入"),

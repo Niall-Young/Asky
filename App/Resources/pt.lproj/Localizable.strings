@@ -46,7 +46,7 @@
 "停止" = "Parar";
 "停止生成" = "Parar geração";
 "全选" = "Selecionar Tudo";
-"关键词命令" = "Comando de palavra-chave";
+"别名指令" = "Comando de apelido";
 "关闭对话窗口" = "Fechar janela de chat";
 "提升思考强度" = "Aumentar o nível de raciocínio";
 "降低思考强度" = "Reduzir o nível de raciocínio";
@@ -481,7 +481,7 @@
 "清除搜索" = "Limpar busca";
 
 "指令与快捷键" = "Comandos e atalhos";
-"恢复默认指令" = "Restaurar palavra-chave padrão";
+"恢复默认指令" = "Restaurar apelido padrão";
 "恢复默认快捷键" = "Restaurar atalho padrão";
 "搜索指令" = "Buscar Comandos";
 "搜索链接" = "Buscar links";
@@ -834,14 +834,14 @@
 "查看和管理 Asky 使用的系统权限" = "Confira e gerencie as permissões do sistema para o Asky";
 "用别名或快捷键打开常用应用" = "Abra seus apps favoritos com apelidos ou atalhos";
 "用内置指令打开网站或在站内搜索" = "Use comandos integrados para abrir sites ou pesquisar neles";
-"为启动器中的搜索功能设置关键词和快捷键" = "Defina palavras-chave e atalhos para buscas no inicializador";
+"为启动器中的搜索功能设置别名和快捷键" = "Defina apelidos e atalhos para buscas no inicializador";
 "从启动器切换系统开关或执行常用操作" = "Alterne ajustes do sistema e execute ações pelo inicializador";
 "从启动器直接打开 macOS 的各项系统设置" = "Abra um painel dos Ajustes do Sistema do macOS pelo inicializador";
 "用别名或快捷键直达 Asky 的设置页面" = "Acesse os ajustes do Asky com apelidos ou atalhos";
 "创建自定义链接，快速打开网页或发起搜索" = "Crie links para abrir páginas ou iniciar buscas";
 "在启动器中搜索并运行 Mac 上的快捷指令" = "Encontre e execute os atalhos do Mac pelo inicializador";
 "查找并复用之前复制的文字、图片和文件" = "Encontre e reutilize textos, imagens e arquivos copiados";
-"输入简短的关键词，自动展开常用文本" = "Expanda palavras-chave curtas em textos de uso frequente";
+"输入简短的别名，自动展开常用文本" = "Expanda apelidos curtos em textos de uso frequente";
 "拾取屏幕上的颜色，按指定格式复制色值" = "Selecione uma cor na tela e copie o valor no formato escolhido";
 "在启动器中搜索网页、书签、已打开的标签页和历史记录" = "Pesquise na web, nos favoritos, nas abas abertas e no histórico pelo inicializador";
 "搜索 Mac 上的文件和文件夹，选择要索引的目录" = "Busque arquivos no Mac e escolha as pastas a indexar";
@@ -856,7 +856,7 @@
 "让外部客户端连接 Asky，并管理各自的访问权限" = "Conecte clientes externos ao Asky e gerencie o acesso de cada um";
 "安装和更新插件，为 Asky 添加新功能" = "Instale, atualize e gerencie plugins que ampliam os recursos do Asky";
 "导出选定的设置，或从备份中恢复" = "Exporte os ajustes selecionados ou restaure-os de um backup";
-"管理此插件的指令、关键词和快捷键" = "Gerencie os comandos, palavras-chave e atalhos deste plugin";
+"管理此插件的指令、别名和快捷键" = "Gerencie os comandos, apelidos e atalhos deste plugin";
 
 /* Onboarding */
 "搜索、剪贴板与 AI，一个快捷键呼出" = "Busca, área de transferência e IA em um único atalho";
@@ -1030,10 +1030,9 @@
 "管理文本片段" = "Gerenciar snippets";
 "搜索文本片段" = "Pesquisar snippets";
 "没有匹配的文本片段" = "Nenhum snippet correspondente";
-"关键词" = "Palavra-chave";
-"关键词不能包含空格" = "A palavra-chave não pode conter espaços";
-"关键词不能超过 %d 个字符" = "A palavra-chave não pode exceder %d caracteres";
-"该关键词已被其他文本片段使用" = "Esta palavra-chave já está sendo usada por outro snippet";
+"别名不能包含空格" = "O apelido não pode conter espaços";
+"别名不能超过 %d 个字符" = "O apelido não pode exceder %d caracteres";
+"该别名已被其他文本片段使用" = "Este apelido já está sendo usado por outro snippet";
 
 "系统动作" = "Ações do sistema";
 "已启用 %d 项" = "%d ativadas";
@@ -1069,7 +1068,7 @@
 "配置文件内容校验未通过：%@" = "A validação da configuração falhou: %@";
 "写入配置失败，已自动回滚至导入前状态：%@" = "Falha ao gravar a configuração; revertido ao estado anterior: %@";
 "启动器 %@\n附加自定义快捷键 %d 项" = "Inicializador %@\n%d atalhos personalizados";
-"自定义关键词 %d 项\n别名 %d 项" = "%d palavras-chave personalizadas\n%d apelidos";
+"自定义指令 %d 项\n别名 %d 项" = "%d comandos personalizados\n%d apelidos";
 "%d 项快速链接" = "%d links rápidos";
 "%d 项文本片段" = "%d trechos de texto";
 "已开启" = "Ativado";
@@ -1269,10 +1268,10 @@
 "选择文件夹…" = "Escolher pasta";
 
 // Settings page commands (alias / hotkey / launcher entry)
-"在启动器中输入页面名称或别名即可直接打开对应设置页，也可绑定全局快捷键" = "Digite o nome de uma página ou um alias no iniciador para abrir essa página de Ajustes diretamente, ou atribua um atalho global";
+"在启动器中输入页面名称或别名即可直接打开对应设置页，也可绑定全局快捷键" = "Digite o nome de uma página ou um apelido no iniciador para abrir essa página de Ajustes diretamente, ou atribua um atalho global";
 "在启动器中显示此设置入口" = "Mostrar esta entrada de Ajustes no iniciador";
 "系统设置" = "Ajustes do Sistema";
-"搜索设置页面或别名" = "Buscar páginas de Ajustes ou aliases";
+"搜索设置页面或别名" = "Buscar páginas de Ajustes ou apelidos";
 "AI 能力" = "Recursos de IA";
 "没有技能目录" = "Nenhuma pasta de skills";
 "技能目录" = "Pastas de skills";
@@ -1809,7 +1808,7 @@
 "无法处理录音，请重试" = "Não foi possível processar a gravação. Tente novamente";
 "长期记忆" = "Memória de longo prazo";
 "快捷脚本" = "Comandos de script";
-"通过关键词或快捷键运行本机脚本" = "Execute scripts locais com palavras-chave ou atalhos de teclado";
+"通过别名或快捷键运行本机脚本" = "Execute scripts locais com apelidos ou atalhos de teclado";
 "搜索快捷脚本" = "Buscar comandos de script";
 "暂无启用的快捷脚本" = "Nenhum comando de script ativado";
 "新建快捷脚本" = "Novo comando de script";

@@ -173,11 +173,12 @@ struct PluginFields: View {
                     }
                     .modifier(LauncherInputSurface(focused: focus == field.id))
                 ))
-                .focused($focus, equals: field.id)
+                .onChoiceFocus(when: focused == field.id) { focused = field.id }
                 .accessibilityLabel(field.label)
             } else {
                 LabeledContent(field.label) {
-                    SettingsChoice(selection: value, options: options, searchable: true).focused($focus, equals: field.id)
+                    SettingsChoice(selection: value, options: options, searchable: true)
+                        .onChoiceFocus(when: focused == field.id) { focused = field.id }
                 }
             }
         case "combo":

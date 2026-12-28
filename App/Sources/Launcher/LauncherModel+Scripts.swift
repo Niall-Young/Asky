@@ -121,7 +121,7 @@ struct ScriptLauncherDomain: LauncherDomainHandler {
         let prefs = model.app.preferences
         return model.app.scriptCommands.compactMap { item -> SearchResult? in
             guard item.isEnabled else { return nil }
-            let alias = prefs.scriptAliases[item.id.uuidString] ?? ""
+            let alias = prefs.scriptAlias(for: item.id.uuidString) ?? ""
             guard query.isEmpty || item.title.localizedStandardContains(query) || alias.localizedStandardContains(query)
                     || PinyinMatcher.matches(query, in: item.title) else { return nil }
             return Self.row(item)
@@ -180,7 +180,7 @@ extension LauncherModel {
         guard !app.preferences.scriptAliases.isEmpty, let space = value.firstIndex(where: \.isWhitespace) else { return false }
         let token = String(value[..<space])
         guard !token.isEmpty, let item = app.scriptCommands.first(where: {
-            $0.isEnabled && $0.requiresArgument && app.preferences.scriptAliases[$0.id.uuidString]?.caseInsensitiveCompare(token) == .orderedSame
+            $0.isEnabled && $0.requiresArgument && app.preferences.scriptAlias(for: $0.id.uuidString)?.caseInsensitiveCompare(token) == .orderedSame
         }) else { return false }
         enterScript(item, text: String(value[value.index(after: space)...]))
         return true

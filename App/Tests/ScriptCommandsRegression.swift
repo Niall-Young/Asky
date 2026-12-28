@@ -18,6 +18,7 @@ enum ScriptCommandsRegression {
         if CommandLine.arguments.contains("--form-polish") {
             try await polishChecks(app)
             precondition(Keychain.systemOperationCount == 0)
+            print("PASS form polish, system Keychain operations=0")
             return
         }
         try await interactionChecks(app)
@@ -125,12 +126,12 @@ enum ScriptCommandsRegression {
         try save([pages], to: target.appending(path: "settings-script-commands-with-scrh-light-dark@2x.png"))
         try save(Array(zip(editors[0], editors[1])).map { [$0.0, $0.1] },
                  to: target.appending(path: "launcher-script-form-light-dark@2x.png"))
-        try await keywordChecks(app, target: target)
+        try await aliasChecks(app, target: target)
         precondition(Keychain.systemOperationCount == 0)
         try save(Array(zip(launcher[0], launcher[1])).map { [$0.0, $0.1] },
                  to: target.appending(path: "launcher-script-run-light-dark@2x.png"))
         precondition(!NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
-        print("PASS Script Commands, keyword, conflicts, backup, real launcher execution, preview copy payload and offscreen rendering")
+        print("PASS Script Commands, alias, conflicts, backup, real launcher execution, preview copy payload and offscreen rendering, system Keychain operations=0")
     }
 
     static func backupChecks(_ app: AppModel) throws {
@@ -289,7 +290,7 @@ enum ScriptCommandsRegression {
         return [createRow, search, input, panel]
     }
 
-    static func keywordChecks(_ app: AppModel, target: URL) async throws {
+    static func aliasChecks(_ app: AppModel, target: URL) async throws {
         let script = ScriptCommand(title: "sa'da", script: "echo hello")
         let plain = ScriptCommand(title: "查看日期", script: "date")
         try app.scriptStore.replaceAll([script, plain])
@@ -303,12 +304,24 @@ enum ScriptCommandsRegression {
         model.selection = index
         precondition(browser.rows.count == 2 && browser.rows.allSatisfy { $0.listSubtitle == nil })
         app.preferences.scriptAliases[id] = "  \n"
-        precondition(browser.rows[index].listSubtitle == nil && !browser.metadata(script).contains { $0.source == "keyword" })
+        precondition(browser.rows[index].listSubtitle == nil && !browser.metadata(script).contains { $0.source == "alias" })
         app.preferences.scriptAliases[id] = " sd "
         let snippet = Snippet(name: script.title, content: script.script, keyword: " sd ")
         precondition(snippet.listSubtitle == "sd" && browser.rows[index].listSubtitle == snippet.listSubtitle)
-        precondition(browser.metadata(script).first { $0.source == "keyword" }?.value == "sd")
-        app.preferences.scriptAliases[id] = "sd"
+        precondition(browser.metadata(script).first { $0.source == "alias" }?.value == "sd")
+        _ = try app.commandCoordinator.saveAlias(" a's'd'sa ", for: .script(id)).get()
+        let editor = ScriptForm(app: app, editing: script, direct: false)
+        precondition(editor.alias == "a's'd'sa")
+        model.activeForm = .script(editor)
+        editor.alias = " sd "
+        editor.submit(model)
+        precondition(model.activeForm == nil && app.preferences.scriptAliases[id] == "sd")
+        precondition(browser.rows.first { $0.id == id }?.listSubtitle == "sd")
+        let row = browser.metadata(script).first { $0.source == "alias" }
+        precondition(row?.value == "sd" && row?.label == L10n.text("别名"))
+        precondition(ScriptLauncherDomain().rootSearchResults(for: "sd", pinyinQuery: nil, in: model).first?.target.identifier == id)
+        precondition(SettingsSearchIndex.search("sd", app: app).contains { $0.id == "script-" + id })
+        precondition(ScriptForm(app: app, editing: app.scriptCommands.first { $0.id == script.id }, direct: true).alias == "sd")
         let state = LauncherPresentationState()
         state.isPresented = true
         state.hasExpanded = true
@@ -318,7 +331,7 @@ enum ScriptCommandsRegression {
             let view = LauncherView(model: model, presentation: state)
                 .frame(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight)
             let image = try await render(view, scheme)
-            // Only the short title and icon precede the trailing keyword in these rows.
+            // Only the short title and icon precede the trailing alias in these rows.
             func hasSubtitle(_ row: Int) -> Bool {
                 let y = Int(LauncherLayout.inputHeight + LauncherLayout.listTopPadding + CGFloat(row) * LauncherLayout.rowHeight)
                 let background = image.colorAt(x: 400, y: 2 * (y + 20))!
@@ -327,7 +340,7 @@ enum ScriptCommandsRegression {
                 }
             }
             precondition(hasSubtitle(index) && !hasSubtitle(1 - index))
-            try save([[image]], to: target.appending(path: "scr-keyword-\(scheme == .dark ? "dark" : "light")@2x.png"))
+            try save([[image]], to: target.appending(path: "scr-alias-\(scheme == .dark ? "dark" : "light")@2x.png"))
         }
     }
 

@@ -80,11 +80,11 @@ private struct SettingsPageCommandRow: View {
                 SettingsSidebarIcon(tab: tab, size: SettingsMetrics.listIconSize)
                 Text(title).lineLimit(1).help(title)
             } controls: {
-                SettingsKeywordField(
+                SettingsAliasField(
                     placeholder: L10n.text("别名"), accessibilityLabel: L10n.text("别名"),
                     identifier: "settings-page-alias-" + tab.rawValue,
                     initialValue: app.preferences.settingsPageAlias(tab),
-                    width: SettingsMetrics.keywordInputWidth, focus: aliasFocus, focusValue: tab
+                    width: SettingsMetrics.aliasInputWidth, focus: aliasFocus, focusValue: tab
                 ) { app.commandCoordinator.saveAlias($0, for: .settingsPage(tab.rawValue)) }
                     .disabled(!isVisible)
                     .opacity(isVisible ? 1 : 0.45)

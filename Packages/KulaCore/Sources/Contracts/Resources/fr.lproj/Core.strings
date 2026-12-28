@@ -525,10 +525,10 @@
 "本机 AI 已断开，请重新连接" = "IA locale déconnectée. Veuillez vous reconnecter.";
 "插件状态数据超过大小上限（%d KB）" = "Les données d’état du module dépassent la taille maximale (%d Ko)";
 "搜索或读取用户的文本片段模板与展开内容" = "Rechercher ou lire les modèles d'extraits de texte de l'utilisateur et leur contenu développé";
-"新建文本片段模板（支持占位符与可选展开关键词）" = "Créer un modèle d'extrait de texte (prend en charge les espaces réservés et le mot-clé d'expansion)";
-"展开关键词：%@" = "Mot-clé d'expansion : %@";
-"展开关键词已被其他文本片段占用：%@" = "Le mot-clé d'expansion est déjà utilisé par un autre extrait : %@";
-"修改已有文本片段的名称、正文或关键词" = "Modifier le nom, le contenu ou le mot-clé d'un extrait existant";
+"新建文本片段模板（支持占位符与可选展开别名）" = "Créer un modèle d'extrait de texte (prend en charge les espaces réservés et l’alias d'expansion)";
+"展开别名：%@" = "Alias d'expansion : %@";
+"展开别名已被其他文本片段占用：%@" = "L’alias d'expansion est déjà utilisé par un autre extrait : %@";
+"修改已有文本片段的名称、正文或别名" = "Modifier le nom, le contenu ou l’alias d'un extrait existant";
 "未找到指定的文本片段" = "L'extrait de texte spécifié est introuvable";
 "名称：%@" = "Nom : %@";
 "删除指定的文本片段" = "Supprimer l'extrait de texte spécifié";
@@ -621,7 +621,7 @@
 "Asky 运行概况、各模块计数与近期使用统计" = "Aperçu d'exécution d'Asky, compteurs par module et statistiques récentes";
 "Asky 运行状态" = "État d'exécution d'Asky";
 "会话：%@" = "Conversation : %@";
-"修改已有快速链接的名称、链接模板或关键词" = "Modifie le nom, le modèle ou le mot-clé d'un lien rapide existant";
+"修改已有快速链接的名称、链接模板或别名" = "Modifie le nom, le modèle ou l’alias d'un lien rapide existant";
 "列出 Asky 中近期保存的 AI 对话会话列表" = "Liste les conversations IA récentes enregistrées dans Asky";
 "列出 Asky 已安装的插件和技能" = "Répertorie les extensions et compétences installées dans Asky";
 "列出或按关键词搜索 Asky 内置记事本中的所有笔记" = "Liste ou recherche des notes dans le Bloc-notes intégré d'Asky";
@@ -640,7 +640,7 @@
 "当前上下文不支持界面导航" = "La navigation dans l'interface n'est pas disponible dans ce contexte";
 "当前没有可采集的普通应用窗口" = "Aucune fenêtre d'application standard n'est disponible à capturer";
 "快速链接模板无效或协议不受支持" = "Modèle de lien rapide invalide ou protocole non pris en charge";
-"所有已保存的文本片段模板与关键词" = "Tous les modèles d'extraits et mots-clés enregistrés";
+"所有已保存的文本片段模板与别名" = "Tous les modèles d'extraits et alias enregistrés";
 "所有已配置的快速链接模板" = "Tous les modèles de liens rapides configurés";
 "打开 Asky AI 对话" = "Ouvrir le chat Asky AI";
 "打开 Asky AI 对话窗口，可指定新对话、已有会话或预填提问内容" = "Ouvre la fenêtre de chat Asky AI avec une nouvelle conversation, une conversation existante ou une invite préremplie";

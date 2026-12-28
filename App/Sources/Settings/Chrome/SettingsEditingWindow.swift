@@ -85,18 +85,13 @@ final class SettingsEditingWindow: NSWindow {
             onFocusSearch?()
             return
         }
+        if FormKeyLoop.handle(event, in: self) { return }
         #if DEBUG
         if canDispatchReturn(for: event) {
             if !event.isARepeat { onReturn?() }
             return
         }
         #endif
-        if event.type == .keyDown, event.keyCode == 48,
-           event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
-           let dialog = contentView?.subviews.compactMap({ $0 as? SettingsDialogOverlay }).first {
-            dialog.moveFocus(backwards: event.modifierFlags.contains(.shift))
-            return
-        }
         if event.type == .leftMouseDown {
             #if DEBUG
             // Deliver the tour's first click directly, just like recorder key events.

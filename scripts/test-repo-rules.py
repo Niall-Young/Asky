@@ -99,6 +99,56 @@ class ScrollEdgeFadeTests(unittest.TestCase):
             self.assertTrue(any(f'Detail.swift:{line}: [E41]' in e for e in errors), errors)
 
 
+class FormContractTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        for rel in rules._FORM_CONTRACTS:
+            path = self.root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text((rules.ROOT / rel).read_text())
+
+    def reject(self, filename, old, new):
+        path = next(self.root.rglob(filename))
+        original = path.read_text()
+        self.assertIn(old, original)
+        path.write_text(original.replace(old, new, 1))
+        try:
+            errors = rules.check_form_choices_and_aliases(self.root)
+            self.assertTrue(errors and all('[E42]' in item for item in errors), errors)
+        finally:
+            path.write_text(original)
+
+    def test_shared_controls(self):
+        self.assertEqual(rules.check_form_choices_and_aliases(self.root), [])
+        self.reject('SettingsChoiceMenu.swift', 'Bool { canFocus }', 'Bool { false }')
+        self.reject('QuicklinkApplicationPicker.swift', 'canFocus: enabled', 'canFocus: false')
+        self.reject('SettingsDialog.swift', 'FormKeyLoop.controls', 'legacy.controls')
+        self.reject('LauncherPanelController.swift', 'FormKeyLoop.handle', 'legacy.handle')
+        self.reject('FormKeyLoop.swift', 'view is SettingsChoiceAnchorView', 'false')
+
+    def test_localized_alias_subtitles(self):
+        for lang in rules.BUNDLED_LANGUAGES:
+            rel = Path('App/Resources', lang + '.lproj', 'Localizable.strings')
+            (self.root / rel).parent.mkdir(parents=True)
+            (self.root / rel).write_text((rules.ROOT / rel).read_text())
+        self.assertEqual(rules.check_form_choices_and_aliases(self.root), [])
+        path = self.root / 'App/Resources/en.lproj/Localizable.strings'
+        path.write_text(path.read_text().replace('Run local scripts with aliases', 'Run local scripts with keywords'))
+        self.assertIn('[E42]', rules.check_form_choices_and_aliases(self.root)[0])
+
+    def test_alias_storage_and_copy(self):
+        self.reject('ScriptCommandStore.swift', 'var title:', 'var keyword: String?\n    var title:')
+        self.reject('ScriptForm.swift', 'saveAlias(alias, for: .script(id))', 'saveAlias(alias, for: .plugin(id))')
+        self.reject('ScriptCommandsSettingsView.swift', 'scriptAlias(for: id)', 'scriptKeywords[id]')
+        self.reject('ScriptCommandBrowser.swift', '别名', '关键词')
+        path = self.root / 'App/Resources/zh-Hans.lproj/Commands.strings'
+        path.parent.mkdir(parents=True)
+        path.write_text('"别名" = "关键词（可选）";')
+        self.assertIn('[E42]', rules.check_form_choices_and_aliases(self.root)[0])
+
+
 class MoreActionsScrollTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

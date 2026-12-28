@@ -428,7 +428,7 @@ public struct QuicklinksUpdateTool: ToolAdapter {
     public var definition: ToolDefinition {
         ToolDefinition(
             name: "quicklinks_update",
-            summary: CoreLocalization.text("修改已有快速链接的名称、链接模板或关键词"),
+            summary: CoreLocalization.text("修改已有快速链接的名称、链接模板或别名"),
             inputSchema: Args.schema([
                 "id": Args.stringProp,
                 "name": Args.stringProp,
