@@ -14,8 +14,8 @@ enum MCPToolPermission {
         }
     }
 
-    @MainActor var tag: LauncherCommandTag {
-        LauncherCommandTag(text: title)
+    @MainActor var tag: SettingsTag {
+        SettingsTag(title: title)
     }
 }
 
@@ -94,9 +94,7 @@ struct ExternalMCPAuthorizationDialog: View {
                     HStack(spacing: 12) {
                         Text(state.name).lineLimit(1).help(detail ?? state.name)
                         Spacer(minLength: 0)
-                        Text(state.authorizationSummary)
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                            .fixedSize()
+                        SettingsStatusBadge(title: state.authorizationSummary, tone: state.authorizationTone)
                     }
                 }
             }

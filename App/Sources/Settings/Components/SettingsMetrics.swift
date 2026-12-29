@@ -244,36 +244,44 @@ struct SettingsRowLabel: View {
     }
 }
 
-/// Shared inline status pill used across Permissions, Extensions, Plugins, and Shortcuts.
+/// Use a full-height status at the row edge and compact tags beside titles or in fields.
 struct SettingsStatusBadge: View {
     enum Tone {
-        case neutral
-        case positive
-        case warning
-        case negative
+        case neutral, positive, warning, negative
+    }
+
+    enum Placement {
+        case trailing, inline
+
+        var height: CGFloat { self == .trailing ? 26 : 20 }
+        @MainActor var radius: CGFloat {
+            self == .trailing ? SolidActionButtonStyle.cornerRadius : LauncherCommandTag.cornerRadius
+        }
+        var inset: CGFloat { self == .trailing ? 10 : 6 }
     }
 
     let title: String
     var tone: Tone = .neutral
+    var placement: Placement = .trailing
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: placement.radius, style: .continuous)
+        let increased = contrast == .increased
         Text(title)
             .font(.system(size: SettingsMetrics.badgeTextSize, weight: .medium))
             .foregroundStyle(foreground)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .frame(minHeight: 24)
-            .background(background, in: Capsule())
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .padding(.horizontal, placement.inset)
+            .frame(height: placement.height)
+            .background(background, in: shape)
             .overlay {
-                if tone == .neutral {
-                    Capsule()
-                        .strokeBorder(SolidWindowPalette.settingsBadgeBorder(scheme, contrast: contrast), lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
+                shape.strokeBorder(foreground.opacity(increased ? 0.55 : 0.18), lineWidth: increased ? 1 : 0.5)
+                    .allowsHitTesting(false)
             }
-            .fixedSize()
+            .fixedSize(horizontal: placement == .trailing, vertical: true)
     }
 
     private var foreground: Color {
@@ -287,11 +295,20 @@ struct SettingsStatusBadge: View {
 
     private var background: Color {
         switch tone {
-        case .neutral: SolidWindowPalette.settingsButtonBackground(scheme)
+        case .neutral: ThemeColor.kBackgroundTag.color(for: scheme)
         case .positive: ThemeColor.kBackgroundPositiveSubtle.color(for: scheme)
         case .warning: ThemeColor.kBackgroundWarningSubtle.color(for: scheme)
         case .negative: ThemeColor.kTextNegative.color(for: scheme).opacity(0.1)
         }
+    }
+}
+
+/// Source and tool metadata share the neutral command tag, including its font and fill.
+struct SettingsTag: View {
+    let title: String
+
+    var body: some View {
+        LauncherCommandTag(text: title)
     }
 }
 

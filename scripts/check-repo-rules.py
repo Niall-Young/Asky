@@ -3365,9 +3365,56 @@ def check_settings_cell_feedback(root: Path) -> list[str]:
     return errors
 
 
+# Exceptions describe the actual non-tag use, never a whole file or control.
+_SETTINGS_CAPSULES = {
+    ('Components/SettingsControls.swift', 'SettingsIconButton'): r'\.contentShape\(\s*Capsule\(\)\s*\)',
+    ('Components/SettingsControls.swift', 'SettingsRowHoverFillModifier'):
+        r'Capsule\(\)\s*\.fill\(ThemeColor\.kInteractionHover\)',
+    ('Components/SettingsMoreMenu.swift', 'SettingsRowActionButton'): r'\.contentShape\(\s*Capsule\(\)\s*\)',
+    ('Components/SettingsMoreMenu.swift', 'SettingsMoreMenu'):
+        r'\.contentShape\(\s*Capsule\(\)\s*\)|\.modifier\(GlassToolbarCapsule\(\)\)',
+    ('Components/SettingsSearchField.swift', 'SettingsSearchField'): r'\.nativeGlassBackground\(in:\s*Capsule\(\)\)',
+    ('Components/SettingsSearchField.swift', 'SettingsPageSearch'): r'let\s+surfaceShape\s*=\s*Capsule\(\)',
+    ('Pages/About/AboutUpdateProgressView.swift', 'AboutUpdateProgressView'):
+        r'Capsule\(style:\s*\.circular\)\s*\.fill\(LinearGradient\([^()]*\)\)\s*'
+        r'\.frame\(width:\s*2\.5,\s*height:\s*height\)',
+}
+
+
+def check_settings_tag_shapes(root: Path) -> list[str]:
+    """E45: Keep Settings status and metadata tags on the shared continuous corners."""
+    base = root / 'App/Sources/Settings'
+    errors = []
+    forbidden = re.compile(
+        r'\b(?:Capsule|GlassToolbarCapsule|OnboardingCapsule|InlineStatusPill)\b|\.\s*capsule\b|'
+        r'(?:\bcornerRadius\s*[:=]|\.\s*cornerRadius\s*\()\s*'
+        r'(?:\d{3,}|99\b|\.infinity\b|(?:\w+\.)*\w*[Hh]eight\s*(?:/\s*2\b|\*\s*0\.5\b))')
+    for path in sorted(base.rglob('*.swift')):
+        code = _swift_code(path.read_text(encoding='utf-8'))
+        if not forbidden.search(code):
+            continue
+        allowed = set()
+        relative = path.relative_to(base).as_posix()
+        for match, body, offset in _find_type_body(code, re.compile(r'\bstruct\s+(\w+)\b[^{]*\{')):
+            pattern = _SETTINGS_CAPSULES.get((relative, match[1]))
+            if pattern:
+                for use in re.finditer(pattern, body):
+                    allowed.update(offset + token.start() for token in forbidden.finditer(body, *use.span()))
+        # The same provider row has an onboarding-only presentation.
+        if relative == 'Pages/Model/LocalAIProviderRow.swift':
+            for _, body, offset in _find_type_body(code, re.compile(r'\bvar\s+onboardingContent:\s*some View\s*\{')):
+                allowed.update(offset + use.start() for use in re.finditer(r'\bOnboardingCapsule\b', body))
+        for use in forbidden.finditer(code):
+            if use.start() not in allowed:
+                errors.append(_runtime_error(path.relative_to(root), code, use.start(),
+                    '[E45] Use SettingsStatusBadge or SettingsTag for continuous Settings tag corners.'))
+    return errors
+
+
 # File-specific invariants must not turn green merely because their target moved.
 # Keep partial rule fixtures independent by doing this only at the repository entry point.
 _RULE_TARGETS = {
+    'E45': 'App/Sources/Settings App/Sources/Settings/Components/SettingsMetrics.swift',
     'E43': 'App/Sources/Settings App/Sources/ClipboardStatusToast.swift App/Sources/Screenshot/ScreenshotPinWindow.swift',
     'E41': 'App/Tests/FormPolishRegression.swift ' + ' '.join(
         'App/Sources/' + name for name in sorted(_FADE_WRAPPERS.keys() | _FADE_CONTRACTS.keys())),
@@ -3465,6 +3512,7 @@ def run_all_checks(root: Path) -> list[str]:
         check_scroll_edge_fades,
         check_form_choices_and_aliases,
         check_settings_cell_feedback,
+        check_settings_tag_shapes,
         check_toast_actions,
     ]
     errors: list[str] = []
@@ -3481,7 +3529,7 @@ def main() -> int:
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
-    print('PASS: all repository rule checks passed (E1-E44)')
+    print('PASS: all repository rule checks passed (E1-E45)')
     return 0
 
 

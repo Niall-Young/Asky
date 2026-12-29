@@ -164,7 +164,7 @@ struct WindowRoomCaptureView: View {
                                 .truncationMode(.middle)
                         }
                         if candidate.isFullScreen {
-                            SettingsStatusBadge(title: NSLocalizedString("全屏", comment: ""), tone: .warning)
+                            InlineStatusPill(title: NSLocalizedString("全屏", comment: ""), warning: true)
                         }
                     }
                     HStack(spacing: 10) {

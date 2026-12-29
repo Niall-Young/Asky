@@ -1725,8 +1725,11 @@ enum SettingsRegression {
         }
         for title in ["已授权", "按需授权", "未授权"] {
             let badge = SettingsStatusBadge(title: L10n.text(title))
-            let height = NSHostingView(rootView: badge).fittingSize.height
-            precondition((24...26).contains(height), "Unexpected permission badge height: \(height)")
+            let inline = SettingsStatusBadge(title: L10n.text(title), placement: .inline)
+            precondition(NSHostingView(rootView: badge).fittingSize.height == 26)
+            precondition(NSHostingView(rootView: inline).fittingSize.height == 20)
+            precondition(badge.placement.radius == SolidActionButtonStyle.cornerRadius)
+            precondition(inline.placement.radius == 6)
         }
     }
 
@@ -4947,9 +4950,9 @@ enum SettingsRegression {
 
         let required = ExternalMCPServerStatus.needsAuthorization("fixture")
         let label = ExternalMCPStatusLabel(status: required).presentation
-        precondition(label.title == L10n.text("需授权") && label.color.native == ThemeColor.kWarning.native)
+        precondition(label.title == L10n.text("需授权") && label.tone == .warning)
         let authorizingLabel = ExternalMCPStatusLabel(status: required, authorizing: true).presentation
-        precondition(authorizingLabel.title == L10n.text("授权中") && authorizingLabel.color.native == ThemeColor.kWarning.native)
+        precondition(authorizingLabel.title == L10n.text("授权中") && authorizingLabel.tone == .warning)
         precondition(mcpServerSummary(enabled: true, status: required, authorizing: false) == L10n.text("需授权"))
         precondition(mcpServerSummary(enabled: true, status: required, authorizing: true) == L10n.text("授权中"))
         precondition(mcpServerSummary(enabled: true, status: .failed("err"), authorizing: false) == L10n.text("连接失败"))

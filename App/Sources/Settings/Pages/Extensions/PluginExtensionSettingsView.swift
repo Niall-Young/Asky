@@ -298,13 +298,7 @@ struct PluginExtensionSettingsView: View {
                     HStack(spacing: 6) {
                         Text(entry.title).fontWeight(.medium).settingsRowTitle().help(entry.title)
                         if let source = entry.sourceTag {
-                            Text(source)
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
-                                .padding(.horizontal, 5)
-                                .frame(height: 18)
-                                .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 5))
-                                .fixedSize()
+                            SettingsTag(title: source)
                         }
                     }
                     Text(version)

@@ -137,7 +137,8 @@ struct ShortcutsSettingsView: View {
                         SettingsTab.systemSettings.title,
                         value: app.preferences.systemSettingsEnabled
                             ? String(format: NSLocalizedString("已设 %d 项", comment: ""), app.preferences.systemSettingHotKeys.count)
-                            : L10n.text("已停用")
+                            : L10n.text("已停用"),
+                        statusTone: app.preferences.systemSettingsEnabled ? nil : .warning
                     ) { app.settingsRouter.navigate(to: .tab(.systemSettings)) }
                 }
                 if tiling {
@@ -145,7 +146,8 @@ struct ShortcutsSettingsView: View {
                         tilingTitle,
                         value: app.preferences.windowManagementEnabled
                             ? String(format: NSLocalizedString("已设 %d 项", comment: ""), app.preferences.windowCommandHotKeys.count)
-                            : L10n.text("已停用")
+                            : L10n.text("已停用"),
+                        statusTone: app.preferences.windowManagementEnabled ? nil : .warning
                     ) { app.settingsRouter.extensionPath.append(.windowTilingCommands) }
                 }
             }

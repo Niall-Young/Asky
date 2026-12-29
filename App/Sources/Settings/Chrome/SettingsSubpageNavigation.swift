@@ -9,6 +9,7 @@ struct SettingsNavigationRow<Leading: View>: View {
     let title: String
     var subtitle: String? = nil
     var value: String? = nil
+    var statusTone: SettingsStatusBadge.Tone? = nil
     let isExternalLink: Bool
     var action: () -> Void
     @ViewBuilder var leading: () -> Leading
@@ -32,6 +33,7 @@ struct SettingsNavigationRow<Leading: View>: View {
         _ title: String,
         subtitle: String? = nil,
         value: String? = nil,
+        statusTone: SettingsStatusBadge.Tone? = nil,
         isExternalLink: Bool = false,
         action: @escaping () -> Void,
         @ViewBuilder leading: @escaping () -> Leading
@@ -39,6 +41,7 @@ struct SettingsNavigationRow<Leading: View>: View {
         self.title = title
         self.subtitle = subtitle
         self.value = value
+        self.statusTone = statusTone
         self.isExternalLink = isExternalLink
         self.action = action
         self.leading = leading
@@ -65,10 +68,14 @@ struct SettingsNavigationRow<Leading: View>: View {
                 Spacer(minLength: 12)
                 HStack(spacing: isExternalLink ? 5.5 : 12) {
                     if let value, !value.isEmpty {
-                        Text(value)
-                            .font(.system(size: 14))
-                            .foregroundStyle(valueColor)
-                            .lineLimit(1)
+                        if let statusTone {
+                            SettingsStatusBadge(title: value, tone: statusTone)
+                        } else {
+                            Text(value)
+                                .font(.system(size: 14))
+                                .foregroundStyle(valueColor)
+                                .lineLimit(1)
+                        }
                     }
                     if enabled {
                         Group {
@@ -104,9 +111,10 @@ extension SettingsNavigationRow where Leading == EmptyView {
         _ title: String,
         subtitle: String? = nil,
         value: String? = nil,
+        statusTone: SettingsStatusBadge.Tone? = nil,
         action: @escaping () -> Void
     ) {
-        self.init(title, subtitle: subtitle, value: value, action: action) {
+        self.init(title, subtitle: subtitle, value: value, statusTone: statusTone, action: action) {
             EmptyView()
         }
     }

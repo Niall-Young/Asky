@@ -308,7 +308,8 @@ struct MCPConnectClientDialog: View {
                         Text(preset.displayName).settingsRowTitle()
                     }
                     if connected {
-                        SettingsStatusBadge(title: NSLocalizedString("已连接", comment: ""), tone: .positive)
+                        SettingsStatusBadge(title: NSLocalizedString("已连接", comment: ""), tone: .positive, placement: .inline)
+                            .fixedSize()
                     }
                     Spacer(minLength: 0)
                     SettingsButton(action) { onConnectPreset(preset) }

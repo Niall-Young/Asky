@@ -220,7 +220,9 @@ struct PermissionSettingsLabel: View {
             Text(title)
                 .frame(maxWidth: trailingBadge ? .infinity : nil, alignment: .leading)
             if let state {
-                SettingsStatusBadge(title: tagTitle(state), tone: tagTone(state))
+                SettingsStatusBadge(title: tagTitle(state), tone: tagTone(state),
+                                    placement: trailingBadge ? .trailing : .inline)
+                    .fixedSize()
                     .accessibilityLabel(detail ?? L10n.text(state.rawValue))
             }
         }
@@ -278,19 +280,10 @@ struct PermissionOverviewRow: View {
             Spacer(minLength: 8)
             if let state = model.states[permission] {
                 if state.isEnabled {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(state == .authorized ? ThemeColor.kTextPositive : ThemeColor.kTextSubtlest)
-                            .opacity(0.8)
-                            .frame(width: 6, height: 6)
-                        Text(state == .authorized ? L10n.text("已授权") : L10n.text("按需授权"))
-                            .font(.system(size: SettingsMetrics.sectionHeaderSize))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                    }
-                    .fixedSize()
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(L10n.text(state.rawValue))
-                    .accessibilityIdentifier("permission-status-" + permission.id)
+                    SettingsStatusBadge(title: state == .authorized ? L10n.text("已授权") : L10n.text("按需授权"),
+                                        tone: .positive)
+                        .accessibilityLabel(L10n.text(state.rawValue))
+                        .accessibilityIdentifier("permission-status-" + permission.id)
                 } else {
                     PermissionGrantButton(permission: permission, state: state, model: model, toast: toast,
                                           reserveLoadingSpace: true)

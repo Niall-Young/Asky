@@ -40,7 +40,7 @@ enum ChatCardHeaderTrailing: View {
                 .foregroundStyle(ThemeColor.kTextSubtlest)
                 .lineLimit(1)
         case .badge(let label):
-            SettingsStatusBadge(title: label)
+            InlineStatusPill(title: label)
         case .metadata(let label):
             Text(label)
                 .font(.system(size: 14))

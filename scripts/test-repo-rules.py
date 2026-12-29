@@ -22,6 +22,66 @@ rules = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rules)
 
 
+class SettingsTagShapeTests(unittest.TestCase):
+    def errors(self, source, name='Settings/Pages/Example.swift'):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / 'App/Sources' / name
+            path.parent.mkdir(parents=True)
+            path.write_text(source)
+            return rules.check_settings_tag_shapes(root)
+
+    def test_rejects_inline_and_indirect_pills(self):
+        for snippet in (
+            'Text(title).background(fill, in: Capsule())',
+            'Text(title).clipShape(\n SwiftUI.Capsule(style: .continuous))',
+            'Text(title).background { Capsule().fill(tint) }',
+            'let badge = Capsule()\nText(title).overlay(badge.strokeBorder())',
+            'Text(title).background(color, in: .capsule)',
+            'Text(title).clipShape(.capsule(style: .circular))',
+            'InlineStatusPill(title: status)',
+            'OnboardingCapsule(.granted)',
+            'RoundedRectangle(cornerRadius: 999)',
+            'Text(status).cornerRadius(99)',
+            'RoundedRectangle(cornerRadius: metrics.height / 2)',
+            'RoundedRectangle(cornerRadius: tagHeight * 0.5)',
+        ):
+            with self.subTest(snippet=snippet):
+                self.assertTrue(any('[E45]' in e for e in self.errors(snippet)))
+
+    def test_exceptions_are_scoped_to_control_and_use(self):
+        path = 'Settings/Components/SettingsSearchField.swift'
+        field = 'struct SettingsPageSearch: View { let surfaceShape = Capsule() }'
+        self.assertEqual([], self.errors(field, path))
+        self.assertTrue(self.errors(field))
+        self.assertTrue(self.errors(field.replace('SettingsPageSearch', 'NewBadge'), path))
+        self.assertTrue(self.errors(field.replace('}', 'Text(title).background(fill, in: Capsule()) }'), path))
+        button = 'struct SettingsIconButton: View { Image(name).contentShape( Capsule() ) }'
+        self.assertEqual([], self.errors(button, 'Settings/Components/SettingsControls.swift'))
+        self.assertEqual([], self.errors('Text(message).background(fill, in: Capsule())', 'ClipboardStatusToast.swift'))
+
+    def test_about_progress_bars_do_not_exempt_status_tags(self):
+        path = 'Settings/Pages/About/AboutUpdateProgressView.swift'
+        bar = ('Capsule(style: .circular)\n.fill(LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom))'
+               '\n.frame(width: 2.5, height: height)')
+        view = 'struct AboutUpdateProgressView: View { ' + bar + ' }'
+        self.assertEqual([], self.errors(view, path))
+        self.assertTrue(self.errors(view.replace('2.5', '26'), path))
+        self.assertTrue(self.errors(view.replace('AboutUpdateProgressView', 'OtherView'), path))
+        self.assertTrue(self.errors(view.replace('}', 'Text(title).clipShape(Capsule(style: .circular)) }'), path))
+
+    def test_allows_tags_native_controls_literals_and_comments(self):
+        self.assertEqual([], self.errors("""
+            SettingsStatusBadge(title: status, tone: .positive)
+            SettingsTag(title: source)
+            Toggle(title, isOn: $enabled).toggleStyle(.settingsSwitch)
+            Circle().fill(tint)
+            Text("Capsule()").background(color, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            // Capsule()
+            /* .clipShape(.capsule) */
+        """))
+
+
 class NeutralActionMenuTests(unittest.TestCase):
     def errors(self, source):
         with tempfile.TemporaryDirectory() as folder:

@@ -101,7 +101,11 @@ struct iCloudSyncSettingsView: View {
                     if state.pendingCount > 0 {
                         Text(L10n.format("%d 项变更等待同步", state.pendingCount))
                     }
-                    Text(lastSync)
+                    if isSyncing {
+                        SettingsStatusBadge(title: L10n.text("正在同步"))
+                    } else {
+                        Text(lastSync)
+                    }
                 }
                 .font(.system(size: 14))
                 .foregroundStyle(ThemeColor.kTextSubtle)
@@ -175,8 +179,7 @@ struct iCloudSyncSettingsView: View {
     }
 
     private var lastSync: String {
-        if isSyncing { return L10n.text("正在同步") }
-        return state.lastSyncedAt.map(Self.lastSyncedFormatter.string(from:)) ?? "—"
+        state.lastSyncedAt.map(Self.lastSyncedFormatter.string(from:)) ?? "—"
     }
 
     private var recoveryActions: [SettingsMoreMenuItem] {

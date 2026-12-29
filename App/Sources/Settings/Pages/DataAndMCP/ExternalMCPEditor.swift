@@ -97,7 +97,8 @@ struct ExternalMCPDetail: View {
                     SettingsNavigationRow(L10n.text("配置"), action: configure)
                         .disabled(state.authorizing)
                     if state.supportsOAuth {
-                        SettingsNavigationRow(L10n.text("授权登录"), value: state.authorizationSummary) {
+                        SettingsNavigationRow(L10n.text("授权登录"), value: state.authorizationSummary,
+                                              statusTone: state.authorizationTone) {
                             dialog = .authorization
                         }
                     }

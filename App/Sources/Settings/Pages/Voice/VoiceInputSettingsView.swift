@@ -89,7 +89,9 @@ struct VoiceInputSettingsView: View {
                     VoiceModelField(provider: provider, model: $app.preferences.voiceModel.existingModel)
                     actions
                 } else {
-                    LabeledContent(L10n.text("模型"), value: L10n.text("不可用"))
+                    LabeledContent(L10n.text("模型")) {
+                        SettingsStatusBadge(title: L10n.text("不可用"))
+                    }
                 }
             }
         }
