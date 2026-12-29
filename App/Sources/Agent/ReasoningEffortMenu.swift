@@ -147,10 +147,14 @@ private struct ComposerModelChoice: View {
     }
 }
 
+private extension EnvironmentValues {
+    @Entry var reasoningMenuExpanded = false
+}
+
 struct ReasoningEffortPicker: View {
     let model: AgentModel
     @Binding var showing: Bool
-    var isHiddenForOverlay: Bool = false
+    @Environment(\.reasoningMenuExpanded) private var isExpanded
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private func help(for active: ModelProfile) -> String {
@@ -168,24 +172,24 @@ struct ReasoningEffortPicker: View {
             Group {
                 if let effort = active.currentEffort {
                     Button {
-                        if !isHiddenForOverlay { showing = true }
+                        showing = true
                     } label: {
                         ComposerModelLabel(profile: active, effort: effort, feedback: model.effortFeedback)
                     }
                     .buttonStyle(ComposerTriggerButtonStyle())
                     .animation(ComposerMorphMotion.effortAnimation(reduceMotion: reduceMotion), value: effort)
                     .actionArrowCursor()
-                    .opacity(isHiddenForOverlay ? 0 : 1)
-                    .allowsHitTesting(!isHiddenForOverlay)
                     .help(help(for: active))
                     .accessibilityLabel(NSLocalizedString("思考强度", comment: ""))
                     .accessibilityValue(active.menuDetails + "\n" + effort.localizedTitle)
-                    .anchorPreference(key: ReasoningEffortMenuAnchorKey.self, value: .bounds) { $0 }
                     .accessibilityIdentifier("reasoning-effort-trigger")
                 } else {
                     ComposerModelChoice(model: model, catalog: catalog, active: active, effort: nil)
                 }
             }
+            .modifier(MenuMorphOpacity(.trigger, expanded: isExpanded))
+            .allowsHitTesting(!showing)
+            .anchorPreference(key: ReasoningEffortMenuAnchorKey.self, value: .bounds) { $0 }
             .task(id: catalog.profiles.compactMap(\.configuration.localProvider)) {
                 await model.loadConfiguredLocalModels()
             }
@@ -911,10 +915,21 @@ final class ComposerModelMenu {
             selectedIndex: selected, triggerRect: trigger, containerSize: containerSize,
             topInset: 0, searchable: true, menuRows: AgentMenuLayout.rows,
             onSelect: { [weak self] index in
-                guard let self, self.choices?.id == menuID, profiles.indices.contains(index) else { return }
-                self.close()
+                guard let self, let menu = self.choices, menu.id == menuID,
+                      !menu.isClosing, profiles.indices.contains(index) else { return }
                 let choice = profiles[index].choiceID
-                Task { await model.switchModel(to: choice.profileID, name: choice.modelName) }
+                if profiles[index].currentEffort != nil {
+                    self.close()
+                } else {
+                    menu.isClosing = true
+                }
+                Task { [weak self] in
+                    await model.switchModel(to: choice.profileID, name: choice.modelName)
+                    // If the effort picker disappears, contract the existing model
+                    // list directly into its replacement instead of flashing the track.
+                    guard self?.choices?.id == menuID, model.reasoningEffort != nil else { return }
+                    self?.close()
+                }
             },
             onRequestClose: { [weak self] in self?.close() }
         )
@@ -939,28 +954,14 @@ struct ReasoningEffortMenuPresentation: ViewModifier {
     @State private var dismissMonitor = LocalPopoverDismissMonitor()
     @State private var menuView = AppDialogWeakViewBox()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    private var useNativeLiquidGlass: Bool {
-        if #available(macOS 26, *) {
-            return SurfaceCompatibility.supportsLiquidGlass && !reduceTransparency && contrast != .increased
-        }
-        return false
-    }
-
-    private var morphAnimation: Animation? {
-        guard !reduceMotion else { return nil }
-        return isExpanded ? SettingsChoiceLayout.openAnimation : SettingsChoiceLayout.closeAnimation
-    }
-
     func body(content: Content) -> some View {
         let effort = model.reasoningEffort
 
         content
+            .environment(\.reasoningMenuExpanded, isExpanded)
             .overlayPreferenceValue(ReasoningEffortMenuAnchorKey.self) { anchor in
                 let catalog = isOverlayMounted ? model.modelCatalog : nil
-                if let catalog, let anchor, let effort, let active = catalog.activeProfile {
+                if let catalog, let anchor, let active = catalog.activeProfile {
                     GeometryReader { geometry in
                         let trigger = geometry[anchor]
                         let placement = computePlacement(
@@ -978,60 +979,16 @@ struct ReasoningEffortMenuPresentation: ViewModifier {
                                 .transition(.opacity)
                             }
                         }
-                        let targetWidth = isExpanded ? placement.menuRect.width : trigger.width
-                        let targetHeight = isExpanded ? placement.menuRect.height : trigger.height
-                        let shape = RoundedRectangle(cornerRadius: SettingsChoiceLayout.menuCornerRadius, style: .continuous)
-
                         ZStack(alignment: .topLeading) {
                             Color.clear.allowsHitTesting(false)
-                            Group {
-                                if #available(macOS 26, *), useNativeLiquidGlass {
-                                    GlassEffectContainer {
-                                        // Keep a single live Liquid Glass surface whose bounds morph smoothly
-                                        // between the 28 pt pill (radius 14 = capsule) and the 14 pt rounded menu.
-                                        shape
-                                            .fill(.clear)
-                                            .frame(width: targetWidth, height: targetHeight)
-                                            .glassEffect(.regular, in: shape)
-                                            .overlay(alignment: placement.alignment) {
-                                                ZStack(alignment: placement.alignment) {
-                                                    if isExpanded {
-                                                        menu
-                                                            .transition(.opacity)
-                                                    } else {
-                                                        ComposerModelLabel(profile: active, effort: effort, feedback: model.effortFeedback)
-                                                            .frame(width: trigger.width, height: trigger.height)
-                                                            .transition(.opacity)
-                                                    }
-                                                }
-                                                .frame(width: targetWidth, height: targetHeight, alignment: placement.alignment)
-                                                .clipShape(shape)
-                                            }
-                                            .glassEffect(.identity)
-                                    }
-                                    .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
-                                } else {
-                                    ZStack(alignment: placement.alignment) {
-                                        if isExpanded {
-                                            menu
-                                                .transition(.opacity)
-                                        } else {
-                                            ComposerModelLabel(profile: active, effort: effort, feedback: model.effortFeedback)
-                                                .frame(width: trigger.width, height: trigger.height)
-                                                .transition(.opacity)
-                                        }
-                                    }
-                                    .frame(width: targetWidth, height: targetHeight, alignment: placement.alignment)
-                                    .clipShape(shape)
-                                    .nativeGlassBackground(in: shape)
-                                    .legacyFloatingShadow()
-                                    .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
-                                }
+                            SettingsChoiceSurface(isExpanded: isExpanded,
+                                                  triggerSize: trigger.size, menuSize: placement.menuRect.size,
+                                                  alignment: placement.alignment) {
+                                menu
                             }
                             .background(AppDialogViewReader(box: menuView).allowsHitTesting(false))
                             .position(x: placement.menuRect.midX, y: placement.menuRect.midY)
-                            .animation(morphAnimation, value: isExpanded)
-                            .animation(morphAnimation, value: modelMenu.choices != nil)
+                            .animation(reduceMotion ? nil : SettingsChoiceLayout.openAnimation, value: modelMenu.choices != nil)
                         }
                         .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
                     }
@@ -1039,7 +996,7 @@ struct ReasoningEffortMenuPresentation: ViewModifier {
                 }
             }
             .onChange(of: effort == nil) { _, unavailable in
-                if unavailable { closeOverlay(animated: false) }
+                if unavailable { closeOverlay(animated: model.modelCatalog.activeProfile != nil) }
             }
             .onChange(of: showing) { _, shown in
                 if shown {
@@ -1145,11 +1102,14 @@ struct ReasoningEffortMenuPresentation: ViewModifier {
 
         let closingID = sessionID
         isClosing = true
-        withAnimation(SettingsChoiceLayout.closeAnimation) {
+        modelMenu.choices?.isClosing = true
+        withAnimation(SettingsChoiceLayout.closeAnimation, completionCriteria: .removed) {
             isExpanded = false
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + SettingsChoiceLayout.closeTeardownDelay) {
-            guard sessionID == closingID, isClosing else { return }
+        } completion: {
+            guard sessionID == closingID, isClosing, !showing else { return }
+            #if DEBUG
+            MenuMorphOpacity.willUnmount?()
+            #endif
             isClosing = false
             isOverlayMounted = false
             modelMenu.close()

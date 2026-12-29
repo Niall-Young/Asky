@@ -11,6 +11,7 @@ struct ModelPicker: View {
     @State private var anchor = SettingsChoiceAnchorBox()
     @State private var sessions = SettingsMenuSessionController<NSHostingView<ModelPickerOverlay>>()
     @State private var isOpen = false
+    @State private var isExpanded = false
     @State private var focused = false
     @Environment(\.isEnabled) private var enabled
 
@@ -19,7 +20,7 @@ struct ModelPicker: View {
             ModelTags(names: names, focused: focused)
         }
         .buttonStyle(.pressless)
-        .opacity(isOpen ? 0 : 1)
+        .modifier(MenuMorphOpacity(.trigger, expanded: isExpanded))
         .accessibilityLabel(title)
         .accessibilityValue(names.joined(separator: ", "))
         .background {
@@ -33,7 +34,8 @@ struct ModelPicker: View {
     }
 
     private func open() {
-        guard enabled, !isOpen, let placement = anchor.view?.resolveWindowPlacement() else { return }
+        guard enabled, !isExpanded, let placement = anchor.view?.resolveWindowPlacement() else { return }
+        if isOpen { sessions.teardownImmediately() }
         let window = placement.window
         let menu = ModelPickerMenu(selected: names, preset: preset, apply: { names = $0 })
         let geometry = SettingsMenuGeometry.resolve(
@@ -45,7 +47,7 @@ struct ModelPicker: View {
         let session = SettingsMenuSessionController<NSHostingView<ModelPickerOverlay>>.Session(
             id: UUID(), window: window, overlay: overlay,
             isClosing: { menu.closing }, setClosing: { menu.closing = $0 },
-            setExpanded: { menu.expanded = $0 },
+            setExpanded: { menu.expanded = $0; isExpanded = $0 },
             containsWindowPoint: { overlay.containsSettingsMenuWindowPoint($0, menuRect: geometry.menuRect) },
             isScrollable: { true },
             shouldIgnoreKeyDown: { [weak window] in (window?.firstResponder as? NSTextView)?.hasMarkedText() == true },
@@ -179,8 +181,6 @@ struct ModelPickerOverlay: View {
         SettingsChoiceSurface(isExpanded: menu.expanded,
                               triggerSize: CGSize(width: rect.width, height: SettingsMetrics.controlHeight),
                               menuSize: rect.size, alignment: geometry.alignment) {
-            ModelTags(names: menu.selection.selected)
-        } menu: {
             VStack(spacing: 0) {
                 SettingsChoiceSearchHeader(query: $menu.query, placeholder: L10n.text("搜索…")) {
                     menu.expanded && !menu.closing

@@ -1,7 +1,78 @@
 import AppKit
+import SwiftUI
 import Carbon.HIToolbox
 
 extension SettingsInteractionRegression {
+    private struct MorphChoice: View {
+        @State private var value = 0
+
+        var body: some View {
+            SettingsChoice(selection: $value, options: [(0, "短"), (1, "较长的菜单选项")])
+        }
+    }
+
+    static func menuMorph() async throws {
+        let probe = MenuMorphRegression()
+        probe.observe()
+        defer { probe.stop() }
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 480, height: 320),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        func mount(_ view: some View) async throws -> NSView {
+            let host = NSHostingView(rootView: view.padding(32).frame(width: 480, height: 320, alignment: .topTrailing))
+            window.contentView = host
+            host.layoutSubtreeIfNeeded()
+            try await pause(100)
+            return host
+        }
+        func exercise(_ host: NSView, name: String, open: () -> Void, mounted: () -> Bool) async throws {
+            for useEscape in [true, false] {
+                open()
+                try await pause(450)
+                try await probe.close(name + (useEscape ? " Escape" : " outside"), in: host, mounted: mounted) {
+                    if useEscape { MenuMorphRegression.escape(window) }
+                    else { MenuMorphRegression.outside(window) }
+                }
+            }
+            open()
+            try await pause(450)
+            MenuMorphRegression.escape(window)
+            try await pause(24)
+            open()
+            try await pause(450)
+            try await probe.close(name + " reopen", in: host, mounted: mounted) { MenuMorphRegression.escape(window) }
+        }
+        let choiceHost = try await mount(MorphChoice())
+        let choice = views(SettingsChoiceAnchorView.self, choiceHost).first!
+        let picker = SettingsChoicePresenter.shared
+        for index in [1, 0] {
+            let oldWidth = choice.bounds.width
+            choice.openMenu()
+            try await pause(450)
+            try await probe.close("Select \(index)", in: choiceHost, mounted: { picker.activeOverlay != nil }) {
+                picker.activeOverlay!.model.onSelect(index)
+            }
+            precondition(choice.selectedIndex == index && !choice.showsKeyboardFocusRing)
+            precondition(index == 1 ? choice.bounds.width > oldWidth : choice.bounds.width < oldWidth)
+        }
+        try await exercise(choiceHost, name: "Select", open: choice.openMenu, mounted: { picker.activeOverlay != nil })
+        let moreHost = try await mount(SettingsMoreMenu(items: [.action("复制", {}), .action("编辑", {})])
+            .environment(\.settingsMoreMenuMotion, .quick))
+        let more = views(SettingsMoreMenuAnchorView.self, moreHost).first!
+        let presenter = SettingsMoreMenuPresenter.shared
+        try await exercise(moreHost, name: "More", open: more.openMenu, mounted: { presenter.activeOverlay != nil })
+        more.openMenu()
+        try await pause(450)
+        try await probe.close("More action", in: moreHost, mounted: { presenter.activeOverlay != nil }) {
+            presenter.activeOverlay!.model.onInvoke(0)
+        }
+        more.openMenu()
+        try await pause(300)
+        more.closeMenu()
+        window.close()
+        precondition(presenter.activeOverlay == nil, "Window close must interrupt contraction")
+    }
+
     /// Dispatch only to the hidden Settings window. NSApp also runs the real menu monitors.
     static func selectFocus(_ app: AppModel) async throws {
         let original = app.preferences

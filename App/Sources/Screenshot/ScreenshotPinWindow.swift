@@ -304,6 +304,7 @@ struct ScreenshotPinHUDLayout: Equatable {
 private final class ScreenshotPinState {
     var isHovered = false
     var isMenuOpen = false
+    var isMenuExpanded = false
     var isFocused = false
     var zoomScale: CGFloat = 1.0
     var opacityValue: CGFloat = 1.0
@@ -501,7 +502,8 @@ final class ScreenshotPinWindowController {
             },
             onShowMoreMenu: { [weak self] anchor in
                 guard let self else { return }
-                self.moreMenu.show(from: anchor, in: self.panel, items: self.menuItems(contextMenu: false)) { [weak self] open in
+                self.moreMenu.show(from: anchor, in: self.panel, items: self.menuItems(contextMenu: false),
+                                   onExpansionChanged: { [weak self] in self?.state.isMenuExpanded = $0 }) { [weak self] open in
                     guard let self else { return }
                     self.state.isMenuOpen = open
                     self.canvasView.needsLayout = true
@@ -1391,7 +1393,7 @@ private struct PinBottomPillHUD: View {
             )
             .modifier(ConditionalLegacyFloatingShadow(enabled: showsLegacyShadow, radius: 12, y: 4))
 
-            PinMoreButton(isOpen: state.isMenuOpen, showsLegacyShadow: showsLegacyShadow,
+            PinMoreButton(isOpen: state.isMenuOpen, isExpanded: state.isMenuExpanded, showsLegacyShadow: showsLegacyShadow,
                           onOpen: onShowMoreMenu, onClose: onHideMoreMenu)
         }
         .fixedSize()
@@ -1400,6 +1402,7 @@ private struct PinBottomPillHUD: View {
 
 private struct PinMoreButton: View {
     let isOpen: Bool
+    let isExpanded: Bool
     let showsLegacyShadow: Bool
     let onOpen: (SettingsMoreMenuAnchorView) -> Void
     let onClose: () -> Void
@@ -1409,6 +1412,7 @@ private struct PinMoreButton: View {
         PinGlassCircleButton(symbol: "ellipsis.vertical", iconSize: 16.5, diameter: 36,
                              tooltip: L10n.text("更多"), showsLegacyShadow: showsLegacyShadow, action: open)
             .accessibilityLabel(L10n.text("更多"))
+            .modifier(MenuMorphOpacity(.trigger, expanded: isExpanded))
             .allowsHitTesting(!isOpen)
             .background {
                 SettingsMoreMenuAnchorReader(box: anchor, titles: [], isMenuOpen: isOpen,

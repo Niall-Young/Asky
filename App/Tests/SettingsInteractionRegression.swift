@@ -94,6 +94,7 @@ enum SettingsInteractionRegression {
         app.preferences.quicklinks = [Quicklink(name: "QA Quicklink", template: "https://example.com")]
         let only = ProcessInfo.processInfo.environment["ASKY_INTERACTION_GROUP"]
         if only == nil || only == "select" {
+            try await menuMorph()
             try await selectFocus(app)
             guard Keychain.systemOperationCount == 0 else { throw Failure("Live credentials") }
             print("PASS Select focus, system credential operations = 0")

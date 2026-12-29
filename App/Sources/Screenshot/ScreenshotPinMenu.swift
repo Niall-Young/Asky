@@ -110,7 +110,8 @@ final class ScreenshotPinMenu {
     }
 
     func show(from anchor: SettingsMoreMenuAnchorView, in pin: ScreenshotPinPanel,
-              items: [Item], onOpenChanged: @escaping (Bool) -> Void) {
+              items: [Item], onExpansionChanged: @escaping (Bool) -> Void,
+              onOpenChanged: @escaping (Bool) -> Void) {
         guard let toolbarWindow = anchor.window else { return }
         let rect = toolbarWindow.convertToScreen(anchor.convert(anchor.bounds, to: nil))
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: rect.midX, y: rect.midY)) })
@@ -144,8 +145,7 @@ final class ScreenshotPinMenu {
         if pin.isVisible { pin.addChildWindow(panel, ordered: .above) }
         panel.level = NSWindow.Level(rawValue: pin.level.rawValue + 1)
         if pin.isVisible { panel.orderFront(nil) }
-        presenter.mount(model: model, triggerIcon: Image(mingCute: "ellipsis.vertical", size: 16.5),
-                        window: pin, in: container) { [weak self] open in
+        presenter.mount(model: model, window: pin, in: container, onExpansionChanged: onExpansionChanged) { [weak self] open in
             self?.sessionID = open ? id : nil
             if !open {
                 panel.parent?.removeChildWindow(panel)

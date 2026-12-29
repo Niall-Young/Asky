@@ -264,7 +264,7 @@ struct LauncherTagButton: View {
         .fixedSize()
         .buttonStyle(.pressScale)
         .anchorPreference(key: LauncherTagAnchorKey.self, value: .bounds) { $0 }
-        .opacity(isPresented ? 0 : 1)
+        .modifier(MenuMorphOpacity(.trigger, expanded: isPresented))
         .animation(reduceMotion ? nil : (isPresented ? SettingsChoiceLayout.openAnimation : SettingsChoiceLayout.closeAnimation),
                    value: isPresented)
         .allowsHitTesting(!isPresented)
@@ -283,6 +283,7 @@ struct LauncherTagMenuOverlay: View {
     var optionIdentifier = "snippet-tag-option"
     var symbol = "tag"
     @State private var hoverGate = PointerHoverGate()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geometry in
@@ -299,12 +300,12 @@ struct LauncherTagMenuOverlay: View {
             }
             // Keep the surface mounted at the button bounds so keyboard and mouse share the same morph.
             SettingsChoiceSurface(isExpanded: menu.isPresented, triggerSize: rect.size, menuSize: size,
-                                  alignment: .topTrailing, showsCollapsedSurface: false) {
-                EmptyView()
-            } menu: {
+                                  alignment: .topTrailing) {
                 menuContent(rows: rows, divided: divided, listHeight: listHeight)
                     .frame(width: size.width, height: size.height, alignment: .top)
             }
+            .animation(reduceMotion ? nil : (menu.isPresented ? SettingsChoiceLayout.openAnimation : SettingsChoiceLayout.closeAnimation),
+                       value: menu.isPresented)
             .position(x: rect.maxX - size.width / 2, y: rect.minY + size.height / 2)
             .allowsHitTesting(menu.isPresented)
         }

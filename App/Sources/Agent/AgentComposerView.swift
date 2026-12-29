@@ -83,7 +83,6 @@ private struct ComposerReflow: ViewModifier, Animatable {
 struct Composer: View {
     @Bindable var model: AgentModel
     @Binding var showingReasoningMenu: Bool
-    var hideReasoningTrigger: Bool = false
     let spaceBelow: CGFloat
     let compactState: ComposerCompactState
     @State private var importing = false
@@ -479,8 +478,7 @@ struct Composer: View {
                 HStack(spacing: 6) {
                     ReasoningEffortPicker(
                         model: model,
-                        showing: $showingReasoningMenu,
-                        isHiddenForOverlay: hideReasoningTrigger
+                        showing: $showingReasoningMenu
                     )
 
                     ComposerTrailingActionCluster(model: model, hasMarkedText: hasMarkedText,

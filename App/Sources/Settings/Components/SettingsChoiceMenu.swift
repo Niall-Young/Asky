@@ -99,6 +99,7 @@ struct SettingsChoice<Value: Hashable>: View {
     @State private var anchorBox: SettingsChoiceAnchorBox
     @State private var activeSessionID: UUID?
     @State private var isPresenting = false
+    @State private var isExpanded = false
     @State private var keyboardFocused = false
     private var onFocus: (() -> Void)?
     private var focusRequested = false
@@ -180,8 +181,8 @@ struct SettingsChoice<Value: Hashable>: View {
                     .strokeBorder(border, lineWidth: 1).allowsHitTesting(false)
             }
         }
-        .opacity(isPresenting ? 0 : 1)
-        .allowsHitTesting(!isPresenting)
+        .modifier(MenuMorphOpacity(.trigger, expanded: isExpanded))
+        .allowsHitTesting(!isExpanded)
         .background(
             SettingsChoiceAnchorReader(
                 box: anchorBox,
@@ -235,7 +236,7 @@ struct SettingsChoice<Value: Hashable>: View {
             options: items,
             selectedIndex: selectedIndex,
             actionTitle: actionTitle,
-            triggerLabel: triggerLabel,
+            onExpansionChanged: { isExpanded = $0 },
             triggerSize: triggerSize,
             searchable: searchable,
             menuRows: menuRows,
@@ -848,7 +849,6 @@ private struct SettingsChoiceRowView: View {
 
 private struct SettingsChoiceOverlayView: View {
     @Bindable var model: SettingsChoiceOverlayModel
-    let triggerLabel: AnyView?
 
     var body: some View {
         let placement = model.placement
@@ -860,8 +860,6 @@ private struct SettingsChoiceOverlayView: View {
                 menuSize: placement.menuRect.size,
                 alignment: placement.alignment
             ) {
-                collapsedTrigger(width: placement.collapsedTriggerWidth)
-            } menu: {
                 SettingsChoiceMenuContent(model: model)
             }
             .position(x: placement.menuRect.midX, y: placement.menuRect.midY)
@@ -869,22 +867,6 @@ private struct SettingsChoiceOverlayView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .ignoresSafeArea()
         .allowsHitTesting(!model.isClosing)
-    }
-
-    private func collapsedTrigger(width: CGFloat) -> some View {
-        Group {
-            if let triggerLabel {
-                triggerLabel
-            } else {
-                SettingsChoiceTriggerLabel(
-                    title: model.actionTitle ?? model.currentOption?.title ?? "",
-                    image: model.currentOption?.image,
-                    enabled: true,
-                    size: model.triggerSize
-                )
-            }
-        }
-        .frame(width: width, height: model.triggerRect.height)
     }
 }
 
@@ -1043,9 +1025,9 @@ final class SettingsChoiceOverlay: NSView {
     let model: SettingsChoiceOverlayModel
     private let hostingView: NSHostingView<SettingsChoiceOverlayView>
 
-    init(model: SettingsChoiceOverlayModel, triggerLabel: AnyView?) {
+    init(model: SettingsChoiceOverlayModel) {
         self.model = model
-        self.hostingView = NSHostingView(rootView: SettingsChoiceOverlayView(model: model, triggerLabel: triggerLabel))
+        self.hostingView = NSHostingView(rootView: SettingsChoiceOverlayView(model: model))
         super.init(frame: .zero)
         setAccessibilityIdentifier("settings-choice-overlay")
         hostingView.safeAreaRegions = []
@@ -1087,7 +1069,7 @@ final class SettingsChoicePresenter {
         options: [SettingsChoiceOption],
         selectedIndex: Int,
         actionTitle: String? = nil,
-        triggerLabel: AnyView? = nil,
+        onExpansionChanged: @escaping (Bool) -> Void,
         triggerSize: SettingsChoiceTriggerSize = .regular,
         searchable: Bool = false,
         menuRows: MenuRowMetrics = .settings,
@@ -1124,7 +1106,7 @@ final class SettingsChoicePresenter {
             }
         )
 
-        let overlay = SettingsChoiceOverlay(model: model, triggerLabel: triggerLabel)
+        let overlay = SettingsChoiceOverlay(model: model)
         let window = resolved.window
         let session = SettingsMenuSessionController<SettingsChoiceOverlay>.Session(
             id: sessionID,
@@ -1132,7 +1114,7 @@ final class SettingsChoicePresenter {
             overlay: overlay,
             isClosing: { model.isClosing },
             setClosing: { model.isClosing = $0 },
-            setExpanded: { model.isExpanded = $0 },
+            setExpanded: { model.isExpanded = $0; onExpansionChanged($0) },
             containsWindowPoint: { overlay.containsWindowPoint($0) },
             isScrollable: { model.placement.isScrollable },
             shouldIgnoreKeyDown: { [weak window] in
