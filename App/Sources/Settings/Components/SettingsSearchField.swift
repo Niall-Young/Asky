@@ -75,6 +75,7 @@ struct SettingsSearchField: View {
                     else if case .page = surface { ActionArrowCursor(cursor: .iBeam) }
                 }
                 .focused(focus)
+                .singleLineInputOpticalCenter()
                 .accessibilityLabel(accessibilityLabel ?? placeholder)
                 .accessibilityIdentifier(identifier)
             if !query.isEmpty {

@@ -15,6 +15,12 @@ enum ScriptCommandsRegression {
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
         precondition(app.keychain.isIsolated)
+        if CommandLine.arguments.contains("--input-centering") {
+            try await inputCenteringChecks()
+            precondition(Keychain.systemOperationCount == 0 && !NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
+            print("PASS offscreen input centering, system Keychain operations=0")
+            return
+        }
         if CommandLine.arguments.contains("--hotkey-recorder") {
             try await hotKeyRecorderChecks(app)
             precondition(Keychain.systemOperationCount == 0 && !NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))

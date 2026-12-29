@@ -538,6 +538,7 @@ struct SettingsAliasField<FocusID: Hashable>: View {
                         .accessibilityHidden(true)
                 }
             }
+            .singleLineInputOpticalCenter()
             .settingsInputSurface(scheme: scheme, focused: focused, horizontalPadding: padding)
             .environment(\.settingsInputStyle, .inline)
             .frame(width: width)

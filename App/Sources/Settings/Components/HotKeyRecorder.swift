@@ -73,6 +73,7 @@ struct HotKeyRecorder: View {
         HStack(spacing: KeycapBadge.Size.compact.spacing) {
             if tokens.isEmpty {
                 SettingsCommandPrompt.text(L10n.text("录制快捷键"))
+                    .singleLineInputOpticalCenter()
             } else {
                 ForEach(Array(tokens.enumerated()), id: \.offset) { _, token in
                     KeycapBadge(key: token, size: .compact)

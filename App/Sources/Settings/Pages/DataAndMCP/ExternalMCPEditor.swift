@@ -414,6 +414,7 @@ private struct MCPSecretInput: View {
     var body: some View {
         SecureField(L10n.text("值"), text: $text, prompt: Text(L10n.text("值")))
             .labelsHidden().textFieldStyle(.plain).focused($focused)
+            .singleLineInputOpticalCenter()
             .settingsInputSurface(scheme: scheme, focused: focused)
     }
 }

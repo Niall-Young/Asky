@@ -199,7 +199,8 @@ struct PluginFields: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(field.label)
                 SecureField(field.label, text: value).labelsHidden().focused($focus, equals: field.id)
-                    .textFieldStyle(.plain).settingsInputSurface(scheme: scheme, focused: focus == field.id)
+                    .textFieldStyle(.plain).singleLineInputOpticalCenter()
+                    .settingsInputSurface(scheme: scheme, focused: focus == field.id)
             }
         default:
             if let temporal = field.temporalField {
@@ -301,6 +302,7 @@ struct PluginComboField: View {
                     .textFieldStyle(.plain)
                     .font(.system(size: 14))
                     .focused(focus, equals: index)
+                    .singleLineInputOpticalCenter()
                     .accessibilityLabel(title)
                 Button { toggleMenu() } label: {
                     Image(mingCute: "chevron.down", size: 14)

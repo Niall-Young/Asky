@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// Owns the active AppKit field editor so consuming a command updates visible text immediately.
-struct LauncherSearchField: NSViewRepresentable {
+struct LauncherSearchField: View {
     @Binding var text: String
     var fontSize: CGFloat
     var textColor: NSColor
@@ -27,35 +27,44 @@ struct LauncherSearchField: NSViewRepresentable {
     var automaticallyFocus = true
     var onCreate: ((NSTextField) -> Void)? = nil
 
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-    func makeNSView(context: Context) -> NSTextField {
-        let field = CompletionTextField()
-        field.isBordered = false
-        field.drawsBackground = false
-        field.focusRingType = .none
-        field.delegate = context.coordinator
-        field.setAccessibilityLabel(accessibilityLabel)
-        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        onCreate?(field)
-        if automaticallyFocus {
-            DispatchQueue.main.async { [weak field] in
-                guard let field else { return }
-                field.window?.makeFirstResponder(field)
-            }
-        }
-        return field
+    var body: some View {
+        Representable(parent: self)
+            .singleLineInputOpticalCenter()
     }
 
-    func updateNSView(_ field: NSTextField, context: Context) {
-        context.coordinator.parent = self
-        let placeholderChanged = context.coordinator.configure(field)
-        context.coordinator.synchronize(field)
-        if placeholderChanged, field.currentEditor() != nil, field.stringValue.isEmpty,
-           let window = field.window {
-            window.endEditing(for: field)
-            window.makeFirstResponder(field)
+    private struct Representable: NSViewRepresentable {
+        let parent: LauncherSearchField
+
+        func makeCoordinator() -> Coordinator { Coordinator(parent) }
+
+        func makeNSView(context: Context) -> NSTextField {
+            let field = CompletionTextField()
+            field.isBordered = false
+            field.drawsBackground = false
+            field.focusRingType = .none
+            field.delegate = context.coordinator
+            field.setAccessibilityLabel(parent.accessibilityLabel)
+            field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            parent.onCreate?(field)
+            if parent.automaticallyFocus {
+                DispatchQueue.main.async { [weak field] in
+                    guard let field else { return }
+                    field.window?.makeFirstResponder(field)
+                }
+            }
+            return field
+        }
+
+        func updateNSView(_ field: NSTextField, context: Context) {
+            context.coordinator.parent = parent
+            let placeholderChanged = context.coordinator.configure(field)
+            context.coordinator.synchronize(field)
+            if placeholderChanged, field.currentEditor() != nil, field.stringValue.isEmpty,
+               let window = field.window {
+                window.endEditing(for: field)
+                window.makeFirstResponder(field)
+            }
         }
     }
 

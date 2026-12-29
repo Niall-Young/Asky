@@ -307,6 +307,7 @@ struct LauncherEditorField<Field: Hashable>: View {
                 .textFieldStyle(.plain)
                 .font(.system(size: 14))
                 .focused(focus, equals: index)
+                .singleLineInputOpticalCenter()
                 .accessibilityLabel(title)
             if let trailingAction {
                 HStack(spacing: 8) {
