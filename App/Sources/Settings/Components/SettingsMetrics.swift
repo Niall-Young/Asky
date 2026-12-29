@@ -32,8 +32,11 @@ enum SettingsMetrics {
     static let rowMinHeight: CGFloat = 34
     static let singleLineRowHeight = rowMinHeight + 2 * rowVerticalPadding
     static let rowSpacing: CGFloat = 12
-    static let listIconSize: CGFloat = 16
-    static let listIconSpacing: CGFloat = 8
+    /// Settings cell artwork matches the sidebar navigation tiles so both columns read as one system.
+    static let listIconSize: CGFloat = 20
+    static let listIconSpacing: CGFloat = 12
+    /// Monochrome line glyphs keep their designed weight inside the shared artwork slot.
+    static let listGlyphSize: CGFloat = 18
     static let listTextInset = listIconSize + listIconSpacing
     static let rowActionSize: CGFloat = 28
     static let rowActionGlyphSize: CGFloat = 16
@@ -207,16 +210,19 @@ struct SettingsCommandRow<Label: View, Controls: View, Checkbox: View>: View {
     }
 }
 
-/// Monochrome symbols occupy the same slot as full-color command artwork.
+/// Monochrome symbols occupy the same slot as full-color command artwork. The line glyph
+/// stays at its designed weight inside that slot so every page keeps one text leading edge
+/// without the strokes turning coarse next to the full-bleed color tiles.
 struct SettingsListGlyph: View {
-    private let image: Image
+    private let image: AnyView
 
     init(symbol: String) {
-        image = Image(mingCute: symbol, size: SettingsMetrics.listIconSize)
+        image = AnyView(Image(mingCute: symbol, size: SettingsMetrics.listGlyphSize))
     }
 
     init(asset: String) {
-        image = Image(asset).renderingMode(.template).resizable()
+        image = AnyView(Image(asset).renderingMode(.template).resizable().scaledToFit()
+            .frame(width: SettingsMetrics.listGlyphSize, height: SettingsMetrics.listGlyphSize))
     }
 
     var body: some View {
@@ -364,8 +370,10 @@ struct SettingsCardRow<Content: View>: View {
 
 extension View {
     /// Scale the artwork and its layout slot together so the label starts just after the tile.
+    /// Frame at the tile size rather than the 24 pt launcher slot so full-bleed artwork
+    /// (browser logos, macOS system tiles) fills the same 20 pt box as command tiles.
     func settingsListIcon() -> some View {
-        frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
+        frame(width: LauncherIconTile.size, height: LauncherIconTile.size)
             .scaleEffect(SettingsMetrics.listIconSize / LauncherIconTile.size)
             .frame(width: SettingsMetrics.listIconSize, height: SettingsMetrics.listIconSize)
             .accessibilityHidden(true)

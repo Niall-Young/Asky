@@ -120,10 +120,10 @@ enum LauncherCommandArtworkRegression {
                 let tile = LauncherFunctionIcon(kind: .systemAction(SystemActionCatalog.action(for: .darkMode)))
                     .settingsListIcon().padding(2)
                 let bitmap = NSBitmapImageRep(data: pixels(tile, scheme, scale))!
-                precondition(bitmap.pixelsWide == 20 * scale && bitmap.pixelsHigh == 20 * scale)
+                precondition(bitmap.pixelsWide == 24 * scale && bitmap.pixelsHigh == 24 * scale)
                 for x in 0..<bitmap.pixelsWide {
                     let visible = bitmap.colorAt(x: x, y: bitmap.pixelsHigh / 2)!.alphaComponent > 0.5
-                    precondition(visible == (2 * scale..<18 * scale).contains(x), "Expected a 16 pt settings icon")
+                    precondition(visible == (2 * scale..<22 * scale).contains(x), "Expected a 20 pt settings icon")
                 }
                 let link = Quicklink(name: "Docs", template: "~/Documents", iconSymbol: "book")
                 let expectedIcon = LauncherFunctionIcon(kind: .quicklinkIcon("book"))

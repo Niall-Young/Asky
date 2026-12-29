@@ -135,7 +135,7 @@ enum SettingsCellRegression {
         precondition(abs(imports.colorAt(x: gap, y: middle)!.redComponent
                          - imports.colorAt(x: inset, y: middle)!.redComponent) > 0.02,
                      "Asky and Raycast import rows must be equally tall")
-        precondition(SettingsMetrics.listIconSize == 16 && SettingsMetrics.listIconSpacing == 8)
+        precondition(SettingsMetrics.listIconSize == 20 && SettingsMetrics.listIconSpacing == 12)
         for top in [pixels[0], middle + 1] {
             let left = Int((SettingsMetrics.contentHorizontalPadding + SettingsMetrics.rowHorizontalPadding) * 2)
             let center = top + row / 2
@@ -148,7 +148,7 @@ enum SettingsCellRegression {
                         || abs(color.blueComponent - background.blueComponent) > 0.05
                 }
             }
-            precondition(ink.first == left && ink.last == left + 31, "Expected 32 px logo at \(left), got \(ink)")
+            precondition(ink.first == left && ink.last == left + 39, "Expected 40 px logo at \(left), got \(ink)")
         }
         print("\(scheme) Asky and Raycast imports: two \(row) px rows at 2x")
 
@@ -359,7 +359,7 @@ enum SettingsCellRegression {
             let gap = CGFloat(refreshLeft - right - 1) / 2
             let offset = CGFloat(edges.first! + edges.last! - refreshInk.first! - refreshInk.last!) / 4
             print("\(scheme) badge \(size) gap \(gap) pt, midY delta \(offset) pt")
-            precondition(gap == 8 && offset == 0)
+            precondition(gap == SettingsMetrics.listIconSpacing && offset == 0)
         }
         for compact in [true, false] {
             let name = compact ? "buttons-closeup-1to1" : "clear-and-link-buttons-light-dark"
