@@ -44,9 +44,9 @@ Keep ordinary Settings toggles and configuration labels text-only. Preserve icon
 
 Keep the Settings window top edge fixed when restoring its standard height with the green button.
 
-Group Notes folders by account in section headers. Use `SettingsFolderLabel` for Notes, file search and skill directories, with a 28 pt tile and a 10 pt gap on a single 56 pt row. Align add actions with directory titles.
+Group Notes folders by account in section headers. Use `SettingsFolderLabel` for Notes, file search and skill directories on a single 56 pt row. Align the 16 pt MingCute folder, trash and add glyphs with the divider inset, without tiles or extra padding.
 
-In Settings lists, use `SettingsListGlyph` for leading monochrome icons, including add actions. Apply `.settingsListIcon()` to command artwork. Outside folder lists, use `SettingsMetrics.listIconSpacing` between the icon and title so add rows and items share the same alignment.
+In Settings lists, use `SettingsListGlyph` for leading monochrome icons, including add actions. Apply `.settingsListIcon()` to command artwork. Use `SettingsMetrics.listIconSpacing` between the icon and title so add rows and items share the same alignment.
 
 Align the trailing edge of each 16 pt icon slot with the card divider. Center chevrons in that slot and apply `.settingsTrailingIcon()` to the last action so its 28 pt hit area leaves the slot centered. Keep alias and shortcut prompts on the same baseline with `SettingsCommandPrompt`. Verify both alignments with `ASKY_INTERACTION_GROUP=precision python3 App/Tests/run-settings-regression.py --settings-interactions`.
 

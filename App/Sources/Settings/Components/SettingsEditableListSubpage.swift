@@ -36,8 +36,7 @@ struct SettingsEditableListSubpage: View {
                 Section {
                     SettingsListAddRow(
                         accessibilityLabel: NSLocalizedString("添加", comment: "") + " " + title,
-                        isDisabled: choosing,
-                        folderList: folderList
+                        isDisabled: choosing
                     ) { add() }
                     if items.isEmpty {
                         Text(emptyText)

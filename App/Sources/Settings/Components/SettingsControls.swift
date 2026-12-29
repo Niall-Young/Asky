@@ -236,28 +236,23 @@ struct SettingsListAddRow: View {
     private let identifier: String?
     private let accessibilityLabel: String?
     private let isDisabled: Bool
-    private let folderList: Bool
     private let action: () -> Void
 
     init(_ title: String = NSLocalizedString("添加", comment: ""),
          identifier: String? = nil,
          accessibilityLabel: String? = nil,
          isDisabled: Bool = false,
-         folderList: Bool = false,
          action: @escaping () -> Void) {
         self.title = title
         self.identifier = identifier
         self.accessibilityLabel = accessibilityLabel
         self.isDisabled = isDisabled
-        self.folderList = folderList
         self.action = action
     }
 
     var body: some View {
         SettingsNavigationRow(title, action: action) {
             SettingsListGlyph(symbol: "add-square")
-                .frame(width: folderList ? SettingsFolderLabel.size : nil)
-                .padding(.trailing, folderList ? SettingsFolderLabel.spacing - SettingsMetrics.listIconSpacing : 0)
         }
         .modifier(SettingsListAddAccessibility(identifier: identifier, label: accessibilityLabel))
         .disabled(isDisabled)

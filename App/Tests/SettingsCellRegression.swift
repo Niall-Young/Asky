@@ -242,7 +242,6 @@ enum SettingsCellRegression {
             try await assertHeights(app, scheme)
             try await assertFeedbackLayout(app, scheme)
             func capture(_ name: String, title label: String, _ row: some View,
-                         iconSize: CGFloat = SettingsMetrics.listIconSize, spacing: CGFloat = SettingsMetrics.listIconSpacing,
                          rowWidth: CGFloat = width) async throws {
                 let bitmap = try await snapshot("icon-\(name)", scheme, row
                     .font(.system(size: SettingsMetrics.rowTitleSize))
@@ -261,9 +260,10 @@ enum SettingsCellRegression {
                     .frame(width: 120, height: 60, alignment: .leading)
                     .padding(.horizontal, 12))
                 let start = Int((12 + SettingsMetrics.rowHorizontalPadding) * 2)
-                let title = start + Int((iconSize + spacing) * 2)
+                let iconEnd = start + Int(SettingsMetrics.listIconSize * 2)
+                let title = start + Int(SettingsMetrics.listTextInset * 2)
                 func inkRows(_ bitmap: NSBitmapImageRep, _ range: Range<Int>) -> [Int] {
-                    let background = bitmap.colorAt(x: range.lowerBound - 8, y: bitmap.pixelsHigh / 2)!
+                    let background = bitmap.colorAt(x: bitmap === reference ? 16 : start - 8, y: bitmap.pixelsHigh / 2)!
                     return (32..<(bitmap.pixelsHigh - 32)).filter { y in
                         range.contains { x in
                             let pixel = bitmap.colorAt(x: x, y: y)!
@@ -273,7 +273,13 @@ enum SettingsCellRegression {
                         }
                     }
                 }
-                let icon = inkRows(bitmap, start..<(start + Int(iconSize * 2)))
+                let icon = inkRows(bitmap, start..<iconEnd)
+                if ["add", "folder", "deleted"].contains(name) {
+                    precondition(bitmap.pixelsHigh == Int((SettingsMetrics.singleLineRowHeight + 24) * 2))
+                    precondition(!inkRows(bitmap, start..<(start + 8)).isEmpty, "Icon inset changed")
+                    precondition(inkRows(bitmap, iconEnd..<title).isEmpty, "Icon extends into the title gap")
+                    precondition(!inkRows(bitmap, title..<(title + 8)).isEmpty, "Title inset changed")
+                }
                 let text = inkRows(bitmap, title..<(title + 120))
                 let referenceInk = inkRows(reference, 24..<144)
                 guard let top = icon.first, let bottom = icon.last, let first = text.first,
@@ -289,10 +295,12 @@ enum SettingsCellRegression {
                     precondition(text.last! - first > referenceBottom - referenceTop + 20, "Title must wrap")
                 }
             }
+            let add = L10n.text("添加")
+            try await capture("add", title: add, SettingsListAddRow(add) {})
             for name in ["Notes", "Recently Deleted"] {
                 let deleted = DataAndMCPSettingsView.isRecentlyDeleted(name)
                 let row = Toggle(isOn: .constant(true)) { SettingsFolderLabel(title: name, deleted: deleted) }
-                try await capture(deleted ? "deleted" : "folder", title: name, row, iconSize: 28, spacing: 10)
+                try await capture(deleted ? "deleted" : "folder", title: name, row)
             }
             let directory = SettingsFolderLabel(title: String(repeating: "Long folder name / ", count: 20))
             let directoryImage = try await snapshot(nil, scheme, directory.settingsCardRow().frame(width: 260))

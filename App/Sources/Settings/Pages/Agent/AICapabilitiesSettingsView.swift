@@ -45,7 +45,7 @@ struct AICapabilitiesSettingsView: View {
     @ViewBuilder
     private var directoriesSection: some View {
         Section {
-            SettingsListAddRow(accessibilityLabel: NSLocalizedString("添加技能目录", comment: ""), folderList: true) { chooseDirectory() }
+            SettingsListAddRow(accessibilityLabel: NSLocalizedString("添加技能目录", comment: "")) { chooseDirectory() }
                 .settingsHighlightTarget("skill-directories", router: app.settingsRouter)
             if settings.skillDirectories.isEmpty && loaded {
                 Text(NSLocalizedString("没有技能目录", comment: ""))
