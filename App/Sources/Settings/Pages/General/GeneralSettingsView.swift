@@ -68,7 +68,7 @@ struct GeneralSettingsView: View {
     var body: some View {
         SettingsPageScaffold(tab: .general) {
             SettingsForm {
-                Section(NSLocalizedString("启动", comment: "")) {
+                SettingsSection(NSLocalizedString("启动", comment: "")) {
                     GlobalShortcutRow(app: app, slot: .launcher)
                     LauncherInputSourceSetting(selection: $app.preferences.launcherInputSourceID)
                         .settingsHighlightTarget("general-launcher-input-source", router: app.settingsRouter)
@@ -82,7 +82,7 @@ struct GeneralSettingsView: View {
                         .settingsHighlightTarget("general-launch", router: app.settingsRouter)
                 }
 
-                Section(NSLocalizedString("外观", comment: "")) {
+                SettingsSection(NSLocalizedString("外观", comment: "")) {
                     LabeledContent(NSLocalizedString("应用主题", comment: "")) {
                         SettingsChoice(selection: $app.preferences.appearance, options: [
                             ("system", NSLocalizedString("跟随系统", comment: "")),
@@ -126,7 +126,7 @@ struct GeneralSettingsView: View {
                 }
 
                 if !app.commandLinkGrants.labels.isEmpty {
-                    Section(L10n.text("已允许的深层链接")) {
+                    SettingsSection(L10n.text("已允许的深层链接")) {
                         ForEach(app.commandLinkGrants.labels.keys.sorted(), id: \.self) { key in
                             LabeledContent {
                                 SettingsButton(L10n.text("撤销授权")) { app.commandLinkGrants.revoke(key) }

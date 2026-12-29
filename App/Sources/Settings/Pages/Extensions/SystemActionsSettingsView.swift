@@ -70,18 +70,16 @@ struct SystemActionsSettingsView: View {
                 }
 
                 if enabled {
-                    Section(L10n.text("系统权限")) {
+                    SettingsSection(L10n.text("系统权限")) {
                         FeaturePermissionRow(permission: .accessibility, toast: app.settingsToast)
                             .help(L10n.text("部分开关需要辅助功能权限", table: .systemActions))
                     }
                 }
 
                 if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Section(L10n.text("指令与快捷键")) {
+                    SettingsSection(L10n.text("指令与快捷键"), rowsEnabled: enabled) {
                         PanelShortcutRow(app: app, panel: .systemActions)
                     }
-                    .disabled(!enabled)
-                    .opacity(enabled ? 1 : 0.5)
                 }
 
                 let groups = filteredGroups
@@ -92,7 +90,7 @@ struct SystemActionsSettingsView: View {
                     }
                 } else {
                     ForEach(groups, id: \.group) { section in
-                        Section(L10n.text(section.group.titleKey, table: .systemActions)) {
+                        SettingsSection(L10n.text(section.group.titleKey, table: .systemActions), rowsEnabled: enabled) {
                             ForEach(section.actions) { action in
                                 SystemActionSettingsRow(
                                     app: app,
@@ -105,8 +103,6 @@ struct SystemActionsSettingsView: View {
                                 .settingsHighlightTarget("sys-action-\(action.id.rawValue)", router: app.settingsRouter)
                             }
                         }
-                        .disabled(!enabled)
-                        .opacity(enabled ? 1 : 0.5)
                     }
                 }
             }
@@ -137,15 +133,10 @@ struct SystemActionsNowPlayingToggle: View {
 
     var body: some View {
         Toggle(isOn: $isOn) {
-            SettingsIconLabel {
-                LauncherFunctionIcon(kind: .nowPlaying)
-                    .settingsListIcon()
-                SettingsRowLabel(
-                    title: L10n.text("正在播放小组件", table: .systemActions),
-                    subtitle: L10n.text("在系统动作面板与媒体搜索顶部显示当前播放曲目及控制按钮", table: .systemActions),
-                    subtitleColor: .kTextSubtle
-                )
-            }
+            SettingsRowLabel(
+                title: L10n.text("正在播放小组件", table: .systemActions),
+                subtitle: L10n.text("在系统动作面板与媒体搜索顶部显示当前播放曲目及控制按钮", table: .systemActions)
+            )
         }
     }
 }

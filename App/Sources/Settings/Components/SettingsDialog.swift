@@ -5,6 +5,7 @@ import Theme
 #if DEBUG
 @MainActor enum SettingsFileSelectionFixture {
     static var url: URL?
+    static var pathSelection: ((URL, Bool) -> URL?)?
 }
 #endif
 
@@ -106,13 +107,7 @@ struct SettingsDialogLink: View {
             case .button(let loading):
                 SettingsButton(title, isLoading: loading, minimumWidth: 76, action: action)
             case .link:
-                Button(action: action) {
-                    Text(title)
-                        .foregroundStyle(disabled ? ThemeColor.kTextSubtlest : ThemeColor.kText)
-                        .frame(height: AppDialogLayout.cardButtonHeight)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.pressless)
+                SettingsLinkButton(title: title, external: false, action: action)
             }
         }
         .disabled(disabled)
@@ -289,7 +284,7 @@ private struct SettingsDialogSurface: ViewModifier {
             .font(.system(size: 14))
             .foregroundStyle(ThemeColor.kText)
             .tint(SolidWindowPalette.actionFill(scheme))
-            .modifier(SettingsDialogBackground(cornerRadius: 24))
+            .modifier(SettingsDialogBackground(cornerRadius: LauncherLayout.shellCornerRadius))
     }
 }
 

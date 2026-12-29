@@ -64,7 +64,7 @@ if "--calendar" in sys.argv:
     command += ["-j", "4"]
 if "--forms" in sys.argv:
     test_source = "LauncherFormRegression.swift"
-    command += ["-j", "4"]
+    command += ["-j", os.environ.get("ASKY_BUILD_JOBS", "4")]
 if "--plugin-ui" in sys.argv:
     test_source = "PluginUIRegression.swift"
     command += ["-j", "4"]
@@ -79,6 +79,7 @@ if "--unified-clipboard" in sys.argv:
     command += ["-j", "4"]
 if "--quick-actions" in sys.argv:
     test_source = "QuickActionsRegression.swift"
+    command += ["-j", os.environ.get("ASKY_BUILD_JOBS", "2")]
 if "--menu-search" in sys.argv:
     test_source = "MenuSearchRegression.swift"
 test_files = [root / "App/Tests" / test_source]
@@ -116,7 +117,7 @@ if "--plugin-ui" in sys.argv:
         subprocess.run([root / "PluginSDK/bin/asky-plugin.mjs", "build", root / "examples/plugins" / example], check=True)
     shutil.copytree(products / "Asky.app/Contents/XPCServices", bundle / "XPCServices", dirs_exist_ok=True)
     subprocess.run(["codesign", "--force", "-s", "-", str(bundle.parent)], check=True)
-if ("--deep-links" in sys.argv or "--menu-scroll" in sys.argv or "--forms" in sys.argv
+if ("--deep-links" in sys.argv or "--menu-scroll" in sys.argv or "--forms" in sys.argv or "--quick-actions" in sys.argv
         or ("--offscreen" in sys.argv and ("--file-preview" in sys.argv or "--screenshot-annotation" in sys.argv))):
     with tempfile.TemporaryDirectory(prefix="Asky-Link-") as home:
         environment.update(ASKY_ISOLATED_CREDENTIALS="1", HOME=home, CFFIXED_USER_HOME=home, TMPDIR=home)

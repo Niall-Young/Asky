@@ -14,6 +14,7 @@ enum MoreActionsScrollRegression {
         precondition(app.keychain.isIsolated)
         try await checkPanelWheel(app)
         try await checkOtherMenus(app)
+        try await checkSettingsMenu()
         for count in [6, 14, 5, 8, 15, 20] {
             try await check(app, count)
         }
@@ -189,6 +190,46 @@ enum MoreActionsScrollRegression {
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
             context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: repeated,
             keyCode: down ? 125 : 126)!
+    }
+
+    static func checkSettingsMenu() async throws {
+        let panel = LauncherPanel()
+        let size = CGSize(width: 540, height: 460)
+        panel.setContentSize(size)
+        defer { panel.contentView = nil; panel.close() }
+        let items = (0..<14).map { index in
+            SettingsMoreMenuEntry(id: index, kind: index == 3 ? .divider :
+                .action(title: String(index), disabled: index == 4, handler: {}))
+        }
+        let menu = SettingsMoreMenuOverlayModel(entries: items,
+            triggerRect: CGRect(x: 490, y: 410, width: 28, height: 28), containerSize: size,
+            topInset: 0, onInvoke: { _ in }, onRequestClose: {})
+        menu.isExpanded = true
+        let overlay = SettingsMoreMenuOverlay(model: menu)
+        panel.contentView = overlay
+        overlay.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(200))
+        let rect = menu.placement.menuRect
+        precondition(rect.width == AgentMenuLayout.width && rect.height == SettingsChoiceLayout.maxMenuHeight)
+        guard let scroll = scrollView(in: overlay), let document = scroll.documentView else {
+            throw CocoaError(.coderValueNotFound)
+        }
+        precondition(document.frame.height > rect.height && scroll.verticalScrollElasticity == .none)
+        for delta in [1, -1] {
+            for _ in items {
+                menu.moveHighlight(delta: delta)
+                precondition(menu.highlightedID != 3 && menu.highlightedID != 4)
+            }
+            try await Task.sleep(for: .milliseconds(180))
+            let offset = scroll.contentView.bounds.minY
+            let navigation = menu.navigation
+            precondition(abs(offset - (delta == 1 ? document.frame.height - rect.height : 0)) <= 1)
+            for _ in 0..<5 { menu.moveHighlight(delta: delta) }
+            try await Task.sleep(for: .milliseconds(100))
+            precondition(menu.highlightedID == (delta == 1 ? 13 : 0) && menu.navigation == navigation)
+            precondition(scroll.contentView.bounds.minY == offset && !panel.isVisible && !NSApp.isActive)
+        }
+        print("PASS Settings More scroll, disabled rows and dividers skipped, stable at both edges")
     }
 
     static func checkOtherMenus(_ app: AppModel) async throws {

@@ -694,20 +694,30 @@ extension LauncherModel {
         return matcher.matches(in: aliases)
     }
 
-    func pickScreenColor(afterHiding: Bool) {
-        guard app.isSearchCommandEnabled("colorPicker") else { return }
-        Task { @MainActor [app] in
-            if afterHiding { try? await Task.sleep(for: .milliseconds(250)) }
-            guard app.isSearchCommandEnabled("colorPicker") else { return }
-            let format = app.preferences.screenColorFormat
-            ToolService.pickScreenColor(format: format, shouldCopy: {
+    func sampleColor(afterHiding: Bool) async -> OpenRouteOutcome {
+        if afterHiding { try? await Task.sleep(for: .milliseconds(250)) }
+        guard !Task.isCancelled else { return .cancelled }
+        guard app.preferences.colorPickerEnabled else { return .featureDisabled(.colorPicker) }
+        guard app.isSearchCommandEnabled("colorPicker") else { return .commandDisabled("colorPicker", settingsTab: "colorPicker") }
+        guard !ToolService.isSamplingScreenColor else { return .busy }
+        let format = app.preferences.screenColorFormat
+        return await withCheckedContinuation { continuation in
+            ToolService.pickScreenColor(format: format, shouldCopy: { [app] in
                 app.isSearchCommandEnabled("colorPicker")
-            }, onCopy: { color in
+            }, onCopy: { [app] color in
                 app.colorHistory.recordCopiedColor(color, formatted: color.formatted(format))
             }) { copied in
-                if copied == false {
-                    WindowRoomHUD.shared.show(L10n.text("无法复制所选颜色，请重试。"), kind: .error)
-                }
+                guard let copied else { continuation.resume(returning: .cancelled); return }
+                continuation.resume(returning: copied ? .completed : .failed(L10n.text("无法复制所选颜色，请重试。")))
+            }
+        }
+    }
+
+    func pickScreenColor(afterHiding: Bool) {
+        guard app.isSearchCommandEnabled("colorPicker") else { return }
+        Task {
+            if case .failed(let message) = await sampleColor(afterHiding: afterHiding) {
+                WindowRoomHUD.shared.show(message, kind: .error)
             }
         }
     }
@@ -994,7 +1004,16 @@ extension LauncherModel {
     }
 
     func openApplication(_ result: SearchResult) {
-        guard !pendingApplicationLaunch else { return }
+        _ = startApplicationLaunch(result)
+    }
+
+    func launchApplication(_ result: SearchResult) async -> OpenRouteOutcome {
+        guard let launch = startApplicationLaunch(result) else { return .busy }
+        return await launch.value
+    }
+
+    private func startApplicationLaunch(_ result: SearchResult) -> Task<OpenRouteOutcome, Never>? {
+        guard !pendingApplicationLaunch else { return nil }
         pendingApplicationLaunch = true
         let launchQuery = currentUsageQuery
         let revision = inputRevision
@@ -1007,7 +1026,7 @@ extension LauncherModel {
         // Let the field-editor / SwiftUI action finish before tearing down its
         // view tree. The launch must survive reset(), and never write into a
         // later search session if Launch Services reports a delayed failure.
-        Task { [onHide, applicationOpener] in
+        return Task { [onHide, applicationOpener] in
             defer { if self.inputRevision == revision { self.pendingApplicationLaunch = false } }
             onHide()
             Task.detached(priority: .userInitiated) {
@@ -1017,6 +1036,7 @@ extension LauncherModel {
             await Task.yield()
             do {
                 try await applicationOpener(url)
+                return .opened
             } catch {
                 let alert = AppDialog.make()
                 alert.messageText = L10n.format("无法打开应用“%@”", result.title)
@@ -1024,6 +1044,7 @@ extension LauncherModel {
                 alert.addButton(withTitle: L10n.text("好"))
                 NSApp.activate()
                 _ = await AppDialog.present(alert)
+                return .failed(error.localizedDescription)
             }
         }
     }
@@ -1062,24 +1083,28 @@ extension LauncherModel {
     }
 
     func runShortcut(_ name: String) {
-        guard !app.preferences.hiddenShortcutNames.contains(name) else { return }
+        Task { _ = await performShortcut(name) }
+    }
+
+    func performShortcut(_ name: String) async -> OpenRouteOutcome {
+        guard !app.preferences.hiddenShortcutNames.contains(name) else { return .notFound }
         recordShortcutUsage(name)
         onHide()
-        Task { @MainActor in
-            for await state in ToolService.runLauncherShortcut(name: name) {
-                switch state {
-                case .started:
-                    break
-                case .completed(let output):
-                    let message = output.isEmpty
-                        ? L10n.format("快捷指令 %@ 已完成", name)
-                        : L10n.format("快捷指令 %@：%@", name, output)
-                    WindowRoomHUD.shared.show(message, kind: .success)
-                case .failed(let message):
-                    WindowRoomHUD.shared.show(L10n.format("快捷指令 %@ 失败：%@", name, message), kind: .error)
-                }
+        for await state in ToolService.runLauncherShortcut(name: name) {
+            switch state {
+            case .started: break
+            case .completed(let output):
+                let message = output.isEmpty
+                    ? L10n.format("快捷指令 %@ 已完成", name)
+                    : L10n.format("快捷指令 %@：%@", name, output)
+                WindowRoomHUD.shared.show(message, kind: .success)
+                return .completed
+            case .failed(let message):
+                WindowRoomHUD.shared.show(L10n.format("快捷指令 %@ 失败：%@", name, message), kind: .error)
+                return .failed(message)
             }
         }
+        return .cancelled
     }
 
     // MARK: Terminal (explicit `>` only)

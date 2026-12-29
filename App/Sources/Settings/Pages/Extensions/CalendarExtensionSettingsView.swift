@@ -9,16 +9,14 @@ struct CalendarExtensionSettingsView: View {
                 Section {
                     Toggle(L10n.text("启用日历"), isOn: $app.calendarEnabled)
                 }
-                Section(L10n.text("系统权限")) {
+                SettingsSection(L10n.text("系统权限")) {
                     FeaturePermissionRow(permission: .calendar, toast: app.settingsToast)
                 }
-                Section(L10n.text("指令与快捷键")) {
+                SettingsSection(L10n.text("指令与快捷键"), rowsEnabled: app.calendarEnabled) {
                     ForEach(PanelCommand.calendarCommands) { panel in
                         PanelShortcutRow(app: app, panel: panel)
                     }
                 }
-                .disabled(!app.calendarEnabled)
-                .opacity(app.calendarEnabled ? 1 : 0.5)
 
                 Section {
                     SettingsListAddRow(L10n.text("新建日程"), identifier: "calendar-create-button",

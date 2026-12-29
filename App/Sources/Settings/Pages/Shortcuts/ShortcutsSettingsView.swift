@@ -84,7 +84,7 @@ struct ShortcutsSettingsView: View {
     }
 
     func localSection(_ group: LocalGroup) -> some View {
-        Section(group.title) { localRows(group.actions) }
+        SettingsSection(group.title) { localRows(group.actions) }
     }
 
     private static let panels = PanelCommand.calculations + [.systemSettings]
@@ -116,7 +116,7 @@ struct ShortcutsSettingsView: View {
             Section { globalRows(standalone) }
         }
         if hasCommands {
-            Section(L10n.text("指令与快捷键")) {
+            SettingsSection(L10n.text("指令与快捷键")) {
                 globalRows(commands)
                 if menu {
                     LauncherSearchCommandRow(app: app, commandID: "menuItems")

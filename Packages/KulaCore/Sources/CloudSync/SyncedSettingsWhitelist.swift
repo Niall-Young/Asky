@@ -55,6 +55,11 @@ public struct SyncedModelProvider: Codable, Equatable, Hashable, Identifiable, S
     }
 }
 
+/// Only the output preference and removal of a known record travel between devices.
+public enum SyncedQuickActionState: String, Codable, Sendable {
+    case preview, replace, deleted
+}
+
 /// Strictly whitelisted general preferences eligible for cross-device iCloud sync.
 /// Machine-local paths (`terminalWorkingDirectory`, `fileScopes`, `excludedDirectories`,
 /// `generatedFilesDirectory`, `screenshotSaveDirectoryPath`, `notesFolders`,
@@ -92,6 +97,7 @@ public struct SyncedGeneralSettingsPayload: Codable, Equatable, Sendable {
     public var approvalModeRaw: String?
     public var agentPromptStyleID: String?
     public var agentCustomInstructions: String?
+    public var quickActionStates: [String: SyncedQuickActionState]?
 
     // Retention settings
     public var conversationRetentionDays: Int?
@@ -142,6 +148,7 @@ public struct SyncedGeneralSettingsPayload: Codable, Equatable, Sendable {
         approvalModeRaw: String? = nil,
         agentPromptStyleID: String? = nil,
         agentCustomInstructions: String? = nil,
+        quickActionStates: [String: SyncedQuickActionState]? = nil,
         conversationRetentionDays: Int? = nil,
         calculatorHistoryRetentionDays: Int? = nil,
         clipboardRetentionHours: Int? = nil,
@@ -182,6 +189,7 @@ public struct SyncedGeneralSettingsPayload: Codable, Equatable, Sendable {
         self.approvalModeRaw = approvalModeRaw
         self.agentPromptStyleID = agentPromptStyleID
         self.agentCustomInstructions = agentCustomInstructions
+        self.quickActionStates = quickActionStates
         self.conversationRetentionDays = conversationRetentionDays
         self.calculatorHistoryRetentionDays = calculatorHistoryRetentionDays
         self.clipboardRetentionHours = clipboardRetentionHours

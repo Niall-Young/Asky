@@ -60,7 +60,7 @@ final class AppModel {
 
     @ObservationIgnored var onLauncherFeaturesChange: (() -> Void)?
     // Tool authorization runs off the main actor. Keep the snapshot in sync with live switches.
-    private let disabledFeatureSources: OSAllocatedUnfairLock<Set<DataSourceID>>
+    private let disabledModules: OSAllocatedUnfairLock<Set<AskyFeature>>
     private(set) var systemActionMatcher: SystemActionMatcher?
     private(set) var uiPlugins: [InstalledPlugin] {
         didSet {
@@ -101,7 +101,7 @@ final class AppModel {
     let memory: MemoryFolder
     let gateway: MCPGateway
     private let toolHostBox: BuiltinToolHostBox
-    @ObservationIgnored var onOpenRouteFromTool: (@MainActor @Sendable (String) -> Bool)? {
+    @ObservationIgnored var onOpenRouteFromTool: (@MainActor @Sendable (String) async -> OpenRouteOutcome)? {
         didSet { toolHostBox.setOpenRoute(onOpenRouteFromTool) }
     }
     @ObservationIgnored var onOpenChatFromTool: (@MainActor @Sendable (String?, String?, Bool) -> Bool)? {
@@ -334,9 +334,11 @@ final class AppModel {
                 || preferences.windowManagementEnabled != oldValue.windowManagementEnabled
                 || preferences.systemActionsEnabled != oldValue.systemActionsEnabled
                 || preferences.pluginsEnabled != oldValue.pluginsEnabled
-            if featuresChanged {
+            if featuresChanged || preferences.systemSettingsEnabled != oldValue.systemSettingsEnabled
+                || preferences.quickActions.enabled != oldValue.quickActions.enabled {
                 let disabled = preferences.disabledFeatureSources
-                disabledFeatureSources.withLock { $0 = disabled }
+                let snapshot = preferences.disabledFeatures
+                disabledModules.withLock { $0 = snapshot }
                 for source in disabled.subtracting(oldValue.disabledFeatureSources) where source != .chrome {
                     Task { [tools] in await tools.cancelRequests(for: source) }
                 }
@@ -1052,16 +1054,16 @@ final class AppModel {
         let initialSettings = reader.load()
         try? memory.ensureSoulExists(style: initialSettings.agentPromptStyle.rawValue, customInstructions: initialSettings.agentCustomInstructions)
         let instances = MCPInstanceStore(store)
-        let disabledSources = OSAllocatedUnfairLock(initialState: savedPreferences.disabledFeatureSources)
-        disabledFeatureSources = disabledSources
+        let modules = OSAllocatedUnfairLock(initialState: savedPreferences.disabledFeatures)
+        disabledModules = modules
         tools = ToolService(store: store, policy: {
             let s = reader.load()
             var sources = s.enabledSources.union([.plugins, .terminal])
             if s.webSearchEnabled != false { sources.insert(.web) }
-            let activeSources = sources.subtracting(disabledSources.withLock { $0 })
-            return PolicySnapshot(enabledSources: activeSources,
+            return PolicySnapshot(enabledSources: sources,
                                   mcpInstances: Dictionary(uniqueKeysWithValues: instances.all().map { ($0.id, $0) }),
-                                  approvalMode: s.approvalMode ?? .autoReview)
+                                  approvalMode: s.approvalMode ?? .autoReview,
+                                  disabledFeatures: modules.withLock { $0 })
         }, presenter: { request in
             await MainActor.run {
                 AgentReplyNotifications.current?.postPendingConfirmation(request: request)
@@ -1090,10 +1092,10 @@ final class AppModel {
                                  return s.advisorReadsMessages == true && s.enabledSources.contains(.messages)
                              },
                              messagesDays: { reader.load().messagesLookback },
-                             contactsEnabled: { reader.load().enabledSources.contains(.contacts) },
+                             contactsEnabled: { modules.withLock { !$0.contains(.contacts) } && reader.load().enabledSources.contains(.contacts) },
                              bookmarksLoader: {
                                  let settings = reader.load()
-                                 guard disabledSources.withLock({ !$0.contains(.chrome) }),
+                                 guard modules.withLock({ !$0.contains(.browserSearch) }),
                                        settings.enabledSources.contains(.chrome) else { return [] }
                                  return try ChromeBookmarkService.read(accessBookmark: settings.chromeBookmarkFolderAccess)
                              },
@@ -1121,6 +1123,19 @@ final class AppModel {
             Task { await self?.notepadModel.reloadFromStore(); self?.notifyCloudSyncNotepadChanged() }
         }
         hostBox.setOnPreferencesChanged { [weak self] updated in self?.preferences = updated }
+        hostBox.setEnableFeature { [weak self] feature in
+            try Task.checkCancellation()
+            guard let self, !self.isApplyingImportedConfiguration else {
+                throw ToolError(.unavailable, CoreLocalization.text("当前上下文不支持界面导航"))
+            }
+            if !self.preferences[keyPath: feature.enabledKey] {
+                self.preferences[keyPath: feature.enabledKey] = true
+                guard self.store.codableSetting(SettingsPreferences.key, as: SettingsPreferences.self)?[keyPath: feature.enabledKey] == true else {
+                    self.preferences[keyPath: feature.enabledKey] = false
+                    throw ToolError(.adapterFailure, CoreLocalization.text("无法打开目标界面"))
+                }
+            }
+        }
         hostBox.setIsMCPListening { [weak self] in self?.isMCPListening ?? false }
         Task { [weak self, changes = tools.plugins.uiPluginChanges] in
             await self?.reloadPluginLogos()
@@ -1676,7 +1691,7 @@ final class AppModel {
                 for (key, fallback) in defaultKeywords {
                     keywordsObj[key] = .string(p.commandKeywords[key] ?? fallback)
                 }
-                let general: [String: JSONValue] = [
+                var general: [String: JSONValue] = [
                     "appearance": .string(p.appearance),
                     "brandColor": .string(p.brandColor),
                     "language": .string(p.language.rawValue),
@@ -1687,11 +1702,17 @@ final class AppModel {
                     "clipboardRetentionHours": .number(Double(s.clipboardRetention.rawValue)),
                     "calculatorHistoryRetentionDays": .number(Double(s.calculatorHistoryRetention.rawValue)),
                     "snippetAutoExpandEnabled": .bool(p.snippetAutoExpandEnabled),
-                    "quicklinksCount": .number(Double(p.quicklinks.count)),
-                    "windowRoomsCount": .number(Double(p.windowRooms.count)),
-                    "snippetsCount": .number(Double(SnippetStore(store).all().count)),
-                    "notepadCount": .number(Double(NotepadStore(store).notes().count)),
                 ]
+                if ToolAccess.denial(for: .quicklinks) == nil { general["quicklinksCount"] = .number(Double(p.quicklinks.count)) }
+                if p.windowManagementEnabled && ToolAccess.denial(for: .windowManagement) == nil {
+                    general["windowRoomsCount"] = .number(Double(p.windowRooms.count))
+                }
+                if p.snippetsEnabled && ToolAccess.denial(for: .snippets) == nil {
+                    general["snippetsCount"] = .number(Double(SnippetStore(store).all().count))
+                }
+                if p.notepadEnabled && ToolAccess.denial(for: .notepad) == nil {
+                    general["notepadCount"] = .number(Double(NotepadStore(store).notes().count))
+                }
                 let sources = p.activeSources(in: s.enabledSources).map(\.rawValue).sorted().map(JSONValue.string)
                 return [
                     "shortcuts": .object(shortcuts),
@@ -1746,15 +1767,17 @@ final class AppModel {
                 guard let handler = host.searchApps() else { return [] }
                 return await handler(query, limit)
             },
+            enableFeature: { feature in
+                guard let handler = host.enableFeature() else {
+                    throw ToolError(.unavailable, CoreLocalization.text("当前上下文不支持界面导航"))
+                }
+                try handler(feature)
+            },
             openRoute: { rawURL in
                 guard let handler = host.openRoute() else {
                     throw ToolError(.unavailable, CoreLocalization.text("当前上下文不支持界面导航"))
                 }
-                let ok = await handler(rawURL)
-                guard ok else {
-                    throw ToolError(.adapterFailure, CoreLocalization.text("无法打开目标界面"))
-                }
-                return ["opened": true, "url": .string(rawURL)]
+                return await handler(rawURL)
             },
             openChat: { prompt, convID, startNew in
                 guard let handler = host.openChat() else {
@@ -1774,15 +1797,16 @@ final class AppModel {
                 let p = loadPrefs()
                 let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
                 let listening = await MainActor.run { host.isMCPListening()?() ?? false }
-                let installedPlugins = await tools.plugins.installed()
-                let skills = await tools.capabilities.skills()
-                return [
+                var status: [String: JSONValue] = [
                     "appVersion": .string(version),
                     "mcpListening": .bool(listening),
                     "enabledSources": .array(p.activeSources(in: s.enabledSources).map(\.rawValue).sorted().map(JSONValue.string)),
-                    "pluginsCount": .number(Double(installedPlugins.count)),
-                    "enabledSkillsCount": .number(Double(skills.filter(\.enabled).count)),
                 ]
+                if p.pluginsEnabled && ToolAccess.denial(for: .plugins) == nil {
+                    status["pluginsCount"] = .number(Double(await tools.plugins.installed().count))
+                    status["enabledSkillsCount"] = .number(Double(await tools.capabilities.skills().filter(\.enabled).count))
+                }
+                return .object(status)
             },
             pluginsCatalog: {
                 let installedPlugins = await tools.plugins.installed()
@@ -1815,16 +1839,21 @@ final class AppModel {
 }
 
 private final class BuiltinToolHostBox: @unchecked Sendable {
+    typealias EnableFeature = @MainActor @Sendable (AskyFeature) throws -> Void
+    private var _enableFeature: EnableFeature?
+    func setEnableFeature(_ f: @escaping EnableFeature) { lock.withLock { _enableFeature = f } }
+    func enableFeature() -> EnableFeature? { lock.withLock { _enableFeature } }
+
     private let lock = NSLock()
-    private var _openRoute: (@MainActor @Sendable (String) -> Bool)?
+    private var _openRoute: (@MainActor @Sendable (String) async -> OpenRouteOutcome)?
     private var _openChat: (@MainActor @Sendable (String?, String?, Bool) -> Bool)?
     private var _searchApps: (@MainActor @Sendable (String, Int) async -> [JSONValue])?
     private var _onNotepadChanged: (@MainActor @Sendable () -> Void)?
     private var _onPreferencesChanged: (@MainActor @Sendable (SettingsPreferences) -> Void)?
     private var _isMCPListening: (@MainActor @Sendable () -> Bool)?
 
-    func setOpenRoute(_ f: (@MainActor @Sendable (String) -> Bool)?) { lock.withLock { _openRoute = f } }
-    func openRoute() -> (@MainActor @Sendable (String) -> Bool)? { lock.withLock { _openRoute } }
+    func setOpenRoute(_ f: (@MainActor @Sendable (String) async -> OpenRouteOutcome)?) { lock.withLock { _openRoute = f } }
+    func openRoute() -> (@MainActor @Sendable (String) async -> OpenRouteOutcome)? { lock.withLock { _openRoute } }
 
     func setOpenChat(_ f: (@MainActor @Sendable (String?, String?, Bool) -> Bool)?) { lock.withLock { _openChat = f } }
     func openChat() -> (@MainActor @Sendable (String?, String?, Bool) -> Bool)? { lock.withLock { _openChat } }

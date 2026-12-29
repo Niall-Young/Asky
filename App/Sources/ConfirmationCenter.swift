@@ -38,7 +38,8 @@ final class ConfirmationCenter {
     }
 
     static func allowsSessionApproval(for request: ConfirmationRequest) -> Bool {
-        isInlineAgentRequest(request) && !ScriptTool.requiresApproval(request.tool) && request.tool != AICapabilityManager.skillRunToolName && !isDeleteTool(request.tool)
+        isInlineAgentRequest(request) && request.tool != AskyFeature.enableTool
+            && !ScriptTool.requiresApproval(request.tool) && request.tool != AICapabilityManager.skillRunToolName && !isDeleteTool(request.tool)
     }
 
     static func title(for request: ConfirmationRequest) -> String {
@@ -86,7 +87,7 @@ final class ConfirmationCenter {
         case let n where n.hasPrefix("mcp_"), let n where n.hasPrefix("plugin_"): return .plugins
         case "web_search", "web_read_page": return .web
         case "asky_inspect_settings", "asky_status", "calculator_evaluate": return .askySettings
-        case "asky_open", "asky_search": return .launcher
+        case "asky_open", "asky_search", AskyFeature.enableTool: return .launcher
         case "asky_open_chat", "history_list": return .conversations
         default: return nil
         }
@@ -125,7 +126,7 @@ final class ConfirmationCenter {
         }
         if decision == .approvedForSession,
            case .agent(let sessionID) = resolved.request.origin,
-           !Self.isDeleteTool(resolved.request.tool) {
+           Self.allowsSessionApproval(for: resolved.request) {
             var remaining: [Pending] = []
             var siblingMatches: [Pending] = []
             for item in queue {

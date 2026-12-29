@@ -176,7 +176,7 @@ private struct MCPConnectionHero: View {
                     .truncationMode(.middle)
                 Text(subtitle)
                     .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
+                    .foregroundStyle(SettingsTextStyle.helper)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -292,7 +292,7 @@ struct MCPConnectClientDialog: View {
     private func description(_ text: String) -> some View {
         Text(text)
             .font(.system(size: SettingsMetrics.rowSubtitleSize))
-            .foregroundStyle(ThemeColor.kTextSubtle)
+            .foregroundStyle(SettingsTextStyle.helper)
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -597,9 +597,7 @@ struct MCPConnectedAppDetailDialog: View {
             let prompts = examples
             if !prompts.isEmpty {
                 VStack(alignment: .leading, spacing: SettingsMetrics.sectionHeaderSpacing) {
-                    Text(NSLocalizedString("试试这样用", comment: ""))
-                        .font(.system(size: SettingsMetrics.rowSubtitleSize, weight: .medium))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
+                    SettingsSectionTitle(NSLocalizedString("试试这样用", comment: ""))
                         .padding(.leading, SettingsMetrics.rowHorizontalPadding)
                     SettingsDialogCard {
                         ForEach(Array(prompts.enumerated()), id: \.offset) { index, prompt in

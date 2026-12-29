@@ -494,6 +494,7 @@ private struct ChatFormTextField: View {
         .labelsHidden()
         .textFieldStyle(.plain)
         .focused($focused)
+        .singleLineInputOpticalCenter()
         // Only focus draws the border; hovering must not change this control (options keep their dashed hover cue).
         .settingsInputSurface(scheme: scheme, focused: focused)
         .contentShape(RoundedRectangle(cornerRadius: ChatFormMetrics.controlCornerRadius, style: .continuous))

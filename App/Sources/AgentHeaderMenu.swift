@@ -2,8 +2,7 @@ import AppKit
 import SwiftUI
 import Theme
 
-/// Shared geometry and typography for in-window glass action menus in the AI chat window
-/// (header, composer, approval mode, and chat bubble menus).
+/// Shared geometry and typography for in-window glass action menus in AI chat and Settings.
 enum AgentMenuLayout {
     static let width: CGFloat = 220
     static let cornerRadius = SettingsChoiceLayout.menuCornerRadius

@@ -12,7 +12,7 @@ struct BackupSettingsView: View {
     var body: some View {
         SettingsPageScaffold(tab: .backup) {
             SettingsForm {
-                Section(L10n.text("导出")) {
+                SettingsSection(L10n.text("导出")) {
                     BackupExportHeader(selection: $exportSections, export: exportConfiguration)
                         .settingsHighlightTarget("general-backup", router: app.settingsRouter)
 
@@ -29,13 +29,13 @@ struct BackupSettingsView: View {
                     .padding(.vertical, -1)
                 }
 
-                Section(L10n.text("导入")) {
+                SettingsSection(L10n.text("导入")) {
                     BackupImportRow(app: app, raycastOnly: false)
                     BackupImportRow(app: app, raycastOnly: true)
                         .settingsHighlightTarget("backup-raycast", router: app.settingsRouter)
                 }
 
-                Section(L10n.text("不包含")) {
+                SettingsSection(L10n.text("不包含")) {
                     BackupExclusion(asset: "Settings-clipboard", title: "剪贴板历史",
                                     detail: "仅备份剪贴板设置，复制过的内容留在本机",
                                     pinnedTitle: $pinnedExclusion)
@@ -338,14 +338,14 @@ private struct BackupReviewDialog: View {
                 HStack(spacing: 12) {
                     if exportedAt.timeIntervalSince1970 > 0 {
                         Text(Self.dateFormatter.string(from: exportedAt))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
                         Spacer(minLength: 0)
                     }
                     if !appVersion.isEmpty {
-                        Text("Asky \(appVersion)").foregroundStyle(ThemeColor.kText)
+                        Text("Asky \(appVersion)")
                     }
                 }
                 .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                .foregroundStyle(SettingsTextStyle.helper)
                 .lineLimit(1)
             }
         }
@@ -395,13 +395,13 @@ private struct BackupReviewDialog: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(NSLocalizedString("不会影响已保存的 API Key 与系统权限", comment: ""))
                         .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                        .foregroundStyle(ThemeColor.kTextSubtlest)
+                        .foregroundStyle(SettingsTextStyle.helper)
                         .fixedSize(horizontal: false, vertical: true)
 
                     if languageWillChange {
                         Text(NSLocalizedString("导入后需重启 Asky 使语言生效", comment: ""))
                             .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
+                            .foregroundStyle(SettingsTextStyle.helper)
                             .fixedSize(horizontal: false, vertical: true)
                             .opacity(selection.contains(.general) ? 1 : 0)
                             .accessibilityHidden(!selection.contains(.general))

@@ -236,39 +236,45 @@ extension LauncherModel {
         snippetForm = SnippetForm(editing: snippet, text: text, direct: direct)
     }
 
-    func runSnippet(_ snippet: Snippet, copy: Bool = false, direct: Bool = false) {
-        guard app.preferences.snippetsEnabled else { return }
+    @discardableResult
+    func runSnippet(_ snippet: Snippet, copy: Bool = false, direct: Bool = false) -> Task<OpenRouteOutcome, Never>? {
+        guard app.preferences.snippetsEnabled else { return nil }
         let library = app.snippets
         let target = snippetPasteTarget
         let context = app.snippetContext(snippet, library: library, target: target)
         let result = SnippetRenderer.render(snippet, allSnippets: library, context: context)
         if result.missingArguments.isEmpty {
-            deliver(result, to: target, copy: copy)
+            return deliver(result, to: target, copy: copy)
         } else {
             snippetForm = SnippetForm(name: snippet.name, arguments: result.missingArguments, direct: direct) { [weak self] values in
                 var filled = context
                 filled.arguments = values
-                self?.deliver(SnippetRenderer.render(snippet, allSnippets: library, context: filled), to: target, copy: copy)
+                _ = self?.deliver(SnippetRenderer.render(snippet, allSnippets: library, context: filled), to: target, copy: copy)
             }
+            return nil
         }
     }
 
-    func deliver(_ rendered: SnippetRenderResult, to target: ClipboardPasteTarget, copy: Bool) {
+    @discardableResult
+    func deliver(_ rendered: SnippetRenderResult, to target: ClipboardPasteTarget, copy: Bool) -> Task<OpenRouteOutcome, Never>? {
         if copy {
             _ = SnippetPasteAction.copy(rendered)
             onHide()
             showToast(L10n.text("已复制片段", table: .launcher), kind: .success)
-            return
+            return nil
         }
         let prepared = target.prepare()
         if prepared == .posted {
             onWillHide()
             onHide()
-            Task { @MainActor in
+            return Task { @MainActor in
                 if await SnippetPasteAction.paste(rendered, into: target) != .posted {
                     _ = SnippetPasteAction.copy(rendered)
                     WindowRoomHUD.shared.show(L10n.text("已复制片段", table: .launcher), kind: .warning)
+                    return .failed(L10n.text("已复制片段", table: .launcher))
                 }
+                // A posted paste event does not prove the receiving app inserted the text.
+                return .pending
             }
         } else {
             _ = SnippetPasteAction.copy(rendered)
@@ -276,6 +282,7 @@ extension LauncherModel {
             onHide()
             showToast(L10n.text(requiresPermission ? "需要辅助功能权限，已复制片段" : "已复制片段", table: .launcher),
                       kind: requiresPermission ? .warning : .success)
+            return Task { requiresPermission ? .permissionDenied("accessibility") : .pending }
         }
     }
 }

@@ -31,21 +31,29 @@ struct CommandLinkDispatcher {
     let launcher: LauncherController
     var contactLookup: (@Sendable (String) throws -> SearchResult?)?
     var shortcutNames: @Sendable () async -> [String] = { await ToolService.listLauncherShortcuts() }
-    let performWindowCommand: (WindowTilingCommandID) -> Void
+    var openNotepad: ((NotepadCommand) async -> OpenRouteOutcome)?
+    var runScreenshot: ((ScreenshotCommand) async -> OpenRouteOutcome)?
+    var settingsVisible: () -> Bool = { false }
+    var chatVisible: () -> Bool = { false }
+    var restoreRoom: ((WindowRoom) async -> OpenRouteOutcome)?
+    let performWindowCommand: (WindowTilingCommandID) async -> OpenRouteOutcome
 
     /// Resolve a second time after the dialog. Changing a target while it is open
     /// must never apply consent to its replacement.
     struct Command {
         let title: String
         let revision: Data
-        let run: @MainActor () -> Void
+        private let perform: @MainActor () async -> OpenRouteOutcome
 
-        init(_ title: String, revision: some Encodable = "", run: @escaping @MainActor () -> Void) {
+        @discardableResult
+        @MainActor func run() async -> OpenRouteOutcome { await perform() }
+
+        init(_ title: String, revision: some Encodable = "", run: @escaping @MainActor () async -> OpenRouteOutcome) {
             self.title = title
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys]
             self.revision = (try? encoder.encode(revision)) ?? Data(UUID().uuidString.utf8)
-            self.run = run
+            self.perform = run
         }
 
         func key(for url: URL) -> String {
@@ -57,12 +65,21 @@ struct CommandLinkDispatcher {
         }
     }
 
-    func open(_ link: AskyCommandLink) async {
+    func open(_ link: AskyCommandLink) async -> OpenRouteOutcome {
+        let route = AskyURLRoute.command(link)
+        if let block = denial(route) { return block }
+        guard model.activeForm == nil, !model.isConfirmingPluginCommand, !model.isConfirmingAction else { return .busy }
+        if let block = await permissionDenial(link) { return block }
         do {
-            let command = try await authorizedCommand(link, grants: app.commandLinkGrants, request: Self.askConsent)
-            command?.run()
+            guard let command = try await authorizedCommand(link, grants: app.commandLinkGrants, request: Self.askConsent)
+            else { return .cancelled }
+            if let block = await permissionDenial(link) { return block }
+            if let block = denial(route) { return block }
+            guard model.activeForm == nil, !model.isConfirmingPluginCommand, !model.isConfirmingAction else { return .busy }
+            return await command.run()
         } catch {
-            WindowRoomHUD.shared.show(L10n.text("指令不可用或已停用"), kind: .warning)
+            if let block = denial(route) { return block }
+            return model.activeForm != nil || model.isConfirmingPluginCommand ? .busy : .notFound
         }
     }
 
@@ -72,12 +89,20 @@ struct CommandLinkDispatcher {
                            request: @MainActor (String, URL, String?) async -> NSApplication.ModalResponse) async throws -> Command? {
         guard model.activeForm == nil, !model.isConfirmingPluginCommand,
               let url = link.url, let command = await resolve(link) else { throw Failure.unavailable }
+        guard !Task.isCancelled else { throw CancellationError() }
         let key = command.key(for: url)
         guard Self.requiresConsent(link), grants.labels[key] == nil else { return command }
+        // A fresh in-chat decision covers only its exact built-in command. Never create
+        // a reusable link grant or skip consent for a mutable external target.
+        if link.kind == .command, link.query == nil, let raw = ToolAccess.confirmedFeatureURL,
+           case .success(let approved) = AskyURLRoute.parse(raw), approved.commandLink == link {
+            return command
+        }
         let response = await request(command.title, url, link.query)
         guard response == .alertSecondButtonReturn || response == .alertThirdButtonReturn else { return nil }
         guard model.activeForm == nil, !model.isConfirmingPluginCommand,
               let current = await resolve(link), current.key(for: url) == key else { throw Failure.unavailable }
+        guard !Task.isCancelled else { throw CancellationError() }
         if response == .alertThirdButtonReturn {
             let label = String(current.title.prefix { !$0.isNewline })
             grants.allow(key, title: label)
@@ -135,7 +160,7 @@ struct CommandLinkDispatcher {
             let result = SearchResult(source: .app, target: TargetRef(kind: "app", identifier: path),
                                       title: (path as NSString).lastPathComponent, actions: [.open], score: 100)
             return Command(result.title + "\n" + path, revision: entry) {
-                model.openApplication(result)
+                return await model.launchApplication(result)
             }
         case .fileSearch:
             // Only locate an exact hit in the configured search provider. Never open a supplied path.
@@ -153,23 +178,27 @@ struct CommandLinkDispatcher {
                 model.direct = [hit]
                 model.selection = 0
                 model.publish()
+                return shown(launcher.isVisible && model.filter == .files)
             }
         case .aiExtension:
             guard let item = AICapabilitiesLauncherDomain.entries(in: model).first(where: { $0.id == id }) else { return nil }
             return Command(item.askTitle) {
                 launcher.showSearch(query: item.handleDisplay + (text.isEmpty ? "" : " " + text))
+                return shown(launcher.isVisible)
             }
         case .windowCommand:
             guard app.preferences.windowManagementEnabled, let item = WindowTilingCatalog.command(rawValue: id),
                   preferences.isWindowCommandVisibleInLauncher(item.id) else { return nil }
             return Command(L10n.text(item.titleKey, table: .windowManagement)) {
-                performWindowCommand(item.id)
+                await performWindowCommand(item.id)
             }
         case .windowRoom:
             guard app.preferences.windowManagementEnabled, let uuid = UUID(uuidString: id),
                   let room = preferences.windowRoom(id: uuid) else { return nil }
             return Command(room.name, revision: room) {
+                if let restoreRoom { return await restoreRoom(room) }
                 model.executeWindowRoom(row(link.kind.rawValue, id, room.name))
+                return .pending
             }
         case .systemAction:
             guard app.preferences.systemActionsEnabled, let item = SystemActionCatalog.action(rawValue: id),
@@ -188,27 +217,26 @@ struct CommandLinkDispatcher {
                         if !launcher.isVisible {
                             model.recordBehindLauncherTarget(ownWindow: nil, externalPID: ToolService.frontmostExternalApplicationPID())
                         }
-                        model.executeSystemAction(
+                        return await model.performSystemAction(
                             row(link.kind.rawValue, id, title),
                             fromLink: !launcher.isVisible,
                             explicitVolume: queryVol
                         )
-                        return
                     }
                     launcher.showCommand(query: title + " ")
-                    return
+                    return shown(launcher.isVisible)
                 }
                 if !launcher.isVisible {
                     model.recordBehindLauncherTarget(ownWindow: nil, externalPID: ToolService.frontmostExternalApplicationPID())
                 }
-                model.executeSystemAction(row(link.kind.rawValue, id, title), fromLink: !launcher.isVisible)
+                return await model.performSystemAction(row(link.kind.rawValue, id, title), fromLink: !launcher.isVisible)
             }
         case .systemSetting:
             guard preferences.systemSettingsEnabled, let item = SystemSettingCatalog.pane(rawValue: id),
                   preferences.isSystemSettingEnabled(item.id) else { return nil }
             let title = L10n.text(item.titleKey, table: .systemSettings)
             return Command(title) {
-                model.executeSystemSetting(row(link.kind.rawValue, id, title), fromLink: !launcher.isVisible)
+                return shown(model.executeSystemSetting(row(link.kind.rawValue, id, title), fromLink: !launcher.isVisible))
             }
         case .quickAction:
             guard let action = preferences.quickActions.active(id) else { return nil }
@@ -216,6 +244,7 @@ struct CommandLinkDispatcher {
                 app.quickActionRunner.dismiss()
                 let target = launcher.isVisible ? model.snippetPasteTarget : ClipboardPasteTarget.capture()
                 model.runQuickAction(id: id, target: target)
+                return await app.quickActionRunner.presentationOutcome()
             }
         case .contact:
             guard model.canAccessContacts, text.isEmpty else { return nil }
@@ -227,17 +256,19 @@ struct CommandLinkDispatcher {
             }).value, model.canAccessContacts else { return nil }
             // Keep private display names out of stored command link grants.
             return Command(L10n.text("搜索联系人"), revision: id) {
-                guard model.canAccessContacts else { return }
+                guard model.canAccessContacts else { return .permissionDenied("contacts") }
                 launcher.showLauncherFilter(.contacts, query: result.title)
                 model.showLinkedContact(result)
+                return shown(launcher.isVisible && model.filter == .contacts)
             }
         case .snippet:
             guard app.preferences.snippetsEnabled,
                   let snippet = app.snippets.first(where: { $0.id == id && $0.enabled }) else { return nil }
             return Command(snippet.name, revision: snippet) {
                 if !launcher.isVisible { model.capturePasteTarget(ClipboardPasteTarget.capture()) }
-                model.runSnippet(snippet, direct: !launcher.isVisible)
+                if let delivery = model.runSnippet(snippet, direct: !launcher.isVisible) { return await delivery.value }
                 if model.snippetForm != nil { launcher.showCommand() }
+                return model.snippetForm == nil ? .pending : shown(launcher.isVisible)
             }
         case .script:
             guard let uuid = UUID(uuidString: id),
@@ -247,8 +278,13 @@ struct CommandLinkDispatcher {
                 if item.requiresArgument && text.isEmpty {
                     launcher.showCommand(query: "")
                     model.enterScript(item, text: "")
+                    return shown(launcher.isVisible && model.scriptScope == item)
                 } else {
-                    model.runDesktopScript(item, argument: item.requiresArgument ? text : nil)
+                    return await withCheckedContinuation { continuation in
+                        model.runDesktopScript(item, argument: item.requiresArgument ? text : nil) {
+                            continuation.resume(returning: $0)
+                        }
+                    }
                 }
             }
         case .quicklinkSelection:
@@ -258,6 +294,7 @@ struct CommandLinkDispatcher {
             return Command(item.name, revision: item) {
                 launcher.showCommand(query: "")
                 model.enterQuicklink(item, text: text)
+                return shown(launcher.isVisible && model.quicklinkScope?.id == item.id)
             }
         case .quicklink:
             guard let uuid = UUID(uuidString: id),
@@ -268,7 +305,8 @@ struct CommandLinkDispatcher {
             return Command(item.name + "\n" + item.template, revision: item) {
                 launcher.showCommand(query: "")
                 if item.supportsQuery && text.isEmpty { model.enterQuicklink(item, text: "") }
-                else { model.openQuicklink(item, query: text) }
+                else { return await model.openQuicklinkFromRoute(item, query: text) }
+                return shown(launcher.isVisible && model.quicklinkScope?.id == item.id)
             }
         case .plugin:
             guard app.preferences.pluginsEnabled,
@@ -277,11 +315,15 @@ struct CommandLinkDispatcher {
                   let plugin = await app.tools.plugins.installed().first(where: { $0.id == entry.pluginID && $0.enabled })
             else { return nil }
             return Command(entry.pluginName + " › " + entry.command.title, revision: plugin) {
-                if entry.command.mode != .noView { launcher.showCommand(query: "") }
+                if entry.command.mode == .noView { return await model.runHeadlessPlugin(entry) }
+                launcher.showCommand(query: "")
                 model.enterPlugin(entry, text: text)
                 if entry.command.mode == .action && (entry.command.queryArgument == nil || !text.isEmpty) {
-                    model.runPlugin(entry)
+                    return await withCheckedContinuation { continuation in
+                        model.runPlugin(entry) { continuation.resume(returning: $0) }
+                    }
                 }
+                return shown(launcher.isVisible && model.pluginScope == entry)
             }
         case .shortcut, .shortcutID:
             guard let name = await shortcutNames().first(where: {
@@ -291,8 +333,9 @@ struct CommandLinkDispatcher {
             // A grant to locate a shortcut must not become permission to run it later.
             let canRun = app.settings.enabledSources.contains(.shortcuts) && !name.hasPrefix("-")
             return Command(L10n.text("快捷指令") + " › " + name, revision: [name, canRun ? "run" : "locate"]) {
-                if canRun { model.runShortcut(name) }
+                if canRun { return await model.performShortcut(name) }
                 else { launcher.showLauncherFilter(.shortcuts, query: name) }
+                return shown(launcher.isVisible && model.filter == .shortcuts)
             }
         }
     }
@@ -308,52 +351,69 @@ struct CommandLinkDispatcher {
             return Command(L10n.text(AppModel.quicklinkCreate.1)) {
                 launcher.showCommand(query: "")
                 model.activeForm = .quicklink(QuicklinkForm(direct: false))
+                return shown(launcher.isVisible && model.activeForm != nil)
             }
         case "quit-asky":
             guard text.isEmpty else { return nil }
-            return Command(QuitAskyCommand.result.title) { launcher.showSearch(query: "asky") }
+            return Command(QuitAskyCommand.result.title) {
+                launcher.showSearch(query: "asky")
+                return shown(launcher.isVisible)
+            }
         case "terminal-entry":
             guard text.isEmpty else { return nil }
             return Command(L10n.text("终端指令")) {
                 launcher.showCommand(query: "")
                 model.execute(row("terminal-command", app.settings.terminalCommandKeyword, ""), action: .open)
+                return shown(launcher.isVisible && model.isTerminalScope)
             }
         case AppModel.scriptCreate.0:
             guard app.isSearchCommandEnabled(id), text.isEmpty else { return nil }
             return Command(L10n.text(AppModel.scriptCreate.1)) {
-                guard app.isSearchCommandEnabled(id) else { return }
+                guard app.isSearchCommandEnabled(id) else { return .commandDisabled(id, settingsTab: "scriptCommands") }
                 app.openScriptEditor()
+                return shown(launcher.isVisible && model.activeForm != nil)
             }
         case "contacts-create":
             guard app.isSearchCommandEnabled(id), text.isEmpty else { return nil }
             return Command(L10n.text(ContactsCommand.create.entry.1)) {
                 launcher.showCommand(query: "")
                 model.createContact(direct: false)
+                return shown(launcher.isVisible && model.activeForm != nil)
             }
         case "contacts-manage":
             guard app.isSearchCommandEnabled(id), text.isEmpty else { return nil }
-            return Command(L10n.text(ContactsCommand.manage.entry.1)) { model.manageContacts() }
+            return Command(L10n.text(ContactsCommand.manage.entry.1)) {
+                model.manageContacts()
+                return shown(settingsVisible())
+            }
         case "snippet-create":
             guard app.isSearchCommandEnabled(id) else { return nil }
             return Command(L10n.text(SnippetCommand.create.entry.1)) {
                 launcher.showCommand(query: "")
                 model.editSnippet(nil, text: text, direct: false)
+                return shown(launcher.isVisible && model.activeForm != nil)
             }
         case "snippet-manage":
             guard app.isSearchCommandEnabled(id), text.isEmpty else { return nil }
-            return Command(L10n.text(SnippetCommand.manage.entry.1)) { model.manageSnippets() }
+            return Command(L10n.text(SnippetCommand.manage.entry.1)) {
+                model.manageSnippets()
+                return shown(settingsVisible())
+            }
         case "notepad", "notepad-create":
             guard let notepadCommand = NotepadCommand(rawValue: id),
                   app.isSearchCommandEnabled(id), text.isEmpty else { return nil }
             return Command(L10n.text(notepadCommand.entry.1)) {
                 model.onHide()
+                if let openNotepad { return await openNotepad(notepadCommand) }
                 model.onOpenNotepad?(notepadCommand)
+                return .pending
             }
         case "window-room-capture":
             guard app.preferences.windowManagementEnabled, text.isEmpty else { return nil }
             return Command(L10n.text("捕获当前窗口为场景")) {
                 launcher.showCommand(query: "")
                 model.activeForm = .capture(WindowRoomCaptureForm(app: model.app, direct: false))
+                return shown(launcher.isVisible && model.activeForm != nil)
             }
         default: break
         }
@@ -366,21 +426,28 @@ struct CommandLinkDispatcher {
                 return Command(title) {
                     launcher.showCommand(query: "")
                     model.openCalendar(calendar, text: text, direct: false)
+                    return shown(launcher.isVisible && model.activeForm != nil)
                 }
             }
             if id == "newChat" {
                 guard text.isEmpty else { return nil }
-                return Command(title) { model.onOpenNewChat?() }
+                return Command(title) {
+                    model.onOpenNewChat?()
+                    return shown(chatVisible())
+                }
             }
             if id == "clipboard" {
                 return Command(title) {
                     launcher.showClipboard(query: text.isEmpty ? nil : text, scope: .all, openedDirectly: true)
+                    return shown(launcher.isVisible && launcher.isClipboardActive)
                 }
             }
             if ["tabs", "bookmark", "browserHistory"].contains(id) {
                 return Command(title) {
                     launcher.showCommand(query: "")
                     model.enterBrowserSearch(id, query: text)
+                    let active = id == "tabs" ? model.isTabScope : id == "bookmark" ? model.isBookmarkScope : model.isBrowserHistoryScope
+                    return shown(launcher.isVisible && active)
                 }
             }
             if let filter = LauncherFilter(commandID: id) {
@@ -390,12 +457,15 @@ struct CommandLinkDispatcher {
                     } else {
                         launcher.showLauncherFilter(filter, query: text)
                     }
+                    return shown(launcher.isVisible && model.filter == filter)
                 }
             }
             if let screenshotCommand = ScreenshotCommand(rawValue: id) {
                 guard text.isEmpty else { return nil }
                 return Command(title) {
+                    if let runScreenshot { return await runScreenshot(screenshotCommand) }
                     model.onExecuteScreenshot?(screenshotCommand, false, nil)
+                    return .pending
                 }
             }
             if ["colorPicker", "windowPreviousDisplay", "windowNextDisplay"].contains(id) {
@@ -404,7 +474,11 @@ struct CommandLinkDispatcher {
                     if !launcher.isVisible {
                         model.recordBehindLauncherTarget(ownWindow: nil, externalPID: ToolService.frontmostExternalApplicationPID())
                     }
-                    model.executeSearchCommand(row("search-command", id, title))
+                    if id == "colorPicker" {
+                        model.onHide()
+                        return await model.sampleColor(afterHiding: true)
+                    }
+                    return await performWindowCommand(id == "windowPreviousDisplay" ? .previousDisplay : .nextDisplay)
                 }
             }
             guard id == "link" || id == "ai" else { return nil }
@@ -419,6 +493,8 @@ struct CommandLinkDispatcher {
         return Command(title) {
             launcher.showCommand(query: "")
             model.enterScopedCommand(id, query: text)
+            let active = id == "ai" ? model.isAIScope : id == "link" ? model.isLinkScope : model.inputState.command != nil
+            return shown(launcher.isVisible && active)
         }
     }
 }

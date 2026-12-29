@@ -14,7 +14,7 @@ struct TerminalExtensionSettingsView: View {
     var body: some View {
         SettingsPageScaffold(tab: .terminal) {
             SettingsForm {
-                Section(NSLocalizedString("终端指令", comment: "")) {
+                SettingsSection(NSLocalizedString("终端指令", comment: "")) {
                     let shortcut = CommandShortcut(app: app, panel: .terminal)
                     SettingsCommandRow(title: L10n.text("终端指令")) {
                         CommandIcon(terminalIcon: ToolService.launcherTerminalIcon(selectedTerminal))
@@ -38,7 +38,7 @@ struct TerminalExtensionSettingsView: View {
                     }
                     .settingsHighlightTarget("terminal-keyword", router: app.settingsRouter)
                 }
-                Section(NSLocalizedString("终端", comment: "")) {
+                SettingsSection(NSLocalizedString("终端", comment: "")) {
                     LabeledContent(NSLocalizedString("执行命令的终端", comment: "")) {
                         SettingsChoice(selection: Binding(
                             get: { app.settings.terminalApplicationID ?? LauncherTerminalApplication.system.rawValue },
@@ -51,10 +51,13 @@ struct TerminalExtensionSettingsView: View {
                             }))
                     }
                     .settingsHighlightTarget("terminal-settings", router: app.settingsRouter)
-                    SettingsTextField(NSLocalizedString("工作目录", comment: ""), text: $workingDirectoryDraft)
-                        .focused($focus, equals: "workingDirectory")
-                        .onSubmit { commitWorkingDirectory() }
-                        .settingsHighlightTarget("terminal-directory", router: app.settingsRouter)
+                    LabeledContent(L10n.text("工作目录")) {
+                        PathInput(title: L10n.text("工作目录"), text: $workingDirectoryDraft,
+                                  mode: .workingDirectory, focus: $focus, index: "workingDirectory")
+                            .frame(width: SettingsMetrics.standardInputWidth)
+                            .onSubmit { commitWorkingDirectory() }
+                    }
+                    .settingsHighlightTarget("terminal-directory", router: app.settingsRouter)
                 }
             }
         }

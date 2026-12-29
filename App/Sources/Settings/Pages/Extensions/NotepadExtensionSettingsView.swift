@@ -30,19 +30,18 @@ struct NotepadExtensionSettingsView: View {
                         .settingsHighlightTarget("notepad-menubar-icon", router: app.settingsRouter)
                 }
 
-                Section(L10n.text("指令与快捷键")) {
+                SettingsSection(L10n.text("指令与快捷键"), rowsEnabled: enabled) {
                     ForEach(PanelCommand.notepadCommands) { panel in
                         PanelShortcutRow(app: app, panel: panel)
                     }
                 }
-                .disabled(!enabled)
-                .opacity(enabled ? 1 : 0.5)
 
-                Section(L10n.text("笔记数据", table: .notepad)) {
+                SettingsSection(L10n.text("笔记数据", table: .notepad)) {
                     LabeledContent(L10n.text("已保存笔记", table: .notepad)) {
-                        SettingsButton(L10n.text("清空全部笔记", table: .notepad)) {
+                        SettingsButton(L10n.text("清空")) {
                             confirmClearAllNotes()
                         }
+                        .accessibilityLabel(L10n.text("清空全部笔记", table: .notepad))
                         .disabled(noteCount == 0)
                         .accessibilityIdentifier("notepad-clear-all-button")
                     }

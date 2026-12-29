@@ -41,7 +41,7 @@ struct WindowRoomsSubpage: View {
                 Section {
                     if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         SettingsListAddRow(L10n.text("从当前窗口创建", table: .windowManagement),
-                                           identifier: "window-rooms-capture-button") {
+                                           symbol: "macwindow.on.rectangle", identifier: "window-rooms-capture-button") {
                             query = ""
                             app.onOpenLauncherForm?(.capture(WindowRoomCaptureForm(app: app)))
                         }
@@ -169,11 +169,10 @@ struct WindowRoomSettingsRow: View {
                     Text(L10n.format("%d 个窗口", room.items.count)).fixedSize()
                     if !room.uniqueApplicationNames.isEmpty {
                         Text(ListFormatter.localizedString(byJoining: room.uniqueApplicationNames))
-                            .foregroundStyle(ThemeColor.kTextSubtlest)
                     }
                 }
                 .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                .foregroundStyle(ThemeColor.kTextSubtle)
+                .foregroundStyle(SettingsTextStyle.helper)
                 .lineLimit(1)
                 .truncationMode(.middle)
             }

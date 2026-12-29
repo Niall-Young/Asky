@@ -301,29 +301,38 @@ extension LauncherModel {
     }
 
     func executeSystemAction(_ r: SearchResult, fromLink: Bool = false, explicitVolume: Int? = nil) {
+        _ = startSystemAction(r, fromLink: fromLink, explicitVolume: explicitVolume)
+    }
+
+    func performSystemAction(_ r: SearchResult, fromLink: Bool, explicitVolume: Int? = nil) async -> OpenRouteOutcome {
+        guard let task = startSystemAction(r, fromLink: fromLink, explicitVolume: explicitVolume) else { return .busy }
+        return await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+    }
+
+    private func startSystemAction(_ r: SearchResult, fromLink: Bool, explicitVolume: Int?) -> Task<OpenRouteOutcome, Never>? {
         guard app.preferences.systemActionsEnabled,
               let action = SystemActionCatalog.action(rawValue: r.target.identifier),
-              app.preferences.isSystemActionEnabled(action.id) else { return }
+              app.preferences.isSystemActionEnabled(action.id) else { return nil }
         let localizedTitle = L10n.text(action.titleKey, table: .systemActions)
         let resolvedVolume = explicitVolume ?? (fromLink ? nil : SystemActionMatcher.splitTrailingVolumeArgument(inputText)?.volume)
         if action.acceptsVolumeArgument, resolvedVolume == nil {
             let customAlias = app.preferences.systemActionAlias(action.id)
             let prefix = customAlias.isEmpty ? localizedTitle : customAlias
             inputText = prefix + " "
-            return
+            return nil
         }
         let currentState = fromLink ? nil : systemActionStates[action.id]
         let frontPID = behindLauncherExternalPID
         let requiresConfirmation = app.preferences.systemActionRequiresConfirmation(action)
         let execOptions = app.preferences.systemActionExecutionOptions(volumePercent: resolvedVolume)
-        guard !isConfirmingAction else { return }
+        guard !isConfirmingAction else { return nil }
         if requiresConfirmation { isConfirmingAction = true }
         let revision = inputRevision
         let app = self.app
-        Task { @MainActor [weak self] in
+        return Task { @MainActor [weak self] () -> OpenRouteOutcome in
             if requiresConfirmation {
                 defer { self?.isConfirmingAction = false }
-                guard fromLink || self?.isCurrentAction(revision) == true else { return }
+                guard fromLink || self?.isCurrentAction(revision) == true else { return .cancelled }
                 let alert = AppDialog.make()
                 alert.messageText = L10n.text(action.confirmTitleKey ?? action.titleKey, table: .systemActions)
                 alert.informativeText = L10n.text(action.confirmMessageKey ?? action.detailKey, table: .systemActions)
@@ -331,21 +340,25 @@ extension LauncherModel {
                 let confirm = alert.addButton(withTitle: confirmTitle)
                 confirm.keyEquivalent = "\r"
                 alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
-                guard await AppDialog.present(alert) == .alertFirstButtonReturn else { return }
+                guard await AppDialog.present(alert) == .alertFirstButtonReturn else { return .cancelled }
             }
             if !fromLink {
-                guard self?.isCurrentAction(revision) == true else { return }
+                guard self?.isCurrentAction(revision) == true else { return .cancelled }
                 self?.onHide()
             }
             if action.hidesLauncherBeforeExecution {
                 try? await Task.sleep(for: .milliseconds(80))
             }
             if action.id == .bluetoothHeadphones {
-                guard await BluetoothActionAuthorization.ensureAccess() else { return }
+                guard await BluetoothActionAuthorization.ensureAccess() else { return .permissionDenied("bluetooth") }
             }
             do {
-                guard app.preferences.systemActionsEnabled,
-                      app.preferences.isSystemActionEnabled(action.id) else { return }
+                guard !Task.isCancelled else { return .cancelled }
+                guard app.preferences.systemActionsEnabled else { return .featureDisabled(.systemActions) }
+                guard app.preferences.isSystemActionEnabled(action.id) else {
+                    return .commandDisabled(action.id.rawValue, settingsTab: "systemActions")
+                }
+                if let denied = ToolAccess.denial(for: .systemActions, feature: .systemActions) { return denied }
                 let execution = try await ToolService.executeSystemAction(
                     action.id,
                     currentState: currentState,
@@ -357,6 +370,7 @@ extension LauncherModel {
                 if !Self.suppressesCompletionHUD(for: action.id, state: execution.state) {
                     WindowRoomHUD.shared.show(execution.feedbackMessage, kind: .success)
                 }
+                return .completed
             } catch {
                 if self?.isCurrentAction(revision) == true, let sysError = error as? SystemActionError, sysError.code == .unavailable {
                     self?.systemActionStates[action.id] = SystemActionState(enabled: false, available: false, known: true)
@@ -364,6 +378,7 @@ extension LauncherModel {
                 if !Self.isUserCanceledSystemAction(error) {
                     WindowRoomHUD.shared.show(error.localizedDescription, kind: .error)
                 }
+                return Self.isUserCanceledSystemAction(error) ? .cancelled : .failed(error.localizedDescription)
             }
         }
     }

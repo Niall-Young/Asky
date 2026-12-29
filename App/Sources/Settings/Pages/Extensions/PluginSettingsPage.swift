@@ -51,20 +51,18 @@ struct PluginSettingsPage: View {
                 if let list = plugin.manifest.settingsList {
                     let items = filtered.filter { $0.indexedID != nil && $0.entryName == list.command }
                     if !items.isEmpty || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Section(list.title) {
+                        SettingsSection(list.title, rowsEnabled: rowsActive) {
                             SettingsListAddRow(identifier: "plugin-create-item") { openEditor(list) }
                             ForEach(items, id: \.name) { item in
                                 row(item, record: .init(edit: { open(item, list: list) },
                                                         delete: { open(item, list: list, deleting: true) }))
                             }
                         }
-                        .disabled(!rowsActive)
-                        .opacity(rowsActive ? 1 : 0.5)
                     }
                 }
                 let standard = filtered.filter { $0.indexedID == nil || $0.entryName != plugin.manifest.settingsList?.command }
                 if !standard.isEmpty || filtered.isEmpty {
-                    Section(L10n.text("指令与快捷键")) {
+                    SettingsSection(L10n.text("指令与快捷键"), rowsEnabled: rowsActive) {
                         if filtered.isEmpty {
                             Text(L10n.text("未找到匹配的功能或指令")).foregroundStyle(ThemeColor.kTextSubtle)
                         }
@@ -78,8 +76,6 @@ struct PluginSettingsPage: View {
                             }
                         }
                     }
-                    .disabled(!rowsActive)
-                    .opacity(rowsActive ? 1 : 0.5)
                 }
             }
             .lazyCommandSections(router: app.settingsRouter, lazyRows: true)
@@ -193,7 +189,7 @@ private struct PluginSettingsCommandRow: View {
                     Text(command.title).lineLimit(1).settingsRowTitle()
                     if let subtitle = command.subtitle, !subtitle.isEmpty {
                         Text(subtitle).font(.system(size: SettingsMetrics.rowSubtitleSize))
-                            .foregroundStyle(ThemeColor.kTextSubtlest).lineLimit(1)
+                            .foregroundStyle(SettingsTextStyle.helper).lineLimit(1)
                     }
                 }
                 .help(command.title)

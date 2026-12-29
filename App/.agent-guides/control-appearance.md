@@ -20,6 +20,8 @@ Use the AI form's shared calendar and time pickers across the app. Use `FormTemp
 
 Use medium weight (500) for Settings module titles. Align section headings with the leading edge of row content using the shared row inset.
 
+Use `SettingsSection` for titled Settings groups and `SettingsSectionTitle` for custom list headers. Dim only the disabled rows with `rowsEnabled`. Use `SettingsTextStyle.helper` for subtitles and footers. Keep “Enable …” switches on a single 56 pt row without a subtitle.
+
 Keep Settings list search and filter controls outside the list card. In a section header, place the title on the left and the controls on the right.
 
 Use icon-only refresh actions in Settings. Put page-wide refresh actions in the header with `SettingsPageIconAction`, 8 pt before search when both are present. Reserve `SettingsRefreshButton` for section and row actions. Preserve the full localized name in help and accessibility labels and show the refresh indicator while loading.
@@ -30,9 +32,11 @@ E45 keeps Settings tags rectangular with continuous corners. Use `SettingsStatus
 
 Use the same 56 pt `settingsCardRow()` height and vertical padding for all single-line Settings cells, including command rows with shortcuts and checkboxes. Let multiline rows grow with the same insets. In `SettingsIconLabel`, mark the title with `.settingsRowTitle()` so the artwork centers on its first line. Keep trailing controls centered in the row. Verify with `python3 App/Tests/run-settings-regression.py --cell-layout`.
 
-Keep labeled Settings buttons at 14 pt regular, 32 pt tall with an 8 pt continuous corner radius. Reduce excess minimum width or horizontal padding to shorten a button. Use the shared 0.75 pt secondary button border with 7% black in light mode and 10% white in dark mode.
+Keep labeled Settings row buttons at 14 pt regular, 32 pt tall with an 8 pt continuous corner radius. Size them to the resting label and horizontal padding. Center progress within that width. Use the shared 0.75 pt secondary border at 6.5% black in light mode and 9% white in dark mode, increasing to 11% and 14% on hover. Verify with `--cell-layout` and `--button-states`.
 
-For Settings external links, keep the original 14 pt MingCute `arrow.up.right` artwork. Trim transparent margins while keeping 7–8 pt of visible space between text and arrow. Use secondary gray for both and transition to the primary text color on hover. Check the About rows at native resolution in both themes with `python3 App/Tests/run-settings-regression.py --about-page`.
+When a Settings row or group identifies the data to clear, use the localized “清空” label. Keep the specific object in confirmation dialogs and leave icon-only actions intact.
+
+For Settings external links, reuse `SettingsLinkLabel` with the original 14 pt MingCute `arrow.up.right` artwork. Keep 8.5 pt of visible ink and a 7.5 pt visible gap after the text. Use secondary gray for both and transition to the primary text color on hover. Check the About rows at native resolution in both themes with `python3 App/Tests/run-settings-regression.py --about-page`.
 
 E43 keeps Settings rows and dialogs stable. Never append error text or recovery buttons beneath a control. Keep page loads, background checks, focus changes and turning switches or checkboxes off silent. When a user explicitly enables an option or invokes an action and it fails, restore the effective value and show one `app.settingsToast`.
 
@@ -62,7 +66,7 @@ In Launcher browser results and Quicklink lists, show the title and keep URLs in
 
 Keep rounded input borders visible at rest except for inline command aliases and shortcut recorders. Show their background and border only during editing or validation. Align the first bound keycap with the start of the empty recorder prompt.
 
-Put each list's creation actions first, above its items or empty state. Use one `SettingsListAddRow` per action with the MingCute `add-square` icon, a left-aligned title and a trailing chevron. Keep the existing creation flow. Keep list add actions out of page and section headers. Dialogs and buttons that submit an inline input keep their own placement.
+Put each list's creation actions first, above its items or empty state. Use one `SettingsListAddRow` per action with a left-aligned title and a trailing chevron. Keep `add-square` for creation. Distinguish adjacent actions by meaning, using `arrow.down.to.line` for imports and `macwindow.on.rectangle` for capturing current windows. Keep the existing creation flow. Keep list add actions out of page and section headers. Dialogs and buttons that submit an inline input keep their own placement.
 
 Match labeled buttons to the surface behind them. Use Liquid Glass buttons only on glass windows or glass dialogs. On solid surfaces such as Settings and AI chat, use solid rounded rectangles like the Settings buttons, with height suited to the layout. Avoid capsules there.
 

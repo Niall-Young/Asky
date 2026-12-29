@@ -1,10 +1,13 @@
 import AppKit
+import AgentHost
+import CloudSync
 import Contracts
+import LocalStore
 import SwiftUI
 
 @main @MainActor
 enum QuickActionsRegression {
-    static func main() throws {
+    static func main() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -18,14 +21,17 @@ enum QuickActionsRegression {
         precondition(!QuickAction(name: "x", prompt: "  ").isValid)
 
         let app = try AppModel(root: root)
+        precondition(app.keychain.isIsolated)
         let item = QuickAction(name: "邮件润色", prompt: "Preserve names.\nUse a friendly tone.", alias: "testmail",
                                shortcut: .init(code: 9, modifiers: 4352, label: "⌃⌘ V"), profileID: "override", modelName: "specific")
         app.preferences.quickActions.profileID = "shared"
         var archived = item
         archived.enabled = false
+        app.preferences.quickActions.actions[0].enabled = false
         app.preferences.quickActions.actions.append(archived)
         let reopened = try AppModel(root: root)
         let settings = reopened.preferences.quickActions
+        precondition(settings.active("grammar")?.enabled == true)
         precondition(settings.active(item.id) == item)
         precondition(settings.modelChoice(for: item) == ModelChoiceID(profileID: "override", modelName: "specific"))
         precondition(settings.modelChoice(for: summary) == ModelChoiceID(profileID: "shared", modelName: nil))
@@ -40,21 +46,101 @@ enum QuickActionsRegression {
         let data = try ConfigurationBackupService.exportData(from: reopened, sections: [.agent])
         let backup = try ConfigurationBackupCodec.decodeAndValidate(data)
         precondition(backup.preferences.quickActions == settings)
-        let launcher = LauncherModel(app: reopened, searchProviders: [], chromeBookmarkAccessAllowed: false)
+        let launcher = LauncherModel(app: reopened, searchProviders: [], chromeBookmarkAccessAllowed: false,
+                                     clipboardTextProvider: { "" })
         launcher.query = "TESTMAIL"
         precondition(launcher.results.first?.target.identifier == item.id)
         launcher.query = "youjianrunse"
         precondition(launcher.results.contains { $0.target.identifier == item.id })
-        reopened.preferences.quickActions.actions.removeLast()
+        reopened.preferences.quickActions.delete(item.id)
         launcher.query = item.name
         precondition(!launcher.results.contains { $0.target.identifier == item.id })
+        try await checkDeletion(reopened, launcher, root: root)
         reopened.preferences.quickActions.enabled = false
         launcher.query = "快速操作"
         precondition(!launcher.results.contains { $0.target.kind == "quick-action" })
         try checkKeyboard()
         checkDiff()
         try checkBubbles()
-        print("Quick Actions regression passed")
+        precondition(Keychain.systemOperationCount == 0)
+        print("Quick Actions regression passed, system Keychain operations=0")
+    }
+
+    private final class Selection: QuickActionSelection {
+        var text = "Original"
+        let canReplace = true
+        var keepFocused: NSRunningApplication? { nil }
+        func replace(with result: String) async -> Bool { text = result; return true }
+    }
+
+    private static func checkOutput(_ app: AppModel, replace: Bool) async throws {
+        let action = app.preferences.quickActions.active("rewrite")!
+        let selection = Selection()
+        let client = NativeModelClient(transport: { _, _ in NativeCompletion(text: "Rewritten") })
+        let runner = app.quickActionRunner
+        defer { runner.dismiss() }
+        runner.runOffscreen(action, selection: selection, app: app, client: client) {
+            precondition(!$0.isVisible && !$0.isKeyWindow)
+        }
+        for _ in 0..<200 where runner.running { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(!runner.running && runner.message.isEmpty)
+        precondition(selection.text == (replace ? "Rewritten" : "Original"))
+        precondition(replace ? !runner.isActive : runner.result == "Rewritten")
+    }
+
+    private static func checkDeletion(_ app: AppModel, _ model: LauncherModel, root: URL) async throws {
+        let key = LauncherActionShortcut(code: 106, modifiers: 6912, label: "⌃⌥⇧⌘ F16")
+        app.preferences.quickActions.update("grammar") { $0.shortcut = key }
+        try await checkOutput(app, replace: false)
+        let rewrite = QuickActionForm(app.preferences.quickActions.active("rewrite"))
+        model.activeForm = .quickAction(rewrite)
+        rewrite.draft.replace = true
+        rewrite.submit(model)
+        try await checkOutput(app, replace: true)
+        let stale = QuickActionForm(app.preferences.quickActions.active("grammar"))
+        let dispatcher = CommandLinkDispatcher(app: app, model: model, launcher: LauncherController(model: model),
+                                               performWindowCommand: { _ in preconditionFailure() })
+        func binding() -> LauncherActionShortcut? {
+            HotKeyManager.bindings(in: app.shortcutCoordinator.activePreferences)[.quickAction("grammar")]
+        }
+        model.query = "quick actions"
+        guard let result = model.results.first(where: { $0.target.identifier == "grammar" }),
+              let link = model.commandLink(for: result), await dispatcher.resolve(link) != nil else {
+            fatalError("Missing preset or command link")
+        }
+        precondition(binding() == key)
+        app.onQuickActionsChange = { [weak model] in model?.update() }
+        app.preferences.quickActions.delete("grammar")
+        precondition(!model.results.contains { $0.target == result.target })
+        precondition(binding() == nil && model.commandLink(for: result) == nil)
+        let removed = await dispatcher.resolve(link)
+        precondition(removed == nil)
+        model.activeForm = .quickAction(stale)
+        stale.submit(model)
+        let restarted = try AppModel(root: root)
+        precondition(restarted.preferences.quickActions.active("grammar") == nil)
+        precondition(restarted.preferences.quickActions.active("rewrite")?.replacesSelection == true)
+        let data = try ConfigurationBackupService.exportData(from: restarted, sections: [.agent])
+        let backup = try ConfigurationBackupCodec.decodeAndValidate(data)
+        let other = try AppModel(root: root.appending(path: "other"))
+        for mode in [ConfigurationImportMode.merge, .replace] {
+            other.preferences.quickActions = QuickActionSettings()
+            _ = try ConfigurationBackupService.applyImport(backup, mode: mode, into: other)
+            precondition(other.preferences.quickActions == restarted.preferences.quickActions)
+        }
+        let exported = await AppSettingsSyncBridge(app: restarted).exportWhitelistedSettings()!
+        let payload = try JSONDecoder().decode(SyncedGeneralSettingsPayload.self, from: JSONEncoder().encode(exported))
+        other.preferences.quickActions = QuickActionSettings()
+        other.preferences.quickActions.update("rewrite") { $0.prompt = "Local instructions" }
+        let bridge = AppSettingsSyncBridge(app: other)
+        try await bridge.applyWhitelistedSettings(payload)
+        precondition(other.preferences.quickActions.active("grammar") == nil)
+        precondition(other.preferences.quickActions.active("rewrite")?.replacesSelection == true)
+        precondition(other.preferences.quickActions.active("rewrite")?.prompt == "Local instructions")
+        for item in restarted.preferences.quickActions.actions { restarted.preferences.quickActions.delete(item.id) }
+        let empty = try AppModel(root: root)
+        precondition(empty.preferences.quickActions.actions.isEmpty)
+        print("PASS preset deletion, stale editor, search, shortcut, deep link, restart, backup and iCloud bridge")
     }
 
     private static func checkKeyboard() throws {

@@ -19,7 +19,6 @@ enum SettingsMoreMenuItem {
 
 enum SettingsMoreMenuLayout {
     static let triggerSize = SettingsMetrics.rowActionSize
-    static let minMenuWidth: CGFloat = 120
     static let dividerRowHeight: CGFloat = 9
     static let dividerHeight: CGFloat = 0.5
     static let dividerHorizontalInset: CGFloat = 4
@@ -73,6 +72,9 @@ struct SettingsMoreMenuPlacement: Equatable {
     let menuRect: CGRect
     let alignment: Alignment
     let expandsUpward: Bool
+    var contentHeight: CGFloat? = nil
+
+    var isScrollable: Bool { (contentHeight ?? menuRect.height) > menuRect.height }
 
     static func contentSize(entries: [SettingsMoreMenuEntry], menuRows: MenuRowMetrics = .settings) -> CGSize {
         let rowFont = menuRows.measurementFont
@@ -97,7 +99,6 @@ struct SettingsMoreMenuPlacement: Equatable {
             + (entries.contains { $0.resolvedActionIcon != nil } ? menuRows.iconSlotWidth + menuRows.iconSpacing : 0)
             + widestRow
 
-        let minimumWidth = max(SettingsMoreMenuLayout.minMenuWidth, menuRows.minimumWidth)
         let itemHeights: CGFloat = entries.reduce(0) { partial, entry in
             switch entry.kind {
             case .action, .submenu:
@@ -109,7 +110,7 @@ struct SettingsMoreMenuPlacement: Equatable {
         let spacingTotal = CGFloat(max(0, entries.count - 1)) * SettingsChoiceLayout.rowSpacing
         let naturalHeight = SettingsChoiceLayout.menuPadding * 2 + itemHeights + spacingTotal
 
-        return CGSize(width: max(minimumWidth, idealWidth), height: naturalHeight)
+        return CGSize(width: max(menuRows.minimumWidth, idealWidth), height: naturalHeight)
     }
 
     static func compute(
@@ -121,9 +122,8 @@ struct SettingsMoreMenuPlacement: Equatable {
     ) -> SettingsMoreMenuPlacement {
         let margin = SettingsChoiceLayout.edgeMargin
         let size = contentSize(entries: entries, menuRows: menuRows)
-        let minimumWidth = max(SettingsMoreMenuLayout.minMenuWidth, menuRows.minimumWidth)
         let maxAllowedWidth = max(
-            minimumWidth,
+            menuRows.minimumWidth,
             min(SettingsChoiceLayout.maxMenuWidth, containerSize.width - margin * 2)
         )
         let menuWidth = min(
@@ -141,7 +141,8 @@ struct SettingsMoreMenuPlacement: Equatable {
         return SettingsMoreMenuPlacement(
             menuRect: geometry.menuRect,
             alignment: geometry.alignment,
-            expandsUpward: geometry.expandsUpward
+            expandsUpward: geometry.expandsUpward,
+            contentHeight: size.height
         )
     }
 }
@@ -369,6 +370,7 @@ final class SettingsMoreMenuOverlayModel {
     @ObservationIgnored private var hoverTask: Task<Void, Never>?
     var hoveredID: Int?
     var highlightedID: Int?
+    private(set) var navigation = MoreActionsNavigation()
     var keyboardNavigationActive: Bool = false
     var isExpanded: Bool = false
     var isClosing: Bool = false
@@ -495,6 +497,9 @@ final class SettingsMoreMenuOverlayModel {
         ), nextPosition != currentPos || !keyboardNavigationActive else { return }
         keyboardNavigationActive = true
         highlightedID = ids[nextPosition]
+        if placement.isScrollable, nextPosition != currentPos {
+            navigation.revealFromKeyboard(ids[nextPosition])
+        }
     }
 }
 
@@ -540,20 +545,24 @@ private struct SettingsMoreMenuOverlayView: View {
     }
 
     private func menuContainer(entries: [SettingsMoreMenuEntry], rect: CGRect, isSubmenu: Bool = false) -> some View {
-        ActionMenuRows {
-            ForEach(entries) { entry in
-                switch entry.kind {
-                case .divider:
-                    Rectangle()
-                        .fill(ThemeColor.kBorder)
-                        .frame(height: SettingsMoreMenuLayout.dividerHeight)
-                        .padding(.horizontal, SettingsMoreMenuLayout.dividerHorizontalInset)
-                        .frame(height: SettingsMoreMenuLayout.dividerRowHeight)
-                        .accessibilityHidden(true)
-                case .action(let title, let disabled, _):
-                    row(entry, title: title, disabled: disabled, isSubmenu: isSubmenu)
-                case .submenu(let title, _, _):
-                    row(entry, title: title, disabled: false, isSubmenu: false)
+        let height = isSubmenu ? rect.height : model.placement.contentHeight ?? rect.height
+        return MoreActionsList(viewport: rect.height, listHeight: height, navigation: model.navigation,
+                               lastID: entries.last?.id) {
+            ActionMenuRows {
+                ForEach(entries) { entry in
+                    switch entry.kind {
+                    case .divider:
+                        Rectangle()
+                            .fill(ThemeColor.kBorder)
+                            .frame(height: SettingsMoreMenuLayout.dividerHeight)
+                            .padding(.horizontal, SettingsMoreMenuLayout.dividerHorizontalInset)
+                            .frame(height: SettingsMoreMenuLayout.dividerRowHeight)
+                            .accessibilityHidden(true)
+                    case .action(let title, let disabled, _):
+                        row(entry, title: title, disabled: disabled, isSubmenu: isSubmenu)
+                    case .submenu(let title, _, _):
+                        row(entry, title: title, disabled: false, isSubmenu: false)
+                    }
                 }
             }
         }
@@ -572,8 +581,17 @@ private struct SettingsMoreMenuOverlayView: View {
             tracksHover: false, metrics: model.menuRows, shortcut: entry.shortcut, value: entry.value,
             trailingIcon: entry.trailingIcon, reserveIcon: entries.contains { $0.resolvedActionIcon != nil }
         ) { model.onInvoke(entry.id) }
+        .id(MoreActionsRowID(entry.id))
+        .background {
+            if model.placement.isScrollable && !disabled {
+                MoreActionPointer(index: entry.id, selection: Binding(
+                    get: { model.keyboardNavigationActive ? -1 : model.hoveredID ?? -1 },
+                    set: { model.hover($0, inSubmenu: isSubmenu) }
+                ))
+            }
+        }
         .onHover { inside in
-            guard !disabled else { return }
+            guard !disabled, !model.placement.isScrollable else { return }
             if inside {
                 model.hover(entry.id, inSubmenu: isSubmenu)
             } else if model.hoveredID == entry.id {
@@ -701,7 +719,7 @@ final class SettingsMoreMenuPresenter {
             setClosing: { model.isClosing = $0 },
             setExpanded: { model.isExpanded = $0; onExpansionChanged($0) },
             containsWindowPoint: { overlay.containsWindowPoint($0) },
-            isScrollable: { false },
+            isScrollable: { model.placement.isScrollable },
             shouldIgnoreKeyDown: { false },
             onMoveHighlight: { model.moveHighlight(delta: $0) },
             onConfirm: { _ in

@@ -800,7 +800,9 @@ enum ConfigurationBackupCodec {
 
         let actions = preferences.quickActions.actions
         try validateCollectionCount(actions.count, field: "preferences.quickActions")
-        guard Set(actions.map(\.id)).count == actions.count else {
+        let deleted = preferences.quickActions.deletedIDs ?? []
+        try validateStringSet(deleted, field: "preferences.quickActions.deletedIDs")
+        guard Set(actions.map(\.id)).count == actions.count, deleted.isDisjoint(with: actions.map(\.id)) else {
             throw ConfigurationBackupError.invalidValue("preferences.quickActions.id")
         }
         for action in actions {
@@ -1282,6 +1284,7 @@ enum ConfigurationBackupService {
             targetPreferences.quickActions.actions = mergeByKey(
                 currentPreferences.quickActions.actions, with: targetPreferences.quickActions.actions, key: \.id
             )
+            targetPreferences.quickActions.applyDeletions(currentPreferences.quickActions.deletedIDs ?? [])
             targetPreferences.quicklinks = mergeByKey(currentPreferences.quicklinks, with: targetPreferences.quicklinks, key: \.id)
             targetPreferences.commandKeywords = currentPreferences.commandKeywords.merging(targetPreferences.commandKeywords) { _, new in new }
             targetPreferences.windowCommandHotKeys = currentPreferences.windowCommandHotKeys.merging(targetPreferences.windowCommandHotKeys) { _, new in new }

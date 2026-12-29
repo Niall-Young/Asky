@@ -42,7 +42,7 @@ extension ScriptCommandsRegression {
         app.reloadScriptCommands()
         app.upsertSnippet(Snippet(name: "工作邮箱", content: "hello@example.com", keyword: ";mail"))
         app.preferences.quicklinks = [Quicklink(name: "项目文档", template: "https://example.com/docs", keyword: "docs")]
-        let tabs: [SettingsTab] = [.model, .scriptCommands, .snippets, .quicklinks]
+        let tabs: [SettingsTab] = [.model, .scriptCommands, .snippets, .quicklinks, .quickActions]
         var frames = [String: CGRect]()
         ActionMenuMeasurement.record = { frames[$0] = $1 }
         var comparisons = [[NSBitmapImageRep]]()
@@ -73,6 +73,8 @@ extension ScriptCommandsRegression {
                 let pad = SettingsChoiceLayout.menuPadding
                 precondition(pad == 6 && SettingsChoiceLayout.menuCornerRadius == SettingsChoiceLayout.rowCornerRadius + pad)
                 let rows = titles.map { frames["row-" + $0]! }
+                precondition(menu.menuRows == AgentMenuLayout.rows && rect.width == AgentMenuLayout.width)
+                precondition(rows.allSatisfy { $0.height == AgentMenuLayout.rowHeight })
                 let icons = titles.map { frames["icon-" + $0]! }
                 let texts = titles.map { frames["text-" + $0]! }
                 precondition(rows.allSatisfy { $0.minX == pad && rect.width - $0.maxX == pad })
@@ -97,12 +99,126 @@ extension ScriptCommandsRegression {
             comparisons += [normal, hovered]
         }
         try save(comparisons, to: target.appending(path: "menus-unified-light-dark@2x.png"))
+        try await quickActionRecords(app, target: target)
+    }
+
+    private final class QuickActionConfirmation: AppDialogPresenting {
+        var count = 0
+        func present(_ alert: NSAlert, for owner: NSWindow?) async -> NSApplication.ModalResponse {
+            precondition(owner?.isVisible == false && alert.informativeText == QuickAction.Preset.grammar.title)
+            precondition(alert.buttons.map(\.title) == [L10n.text("删除"), L10n.text("取消")])
+            precondition(!alert.buttons.contains(where: \.hasDestructiveAction))
+            count += 1
+            return count == 1 ? .alertSecondButtonReturn : .alertFirstButtonReturn
+        }
+        func dismiss(_ alert: NSAlert) {}
+    }
+
+    private static func quickActionRecords(_ app: AppModel, target: URL) async throws {
+        let width = LauncherLayout.toolbarWidth + 32
+        var lists = [NSBitmapImageRep](), menus = lists, editors = lists, fields = lists
+        func crop(_ image: NSBitmapImageRep, top: CGFloat, height: CGFloat) -> NSBitmapImageRep {
+            let area = CGRect(x: 0, y: round(top * 2), width: width * 2, height: height * 2)
+            let part = NSBitmapImageRep(cgImage: image.cgImage!.cropping(to: area)!)
+            precondition(part.pixelsHigh == Int(height * 2))
+            part.size = CGSize(width: width, height: height)
+            return part
+        }
+        app.settingsRouter.selectTab(.quickActions)
+        for scheme in [ColorScheme.light, .dark] {
+            NSApp.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            app.preferences.appearance = scheme == .dark ? "dark" : "light"
+            app.preferences.quickActions = QuickActionSettings()
+            app.preferences.quickActions.actions.append(QuickAction(name: "邮件润色", prompt: "润色邮件", alias: "mail"))
+            let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false,
+                                      clipboardTextProvider: { "" })
+            app.onOpenLauncherForm = { model.activeForm = $0 }
+            let page = mount(SettingsView(app: app).environment(\.previewRecordActions, true),
+                             scheme, width: width, height: 880)
+            defer { page.close(); app.onOpenLauncherForm = nil }
+            let list = try await snapshot(page)
+            let root = page.contentView!
+            func rect(_ view: NSView) -> CGRect { view.convert(view.bounds, to: root) }
+            let buttons = descendants(SettingsMoreMenuAnchorView.self, in: root)
+                .sorted { rect($0).midY < rect($1).midY }
+            let boxes = frames(page, role: .checkBox)
+            let selectors = descendants(SettingsChoiceAnchorView.self, in: root).map(rect)
+            let recorders = descendants(HotKeyRecorderField.self, in: root).map(rect)
+            let aliases = descendants(NSTextField.self, in: root).filter(\.isEditable).map(rect)
+            precondition(buttons.count == app.preferences.quickActions.actions.count)
+            let first = rect(buttons[0])
+            let rail = width - SettingsMetrics.contentHorizontalPadding - SettingsMetrics.rowHorizontalPadding
+            precondition(abs(first.midX + SettingsMetrics.rowActionGlyphSize / 2 - rail) <= 0.5)
+            for (index, button) in buttons.enumerated() {
+                let more = rect(button)
+                func sameRow(_ frame: CGRect) -> Bool { abs(frame.midY - more.midY) < 2 }
+                precondition(button.itemTitles == [L10n.text("编辑"), L10n.text("删除")])
+                // Each 56 pt row is separated by a one-pixel divider at 2x.
+                precondition(abs(more.midY - first.midY - CGFloat(index) * 56.5) <= 0.5 && more.maxX == first.maxX)
+                precondition(!(boxes + selectors).contains(where: sameRow))
+                let alias = aliases.first(where: sameRow)!, recorder = recorders.first(where: sameRow)!
+                precondition(alias.maxX < recorder.minX && recorder.maxX < more.minX)
+                print("QUICK ROW", scheme, index, alias, recorder, more)
+            }
+            let top = first.midY - 116
+            lists.append(crop(list, top: 0, height: top.rounded() + 382))
+            buttons[1].openMenu()
+            let opened = try await snapshot(page)
+            guard let menu = SettingsMoreMenuPresenter.shared.activeOverlay?.model else { fatalError("Missing menu") }
+            precondition(menu.entries.compactMap(\.title) == buttons[1].itemTitles)
+            precondition(menu.entries.compactMap(\.icon) == ["edit-3", "trash"])
+            menus.append(crop(opened, top: top, height: 382))
+            menu.onInvoke(menu.entries[0].id)
+            guard case .quickAction(let form) = model.activeForm, form.draft.preset == .rewrite else {
+                fatalError("Edit did not open the selected preset")
+            }
+            let state = LauncherPresentationState()
+            state.isPresented = true
+            state.hasExpanded = true
+            model.isPresented = true
+            let view = LauncherView(model: model, presentation: state)
+                .frame(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight)
+                .background(SolidWindowPalette.settingsDialogBackground(scheme),
+                            in: RoundedRectangle(cornerRadius: LauncherLayout.shellCornerRadius))
+            let launcher = mount(view, scheme, width: width, height: LauncherLayout.expandedHeight + 32)
+            defer { launcher.close() }
+            let editor = try await snapshot(launcher)
+            editors.append(editor)
+            fields.append(crop(editor, top: 0, height: 300))
+            precondition(choices(launcher).count == 2)
+            let output = descendants(SettingsChoiceAnchorView.self, in: launcher.contentView!).first {
+                $0.itemTitles == [L10n.text("预览"), L10n.text("替换", table: .quickActions)]
+            }!
+            precondition(output.selectedIndex == 0 && output.focusFromKeyboard() && output.showsKeyboardFocusRing)
+            output.openMenu()
+            guard let choice = SettingsChoicePresenter.shared.activeOverlay?.model else { fatalError("Missing output menu") }
+            choice.onSelect(1)
+            try await Task.sleep(for: .milliseconds(300))
+            precondition(form.draft.replace && !output.showsKeyboardFocusRing)
+            precondition(app.preferences.quickActions.active("rewrite")?.replacesSelection == false)
+            form.submit(model)
+            precondition(app.preferences.quickActions.active("rewrite")?.replacesSelection == true)
+            let previous = AppDialog.presenter
+            let confirmation = QuickActionConfirmation()
+            AppDialog.presenter = confirmation
+            defer { AppDialog.presenter = previous }
+            for count in 1...2 {
+                buttons[0].openMenu()
+                guard let actions = SettingsMoreMenuPresenter.shared.activeOverlay?.model else { fatalError("Missing actions") }
+                actions.onInvoke(actions.entries.last!.id)
+                try await Task.sleep(for: .milliseconds(300))
+                precondition(confirmation.count == count)
+                precondition((app.preferences.quickActions.active("grammar") == nil) == (count == 2))
+            }
+        }
+        try save([lists, menus, editors], to: target.appending(path: "quick-actions-light-dark@2x.png"))
+        try save([menus, fields], to: target.appending(path: "quick-actions-closeup-1to1@2x.png"))
     }
 
     /// Caption each 2x crop in the comparison sheet without adding labels to the app.
     private static func menuTile(_ image: NSBitmapImageRep, tab: SettingsTab,
                                  scheme: ColorScheme, hover: Bool) -> NSBitmapImageRep {
-        let tile = bitmap(CGSize(width: 180, height: 144))
+        let tile = bitmap(CGSize(width: AgentMenuLayout.width + 32, height: 144))
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: tile)
@@ -849,6 +965,7 @@ extension ScriptCommandsRegression {
         let language = env["ASKY_LAYOUT_LANGUAGE"]!
         precondition(Bundle.main.preferredLocalizations.first == language, "\(Bundle.main.preferredLocalizations)")
         let target = URL(filePath: env["ASKY_SCRIPT_IMAGES"]!)
+        if language == "zh-Hans" { try await pathChecks(app, target: target) }
         let script = ScriptCommand(title: "提取网址信息", script: """
             from urllib.parse import urlsplit
             import sys
@@ -1383,5 +1500,122 @@ extension ScriptCommandsRegression {
             }
         }
         try save(captures, to: target.appending(path: "script-error-selected-history-light-dark@2x.png"))
+    }
+}
+
+private struct PathRows: View {
+    @Bindable var app: AppModel
+    @FocusState private var focus: String?
+    @State private var terminal = "~/Projects"
+    @State private var plugin = "~/Projects/Studio"
+
+    var body: some View {
+        VStack(spacing: 0) {
+            LabeledContent(L10n.text("保存位置")) {
+                SettingsOutputDirectoryPicker(title: L10n.text("保存位置"),
+                    directory: app.preferences.resolvedScreenshotSaveDirectory,
+                    defaultDirectory: .downloadsDirectory) { app.preferences.screenshotSaveDirectoryPath = $0 }
+            }.settingsCardRow()
+            SettingsCardDivider()
+            LabeledContent(L10n.text("生成文件目录")) {
+                SettingsOutputDirectoryPicker(title: L10n.text("生成文件目录"),
+                    directory: app.settings.resolvedGeneratedFilesDirectory,
+                    defaultDirectory: FileCreateTool.defaultOutputDirectory) { app.settings.generatedFilesDirectory = $0 }
+            }.settingsCardRow()
+            SettingsCardDivider()
+            LabeledContent(L10n.text("工作目录")) {
+                PathInput(title: L10n.text("工作目录"), text: $terminal, mode: .workingDirectory,
+                          focus: $focus, index: "workingDirectory").frame(width: SettingsMetrics.standardInputWidth)
+            }.settingsCardRow()
+            SettingsCardDivider()
+            LabeledContent(L10n.text("插件目录")) {
+                PathInput(title: L10n.text("插件目录"), text: $plugin, mode: .pluginDirectory,
+                          focus: $focus, index: "plugin").frame(width: SettingsMetrics.standardInputWidth)
+            }.settingsCardRow()
+        }
+        .labeledContentStyle(SettingsLabelStyle())
+        .settingsCardSurface()
+        .padding(16)
+    }
+}
+
+extension ScriptCommandsRegression {
+    private static func pathChecks(_ app: AppModel, target: URL) async throws {
+        let base = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.removeItem(at: base)
+            SettingsFileSelectionFixture.pathSelection = nil
+            app.preferences.screenshotSaveDirectoryPath = nil
+        }
+        let file = base.appending(path: "file.txt")
+        try Data().write(to: file)
+        let initial = await PathInputMode.file.initialDirectory(file.path)
+        let missing = await PathInputMode.folder.initialDirectory(base.path + "/new/nested")
+        precondition(initial.path == base.path && missing.path == base.path)
+        let invalid = await PathInputMode.validatedOutput(file.path + "/child", defaultDirectory: base)
+        precondition(invalid == nil && PathInputMode.absolute("~/Projects") == NSHomeDirectory() + "/Projects")
+        var images = [NSBitmapImageRep]()
+        for scheme in [ColorScheme.light, .dark] {
+            let window = mount(PathRows(app: app), scheme, width: 520, height: 258)
+            defer { window.close() }
+            let root = window.contentView!
+            let image = try await snapshot(window)
+            images.append(image)
+            let buttons = descendants(FormButtonAnchor.Anchor.self, in: root)
+            let fields = descendants(NSTextField.self, in: root).filter(\.isEditable)
+            precondition(buttons.count == 4 && fields.count == 4)
+            let rects = buttons.map { $0.convert($0.bounds, to: root) }
+            for (i, rect) in rects.enumerated() {
+                let text = fields[i].convert(fields[i].bounds, to: root)
+                let inputRight = root.bounds.width - 16 - SettingsMetrics.rowHorizontalPadding
+                precondition(rect.width == 28 && rect.height == 28 && inputRight - rect.midX == 16)
+                precondition(abs(text.midY - rect.midY) <= 1)
+                if i > 0 { precondition(abs(rect.midY - rects[i - 1].midY) == 56.5) }
+            }
+            guard scheme == .dark else { continue }
+            let field = fields[0]
+            let pasteboard = NSPasteboard.withUniqueName()
+            defer { pasteboard.releaseGlobally() }
+            precondition(pasteboard.setString("~/My Projects", forType: .string))
+            precondition(window.makeFirstResponder(field))
+            guard let pasteEditor = field.currentEditor() as? NSTextView else { throw CocoaError(.coderValueNotFound) }
+            pasteEditor.selectAll(nil)
+            precondition(pasteEditor.readSelection(from: pasteboard, type: .string))
+            try await Task.sleep(for: .milliseconds(100))
+            window.makeFirstResponder(fields[1])
+            _ = try await waitFor("pasted home path") {
+                app.preferences.screenshotSaveDirectoryPath == NSHomeDirectory() + "/My Projects" ? true : nil
+            }
+            let path = base.path + "/new folder"
+            let editor = try type(path, into: field)
+            try await Task.sleep(for: .milliseconds(100))
+            editor.insertNewline(nil)
+            try await Task.sleep(for: .milliseconds(180))
+            _ = try await waitFor("typed output") { app.preferences.screenshotSaveDirectoryPath == path ? true : nil }
+            _ = try type("relative", into: field)
+            try await Task.sleep(for: .milliseconds(100))
+            window.makeFirstResponder(fields[1])
+            try await Task.sleep(for: .milliseconds(150))
+            precondition(app.preferences.screenshotSaveDirectoryPath == path && field.stringValue != "relative")
+            var selections = 0
+            SettingsFileSelectionFixture.pathSelection = { directory, isFile in
+                precondition(!isFile && directory.path == base.path)
+                selections += 1
+                return selections == 1 ? nil : base
+            }
+            _ = try type(base.path + "/unfinished", into: field)
+            try await Task.sleep(for: .milliseconds(100))
+            buttons[0].action?()
+            try await Task.sleep(for: .milliseconds(150))
+            precondition(selections == 1 && app.preferences.screenshotSaveDirectoryPath == path)
+            buttons[0].action?()
+            _ = try await waitFor("directory selection") { app.preferences.screenshotSaveDirectoryPath == base.path ? true : nil }
+            let clear = try type("", into: field)
+            try await Task.sleep(for: .milliseconds(100))
+            clear.insertNewline(nil)
+            _ = try await waitFor("default directory") { app.preferences.screenshotSaveDirectoryPath == nil ? true : nil }
+        }
+        try save([images], to: target.appending(path: "path-inputs-closeup-1to1@2x.png"))
     }
 }

@@ -21,6 +21,7 @@ struct LauncherSingleColumn<Content: View>: View {
         .contentShape(Rectangle())
         .font(.system(size: 13))
         .environment(\.settingsInputStyle, .translucent)
+        .environment(\.choiceMenuRows, .compact)
         .environment(\.settingsInputHeight, 34)
         .environment(\.settingsInputCornerRadius, 13)
         .toggleStyle(LauncherCheckboxStyle())
@@ -62,6 +63,7 @@ struct LauncherFieldInput<Field: Hashable>: View {
         .textFieldStyle(.plain)
         .font(.system(size: 14))
         .focused(focus, equals: index)
+        .singleLineInputOpticalCenter()
         .modifier(LauncherInputSurface(focused: focus.wrappedValue == index))
         .onTapGesture { focus.wrappedValue = index }
         .accessibilityLabel(title)

@@ -2,6 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import Contracts
 import SwiftUI
+import ToolService
 
 /// Borderless, resizable floating panel hosting the built-in Notepad.
 /// Does not auto-hide on deactivation and protects IME marked text from shortcut interception.
@@ -82,6 +83,7 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
     var isVisible: Bool { panel?.isVisible == true && panel?.isMiniaturized == false }
 
     #if DEBUG
+    var offscreenPresentation: ((NotepadPanel) -> Bool)?
     func preparePanelForTesting() -> NotepadPanel {
         ensurePanel()
     }
@@ -109,6 +111,25 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
     func show() {
         guard app.preferences.notepadEnabled else { return }
         preparePanel(search: false)
+    }
+
+    func openFromRoute(id: String? = nil, create: Bool = false) async -> OpenRouteOutcome {
+        let command = create ? "notepad-create" : "notepad"
+        guard app.preferences.notepadEnabled else { return .featureDisabled(.notepad) }
+        presentationTask?.cancel()
+        if !create { await model.prepareForShow() }
+        guard !Task.isCancelled else { return .cancelled }
+        guard app.preferences.notepadEnabled else { return .featureDisabled(.notepad) }
+        if let denied = ToolAccess.denial(for: .notepad, feature: .notepad) { return denied }
+        guard app.isSearchCommandEnabled(command) else { return .commandDisabled(command, settingsTab: "notepad") }
+        if let id {
+            guard model.notes.contains(where: { $0.id == id }) else { return .notFound }
+            model.selectNote(id: id)
+            guard model.selectedNoteID == id else { return .notFound }
+        } else if create {
+            model.prepareForNewNote()
+        }
+        return presentPanel() ? .opened : .failed(CoreLocalization.text("无法打开目标界面"))
     }
 
     func showNote(id: String) {
@@ -225,8 +246,14 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
         return panel
     }
 
-    private func presentPanel() {
-        guard WindowPresentation.prepareForPresentation() else { return }
+    @discardableResult
+    private func presentPanel() -> Bool {
+        #if DEBUG
+        if NSApp.activationPolicy() == .prohibited, let offscreenPresentation {
+            return offscreenPresentation(ensurePanel())
+        }
+        #endif
+        guard WindowPresentation.prepareForPresentation() else { return false }
         let panel = ensurePanel()
         WindowSurface.reconcile(panel)
         if panel.isMiniaturized {
@@ -243,6 +270,7 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
         panel.level = .floating
         panel.makeKeyAndOrderFront(nil)
+        return isVisible
     }
 
     static let defaultSize = NSSize(width: 396, height: 620)

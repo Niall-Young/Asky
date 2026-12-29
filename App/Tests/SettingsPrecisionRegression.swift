@@ -88,7 +88,7 @@ extension SettingsInteractionRegression {
             VStack(alignment: .leading, spacing: SettingsMetrics.sectionHeaderSpacing) {
                 heading()
                     .font(.system(size: SettingsMetrics.sectionHeaderSize, weight: .medium))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
+                    .foregroundStyle(SettingsTextStyle.sectionHeader)
                     .frame(minHeight: 20)
                     .padding(.leading, SettingsMetrics.rowHorizontalPadding)
                 rows()

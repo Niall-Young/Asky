@@ -11,18 +11,18 @@ struct SearchExtensionSettingsView: View {
     var body: some View {
         SettingsPageScaffold(tab: .search) {
             SettingsForm {
-                Section(L10n.text("指令与快捷键")) {
+                SettingsSection(L10n.text("指令与快捷键")) {
                     LauncherSearchCommandRow(app: app, commandID: "files")
                     Toggle(NSLocalizedString("在主搜索中显示文件结果", comment: ""), isOn: $app.preferences.showFilesInRootSearch)
                         .settingsHighlightTarget("search-root-files", router: app.settingsRouter)
                 }
 
-                Section(L10n.text("系统权限")) {
+                SettingsSection(L10n.text("系统权限")) {
                     FeaturePermissionRow(permission: .fullDiskAccess, toast: app.settingsToast)
                         .help(L10n.text("授权完全磁盘访问以索引桌面、文稿与下载"))
                 }
 
-                Section(NSLocalizedString("本地索引", comment: "")) {
+                SettingsSection(NSLocalizedString("本地索引", comment: "")) {
                     HStack(spacing: SettingsMetrics.rowSpacing) {
                         Text(L10n.text(didTriggerRebuild ? "已触发索引重建" : "重建索引"))
                         Spacer(minLength: 12)
@@ -34,7 +34,7 @@ struct SearchExtensionSettingsView: View {
                     .settingsHighlightTarget("search-rebuild-index", router: app.settingsRouter)
                 }
 
-                Section(NSLocalizedString("搜索范围", comment: "")) {
+                SettingsSection(NSLocalizedString("搜索范围", comment: "")) {
                     SettingsNavigationRow(
                         NSLocalizedString("包含的文件夹", comment: ""),
                         value: String(format: NSLocalizedString("%d 个文件夹", comment: ""), app.settings.fileScopes.count)
@@ -53,7 +53,7 @@ struct SearchExtensionSettingsView: View {
                         .settingsHighlightTarget("search-respect-gitignore", router: app.settingsRouter)
                 }
 
-                Section(NSLocalizedString("文件夹导航", comment: "")) {
+                SettingsSection(NSLocalizedString("文件夹导航", comment: "")) {
                     LabeledContent(NSLocalizedString("输入框为空时按退格键", comment: "")) {
                         SettingsChoice(selection: $app.preferences.folderBackspaceBehavior, options: [
                             (FolderBackspaceBehavior.parent, NSLocalizedString("返回上一层", comment: "")),
@@ -72,13 +72,13 @@ struct CalculatorSettingsView: View {
     var body: some View {
         SettingsPageScaffold(tab: .calculator) {
             SettingsForm {
-                Section(L10n.text("指令与快捷键")) {
+                SettingsSection(L10n.text("指令与快捷键")) {
                     ForEach(PanelCommand.calculations) { panel in
                         PanelShortcutRow(app: app, panel: panel)
                     }
                 }
 
-                Section(NSLocalizedString("换算默认值", comment: "")) {
+                SettingsSection(NSLocalizedString("换算默认值", comment: "")) {
                     LabeledContent(NSLocalizedString("默认目标时区", comment: "")) {
                         SettingsChoice(selection: $app.preferences.defaultTimeZoneIdentifier,
                                        options: Self.timeZoneOptions,
@@ -98,7 +98,7 @@ struct CalculatorSettingsView: View {
                     .settingsHighlightTarget("search-currency", router: app.settingsRouter)
                 }
 
-                Section(NSLocalizedString("计算与换算", comment: "")) {
+                SettingsSection(NSLocalizedString("计算与换算", comment: "")) {
                     Toggle(NSLocalizedString("数字千分位分隔", comment: ""), isOn: $app.preferences.useNumberGroupingSeparator)
                         .settingsHighlightTarget("search-number-format", router: app.settingsRouter)
                     LabeledContent(NSLocalizedString("历史保留时间", comment: "")) {
@@ -110,7 +110,7 @@ struct CalculatorSettingsView: View {
                                 (CalculatorHistoryRetention.ninetyDays, NSLocalizedString("90 天", comment: "")),
                                 (CalculatorHistoryRetention.unlimited, NSLocalizedString("不限时间", comment: ""))
                             ]).fixedSize()
-                            SettingsButton(NSLocalizedString("清空历史", comment: "")) {
+                            SettingsButton(L10n.text("清空")) {
                                 do {
                                     try app.clearCalculatorHistory()
                                     app.settingsToast.showSuccess(NSLocalizedString("已清空计算与换算历史", comment: ""))
@@ -298,15 +298,10 @@ private struct SearchIgnorePatternsSubpage: View {
     @Binding var respectsGitignore: Bool
     let onBack: () -> Void
 
-    @State private var draftPattern = ""
     @State private var choosing = false
     @State private var pendingRemoval: String?
     @State private var confirmingRemoval = false
     @Environment(SettingsToastModel.self) private var settingsToast: SettingsToastModel?
-
-    private var trimmedDraft: String {
-        draftPattern.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
 
     var body: some View {
         let title = L10n.text("忽略规则")
@@ -322,18 +317,6 @@ private struct SearchIgnorePatternsSubpage: View {
                     SettingsListAddRow(NSLocalizedString("选择文件夹…", comment: ""), isDisabled: choosing) {
                         pickFolder()
                     }
-                    HStack(spacing: 10) {
-                        SettingsInputField(
-                            NSLocalizedString("输入忽略规则，如 *.tmp 或 **/cache/**", comment: ""),
-                            text: $draftPattern
-                        )
-                        .onSubmit { submitDraftPattern() }
-                        SettingsButton(NSLocalizedString("添加", comment: ""), systemImage: "plus") {
-                            submitDraftPattern()
-                        }
-                        .disabled(trimmedDraft.isEmpty || choosing)
-                    }
-
                     if items.isEmpty {
                         Text(L10n.text("暂无排除项"))
                             .foregroundStyle(ThemeColor.kTextSubtle)
@@ -381,31 +364,17 @@ private struct SearchIgnorePatternsSubpage: View {
         }
     }
 
-    private func submitDraftPattern() {
-        let candidate = trimmedDraft
-        guard !candidate.isEmpty else { return }
-        if appendItem(candidate) {
-            draftPattern = ""
-        }
-    }
-
     private func pickFolder() {
         choosing = true
         Task { @MainActor in
             defer { choosing = false }
             guard let rawPath = await ToolService.chooseLauncherSearchFolder()?.path else { return }
             let abbreviated = (rawPath as NSString).abbreviatingWithTildeInPath
-            _ = appendItem(abbreviated)
+            if items.contains(abbreviated) {
+                settingsToast?.show(NSLocalizedString("该项已存在", comment: ""), kind: .warning)
+                return
+            }
+            items.append(abbreviated)
         }
-    }
-
-    @discardableResult
-    private func appendItem(_ value: String) -> Bool {
-        if items.contains(value) {
-            settingsToast?.show(NSLocalizedString("该项已存在", comment: ""), kind: .warning)
-            return false
-        }
-        items.append(value)
-        return true
     }
 }

@@ -1151,11 +1151,17 @@ def check_window_and_dialog_invariants(root: Path) -> list[str]:
     if settings_window.exists():
         src = strip_swift_line_comments(settings_window.read_text(encoding='utf-8'))
         if (not re.search(r'window\.isOpaque\s*=\s*false\b', src)
-                or not re.search(r'window\.backgroundColor\s*=\s*\.clear\b', src)
-                or 'LauncherLayout.shellCornerRadius' in src):
+                or not re.search(r'window\.backgroundColor\s*=\s*\.clear\b', src)):
             errors.append(
                 'App/Sources/Settings/Chrome/SettingsWindow.swift: [E18] Settings needs a clear window '
-                'for the sidebar backdrop and native window corners'
+                'for the sidebar backdrop'
+            )
+        if ('LauncherLayout.shellCornerRadius' not in src
+                or 'WindowSurface.clipFrame(' not in src
+                or re.search(r'\.cornerRadius\s*=(?!=)', src)):
+            errors.append(
+                'App/Sources/Settings/Chrome/SettingsWindow.swift: [E18] Clip the shared window frame '
+                'to the Launcher radius and leave the individual panes unrounded'
             )
         detail_views = _find_type_body(src, re.compile(r'\bclass\s+SettingsDetailBackgroundView\s*:[^{]*\{'))
         if not any('layer?.isOpaque = true' in body and 'layer?.backgroundColor' in body for _, body, _ in detail_views):
@@ -3038,7 +3044,13 @@ def check_more_actions_scroll(root: Path) -> list[str]:
                 writes = re.findall(r'\b' + current + r'\s*=(?!=)', body)
                 if len(requests) != 1 or len(writes) != 1 or not re.search(gate, compact):
                     fail(start, 'Reveal only a changed, clamped keyboard selection, never an edge repeat.')
-        if name not in _MORE_KEYS and requests:
+            elif name == 'Settings/Components/SettingsMoreMenu.swift':
+                # Settings skips disabled rows and dividers, so reveal the stable ID at the clamped position.
+                gate = ('highlightedID=ids[nextPosition]ifplacement.isScrollable,nextPosition!=currentPos{'
+                        'navigation.revealFromKeyboard(ids[nextPosition])}')
+                if len(requests) != 1 or gate not in compact:
+                    fail(start, 'Settings may reveal only a changed, clamped keyboard target.')
+        if name not in _MORE_KEYS and name != 'Settings/Components/SettingsMoreMenu.swift' and requests:
             fail(requests[0].start(), 'Do not turn pointer or selection updates into keyboard requests.')
 
         for kind in _MORE_TYPES.get(name, ()):

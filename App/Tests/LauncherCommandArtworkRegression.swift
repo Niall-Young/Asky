@@ -258,6 +258,8 @@ enum LauncherCommandArtworkRegression {
     }
 
     private static func verifySettingsSidebar() {
+        let titleX = SettingsMetrics.sidebarContentInset + SettingsMetrics.sidebarIconSize + SettingsMetrics.sidebarIconSpacing
+        precondition(titleX == 52 && SettingsMetrics.rowTitleSize == 14)
         precondition(Set(SettingsTab.allCases.map(\.iconAsset)).count == SettingsTab.allCases.count)
         precondition(SettingsTab.contacts.iconAsset == "SettingsSidebar-contacts" && !SettingsTab.contacts.iconNeedsDarkSurfaceRim)
         precondition(SettingsTab.screenshot.iconAsset == "SettingsSidebar-screenshot" && SettingsTab.screenshot.iconNeedsDarkSurfaceRim)
@@ -275,7 +277,7 @@ enum LauncherCommandArtworkRegression {
             for scheme in [ColorScheme.light, .dark] {
                 for scale in [1, 2] {
                     let image = NSBitmapImageRep(data: pixels(SettingsSidebarIcon(tab: tab), scheme, scale))!
-                    let edge = 16 * scale
+                    let edge = 20 * scale
                     precondition(image.pixelsWide == edge && image.pixelsHigh == edge, name)
                     precondition(image.colorAt(x: edge / 2, y: edge / 2)!.alphaComponent > 0.9, name)
                     for x in [0, edge - 1] {

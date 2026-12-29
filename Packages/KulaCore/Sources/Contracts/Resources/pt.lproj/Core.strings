@@ -748,3 +748,17 @@
 "更新快捷脚本，确认后保存但不执行" = "Atualizar um comando após confirmação sem executá-lo";
 "脚本已更改，请重新确认" = "O script mudou. Confirme novamente";
 "运行快捷脚本" = "Executar comando de script";
+
+/* Feature approval and route receipts */
+"记事本" = "Bloco de notas";
+"系统设置" = "Ajustes do Sistema";
+"浏览器搜索" = "Busca no navegador";
+"截图" = "Captura de tela";
+"插件" = "Plugins";
+"取色器" = "Seletor de cores";
+"快捷操作" = "Ações rápidas";
+"%@ 未开启" = "%@ está desativado";
+"经用户确认后可调用 %@ 开启" = "Use %@ com a confirmação do usuário";
+"经用户确认开启 Asky 功能，可同时打开该功能" = "Ativar um recurso do Asky com confirmação e abri-lo se solicitado";
+"开启%@" = "Ativar %@";
+"开启并打开%@" = "Ativar e abrir %@";

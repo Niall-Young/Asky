@@ -68,7 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let pluginBackground = PluginBackground()
     private var snippetExpander: SnippetExpansionService?
     private var reminders: ProactiveReminders!
-    private var activeWindowRoomRestoreTask: Task<Void, Never>?
+    private var activeWindowRoomRestoreTask: Task<OpenRouteOutcome, Never>?
     private var statusItem: NSStatusItem?
     private lazy var notepadMenu = makeNotepadStatusMenu(model: model)
     private lazy var systemActionsMenu = makeSystemActionsStatusMenu()
@@ -403,25 +403,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         model.onSnippetsConfigChange = { [weak self] in self?.syncSnippetExpander() }
         model.onOpenRouteFromTool = { [weak self] rawURL in
-            guard let self else { return false }
-            if rawURL == "asky://command/notepad" {
-                self.openNotepad(.open)
-                return true
-            }
-            guard let url = URL(string: rawURL) else { return false }
-            switch AskyURLRoute.parse(url, terminalKeyword: self.model.settings.terminalCommandKeyword) {
-            case .success(let route):
-                self.performExternalURLRoute(route)
-                return true
-            case .failure:
-                return false
-            }
+            guard let self, case .success(let route) = AskyURLRoute.parse(
+                rawURL, terminalKeyword: self.model.settings.terminalCommandKeyword
+            ) else { return .notFound }
+            return await self.performExternalURLRoute(route)
         }
         model.onOpenChatFromTool = { [weak self] prompt, _, startNew in
             guard let self else { return false }
             self.launcher.hide()
             self.agentWindow.showPrefilling(prompt: prompt, startNewConversation: startNew)
-            return true
+            return self.agentWindow.isVisible
         }
         model.onSearchAppsFromTool = { [weak self] query, limit in
             guard let self else { return [] }
@@ -850,7 +841,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let command = await commandDispatcher.resolve(AskyCommandLink(kind, panel.id))
                 guard launcherModel.activeForm == nil, !launcherModel.isConfirmingPluginCommand,
                       panel.isAvailable(in: model) else { return }
-                command?.run()
+                await command?.run()
             }
         case .terminal:
             launcher.showCommand(query: model.settings.terminalCommandKeyword + " ")
@@ -894,40 +885,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func handleWindowCommandHotKey(_ command: WindowTilingCommandID) {
         guard model.preferences.windowManagementEnabled else { return }
+        if launcher.isVisible, launcherModel.tileSelectedSearchWindow(command) { return }
+        Task { _ = await performWindowCommand(command) }
+    }
+
+    private func performWindowCommand(_ command: WindowTilingCommandID) async -> OpenRouteOutcome {
+        guard model.preferences.windowManagementEnabled else { return .featureDisabled(.windowManagement) }
         let options = model.preferences.windowTilingOptions
-        // When Window Search is open with a selected window, tile that exact window.
-        if launcher.isVisible, launcherModel.tileSelectedSearchWindow(command) {
-            return
-        }
-        // When Launcher is open in normal mode, hide it and tile the window behind it.
-        if launcher.isVisible {
-            let target = launcherModel.behindLauncherTarget
-            launcher.hide()
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(50))
-                do {
-                    try await ToolService.applyWindowTilingCommand(
-                        command,
-                        options: options,
-                        ownWindow: target.ownWindow,
-                        externalPID: target.externalPID
-                    )
-                } catch WindowSearchError.accessibility {
-                    await self?.presentWindowAccessibilityAlertIfNeeded()
-                } catch {
-                    // Ignore when no movable/resizable target window is available.
-                }
-            }
-            return
-        }
-        Task { @MainActor [weak self] in
-            do {
+        do {
+            if launcher.isVisible, launcherModel.filter == .windows, let result = launcherModel.selectedActionResult,
+               result.target.kind == "application-window", let snapshot = launcherModel.windowSnapshot {
+                try await ToolService.applyWindowTilingCommand(command, options: options,
+                    forWindowID: result.target.identifier, in: snapshot)
+                launcher.hide()
+            } else if launcher.isVisible {
+                let target = launcherModel.behindLauncherTarget
+                launcher.hide()
+                try await Task.sleep(for: .milliseconds(50))
+                guard model.preferences.windowManagementEnabled else { return .featureDisabled(.windowManagement) }
+                if let block = ToolAccess.denial(for: .windowManagement) { return block }
+                try await ToolService.applyWindowTilingCommand(command, options: options,
+                    ownWindow: target.ownWindow, externalPID: target.externalPID)
+            } else {
                 try await ToolService.applyWindowTilingCommandToFrontmost(command, options: options)
-            } catch WindowSearchError.accessibility {
-                await self?.presentWindowAccessibilityAlertIfNeeded()
-            } catch {
-                // Ignore when no movable/resizable target window is available.
             }
+            return .completed
+        } catch WindowSearchError.accessibility {
+            await presentWindowAccessibilityAlertIfNeeded()
+            return .permissionDenied("accessibility")
+        } catch is CancellationError {
+            return .cancelled
+        } catch {
+            return .failed(error.localizedDescription)
         }
     }
 
@@ -939,37 +928,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         restoreWindowRoom(room)
     }
 
-    private func restoreWindowRoom(_ room: WindowRoom) {
-        guard model.preferences.windowManagementEnabled else { return }
+    @discardableResult
+    private func restoreWindowRoom(_ room: WindowRoom) -> Task<OpenRouteOutcome, Never>? {
+        guard model.preferences.windowManagementEnabled else { return nil }
         let options = model.preferences.windowTilingOptions
         if launcher.isVisible {
             launcher.hide()
         }
         activeWindowRoomRestoreTask?.cancel()
         activeWindowRoomRestoreTask = Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self else { return .cancelled }
             try? await Task.sleep(for: .milliseconds(50))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else { return .cancelled }
             do {
+                guard self.model.preferences.windowManagementEnabled else { return .featureDisabled(.windowManagement) }
+                if let block = ToolAccess.denial(for: .windowManagement) { return block }
                 let report = try await ToolService.restoreWindowRoom(room, options: options)
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled else { return .cancelled }
                 let message = WindowRoomHUD.summaryMessage(for: report)
                 WindowRoomHUD.shared.show(
                     message,
                     kind: report.hasWarnings ? .warning : .success,
                     duration: WindowRoomHUD.summaryDuration
                 )
+                return report.hasWarnings ? .failed(message) : .completed
             } catch WindowSearchError.accessibility {
                 await self.presentWindowAccessibilityAlertIfNeeded()
+                return .permissionDenied("accessibility")
             } catch is CancellationError {
-                return
+                return .cancelled
             } catch {
                 WindowRoomHUD.shared.show(
                     String(format: NSLocalizedString("无法恢复场景「%@」", comment: ""), room.name),
                     kind: .error
                 )
+                return .failed(error.localizedDescription)
             }
         }
+        return activeWindowRoomRestoreTask
     }
 
     private func presentWindowAccessibilityAlertIfNeeded() async {
@@ -1285,7 +1281,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         if let route = lastValidRoute {
-            performExternalURLRoute(route)
+            Task { @MainActor in
+                let outcome = await performExternalURLRoute(route)
+                if !outcome.succeeded && outcome != .pending && outcome != .cancelled {
+                    WindowRoomHUD.shared.show(L10n.text("指令不可用或已停用"), kind: .warning)
+                }
+            }
         } else if let error = lastRejection {
             presentExternalURLRejection(error)
         }
@@ -1293,48 +1294,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var commandDispatcher: CommandLinkDispatcher {
         CommandLinkDispatcher(app: model, model: launcherModel, launcher: launcher,
-                              performWindowCommand: handleWindowCommandHotKey)
+                              openNotepad: { [notepadWindow] command in
+                                  await notepadWindow?.openFromRoute(create: command == .create) ?? .notFound
+                              },
+                              runScreenshot: { [screenshotCoordinator] command in
+                                  await screenshotCoordinator?.executeFromRoute(command) ?? .notFound
+                              },
+                              settingsVisible: { [weak self] in self?.settingsWindow.isVisible == true },
+                              chatVisible: { [weak self] in self?.agentWindow.isVisible == true },
+                              restoreRoom: { [weak self] room in
+                                  guard let task = self?.restoreWindowRoom(room) else { return .cancelled }
+                                  return await task.value
+                              },
+                              performWindowCommand: performWindowCommand)
     }
 
-    private func performExternalURLRoute(_ route: AskyURLRoute) {
-        guard !handlingCommandLink else {
-            WindowRoomHUD.shared.show(L10n.text("指令不可用或已停用"), kind: .warning)
-            return
+    private func performExternalURLRoute(_ route: AskyURLRoute) async -> OpenRouteOutcome {
+        guard !handlingCommandLink else { return .busy }
+        handlingCommandLink = true
+        defer { handlingCommandLink = false }
+        let commandDispatcher = self.commandDispatcher
+        if let block = commandDispatcher.denial(route) { return block }
+        if launcherModel.activeForm != nil || launcherModel.isConfirmingPluginCommand || launcherModel.isConfirmingAction {
+            return .busy
         }
         switch route {
         case .note(let id):
-            notepadWindow.showNote(id: id)
-
+            return await notepadWindow.openFromRoute(id: id)
         case .command(let link):
-            handlingCommandLink = true
-            Task { @MainActor in
-                defer { handlingCommandLink = false }
-                await commandDispatcher.open(link)
-            }
-
+            return await commandDispatcher.open(link)
         case .search(let query):
             launcher.showSearch(query: query)
-
+            return commandDispatcher.shown(launcher.isVisible && !launcher.isClipboardActive)
         case .clipboard(let query):
             launcher.showClipboard(query: query)
-
+            return commandDispatcher.shown(launcher.isVisible && launcher.isClipboardActive)
         case .windows(let query):
+            if let block = await commandDispatcher.permissionDenial(.init(.command, "windows")) { return block }
+            if let block = commandDispatcher.denial(route) { return block }
             launcher.showWindowSearch(query: query)
-
+            return commandDispatcher.shown(launcher.isVisible && launcherModel.isWindowSearch)
         case .chat(let prompt, let startNewConversation):
             launcher.hide()
             agentWindow.showPrefilling(prompt: prompt, startNewConversation: startNewConversation)
-
+            return commandDispatcher.shown(agentWindow.isVisible)
         case .settings(let tab):
             launcher.hide()
-            if let tab {
-                model.openSettings(.tab(tab.settingsTab))
-            } else {
-                openSettings()
-            }
-
+            if let tab { model.openSettings(.tab(tab.settingsTab)) }
+            else { openSettings() }
+            return commandDispatcher.shown(settingsWindow.isVisible)
         case .colorPicker:
-            performExternalURLRoute(.command(AskyCommandLink(.command, "colorPicker")))
+            return await commandDispatcher.open(AskyCommandLink(.command, "colorPicker"))
         }
     }
 

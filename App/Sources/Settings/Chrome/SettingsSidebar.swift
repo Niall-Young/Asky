@@ -179,7 +179,7 @@ struct SettingsSidebar: View {
             searchFocused = false
             select()
         } label: {
-            SettingsIconLabel(spacing: 9) {
+            SettingsIconLabel(spacing: SettingsMetrics.sidebarIconSpacing) {
                 SettingsSidebarIcon(tab: icon)
                 Text(title)
                     .settingsRowTitle()
@@ -265,7 +265,7 @@ struct SettingsSidebar: View {
                                         .truncationMode(.middle)
                                     Text(item.breadcrumb)
                                         .font(.system(size: 11.5))
-                                        .foregroundStyle(ThemeColor.kTextSubtlest)
+                                        .foregroundStyle(SettingsTextStyle.helper)
                                         .lineLimit(2)
                                         .truncationMode(.middle)
                                 }
@@ -287,7 +287,7 @@ struct SettingsSidebar: View {
 
 struct SettingsSidebarIcon: View {
     let tab: SettingsTab
-    var size: CGFloat = 16
+    var size: CGFloat = SettingsMetrics.sidebarIconSize
     @Environment(\.colorScheme) private var scheme
 
     // Search entries can represent a different feature from the page they open.
@@ -310,7 +310,8 @@ struct SettingsSidebarIcon: View {
 
     var body: some View {
         // Use the full Figma export above the sidebar artwork’s native 16 pt size.
-        Image(size > 16 ? tab.headerIconAsset : tab.sidebarIconAsset)
+        let usesHeader = size > 16
+        let icon = Image(usesHeader ? tab.headerIconAsset : tab.sidebarIconAsset)
             .renderingMode(.original)
             .resizable()
             .scaledToFit()
@@ -322,6 +323,13 @@ struct SettingsSidebarIcon: View {
                 }
             }
             .accessibilityHidden(true)
+
+        if usesHeader {
+            // The full-size exports include the white canvas outside the tile.
+            icon.clipShape(RoundedRectangle(cornerRadius: size / 4, style: .circular))
+        } else {
+            icon
+        }
     }
 }
 

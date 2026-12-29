@@ -34,15 +34,13 @@ struct SnippetsExtensionSettingsView: View {
                     Toggle(L10n.text("启用文本片段"), isOn: $app.preferences.snippetsEnabled)
                 }
                 if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Section(L10n.text("指令与快捷键")) {
+                    SettingsSection(L10n.text("指令与快捷键"), rowsEnabled: enabled) {
                         ForEach(PanelCommand.snippetCommands) { panel in
                             PanelShortcutRow(app: app, panel: panel)
                         }
                     }
-                    .disabled(!enabled)
-                    .opacity(enabled ? 1 : 0.5)
                 }
-                Section(L10n.text("全局自动展开", table: .snippets)) {
+                SettingsSection(L10n.text("全局自动展开", table: .snippets)) {
                     Toggle(
                         L10n.text("全局别名自动展开", table: .snippets),
                         isOn: $app.preferences.snippetAutoExpandEnabled
@@ -59,12 +57,12 @@ struct SnippetsExtensionSettingsView: View {
                 }
                 .disabled(!enabled)
                 if autoExpandEnabled {
-                    Section(L10n.text("系统权限")) {
+                    SettingsSection(L10n.text("系统权限")) {
                         FeaturePermissionRow(permission: .accessibility, toast: app.settingsToast)
                     }
                     .disabled(!enabled)
                 }
-                Section(L10n.text("文本片段")) {
+                SettingsSection(L10n.text("文本片段")) {
                     if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         SettingsListAddRow(identifier: "snippets-create-button") {
                             app.onOpenLauncherForm?(.snippet(SnippetForm(editing: nil)))
@@ -105,7 +103,7 @@ struct SnippetsExtensionSettingsView: View {
                     .lineLimit(1)
                 Text(snippet.previewLine.isEmpty ? " " : snippet.previewLine)
                     .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                    .foregroundStyle(ThemeColor.kTextSubtlest)
+                    .foregroundStyle(SettingsTextStyle.helper)
                     .lineLimit(1)
             }
         } controls: {

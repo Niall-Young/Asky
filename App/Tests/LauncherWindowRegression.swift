@@ -1255,8 +1255,8 @@ enum LauncherWindowRegression {
         try await checkCompactMenu(overlay)
         let rect = settings.placement.menuRect
         let twoRows = SettingsChoiceLayout.menuPadding * 2 + SettingsChoiceLayout.rowHeight * 2 + SettingsChoiceLayout.rowSpacing
-        try require(rect.width < 220 && rect.height == twoRows && rect.maxY == 434,
-                    "Settings More must fit its actions and stay aligned to the trigger")
+        try require(rect.width == AgentMenuLayout.width && rect.height == twoRows && rect.maxY == 434,
+                    "Settings More must match the chat menu and stay aligned to the trigger")
         settings.moveHighlight(delta: -1)
         try require(settings.highlightedID == 0, "Settings More must skip disabled actions")
 

@@ -13,7 +13,7 @@ struct ScriptCommandsSettingsView: View {
     var body: some View {
         SettingsPageScaffold(tab: .scriptCommands) {
             SettingsForm {
-                Section(L10n.text("指令与快捷键")) {
+                SettingsSection(L10n.text("指令与快捷键")) {
                     ForEach(AppModel.scriptCommandIDs, id: \.self) { id in
                         LauncherSearchCommandRow(app: app, commandID: id, focus: $focused)
                             .settingsHighlightID("command-" + id)
@@ -24,7 +24,7 @@ struct ScriptCommandsSettingsView: View {
                         app.openScriptEditor()
                     }
                     .settingsHighlightTarget("script-create", router: app.settingsRouter)
-                    SettingsListAddRow(L10n.text("导入脚本…"), identifier: "script-import", action: selectFile)
+                    SettingsListAddRow(L10n.text("导入脚本…"), symbol: "arrow.down.to.line", identifier: "script-import", action: selectFile)
                         .settingsHighlightTarget("script-import", router: app.settingsRouter)
                 }
                 if !app.scriptCommands.isEmpty {

@@ -191,7 +191,7 @@ struct ExternalMCPEditor: View {
             SettingsSubpageHeader(title: L10n.text("添加 MCP 服务"), onBack: close)
         } content: {
             SettingsForm {
-                Section(L10n.text("配置")) {
+                SettingsSection(L10n.text("配置")) {
                     formFields
                     HStack(spacing: SettingsMetrics.rowSpacing) {
                         Spacer()
@@ -272,7 +272,7 @@ struct ExternalMCPEditor: View {
             if id == nil, !draft.headers.contains(where: { $0.key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "authorization" }) {
                 Text(L10n.text("支持 OAuth 的远程服务在添加后会自动打开浏览器登录"))
                     .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                    .foregroundStyle(ThemeColor.kTextSubtlest)
+                    .foregroundStyle(SettingsTextStyle.helper)
             }
             if showsCustomOAuth {
                 fieldRow { SettingsTextField("Client ID", text: $draft.clientID) }
@@ -414,6 +414,7 @@ private struct MCPSecretInput: View {
     var body: some View {
         SecureField(L10n.text("值"), text: $text, prompt: Text(L10n.text("值")))
             .labelsHidden().textFieldStyle(.plain).focused($focused)
+            .singleLineInputOpticalCenter()
             .settingsInputSurface(scheme: scheme, focused: focused)
     }
 }

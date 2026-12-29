@@ -99,9 +99,7 @@ struct UsageSettingsView: View {
     }
 
     private func heading(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: SettingsMetrics.sectionHeaderSize, weight: .medium))
-            .foregroundStyle(ThemeColor.kTextSubtle)
+        SettingsSectionTitle(text)
             .padding(.leading, SettingsMetrics.rowHorizontalPadding)
     }
 }

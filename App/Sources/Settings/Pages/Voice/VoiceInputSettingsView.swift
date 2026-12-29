@@ -27,7 +27,7 @@ struct VoiceInputSettingsView: View {
                         FeaturePermissionRow(permission: .speechRecognition, toast: app.settingsToast)
                     }
                 }
-                Section(L10n.text("语音识别模型")) {
+                SettingsSection(L10n.text("语音识别模型")) {
                     LabeledContent(L10n.text("来源")) {
                         SettingsChoice(selection: Binding(get: { settings.source }, set: changeSource),
                                        options: VoiceModelSource.allCases.map { ($0, $0.title) })

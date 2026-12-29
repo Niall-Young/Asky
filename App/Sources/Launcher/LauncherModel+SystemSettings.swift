@@ -81,15 +81,18 @@ extension LauncherModel {
         }
     }
 
-    func executeSystemSetting(_ r: SearchResult, fromLink: Bool = false) {
+    @discardableResult
+    func executeSystemSetting(_ r: SearchResult, fromLink: Bool = false) -> Bool {
         guard app.preferences.systemSettingsEnabled,
               let pane = SystemSettingCatalog.pane(rawValue: r.target.identifier),
-              app.preferences.isSystemSettingEnabled(pane.id) else { return }
+              app.preferences.isSystemSettingEnabled(pane.id) else { return false }
         if !fromLink {
             onHide()
         }
         if !ToolService.openSystemSetting(pane.id) {
             WindowRoomHUD.shared.show(L10n.text("无法打开此系统设置项", table: .systemSettings), kind: .error)
+            return false
         }
+        return true
     }
 }

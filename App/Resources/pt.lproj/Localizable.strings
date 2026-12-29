@@ -945,7 +945,6 @@
 "缩小" = "Reduzir";
 "重置缩放" = "Redefinir zoom";
 "性格与原则" = "Tom e princípios";
-"在访达中打开目录" = "Abrir pasta no Finder";
 "代码块" = "Bloco de código";
 "[图片]" = "[Imagem]";
 "思考强度" = "Nível de raciocínio";
@@ -1254,7 +1253,6 @@
 // File search ignore patterns & gitignore rules
 "忽略规则" = "Padrões ignorados";
 "遵循 .gitignore 与 .ignore" = "Respeitar .gitignore e .ignore";
-"输入忽略规则，如 *.tmp 或 **/cache/**" = "Adicionar padrão, ex.: *.tmp ou **/cache/**";
 "选择文件夹…" = "Escolher pasta";
 
 // Settings page commands (alias / hotkey / launcher entry)

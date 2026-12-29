@@ -15,6 +15,12 @@ enum ScriptCommandsRegression {
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
         precondition(app.keychain.isIsolated)
+        if CommandLine.arguments.contains("--input-centering") {
+            try await inputCenteringChecks()
+            precondition(Keychain.systemOperationCount == 0 && !NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
+            print("PASS offscreen input centering, system Keychain operations=0")
+            return
+        }
         if CommandLine.arguments.contains("--hotkey-recorder") {
             try await hotKeyRecorderChecks(app)
             precondition(Keychain.systemOperationCount == 0 && !NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
@@ -273,7 +279,7 @@ enum ScriptCommandsRegression {
         }
         precondition(approved != nil && prompts == 2 && grants.labels.isEmpty)
         if scheme == .light { model.execute(model.results[0], action: .open) }
-        else { approved?.run() }
+        else { await approved?.run() }
         for _ in 0..<100 where output == nil { try await Task.sleep(for: .milliseconds(50)) }
         guard let output, output.contains("example.com"), output.contains("lang=zh") else { fatalError("launcher execution") }
         print(output)
@@ -304,7 +310,7 @@ enum ScriptCommandsRegression {
         app.onOpenLauncherForm = { model.activeForm = $0 }
         var hidden = false
         model.onHide = { hidden = true }
-        if scheme == .light { model.execute(create, action: .open) } else { edit.run() }
+        if scheme == .light { model.execute(create, action: .open) } else { await edit.run() }
         guard case .script(let form) = model.activeForm, form.direct == (scheme == .dark) else { fatalError("Create route") }
         model.closeForm()
         precondition(hidden == form.direct && model.activeForm == nil)
@@ -562,7 +568,8 @@ extension ScriptCommandsRegression {
             case .hotKey:
                 for _ in 0..<3 { model.runScriptHotKey(script.id) { preconditionFailure() } }
             case .link:
-                link?.run()
+                Task { await link?.run() }
+                try await wait { !app.desktopScripts.isEmpty }
             }
             precondition(app.desktopScripts.count == 1 && hud.current == nil && !model.scriptActivity.running)
             var loading: Double?
@@ -769,7 +776,7 @@ extension ScriptCommandsRegression {
                                                        performWindowCommand: { _ in preconditionFailure() })
                 guard let link = await dispatcher.resolve(.init(.command, "script-history", query: "Failure"))
                 else { throw CocoaError(.coderValueNotFound) }
-                link.run()
+                await link.run()
                 precondition(model.filter == .scriptHistory && model.inputText == "Failure" && model.selectedRun == record)
                 escape()
                 precondition(model.filter == .scriptHistory && model.inputText.isEmpty)

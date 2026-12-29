@@ -79,6 +79,7 @@ struct SettingsInputField: View {
         TextField(title, text: $text,
                   prompt: prompt ?? Text(title).foregroundStyle(ThemeColor.kTextSubtlest)).labelsHidden()
             .textFieldStyle(.plain).focused($focused)
+            .singleLineInputOpticalCenter()
             .settingsInputSurface(scheme: scheme, focused: focused)
             .accessibilityLabel(title)
     }
@@ -97,12 +98,23 @@ struct SettingsSecureField: View {
         SettingsFieldRow(title: title) {
             SecureField(title, text: $text, prompt: prompt).labelsHidden()
                 .textFieldStyle(.plain).focused($focused)
+                .singleLineInputOpticalCenter()
                 .settingsInputSurface(scheme: scheme, focused: focused)
         }
     }
 }
 
+enum SingleLineInputOpticalMetrics {
+    /// System font line metrics reserve descender room below the baseline, so PingFang SC
+    /// CJK glyphs sit ~0.5 pt (@2x) to ~1.0 pt (@1x) below the container and icon midpoint.
+    nonisolated static let verticalOffset: CGFloat = -0.5
+}
+
 extension View {
+    func singleLineInputOpticalCenter() -> some View {
+        offset(y: SingleLineInputOpticalMetrics.verticalOffset)
+    }
+
     func settingsInputSurface(scheme: ColorScheme, focused: Bool,
                               horizontalPadding: CGFloat = SettingsMetrics.inputHorizontalPadding) -> some View {
         modifier(SettingsInputSurface(scheme: scheme, focused: focused, horizontalPadding: horizontalPadding))

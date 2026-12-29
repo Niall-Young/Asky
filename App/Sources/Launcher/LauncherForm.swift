@@ -248,6 +248,7 @@ struct LauncherEditorColumns<Editor: View, Details: View>: View {
         .toggleStyle(LauncherCheckboxStyle(usesTranslucentBorder: true))
         .font(.system(size: 13))
         .environment(\.settingsInputStyle, .translucent)
+        .environment(\.choiceMenuRows, .compact)
         .padding(.vertical, LauncherLayout.editorVerticalInset)
     }
 }
@@ -306,6 +307,7 @@ struct LauncherEditorField<Field: Hashable>: View {
                 .textFieldStyle(.plain)
                 .font(.system(size: 14))
                 .focused(focus, equals: index)
+                .singleLineInputOpticalCenter()
                 .accessibilityLabel(title)
             if let trailingAction {
                 HStack(spacing: 8) {
@@ -326,11 +328,12 @@ struct LauncherEditorField<Field: Hashable>: View {
 
 
 struct LauncherEditorAccessoryLabel<Content: View>: View {
+    var width: CGFloat = 44
     @ViewBuilder let content: Content
 
     var body: some View {
         content
-            .frame(width: 44, height: 28)
+            .frame(width: width, height: 28)
             .contentShape(RoundedRectangle(cornerRadius: 8))
             .glassHoverFeedback(in: RoundedRectangle(cornerRadius: 8))
     }

@@ -604,6 +604,11 @@ enum SettingsInteractionRegression {
         else { throw Failure("Settings window constraints") }
         func checkButtons() throws {
             frameView.layoutSubtreeIfNeeded()
+            guard window.hasShadow, !window.isOpaque, window.isMovable,
+                  let frame = frameView.layer, frame.masksToBounds,
+                  frame.cornerRadius == LauncherLayout.shellCornerRadius, frame.cornerCurve == .circular,
+                  frame.borderWidth * window.backingScaleFactor == 1, frame.borderColor != nil
+            else { throw Failure("Settings frame must match the Launcher shell after resizing") }
             var frames: [CGRect] = []
             for type: NSWindow.ButtonType in [.closeButton, .miniaturizeButton, .zoomButton] {
                 guard let button = window.standardWindowButton(type), !button.isHiddenOrHasHiddenAncestor,

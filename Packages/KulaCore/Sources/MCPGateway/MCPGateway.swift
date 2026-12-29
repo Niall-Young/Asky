@@ -597,14 +597,18 @@ public struct MCPGateway: Sendable {
             guard await tools.isSourceAllowed(.askySettings, for: origin) else {
                 return .failure(ToolError(.permissionDenied, CoreLocalization.text("该实例未获准访问此资源")))
             }
-            var obj: [String: JSONValue] = [
-                "counts": [
-                    "notepadNotes": .number(Double(NotepadStore(store).notes().count)),
-                    "snippets": .number(Double(SnippetStore(store).all().count)),
-                    "conversations": .number(Double(ConversationStore(store).list(limit: 500).count)),
-                ],
-            ]
-            if case .object(let extra) = await resources.runtimeStatus() {
+            var counts: [String: JSONValue] = [:]
+            if await tools.isSourceAllowed(.notepad, for: origin) {
+                counts["notepadNotes"] = .number(Double(NotepadStore(store).notes().count))
+            }
+            if await tools.isSourceAllowed(.snippets, for: origin) {
+                counts["snippets"] = .number(Double(SnippetStore(store).all().count))
+            }
+            if await tools.isSourceAllowed(.conversations, for: origin) {
+                counts["conversations"] = .number(Double(ConversationStore(store).list(limit: 500).count))
+            }
+            var obj: [String: JSONValue] = ["counts": .object(counts)]
+            if case .object(let extra) = await tools.resourceSnapshot(for: origin, read: resources.runtimeStatus) {
                 for (k, v) in extra { obj[k] = v }
             }
             return .success(MCPResourceContent(uri: uri, mimeType: "application/json", text: encodeJSON(.object(obj))))
@@ -614,7 +618,8 @@ public struct MCPGateway: Sendable {
             guard await tools.isSourceAllowed(.askySettings, for: origin) else {
                 return .failure(ToolError(.permissionDenied, CoreLocalization.text("该实例未获准访问此资源")))
             }
-            return .success(MCPResourceContent(uri: uri, mimeType: "application/json", text: encodeJSON(resources.settingsSnapshot())))
+            let value = await tools.resourceSnapshot(for: origin, read: resources.settingsSnapshot)
+            return .success(MCPResourceContent(uri: uri, mimeType: "application/json", text: encodeJSON(value)))
         }
 
         if uri == "asky://notepad" {

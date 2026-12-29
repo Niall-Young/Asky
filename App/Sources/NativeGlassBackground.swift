@@ -339,6 +339,7 @@ struct LegacyBackdropBlur: NSViewRepresentable {
 struct SolidActionButtonStyle: ButtonStyle {
     static let cornerRadius: CGFloat = 8
     var prominent = false
+    var settings = false
     var radius = Self.cornerRadius
     var horizontalPadding: CGFloat = 0
     var minHeight: CGFloat? = nil
@@ -365,6 +366,15 @@ struct SolidActionButtonStyle: ButtonStyle {
             .background {
                 if prominent {
                     shape.fill(SolidWindowPalette.actionFill(scheme).opacity(enabled ? (showHover ? 0.90 : 1) : 0.45))
+                } else if settings {
+                    shape.fill(scheme == .dark ? Color.white.opacity(showHover ? 0.11 : 0.07) : .white)
+                        .shadow(color: .black.opacity(scheme == .light ? 0.014 : 0), radius: 2, y: 1)
+                        .overlay {
+                            shape.strokeBorder(
+                                SolidWindowPalette.settingsCellBorder(scheme, contrast: contrast, hovered: showHover),
+                                lineWidth: SolidWindowPalette.settingsButtonBorderWidth
+                            )
+                        }
                 } else {
                     shape.fill(SolidWindowPalette.settingsButtonBackground(scheme, hovered: showHover))
                         .overlay {

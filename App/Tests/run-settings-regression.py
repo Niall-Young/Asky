@@ -11,7 +11,7 @@ import shutil
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
-if any(mode in sys.argv for mode in ("--action-menus", "--form-polish", "--launcher-visuals", "--settings-scroll-samples", "--hotkey-recorder")) and "--script-commands" not in sys.argv:
+if any(mode in sys.argv for mode in ("--action-menus", "--form-polish", "--launcher-visuals", "--settings-scroll-samples", "--hotkey-recorder", "--input-centering")) and "--script-commands" not in sys.argv:
     sys.argv.append("--script-commands")
 derived_data = Path(os.environ.get("ASKY_DERIVED_DATA", os.environ.get("KULAHERE_DERIVED_DATA", root / "build/DerivedData")))
 products = derived_data / "Build/Products/Debug"
@@ -54,7 +54,8 @@ if "--settings-interactions" in sys.argv:
                    root / "Packages/KulaCore/Tests/DirectActionsTests/RaycastFixture.swift"]
 if "--script-commands" in sys.argv:
     test_files += [root / "App/Tests/ScriptInteractionRegression.swift", root / "App/Tests/FormPolishRegression.swift",
-                   root / "App/Tests/LauncherVisualRegression.swift", root / "App/Tests/HotKeyRecorderRegression.swift"]
+                   root / "App/Tests/LauncherVisualRegression.swift", root / "App/Tests/HotKeyRecorderRegression.swift",
+                   root / "App/Tests/InputCenteringRegression.swift"]
 if "--status-menu" in sys.argv or "--dock-reopen" in sys.argv:
     # The standard regression linker omits the app entry point. Include its real delegate.
     command += ["-D", "ASKY_STATUS_MENU_TEST"]
@@ -119,7 +120,7 @@ elif "--about-page" in sys.argv or "--hotkey-recorder" in sys.argv:
                                ASKY_ISOLATED_CREDENTIALS="1", SWIFT_BACKTRACE="enable=no")
             subprocess.run([str(executable), *sys.argv[1:], "-AppleLanguages", f"({language})"],
                            env=environment, cwd=home, check=True, timeout=90)
-elif any(flag in sys.argv for flag in ("--model-check-only", "--dialog-surfaces", "--permission-rows", "--cell-layout", "--toast", "--architecture", "--module-title-collapse", "--command-rows")):
+elif any(flag in sys.argv for flag in ("--model-check-only", "--button-states", "--dialog-surfaces", "--permission-rows", "--cell-layout", "--toast", "--architecture", "--module-title-collapse", "--command-rows")):
     with tempfile.TemporaryDirectory(prefix="asky-settings-rows-") as home:
         environment.update(HOME=home, ASKY_ISOLATED_CREDENTIALS="1", CFFIXED_USER_HOME=home, TMPDIR=home + "/",
                            XDG_CACHE_HOME=home, SWIFT_BACKTRACE="enable=no")

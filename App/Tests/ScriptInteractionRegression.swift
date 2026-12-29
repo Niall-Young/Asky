@@ -58,7 +58,7 @@ extension ScriptCommandsRegression {
         return find(root)
     }
 
-    private static func waitFor<T>(_ name: String, _ lookup: () -> T?) async throws -> T {
+    static func waitFor<T>(_ name: String, _ lookup: () -> T?) async throws -> T {
         for _ in 0..<100 {
             precondition(!NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
             if let result = lookup() { return result }
@@ -73,7 +73,7 @@ extension ScriptCommandsRegression {
         try await Task.sleep(for: .milliseconds(90))
     }
 
-    private static func type(_ value: String, into field: NSTextField) throws -> NSTextView {
+    static func type(_ value: String, into field: NSTextField) throws -> NSTextView {
         guard field.window?.makeFirstResponder(field) == true, let editor = field.currentEditor() as? NSTextView else {
             throw CocoaError(.validationMissingMandatoryProperty)
         }
@@ -163,7 +163,7 @@ extension ScriptCommandsRegression {
                                                performWindowCommand: { _ in preconditionFailure() })
         model.onHide = { hides += 1 }
         let command = await dispatcher.resolve(.init(.command, panelCommand.id))
-        command?.run()
+        await command?.run()
         guard case .script(let direct) = model.activeForm, direct.direct else { fatalError("Hotkey create") }
         key(53)
         precondition(hides == 1 && model.activeForm == nil)

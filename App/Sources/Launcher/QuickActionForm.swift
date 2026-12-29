@@ -34,8 +34,9 @@ final class QuickActionForm {
             return
         }
         if draft.prompt == draft.preset?.prompt { draft.prompt = "" }
-        if let index = app.preferences.quickActions.actions.firstIndex(where: { $0.id == draft.id }) {
-            app.preferences.quickActions.actions[index] = draft
+        if original != nil {
+            // Settings or a sync may have removed this record while the editor was open.
+            app.preferences.quickActions.update(draft.id) { $0 = draft }
         } else {
             app.preferences.quickActions.actions.append(draft)
         }
@@ -110,8 +111,10 @@ struct QuickActionEditor: View {
                                        ? L10n.text("当前 AI 对话模型", table: .quickActions)
                                        : L10n.text("默认模型", table: .quickActions))
         }
-        if form.draft.preset != .summarize {
-            LabeledContent(L10n.text("快速操作", table: .quickActions)) {
+        LabeledContent(L10n.text("输出模式")) {
+            if form.draft.preset == .summarize {
+                Text(L10n.text("预览")).foregroundStyle(ThemeColor.kTextSubtle)
+            } else {
                 SettingsChoice(selection: $form.draft.replace, options: [(false, L10n.text("预览")), (true, L10n.text("替换", table: .quickActions))])
             }
         }

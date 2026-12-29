@@ -52,11 +52,9 @@ struct SystemSettingsExtensionView: View {
                 }
 
                 if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Section(L10n.text("指令与快捷键")) {
+                    SettingsSection(L10n.text("指令与快捷键"), rowsEnabled: enabled) {
                         PanelShortcutRow(app: app, panel: .systemSettings)
                     }
-                    .disabled(!enabled)
-                    .opacity(enabled ? 1 : 0.5)
                 }
 
                 let groups = filteredGroups
@@ -67,7 +65,7 @@ struct SystemSettingsExtensionView: View {
                     }
                 } else {
                     ForEach(groups, id: \.group) { section in
-                        Section(L10n.text(section.group.titleKey, table: .systemSettings)) {
+                        SettingsSection(L10n.text(section.group.titleKey, table: .systemSettings), rowsEnabled: enabled) {
                             ForEach(section.panes) { pane in
                                 SystemSettingCommandRow(
                                     app: app,
@@ -79,8 +77,6 @@ struct SystemSettingsExtensionView: View {
                                 .settingsHighlightTarget("sys-setting-\(pane.id.rawValue)", router: app.settingsRouter)
                             }
                         }
-                        .disabled(!enabled)
-                        .opacity(enabled ? 1 : 0.5)
                     }
                 }
             }

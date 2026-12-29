@@ -129,18 +129,27 @@ extension LauncherModel {
         return true
     }
 
+    func runHeadlessPlugin(_ entry: PluginLauncherCommand) async -> OpenRouteOutcome {
+        guard app.preferences.pluginsEnabled else { return .featureDisabled(.plugins) }
+        guard headlessPlugin == nil else { return .busy }
+        let session = PluginUISession(entry, model: self)
+        headlessPlugin = session
+        defer { headlessPlugin = nil }
+        do {
+            if let message = try await session.runHeadless() { WindowRoomHUD.shared.show(message, kind: .success) }
+            return .completed
+        } catch is CancellationError {
+            return .cancelled
+        } catch {
+            WindowRoomHUD.shared.show(error.localizedDescription, kind: .warning)
+            return .failed(error.localizedDescription)
+        }
+    }
+
     func enterPlugin(_ entry: PluginLauncherCommand, text: String) {
         guard app.preferences.pluginsEnabled else { return }
         if entry.command.mode == .noView {
-            guard headlessPlugin == nil else { return }
-            let session = PluginUISession(entry, model: self)
-            headlessPlugin = session
-            Task {
-                defer { headlessPlugin = nil }
-                do {
-                    if let message = try await session.runHeadless() { WindowRoomHUD.shared.show(message, kind: .success) }
-                } catch { WindowRoomHUD.shared.show(error.localizedDescription, kind: .warning) }
-            }
+            Task { _ = await runHeadlessPlugin(entry) }
             return
         }
         pluginUI?.close()
@@ -176,8 +185,9 @@ extension LauncherModel {
         }
     }
 
-    func runPlugin(_ entry: PluginLauncherCommand, debounce: Bool = false) {
-        guard app.preferences.pluginsEnabled, pluginRunID == nil else { return }
+    func runPlugin(_ entry: PluginLauncherCommand, debounce: Bool = false,
+                   completion: ((OpenRouteOutcome) -> Void)? = nil) {
+        guard app.preferences.pluginsEnabled, pluginRunID == nil else { completion?(.busy); return }
         let text = pluginText
         let runID = UUID()
         let revision = inputRevision
@@ -187,6 +197,8 @@ extension LauncherModel {
         direct = []
         publish()
         pluginTask = Task { [weak self] in
+            var outcome = OpenRouteOutcome.cancelled
+            defer { completion?(outcome) }
             guard let self else { return }
             if debounce {
                 do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
@@ -200,9 +212,19 @@ extension LauncherModel {
                 do {
                     self.direct = try PluginLauncherOutput.results(output, commandID: entry.id)
                     self.status = self.direct.isEmpty && entry.command.mode == .action ? L10n.text("已完成", table: .plugins) : nil
-                } catch { self.status = error.localizedDescription }
+                    outcome = .completed
+                } catch {
+                    self.status = error.localizedDescription
+                    outcome = .failed(error.localizedDescription)
+                }
             } else {
-                self.status = result.error?.message ?? L10n.text(result.status == .pendingVerification ? "操作结果尚未核实" : "操作未完成", table: .plugins)
+                let message = result.error?.message ?? L10n.text(result.status == .pendingVerification ? "操作结果尚未核实" : "操作未完成", table: .plugins)
+                self.status = message
+                switch result.status {
+                case .pendingVerification: outcome = .pending
+                case .cancelled, .rejected: outcome = .cancelled
+                default: outcome = .failed(message)
+                }
             }
             self.publish()
         }

@@ -2,6 +2,57 @@ import AppKit
 import SwiftUI
 import Theme
 
+/// Keep the About row's original artwork and trim only its transparent side bearings.
+struct SettingsLinkLabel: View {
+    let title: String
+    let hovered: Bool
+    var external = true
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private func color(arrow: Bool) -> Color {
+        guard enabled else { return ThemeColor.kTextSubtlest.color(for: scheme) }
+        if hovered { return ThemeColor.kText.color(for: scheme) }
+        return scheme == .dark ? .white.opacity(arrow ? 0.42 : 0.50) : .black.opacity(arrow ? 0.38 : 0.46)
+    }
+
+    var body: some View {
+        HStack(spacing: 5.5) {
+            Text(title)
+                .font(.system(size: 14))
+                .foregroundStyle(color(arrow: false))
+                .lineLimit(1)
+            if external && enabled {
+                Image(mingCute: "arrow.up.right", size: 14)
+                    .frame(width: 10)
+                    .padding(.trailing, 0.5)
+                    .foregroundStyle(color(arrow: true))
+                    .accessibilityHidden(true)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
+    }
+}
+
+struct SettingsLinkButton: View {
+    let title: String
+    var external = true
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            SettingsLinkLabel(title: title, hovered: hovered, external: external)
+                .frame(height: SettingsMetrics.controlHeight)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressless)
+        .onHover { hovered = $0 }
+        .accessibilityAddTraits(external ? .isLink : [])
+    }
+}
+
 // MARK: - Drill-Down Navigation Row
 
 /// Drill-down row with optional leading icon, trailing value, and chevron indicator.
@@ -16,18 +67,7 @@ struct SettingsNavigationRow<Leading: View>: View {
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var enabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var linkHovered = false
-
-    private func linkColor(arrow: Bool) -> Color {
-        if linkHovered && enabled { return ThemeColor.kText.color(for: scheme) }
-        return scheme == .dark ? .white.opacity(arrow ? 0.42 : 0.50) : .black.opacity(arrow ? 0.38 : 0.46)
-    }
-
-    private var valueColor: Color {
-        guard enabled else { return ThemeColor.kTextSubtlest.color(for: scheme) }
-        return isExternalLink ? linkColor(arrow: false) : ThemeColor.kTextSubtle.color(for: scheme)
-    }
 
     init(
         _ title: String,
@@ -60,38 +100,32 @@ struct SettingsNavigationRow<Leading: View>: View {
                         if let subtitle, !subtitle.isEmpty {
                             Text(subtitle)
                                 .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                                .foregroundStyle(ThemeColor.kTextSubtlest)
+                                .foregroundStyle(SettingsTextStyle.helper)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
                 Spacer(minLength: 12)
-                HStack(spacing: isExternalLink ? 5.5 : 12) {
-                    if let value, !value.isEmpty {
-                        if let statusTone {
-                            SettingsStatusBadge(title: value, tone: statusTone)
-                        } else {
-                            Text(value)
-                                .font(.system(size: 14))
-                                .foregroundStyle(valueColor)
-                                .lineLimit(1)
-                        }
-                    }
-                    if enabled {
-                        Group {
-                            if isExternalLink {
-                                // Trim only the transparent side bearings of the original 14 pt artwork.
-                                Image(mingCute: "arrow.up.right", size: 14)
-                                    .frame(width: 10)
-                                    .padding(.trailing, 0.5) // Align the ink with the author name.
-                                    .foregroundStyle(linkColor(arrow: true))
+                if isExternalLink, let value {
+                    SettingsLinkLabel(title: value, hovered: linkHovered)
+                } else {
+                    HStack(spacing: 12) {
+                        if let value, !value.isEmpty {
+                            if let statusTone {
+                                SettingsStatusBadge(title: value, tone: statusTone)
                             } else {
-                                Image(mingCute: "chevron.right", size: SettingsMetrics.rowActionGlyphSize)
-                                    .frame(width: SettingsMetrics.rowActionGlyphSize, height: SettingsMetrics.rowActionGlyphSize)
+                                Text(value)
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(enabled ? ThemeColor.kTextSubtle : ThemeColor.kTextSubtlest)
+                                    .lineLimit(1)
                             }
                         }
-                        .foregroundStyle(ThemeColor.kTextSubtlest)
-                        .accessibilityHidden(true)
+                        if enabled {
+                            Image(mingCute: "chevron.right", size: SettingsMetrics.rowActionGlyphSize)
+                                .frame(width: SettingsMetrics.rowActionGlyphSize, height: SettingsMetrics.rowActionGlyphSize)
+                                .foregroundStyle(ThemeColor.kTextSubtlest)
+                                .accessibilityHidden(true)
+                        }
                     }
                 }
             }
@@ -101,7 +135,7 @@ struct SettingsNavigationRow<Leading: View>: View {
         .buttonStyle(.pressless)
         .onHover { inside in
             guard isExternalLink else { return }
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) { linkHovered = inside }
+            linkHovered = inside
         }
     }
 }
@@ -237,8 +271,6 @@ struct SettingsModuleHeader: View {
     var body: some View {
         VStack(spacing: 12) {
             SettingsSidebarIcon(tab: tab, size: Self.iconSize)
-                // The full-size exports include the white canvas outside the tile.
-                .clipShape(RoundedRectangle(cornerRadius: Self.iconSize / 4, style: .circular))
             VStack(spacing: 6) {
                 Text(title)
                     .font(.system(size: 20, weight: .medium))
@@ -251,7 +283,7 @@ struct SettingsModuleHeader: View {
                     }
                 Text(subtitle)
                     .font(.system(size: SettingsMetrics.rowTitleSize))
-                    .foregroundStyle(ThemeColor.kTextSubtlest)
+                    .foregroundStyle(SettingsTextStyle.helper)
             }
             .opacity(1 - (scroll?.titleProgress ?? 0))
             .accessibilityHidden((scroll?.titleProgress ?? 0) >= 0.5)

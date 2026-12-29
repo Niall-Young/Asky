@@ -295,6 +295,7 @@ private struct NotepadListMenuButton: View {
             items: items,
             triggerIcon: icon,
             triggerIdentifier: "notepad-format-list-menu",
+            menuRows: .compact,
             aboveTriggerGap: 8
         )
         .environment(\.settingsMoreMenuMotion, .quick)

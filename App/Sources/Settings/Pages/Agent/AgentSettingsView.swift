@@ -87,7 +87,7 @@ struct AgentSettingsView: View {
 
             AgentPersonalizationSection(app: app)
 
-            Section(NSLocalizedString("执行权限", comment: "")) {
+            SettingsSection(NSLocalizedString("执行权限", comment: "")) {
                 LabeledContent(NSLocalizedString("访问权限", comment: "")) {
                     SettingsChoice(selection: Binding(
                         get: { app.settings.approvalMode ?? .autoReview },
@@ -100,7 +100,7 @@ struct AgentSettingsView: View {
                 .settingsHighlightTarget("agent-data-control", router: app.settingsRouter)
             }
 
-            Section(NSLocalizedString("数据控制", comment: "")) {
+            SettingsSection(NSLocalizedString("数据控制", comment: "")) {
                 HStack(spacing: SettingsMetrics.rowSpacing) {
                     Text(NSLocalizedString("开启记忆", comment: ""))
                     Spacer(minLength: 8)
@@ -123,8 +123,7 @@ struct AgentSettingsView: View {
                             (.ninetyDays, NSLocalizedString("90 天", comment: "")),
                             (.forever, NSLocalizedString("永久", comment: ""))
                         ]).fixedSize()
-                        SettingsButton(NSLocalizedString("清空对话历史", comment: ""),
-                                       isLoading: app.isCleaningConversationHistory) {
+                        SettingsButton(L10n.text("清空"), isLoading: app.isCleaningConversationHistory) {
                             Task {
                                 switch await app.clearConversationHistory() {
                                 case .cancelled:
@@ -136,18 +135,20 @@ struct AgentSettingsView: View {
                                 }
                             }
                         }
+                        .accessibilityLabel(L10n.text("清空对话历史"))
+                        .help(L10n.text("清空对话历史"))
                         .disabled(!app.activeConversationIDs.isEmpty)
                     }
                 }
 
                 LabeledContent(NSLocalizedString("生成文件目录", comment: "")) {
                     SettingsOutputDirectoryPicker(
+                        title: L10n.text("生成文件目录"),
                         directory: app.settings.resolvedGeneratedFilesDirectory,
-                        canReset: app.settings.hasCustomGeneratedFilesDirectory,
-                        onChoose: chooseGeneratedFilesDirectory
-                    ) {
-                        app.settings.generatedFilesDirectory = nil
-                        app.settingsToast.showSuccess(NSLocalizedString("已恢复默认", comment: ""))
+                        defaultDirectory: FileCreateTool.defaultOutputDirectory
+                    ) { path in
+                        app.settings.generatedFilesDirectory = path
+                        app.settingsToast.showSuccess(path == nil ? L10n.text("已恢复默认") : L10n.text("已保存"))
                     }
                 }
             }
@@ -192,17 +193,6 @@ struct AgentSettingsView: View {
         cardDateFormatter.string(from: date)
     }
 
-    private func chooseGeneratedFilesDirectory(initial folderURL: URL) {
-        Task { @MainActor in
-            guard let chosen = await GeneratedFileService.chooseOutputDirectory(initial: folderURL) else { return }
-            let next: String? = chosen.standardizedFileURL.path == FileCreateTool.defaultOutputDirectory.standardizedFileURL.path
-                ? nil : chosen.path
-            if app.settings.generatedFilesDirectory != next {
-                app.settings.generatedFilesDirectory = next
-                app.settingsToast.showSuccess(NSLocalizedString("已保存", comment: ""))
-            }
-        }
-    }
 }
 
 private struct AgentMemoryHealthActions: View {

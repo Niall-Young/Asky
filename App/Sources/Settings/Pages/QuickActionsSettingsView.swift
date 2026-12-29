@@ -7,7 +7,7 @@ import Translation
 struct QuickActionsSettingsView: View {
     @Bindable var app: AppModel
     @FocusState private var focusedAlias: String?
-    @State private var pendingDelete: QuickAction?
+    @State private var anchor = AppDialogWeakViewBox()
     @State private var languages = ["zh-Hans", "zh-Hant", "en", "ja", "ko", "fr", "de", "es", "it", "pt", "ru", "ar"]
 
     private var settings: QuickActionSettings { app.preferences.quickActions }
@@ -16,33 +16,19 @@ struct QuickActionsSettingsView: View {
         SettingsPageScaffold(tab: .quickActions) {
             SettingsForm {
                 Section {
-                    Toggle(isOn: $app.preferences.quickActions.enabled) {
-                        VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                            Text(L10n.text("启用快速操作", table: .quickActions))
-                            Text(L10n.text("仅在执行操作时读取选中文本", table: .quickActions))
-                                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
-                        }
-                    }
+                    Toggle(L10n.text("启用快速操作", table: .quickActions),
+                           isOn: $app.preferences.quickActions.enabled)
                 }
-                Section(L10n.text("快速操作", table: .quickActions)) {
+                SettingsSection(L10n.text("快速操作", table: .quickActions)) {
                     SettingsListAddRow {
                         app.onOpenLauncherForm?(.quickAction(QuickActionForm(nil)))
                     }
-                    .appDialog(L10n.text("删除快速操作？", table: .quickActions), isPresented: Binding(
-                        get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }
-                    ), message: pendingDelete?.title ?? "", buttons: [L10n.text("删除"), L10n.text("取消")]) { response in
-                        if response == 0, let id = pendingDelete?.id {
-                            app.preferences.quickActions.actions.removeAll { $0.id == id && $0.preset == nil }
-                        }
-                        pendingDelete = nil
-                    }
-                    ForEach($app.preferences.quickActions.actions) { $item in
-                        row($item)
+                    ForEach(settings.actions) { item in
+                        row(item)
                             .commandLinkMenu(app, .quickAction, item.id)
                     }
                 }
-                Section(L10n.text("模型")) {
+                SettingsSection(L10n.text("模型")) {
                     HStack(spacing: SettingsMetrics.rowSpacing) {
                         QuickActionModelPicker(app: app, selection: $app.preferences.quickActions.modelChoice,
                                                defaultTitle: L10n.text("当前 AI 对话模型", table: .quickActions))
@@ -58,22 +44,44 @@ struct QuickActionsSettingsView: View {
                         }
                     }
                 }
-                Section(L10n.text("翻译", table: .quickActions)) {
-                    if #available(macOS 26, *) {
-                        Toggle(L10n.text("使用 Apple 翻译", table: .quickActions), isOn: $app.preferences.quickActions.useAppleTranslation)
-                    } else if settings.useAppleTranslation {
-                        SettingsButton(L10n.text("使用 AI 模型", table: .quickActions)) {
-                            app.preferences.quickActions.useAppleTranslation = false
-                        }
-                    }
-                    LabeledContent(L10n.text("翻译为", table: .quickActions)) {
-                        SettingsChoice(selection: $app.preferences.quickActions.language,
-                                       options: languageOptions, searchable: true)
-                    }
+                if settings.actions.contains(where: { $0.preset == .translate }) {
+                    translationSettings
                 }
             }
         }
+        .background(AppDialogViewReader(box: anchor))
         .onChange(of: settings.modelChoice) { _, _ in app.preferences.quickActions.effort = nil }
+    }
+
+    private func confirmDelete(_ item: QuickAction) {
+        guard let window = anchor.view?.window else { return }
+        let alert = AppDialog.make()
+        alert.messageText = L10n.text("删除快速操作？", table: .quickActions)
+        alert.informativeText = item.title
+        alert.addButton(withTitle: L10n.text("删除"))
+        alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
+        Task {
+            guard await AppDialog.present(alert, for: window) == .alertFirstButtonReturn,
+                  settings.actions.contains(item) else { return }
+            app.preferences.quickActions.delete(item.id)
+            app.settingsToast.showSuccess(L10n.text("已删除"))
+        }
+    }
+
+    private var translationSettings: some View {
+        SettingsSection(L10n.text("翻译", table: .quickActions)) {
+            if #available(macOS 26, *) {
+                Toggle(L10n.text("使用 Apple 翻译", table: .quickActions), isOn: $app.preferences.quickActions.useAppleTranslation)
+            } else if settings.useAppleTranslation {
+                SettingsButton(L10n.text("使用 AI 模型", table: .quickActions)) {
+                    app.preferences.quickActions.useAppleTranslation = false
+                }
+            }
+            LabeledContent(L10n.text("翻译为", table: .quickActions)) {
+                SettingsChoice(selection: $app.preferences.quickActions.language,
+                               options: languageOptions, searchable: true)
+            }
+        }
         .task(id: settings.useAppleTranslation) {
             if #available(macOS 26, *), settings.useAppleTranslation {
                 let supported = await Self.appleLanguages()
@@ -102,18 +110,14 @@ struct QuickActionsSettingsView: View {
         }.sorted { $0.1.localizedStandardCompare($1.1) == .orderedAscending }
     }
 
-    private func row(_ binding: Binding<QuickAction>) -> some View {
-        let item = binding.wrappedValue
+    private func row(_ item: QuickAction) -> some View {
         let edit: () -> Void = { app.onOpenLauncherForm?(.quickAction(QuickActionForm(item))) }
-        let record = item.preset == nil ? SettingsRecordActions(edit: edit, delete: { pendingDelete = item }) : nil
-        return SettingsCommandRow(title: item.title, actions: [.action(L10n.text("编辑"), icon: "edit-3", edit)],
-                                  record: record, editing: focusedAlias == item.id) {
+        let record = SettingsRecordActions(edit: edit, delete: { confirmDelete(item) })
+        return SettingsCommandRow(title: item.title, record: record, editing: focusedAlias == item.id) {
             LauncherFunctionIcon(kind: .quickAction(item.preset))
                 .settingsListIcon()
             Text(item.title).lineLimit(1).settingsRowTitle()
         } controls: {
-            SettingsChoice(selection: binding.replace, options: [(false, L10n.text("预览")), (true, L10n.text("替换", table: .quickActions))])
-                .disabled(item.preset == .summarize)
             SettingsAliasField(
                 placeholder: L10n.text("别名"), accessibilityLabel: item.title + " " + L10n.text("别名"),
                 identifier: "quick-action-alias-" + item.id, initialValue: item.alias,
@@ -124,20 +128,20 @@ struct QuickActionsSettingsView: View {
                 if !value.isEmpty, let problem = app.commandCoordinator.quickActionAliasProblem(value, excluding: item.id) {
                     return .failure(.invalid(problem))
                 }
-                binding.alias.wrappedValue = value
+                app.preferences.quickActions.update(item.id) { $0.alias = value }
                 return .success(value)
             }
             HotKeyRecorder(label: item.shortcut?.label ?? "", allowsPlainKey: false,
-                           onClear: { binding.shortcut.wrappedValue = nil },
+                           onClear: { app.preferences.quickActions.update(item.id) { $0.shortcut = nil } },
                            onRecordingChange: { app.onHotKeyRecordingChange?($0) }) { code, modifiers, label in
                 let result = app.shortcutCoordinator.validateHotKey(.quickAction(item.id), code: code, modifiers: modifiers)
                 guard result == .accepted else { return result }
-                binding.shortcut.wrappedValue = .init(code: code, modifiers: modifiers, label: label)
+                app.preferences.quickActions.update(item.id) {
+                    $0.shortcut = .init(code: code, modifiers: modifiers, label: label)
+                }
                 return .accepted
             }
             .help(app.quickActionHotKeyErrors[item.id] ?? L10n.text("快捷键"))
-        } checkbox: {
-            Toggle(item.title, isOn: binding.enabled).toggleStyle(SettingsCheckboxStyle())
         }
     }
 }

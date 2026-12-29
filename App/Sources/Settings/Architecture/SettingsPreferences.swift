@@ -224,14 +224,12 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         enabled.subtracting(disabledFeatureSources)
     }
 
+    var disabledFeatures: Set<AskyFeature> {
+        Set(AskyFeature.allCases.filter { !self[keyPath: $0.enabledKey] })
+    }
+
     var disabledFeatureSources: Set<DataSourceID> {
-        var sources: Set<DataSourceID> = []
-        if !browserSearchEnabled { sources.insert(.chrome) }
-        if !snippetsEnabled { sources.insert(.snippets) }
-        if !windowManagementEnabled { sources.insert(.windowManagement) }
-        if !systemActionsEnabled { sources.insert(.systemActions) }
-        if !pluginsEnabled { sources.insert(.plugins) }
-        return sources
+        Set(disabledFeatures.compactMap(\.source))
     }
 
     static let defaultWindowSearchHotKey = (code: UInt32(kVK_ANSI_W), modifiers: UInt32(controlKey | shiftKey), label: "⌃⇧ W")
@@ -514,7 +512,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         hiddenShortcutNames = try c.decodeIfPresent(Set<String>.self, forKey: .hiddenShortcutNames) ?? []
         hiddenApplicationPaths = try c.decodeIfPresent(Set<String>.self, forKey: .hiddenApplicationPaths) ?? []
         quickActions = try c.decodeIfPresent(QuickActionSettings.self, forKey: .quickActions) ?? QuickActionSettings()
-        for index in quickActions.actions.indices where quickActions.actions[index].preset == nil {
+        for index in quickActions.actions.indices {
             quickActions.actions[index].enabled = true
         }
         quicklinks = try c.decodeIfPresent([Quicklink].self, forKey: .quicklinks) ?? d.quicklinks
@@ -856,5 +854,23 @@ actor ModelCredentialSession {
         if generation != generations[account, default: 0] { return values[account] }
         if let value { values[account] = value }
         return value
+    }
+}
+
+extension AskyFeature {
+    var enabledKey: WritableKeyPath<SettingsPreferences, Bool> {
+        switch self {
+        case .notepad: \.notepadEnabled
+        case .snippets: \.snippetsEnabled
+        case .windowManagement: \.windowManagementEnabled
+        case .systemActions: \.systemActionsEnabled
+        case .systemSettings: \.systemSettingsEnabled
+        case .browserSearch: \.browserSearchEnabled
+        case .colorPicker: \.colorPickerEnabled
+        case .screenshot: \.screenshotEnabled
+        case .contacts: \.contactsEnabled
+        case .plugins: \.pluginsEnabled
+        case .quickActions: \.quickActions.enabled
+        }
     }
 }

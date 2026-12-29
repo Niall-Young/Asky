@@ -642,17 +642,38 @@ public struct AskySearchTool: ToolAdapter {
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
         let query = try Args.requiredString(a, "query").trimmingCharacters(in: .whitespacesAndNewlines)
         let limit = Args.int(a["limit"], default: 20, max: 50)
-        let requestedScopes = Set((a["scopes"]?.arrayValue ?? []).compactMap(\.stringValue))
-        let allScopes: Set<String> = ["apps", "notepad", "snippets", "quicklinks", "systemActions", "windowRooms"]
-        let scopes = requestedScopes.isEmpty ? allScopes : requestedScopes.intersection(allScopes)
+        let mapping: [String: DataSourceID] = [
+            "apps": .launcher, "notepad": .notepad, "snippets": .snippets,
+            "quicklinks": .quicklinks, "systemActions": .systemActions, "windowRooms": .windowManagement
+        ]
+        let values = a["scopes"]?.arrayValue ?? []
+        let requested = values.compactMap(\.stringValue)
+        guard (a["scopes"] == nil || a["scopes"]?.arrayValue != nil),
+              requested.count == values.count, requested.allSatisfy({ mapping[$0] != nil }) else {
+            throw ToolError(.invalidArguments, "scopes")
+        }
+        func denial(_ scope: String) -> OpenRouteOutcome? {
+            guard let source = mapping[scope] else { return .notFound }
+            return ToolAccess.denial(for: source, feature: AskyFeature.allCases.first { $0.source == source })
+        }
+        func allowed(_ scope: String) throws -> Bool {
+            guard requested.isEmpty || requested.contains(scope) else { return false }
+            guard let block = denial(scope) else { return true }
+            guard !requested.isEmpty else { return false }
+            if case .featureDisabled(let feature) = block {
+                throw ToolError(.sourceDisabled, feature.disabledMessage(inChat: ToolAccess.inChat))
+            }
+            throw ToolError(.sourceDisabled, CoreLocalization.format("数据源未启用：%@", scope))
+        }
+        for scope in requested { _ = try allowed(scope) }
 
         var results: [JSONValue] = []
         let perScopeCap = max(4, limit)
 
-        if scopes.contains("apps"), let searchApps = config.searchApps {
+        if try allowed("apps"), let searchApps = config.searchApps {
             results += await searchApps(query, perScopeCap)
         }
-        if scopes.contains("notepad") {
+        if try allowed("notepad") {
             let notes = NotepadStore.search(query, in: NotepadStore(config.store).notes()).prefix(perScopeCap)
             results += notes.map { note in
                 [
@@ -664,7 +685,7 @@ public struct AskySearchTool: ToolAdapter {
                 ]
             }
         }
-        if scopes.contains("snippets") {
+        if try allowed("snippets") {
             let snippets = SnippetStore(config.store).all().filter {
                 $0.name.localizedStandardContains(query)
                     || $0.keyword.localizedStandardContains(query)
@@ -680,7 +701,7 @@ public struct AskySearchTool: ToolAdapter {
                 ]
             }
         }
-        if scopes.contains("quicklinks") {
+        if try allowed("quicklinks") {
             let links = config.quicklinks().filter {
                 $0.name.localizedStandardContains(query)
                     || ($0.normalizedKeyword?.localizedStandardContains(query) == true)
@@ -696,7 +717,7 @@ public struct AskySearchTool: ToolAdapter {
                 ]
             }
         }
-        if scopes.contains("systemActions") {
+        if try allowed("systemActions") {
             let enabled = config.enabledSystemActions()
             let actions = SystemActionCatalog.all.filter { action in
                 guard enabled.contains(action.id) else { return false }
@@ -715,7 +736,7 @@ public struct AskySearchTool: ToolAdapter {
                 ]
             }
         }
-        if scopes.contains("windowRooms") {
+        if try allowed("windowRooms") {
             let rooms = config.windowRooms().filter {
                 $0.name.localizedStandardContains(query) || PinyinMatcher.matches(query, in: $0.name)
             }.prefix(perScopeCap)
@@ -765,7 +786,7 @@ public struct AskyOpenTool: ToolAdapter {
         )
     }
 
-    private func resolveURL(_ a: JSONValue) throws -> String {
+    func resolveURL(_ a: JSONValue) throws -> String {
         if let rawURL = try Args.string(a["url"], "url", required: false) {
             let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
             switch AskyURLRoute.parse(trimmed) {
@@ -798,7 +819,10 @@ public struct AskyOpenTool: ToolAdapter {
             components.host = "chat"
             if let query { components.queryItems = [URLQueryItem(name: "prompt", value: query)] }
         case "notepad":
-            if let noteID, let url = AskyURLRoute.noteURL(id: noteID) {
+            if let noteID {
+                guard let url = AskyURLRoute.noteURL(id: noteID) else {
+                    throw ToolError(.invalidArguments, CoreLocalization.text("无效或不受支持的 asky:// 路由"))
+                }
                 return url.absoluteString
             }
             components.host = "command"
@@ -834,8 +858,14 @@ public struct AskyOpenTool: ToolAdapter {
             throw ToolError(.unavailable, CoreLocalization.text("当前上下文不支持界面导航"))
         }
         let url = try resolveURL(a)
-        let result = try await openRoute(url)
-        return AdapterOutput(output: result, targets: [TargetRef(kind: "asky-route", identifier: url)])
+        let outcome = try await perform(url, handler: openRoute)
+        return AdapterOutput(route: outcome, url: url)
+    }
+
+    func perform(_ url: String, handler: @Sendable (String) async throws -> OpenRouteOutcome) async throws -> OpenRouteOutcome {
+        let route = try AskyURLRoute.parse(url).get()
+        if let denied = ToolAccess.denial(for: route.targetSource, feature: route.feature) { return denied }
+        return try await handler(url)
     }
 }
 
@@ -867,15 +897,19 @@ public struct AskyStatusTool: ToolAdapter {
         let includeUsage = a["includeUsage"]?.boolValue ?? true
         let includeReminders = a["includeReminders"]?.boolValue ?? true
 
-        var out: [String: JSONValue] = [
-            "counts": [
-                "notepadNotes": .number(Double(NotepadStore(config.store).notes().count)),
-                "snippets": .number(Double(SnippetStore(config.store).all().count)),
-                "quicklinks": .number(Double(config.quicklinks().count)),
-                "windowRooms": .number(Double(config.windowRooms().count)),
-                "conversations": .number(Double(ConversationStore(config.store).list(limit: 500).count)),
-            ],
-        ]
+        var counts: [String: JSONValue] = [:]
+        if ToolAccess.denial(for: .notepad) == nil {
+            counts["notepadNotes"] = .number(Double(NotepadStore(config.store).notes().count))
+        }
+        if ToolAccess.denial(for: .snippets) == nil {
+            counts["snippets"] = .number(Double(SnippetStore(config.store).all().count))
+        }
+        if ToolAccess.denial(for: .quicklinks) == nil { counts["quicklinks"] = .number(Double(config.quicklinks().count)) }
+        if ToolAccess.denial(for: .windowManagement) == nil { counts["windowRooms"] = .number(Double(config.windowRooms().count)) }
+        if ToolAccess.denial(for: .conversations) == nil {
+            counts["conversations"] = .number(Double(ConversationStore(config.store).list(limit: 500).count))
+        }
+        var out: [String: JSONValue] = ["counts": .object(counts)]
         if let runtimeStatus = config.runtimeStatus, case .object(let extra) = await runtimeStatus() {
             for (k, v) in extra { out[k] = v }
         }

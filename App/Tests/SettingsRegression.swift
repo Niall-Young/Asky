@@ -135,7 +135,8 @@ enum SettingsRegression {
                 try await assertModelDiscovery()
                 if buttonStates {
                     try await assertSettingsButtonStates()
-                    print("Settings button state regression passed")
+                    precondition(Keychain().isIsolated && Keychain.systemOperationCount == 0)
+                    print("Settings button state regression passed, system credential operations = 0")
                     exit(0)
                 }
                 try assertModelProfileCatalog()
@@ -3181,6 +3182,8 @@ enum SettingsRegression {
                 func button(_ busy: Bool) -> some View {
                     SettingsButton(title, systemImage: icon, isLoading: busy,
                                    loadingTitle: loadingTitle) {}
+                        // The dark cell fill is translucent. Measure ink against its actual card.
+                        .background(SolidWindowPalette.cardBackground(scheme))
                 }
                 let renderer = ImageRenderer(content: button(false).environment(\.colorScheme, scheme))
                 renderer.scale = 2
@@ -3198,7 +3201,10 @@ enum SettingsRegression {
                     precondition(busy.pixelsWide == 64)
                     return
                 }
-                // Require ink in both the leading icon slot and the trailing text region.
+                let natural = render(SettingsButton(title, systemImage: icon) {})
+                precondition(idle.pixelsWide == natural.pixelsWide, "Loading must not reserve extra width")
+                if title == "连接" { precondition(idle.pixelsWide == 104) }
+                // The spinner replaces the label in its existing frame.
                 let background = busy.colorAt(x: 8, y: 32)!.usingColorSpace(.deviceRGB)!.brightnessComponent
                 func hasInk(_ range: Range<Int>) -> Bool {
                     range.contains { x in
@@ -3208,7 +3214,9 @@ enum SettingsRegression {
                         }
                     }
                 }
-                precondition(hasInk(24..<52) && hasInk(64..<(busy.pixelsWide - 20)), "Missing progress or text for \(title)")
+                let mid = busy.pixelsWide / 2
+                precondition(hasInk((mid - 14)..<mid) && hasInk(mid..<(mid + 14)), "Missing progress for \(title) in \(scheme)")
+                precondition(!hasInk(8..<(mid - 16)) && !hasInk((mid + 16)..<(busy.pixelsWide - 8)))
             }
             check("重新检查", loadingTitle: "检查中…")
             check("连接", loadingTitle: "检查中…")
@@ -3842,6 +3850,19 @@ enum SettingsRegression {
             host.layoutSubtreeIfNeeded()
             precondition(!window.isVisible && !NSApp.isActive)
         }
+        func close(_ trigger: SettingsChoiceAnchorView) async throws {
+            trigger.closeMenu()
+            // The session stays mounted through the last frame of its closing animation.
+            for _ in 0..<120 {
+                host.layoutSubtreeIfNeeded()
+                if !trigger.isMenuOpen && !descendants(host).contains(where: { $0 is NSHostingView<ModelPickerOverlay> }) {
+                    precondition(!window.isVisible && !NSApp.isActive)
+                    return
+                }
+                try await Task.sleep(for: .milliseconds(12))
+            }
+            preconditionFailure("Model menu failed to unmount")
+        }
         try await settle()
         guard let anchor = descendants(host).compactMap({ $0 as? SettingsChoiceAnchorView }).first else {
             fatalError("Missing model select")
@@ -3860,7 +3881,11 @@ enum SettingsRegression {
         let searchPoint = search.convert(CGPoint(x: search.bounds.midX, y: search.bounds.midY), to: nil)
         precondition(ActionArrowCursor.CursorView.cursor(at: searchPoint, in: window) == .iBeam)
         let rect = overlay.rootView.geometry.menuRect
-        let rowY = rect.minY + SettingsChoiceLayout.searchHeaderTotalHeight + SettingsChoiceLayout.rowHeight / 2
+        let expectedHeight = SettingsChoiceMenuPlacement.contentHeight(
+            optionCount: menu.results.count, searchable: true, menuRows: AgentMenuLayout.rows
+        )
+        precondition(rect.height == ceil(expectedHeight) && rect.width == anchor.bounds.width)
+        let rowY = rect.minY + SettingsChoiceLayout.searchHeaderTotalHeight + 4 + SettingsChoiceLayout.rowHeight / 2
         let rowPoint = overlay.convert(CGPoint(x: rect.midX, y: rowY), to: nil)
         let blankPoint = overlay.convert(CGPoint(x: rect.midX, y: rect.maxY - 12), to: nil)
         precondition(ActionArrowCursor.CursorView.cursor(at: rowPoint, in: window) == .arrow)
@@ -3876,15 +3901,13 @@ enum SettingsRegression {
         menu.choose("team/manual")
         precondition(menu.query.isEmpty && selected.last == "team/manual")
         menu.choose("saved")
-        anchor.closeMenu()
-        try await settle()
+        try await close(anchor)
         precondition(ActionArrowCursor.CursorView.cursor(at: blankPoint, in: window) == nil)
         precondition(!anchor.isMenuOpen && selected == ["recent-b", "recent-a", "team/manual"])
         anchor.openMenu()
         try await settle()
         precondition(calls == 2)
-        anchor.closeMenu()
-        try await settle()
+        try await close(anchor)
         for failure in [ModelDiscovery.Failure.missingKey, .http(404)] {
             let preset = ModelPickerMenu(selected: [], preset: ModelProviderPreset.find("openai"), apply: { _ in })
             await preset.refresh { throw failure }
@@ -3924,8 +3947,7 @@ enum SettingsRegression {
         precondition(dialog.cursor(at: CGPoint(x: 12, y: 12)) == .arrow)
         fallback.choose("MiniMax-M4")
         precondition(selected == [flash, "MiniMax-M4"])
-        trigger.closeMenu()
-        try await settle()
+        try await close(trigger)
         precondition(dialog.cursor(at: keyPoint) == .iBeam)
     }
 
@@ -4421,7 +4443,7 @@ enum SettingsRegression {
         p.pluginHotKeys["missing/main"] = key
         p.snippetHotKeys["missing"] = key
         p.quickActions.actions[0].shortcut = key
-        p.quickActions.actions[0].enabled = false
+        p.quickActions.enabled = false
         p.hiddenApplicationPaths.insert(path)
         p.applicationHotKeys[path] = key
         p.systemSettingHotKeys[pane] = key
@@ -5638,7 +5660,10 @@ enum SettingsRegression {
         root.displayIfNeeded()
         precondition(!window.isOpaque && window.backgroundColor.alphaComponent == 0)
         precondition(!root.isOpaque && (root.layer?.backgroundColor?.alpha ?? 0) == 0)
-        precondition(root.layer?.cornerRadius == 0, "Only the system window should round Settings corners")
+        precondition(root.layer?.cornerRadius == 0, "A second content clip would double the antialiased edge")
+        guard let frameLayer = root.superview?.layer else { preconditionFailure("Missing Settings window frame") }
+        precondition(frameLayer.masksToBounds && frameLayer.cornerRadius == LauncherLayout.shellCornerRadius
+                     && frameLayer.cornerCurve == .circular && window.hasShadow)
         precondition(detail.isOpaque && detail.layer?.isOpaque == true && detail.layer?.backgroundColor?.alpha == 1,
                      "Animating Settings controls need an opaque detail backing")
         precondition(split.splitView.dividerColor.alphaComponent == 1,
