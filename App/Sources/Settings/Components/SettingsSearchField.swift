@@ -108,10 +108,7 @@ struct SettingsPageSearch: View {
     @Binding var query: String
     let prompt: String
     let identifier: String
-    var alwaysExpanded = false
-    @State private var isOpen = false
-    @State private var inlineWidth: CGFloat?
-    private var expanded: Bool { alwaysExpanded || isOpen }
+    @State private var expanded = false
     @State private var isTriggerPressed = false
     @State private var owner = AppDialogWeakViewBox()
     @FocusState private var focused: Bool
@@ -133,19 +130,13 @@ struct SettingsPageSearch: View {
         return max(SettingsMetrics.searchFieldWidth, ceil(width) + 60)
     }
 
-    // Long translations share a fixed-width pane with both shortcut scope labels.
-    private var fieldPrompt: String {
-        guard let inlineWidth, inlineWidth < fieldWidth else { return prompt }
-        return L10n.text("搜索…")
-    }
-
     private func expand() { setExpanded(true) }
 
     private func setExpanded(_ value: Bool) {
-        guard !alwaysExpanded, expanded != value else { return }
+        guard expanded != value else { return }
         if value { isTriggerPressed = false }
         let animation: Animation? = reduceMotion ? nil : .snappy(duration: 0.25)
-        withAnimation(animation) { isOpen = value }
+        withAnimation(animation) { expanded = value }
     }
 
     private func collapse() {
@@ -165,7 +156,7 @@ struct SettingsPageSearch: View {
             if #available(macOS 26, *), useNativeLiquidGlass {
                 GlassEffectContainer {
                     surfaceContent(size: size)
-                        .frame(maxWidth: expanded ? fieldWidth : size, minHeight: size, maxHeight: size, alignment: .leading)
+                        .frame(width: expanded ? fieldWidth : size, height: size, alignment: .leading)
                         .clipShape(surfaceShape)
                         .glassEffect(expanded ? .regular : .regular.interactive(), in: surfaceShape)
                         .contentShape(.interaction, surfaceShape)
@@ -174,16 +165,13 @@ struct SettingsPageSearch: View {
                 }
             } else {
                 surfaceContent(size: size)
-                    .frame(maxWidth: expanded ? fieldWidth : size, minHeight: size, maxHeight: size, alignment: .leading)
+                    .frame(width: expanded ? fieldWidth : size, height: size, alignment: .leading)
                     .clipShape(surfaceShape)
                     .nativeGlassBackground(in: surfaceShape)
                     .contentShape(.interaction, surfaceShape)
                     .glassHoverFeedback(in: surfaceShape, illumination: !expanded, legacyOnly: true)
                     .buttonPressScale(isTriggerPressed && !expanded)
             }
-        }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-            if alwaysExpanded { inlineWidth = width }
         }
         #if DEBUG
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
@@ -192,13 +180,12 @@ struct SettingsPageSearch: View {
         #endif
         // A quick reopen can reuse the fading field without another onAppear.
         .task(id: expanded) {
-            guard !alwaysExpanded, expanded else { return }
+            guard expanded else { return }
             await Task.yield()
             guard !Task.isCancelled else { return }
             focused = true
         }
         .onChange(of: !focused && !hasFilter) { _, idle in
-            guard !alwaysExpanded else { return }
             // A Settings dialog covers the page and returns focus to this field when it closes.
             let dialogPresented = owner.view?.window?.contentView?.subviews.contains {
                 $0 is SettingsDialogOverlay
@@ -213,9 +200,9 @@ struct SettingsPageSearch: View {
     private func surfaceContent(size: CGFloat) -> some View {
         ZStack(alignment: .leading) {
             if expanded {
-                SettingsSearchField(query: $query, focus: $focused, placeholder: fieldPrompt,
-                                    identifier: identifier, accessibilityLabel: prompt, surface: .page)
-                    .frame(width: alwaysExpanded ? nil : fieldWidth)
+                SettingsSearchField(query: $query, focus: $focused, placeholder: prompt,
+                                    identifier: identifier, surface: .page)
+                    .frame(width: fieldWidth)
                     .background(AppDialogViewReader(box: owner).allowsHitTesting(false))
                     .onExitCommand(perform: collapse)
                     // AppKit keeps the editor as first responder when its window resigns key.

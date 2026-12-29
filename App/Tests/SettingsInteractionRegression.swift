@@ -664,6 +664,7 @@ enum SettingsInteractionRegression {
         let initialCount = app.settingsToast.presentationCount
         try await tab(.about, app, root)
         let actions: [SettingsTab: String] = [
+            .shortcuts: "shortcut-search-open",
             .apps: "command-search-open", .commands: "command-search-open",
             .quicklinks: "command-search-open", .shortcutAliases: "command-search-open",
             .extensions: "plugin-search-open", .snippets: "snippets-search-open",
@@ -736,8 +737,13 @@ enum SettingsInteractionRegression {
         guard let window = root.window, let frameView = root.superview else { throw Failure("Offscreen window") }
         let prompt = L10n.text("搜索指令或名称")
         var frames: [String: CGRect] = [:]
+        var mounted: SettingsPageScrollState?
         SettingsPageSearch.onSearchFrame = { frames[$0] = $1 }
-        defer { SettingsPageSearch.onSearchFrame = nil }
+        SettingsPageScrollState.didMount = { _, state in mounted = state }
+        defer {
+            SettingsPageSearch.onSearchFrame = nil
+            SettingsPageScrollState.didMount = nil
+        }
         func snapshot(_ name: String) throws {
             guard let directory = ProcessInfo.processInfo.environment["ASKY_SETTINGS_IMAGES"] else { return }
             frameView.layoutSubtreeIfNeeded()
@@ -777,32 +783,52 @@ enum SettingsInteractionRegression {
         }
         router.shortcutScope = .global
         for theme in ["light", "dark"] {
+            frames.removeAll()
             app.preferences.appearance = theme
             window.appearance = NSAppearance(named: theme == "dark" ? .darkAqua : .aqua)
             router.selectTab(.general)
             try await pause(300)
             try snapshot("general-" + theme)
             try await tab(.commands, app, root)
+            try await wait("Commands search trigger") { frames["command-search"]?.width == SettingsMetrics.controlHeight }
+            let trigger = frames["command-search"]
+            try snapshot("commands-collapsed-" + theme)
             try await click("command-search-open", root)
             try await pause(400)
             try snapshot("commands-" + theme)
             try await filter("剪贴")
             try await pause(160)
             try snapshot("commands-filtered-" + theme)
+            mounted = nil
             try await tab(.shortcuts, app, root)
             try await pause(300)
             try snapshot("shortcuts-" + theme)
             guard let scope = views(SettingsSolidSegmentedControlView.self, root).first(where: { isDisplayed($0) }),
-                  let sibling = frames["command-search"], let search = frames["shortcut-search"] else {
+                  let scroll = scope.enclosingScrollView, let state = mounted,
+                  let sibling = frames["command-search"], sibling.width == SettingsMetrics.searchFieldWidth,
+                  let trigger, frames["shortcut-search"] == trigger else {
                 throw Failure("Missing search geometry \(frames)")
             }
             let segment = scope.convert(scope.bounds, to: root)
-            let midY = root.isFlipped ? segment.midY : root.bounds.height - segment.midY
-            print("FIELDS \(theme) sibling=\(sibling) shortcuts=\(search) segment=\(segment) topMidY=\(midY)")
-            guard sibling.size == search.size, search.height == SettingsMetrics.controlHeight,
-                  search.width == SettingsMetrics.searchFieldWidth, abs(midY - search.midY) <= 0.5,
-                  abs(root.bounds.width - search.maxX - SettingsMetrics.contentHorizontalPadding) <= 0.5
-            else { throw Failure("Shortcut search and scope geometry") }
+            let title = state.compactTitleFrame
+            guard title.midY == 28, title.midY == trigger.midY, title.midY == sibling.midY,
+                  segment.minX == title.minX else { throw Failure("Shortcut title or scope alignment") }
+            func checkPinned(_ expected: CGRect) async throws {
+                for y: CGFloat in [160, 0] {
+                    scroll.contentView.scroll(to: CGPoint(x: 0, y: y))
+                    scroll.reflectScrolledClipView(scroll.contentView)
+                    try await pause(150)
+                    root.layoutSubtreeIfNeeded()
+                    guard scroll.contentView.bounds.minY == y, state.titleProgress == 1,
+                          state.compactTitleFrame == title, frames["shortcut-search"] == expected
+                    else { throw Failure("Shortcut header moved at \(y) pt: \(frames)") }
+                }
+            }
+            try await checkPinned(trigger)
+            try await click("shortcut-search-open", root)
+            try await wait("Shortcut field matching Commands") { frames["shortcut-search"] == sibling }
+            try await checkPinned(sibling)
+            print("FIELDS \(theme) trigger=\(trigger) expanded=\(sibling) title=\(title) segment=\(segment) scroll=160")
             let original = recorders().count
             guard original > 10 else { throw Failure("Global shortcut rows") }
             try await filter("剪贴")
@@ -832,7 +858,7 @@ enum SettingsInteractionRegression {
             guard aliases() == ["clipqa"] else { throw Failure("Custom alias") }
             _ = app.commandCoordinator.resetLauncherKeyword(for: "clipboard")
             try await wait("Alias reset") { empty() }
-            for (term, alias) in [("jiantie", "cb"), (" SW ", "sw"), ("CB", "cb"), ("aichat", "newchat"),
+            for (term, alias) in [("jiantie", "cb"), (" SW ", "sw"), ("CB", "cb"), ("newchat", "newchat"), ("aichat", "newchat"),
                                   ("menu", "menu"), ("math", "math"), ("unit", "unit"), ("fx", "fx"), ("calc", "calc")] {
                 try await filter(term)
                 guard aliases().contains(alias) else { throw Failure("Alias \(term) -> \(aliases())") }

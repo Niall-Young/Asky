@@ -24,20 +24,18 @@ struct ShortcutsSettingsView: View {
     var body: some View {
         @Bindable var router = app.settingsRouter
         let search = SettingsCommandSearch(query)
-        SettingsPageScaffold(tab: .shortcuts) {
+        SettingsPageScaffold(tab: .shortcuts,
+            search: .init(query: $query, prompt: L10n.text("搜索指令或名称"),
+                          identifier: "shortcut-search")) {
             SettingsForm(slideIndex: router.shortcutScope.rawValue) {
-                HStack(spacing: 0) {
-                    SettingsSegmentedControl(
-                        selection: $router.shortcutScope,
-                        options: ShortcutScope.allCases.map { ($0, $0.title) },
-                        identifier: "shortcut-scope",
-                        accessibilityLabel: SettingsTab.shortcuts.title
-                    )
-                    .fixedSize()
-                    Spacer(minLength: SettingsMetrics.rowSpacing)
-                    SettingsPageSearch(query: $query, prompt: L10n.text("搜索指令或名称"),
-                                       identifier: "shortcut-search", alwaysExpanded: true)
-                }
+                SettingsSegmentedControl(
+                    selection: $router.shortcutScope,
+                    options: ShortcutScope.allCases.map { ($0, $0.title) },
+                    identifier: "shortcut-scope",
+                    accessibilityLabel: SettingsTab.shortcuts.title
+                )
+                .fixedSize()
+                .frame(maxWidth: .infinity, alignment: .leading)
             } content: {
                 if router.shortcutScope == .global {
                     globalSections(search)

@@ -132,7 +132,7 @@ brew install --cask niall-young/asky/asky
 
 1. **唤起**　从菜单栏或按 `⌥Space` 打开搜索，输入应用名并按 `Return`。
 2. **授权**　「设置 › 系统权限」按开启状态分组。点击「去授权」，按需为自动粘贴和窗口管理开启辅助功能，为截图开启屏幕录制权限。
-3. **快捷键**　在「设置 › 快捷键」按功能名、指令别名或已绑定的按键搜索。切换全局和应用内快捷键时会保留搜索词。你可以录制组合键、双击修饰键或自定义指令别名。
+3. **快捷键**　在「设置 › 快捷键」点击右上角的放大镜，按功能名、指令别名或已绑定的按键搜索。切换全局和应用内快捷键时会保留搜索词。你可以录制组合键、双击修饰键或自定义指令别名。
 4. **AI（可选）**　在「设置 › 智能 › 模型配置」连接已登录的本机 CLI 或模型服务。
 
 设置窗口左上角的红色按钮用于关闭，黄色按钮可将窗口最小化到程序坞。点击绿色按钮可在标准高度和当前屏幕允许的最大高度之间切换，窗口宽度不变，也不会进入全屏。
@@ -356,7 +356,7 @@ Or download the DMG from [Releases](https://github.com/Niall-Young/Asky/releases
 
 1. **Launch** from the menu bar or press `⌥Space`, type an app name, and press `Return`.
 2. **Grant permissions** in Settings › System Permissions, where permissions are grouped by status. Click Grant Access as needed. Accessibility enables auto-paste and window management. Screen Recording enables capture.
-3. **Set shortcuts** in Settings › Shortcuts. Search by action name, command alias, or assigned keys. The query stays in place when you switch between global and in-app shortcuts. Record a key combination, double-tap a modifier, or customize command aliases.
+3. **Set shortcuts** in Settings › Shortcuts. Click the magnifying glass in the upper right to search by action name, command alias, or assigned keys. The query stays in place when you switch between global and in-app shortcuts. Record a key combination, double-tap a modifier, or customize command aliases.
 4. **Connect AI (optional)** in Settings › Intelligence › Model Configuration with a signed-in CLI or a model provider.
 
 In Settings, the red button closes the window and the yellow button minimizes it to the Dock. Click the green button to switch between the standard height and the maximum height available on the current display. The window stays the same width and never enters full screen.

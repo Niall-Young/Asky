@@ -5368,8 +5368,13 @@ enum SettingsRegression {
         // 6. Exercise the fixed-width native window at its default and minimum heights.
         precondition(SettingsPageLayout.headerHeight == 56 && SettingsMetrics.headerEdgeInset == 18)
         var searchButton: (id: String, frame: CGRect, expand: () -> Void)?
+        var searchFrame: CGRect?
         SettingsPageSearch.onSearchButton = { searchButton = ($0, $1, $2) }
-        defer { SettingsPageSearch.onSearchButton = nil }
+        SettingsPageSearch.onSearchFrame = { _, frame in searchFrame = frame }
+        defer {
+            SettingsPageSearch.onSearchButton = nil
+            SettingsPageSearch.onSearchFrame = nil
+        }
         let window = SettingsWindow.make(app: model)
         window.isReleasedWhenClosed = false
         window.contentView?.layoutSubtreeIfNeeded()
@@ -5385,6 +5390,7 @@ enum SettingsRegression {
         }
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         let searches: [SettingsTab: (String, String)] = [
+            .shortcuts: ("shortcut-search", L10n.text("搜索指令或名称")),
             .apps: ("command-search", L10n.text("搜索指令或名称")),
             .commands: ("command-search", L10n.text("搜索指令或名称")),
             .quicklinks: ("command-search", L10n.text("搜索指令或名称")),
@@ -5435,6 +5441,15 @@ enum SettingsRegression {
                 }
             }
             try await openSearch()
+            if id == "shortcut-search" || id == "command-search" {
+                let right = content.bounds.width - SettingsMetrics.headerEdgeInset
+                let collapsed = CGRect(x: right - 32, y: 12, width: 32, height: 32)
+                let expanded = CGRect(x: right - SettingsMetrics.searchFieldWidth, y: 12,
+                                      width: SettingsMetrics.searchFieldWidth, height: 32)
+                precondition(button.frame == collapsed, "Unexpected \(id) trigger \(button.frame)")
+                try await waitForSearch("exact \(id) frame \(expanded)") { searchFrame == expanded }
+                print("SEARCH \(id) button=\(button.frame) field=\(expanded)")
+            }
             guard let local = field(prompt), let sidebar = field(L10n.text("搜索设置…")) else {
                 preconditionFailure("Missing page or global search for \(id)")
             }
@@ -5448,7 +5463,7 @@ enum SettingsRegression {
             let sidebarCenter = SettingsMetrics.headerHeight + SettingsMetrics.controlHeight / 2
             precondition(abs(sidebarY - sidebarCenter) <= 1 && abs(localY - SettingsPageLayout.headerHeight / 2) <= 1,
                          "Search moved out of its header")
-            if id == "settings-page-search" {
+            if id == "settings-page-search" || id == "shortcut-search" {
                 guard let editor = local.currentEditor() else { preconditionFailure("Search did not gain focus") }
                 editor.insertText("no-page-matches-84729")
                 try await Task.sleep(for: .milliseconds(100))
@@ -5499,6 +5514,7 @@ enum SettingsRegression {
                 assertDetailFillsPane(split, window: window)
                 for tab in SettingsTab.allCases {
                     searchButton = nil
+                    searchFrame = nil
                     router.selectTab(tab)
                     try await Task.sleep(for: .milliseconds(snapshots ? 320 : 100))
                     content.layoutSubtreeIfNeeded()
