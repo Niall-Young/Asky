@@ -241,6 +241,7 @@ enum SettingsCellRegression {
         for scheme in [ColorScheme.light, .dark] {
             try await assertHeights(app, scheme)
             try await assertFeedbackLayout(app, scheme)
+            var folderPixels: [NSColor]?
             func capture(_ name: String, title label: String, _ row: some View,
                          rowWidth: CGFloat = width) async throws {
                 let bitmap = try await snapshot("icon-\(name)", scheme, row
@@ -280,6 +281,13 @@ enum SettingsCellRegression {
                     precondition(inkRows(bitmap, iconEnd..<title).isEmpty, "Icon extends into the title gap")
                     precondition(!inkRows(bitmap, title..<(title + 8)).isEmpty, "Title inset changed")
                 }
+                if name == "folder" || name == "deleted" {
+                    let pixels = (0..<bitmap.pixelsHigh).flatMap { y in
+                        (start..<iconEnd).map { x in bitmap.colorAt(x: x, y: y)! }
+                    }
+                    if name == "folder" { folderPixels = pixels }
+                    else { precondition(pixels == folderPixels, "Notes folders must share one glyph") }
+                }
                 let text = inkRows(bitmap, title..<(title + 120))
                 let referenceInk = inkRows(reference, 24..<144)
                 guard let top = icon.first, let bottom = icon.last, let first = text.first,
@@ -297,10 +305,9 @@ enum SettingsCellRegression {
             }
             let add = L10n.text("添加")
             try await capture("add", title: add, SettingsListAddRow(add) {})
-            for name in ["Notes", "Recently Deleted"] {
-                let deleted = DataAndMCPSettingsView.isRecentlyDeleted(name)
-                let row = Toggle(isOn: .constant(true)) { SettingsFolderLabel(title: name, deleted: deleted) }
-                try await capture(deleted ? "deleted" : "folder", title: name, row)
+            for (kind, name) in [("folder", "Notes"), ("deleted", "Recently Deleted"), ("deleted", "最近删除")] {
+                let row = Toggle(isOn: .constant(true)) { SettingsFolderLabel(title: name) }
+                try await capture(kind, title: name, row)
             }
             let directory = SettingsFolderLabel(title: String(repeating: "Long folder name / ", count: 20))
             let directoryImage = try await snapshot(nil, scheme, directory.settingsCardRow().frame(width: 260))

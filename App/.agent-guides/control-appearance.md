@@ -22,7 +22,7 @@ Use medium weight (500) for Settings module titles. Align section headings with 
 
 Keep Settings list search and filter controls outside the list card. In a section header, place the title on the left and the controls on the right.
 
-Use icon-only refresh actions in Settings. Use `SettingsPageIconAction` in page headers and `SettingsRefreshButton` in sections and rows. Preserve the full localized name in help and accessibility labels and show the refresh indicator while loading.
+Use icon-only refresh actions in Settings. Put page-wide refresh actions in the header with `SettingsPageIconAction`, 8 pt before search when both are present. Reserve `SettingsRefreshButton` for section and row actions. Preserve the full localized name in help and accessibility labels and show the refresh indicator while loading.
 
 In memory management, including archived records, never use red for Delete. Match the neutral Show in Finder icon and keep the deletion confirmation free of destructive tint.
 
@@ -44,7 +44,7 @@ Keep ordinary Settings toggles and configuration labels text-only. Preserve icon
 
 Keep the Settings window top edge fixed when restoring its standard height with the green button.
 
-Group Notes folders by account in section headers. Use `SettingsFolderLabel` for Notes, file search and skill directories on a single 56 pt row. Align the 16 pt MingCute folder, trash and add glyphs with the divider inset, without tiles or extra padding.
+Group Notes folders by account in section headers. Use `SettingsFolderLabel` for Notes, file search and skill directories on a single 56 pt row. Use the same 16 pt MingCute folder glyph for every folder, including Recently Deleted. Align folder and add glyphs with the divider inset, without tiles or extra padding. Keep trash glyphs for removal actions.
 
 In Settings lists, use `SettingsListGlyph` for leading monochrome icons, including add actions. Apply `.settingsListIcon()` to command artwork. Use `SettingsMetrics.listIconSpacing` between the icon and title so add rows and items share the same alignment.
 

@@ -647,7 +647,7 @@ enum SettingsInteractionRegression {
         try await clickZoom(expecting: initial)
     }
 
-    static func checkHeader(_ id: String, _ root: NSView) async throws {
+    static func checkHeader(_ id: String, _ root: NSView, trailingInset: CGFloat = 18) async throws {
         try await wait(id) { element(id, root) != nil }
         guard let control = element(id, root), let window = root.window else { throw Failure("Missing " + id) }
         let target: AnyObject = control
@@ -655,10 +655,10 @@ enum SettingsInteractionRegression {
         else { throw Failure("Disabled " + id) }
         let rect = window.convertFromScreen(frame)
         print("HEADER \(id) \(rect)")
-        if id == "permissions-refresh" || id.hasSuffix("-search-open") {
+        if id.hasSuffix("-refresh") || id.hasSuffix("-search-open") {
             guard rect.size == CGSize(width: 32, height: 32) else { throw Failure("Header icon button \(id) \(rect)") }
         }
-        guard abs(rect.maxX - window.frame.width + 18) <= 0.5,
+        guard abs(rect.maxX - window.frame.width + trailingInset) <= 0.5,
               abs(window.frame.height - rect.midY - 28) <= 0.5 else { throw Failure("Header alignment " + id) }
     }
 
@@ -1080,11 +1080,19 @@ enum SettingsInteractionRegression {
         ]
         try await click("settings-notes-folders", root)
         try await checkSubpageHeader(root)
-        guard DataAndMCPSettingsView.isRecentlyDeleted("Recently Deleted"),
-              DataAndMCPSettingsView.isRecentlyDeleted("最近删除"),
-              !DataAndMCPSettingsView.isRecentlyDeleted("Work / Recently Deleted"),
-              !DataAndMCPSettingsView.isRecentlyDeleted("Notes")
-        else { throw Failure("Notes folder glyphs") }
+        try await checkHeader("notes-folders-refresh", root, trailingInset: 18 + 32 + 8)
+        try await checkHeader("notes-folders-search-open", root)
+        try await click("notes-folders-search-open", root)
+        for (term, count) in [("Deleted", 1), ("iCloud", 2)] {
+            try await type(term, placeholder: L10n.text("搜索…"), in: root)
+            try await wait("Notes folders matching " + term) {
+                views(NSSwitch.self, root).filter { isDisplayed($0) }.count == count
+            }
+        }
+        try await click("notes-folders-search-clear", root)
+        try await wait("All Notes folders restored") {
+            views(NSSwitch.self, root).filter { isDisplayed($0) }.count == 3
+        }
         try await click("settings-subpage-back", root)
         app.settings.notesFolders = savedFolders
         app.settings.enabledSources = sources

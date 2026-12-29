@@ -332,14 +332,15 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
             .overlay(alignment: .top) {
                 HStack(spacing: 0) {
                     headerSlot
-                    if let search {
-                        search
-                    } else if let iconAction {
+                    if let iconAction {
                         headerButton(iconAction)
                             .disabled(iconAction.isDisabled || iconAction.isLoading)
                             .help(iconAction.title)
                             .accessibilityLabel(iconAction.title)
                             .accessibilityIdentifier(iconAction.identifier)
+                    }
+                    if let search {
+                        search.padding(.leading, iconAction == nil ? 0 : 8)
                     }
                     SettingsTitlebarDragArea().frame(width: SettingsMetrics.headerEdgeInset)
                 }

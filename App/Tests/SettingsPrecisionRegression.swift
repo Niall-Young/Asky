@@ -14,19 +14,19 @@ extension SettingsInteractionRegression {
 
         var body: some View {
             VStack(spacing: 0) {
-                SettingsPageScaffold(iconAction: PermissionSettingsView.refreshButton(loading: false, disabled: false) {}) {
-                    Text(SettingsTab.permissions.title)
-                        .font(.system(size: 16, weight: .medium))
-                        .padding(.leading, 24)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                SettingsPageScaffold(
+                    search: .init(query: .constant(""), prompt: L10n.text("搜索…"), identifier: "notes-folders-search"),
+                    iconAction: DataAndMCPSettingsView.foldersRefreshButton(loading: false) {}
+                ) {
+                    SettingsSubpageHeader(title: L10n.text("授权的备忘录文件夹"), onBack: {})
                 } content: { Color.clear }
                 .frame(height: 56)
                 VStack(spacing: 16) {
                     section {
-                        NotesFoldersHeader(connected: true, loading: false) {}
+                        Text("iCloud")
                     } rows: {
                         Toggle(isOn: .constant(true)) {
-                            SettingsListLabel(symbol: "folder", title: L10n.text("备忘录"))
+                            SettingsFolderLabel(title: L10n.text("备忘录"))
                         }
                         .toggleStyle(.settingsSwitch)
                         .settingsCardRow()
@@ -45,7 +45,7 @@ extension SettingsInteractionRegression {
                             SettingsListAddRow {}.settingsCardRow()
                             SettingsCardDivider()
                             HStack {
-                                SettingsListLabel(symbol: "folder", title: "~/Documents/Skills")
+                                SettingsFolderLabel(title: "~/Documents/Skills")
                                 Spacer()
                                 SettingsIconButton(systemImage: "trash") {}.settingsTrailingIcon()
                             }
@@ -195,10 +195,10 @@ extension SettingsInteractionRegression {
         }
         let base: CGFloat = alias.midX > 520 ? 520 : 0
         let center = base + 472
-        let arrow = try ink(CGRect(x: center - 12, y: 312, width: 24, height: 32))
-        let trash = try ink(CGRect(x: center - 12, y: 368, width: 24, height: 32))
-        let notes = try ink(CGRect(x: center - 12, y: 57, width: 24, height: 26))
-        let tools = try ink(CGRect(x: center - 12, y: 165, width: 24, height: 26))
+        let arrow = try ink(CGRect(x: center - 12, y: 304, width: 24, height: 32))
+        let trash = try ink(CGRect(x: center - 12, y: 360, width: 24, height: 32))
+        let notes = try ink(CGRect(x: base + 436, y: 18, width: 20, height: 20))
+        let tools = try ink(CGRect(x: center - 12, y: 157, width: 24, height: 26))
         let name = try ink(CGRect(x: alias.minX, y: shortcut.midY - 10, width: alias.width, height: 20))
         let hotkey = try ink(shortcut.insetBy(dx: 2, dy: 6))
         func strongestRed(_ box: CGRect) -> CGFloat {
@@ -207,11 +207,12 @@ extension SettingsInteractionRegression {
             }
             return base == 0 ? pixels.min()! : pixels.max()!
         }
-        let divider = try ink(CGRect(x: center - 28, y: 353, width: 38, height: 6), threshold: 0.025)
+        let divider = try ink(CGRect(x: center - 28, y: 345, width: 38, height: 6), threshold: 0.025)
         let colors = (strongestRed(name), strongestRed(hotkey))
         print("INK arrow=\(arrow) trash=\(trash) divider=\(divider) notes=\(notes) tools=\(tools) alias=\(name) hotkey=\(hotkey) red=\(colors)")
         guard abs(divider.maxX - center - 8) <= 0.5, abs(colors.0 - colors.1) <= 0.05,
-              [arrow, trash, notes, tools].allSatisfy({ abs($0.midX - center) <= 0.5 }),
+              abs(notes.midX - base - 446) <= 0.5, abs(notes.midY - 28) <= 0.5,
+              [arrow, trash, tools].allSatisfy({ abs($0.midX - center) <= 0.5 }),
               abs(arrow.midX - trash.midX) <= 0.5, abs(name.midY - hotkey.midY) <= 0.5,
               abs(name.height - hotkey.height) <= 1 else { throw Failure("Trailing icons or placeholder ink") }
     }

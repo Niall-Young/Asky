@@ -224,10 +224,9 @@ struct SettingsListLabel: View {
 
 struct SettingsFolderLabel: View {
     let title: String
-    var deleted = false
 
     var body: some View {
-        SettingsListLabel(symbol: deleted ? "trash" : "folder", title: title)
+        SettingsListLabel(symbol: "folder", title: title)
             .fileNameLineLimit(1)
     }
 }

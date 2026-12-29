@@ -22,31 +22,11 @@ func mcpServerSummary(enabled: Bool, status: ExternalMCPServerStatus, authorizin
     }
 }
 
-struct NotesFoldersHeader: View {
-    var account = ""
-    var showsAction = true
-    let connected: Bool
-    let loading: Bool
-    let action: () -> Void
-
-    var body: some View {
-        SettingsListHeader(title: account.isEmpty ? L10n.text("授权的备忘录文件夹") : account) {
-            if showsAction && connected {
-                SettingsRefreshButton(isLoading: loading, action: action)
-                    .accessibilityLabel(L10n.text("刷新文件夹"))
-                    .settingsTrailingIcon()
-            } else if showsAction {
-                SettingsButton(L10n.text("连接"), systemImage: "link", isLoading: loading, action: action)
-                    .accessibilityLabel(L10n.text("连接备忘录"))
-            }
-        }
-    }
-}
-
 /// Data sources and MCP share the connection editors.
 struct DataAndMCPSettingsView: View {
     @Bindable var app: AppModel
     @State private var availableFolders: [NotesFolder] = []
+    @State private var folderQuery = ""
     @State private var loadingFolders = false
     @State private var foldersLoaded = false
 
@@ -264,7 +244,10 @@ struct DataAndMCPSettingsView: View {
     }
 
     private var displayedFolders: [NotesFolder] {
-        availableFolders + app.settings.notesFolders.filter { !availableFolders.contains($0) }
+        let folders = availableFolders + app.settings.notesFolders.filter { !availableFolders.contains($0) }
+        let term = folderQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return folders }
+        return folders.filter { $0.account.localizedStandardContains(term) || $0.folder.localizedStandardContains(term) }
     }
 
     private func connectNotes(enableSource: Bool = true, userInitiated: Bool = false) async {
@@ -308,26 +291,38 @@ struct DataAndMCPSettingsView: View {
         }
     }
 
+    static func foldersRefreshButton(loading: Bool, action: @escaping () -> Void) -> SettingsPageIconAction {
+        SettingsPageIconAction(image: Image(mingCute: "arrow.clockwise"), title: L10n.text("刷新文件夹"),
+                               identifier: "notes-folders-refresh", isLoading: loading, action: action)
+    }
+
     private var notesFoldersSubpage: some View {
-        SettingsPageScaffold {
-            SettingsSubpageHeader(
-                title: NSLocalizedString("授权的备忘录文件夹", comment: ""),
-                onBack: {
-                    if !app.settingsRouter.dataAndMCPPath.isEmpty {
-                        app.settingsRouter.dataAndMCPPath.removeLast()
-                    }
-                }
-            )
+        let title = L10n.text("授权的备忘录文件夹")
+        let refresh = Self.foldersRefreshButton(loading: loadingFolders) {
+            Task { await connectNotes(userInitiated: true) }
+        }
+        return SettingsPageScaffold(
+            search: isNotesConnected ? .init(query: $folderQuery, prompt: L10n.text("搜索…"),
+                                              identifier: "notes-folders-search") : nil,
+            iconAction: isNotesConnected ? refresh : nil
+        ) {
+            SettingsSubpageHeader(title: title, onBack: back)
         } content: {
             SettingsForm {
                 let groups = Dictionary(grouping: displayedFolders, by: \.account)
                 let accounts = groups.keys.sorted()
                 if accounts.isEmpty {
                     Section {
-                        Text(NSLocalizedString(foldersLoaded ? "未找到文件夹" : "尚未连接备忘录", comment: ""))
+                        Text(isNotesConnected ? L10n.text("未找到文件夹") : L10n.text("尚未连接备忘录"))
                             .foregroundStyle(ThemeColor.kTextSubtle)
                     } header: {
-                        notesHeader(account: "", showsAction: true)
+                        SettingsListHeader(title: title) {
+                            if !isNotesConnected {
+                                SettingsButton(L10n.text("连接"), systemImage: "link", isLoading: loadingFolders,
+                                               action: refresh.action)
+                                    .accessibilityLabel(L10n.text("连接备忘录"))
+                            }
+                        }
                     }
                 }
                 ForEach(accounts, id: \.self) { account in
@@ -341,7 +336,7 @@ struct DataAndMCPSettingsView: View {
                                 }
                             )) {
                                 HStack(spacing: 8) {
-                                    SettingsFolderLabel(title: folder.folder, deleted: Self.isRecentlyDeleted(folder.folder))
+                                    SettingsFolderLabel(title: folder.folder)
                                     if foldersLoaded && !availableFolders.contains(folder) {
                                         SettingsStatusBadge(title: NSLocalizedString("未找到", comment: ""),
                                                             tone: .warning, placement: .inline)
@@ -354,29 +349,17 @@ struct DataAndMCPSettingsView: View {
                             .accessibilityLabel([account, folder.folder].filter { !$0.isEmpty }.joined(separator: " › "))
                         }
                     } header: {
-                        notesHeader(account: account, showsAction: account == accounts.first)
+                        Text(account.isEmpty ? title : account).lineLimit(1)
                     }
                 }
             }
         }
+        .onDisappear { folderQuery = "" }
         .task {
             if !foldersLoaded && !app.settings.notesFolders.isEmpty && app.settings.enabledSources.contains(.notes) {
                 await connectNotes(enableSource: false)
             }
         }
-    }
-
-    // Notes exposes the full folder path but no trash role. Match only root names.
-    static func isRecentlyDeleted(_ name: String) -> Bool {
-        ["recently deleted", "最近删除", "最近刪除", "最近削除した項目", "최근 삭제된 항목",
-         "suppressions récentes", "eliminado recientemente", "apagadas recentemente"].contains(name.lowercased())
-    }
-
-    private func notesHeader(account: String, showsAction: Bool) -> some View {
-        NotesFoldersHeader(account: account, showsAction: showsAction, connected: isNotesConnected, loading: loadingFolders) {
-            Task { await connectNotes(userInitiated: true) }
-        }
-        .lineLimit(1)
     }
 
     static func sourceIcon(_ source: DataSourceID) -> some View {
