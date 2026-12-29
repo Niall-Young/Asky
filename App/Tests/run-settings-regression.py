@@ -11,7 +11,7 @@ import shutil
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
-if any(mode in sys.argv for mode in ("--form-polish", "--launcher-visuals", "--settings-scroll-samples")) and "--script-commands" not in sys.argv:
+if any(mode in sys.argv for mode in ("--action-menus", "--form-polish", "--launcher-visuals", "--settings-scroll-samples")) and "--script-commands" not in sys.argv:
     sys.argv.append("--script-commands")
 derived_data = Path(os.environ.get("ASKY_DERIVED_DATA", os.environ.get("KULAHERE_DERIVED_DATA", root / "build/DerivedData")))
 products = derived_data / "Build/Products/Debug"
@@ -58,6 +58,8 @@ command += link_args
 output = root / "build/FormPolish" if "--form-polish" in sys.argv else root / "build"
 if "--settings-scroll-samples" in sys.argv:
     output = root / "build/SettingsScroll"
+if "--action-menus" in sys.argv:
+    output = root / "build/ActionMenus"
 output.mkdir(parents=True, exist_ok=True)
 binary = output / "settings-regression"
 command += ["-lsqlite3", "-lcurl", "-lxml2", "-o", str(binary)]
@@ -96,7 +98,7 @@ if "--settings-interactions" in sys.argv:
                            SWIFT_BACKTRACE="enable=no")
         subprocess.run([str(executable), *sys.argv[1:], "-AppleLanguages", "(zh-Hans)"],
                        env=environment, cwd=home, check=True, timeout=900)
-elif any(flag in sys.argv for flag in ("--permission-rows", "--cell-layout", "--toast", "--architecture", "--module-title-collapse", "--command-rows")):
+elif any(flag in sys.argv for flag in ("--model-check-only", "--dialog-surfaces", "--permission-rows", "--cell-layout", "--toast", "--architecture", "--module-title-collapse", "--command-rows")):
     with tempfile.TemporaryDirectory(prefix="asky-settings-rows-") as home:
         environment.update(HOME=home, ASKY_ISOLATED_CREDENTIALS="1", CFFIXED_USER_HOME=home, TMPDIR=home + "/",
                            XDG_CACHE_HOME=home, SWIFT_BACKTRACE="enable=no")

@@ -15,6 +15,12 @@ enum ScriptCommandsRegression {
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
         precondition(app.keychain.isIsolated)
+        if CommandLine.arguments.contains("--action-menus") {
+            try await actionMenus(app, target: URL(filePath: ProcessInfo.processInfo.environment["ASKY_SCRIPT_IMAGES"]!))
+            precondition(Keychain.systemOperationCount == 0 && !NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
+            print("PASS offscreen action menus, system Keychain operations=0")
+            return
+        }
         if CommandLine.arguments.contains("--settings-scroll-samples") {
             NSApp.finishLaunching()
             let target = URL(filePath: ProcessInfo.processInfo.environment["ASKY_SCRIPT_IMAGES"]!)

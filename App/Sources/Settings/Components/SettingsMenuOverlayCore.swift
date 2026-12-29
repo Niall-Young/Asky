@@ -5,7 +5,7 @@ import Theme
 enum SettingsChoiceLayout {
     static let triggerHeight: CGFloat = 32
     static let triggerCornerRadius: CGFloat = 8
-    static let menuCornerRadius: CGFloat = 14
+    static let menuCornerRadius = rowCornerRadius + menuPadding
     static let menuPadding: CGFloat = 6
     static let rowSpacing: CGFloat = 2
     static let rowHeight: CGFloat = 32

@@ -296,7 +296,7 @@ extension ScriptCommandsRegression {
             anchor.openMenu()
             let overlay = try await waitFor("More") { SettingsMoreMenuPresenter.shared.activeOverlay }
             guard let entry = overlay.model.entries.first(where: {
-                if case .action(let name, _, _, _) = $0.kind { return name == title }
+                if case .action(let name, _, _) = $0.kind { return name == title }
                 return false
             }) else { fatalError("Missing \(title)") }
             overlay.model.onInvoke(entry.id)

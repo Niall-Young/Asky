@@ -474,7 +474,7 @@ struct PluginExtensionSettingsView: View {
                                  actionIcon: .asset("GitHubMark")) { _ = ToolService.openLauncherURL(url) })
         }
         items.append(.divider)
-        items.append(.action(label("卸载"), icon: "trash", destructive: true) {
+        items.append(.action(label("卸载"), icon: "trash") {
             perform("卸载插件", completion: "插件已卸载", clearUpdateID: plugin.id) { try await manager.uninstall(plugin.id) }
         })
         return SettingsRowActions(items: items).disabled(busy)

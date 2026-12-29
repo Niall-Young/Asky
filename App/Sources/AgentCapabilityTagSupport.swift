@@ -535,50 +535,33 @@ struct ComposerCapabilityMentionMenu: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: SettingsChoiceLayout.menuCornerRadius, style: .continuous)
 
-        ScrollViewReader { proxy in
-            AskyScrollView(.vertical) {
-                VStack(spacing: Layout.rowSpacing) {
-                    ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
-                        Button {
-                            onSelect(option)
-                        } label: {
-                            HStack(spacing: Layout.iconSpacing) {
-                                CapabilityLogo(tag: option.makeTag(), size: Layout.iconSlotWidth)
-                                Text(option.title)
-                                    .font(Layout.rowFont)
-                                    .foregroundStyle(ThemeColor.kText)
-                                    .lineLimit(1)
+        ActionMenuRows {
+            ScrollViewReader { proxy in
+                AskyScrollView(.vertical) {
+                    VStack(spacing: Layout.rowSpacing) {
+                        ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
+                            ActionMenuButton(title: option.title, icon: .capability(option.makeTag()),
+                                             highlighted: index == selectedIndex, tracksHover: false) {
+                                onSelect(option)
                             }
-                            .padding(.horizontal, Layout.rowHorizontalPadding)
-                            .frame(maxWidth: .infinity, minHeight: Layout.rowHeight, alignment: .leading)
-                            .background {
-                                if index == selectedIndex {
-                                    RoundedRectangle(cornerRadius: SettingsChoiceLayout.rowCornerRadius, style: .continuous)
-                                        .fill(ThemeColor.kInteractionHover)
-                                }
-                            }
-                            .contentShape(Rectangle())
+                            .accessibilityHint(option.subtitle)
+                            .accessibilityAddTraits(index == selectedIndex ? .isSelected : [])
+                            .onHover { if $0, hoverGate.allowsHover() { selectedIndex = index } }
+                            .id(option.id)
                         }
-                        .buttonStyle(.pressless)
-                        .accessibilityLabel(option.title)
-                        .accessibilityHint(option.subtitle)
-                        .accessibilityAddTraits(index == selectedIndex ? .isSelected : [])
-                        .onHover { if $0, hoverGate.allowsHover() { selectedIndex = index } }
-                        .id(option.id)
                     }
                 }
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .onChange(of: scrollRevision) { _, _ in
-                if options.indices.contains(selectedIndex) { proxy.scrollTo(options[selectedIndex].id) }
-            }
-            .onChange(of: options.map(\.id)) { _, ids in
-                // Rows appearing or moving under a resting pointer are not pointer movement.
-                hoverGate.reset()
-                if let first = ids.first { proxy.scrollTo(first, anchor: .top) }
+                .scrollBounceBehavior(.basedOnSize)
+                .onChange(of: scrollRevision) { _, _ in
+                    if options.indices.contains(selectedIndex) { proxy.scrollTo(options[selectedIndex].id) }
+                }
+                .onChange(of: options.map(\.id)) { _, ids in
+                    // Rows appearing or moving under a resting pointer are not pointer movement.
+                    hoverGate.reset()
+                    if let first = ids.first { proxy.scrollTo(first, anchor: .top) }
+                }
             }
         }
-        .padding(Layout.padding)
         .frame(width: Layout.width, height: Self.height(for: options.count))
         .actionArrowCursor()
         .clipShape(shape)

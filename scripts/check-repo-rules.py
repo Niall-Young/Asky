@@ -946,6 +946,62 @@ def check_sent_card_invariants(root: Path) -> list[str]:
     return errors
 
 
+def check_neutral_action_menus(root: Path) -> list[str]:
+    """E44: Keep action controls neutral and route custom action lists through shared rows."""
+    errors = []
+    destructive = re.compile(r'\brole\s*:\s*(?:[\w.]+\s*)?\.\s*destructive\b|'
+                             r'\bdestructive\s*:\s*true\b|\.hasDestructiveAction\s*=(?!=)(?!\s*false\b)')
+    red = re.compile(r'\b(?:k(?:Text|Icon|Background)Negative|systemRed)\b|\.\s*red\b')
+    removal = re.compile(r'trash|delet|remov|clear|reset|unbind|disconnect|uninstall|删除|移除|清[空除]|重置|解绑|断开连接|卸载', re.I)
+    control = re.compile(r'\b(?:\w*Button|Menu|Label|Image|Text|\w*MenuItem|\w*MenuRow)\s*'
+                         r'(?:\.init\s*)?(?=[({])|\.\s*action\s*(?=[({])')
+    menu = re.compile(r'\b(?:struct|func|var)\s+\w*(?:Menu(?:Row|Item|Button|Content|List)?|'
+                      r'(?:More|Actions?)Popover(?:Row|Item)?)(?:View)?\b[^{}\n]*\{|'
+                      r'\.popover\s*\([^{}]*\)\s*\{', re.I)
+    shared = re.compile(r'\b(?:ActionMenuButton|MoreActionRowLabel|SettingsRowActions|SettingsMoreMenu|'
+                        r'SettingsChoice|SettingsChoiceRowButtonStyle)\b')
+    sources = root / 'App/Sources'
+    for path in sorted(sources.rglob('*.swift')):
+        source = path.read_text(encoding='utf-8')
+        code = _swift_code(source)
+        rel = path.relative_to(root)
+
+        def fail(at, message):
+            errors.append(_runtime_error(rel, code, at, '[E44] ' + message))
+
+        for match in destructive.finditer(code):
+            fail(match.start(), 'Remove destructive button roles and AppKit tint flags. Keep confirmation and cancellation.')
+        if red.search(code) and removal.search(source):
+            labels = _swift_strip_comments(source)
+            for call in control.finditer(code):
+                end = _scroll_call_end(code, call.end())
+                label = re.match(r'\s*label\s*:\s*\{', code[end:])
+                if label:
+                    end = _skip_balanced(code, end + label.end() - 1, '{', '}')
+                if not removal.search(labels[call.start():end] + _extract_modifier_chain(labels, end)):
+                    continue
+                paint = code[call.start():end] + _extract_modifier_chain(code, end)
+                if red.search(paint):
+                    fail(call.start(), 'Use neutral ink and background for removal controls.')
+        for _, body, start in _find_type_body(code, re.compile(r'\bActionMenuRows\s*(?:\([^{}]*\))?\s*\{')):
+            if re.search(r'\bButton\s*[({]|\.onTapGesture\b', body):
+                fail(start, 'Use ActionMenuButton inside ActionMenuRows.')
+        for declaration, body, start in _find_type_body(code, menu):
+            if 'SettingsMoreMenuPresenter.shared.present(' in body and 'struct SettingsMoreMenu:' in declaration.group():
+                continue  # The shared trigger hosts the actual rows in a window overlay.
+            # Native context menus and content previews do not draw custom action rows.
+            if re.search(r'\bButton\s*[({]|\.onTapGesture\b', body) and not shared.search(body) and (
+                    re.search(r'\b(?:Lazy)?[HV]Stack\b|\.padding\b|\.onHover\b', body)
+                    or re.search(r'Menu(?:Row|Item)', declaration.group(), re.I)):
+                fail(start, 'Use ActionMenuRows and ActionMenuButton for custom actions, or SettingsRowActions.')
+        row_types = re.compile(r'\bstruct\s+(?:MoreActionRowLabel|ActionMenuButton|SettingsRowActionButton)\s*:[^{]*\{')
+        for _, body, start in _find_type_body(code, row_types):
+            conditional = re.search(r'\.foreground(?:Style|Color)\s*\([^)]*\?', body)
+            if red.search(body) or conditional:
+                fail(start, 'Do not override the shared action foreground for individual operations.')
+    return errors
+
+
 def check_more_actions_menu_invariants(root: Path) -> list[str]:
     """Rule E16: Expanded menu rows have icons. Form and right-side actions are text-only.
 
@@ -960,7 +1016,7 @@ def check_more_actions_menu_invariants(root: Path) -> list[str]:
         (app_sources / 'LauncherActions.swift', re.compile(r'\bstruct\s+MoreActionRowLabel\s*:[^{]*\{'), 'MoreActionRowLabel'),
         (app_sources / 'LauncherActions.swift', re.compile(r'\bstruct\s+LauncherActionsMenu\s*:[^{]*\{'), 'LauncherActionsMenu'),
         (app_sources / 'ClipboardWindow.swift', re.compile(r'\bstruct\s+ClipboardActionsMenu\s*:[^{]*\{'), 'ClipboardActionsMenu'),
-        (app_sources / 'Settings/Components/SettingsMoreMenu.swift', re.compile(r'\bstruct\s+SettingsMoreMenuRowView\s*:[^{]*\{'), 'SettingsMoreMenuRowView'),
+        (app_sources / 'LauncherActions.swift', re.compile(r'\bstruct\s+ActionMenuButton\s*:[^{]*\{'), 'ActionMenuButton'),
         (app_sources / 'ContentPreviewWindow.swift', re.compile(r'\bprivate\s+var\s+menu\s*:\s*some\s+View\s*\{'), 'PreviewActionBar.menu'),
     ]
     hstack_re = re.compile(r'\bHStack(?:\s*\([^)]*\))?\s*\{')
@@ -3384,6 +3440,7 @@ def run_all_checks(root: Path) -> list[str]:
         check_liquid_glass_morphing_invariants,
         check_sent_card_invariants,
         check_more_actions_menu_invariants,
+        check_neutral_action_menus,
         check_shortcut_coordination_invariants,
         check_window_and_dialog_invariants,
         check_concurrency_and_plist_safety,
@@ -3424,7 +3481,7 @@ def main() -> int:
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
-    print('PASS: all repository rule checks passed (E1-E43)')
+    print('PASS: all repository rule checks passed (E1-E44)')
     return 0
 
 

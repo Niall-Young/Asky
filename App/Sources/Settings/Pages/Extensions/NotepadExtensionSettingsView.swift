@@ -40,7 +40,7 @@ struct NotepadExtensionSettingsView: View {
 
                 Section(L10n.text("笔记数据", table: .notepad)) {
                     LabeledContent(L10n.text("已保存笔记", table: .notepad)) {
-                        SettingsButton(L10n.text("清空全部笔记", table: .notepad), role: .destructive) {
+                        SettingsButton(L10n.text("清空全部笔记", table: .notepad)) {
                             confirmClearAllNotes()
                         }
                         .disabled(noteCount == 0)
@@ -60,7 +60,7 @@ struct NotepadExtensionSettingsView: View {
             let alert = AppDialog.make()
             alert.messageText = L10n.text("清空全部笔记", table: .notepad)
             alert.informativeText = L10n.format("确定要清空全部 %d 篇笔记吗？此操作无法撤销", table: .notepad, count)
-            alert.addButton(withTitle: L10n.text("清空", table: .notepad)).hasDestructiveAction = true
+            alert.addButton(withTitle: L10n.text("清空", table: .notepad))
             alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
             guard await AppDialog.present(alert, for: window) == .alertFirstButtonReturn else { return }
             guard app.notepadModel.clearAllNotes() else {

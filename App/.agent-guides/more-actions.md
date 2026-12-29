@@ -2,7 +2,7 @@
 description: Use when adding or changing action buttons, rich content controls or a “更多” (More) actions menu.
 ---
 
-Keep action buttons and menu labels neutral, including Delete. Never tint them red.
+E44 requires neutral icons and labels for every action, including Delete, Remove, Clear, Reset and Unbind. Keep their confirmations neutral too. Never use red, a destructive button role or an AppKit destructive tint for these controls.
 
 For tables and other rich content blocks, use `ChatRichBlockActionBar` with Preview when useful and Copy. Hide Preview inside a preview window. A successful copy briefly shows a checkmark and the localized “复制成功” toast. Put CSV and PNG export in the preview’s More menu.
 
@@ -16,7 +16,7 @@ Use `SettingsRowActions` throughout Settings. Count only enabled actions, ignori
 
 Use `LauncherActionLabel` (36 pt height) with text and shortcut only—never a leading icon—for all footer buttons (including primary actions beside “更多” such as Open, Paste/Copy and Full Screen, form buttons such as Cancel/Exit, right-side direct actions, and the collapsed “更多” trigger), while the bottom-left slot holds the 36 × 36 circular `line.2.horizontal` app menu (`LauncherAppMenuTriggerPlaceholder`).
 
-Use `MoreActionRowLabel` for expanded Launcher, Clipboard and Content Preview menu rows. Keep the icon on the left and shortcuts right-aligned. Settings menu rows keep their own compact layout with leading icons.
+Build custom action lists with `ActionMenuRows` and `ActionMenuButton`. The shared `MoreActionRowLabel` centers each glyph in a 16 × 16 pt slot and uses the same neutral foreground as the title. Dim the entire disabled row. Keep shortcuts right-aligned and use compact Settings metrics in Settings. The surface radius equals the row radius plus the shared inset. Run `python3 App/Tests/run-settings-regression.py --action-menus --preview-legacy-material` after a Debug build to check alignment, hover and color offscreen.
 
 In expanded Launcher, Clipboard and Content Preview menus, show the target application’s logo for actions such as pasting into a captured app, opening a file or URL in its handler, or revealing in Finder. Use the captured `.appImage` or let AppKit resolve the application icon without a missing-image branch.
 

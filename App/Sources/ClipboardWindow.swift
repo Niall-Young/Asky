@@ -1190,7 +1190,6 @@ final class ClipboardController {
         alert.messageText = NSLocalizedString("清空全部剪贴板历史？", tableName: "Clipboard", comment: "")
         alert.informativeText = NSLocalizedString("所有剪贴板历史都将被删除，且无法恢复。原始文件不会被删除", tableName: "Clipboard", comment: "")
         let confirm = alert.addButton(withTitle: NSLocalizedString("清空全部", tableName: "Clipboard", comment: ""))
-        confirm.hasDestructiveAction = true
         confirm.keyEquivalent = "\r"
         alert.addButton(withTitle: NSLocalizedString("取消", comment: "")).keyEquivalent = "\u{1b}"
         return alert
@@ -1437,32 +1436,22 @@ private struct ClipboardMorphingActions: View {
 
 private struct ClipboardActionsMenu: View {
     @Bindable var controller: ClipboardController
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        VStack(spacing: 4) {
+        ActionMenuRows(spacing: 4) {
             if controller.menuActionKinds.isEmpty { MoreActionsEmptyRow() }
             ForEach(Array(controller.menuActionKinds.enumerated()), id: \.offset) { index, kind in
-                Button { controller.performSelectedAction(index) } label: {
-                    MoreActionRowLabel(
-                        icon: kind.actionIcon(destinationIcon: controller.pasteDestination?.icon),
-                        title: kind.localizedTitle,
-                        shortcut: kind.shortcut.map { controller.shortcutPreferences.shortcut($0).label }
-                    )
-                    .foregroundStyle(ThemeColor.kText)
-                }
-                .buttonStyle(.pressless)
-                .background(controller.actionSelection == index ? ThemeColor.kInteractionHover.color(for: scheme) : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 10))
-                .focusable(false)
+                ActionMenuButton(title: kind.localizedTitle,
+                                 icon: kind.actionIcon(destinationIcon: controller.pasteDestination?.icon),
+                                 highlighted: controller.actionSelection == index, tracksHover: false,
+                                 shortcut: kind.shortcut.map { controller.shortcutPreferences.shortcut($0).label },
+                                 minimumGap: 8) { controller.performSelectedAction(index) }
                 .background(MoreActionPointer(index: index, selection: $controller.actionSelection))
                 .id(MoreActionsRowID(index))
                 .accessibilityIdentifier("clipboard-action-\(index)")
                 .accessibilityAddTraits(controller.actionSelection == index ? .isSelected : [])
             }
         }
-        .padding([.top, .horizontal], 8)
-        .padding(.bottom, 6)
         .foregroundStyle(ThemeColor.kText)
         .accessibilityIdentifier("clipboard-actions-menu")
     }

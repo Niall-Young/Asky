@@ -489,19 +489,20 @@ struct SettingsChoiceTriggerButtonStyle: ButtonStyle {
 struct SettingsChoiceRowButtonStyle: ButtonStyle {
     let keyboardHighlighted: Bool
     var cornerRadius: CGFloat = SettingsChoiceLayout.rowCornerRadius
+    var tracksHover = true
     @State private var hovered = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
-        let highlighted = enabled && (hovered || keyboardHighlighted)
-        let shape = RoundedRectangle(cornerRadius: cornerRadius)
+        let highlighted = enabled && ((tracksHover && hovered) || keyboardHighlighted)
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
 
         configuration.label
             .frame(maxWidth: .infinity)
             .contentShape(.rect(cornerRadius: cornerRadius))
-            .overlay {
+            .background {
                 if highlighted {
                     shape.fill(InteractionHighlight.hoverFill(for: scheme))
                         .allowsHitTesting(false)
@@ -509,7 +510,7 @@ struct SettingsChoiceRowButtonStyle: ButtonStyle {
                 }
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: highlighted)
-            .onHover { hovered = $0 }
+            .onHover { if tracksHover { hovered = $0 } }
     }
 }
 

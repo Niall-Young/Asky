@@ -591,7 +591,7 @@ struct MCPConnectedAppDetailDialog: View {
                     actionRow(L10n.text("客户端配置"), button: L10n.text("重新写入配置"), action: onRewrite)
                 }
                 actionRow(L10n.text("访问凭据"), button: L10n.text("重新生成配置"), action: onReissue)
-                actionRow(L10n.text("连接管理"), button: L10n.text("断开连接"), role: .destructive, action: onDisconnect)
+                actionRow(L10n.text("连接管理"), button: L10n.text("断开连接"), action: onDisconnect)
             }
             let prompts = examples
             if !prompts.isEmpty {
@@ -611,12 +611,12 @@ struct MCPConnectedAppDetailDialog: View {
         }
     }
 
-    @ViewBuilder private func actionRow(_ title: String, button: String, role: ButtonRole? = nil,
+    @ViewBuilder private func actionRow(_ title: String, button: String,
                                         action: @escaping () -> Void) -> some View {
         SettingsCardDivider()
         SettingsCardRow {
             LabeledContent(title) {
-                SettingsButton(button, role: role, action: action)
+                SettingsButton(button, action: action)
             }
             .labeledContentStyle(SettingsLabelStyle())
         }

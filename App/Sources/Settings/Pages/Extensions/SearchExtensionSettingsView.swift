@@ -110,7 +110,7 @@ struct CalculatorSettingsView: View {
                                 (CalculatorHistoryRetention.ninetyDays, NSLocalizedString("90 天", comment: "")),
                                 (CalculatorHistoryRetention.unlimited, NSLocalizedString("不限时间", comment: ""))
                             ]).fixedSize()
-                            SettingsButton(NSLocalizedString("清空历史", comment: ""), role: .destructive) {
+                            SettingsButton(NSLocalizedString("清空历史", comment: "")) {
                                 do {
                                     try app.clearCalculatorHistory()
                                     app.settingsToast.showSuccess(NSLocalizedString("已清空计算与换算历史", comment: ""))
@@ -372,8 +372,7 @@ private struct SearchIgnorePatternsSubpage: View {
         }
         .appDialog(NSLocalizedString("删除这一项？", comment: ""), isPresented: $confirmingRemoval,
                    message: pendingRemoval ?? "",
-                   buttons: [NSLocalizedString("删除", comment: ""), NSLocalizedString("取消", comment: "")],
-                   destructive: true) { response in
+                   buttons: [NSLocalizedString("删除", comment: ""), NSLocalizedString("取消", comment: "")]) { response in
             if response == 0, let item = pendingRemoval {
                 items.removeAll { $0 == item }
                 settingsToast?.showSuccess(NSLocalizedString("已删除", comment: ""))

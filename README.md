@@ -222,7 +222,7 @@ Debug 构建后，运行 `python3 App/Tests/run-settings-regression.py --form-po
 
 用 `python3 App/Tests/run-settings-regression.py --settings-interactions` 离屏点击设置侧栏、搜索结果、二级页和欢迎引导。用 `python3 App/Tests/run-configuration-backup-regression.py` 验证全部和部分配置恢复。两项测试都使用隔离的内存凭据。
 
-运行 `./scripts/check.sh --app` 可追加 Debug 构建、验签和离屏测试，覆盖八种语言、表单键盘导航、快捷脚本、「更多」菜单滚动、回复协议、表情角标与 AI 卡片。资源紧张时可用 `ASKY_BUILD_JOBS=3 ASKY_SERIAL_TESTS=1 ./scripts/check.sh --app` 限制构建并发并串行运行 KulaCore 测试。
+运行 `./scripts/check.sh --app` 可追加 Debug 构建、验签和离屏测试，覆盖八种语言、表单键盘导航、快捷脚本、操作菜单的对齐与配色、「更多」菜单滚动、回复协议、表情角标与 AI 卡片。资源紧张时可用 `ASKY_BUILD_JOBS=3 ASKY_SERIAL_TESTS=1 ./scripts/check.sh --app` 限制构建并发并串行运行 KulaCore 测试。
 
 Debug 构建后，运行 `python3 App/Tests/run-agent-reply-regression.py --composer-model` 可离屏检查八种语言下思考强度按钮是否贴合当前文字，以及切换档位时输入框能否自动展开和收回。将 `ASKY_COMPOSER_EXPORT` 设为已有目录可导出浅色和深色 2× 对照图。
 
@@ -450,7 +450,7 @@ After a Debug build, run `python3 App/Tests/run-settings-regression.py --form-po
 
 Run `python3 App/Tests/run-settings-regression.py --settings-interactions` to exercise the Settings sidebar, search results, subpages and onboarding offscreen. Run `python3 App/Tests/run-configuration-backup-regression.py` to check full and selective restores. Both tests use isolated in-memory credentials.
 
-Run `./scripts/check.sh --app` to also build and verify the signed Debug app and test localization, form navigation, Script Commands, More menu scrolling, reply protocols, reaction badges and AI cards offscreen. On busy machines, use `ASKY_BUILD_JOBS=3 ASKY_SERIAL_TESTS=1 ./scripts/check.sh --app` to limit build concurrency and run KulaCore tests serially.
+Run `./scripts/check.sh --app` to also build and verify the signed Debug app and test localization, form navigation, Script Commands, action menu alignment and colors, More menu scrolling, reply protocols, reaction badges and AI cards offscreen. On busy machines, use `ASKY_BUILD_JOBS=3 ASKY_SERIAL_TESTS=1 ./scripts/check.sh --app` to limit build concurrency and run KulaCore tests serially.
 
 After a Debug build, run `python3 App/Tests/run-agent-reply-regression.py --composer-model` to check that the reasoning button fits the selected label in eight languages and the composer expands and collapses as levels change. Set `ASKY_COMPOSER_EXPORT` to an existing directory to save 2× light and dark comparisons.
 

@@ -187,7 +187,6 @@ struct WindowManagementSettingsView: View {
         alert.messageText = L10n.text("清空全部分屏快捷键？", table: .windowManagement)
         alert.informativeText = L10n.text("清空后仍可在启动器中搜索并执行分屏指令", table: .windowManagement)
         let confirm = alert.addButton(withTitle: L10n.text("清空"))
-        confirm.hasDestructiveAction = true
         confirm.keyEquivalent = "\r"
         alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
         guard await AppDialog.present(alert) == .alertFirstButtonReturn else { return }

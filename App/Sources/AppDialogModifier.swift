@@ -4,11 +4,11 @@ import ToolService
 
 extension View {
     func appDialog(_ title: String, isPresented: Binding<Bool>, message: String,
-                   buttons: [String], destructive: Bool = false,
+                   buttons: [String],
                    onResponse: @escaping (Int) -> Void = { _ in }) -> some View {
         modifier(AppDialogModifier(title: title, isPresented: isPresented,
                                    message: message, buttons: buttons,
-                                   destructive: destructive, onResponse: onResponse))
+                                   onResponse: onResponse))
     }
 }
 
@@ -17,7 +17,6 @@ private struct AppDialogModifier: ViewModifier {
     @Binding var isPresented: Bool
     let message: String
     let buttons: [String]
-    let destructive: Bool
     let onResponse: (Int) -> Void
     @State private var anchorBox = AppDialogWeakViewBox()
 
@@ -35,7 +34,6 @@ private struct AppDialogModifier: ViewModifier {
                         let button = alert.addButton(withTitle: buttonTitle)
                         if index == 0 {
                             button.keyEquivalent = "\r"
-                            if destructive { button.hasDestructiveAction = true }
                         } else if index == buttons.count - 1 {
                             button.keyEquivalent = "\u{1b}"
                         }

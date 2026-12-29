@@ -322,10 +322,10 @@ struct AgentAvatarPicker: View {
         .overlay(alignment: .topTrailing) {
             if let image = context.removalTarget(for: avatar) {
                 Button { remove(image) } label: {
-                    Capsule().fill(.white)
+                    Capsule().fill(SolidWindowPalette.actionForeground(scheme))
                         .frame(width: 9, height: 2)
                         .frame(width: 17, height: 17)
-                        .background(ThemeColor.kBackgroundNegative, in: Circle())
+                        .background(SolidWindowPalette.actionFill(scheme), in: Circle())
                         .overlay(Circle().strokeBorder(.white, lineWidth: 1))
                         .frame(width: 22, height: 22)
                         .contentShape(Rectangle())

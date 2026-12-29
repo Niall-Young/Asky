@@ -1,4 +1,5 @@
 import AppKit
+@testable import AgentHost
 import Contracts
 import DirectActions
 import LocalStore
@@ -26,6 +27,139 @@ private struct HoverFixture<Content: View>: View {
 }
 
 extension ScriptCommandsRegression {
+    static func actionMenus(_ app: AppModel, target: URL) async throws {
+        NSApp.finishLaunching()
+        let local = ModelProfile.local(.codex, model: LocalAIModel("local-fixture"))
+        ModelProfileEditorDialog.offlineFixture = ("local-fixture", "synthetic")
+        defer {
+            ModelProfileEditorDialog.offlineFixture = nil
+            ActionMenuMeasurement.record = nil
+        }
+        app.modelProfileCatalog = ModelProfileCatalog(profiles: [local], activeID: local.id)
+        let script = ScriptCommand(title: "提取网址信息", script: "echo OK")
+        try app.scriptStore.upsert(script)
+        app.preferences.scriptAliases[script.id.uuidString] = "urlp"
+        app.reloadScriptCommands()
+        app.upsertSnippet(Snippet(name: "工作邮箱", content: "hello@example.com", keyword: ";mail"))
+        app.preferences.quicklinks = [Quicklink(name: "项目文档", template: "https://example.com/docs", keyword: "docs")]
+        let tabs: [SettingsTab] = [.model, .scriptCommands, .snippets, .quicklinks]
+        var frames = [String: CGRect]()
+        ActionMenuMeasurement.record = { frames[$0] = $1 }
+        var comparisons = [[NSBitmapImageRep]]()
+        for scheme in [ColorScheme.light, .dark] {
+            NSApp.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            app.preferences.appearance = scheme == .dark ? "dark" : "light"
+            var normal = [NSBitmapImageRep](), hovered = [NSBitmapImageRep]()
+            for tab in tabs {
+                app.settingsRouter.selectTab(tab)
+                // Hold the page behind the window overlay at a single neutral color.
+                // Native glass otherwise picks up different controls behind each row.
+                let content = SettingsView(app: app).environment(\.previewRecordActions, true)
+                    .overlay { Color(white: scheme == .light ? 0.97 : 0.10).allowsHitTesting(false) }
+                let page = mount(content, scheme, width: 608, height: 896)
+                defer { SettingsMoreMenuPresenter.shared.dismiss(animated: false); page.close() }
+                _ = try await snapshot(page)
+                let titles = [tab == .model ? L10n.text("检查模型能力") : L10n.text("编辑"), L10n.text("删除")]
+                guard let anchor = descendants(SettingsMoreMenuAnchorView.self, in: page.contentView!)
+                    .first(where: { $0.itemTitles == titles }) else { fatalError("Missing \(tab) menu") }
+                frames.removeAll()
+                anchor.openMenu()
+                guard let overlay = SettingsMoreMenuPresenter.shared.activeOverlay,
+                      let last = overlay.model.entries.last, last.isSelectable else { fatalError("Menu did not open") }
+                let menu = overlay.model
+                try await Task.sleep(for: .milliseconds(350))
+                let before = try await snapshot(page)
+                let rect = menu.placement.menuRect
+                let pad = SettingsChoiceLayout.menuPadding
+                precondition(pad == 6 && SettingsChoiceLayout.menuCornerRadius == SettingsChoiceLayout.rowCornerRadius + pad)
+                let rows = titles.map { frames["row-" + $0]! }
+                let icons = titles.map { frames["icon-" + $0]! }
+                let texts = titles.map { frames["text-" + $0]! }
+                precondition(rows.allSatisfy { $0.minX == pad && rect.width - $0.maxX == pad })
+                precondition(rows[0].minY == pad && rect.height - rows[1].maxY == pad)
+                precondition(icons.allSatisfy { $0.minX == 16 && $0.size == CGSize(width: 16, height: 16) })
+                precondition(texts.allSatisfy { $0.minX == 40 })
+                menu.hover(last.id, inSubmenu: false)
+                let after = try await snapshot(page)
+                precondition(menu.hoveredID == last.id && !menu.keyboardNavigationActive)
+                func crop(_ image: NSBitmapImageRep) -> NSBitmapImageRep {
+                    let area = CGRect(x: round(rect.minX * 2), y: round(rect.minY * 2),
+                                      width: rect.width * 2, height: rect.height * 2)
+                    let result = NSBitmapImageRep(cgImage: image.cgImage!.cropping(to: area)!)
+                    result.size = rect.size
+                    return result
+                }
+                let a = crop(before), b = crop(after)
+                normal.append(menuTile(a, tab: tab, scheme: scheme, hover: false))
+                hovered.append(menuTile(b, tab: tab, scheme: scheme, hover: true))
+                checkMenuInk(a, b, icons: icons, texts: texts, scheme: scheme, tab: tab)
+            }
+            comparisons += [normal, hovered]
+        }
+        try save(comparisons, to: target.appending(path: "menus-unified-light-dark@2x.png"))
+    }
+
+    /// Caption each 2x crop in the comparison sheet without adding labels to the app.
+    private static func menuTile(_ image: NSBitmapImageRep, tab: SettingsTab,
+                                 scheme: ColorScheme, hover: Bool) -> NSBitmapImageRep {
+        let tile = bitmap(CGSize(width: 180, height: 144))
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: tile)
+        NSColor(white: scheme == .light ? 0.97 : 0.10, alpha: 1).setFill()
+        NSRect(origin: .zero, size: tile.size).fill()
+        let caption = (tab.title + (hover ? "  /  Hover" : "  /  Default")) as NSString
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 11, weight: .medium),
+            .foregroundColor: ThemeColor.kTextSubtle.nsColor(for: scheme)
+        ]
+        caption.draw(at: CGPoint(x: floor((tile.size.width - caption.size(withAttributes: attributes).width) / 2),
+                                 y: 114), withAttributes: attributes)
+        let origin = CGPoint(x: (tile.size.width - image.size.width) / 2, y: 14)
+        // Only omit the cut-off shadow outside the menu in the contact sheet.
+        let bounds = CGRect(origin: origin, size: image.size)
+        let radius = SettingsChoiceLayout.menuCornerRadius
+        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).addClip()
+        NSGraphicsContext.current!.cgContext.draw(image.cgImage!, in: bounds)
+        return tile
+    }
+
+    private static func checkMenuInk(_ normal: NSBitmapImageRep, _ hovered: NSBitmapImageRep,
+                                     icons: [CGRect], texts: [CGRect], scheme: ColorScheme, tab: SettingsTab) {
+        // Use the strongest ink in each glyph, ignoring antialiasing coverage at its edges.
+        func ink(_ image: NSBitmapImageRep, _ box: CGRect) -> [Int] {
+            var best = [Int](), contrast = 0, red = 0
+            for y in Int(box.minY * 2)..<Int(box.maxY * 2) {
+                for x in Int(box.minX * 2)..<Int(box.maxX * 2) {
+                    let color = image.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!
+                    let rgb = [color.redComponent, color.greenComponent, color.blueComponent].map { Int(($0 * 255).rounded()) }
+                    let strength = scheme == .light ? 255 - rgb[1] : rgb[1]
+                    if strength > 60 && rgb[0] > max(rgb[1], rgb[2]) { red += 1 }
+                    if strength > contrast { best = rgb; contrast = strength }
+                }
+            }
+            precondition(contrast > 140 && red == 0, "\(tab) \(scheme) \(box) ink=\(best) red=\(red)")
+            return best
+        }
+        for image in [normal, hovered] {
+            let colors = (icons + texts).map { ink(image, $0) }
+            print("MENU", tab, scheme, image === hovered ? "hover" : "normal", icons.map(\.minX), texts.map(\.minX), colors, "red=0")
+            // Match exactly at rest. Only the hover backing changes the composited ink.
+            let tolerance = image === hovered ? 2 : 0
+            for i in [0, 2] {
+                precondition(zip(colors[i], colors[i + 1]).allSatisfy { abs($0 - $1) <= tolerance }, "\(colors)")
+            }
+            precondition(zip(colors[0], colors[2]).allSatisfy { abs($0 - $1) <= 2 }, "\(colors)")
+        }
+        let y = Int(icons[1].midY * 2)
+        let changed = (0..<normal.pixelsWide).filter {
+            let before = normal.colorAt(x: $0, y: y)!.usingColorSpace(.sRGB)!
+            let after = hovered.colorAt(x: $0, y: y)!.usingColorSpace(.sRGB)!
+            return abs(before.greenComponent - after.greenComponent) * 255 > 5
+        }
+        precondition(changed.first == 12 && changed.last == normal.pixelsWide - 13, "Hover bounds \(changed)")
+    }
+
     private static func mount(_ view: some View, _ scheme: ColorScheme, width: CGFloat, height: CGFloat) -> LayoutWindow {
         let window = LayoutWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: height),
                                   styleMask: .borderless, backing: .buffered, defer: false)
@@ -923,9 +1057,7 @@ extension ScriptCommandsRegression {
                 anchor.openMenu()
                 guard let overlay = SettingsMoreMenuPresenter.shared.activeOverlay,
                       overlay.model.entries.compactMap(\.title) == anchor.itemTitles else { fatalError("Menu mismatch") }
-                for entry in overlay.model.entries {
-                    if case .action(_, _, let destructive, _) = entry.kind { precondition(!destructive) }
-                }
+                precondition(overlay.model.entries.allSatisfy(\.isSelectable))
                 let expanded = try await snapshot(page)
                 // Pair each full page with the expanded menu detail from the same window.
                 let top = min(expanded.size.height - 204, floor(menu.midY - 118))

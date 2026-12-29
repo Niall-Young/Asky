@@ -546,33 +546,20 @@ private struct NotepadPicker: View {
     }
 
     private func commands(_ actions: [NotepadAction]) -> some View {
-        LazyVStack(spacing: 0) {
+        ActionMenuRows(spacing: 0) {
             ForEach(Array(actions.enumerated()), id: \.element) { index, action in
                 if action == .find && index > 0 {
                     SettingsChoiceMenuDivider().padding(8)
                 }
                 let enabled = model.canPerform(action)
-                Button { model.perform(action) } label: {
-                    MoreActionRowLabel(icon: .glyph(action.icon),
-                                       title: action.title(pinned: model.selectedNote?.isPinned == true),
-                                       shortcut: action.shortcut,
-                                       minimumGap: 0)
-                        .foregroundStyle(ThemeColor.kText)
-                        .background {
-                            if enabled && model.listSelectionIndex == index {
-                                RoundedRectangle(cornerRadius: AgentMenuLayout.rowCornerRadius, style: .continuous)
-                                    .fill(ThemeColor.kBackgroundSelected)
-                            }
-                        }
-                }
-                .buttonStyle(.pressless)
-                .disabled(!enabled)
-                .opacity(enabled ? 1 : 0.42)
+                ActionMenuButton(title: action.title(pinned: model.selectedNote?.isPinned == true),
+                                 icon: .glyph(action.icon), disabled: !enabled,
+                                 highlighted: model.listSelectionIndex == index, tracksHover: false,
+                                 shortcut: action.shortcut, minimumGap: 0) { model.perform(action) }
                 .onContinuousHover { if enabled { highlight(index, on: $0) } }
                 .id(index)
             }
         }
-        .padding(AgentMenuLayout.padding)
     }
 }
 

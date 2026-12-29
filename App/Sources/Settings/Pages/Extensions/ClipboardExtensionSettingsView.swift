@@ -24,7 +24,7 @@ struct ClipboardExtensionSettingsView: View {
                                 (ClipboardRetention.sevenDays, NSLocalizedString("7 天", comment: "")),
                                 (ClipboardRetention.thirtyDays, NSLocalizedString("30 天", comment: ""))
                             ]).fixedSize()
-                            SettingsButton(NSLocalizedString("清空历史", comment: ""), role: .destructive) {
+                            SettingsButton(NSLocalizedString("清空历史", comment: "")) {
                                 do {
                                     let files = try app.clipboardStore.clearAll()
                                     ClipboardMonitor.removeFiles(files)

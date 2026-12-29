@@ -114,7 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 reference.messageText = "Save this message as a draft?"
                 reference.informativeText = "This message has not been sent and contains unsaved changes. You can save it as a draft to work on later."
                 reference.addButton(withTitle: "Save")
-                reference.addButton(withTitle: "Delete").hasDestructiveAction = true
+                reference.addButton(withTitle: "Delete")
                 reference.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
                 NSApp.activate()
                 _ = await AppDialog.present(reference, for: previewWindow)

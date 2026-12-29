@@ -35,7 +35,11 @@ def built_app_link_args(root, derived_data, products, sources, test_files):
                 staged_tests.append(str(src))
             else:
                 dst = staged_dir / src.name
-                dst.write_text("@testable import Asky\n" + text, encoding="utf-8")
+                # Multiple offscreen suites compile the same helpers. Rewriting an
+                # unchanged source invalidates swiftc's in-progress input check.
+                staged = "@testable import Asky\n" + text
+                if not dst.exists() or dst.read_text(encoding="utf-8") != staged:
+                    dst.write_text(staged, encoding="utf-8")
                 staged_tests.append(str(dst))
         link_objs = [p for p in links.read_text().splitlines() if Path(p).name != "AskyApp.o"]
         return True, ["-D", "ASKY_TEST_BUILT_APP", "-I", str(objects)] + link_objs + staged_tests

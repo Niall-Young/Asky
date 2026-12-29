@@ -6,15 +6,15 @@ import Theme
 /// (header, composer, approval mode, and chat bubble menus).
 enum AgentMenuLayout {
     static let width: CGFloat = 220
-    static let cornerRadius: CGFloat = 18
-    static let padding: CGFloat = 6
+    static let cornerRadius = SettingsChoiceLayout.menuCornerRadius
+    static let padding = SettingsChoiceLayout.menuPadding
     static let rowHeight: CGFloat = 36
-    static let rowSpacing: CGFloat = 2
-    static let rowCornerRadius: CGFloat = 12
-    static let rowHorizontalPadding: CGFloat = 10
-    static let iconSize: CGFloat = 16
-    static let iconSlotWidth: CGFloat = 20
-    static let iconSpacing: CGFloat = 10
+    static let rowSpacing = SettingsChoiceLayout.rowSpacing
+    static let rowCornerRadius = SettingsChoiceLayout.rowCornerRadius
+    static let rowHorizontalPadding = SettingsChoiceLayout.rowHorizontalPadding
+    static let iconSize = SettingsChoiceLayout.iconSize
+    static let iconSlotWidth = SettingsChoiceLayout.iconSize
+    static let iconSpacing = SettingsChoiceLayout.iconSpacing
     static let rows = MenuRowMetrics(
         minimumWidth: width, height: rowHeight, fontSize: 14,
         iconSlotWidth: iconSlotWidth, iconSpacing: iconSpacing
@@ -27,7 +27,6 @@ struct AgentHeaderMenuItem: Identifiable {
     let id: String
     let title: String
     let icon: String
-    var destructive = false
     var disabled = false
     let action: () -> Void
 }
@@ -186,14 +185,15 @@ struct AgentHeaderMenu: View {
     }
 
     private var menu: some View {
-        VStack(spacing: Self.rowSpacing) {
+        ActionMenuRows {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                HeaderMenuRow(item: item, keyboardFocused: focusedIndex == index) {
+                ActionMenuButton(title: item.title, icon: .glyph(item.icon), disabled: item.disabled,
+                                 highlighted: focusedIndex == index) {
                     activate(item)
                 }
+                .accessibilityIdentifier("agent-header-menu-" + item.id)
             }
         }
-        .padding(Self.menuPadding)
         .frame(width: Self.menuWidth, height: menuHeight, alignment: .top)
         .background(HeaderMenuReader(anchor: menuAnchor).allowsHitTesting(false))
         .accessibilityElement(children: .contain)
@@ -235,54 +235,6 @@ struct AgentHeaderMenu: View {
             return true
         default: return true
         }
-    }
-}
-
-private struct HeaderMenuRow: View {
-    let item: AgentHeaderMenuItem
-    let keyboardFocused: Bool
-    let action: () -> Void
-    @State private var hovered = false
-    @Environment(\.colorScheme) private var scheme
-
-    private var foreground: Color {
-        if item.destructive {
-            return ThemeColor.kTextNegative.color(for: scheme)
-        }
-        return ThemeColor.kText.color(for: scheme)
-    }
-
-    private var highlightFill: Color {
-        guard !item.disabled, hovered || keyboardFocused else { return .clear }
-        return item.destructive
-            ? ThemeColor.kTextNegative.color(for: scheme).opacity(scheme == .dark ? 0.18 : 0.10)
-            : ThemeColor.kInteractionHover.color(for: scheme)
-    }
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: AgentMenuLayout.rowCornerRadius, style: .continuous)
-        Button(action: action) {
-            HStack(spacing: AgentMenuLayout.iconSpacing) {
-                Image(mingCute: item.icon, size: AgentMenuLayout.iconSize)
-                    .frame(width: AgentMenuLayout.iconSlotWidth, height: AgentMenuLayout.iconSize)
-                Text(item.title)
-                    .font(AgentMenuLayout.rowFont)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .foregroundStyle(foreground)
-            .opacity(item.disabled ? 0.4 : 1)
-            .padding(.horizontal, AgentMenuLayout.rowHorizontalPadding)
-            .frame(maxWidth: .infinity, minHeight: AgentHeaderMenu.rowHeight, maxHeight: AgentHeaderMenu.rowHeight)
-            .background(highlightFill, in: shape)
-            .contentShape(shape)
-        }
-        .buttonStyle(.pressless)
-        .focusable(false)
-        .disabled(item.disabled)
-        .onHover { hovered = $0 }
-        .accessibilityLabel(item.title)
-        .accessibilityIdentifier("agent-header-menu-" + item.id)
     }
 }
 
