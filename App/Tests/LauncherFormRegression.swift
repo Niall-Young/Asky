@@ -471,6 +471,19 @@ private enum LauncherFormRegression {
                 view.layoutSubtreeIfNeeded()
             }
             precondition(panel.firstResponder is NSTextView && !application.showsKeyboardFocusRing)
+            try await Task.sleep(for: .milliseconds(300))
+            guard let apps = panel.menuDocumentProbe?.enclosingScrollView,
+                  let linkPage = panel.editorDocumentProbe?.enclosingScrollView else { fatalError("Missing application list") }
+            if apps.documentView!.frame.height > apps.contentSize.height {
+                let origin = linkPage.contentView.bounds.origin
+                let rect = apps.convert(apps.bounds, to: nil)
+                let before = apps.contentView.bounds.minY
+                let cg = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: -3, wheel2: 0, wheel3: 0)!
+                cg.location = CGPoint(x: rect.midX, y: NSScreen.screens[0].frame.maxY - rect.midY)
+                panel.sendEvent(NSEvent(cgEvent: cg)!)
+                try await Task.sleep(for: .milliseconds(150))
+                precondition(apps.contentView.bounds.minY > before && linkPage.contentView.bounds.origin == origin)
+            }
             try await key(kVK_DownArrow)
             try await key(kVK_Return)
             precondition(FormPickerOverlayController.active == nil, "App menu stayed open after Return")

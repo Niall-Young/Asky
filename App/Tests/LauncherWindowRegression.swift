@@ -918,8 +918,9 @@ enum LauncherWindowRegression {
         model.actionSearchQuery = "copy bundle"
         let filtered = model.filteredSecondaryActions
         let shortHeight = LauncherMorphingActions.menuHeight(for: filtered, availableHeight: 460)
-        try require(filtered.count == 1 && shortHeight == 8 + 36 + 6 + LauncherActionsSearchFooter.totalHeight,
-                    "Filtered menus must shrink to their content")
+        let singleRowHeight = 2 * SettingsChoiceLayout.menuPadding + 36 + LauncherActionsSearchFooter.totalHeight
+        try require(filtered.count == 1 && shortHeight == singleRowHeight,
+                    "Expected one filtered row at \(singleRowHeight) pt, got \(filtered.count) rows at \(shortHeight) pt")
         try await checkAppMenuLayout()
         try await checkOtherActions(app: app)
         try await checkSearchFade()
