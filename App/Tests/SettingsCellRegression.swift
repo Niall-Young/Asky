@@ -304,8 +304,8 @@ enum SettingsCellRegression {
                 HStack {
                     Text(L10n.text("保存位置"))
                     Spacer()
-                    SettingsOutputDirectoryPicker(directory: URL.downloadsDirectory,
-                                                  canReset: false, onChoose: { _ in }, onReset: {})
+                    SettingsOutputDirectoryPicker(title: L10n.text("保存位置"), directory: .downloadsDirectory,
+                                                  defaultDirectory: .downloadsDirectory, save: { _ in })
                 }.settingsCardRow()
                 SettingsCardDivider()
                 SettingsNavigationRow("GitHub", value: "@Niall-Young", isExternalLink: true, action: {}) {
@@ -322,7 +322,7 @@ enum SettingsCellRegression {
         .font(.system(size: SettingsMetrics.rowTitleSize))
         .foregroundStyle(ThemeColor.kText)
         .padding(compact ? 16 : SettingsMetrics.contentHorizontalPadding)
-        .frame(width: compact ? 344 : SettingsMetrics.detailMinimumWidth)
+        .frame(width: compact ? 400 : SettingsMetrics.detailMinimumWidth)
         .background(SolidWindowPalette.settingsWindowBackground(scheme))
         .environment(\.colorScheme, scheme)
     }

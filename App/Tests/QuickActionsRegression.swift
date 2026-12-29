@@ -99,7 +99,7 @@ enum QuickActionsRegression {
         try await checkOutput(app, replace: true)
         let stale = QuickActionForm(app.preferences.quickActions.active("grammar"))
         let dispatcher = CommandLinkDispatcher(app: app, model: model, launcher: LauncherController(model: model),
-                                               performWindowCommand: { _ in })
+                                               performWindowCommand: { _ in preconditionFailure() })
         func binding() -> LauncherActionShortcut? {
             HotKeyManager.bindings(in: app.shortcutCoordinator.activePreferences)[.quickAction("grammar")]
         }
