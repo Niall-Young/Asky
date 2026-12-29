@@ -73,17 +73,7 @@ enum SettingsCellRegression {
 
         // Scan inside the left card inset, then between the icon and title for the one-pixel divider.
         let inset = Int((SettingsMetrics.contentHorizontalPadding + SettingsMetrics.rowHorizontalPadding - 1) * 2)
-        let canvas = bitmap.colorAt(x: 0, y: 10)!.redComponent
-        var cards: [Range<Int>] = []
-        var top: Int?
-        for y in 0..<bitmap.pixelsHigh {
-            if abs(bitmap.colorAt(x: inset, y: y)!.redComponent - canvas) > 0.015 {
-                if top == nil { top = y }
-            } else if let start = top {
-                cards.append(start..<y)
-                top = nil
-            }
-        }
+        let cards = cardSpans(bitmap, x: inset)
         precondition(cards.count == 6, "Expected six Settings cards: \(cards)")
         let commands = cards[4]
         let gap = Int((SettingsMetrics.contentHorizontalPadding + SettingsMetrics.rowHorizontalPadding
@@ -154,6 +144,52 @@ enum SettingsCellRegression {
         print("\(scheme) chat shortcuts: three \(row) px rows")
     }
 
+    private static func cardSpans(_ bitmap: NSBitmapImageRep, x: Int) -> [Range<Int>] {
+        let canvas = bitmap.colorAt(x: 0, y: 10)!.redComponent
+        var spans: [Range<Int>] = []
+        var start: Int?
+        for y in 0..<bitmap.pixelsHigh {
+            if abs(bitmap.colorAt(x: x, y: y)!.redComponent - canvas) > 0.015 {
+                if start == nil { start = y }
+            } else if let first = start {
+                spans.append(first..<y)
+                start = nil
+            }
+        }
+        return spans
+    }
+
+    /// Each folder list has one picker row, followed immediately by the saved entries.
+    private static func assertSearchLists(_ app: AppModel, _ scheme: ColorScheme) async throws {
+        guard #available(macOS 15, *), !SurfaceCompatibility.useMacOS14Compatibility else { return }
+        let lists: [(SettingsExtensionRoute, String, Int)] = [
+            (.searchIncludedFolders, "included", app.settings.fileScopes.count),
+            (.searchExcludedDirectories, "ignored", app.settings.excludedDirectories.count)
+        ]
+        for (route, name, count) in lists {
+            let page = SearchExtensionDescriptor().makeSubpageView(for: route, app: app, onBack: {})!
+            let rows = 1 + max(1, count)
+            let rowPixels = 112
+            let stride = rowPixels + 1
+            let listHeight = rows * stride - 1
+            let image = try await snapshot("search-\(name)", scheme, page
+                .toggleStyle(.settingsSwitch)
+                .frame(width: SettingsMetrics.detailMinimumWidth, height: ceil(CGFloat(listHeight) / 2) + 220))
+            let edge = Int((SettingsMetrics.contentHorizontalPadding + SettingsMetrics.rowHorizontalPadding) * 2)
+            // The ignore page also has a separate gitignore switch above the list.
+            let card = cardSpans(image, x: edge - 1).last!
+            precondition(card.count == listHeight, "Unexpected \(name) list height: \(card.count)")
+            for index in 1..<rows {
+                let y = card.lowerBound + index * stride - 1
+                for x in [edge, image.pixelsWide - edge] {
+                    precondition(abs(image.colorAt(x: x - 1, y: y)!.redComponent
+                        - image.colorAt(x: x, y: y)!.redComponent) > 0.02, "Misaligned \(name) divider at \(x), \(y)")
+                }
+            }
+            print("\(scheme) search \(name): \(rows) × 112 px, \(rows - 1) inset dividers")
+        }
+    }
+
     /// Measure card edges independently of the SwiftUI layout constants.
     private static func assertFeedbackLayout(_ app: AppModel, _ scheme: ColorScheme) async throws {
         guard #available(macOS 15, *), !SurfaceCompatibility.useMacOS14Compatibility else { return }
@@ -191,17 +227,7 @@ enum SettingsCellRegression {
             let bitmap = try await snapshot(nil, scheme, page)
             precondition(toast.current == nil, "Passive state changes must be silent")
             let inset = Int((SettingsMetrics.contentHorizontalPadding + SettingsMetrics.rowHorizontalPadding - 1) * 2)
-            let canvas = bitmap.colorAt(x: 0, y: 10)!.redComponent
-            var spans: [Range<Int>] = []
-            var start: Int?
-            for y in 0..<bitmap.pixelsHigh {
-                if abs(bitmap.colorAt(x: inset, y: y)!.redComponent - canvas) > 0.015 {
-                    if start == nil { start = y }
-                } else if let first = start {
-                    spans.append(first..<y)
-                    start = nil
-                }
-            }
+            let spans = cardSpans(bitmap, x: inset)
             precondition(spans.map(\.count) == [564, 225, 451], "Unexpected card spans: \(spans)")
             for (span, rows) in zip(spans, [5, 2, 4]) {
                 for index in 1..<rows {
@@ -233,6 +259,8 @@ enum SettingsCellRegression {
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
         precondition(app.keychain.isIsolated)
+        app.settings.fileScopes = ["/Users/Asky"]
+        app.settings.excludedDirectories.append("~/Downloads/Archive")
         let width = SettingsMetrics.detailMinimumWidth - 2 * SettingsMetrics.contentHorizontalPadding
         let room = WindowRoom(name: "工作空间", items: [
             WindowRoomItem(bundleIdentifier: "com.apple.Safari", applicationName: "Safari", placement: .preset(.leftHalf)),
@@ -240,6 +268,7 @@ enum SettingsCellRegression {
         ])
         for scheme in [ColorScheme.light, .dark] {
             try await assertHeights(app, scheme)
+            try await assertSearchLists(app, scheme)
             try await assertFeedbackLayout(app, scheme)
             var folderPixels: [NSColor]?
             func capture(_ name: String, title label: String, _ row: some View,

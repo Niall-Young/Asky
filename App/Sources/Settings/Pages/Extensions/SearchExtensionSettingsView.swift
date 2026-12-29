@@ -298,15 +298,10 @@ private struct SearchIgnorePatternsSubpage: View {
     @Binding var respectsGitignore: Bool
     let onBack: () -> Void
 
-    @State private var draftPattern = ""
     @State private var choosing = false
     @State private var pendingRemoval: String?
     @State private var confirmingRemoval = false
     @Environment(SettingsToastModel.self) private var settingsToast: SettingsToastModel?
-
-    private var trimmedDraft: String {
-        draftPattern.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
 
     var body: some View {
         let title = L10n.text("忽略规则")
@@ -322,18 +317,6 @@ private struct SearchIgnorePatternsSubpage: View {
                     SettingsListAddRow(NSLocalizedString("选择文件夹…", comment: ""), isDisabled: choosing) {
                         pickFolder()
                     }
-                    HStack(spacing: 10) {
-                        SettingsInputField(
-                            NSLocalizedString("输入忽略规则，如 *.tmp 或 **/cache/**", comment: ""),
-                            text: $draftPattern
-                        )
-                        .onSubmit { submitDraftPattern() }
-                        SettingsButton(NSLocalizedString("添加", comment: ""), systemImage: "plus") {
-                            submitDraftPattern()
-                        }
-                        .disabled(trimmedDraft.isEmpty || choosing)
-                    }
-
                     if items.isEmpty {
                         Text(L10n.text("暂无排除项"))
                             .foregroundStyle(ThemeColor.kTextSubtle)
@@ -381,31 +364,17 @@ private struct SearchIgnorePatternsSubpage: View {
         }
     }
 
-    private func submitDraftPattern() {
-        let candidate = trimmedDraft
-        guard !candidate.isEmpty else { return }
-        if appendItem(candidate) {
-            draftPattern = ""
-        }
-    }
-
     private func pickFolder() {
         choosing = true
         Task { @MainActor in
             defer { choosing = false }
             guard let rawPath = await ToolService.chooseLauncherSearchFolder()?.path else { return }
             let abbreviated = (rawPath as NSString).abbreviatingWithTildeInPath
-            _ = appendItem(abbreviated)
+            if items.contains(abbreviated) {
+                settingsToast?.show(NSLocalizedString("该项已存在", comment: ""), kind: .warning)
+                return
+            }
+            items.append(abbreviated)
         }
-    }
-
-    @discardableResult
-    private func appendItem(_ value: String) -> Bool {
-        if items.contains(value) {
-            settingsToast?.show(NSLocalizedString("该项已存在", comment: ""), kind: .warning)
-            return false
-        }
-        items.append(value)
-        return true
     }
 }

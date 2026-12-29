@@ -1253,7 +1253,6 @@
 // File search ignore patterns & gitignore rules
 "忽略规则" = "Ignore Patterns";
 "遵循 .gitignore 与 .ignore" = "Respect .gitignore and .ignore";
-"输入忽略规则，如 *.tmp 或 **/cache/**" = "Add pattern, e.g. *.tmp or **/cache/**";
 "选择文件夹…" = "Choose Folder";
 
 // Settings page commands (alias / hotkey / launcher entry)
