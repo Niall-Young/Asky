@@ -60,6 +60,7 @@ extension SettingsInteractionRegression {
                 print("PASS onboarding \(name) five steps")
             }
         }
+        guard Keychain.systemOperationCount == 0 else { throw Failure("Onboarding accessed live credentials") }
     }
 
     private static func onboardingFrame(_ id: String, _ root: NSView) throws -> CGRect {
@@ -75,6 +76,7 @@ extension SettingsInteractionRegression {
         guard abs(granted.width - action.width) <= 0.5, abs(granted.height - action.height) <= 0.5,
               abs(granted.minX - action.minX) <= 0.5, abs(granted.maxX - action.maxX) <= 0.5,
               abs(granted.maxX - 600) <= 0.5, granted.width >= 72,
+              abs(granted.midY - 273.5) <= 0.5, abs(action.midY - 186) <= 0.5,
               granted.height == 28, action.height == 28 else {
             throw Failure("Permission capsules \(granted) / \(action)")
         }
@@ -146,6 +148,54 @@ extension SettingsInteractionRegression {
         }
     }
 
+    // Top-down Metal coordinates in the 2x texture. Check both outer flanks
+    // independently so a bright spot beside an otherwise blank card cannot pass.
+    private static func checkSilk(_ pixels: [UInt32], width: Int, step: OnboardingFlow.Step,
+                                  dark: Bool, name: String) throws {
+        let hero = step == .welcome
+        let canvas = dark ? 13...16 : 253...255
+        let fold = dark ? (hero ? 88...138 : 52...82) : (hero ? 186...214 : 208...226)
+        let minimumRange = dark ? (hero ? 74 : 38) : (hero ? 41 : 29)
+        let height = pixels.count / width
+        var low = 255, high = 0
+        for y in 0..<height {
+            for x in 0..<width {
+                let pixel = pixels[y * width + x]
+                let r = Int((pixel >> 16) & 255), g = Int((pixel >> 8) & 255), b = Int(pixel & 255)
+                let edge = x < 16 || x >= width - 16 || y < 16 || y >= height - 16
+                guard max(r, g, b) - min(r, g, b) <= 1,
+                      !edge || (canvas.contains(r) && canvas.contains(g) && canvas.contains(b)) else {
+                    throw Failure("Metal \(name) at \(x),\(y): \(r),\(g),\(b)")
+                }
+                low = min(low, r)
+                high = max(high, r)
+            }
+        }
+        print("Metal \(name) RGB \(low)...\(high) range \(high - low)")
+        guard high - low >= minimumRange, fold.contains(dark ? high : low),
+              canvas.contains(dark ? low : high) else { throw Failure("Metal range " + name) }
+
+        let inset: Int, rows: Range<Int>
+        switch step {
+        case .welcome: return
+        case .shortcut: (inset, rows) = (192, 659..<767)
+        case .permissions: (inset, rows) = (192, 406..<754)
+        case .ai: (inset, rows) = (88, 382..<650)
+        case .ready: (inset, rows) = (88, 346..<814)
+        }
+        for columns in [(inset - 40)..<inset, 560..<880, (width - inset)..<(width - inset + 40)] {
+            var peak = dark ? 0 : 255
+            for y in rows {
+                for x in columns {
+                    if step == .ai && ((502..<530).contains(y) || (706..<734).contains(x)) { continue }
+                    let r = Int((pixels[y * width + x] >> 16) & 255)
+                    peak = dark ? max(peak, r) : min(peak, r)
+                }
+            }
+            guard fold.contains(peak) else { throw Failure("Metal \(name) at \(columns): \(peak)") }
+        }
+    }
+
     // cacheDisplay omits CAMetalLayer drawables. Use the mounted surface's
     // production pipeline and uniforms to render the same frame to a 2x texture.
     private static func onboardingCapture(_ root: NSView, _ name: String, step: OnboardingFlow.Step? = nil) async throws {
@@ -160,25 +210,35 @@ extension SettingsInteractionRegression {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = texture
         pass.colorAttachments[0].storeAction = .store
-        var parameters = surface.parameters
-        parameters.x = 0
-        guard let command = renderer.encode(pass: pass, parameters: parameters) else { throw Failure("Metal encode") }
-        await withCheckedContinuation { continuation in
-            command.addCompletedHandler { _ in continuation.resume() }
-            command.commit()
-        }
-        guard command.status == .completed else { throw Failure("Metal completion") }
-        var pixels = [UInt32](repeating: 0, count: width * height)
-        texture.getBytes(&pixels, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
-        let tones = parameters.y == 1 ? 14...41 : 246...255
-        for y in stride(from: 0, to: height, by: 17) {
-            for x in stride(from: 0, to: width, by: 17) {
-                let pixel = pixels[y * width + x]
-                let r = Int((pixel >> 16) & 255), g = Int((pixel >> 8) & 255), b = Int(pixel & 255)
-                guard tones.contains(r), max(r, g, b) - min(r, g, b) <= 1 else {
-                    throw Failure("Unexpected Metal tone \(name) at \(x),\(y): \(r),\(g),\(b)")
-                }
+        func render(at seconds: Float) async throws -> [UInt32] {
+            var parameters = surface.parameters
+            parameters.x = seconds
+            guard let command = renderer.encode(pass: pass, parameters: parameters) else { throw Failure("Metal encode") }
+            await withCheckedContinuation { continuation in
+                command.addCompletedHandler { _ in continuation.resume() }
+                command.commit()
             }
+            guard command.status == .completed else { throw Failure("Metal completion") }
+            var pixels = [UInt32](repeating: 0, count: width * height)
+            texture.getBytes(&pixels, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+            return pixels
+        }
+        let pixels = try await render(at: 0)
+        if let step {
+            let dark = name.hasPrefix("dark")
+            guard surface.parameters.y == (dark ? 1 : 0), surface.parameters.z == (step == .welcome ? 1 : 0),
+                  surface.parameters.w == Float(step.rawValue) else { throw Failure("Metal uniforms " + name) }
+            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                let start = surface.parameters.x
+                try await wait("Metal clock " + name) { surface.parameters.x > start }
+            }
+            try checkSilk(pixels, width: width, step: step, dark: dark, name: name)
+            let later = try await render(at: 2)
+            try checkSilk(later, width: width, step: step, dark: dark, name: name + " t=2")
+            var moved = 0
+            for i in pixels.indices where abs(Int(pixels[i] & 255) - Int(later[i] & 255)) >= 5 { moved += 1 }
+            guard moved > pixels.count / 20 else { throw Failure("Static silk " + name) }
+            print("PASS silk \(name) moved \(moved) of \(pixels.count) pixels")
         }
         let data = pixels.withUnsafeBytes { Data($0) }
         let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
@@ -192,7 +252,10 @@ extension SettingsInteractionRegression {
         defer { copy.removeFromSuperview() }
         let image = try captureOffscreen(root, in: root.bounds)
         guard image.pixelsWide == width, image.pixelsHigh == height else { throw Failure("Expected 2x image") }
-        if step != nil { try checkCanvasEdges(image, name) }
+        if let step {
+            try checkCanvasEdges(image, name)
+            try checkGlassTransmission(image, step: step, name: name)
+        }
         if step == .ai { try checkProviderIcons(image, root) }
         if views(SettingsDialogOverlay.self, root).isEmpty {
             for id in ["onboarding-title", "onboarding-detail"] {
@@ -203,6 +266,33 @@ extension SettingsInteractionRegression {
         if let path = ProcessInfo.processInfo.environment["ASKY_ONBOARDING_IMAGES"] {
             try image.representation(using: .png, properties: [:])!.write(to: URL(filePath: path).appending(path: name + ".png"))
         }
+    }
+
+    // Empty parts of the cards, excluding text, icons, seams and outlines.
+    // A flat, opaque panel must fail even if the underlying Metal frame passes.
+    private static func checkGlassTransmission(_ image: NSBitmapImageRep, step: OnboardingFlow.Step, name: String) throws {
+        let area: CGRect
+        switch step {
+        case .welcome: return
+        case .shortcut: area = CGRect(x: 220, y: 337, width: 280, height: 39)
+        case .permissions: area = CGRect(x: 465, y: 211, width: 51, height: 68)
+        case .ai: area = CGRect(x: 202, y: 195, width: 45, height: 52)
+        case .ready: area = CGRect(x: 301, y: 186, width: 204, height: 45)
+        }
+        var samples = [Int]()
+        for y in Int(area.minY)..<Int(area.maxY) {
+            for x in Int(area.minX)..<Int(area.maxX) {
+                guard let color = image.colorAt(x: x * 2, y: y * 2)?.usingColorSpace(.sRGB) else {
+                    throw Failure("Missing card pixel " + name)
+                }
+                samples.append(Int((color.redComponent * 255).rounded()))
+            }
+        }
+        samples.sort()
+        let tail = samples.count / 100
+        let range = samples[samples.count - tail - 1] - samples[tail]
+        guard range >= 12 else { throw Failure("Flat card \(name) range \(range)") }
+        print("PASS card \(name) range \(range)")
     }
 
     // Sample the interior of the actual accessibility frame, with the bitmap's
@@ -223,6 +313,7 @@ extension SettingsInteractionRegression {
         samples.sort()
         let tail = samples.count / 100
         let ratio = (samples[samples.count - tail - 1] + 0.05) / (samples[tail] + 0.05)
+        print("Contrast \(name) \(ratio)")
         guard ratio >= 4.5 else { throw Failure("Contrast \(name) \(ratio) at \(rect)") }
     }
 

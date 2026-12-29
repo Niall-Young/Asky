@@ -2,8 +2,8 @@
 import MetalKit
 import SwiftUI
 
-/// The same surface spans the full window throughout the tour. Only the
-/// welcome page runs a clock. The other steps redraw on a page or theme change.
+/// The same surface spans the full window throughout the tour. The
+/// timeline drives the on-demand MTKView even while the page is stationary.
 struct OnboardingBackdrop: View, Animatable {
     nonisolated var position: Double
     @Environment(\.colorScheme) private var scheme
@@ -20,8 +20,8 @@ struct OnboardingBackdrop: View, Animatable {
         SolidWindowPalette.onboardingCanvas(scheme)
             .overlay {
                 if let renderer {
-                    TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || position >= 1)) { frame in
-                        let elapsed = reduceMotion || position >= 1 ? 0 : frame.date.timeIntervalSince(start)
+                    TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { frame in
+                        let elapsed = reduceMotion ? 0 : frame.date.timeIntervalSince(start)
                         OnboardingMetalView(renderer: renderer, parameters: SIMD4(
                             Float(elapsed), scheme == .dark ? 1 : 0, Float(max(0, 1 - position)), Float(position)
                         ))
@@ -117,48 +117,54 @@ struct OnboardingMetal: Sendable {
         return exp2(-x*x);
     }
 
-    // Shade folds with a single luminance value, including the specular edge.
-    float silk(float under, float silver, float pearl, float d, float width, float strength) {
+    // Reflect a broad softbox across a curved sheet. The bright lip borders
+    // a shadow on the white canvas and catches the light on the dark canvas.
+    float fold(float under, float d, float slope, float width, float strength, float dark) {
         float u = d / width;
-        float face = smoothstep(-0.06, 0.06, u) * bell(u - 0.15, 0.62);
-        float sheen = 0.78*bell(u, 0.032) + 0.19*bell(u - 0.09, 0.062) + 0.29*bell(u - 0.55, 0.20);
-        float sheet = mix(under, silver, strength*(0.18*bell(u,1.2) + 0.78*face));
-        return mix(sheet, pearl, sheen * strength);
+        float fresnel = 0.72 + 0.28 * bell(slope, 0.74);
+        float face = smoothstep(-0.045, 0.045, u) * bell(u - 0.05, 0.77);
+        float rim = bell(u, 0.016) + 0.28 * bell(u, 0.073);
+        float ridge = bell(u - 0.12, 0.055) + 0.68 * bell(u - 0.56, 0.24);
+        float caustic = bell(u + 0.18, 0.22) * fresnel;
+        float body = 0.22 * bell(u, 1.38) + 0.85 * face;
+        float light = body + 0.47 * caustic - 0.48 * ridge - rim;
+        float night = 0.53 * body + 0.32 * caustic + 0.26 * ridge + 0.60 * rim;
+        float cover = strength * bell(u, 0.94);
+        return saturate(under * (1. - cover) + strength * fresnel * mix(light, night, dark));
     }
 
     fragment half4 fragmentMain(Raster in [[stage_in]], constant float4 &params [[buffer(0)]]) {
-        float t = params.x * 0.38;
-        float dark = params.y, hero = params.z;
+        float t = params.x * 0.34, dark = params.y, hero = params.z;
+        float phase = params.w * 1.16;
         float x = in.uv.x - 0.5, y = in.uv.y;
-        float base = mix(1., 14./255., dark);
-        float silver = mix(0.965, 0.09, dark);
-        float pearl = mix(1., 0.16, dark);
+        // The shortcut page has a lower card. Keep one continuous clock and
+        // interpolate only the centre and shape of the sheet during a slide.
+        float shortcut = bell(params.w - 1., 0.43);
+        float centre = mix(0.503 + 0.174 * shortcut, 0.33, hero);
+        float2 p = float2(1.385 * x, y - centre);
+        float2 q = p;
+        q.x += 0.09 * sin(5.2*p.y + 2.1*p.x + t) + 0.065 * sin(3.1*p.x - 6.*p.y - 1.3*t);
+        q.y += 0.064 * sin(4.4*q.x + 1.2*t + 1.3*p.y + phase) + 0.050 * cos(7.*p.y - 2.6*p.x + t);
+        float tilt = sin(0.72*t + 4.*q.x + phase);
+        float d = q.y - 0.079*cos(6.2*q.x - t + 0.7 + phase) + 0.12*q.x;
+        // Sweep the leading fold through both sides of the card, even
+        // where the login row leaves only 54 pt of glass to illuminate.
+        float spread = mix(0.105, 0.033, shortcut);
+        d = mix(p.y + spread * sin(6.3 * (d - p.y)), d, hero);
+        float e = 0.137*sin(3.8*q.x + 0.77*t + 0.8 - phase) - q.y - 0.16*q.x;
+        float sheen = fold(0., d + 0.10 + 0.092*sin(3.1*p.x-t), sin(5.*p.x+t), 0.10, 0.76, dark);
+        sheen = fold(sheen, e, cos(5.*q.x - 0.6*t), 0.14, 0.95, dark);
+        sheen = fold(sheen, d, tilt, 0.123 + 0.063*tilt, 1., dark);
 
-        // A slow twist opens two opposing fans around the mark. Keep the
-        // lower edge of the light above the title, even at maximum travel.
-        float v = y - 0.34;
-        float a = v - 0.117*sin(7.6*x + 0.73*sin(t) + 0.34*cos(9.*x+t)) + 0.16*x + 0.042*cos(t+6.*x);
-        float b = -v + 0.118*sin(6.*x + 2.3 + 0.65*cos(t) + 0.34*sin(8.*x-t)) - 0.06*x + 0.04*sin(8.*x-t);
-        float fan = 0.126 + 0.085*cos(7.*x + t);
-        float ribbon = mix(base, silver, 0.17*bell(v,0.19));
-        ribbon = silk(ribbon, silver, pearl, a, fan, 0.94);
-        ribbon = silk(ribbon, silver, pearl, b, 0.18, 0.72);
-        ribbon = silk(ribbon, silver, pearl, a+0.62*fan, 0.09, 0.50);
-        float envelope = (1.-smoothstep(0.10,0.25,abs(v))) * (0.52 + 0.48*smoothstep(0.02,0.38,abs(x)));
-        ribbon = mix(base,ribbon,envelope);
-
-        // Later steps are static. The wide, softer reflection passes through
-        // the card centres, with a lower crest under the login-item switch.
-        float phase = params.w * 1.15;
-        float h = y - 0.50 - 0.12*bell(params.w-1.,0.5) - 0.102*sin(6.5*x+phase) + 0.08*x;
-        float k = y - 0.52 + 0.14*sin(5.*x - phase) - 0.08*x;
-        float quiet = mix(base, silver, 0.35*bell(h,0.19) + 0.22*bell(k,0.12));
-        quiet = silk(quiet, silver, pearl, h, 0.19, 0.26);
-        float extent = (1.-smoothstep(0.27,0.61,abs(x))) * smoothstep(0.21,0.44,y);
-        quiet = mix(base,quiet,extent*(1.-smoothstep(0.68,0.94,y)));
-        float grain = fract(52.982 * fract(dot(in.position.xy,float2(0.06711056,0.00583715)))) - 0.5;
-        float L = clamp(mix(quiet, ribbon, hero) + grain*0.005, min(base, silver), pearl);
-        return half4(half3(float3(L)), 1);
+        float sides = 1. - smoothstep(mix(0.434, 0.31, hero), 0.487, abs(x));
+        float title = 1. - smoothstep(0.10, 0.26, abs(p.y));
+        float cards = smoothstep(0.24, 0.41, y) * (1. - smoothstep(0.73, 0.93, y));
+        float mask = sides * mix(cards, title, hero);
+        float base = mix(255., 14., dark);
+        float range = mix(mix(-46., -68., hero), mix(66., 120., hero), dark);
+        float grain = fract(52.982 * fract(dot(in.position.xy, float2(0.06711056, 0.00583715)))) - 0.5;
+        float L = (base + mask * (range * sheen + grain)) / 255.;
+        return half4(half3(L), 1);
     }
     """
 }
