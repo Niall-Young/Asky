@@ -28,6 +28,19 @@ public struct StagedAppUpdate: Sendable, Equatable {
     let work: URL
 }
 
+/// Keep byte progress independent of localization. Some GitHub responses omit Content-Length.
+public enum AppUpdateProgress: Equatable, Sendable {
+    case transferring(percent: Int?)
+    case verifying
+    case unpacking
+
+    static func transfer(written: Int64, expected: Int64) -> Self {
+        guard expected > 0 else { return .transferring(percent: nil) }
+        let scaled = max(0, min(written, expected)).multipliedFullWidth(by: 100)
+        return .transferring(percent: Int(expected.dividingFullWidth(scaled).quotient))
+    }
+}
+
 public enum AppUpdateError: LocalizedError, Equatable {
     case network(String)
     case noRelease
@@ -171,19 +184,6 @@ public enum AppUpdate {
         configuration.waitsForConnectivity = false
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         return configuration
-    }
-
-    static func downloadProgressText(written: Int64, expected: Int64) -> String {
-        let base = CoreLocalization.text("正在下载…")
-        if expected > 0 {
-            let percent = Int(min(100, max(0, (written * 100) / expected)))
-            return "\(base) \(percent)%"
-        }
-        if written > 0 {
-            let formatted = ByteCountFormatter.string(fromByteCount: written, countStyle: .file)
-            return "\(base) \(formatted)"
-        }
-        return base
     }
 
     public static func isCancellation(_ error: Error) -> Bool {
@@ -466,7 +466,7 @@ extension ToolService {
     }
 
     /// Downloads, verifies and extracts the release next to the installed app without touching it.
-    public static func stageAppUpdate(_ release: AppRelease, progress: @escaping @Sendable (String) async -> Void = { _ in }) async throws -> StagedAppUpdate {
+    public static func stageAppUpdate(_ release: AppRelease, progress: @escaping @Sendable (AppUpdateProgress) async -> Void = { _ in }) async throws -> StagedAppUpdate {
         let installed = Bundle.main.bundleURL.standardizedFileURL
         guard !installed.path.contains("/AppTranslocation/") else { throw AppUpdateError.translocated }
         let parent = installed.deletingLastPathComponent()
@@ -477,15 +477,14 @@ extension ToolService {
         let work = try AppUpdate.stagingRoot().appending(path: UUID().uuidString)
         try fileManager.createDirectory(at: work, withIntermediateDirectories: true)
         do {
-            await progress(CoreLocalization.text("正在下载…"))
             let archive = work.appending(path: release.archiveURL.lastPathComponent)
             let progressGate = StageProgressGate()
             do {
                 _ = try await AppUpdate.downloadFile(for: AppUpdate.request(release.archiveURL), to: archive) { written, expected in
-                    let text = AppUpdate.downloadProgressText(written: written, expected: expected)
+                    let step = AppUpdateProgress.transfer(written: written, expected: expected)
                     Task {
                         guard progressGate.isActive else { return }
-                        await progress(text)
+                        await progress(step)
                     }
                 }
                 progressGate.finish()
@@ -501,7 +500,7 @@ extension ToolService {
             }
 
             try Task.checkCancellation()
-            await progress(CoreLocalization.text("正在校验…"))
+            await progress(.verifying)
             guard let checksumURL = release.checksumURL else { throw AppUpdateError.checksumMismatch }
             do {
                 let (data, response) = try await AppUpdate.fetchData(for: AppUpdate.request(checksumURL, timeoutInterval: 20))
@@ -515,7 +514,7 @@ extension ToolService {
             catch { throw AppUpdateError.network(error.localizedDescription) }
 
             try Task.checkCancellation()
-            await progress(CoreLocalization.text("正在安装…"))
+            await progress(.unpacking)
             let extracted = work.appending(path: "extracted")
             try await AppUpdate.runStageCommand("/usr/bin/ditto", ["-x", "-k", archive.path, extracted.path])
             let candidates = (try? fileManager.contentsOfDirectory(at: extracted, includingPropertiesForKeys: nil)) ?? []

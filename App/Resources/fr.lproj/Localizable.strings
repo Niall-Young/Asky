@@ -257,7 +257,6 @@
 "先移除旧的 Asky，再拖入列表并开启。" = "Supprimez l’ancienne entrée, glissez la carte dans la liste et activez Asky.";
 "拖入权限列表并开启。" = "Glissez la carte dans la liste et activez Asky.";
 "在列表中开启 Asky。" = "Activez Asky dans la liste.";
-"当前版本 %@" = "Version actuelle %@";
 "开源项目" = "Open Source";
 "在 GitHub 查看项目" = "Voir le projet sur GitHub";
 "前往" = "Aller";
@@ -266,19 +265,12 @@
 "安装并重新打开" = "Installer et relancer";
 "尚未检查更新" = "Pas encore vérifié";
 "已是最新版本" = "Asky est à jour";
-"发现新版本 %@" = "La version %@ est disponible";
 "查看发布说明" = "Voir les notes de version";
 "检查更新" = "Rechercher des mises à jour";
-"正在准备…" = "Préparation";
 "正在下载…" = "Téléchargement";
 "正在校验…" = "Vérification";
 "正在安装…" = "Installation";
 "自动更新" = "Mises à jour automatiques";
-"下载更新" = "Télécharger la mise à jour";
-"取消下载" = "Annuler le téléchargement";
-"立即重启" = "Redémarrer maintenant";
-"立即重启以完成更新？" = "Redémarrer maintenant pour terminer la mise à jour ?";
-"Asky 将退出，用新版本替换当前版本，然后重新打开" = "Asky va quitter, remplacer la version actuelle par la nouvelle, puis se rouvrir.";
 "重启并更新" = "Redémarrer et mettre à jour";
 "无法连接 GitHub：%@" = "Impossible de joindre GitHub : %@";
 "GitHub 上还没有可用的发布版本。" = "Aucune version n’est encore disponible sur GitHub.";
@@ -1106,7 +1098,6 @@
 "尚未连接备忘录" = "Notes non connecté";
 "未找到" = "Introuvable";
 "不会自动生效，可复制后移除" = "Non appliqué automatiquement ; copiez-le puis supprimez-le";
-"新版本 %@ 已就绪" = "La version %@ est prête";
 
 "功能" = "Fonctionnalités";
 "高级" = "Avancé";

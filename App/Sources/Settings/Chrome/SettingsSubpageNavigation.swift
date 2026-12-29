@@ -15,6 +15,18 @@ struct SettingsNavigationRow<Leading: View>: View {
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var linkHovered = false
+
+    private func linkColor(arrow: Bool) -> Color {
+        if linkHovered && enabled { return ThemeColor.kText.color(for: scheme) }
+        return scheme == .dark ? .white.opacity(arrow ? 0.42 : 0.50) : .black.opacity(arrow ? 0.38 : 0.46)
+    }
+
+    private var valueColor: Color {
+        guard enabled else { return ThemeColor.kTextSubtlest.color(for: scheme) }
+        return isExternalLink ? linkColor(arrow: false) : ThemeColor.kTextSubtle.color(for: scheme)
+    }
 
     init(
         _ title: String,
@@ -51,25 +63,40 @@ struct SettingsNavigationRow<Leading: View>: View {
                     }
                 }
                 Spacer(minLength: 12)
-                if let value, !value.isEmpty {
-                    Text(value)
-                        .font(.system(size: 14))
-                        .foregroundStyle(enabled ? ThemeColor.kTextSubtle.color(for: scheme) : ThemeColor.kTextSubtlest.color(for: scheme))
-                        .lineLimit(1)
-                }
-                if enabled {
-                    (isExternalLink ? Image(mingCute: "arrow.up.right", size: 14) : Image(systemName: "chevron.right"))
-                        .font(.system(size: 11.5, weight: .semibold))
+                HStack(spacing: isExternalLink ? 5.5 : 12) {
+                    if let value, !value.isEmpty {
+                        Text(value)
+                            .font(.system(size: 14))
+                            .foregroundStyle(valueColor)
+                            .lineLimit(1)
+                    }
+                    if enabled {
+                        Group {
+                            if isExternalLink {
+                                // Trim only the transparent side bearings of the original 14 pt artwork.
+                                Image(mingCute: "arrow.up.right", size: 14)
+                                    .frame(width: 10)
+                                    .padding(.trailing, 0.5) // Align the ink with the author name.
+                                    .foregroundStyle(linkColor(arrow: true))
+                            } else {
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .padding(.trailing, 4)
+                            }
+                        }
                         .foregroundStyle(ThemeColor.kTextSubtlest)
-                        // Center the narrow chevron on the same axis as trailing row actions.
-                        .padding(.trailing, 4)
                         .accessibilityHidden(true)
+                    }
                 }
             }
             .frame(minHeight: 29)
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressless)
+        .onHover { inside in
+            guard isExternalLink else { return }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) { linkHovered = inside }
+        }
     }
 }
 
@@ -202,18 +229,9 @@ struct SettingsModuleHeader: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            if tab == .about {
-                Image("AskyLogo")
-                    .renderingMode(.original)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: Self.iconSize, height: Self.iconSize)
-                    .accessibilityHidden(true)
-            } else {
-                SettingsSidebarIcon(tab: tab, size: Self.iconSize)
-                    // The full-size exports include the white canvas outside the tile.
-                    .clipShape(RoundedRectangle(cornerRadius: Self.iconSize / 4, style: .circular))
-            }
+            SettingsSidebarIcon(tab: tab, size: Self.iconSize)
+                // The full-size exports include the white canvas outside the tile.
+                .clipShape(RoundedRectangle(cornerRadius: Self.iconSize / 4, style: .circular))
             VStack(spacing: 6) {
                 Text(title)
                     .font(.system(size: 20, weight: .medium))

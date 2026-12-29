@@ -5,15 +5,13 @@ import ToolService
 
 /// Invites the user to star the Asky repository and shows a filled star once they have.
 struct StarRepositoryRow: View {
-    let minimumWidth: CGFloat
-
     /// Last known star state; a GitHub CLI answer overrides it, otherwise visiting the page counts.
     @AppStorage("about.starredRepository") private var starred = false
     @State private var openedPage = false
     @State private var bounce = 0
 
     var body: some View {
-        HStack(spacing: SettingsMetrics.rowSpacing) {
+        HStack(spacing: 8) {
             Text(NSLocalizedString("开源项目", comment: ""))
             Spacer(minLength: 0)
             if starred {
@@ -24,10 +22,11 @@ struct StarRepositoryRow: View {
             }
             SettingsButton(starred ? NSLocalizedString("查看仓库", comment: "")
                                    : NSLocalizedString("去点 Star", comment: ""),
-                           assetImage: "GitHubMark", minimumWidth: minimumWidth) {
+                           assetImage: "GitHubMark", horizontalPadding: 14) {
                 openedPage = true
                 _ = ToolService.openLauncherURL(ToolService.appRepositoryURL)
             }
+            .accessibilityIdentifier("about-repository")
             .help(ToolService.appRepositoryURL.absoluteString)
         }
         .task { await refresh() }
@@ -37,6 +36,9 @@ struct StarRepositoryRow: View {
     }
 
     private func refresh() async {
+        #if DEBUG
+        guard ProcessInfo.processInfo.environment["ASKY_ISOLATED_CREDENTIALS"] != "1" else { return }
+        #endif
         let known = await ToolService.appRepositoryStarred()
         let visited = openedPage
         openedPage = false

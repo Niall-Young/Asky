@@ -268,7 +268,7 @@ struct SettingsStatusBadge: View {
             .overlay {
                 if tone == .neutral {
                     Capsule()
-                        .strokeBorder(SolidWindowPalette.settingsButtonBorder(scheme, contrast: contrast), lineWidth: 1)
+                        .strokeBorder(SolidWindowPalette.settingsBadgeBorder(scheme, contrast: contrast), lineWidth: 1)
                         .allowsHitTesting(false)
                 }
             }

@@ -105,6 +105,14 @@ if "--settings-interactions" in sys.argv or "--status-menu" in sys.argv:
     if "--status-menu" in sys.argv and "--release-menu" not in sys.argv:
         # Recompile the actual delegate without DEBUG, keeping the instrumented dependencies.
         subprocess.run([sys.executable, *sys.argv, "--release-menu"], check=True)
+elif "--about-page" in sys.argv:
+    environment.setdefault("ASKY_ABOUT_IMAGES", str(root / "build"))
+    for language in ("zh-Hans", "en", "zh-Hant", "ja", "ko", "es", "fr", "pt"):
+        with tempfile.TemporaryDirectory(prefix="asky-about-") as home:
+            environment.update(HOME=home, CFFIXED_USER_HOME=home, TMPDIR=home + "/", XDG_CACHE_HOME=home,
+                               ASKY_ISOLATED_CREDENTIALS="1", SWIFT_BACKTRACE="enable=no")
+            subprocess.run([str(executable), *sys.argv[1:], "-AppleLanguages", f"({language})"],
+                           env=environment, cwd=home, check=True, timeout=90)
 elif any(flag in sys.argv for flag in ("--model-check-only", "--dialog-surfaces", "--permission-rows", "--cell-layout", "--toast", "--architecture", "--module-title-collapse", "--command-rows")):
     with tempfile.TemporaryDirectory(prefix="asky-settings-rows-") as home:
         environment.update(HOME=home, ASKY_ISOLATED_CREDENTIALS="1", CFFIXED_USER_HOME=home, TMPDIR=home + "/",
