@@ -18,6 +18,7 @@ enum AboutSettingsRegression {
         model.preferences.automaticUpdates = false
         let language = Bundle.main.preferredLocalizations[0]
         for scheme in [ColorScheme.light, .dark] {
+            if language == "zh-Hans" { try verifyModuleIcons(scheme) }
             try await verify(model, language: language, scheme: scheme)
         }
         if language == "zh-Hans" {
@@ -32,6 +33,38 @@ enum AboutSettingsRegression {
         }
         precondition(Keychain.systemOperationCount == 0 && !NSApp.isActive)
         print("PASS About \(language), system credential operations = 0")
+    }
+
+    private static func verifyModuleIcons(_ scheme: ColorScheme) throws {
+        let tabs: [SettingsTab] = [.extensions, .backup, .about]
+        let headers = HStack(alignment: .top, spacing: 0) {
+            ForEach(tabs, id: \.self) { tab in
+                SettingsModuleHeader(tab: tab, title: tab == .about ? "Asky" : tab.title, subtitle: tab.moduleDescription)
+                    .frame(width: 320)
+            }
+        }
+        .environment(\.colorScheme, scheme)
+        for scale in [1, 2] {
+            let renderer = ImageRenderer(content: headers.environment(\.displayScale, CGFloat(scale)))
+            renderer.scale = CGFloat(scale)
+            let image = NSBitmapImageRep(cgImage: renderer.cgImage!)
+            // Measure the visible tile, including any transparent padding inside its layout frame.
+            let size = 56 * scale
+            for (index, tab) in tabs.enumerated() {
+                let center = (320 * index + 160) * scale
+                let width = (center - size..<center + size).filter {
+                    image.colorAt(x: $0, y: size / 2)!.alphaComponent > 0.5
+                }.count
+                let height = (0..<size + 6 * scale).filter {
+                    image.colorAt(x: center, y: $0)!.alphaComponent > 0.5
+                }.count
+                precondition(width == size && height == size, "\(tab) visible icon \(width)×\(height) px")
+                print("\(scheme) \(tab) @\(scale)x icon \(width)×\(height) px")
+            }
+            let directory = URL(filePath: ProcessInfo.processInfo.environment["ASKY_ABOUT_IMAGES"]!)
+            try image.representation(using: .png, properties: [:])!.write(
+                to: directory.appending(path: "headers-\(scheme)@\(scale)x.png"))
+        }
     }
 
     static func verify(_ app: AppModel, language: String, scheme: ColorScheme) async throws {
