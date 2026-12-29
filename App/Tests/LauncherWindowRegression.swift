@@ -4227,6 +4227,9 @@ enum LauncherWindowRegression {
         clipboard.isActionsMenuPresented = true
         try require(clipboard.handleActionKey(escape) && !clipboard.isActionsMenuPresented && presentation.isClipboard,
                     "Escape must dismiss only the clipboard actions menu")
+        try require(clipboard.handleActionKey(escape) && clipboard.query.isEmpty && presentation.isClipboard
+                    && leftToSearchCount == 3 && hiddenCount == 0,
+                    "Escape must clear a hosted Clipboard query before returning to Search")
         try require(clipboard.handleActionKey(escape) && !presentation.isClipboard && hostVisible
                     && leftToSearchCount == 4 && hiddenCount == 0 && model.inputText == "设计",
                     "Escape from direct Clipboard must restore Search without hiding or replacing its query")
@@ -4289,6 +4292,7 @@ enum LauncherWindowRegression {
         try require(model.isWindowSearch, "Window Search must start in its own scope")
         panel.sendEvent(escape)
         try require(!model.hasScope, "Escape must leave Window Search")
+        try require(app.keychain.isIsolated && Keychain.systemOperationCount == 0, "Navigation must use isolated credentials")
         try require(!controller.isVisible, "Offscreen navigation must not present the panel")
     }
 

@@ -62,6 +62,8 @@ Search, clipboard, and AI in one native macOS launcher.
 
 脚本出错时，点提示中的「查看详情」即可打开运行历史并选中这次运行，在右栏查看参数、退出码和运行日志。
 
+从「查看详情」进入后，按 Esc 或点左上角的返回箭头回到启动器首页。若历史页有搜索词，第一次按 Esc 会先清空搜索词。在空白首页再按 Esc 才收起启动器。
+
 在启动器输入 `scrh` 或在脚本列表按 ⌘H 打开运行历史，可搜索脚本名、参数、输出和错误。在设置中搜索 `scrh` 可配置这条指令的别名、快捷键和启用状态。
 
 按回车或 ⌘R 用原参数运行当前版本，⌘E 编辑，⌘C 复制输出，⌃⌫ 删除记录。输出面板也支持 ⌘R 原地重跑和复制全文。从历史页或输出面板重跑时，进度和结果都在原处更新。
@@ -285,6 +287,8 @@ Running a script from the main search or `scr` closes the launcher immediately. 
 If a script runs for more than 180 ms, a status message appears at the bottom of the screen without taking keyboard focus or intercepting clicks. Global hotkeys and `asky://` links work the same way. The message updates in place with the result or error. On success, silent mode clears the message and preview mode opens the output panel.
 
 If a script fails, click **View Details** in the error message to open run history with that run selected. The right pane shows its argument, exit code, and logged output.
+
+From **View Details**, press Esc or click the back arrow to return to the main search. If you’ve filtered the history, the first Esc clears the filter. Press Esc again in the empty main search to close the launcher.
 
 Enter `scrh` in the launcher or press ⌘H in the script list to search run history by name, argument, output, or error. Search for `scrh` in Settings to change the command’s alias or shortcut, or to enable or disable it.
 

@@ -1,6 +1,7 @@
 import AppKit
 import Contracts
 import DirectActions
+import LocalStore
 import Search
 import ToolService
 
@@ -21,7 +22,7 @@ private struct CategoryProvider: SearchProvider {
 private enum LauncherFilterSearchRegression {
     static func main() {
         let application = NSApplication.shared
-        application.setActivationPolicy(.accessory)
+        application.setActivationPolicy(CommandLine.arguments.contains("--offscreen") ? .prohibited : .accessory)
         Task { @MainActor in
             do {
                 for appearance in [NSAppearance.Name.aqua, .darkAqua] {
@@ -71,8 +72,25 @@ private enum LauncherFilterSearchRegression {
             CategoryProvider(source: .app, count: 85), CategoryProvider(source: .file, count: 250),
             CategoryProvider(source: .shortcut, count: 65)
         ], chromeBookmarkAccessAllowed: false)
+        let existing = Set(NSApp.windows)
         let controller = LauncherController(model: model)
         controller.suppressAutoDismiss = true
+        if CommandLine.arguments.contains("--offscreen") {
+            guard let panel = NSApp.windows.first(where: { $0 is LauncherPanel && !existing.contains($0) }) as? LauncherPanel
+            else { throw NSError(domain: "CategorySearch", code: 3) }
+            precondition(app.keychain.isIsolated && NSApp.activationPolicy() == .prohibited)
+            panel.level = .normal
+            panel.alphaValue = 0
+            panel.ignoresMouseEvents = true
+            panel.setFrameOrigin(NSPoint(x: -100_000, y: -100_000))
+            panel.orderBack(nil)
+            defer { controller.hide(); panel.close() }
+            model.prepareForPresentation()
+            try await checkBuiltInFilters(app: app, model: model, controller: controller, panel: panel)
+            precondition(!NSApp.isActive && !panel.isVisible && Keychain.systemOperationCount == 0)
+            print("PASS offscreen category navigation, Keychain 0", appearance.rawValue)
+            return
+        }
         controller.show()
         defer { controller.hide() }
         guard let panel = NSApp.windows.first(where: { $0 is LauncherPanel && $0.isVisible }) as? LauncherPanel else {
@@ -176,10 +194,17 @@ private enum LauncherFilterSearchRegression {
             try require(model.filter == category && model.commandInput == nil && model.inputText == "go literal",
                         "nested commands must remain literal")
             panel.onEscape()
-            try require(controller.isVisible && model.filter == .all && model.inputText == "literal",
-                        "Escape must return to the root, where normal commands are parsed")
-            // Exit the normal `go` scope too, then find the category by its name.
-            model.leaveCommand()
+            if category == .scriptHistory {
+                try require(controller.isVisible && model.filter == category && model.inputText.isEmpty,
+                            "Escape must clear the run history filter without reinterpreting it")
+                panel.onEscape()
+                try require(controller.isVisible && !model.hasScope && model.inputText.isEmpty,
+                            "Escape must leave unfiltered history for empty Search")
+            } else {
+                try require(controller.isVisible && model.filter == .all && model.inputText == "literal",
+                            "Escape must return to the root, where normal commands are parsed")
+                model.leaveCommand()
+            }
             model.query = name
             try require(model.results.first?.target == TargetRef(kind: "search-command", identifier: id),
                         "category name must discover its command")
@@ -262,17 +287,36 @@ private enum LauncherFilterSearchRegression {
         try require(controller.isVisible && model.filter == .all,
                     "Escape from command-entered System Actions panel must return to root search")
 
-        // Direct hotkeys follow the same Escape navigation as command entry.
-        for launcherFilter in [LauncherFilter.snippets, .windowManagement, .systemActions] {
-            controller.showLauncherFilter(launcherFilter)
+        app.preferences.notepadEnabled = true
+        app.preferences.snippetsEnabled = true
+        app.preferences.colorPickerEnabled = true
+        let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: panel.windowNumber, context: nil, characters: "\u{1b}",
+            charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
+        for launcherFilter in [LauncherFilter.scriptHistory, .scriptSearch, .snippets, .quickLinks, .notepadSearch,
+                               .calculatorHistory, .colorHistory, .windowManagement, .systemActions] {
+            controller.showLauncherFilter(launcherFilter, query: "needle")
             try require(controller.isVisible && model.filter == launcherFilter && model.isDirectFilterSession,
                         "showLauncherFilter must mark direct session for \(launcherFilter)")
-            panel.onEscape()
-            try require(controller.isVisible && !model.hasScope && !model.isDirectFilterSession,
+            panel.sendEvent(escape)
+            try require(controller.isVisible && model.filter == launcherFilter && model.inputText.isEmpty,
+                        "Escape must first clear the direct query for \(launcherFilter)")
+            panel.sendEvent(escape)
+            try require(controller.isVisible && !model.hasScope && !model.isDirectFilterSession && model.inputText.isEmpty,
                         "Escape from direct hotkey session must return to root search for \(launcherFilter)")
+            controller.showLauncherFilter(launcherFilter, query: "needle")
+            model.navigateBack()
+            try require(controller.isVisible && !model.hasScope && model.inputText.isEmpty,
+                        "Back must leave direct \(launcherFilter) for empty Search")
         }
+        controller.showLauncherFilter(.scriptHistory)
+        controller.showClipboard()
+        panel.sendEvent(escape)
+        try require(controller.isVisible && !panel.showingClipboard && !model.hasScope,
+                    "Direct Clipboard must return to Search even when opened over another subpage")
         panel.onEscape()
         try require(!controller.isVisible, "Escape at root must still hide the launcher")
+        if CommandLine.arguments.contains("--offscreen") { return }
         controller.show()
         panel.onBlur = {}
         panel.ignoresMouseEvents = true

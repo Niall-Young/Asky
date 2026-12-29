@@ -1132,7 +1132,7 @@ extension ScriptCommandsRegression {
         model.onHide = { hidden = true }
         model.enterLauncherFilter(.scriptHistory, directly: true)
         model.leaveCommand()
-        precondition(hidden)
+        precondition(!hidden && !model.hasScope && model.inputText.isEmpty)
         try save([successes, failures], to: target.appending(path: "launcher-script-history-browser-light-dark@2x.png"))
         try save([panels], to: target.appending(path: "script-output-panel-rerun-light-dark@2x.png"))
         try app.scriptStore.replaceAll(saved)

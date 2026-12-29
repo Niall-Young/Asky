@@ -225,8 +225,7 @@ final class LauncherController {
             else if self.model.typeMenu.isPresented { self.model.typeMenu.close() }
             else if self.model.tagMenu.isPresented { self.model.tagMenu.close() }
             else if self.model.isActionsMenuPresented { self.model.closeActionsMenu() }
-            else if self.model.hasScope { self.model.leaveCommand() }
-            else { self.hide() }
+            else { self.model.handleEscape() }
         }
         panel.onBlur = { [weak self] in
             guard let self else { return }
@@ -542,6 +541,11 @@ final class LauncherController {
             if model.filter != filter {
                 model.enterLauncherFilter(filter, directly: true, query: query ?? "")
             } else if let query {
+                // Keep the live snapshot when a new link replaces a ⌘H parent or HUD selection.
+                if filter == .scriptHistory {
+                    model.scriptHistoryReturn = nil
+                    model.scriptHistoryTarget = nil
+                }
                 model.setFilter(filter, query: query)
                 model.filterOpenedDirectly = true
             }
@@ -564,7 +568,8 @@ final class LauncherController {
         if model.isClipboardScope {
             model.leaveCommand()
         } else {
-            switchToSearch(preserveExistingSearchState: true, query: nil)
+            // A direct Clipboard jump may have interrupted another subpage. Restore only a root search.
+            switchToSearch(preserveExistingSearchState: !model.hasScope, query: nil)
         }
     }
 
