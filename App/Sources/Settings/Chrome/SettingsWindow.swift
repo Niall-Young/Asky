@@ -72,7 +72,8 @@ private final class SettingsMainWindow: SettingsEditingWindow {
         let height = abs(frame.height - maximum) < 0.5 ? standardHeight : maximum
         var target = frame
         target.size.height = height
-        target.origin.y = min(max(frame.midY - height / 2, available.minY), available.maxY - height)
+        let topY = min(frame.maxY, available.maxY)
+        target.origin.y = max(available.minY, topY - height)
         setFrame(target, display: isVisible, animate: isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
 

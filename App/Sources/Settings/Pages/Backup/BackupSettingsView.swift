@@ -89,7 +89,18 @@ struct BackupImportRow: View {
 
     var body: some View {
         HStack {
-            SettingsRowLabel(title: raycastOnly ? L10n.text("从 Raycast 导入") : L10n.text("导入备份"))
+            SettingsIconLabel {
+                if raycastOnly {
+                    Image("Raycast")
+                        .renderingMode(.original)
+                        .resizable()
+                        .frame(width: SettingsMetrics.listIconSize, height: SettingsMetrics.listIconSize)
+                        .accessibilityHidden(true)
+                } else {
+                    SettingsSidebarIcon(tab: .settingsPages, size: SettingsMetrics.listIconSize)
+                }
+                SettingsRowLabel(title: raycastOnly ? L10n.text("从 Raycast 导入") : L10n.text("导入备份"))
+            }
             Spacer()
             BackupImportButton(app: app, raycastOnly: raycastOnly) { begin in
                 SettingsButton(L10n.text("选择文件…"), action: begin)
@@ -400,7 +411,7 @@ struct BackupToggle: View {
         Toggle(isOn: selected) {
             SettingsIconLabel {
                 if section == .scriptCommands {
-                    SettingsSidebarIcon(tab: section.tab, size: 20)
+                    SettingsSidebarIcon(tab: section.tab, size: SettingsMetrics.listIconSize)
                 } else {
                     BackupTile(asset: section.tab.iconAsset)
                 }
@@ -421,9 +432,9 @@ struct BackupExportHeader: View {
 
     var body: some View {
         HStack(spacing: SettingsMetrics.rowSpacing) {
-            SettingsRowLabel(title: L10n.text("导出备份"), subtitle: L10n.text("将所选项目保存到一个 JSON 文件"))
+            SettingsRowLabel(title: L10n.text("导出备份"))
             Spacer(minLength: 0)
-            // Reserve both localized widths so changing selection never reflows the subtitle.
+            // Reserve both localized widths so changing selection keeps the export controls aligned.
             ZStack(alignment: .trailing) {
                 Text(L10n.text("全选")).hidden()
                 Text(L10n.text("取消全选")).hidden()
@@ -457,7 +468,6 @@ private struct BackupExclusion: View {
         HStack(spacing: SettingsMetrics.listIconSpacing) {
             SettingsIconLabel {
                 BackupTile(asset: asset)
-                    .settingsListIcon()
                 Text(L10n.text(title)).settingsRowTitle()
             }
             Spacer()
@@ -594,14 +604,15 @@ private struct BackupTile: View {
     }
 
     var body: some View {
+        let size = SettingsMetrics.listIconSize
         Image(asset)
             .renderingMode(.template)
             .resizable()
             .scaledToFit()
-            .frame(width: 16, height: 16)
+            .frame(width: size * 0.8, height: size * 0.8)
             .foregroundStyle(.white)
-            .frame(width: 20, height: 20)
-            .background(tint.gradient, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .frame(width: size, height: size)
+            .background(tint.gradient, in: RoundedRectangle(cornerRadius: size / 4, style: .continuous))
             .accessibilityHidden(true)
     }
 }

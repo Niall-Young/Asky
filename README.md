@@ -60,7 +60,9 @@ Search, clipboard, and AI in one native macOS launcher.
 
 脚本运行超过 180 毫秒时，屏幕底部会显示运行进度，不影响点击或输入。通过全局快捷键或 `asky://` 运行也一样。完成或出错时，提示会原地更新。静默成功时提示消失，选择输出面板时则打开面板。
 
-输入 `scrh` 或在脚本列表按 ⌘H 打开运行历史，可搜索脚本名、参数、输出和错误。按回车或 ⌘R 用原参数运行当前版本，⌘E 编辑，⌘C 复制输出，⌃⌫ 删除记录。输出面板也支持 ⌘R 原地重跑和复制全文。从历史页或输出面板重跑时，进度和结果都在原处更新。
+在启动器输入 `scrh` 或在脚本列表按 ⌘H 打开运行历史，可搜索脚本名、参数、输出和错误。在设置中搜索 `scrh` 可配置这条指令的别名、快捷键和启用状态。
+
+按回车或 ⌘R 用原参数运行当前版本，⌘E 编辑，⌘C 复制输出，⌃⌫ 删除记录。输出面板也支持 ⌘R 原地重跑和复制全文。从历史页或输出面板重跑时，进度和结果都在原处更新。
 
 本机保留最近 200 次正式运行的参数和日志，每条输出最多 64 KiB。试运行不留记录。运行历史不参与配置备份和 iCloud 同步。删除脚本后仍可查看历史，可在「更多」中清空。
 
@@ -276,7 +278,9 @@ Running a script from the main search or `scr` closes the launcher immediately. 
 
 If a script runs for more than 180 ms, a status message appears at the bottom of the screen without taking keyboard focus or intercepting clicks. Global hotkeys and `asky://` links work the same way. The message updates in place with the result or error. On success, silent mode clears the message and preview mode opens the output panel.
 
-Enter `scrh` or press ⌘H in the script list to search run history by name, argument, output, or error. Press Return or ⌘R to run the current script with the original argument, ⌘E to edit, ⌘C to copy output, or ⌃⌫ to delete a record. The output panel also supports ⌘R to rerun in place and a button to copy the full text. Reruns in history and the output panel show progress and results in place.
+Enter `scrh` in the launcher or press ⌘H in the script list to search run history by name, argument, output, or error. Search for `scrh` in Settings to change the command’s alias or shortcut, or to enable or disable it.
+
+Press Return or ⌘R to run the current script with the original argument, ⌘E to edit, ⌘C to copy output, or ⌃⌫ to delete a record. The output panel also supports ⌘R to rerun in place and a button to copy the full text. Reruns in history and the output panel show progress and results in place.
 
 Asky stores the last 200 runs on this Mac, including arguments and up to 64 KiB of output per run. Test runs stay out of history. Configuration backups and iCloud sync exclude history. Deleting a script leaves its records available. Use **More** to clear them.
 

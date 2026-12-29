@@ -76,8 +76,7 @@ struct SettingsSidebar: View {
                     .background(ScrollIndicatorProbe(target: indicatorTarget))
                     .settingsScrollContent(fade: $fade, header: Self.headerInset)
                 }
-                // Keep scrolled labels out of the traffic lights and the transparent search field.
-                .scrollEdgeFade(fade, clearTop: Self.searchBottom)
+                .scrollEdgeFade(fade)
                 .settingsScrollIndicator(topInset: Self.headerInset, target: indicatorTarget)
                 .id(isSearching)
             }

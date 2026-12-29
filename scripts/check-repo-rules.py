@@ -3019,10 +3019,12 @@ _FADE_CONTRACTS = {
     'Launcher/QuicklinkForm.swift': {'QuicklinkEditor': ('LauncherEditorColumns{',)},
     'Launcher/QuickActionForm.swift': {'QuickActionEditor': ('LauncherEditorColumns{',)},
     'Settings/Components/SettingsForm.swift': {
-        'SettingsScrollView': ('.settingsScrollContent(fade:$fade,',),
+        'SettingsScrollView': ('.settingsScrollContent(fade:$fade,header:topInset)', '.scrollEdgeFade(fade)'),
+        'LegacyFormScrollProbe': ('installAskyFadingViewport(header:header,fadesBottom:header==0)',),
         'SettingsForm': ('.background(LegacyFormScrollProbe())',),
     },
-    'Settings/Chrome/SettingsSidebar.swift': {'SettingsSidebar': ('.settingsScrollContent(fade:$fade,',)},
+    'Settings/Chrome/SettingsSidebar.swift': {'SettingsSidebar': (
+        '.settingsScrollContent(fade:$fade,header:Self.headerInset)', '.scrollEdgeFade(fade)')},
     'FadingScrollIndicator.swift': {'AskyScrollView': ('ScrollViewportMetrics($0)',)},
     'Settings/Components/SettingsSearchField.swift': {'SearchResultsScrollView': ('ScrollViewportMetrics($0,compact:true)',)},
     'Launcher/LauncherForm.swift': {
@@ -3046,7 +3048,8 @@ _FADE_CONTRACTS = {
     'ScrollEdgeBlur.swift': {
         'ScrollEdgeFade': ('ScrollEdgeFadeCurve.topHeaderStops(', 'ScrollEdgeFadeCurve.bottomFooterStops(',
                            'blurSpec.topMaxRadius=min(', 'blurSpec.bottomMaxRadius=min(',
-                           'iftopProgress>0', 'ifbottomProgress>0'),
+                           'iftopProgress>0', 'iffadesBottom&&bottomProgress>0',
+                           'clearEnd:min(end,blurSpec.topFadeEnd*0.06)', 'compact:compact,fadesBottom:fadesBottom)'),
         'ScrollEdgeBlurOverlay': ('layer.filters=[filter]', 'ScrollEdgeFadeCurve.blurWeight(',
                                   'configureEdge(backdrop:&topBackdrop', 'configureEdge(backdrop:&bottomBackdrop'),
         'ScrollViewportMetrics': ('ScrollEdgeFade(frame:',),
@@ -3054,7 +3057,8 @@ _FADE_CONTRACTS = {
     'Agent/TranscriptView.swift': {'CompatibleTranscriptScroll': ('ScrollEdgeFade(frame:',)},
     'AppKitScrollIndicator.swift': {
         'AppKitScrollIndicatorView': ('updateEdgeFade(current)', 'fade.stops(height:', 'layer.mask=mask',
-                                       'host.spec=fade.blurSpec', 'addSubview(host,positioned:.below,relativeTo:self)'),
+                                       'host.spec=fade.blurSpec', 'footer:insets.bottom,fadesBottom:fadesBottom)',
+                                       'addSubview(host,positioned:.below,relativeTo:self)'),
     },
     'PreviewInformation.swift': {'PreviewDetailPane': (
         'LauncherScrollView(headerHeight:0,footerHeight:LauncherLayout.actionBarHeight)',
@@ -3092,12 +3096,21 @@ def check_scroll_edge_fades(root: Path) -> list[str]:
             if len(bodies) != 1 or not all(token in body for token in required) or (
                     kind == 'LauncherEditorScrollView' and '.clipped(' in body):
                 fail(bodies[0][2] if bodies else 0, f'{kind} must preserve the shared dynamic scroll edge fade.')
+        if name == 'Settings/Components/SettingsForm.swift' and (
+                'ScrollEdgeFade(frame:geometry.frame(in:.scrollView),viewport:geometry.bounds(of:.scrollView)?.height??0,'
+                'header:header,fadesBottom:header==0)' not in re.sub(r'\s+', '', code)):
+            fail(0, 'Settings sidebar and detail must fade only under the header, with no bottom mask or blur.')
+        if name != 'Settings/Components/SettingsForm.swift' and re.search(r'\bfadesBottom\s*:\s*false\b', code):
+            fail(0, 'Only Settings may disable bottom fading.')
+        if name == 'ScrollEdgeBlur.swift' and re.sub(r'\s+', '', code).count('fadesBottom:Bool=true') != 2:
+            fail(0, 'Keep bottom fading enabled by default for Launcher and other scrolling surfaces.')
         if name == 'ScrollEdgeBlur.swift' and not re.search(
                 r'funcscrollEdgeFade\([^{}]*\)[^{]*\{mask\{GeometryReader\{[^{}]*fade\.stops\([^{}]*\.padding\(\.leading,leadingInset\)\}\}'
                 r'\.overlay\{iffade\.blurSpec\.isActive\{ScrollEdgeBlurOverlay\(spec:fade\.blurSpec\)'
                 r'\.allowsHitTesting\(false\)\.padding\(\.leading,leadingInset\)', re.sub(r'\s+', '', code)):
             fail(0, 'Keep the shared gradient and noninteractive variable blur together before the thumb.')
-        if name == 'AppKitScrollIndicator.swift' and not re.search(r'installAskyScrollIndicator\([^)]*\)\.enableEdgeFade\(header:\s*header\)', code):
+        if name == 'AppKitScrollIndicator.swift' and not re.search(
+                r'installAskyScrollIndicator\([^)]*\)\.enableEdgeFade\(header:\s*header,\s*fadesBottom:\s*fadesBottom\)', code):
             fail(0, 'The native viewport must install its clip mask.')
 
         wrapper = _FADE_WRAPPERS.get(name)

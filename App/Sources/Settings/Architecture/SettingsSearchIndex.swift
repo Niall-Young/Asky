@@ -92,9 +92,6 @@ enum SettingsSearchIndex {
                 destination: .tab(.scriptCommands, highlightID: "script-" + id)))
         }
 
-        items.append(SettingsSearchItem(id: "script-history", title: L10n.text("脚本运行历史"), breadcrumb: scripts.title,
-            iconAsset: "Launcher-script-history", keywords: ["Script Run History", app.commandKeyword("script-history")],
-            destination: .tab(.scriptCommands, highlightID: "script-history")))
         items.append(SettingsSearchItem(id: "script-import", title: L10n.text("导入脚本…"), breadcrumb: scripts.title,
             iconAsset: scripts.iconAsset, keywords: ["script"], destination: .tab(.scriptCommands, highlightID: "script-import")))
 

@@ -128,7 +128,12 @@ extension ScriptCommandsRegression {
         guard let history = commands.first(where: { $0.stringValue == "scrh" }) else { fatalError("Missing history") }
         let historySpacing = abs(history.convert(history.bounds, to: root).midY - create.convert(create.bounds, to: root).midY)
         precondition(abs(historySpacing - 56) <= 1 && SettingsMetrics.singleLineRowHeight == 56)
-        precondition(SettingsSearchIndex.search("scrh", app: app).contains { $0.id == "script-history" })
+        for query in ["scrh", "Script Run History", L10n.text("脚本运行历史")] {
+            let hits = SettingsSearchIndex.search(query, app: app)
+            precondition(!hits.contains { $0.id == "script-history" })
+            precondition(hits.contains { $0.id == "cmd-search-script-history" &&
+                $0.destination == .tab(.scriptCommands, highlightID: "command-script-history") })
+        }
         guard let historyCommand = PanelCommand.standalone.first(where: { $0.id == "script-history" }) else {
             fatalError("Missing script history shortcut")
         }
@@ -139,11 +144,7 @@ extension ScriptCommandsRegression {
         precondition(HotKeyManager.bindings(in: app.shortcutCoordinator.activePreferences)[.panel(historyCommand)] == nil)
         app.preferences.disabledSearchCommands.remove("script-history")
         historyCommand.writeHotKey(nil, into: &app.preferences)
-        var openedHistory = false
-        app.onOpenScriptHistory = { openedHistory = true }
-        try await click("script-history", in: root)
-        precondition(openedHistory)
-        app.onOpenScriptHistory = nil
+        precondition(element("script-history", in: root) == nil)
         let createY = create.convert(create.bounds, to: root).midY
         guard let recorder = descendants(HotKeyRecorderField.self, in: root).first(where: {
             abs($0.convert($0.bounds, to: root).midY - createY) < 2

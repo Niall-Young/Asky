@@ -68,6 +68,7 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
             let presentation = searchCommandPresentation(item.0, app: app)
             var keywords = [item.0, item.1, item.2, keyword]
             keywords += AppModel.commandAliases(for: item.0)
+            if item.0 == "script-history" { keywords.append("Script Run History") }
             if item.0 == "calculatorHistory" { keywords += LauncherModel.legacyHistoryTitles }
             if let calendar = CalendarCommand(rawValue: item.0) { keywords += calendar.aliases }
             if let panel = (PanelCommand.snippetCommands + PanelCommand.notepadCommands + PanelCommand.searches + PanelCommand.standalone + PanelCommand.calendarCommands).first(where: { $0.id == item.0 }) {

@@ -626,13 +626,17 @@ enum SettingsInteractionRegression {
         let standard = window.frame.height
         guard maximum == available.height, standard == (maximum > 720 ? 720 : max(580, maximum - 24))
         else { throw Failure("Settings height limits") }
+        var zoomedTop = available.maxY
         for height in [maximum, standard] {
             window.standardWindowButton(.zoomButton)?.performClick(nil)
             try await pause(200)
             let frame = window.frame
             guard frame.width == 800, frame.height == height,
                   frame.minY >= available.minY, frame.maxY <= available.maxY,
+                  abs(frame.maxY - zoomedTop) < 0.5,
                   !window.styleMask.contains(.fullScreen) else { throw Failure("Zoom \(frame) expected \(height)") }
+            print("ZOOM height=\(height) top=\(frame.maxY) delta=\(frame.maxY - zoomedTop)")
+            zoomedTop = frame.maxY
             try checkButtons()
         }
     }
@@ -671,6 +675,10 @@ enum SettingsInteractionRegression {
             root.layoutSubtreeIfNeeded()
             try await wait("mounted " + page.id) { states[page] != nil }
             guard element("settings-window-close", root) == nil else { throw Failure("Duplicate close on " + page.id) }
+            if page == .scriptCommands {
+                guard element("script-history", root) == nil, element("script-import", root) != nil,
+                      element("script-create", root) != nil else { throw Failure("Script quick actions") }
+            }
             if let id = actions[page] {
                 try await checkHeader(id, root)
             } else {
@@ -743,6 +751,7 @@ enum SettingsInteractionRegression {
         }) else { throw Failure("Built-in web search routes") }
         for (id, destination) in [
             ("about-author", SettingsDestination.tab(.about, highlightID: "about-author")),
+            ("cmd-search-script-history", .tab(.scriptCommands, highlightID: "command-script-history")),
             ("cmd-search-script-create", .tab(.scriptCommands, highlightID: "command-script-create")),
             ("skill-directories", .tab(.aiCapabilities, highlightID: "skill-directories")),
             ("agent-instructions", .tab(.agent, highlightID: "agent-instructions"))

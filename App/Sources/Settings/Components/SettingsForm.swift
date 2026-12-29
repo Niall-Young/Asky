@@ -24,11 +24,14 @@ private struct SettingsScrollBounds: PreferenceKey {
 }
 
 extension View {
+    // Only main window panes have a pinned header. Embedded previews and dialogs
+    // use the same wrapper with zero inset and retain both scroll edges.
     func settingsScrollContent(fade: Binding<ScrollEdgeFade>, header: CGFloat) -> some View {
         anchorPreference(key: SettingsScrollBounds.self, value: .bounds) { $0 }
             .onGeometryChange(for: ScrollEdgeFade.self) { geometry in
                 ScrollEdgeFade(frame: geometry.frame(in: .scrollView),
-                               viewport: geometry.bounds(of: .scrollView)?.height ?? 0, header: header)
+                               viewport: geometry.bounds(of: .scrollView)?.height ?? 0,
+                               header: header, fadesBottom: header == 0)
             } action: { fade.wrappedValue = $0 }
     }
 
@@ -116,7 +119,7 @@ private struct LegacyFormScrollProbe: NSViewRepresentable {
         var header: CGFloat = 0
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if window != nil { enclosingScrollView?.installAskyFadingViewport(header: header) }
+            if window != nil { enclosingScrollView?.installAskyFadingViewport(header: header, fadesBottom: header == 0) }
         }
     }
 }
