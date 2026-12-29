@@ -66,7 +66,7 @@ struct AICapabilitiesSettingsView: View {
                 }
             }
         } header: {
-            Text(NSLocalizedString("技能目录", comment: ""))
+            SettingsSectionTitle(NSLocalizedString("技能目录", comment: ""))
         }
     }
 
@@ -84,7 +84,7 @@ struct AICapabilitiesSettingsView: View {
                         if !skill.summary.isEmpty {
                             Text(skill.summary)
                                 .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                                .foregroundStyle(ThemeColor.kTextSubtlest)
+                                .foregroundStyle(SettingsTextStyle.helper)
                                 .lineLimit(2)
                         }
                     }
@@ -94,7 +94,7 @@ struct AICapabilitiesSettingsView: View {
                 .controlSize(.small)
             }
         } header: {
-            Text(NSLocalizedString("已发现的技能", comment: ""))
+            SettingsSectionTitle(NSLocalizedString("已发现的技能", comment: ""))
         }
     }
 

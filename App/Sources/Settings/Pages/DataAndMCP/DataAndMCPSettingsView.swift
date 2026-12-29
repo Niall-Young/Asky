@@ -82,13 +82,13 @@ struct DataAndMCPSettingsView: View {
                 if app.settingsRouter.dataAndMCPSection == .sources {
                     sourcesSections
                 } else {
-                    Section(L10n.text("外部 MCP 服务")) {
+                    SettingsSection(L10n.text("外部 MCP 服务")) {
                         SettingsListAddRow(L10n.text("添加 MCP 服务"), identifier: "add-external-mcp") {
                             app.settingsRouter.dataAndMCPPath.append(.addExternalMCP)
                         }
                         if external.servers.isEmpty {
                             Text(L10n.text("添加服务后，Asky 的 AI 即可使用它提供的工具"))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
+                                .foregroundStyle(SettingsTextStyle.helper)
                         }
                         ForEach(external.servers) { server in
                             let state = serverState(server)
@@ -175,7 +175,7 @@ struct DataAndMCPSettingsView: View {
 
     @ViewBuilder
     private var sourcesSections: some View {
-        Section(NSLocalizedString("AI 与工具可使用的来源", comment: "")) {
+        SettingsSection(NSLocalizedString("AI 与工具可使用的来源", comment: "")) {
             ForEach(Self.sourceLabels.filter {
                 !Self.dataSourcesTabExclusions.contains($0.0)
                     && ($0.0 != .chrome || app.preferences.browserSearchEnabled)
@@ -195,14 +195,14 @@ struct DataAndMCPSettingsView: View {
             }
         }
 
-        Section(NSLocalizedString("联网搜索", comment: "")) {
+        SettingsSection(NSLocalizedString("联网搜索", comment: "")) {
             Toggle(NSLocalizedString("允许 AI 搜索公开网页", comment: ""), isOn: Binding(
                 get: { app.settings.webSearchEnabled != false },
                 set: { app.settings.webSearchEnabled = $0 }
             ))
         }
 
-        Section(NSLocalizedString("备忘录", comment: "")) {
+        SettingsSection(NSLocalizedString("备忘录", comment: "")) {
             SettingsNavigationRow(
                 NSLocalizedString("授权的备忘录文件夹", comment: ""),
                 value: notesFoldersSummary
@@ -212,12 +212,12 @@ struct DataAndMCPSettingsView: View {
             .accessibilityIdentifier("settings-notes-folders")
         }
 
-        Section(NSLocalizedString("情境提醒", comment: "")) {
+        SettingsSection(NSLocalizedString("情境提醒", comment: "")) {
             Toggle(NSLocalizedString("主动提醒", comment: ""), isOn: $app.settings.proactiveReminders)
             Toggle(NSLocalizedString("后台 AI 判断", comment: ""), isOn: $app.settings.backgroundAI)
         }
 
-        Section(NSLocalizedString("短信读取", comment: "")) {
+        SettingsSection(NSLocalizedString("短信读取", comment: "")) {
             Toggle(NSLocalizedString("让 AI 读取短信与 iMessage", comment: ""), isOn: Binding(
                 get: { app.settings.advisorReadsMessages ?? false },
                 set: { app.settings.advisorReadsMessages = $0 }
@@ -471,7 +471,7 @@ struct DataAndMCPSettingsView: View {
 
     @ViewBuilder
     private var mcpSections: some View {
-        Section(NSLocalizedString("Asky MCP", comment: "")) {
+        SettingsSection(NSLocalizedString("Asky MCP", comment: "")) {
             Toggle(isOn: mcpEnabledBinding()) {
                 HStack(spacing: SettingsMetrics.rowSpacing) {
                     Text(NSLocalizedString("启用 Asky MCP", comment: ""))
@@ -535,11 +535,11 @@ struct DataAndMCPSettingsView: View {
                 )
             }
         } header: {
-            Text(NSLocalizedString("已连接的应用", comment: ""))
+            SettingsSectionTitle(NSLocalizedString("已连接的应用", comment: ""))
         } footer: {
             Text(NSLocalizedString("每个应用拥有独立凭据，可单独切换只读或断开连接；写入操作始终需要原生确认", comment: ""))
                 .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                .foregroundStyle(ThemeColor.kTextSubtle)
+                .foregroundStyle(SettingsTextStyle.helper)
         }
 
         ForEach(Self.capabilityGroups) { group in
@@ -558,12 +558,12 @@ struct DataAndMCPSettingsView: View {
                         }
                     }
                 } header: {
-                    Text(NSLocalizedString(group.titleKey, comment: ""))
+                    SettingsSectionTitle(NSLocalizedString(group.titleKey, comment: ""))
                 } footer: {
                     if let detailKey = group.detailKey {
                         Text(NSLocalizedString(detailKey, comment: ""))
                             .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
+                            .foregroundStyle(SettingsTextStyle.helper)
                     }
                 }
             }

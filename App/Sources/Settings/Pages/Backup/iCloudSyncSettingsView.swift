@@ -73,7 +73,7 @@ struct iCloudSyncSettingsView: View {
     }()
 
     var body: some View {
-        Section(L10n.text("iCloud 同步")) {
+        SettingsSection(L10n.text("iCloud 同步")) {
             HStack(spacing: SettingsMetrics.rowSpacing) {
                 Text(L10n.text("启用 iCloud 同步"))
                 Spacer(minLength: 0)
@@ -114,7 +114,7 @@ struct iCloudSyncSettingsView: View {
         }
 
         if state.isEnabled {
-            Section(L10n.text("同步内容")) {
+            SettingsSection(L10n.text("同步内容")) {
                 syncToggle(L10n.text("记事本"), tab: .notepad, isOn: notepadBinding)
                     .accessibilityIdentifier("icloud-sync-notepad")
 

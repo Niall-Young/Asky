@@ -16,16 +16,10 @@ struct QuickActionsSettingsView: View {
         SettingsPageScaffold(tab: .quickActions) {
             SettingsForm {
                 Section {
-                    Toggle(isOn: $app.preferences.quickActions.enabled) {
-                        VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                            Text(L10n.text("启用快速操作", table: .quickActions))
-                            Text(L10n.text("仅在执行操作时读取选中文本", table: .quickActions))
-                                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
-                        }
-                    }
+                    Toggle(L10n.text("启用快速操作", table: .quickActions),
+                           isOn: $app.preferences.quickActions.enabled)
                 }
-                Section(L10n.text("快速操作", table: .quickActions)) {
+                SettingsSection(L10n.text("快速操作", table: .quickActions)) {
                     SettingsListAddRow {
                         app.onOpenLauncherForm?(.quickAction(QuickActionForm(nil)))
                     }
@@ -42,7 +36,7 @@ struct QuickActionsSettingsView: View {
                             .commandLinkMenu(app, .quickAction, item.id)
                     }
                 }
-                Section(L10n.text("模型")) {
+                SettingsSection(L10n.text("模型")) {
                     HStack(spacing: SettingsMetrics.rowSpacing) {
                         QuickActionModelPicker(app: app, selection: $app.preferences.quickActions.modelChoice,
                                                defaultTitle: L10n.text("当前 AI 对话模型", table: .quickActions))
@@ -58,7 +52,7 @@ struct QuickActionsSettingsView: View {
                         }
                     }
                 }
-                Section(L10n.text("翻译", table: .quickActions)) {
+                SettingsSection(L10n.text("翻译", table: .quickActions)) {
                     if #available(macOS 26, *) {
                         Toggle(L10n.text("使用 Apple 翻译", table: .quickActions), isOn: $app.preferences.quickActions.useAppleTranslation)
                     } else if settings.useAppleTranslation {

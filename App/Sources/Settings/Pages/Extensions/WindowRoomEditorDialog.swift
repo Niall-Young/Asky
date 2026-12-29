@@ -134,9 +134,7 @@ struct WindowRoomEditorDialog: View {
                 }
 
                 HStack(spacing: 8) {
-                    Text(String(format: NSLocalizedString("窗口条目（%d）", comment: ""), items.count))
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
+                    SettingsSectionTitle(String(format: NSLocalizedString("窗口条目（%d）", comment: ""), items.count))
                     Spacer(minLength: 8)
                     SettingsButton(NSLocalizedString("追加当前窗口", comment: "")) {
                         Task { await appendCapturedWindows() }
@@ -194,7 +192,7 @@ struct WindowRoomEditorDialog: View {
                         if let hint = item.windowTitleHint, !hint.isEmpty, hint != item.applicationName {
                             Text(hint)
                                 .font(.system(size: 12))
-                                .foregroundStyle(ThemeColor.kTextSubtlest)
+                                .foregroundStyle(SettingsTextStyle.helper)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                         }

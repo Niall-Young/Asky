@@ -169,10 +169,8 @@ struct PluginExtensionSettingsView: View {
     }
 
     private func sectionHeader(_ title: String) -> some View {
-        Text(title)
+        SettingsSectionTitle(title)
             .padding(.leading, SettingsMetrics.rowHorizontalPadding)
-            .font(.system(size: SettingsMetrics.sectionHeaderSize, weight: .medium))
-            .foregroundStyle(ThemeColor.kTextSubtle)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -185,9 +183,9 @@ struct PluginExtensionSettingsView: View {
             }
             .settingsCardSurface()
             .clipShape(RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous))
+            .opacity(featureEnabled ? 1 : 0.5)
         }
         .disabled(!featureEnabled)
-        .opacity(featureEnabled ? 1 : 0.5)
     }
 
     @ViewBuilder private func catalogContent(_ proxy: ScrollViewProxy) -> some View {
@@ -208,6 +206,7 @@ struct PluginExtensionSettingsView: View {
                     SearchEmptyState(title: pluginLabel("未找到匹配的插件"), symbol: .plugin)
                         .padding(.vertical, 40)
                         .accessibilityIdentifier("plugin-no-results")
+                        .opacity(featureEnabled ? 1 : 0.5)
                 } else {
                     let highlight = app.settingsRouter.highlightTargetID ?? ""
                     let target = entries.first { $0.id == highlight }
@@ -225,6 +224,7 @@ struct PluginExtensionSettingsView: View {
                     }
                     .settingsCardSurface()
                     .clipShape(RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous))
+                    .opacity(featureEnabled ? 1 : 0.5)
                     // The highlighted row may be offscreen when the installed plugins finish loading.
                     .task(id: target == nil ? nil : app.settingsRouter.highlightNonce) {
                         guard let target else { return }
@@ -235,7 +235,6 @@ struct PluginExtensionSettingsView: View {
                 }
             }
             .disabled(!featureEnabled)
-            .opacity(featureEnabled ? 1 : 0.5)
         }
     }
 
@@ -259,6 +258,7 @@ struct PluginExtensionSettingsView: View {
                 }
                 .settingsTrailingIcon()
                 .padding(.trailing, SettingsMetrics.rowHorizontalPadding)
+                .opacity(featureEnabled ? 1 : 0.5)
                 .accessibilityIdentifier("plugin-check-updates")
                 .disabled(busy || checkingUpdates)
             }
@@ -304,7 +304,7 @@ struct PluginExtensionSettingsView: View {
                     }
                     Text(version)
                         .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                        .foregroundStyle(ThemeColor.kTextSubtlest)
+                        .foregroundStyle(SettingsTextStyle.helper)
                         .truncationMode(.middle)
                         .help(version)
                 }
@@ -634,7 +634,7 @@ struct PluginConfigurationEditor: View {
             ForEach(Array(fields.enumerated()), id: \.element.id) { index, field in
                 if index > 0 { SettingsCardDivider() }
                 if let group = field.group, index == 0 || fields[index - 1].group != group {
-                    Text(group).font(.headline)
+                    SettingsSectionTitle(group)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.leading, SettingsMetrics.rowHorizontalPadding)
                         .padding(.vertical, 8)

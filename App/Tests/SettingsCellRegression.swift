@@ -45,7 +45,7 @@ enum SettingsCellRegression {
             Section {
                 Toggle(L10n.text("启用窗口分屏", table: .windowManagement), isOn: .constant(true))
             }
-            Section(L10n.text("系统权限")) {
+            SettingsSection(L10n.text("系统权限")) {
                 PermissionSettingsRow(permission: .accessibility, model: permissions, toast: app.settingsToast)
             }
             Section {
@@ -54,7 +54,7 @@ enum SettingsCellRegression {
             Section {
                 PermissionOverviewRow(permission: .calendar, model: permissions, toast: app.settingsToast)
             }
-            Section(L10n.text("指令与快捷键")) {
+            SettingsSection(L10n.text("指令与快捷键"), rowsEnabled: false) {
                 PanelShortcutRow(app: app, panel: .windowManagement)
                 LauncherSearchCommandRow(app: app, commandID: "windows")
             }
@@ -88,6 +88,31 @@ enum SettingsCellRegression {
         print("\(scheme) switch, feature, status, grant, panel, command, picker + button: \(heights) px")
         let row = Int(SettingsMetrics.singleLineRowHeight * 2)
         precondition(heights.allSatisfy { $0 == row }, "Unexpected row heights: \(heights)")
+
+        // Measure the production toggle and the heading immediately below it.
+        let quick = try await snapshot("quick-actions", scheme, QuickActionsSettingsView(app: app)
+            .toggleStyle(.settingsSwitch)
+            .frame(width: SettingsMetrics.detailMinimumWidth, height: 520))
+        let canvasRed = quick.colorAt(x: 0, y: 10)!.redComponent
+        let edges = (0..<quick.pixelsHigh).filter {
+            abs(quick.colorAt(x: inset, y: $0)!.redComponent - canvasRed) > 0.015
+        }
+        guard let start = edges.first, edges.count > row else { fatalError("Missing Quick Actions cards") }
+        precondition(edges[row - 1] == start + row - 1 && edges[row] > start + row,
+                     "Enable Quick Actions must occupy one 56 pt row")
+        func headingInk(_ image: NSBitmapImageRep, _ range: Range<Int>) -> CGFloat {
+            range.map { y in
+                ((inset + 2)..<(inset + 202)).map { x in
+                    abs(image.colorAt(x: x, y: y)!.redComponent - canvasRed)
+                }.max()!
+            }.max()!
+        }
+        let headerInk = headingInk(quick, (start + row)..<edges[row])
+        let disabledInk = headingInk(bitmap, cards[3].upperBound..<commands.lowerBound)
+        let expected = (scheme == .dark ? 1 - canvasRed : canvasRed) * (scheme == .dark ? 0.42 : 0.40)
+        precondition(abs(headerInk - expected) < 0.05, "Unexpected section header contrast \(headerInk)")
+        precondition(abs(headerInk - disabledInk) < 0.02, "Disabled rows dimmed the heading")
+        print("\(scheme) Enable Quick Actions \(row) px, heading ink \(headerInk)")
 
         let export = try await snapshot("backup-export", scheme, BackupExportHeader(
             selection: .constant(BackupSection.all), export: {})

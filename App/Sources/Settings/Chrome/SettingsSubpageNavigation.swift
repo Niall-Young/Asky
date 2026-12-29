@@ -60,7 +60,7 @@ struct SettingsNavigationRow<Leading: View>: View {
                         if let subtitle, !subtitle.isEmpty {
                             Text(subtitle)
                                 .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                                .foregroundStyle(ThemeColor.kTextSubtlest)
+                                .foregroundStyle(SettingsTextStyle.helper)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -249,7 +249,7 @@ struct SettingsModuleHeader: View {
                     }
                 Text(subtitle)
                     .font(.system(size: SettingsMetrics.rowTitleSize))
-                    .foregroundStyle(ThemeColor.kTextSubtlest)
+                    .foregroundStyle(SettingsTextStyle.helper)
             }
             .opacity(1 - (scroll?.titleProgress ?? 0))
             .accessibilityHidden((scroll?.titleProgress ?? 0) >= 0.5)

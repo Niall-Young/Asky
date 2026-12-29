@@ -116,7 +116,7 @@ struct SearchFeatureSettingsView: View {
                     }
                 }
                 if feature == .browserSearch {
-                    Section(L10n.text("浏览器", table: .plugins)) {
+                    SettingsSection(L10n.text("浏览器", table: .plugins)) {
                         if active && !app.chromeEnabled {
                             SettingsNavigationRow(
                                 L10n.format("「%@」已关闭", table: .plugins, L10n.text("Chrome 标签与书签")),
@@ -131,14 +131,12 @@ struct SearchFeatureSettingsView: View {
                         }
                     }
                 }
-                Section(L10n.text("指令与快捷键")) {
+                SettingsSection(L10n.text("指令与快捷键"), rowsEnabled: active) {
                     ForEach(feature.commandIDs, id: \.self) { id in
                         LauncherSearchCommandRow(app: app, commandID: id)
                             .settingsHighlightID("command-" + id)
                     }
                 }
-                .disabled(!active)
-                .opacity(active ? 1 : 0.5)
             }
             .lazyCommandSections(router: feature == .browserSearch ? app.settingsRouter : nil, lazyRows: true)
         }

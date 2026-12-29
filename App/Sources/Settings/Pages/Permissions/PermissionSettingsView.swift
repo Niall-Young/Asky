@@ -163,7 +163,7 @@ struct PermissionSettingsView: View {
                         }
                     } header: {
                         if groups.count > 1 {
-                            Text(group.enabled ? L10n.text("已开启") : L10n.text("未开启"))
+                            SettingsSectionTitle(group.enabled ? L10n.text("已开启") : L10n.text("未开启"))
                         }
                     }
                 }

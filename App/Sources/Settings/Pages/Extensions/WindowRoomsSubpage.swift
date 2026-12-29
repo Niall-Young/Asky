@@ -169,11 +169,10 @@ struct WindowRoomSettingsRow: View {
                     Text(L10n.format("%d 个窗口", room.items.count)).fixedSize()
                     if !room.uniqueApplicationNames.isEmpty {
                         Text(ListFormatter.localizedString(byJoining: room.uniqueApplicationNames))
-                            .foregroundStyle(ThemeColor.kTextSubtlest)
                     }
                 }
                 .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                .foregroundStyle(ThemeColor.kTextSubtle)
+                .foregroundStyle(SettingsTextStyle.helper)
                 .lineLimit(1)
                 .truncationMode(.middle)
             }

@@ -48,12 +48,12 @@ struct SettingsPageCommandsView: View {
                                 .settingsHighlightTarget("settings-page-\(tab.rawValue)", router: app.settingsRouter)
                         }
                     } header: {
-                        Text(section.group.title)
+                        SettingsSectionTitle(section.group.title)
                     } footer: {
                         if index == sections.count - 1 {
                             Text(L10n.text("在启动器中输入页面名称或别名即可直接打开对应设置页，也可绑定全局快捷键"))
                                 .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                                .foregroundStyle(ThemeColor.kTextSubtlest)
+                                .foregroundStyle(SettingsTextStyle.helper)
                         }
                     }
                 }

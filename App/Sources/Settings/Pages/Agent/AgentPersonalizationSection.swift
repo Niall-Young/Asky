@@ -62,7 +62,7 @@ struct AgentPersonalizationSection: View {
     }
 
     var body: some View {
-        Section(NSLocalizedString("个性化", comment: "")) {
+        SettingsSection(NSLocalizedString("个性化", comment: "")) {
             AgentAvatarSettingsRow(app: app)
             LabeledContent(NSLocalizedString("回复风格", comment: "")) {
                 SettingsChoice(selection: $app.settings.agentPromptStyle, options: [
@@ -87,7 +87,7 @@ struct AgentPersonalizationSection: View {
                     if hasUnsavedChanges {
                         Text(NSLocalizedString("有未保存的更改", comment: ""))
                             .font(.system(size: 14))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
+                            .foregroundStyle(SettingsTextStyle.helper)
                     }
                     Spacer()
                     if canClear {
@@ -125,7 +125,7 @@ struct AgentPersonalizationSection: View {
                         Text(NSLocalizedString("旧版系统提示词", comment: ""))
                         Text(NSLocalizedString("不会自动生效，可复制后移除", comment: ""))
                             .font(.system(size: 14))
-                            .foregroundStyle(ThemeColor.kTextSubtlest)
+                            .foregroundStyle(SettingsTextStyle.helper)
                     }
                     SettingsScrollView {
                         Text(legacyPrompt)

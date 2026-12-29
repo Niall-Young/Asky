@@ -11,18 +11,18 @@ struct SearchExtensionSettingsView: View {
     var body: some View {
         SettingsPageScaffold(tab: .search) {
             SettingsForm {
-                Section(L10n.text("指令与快捷键")) {
+                SettingsSection(L10n.text("指令与快捷键")) {
                     LauncherSearchCommandRow(app: app, commandID: "files")
                     Toggle(NSLocalizedString("在主搜索中显示文件结果", comment: ""), isOn: $app.preferences.showFilesInRootSearch)
                         .settingsHighlightTarget("search-root-files", router: app.settingsRouter)
                 }
 
-                Section(L10n.text("系统权限")) {
+                SettingsSection(L10n.text("系统权限")) {
                     FeaturePermissionRow(permission: .fullDiskAccess, toast: app.settingsToast)
                         .help(L10n.text("授权完全磁盘访问以索引桌面、文稿与下载"))
                 }
 
-                Section(NSLocalizedString("本地索引", comment: "")) {
+                SettingsSection(NSLocalizedString("本地索引", comment: "")) {
                     HStack(spacing: SettingsMetrics.rowSpacing) {
                         Text(L10n.text(didTriggerRebuild ? "已触发索引重建" : "重建索引"))
                         Spacer(minLength: 12)
@@ -34,7 +34,7 @@ struct SearchExtensionSettingsView: View {
                     .settingsHighlightTarget("search-rebuild-index", router: app.settingsRouter)
                 }
 
-                Section(NSLocalizedString("搜索范围", comment: "")) {
+                SettingsSection(NSLocalizedString("搜索范围", comment: "")) {
                     SettingsNavigationRow(
                         NSLocalizedString("包含的文件夹", comment: ""),
                         value: String(format: NSLocalizedString("%d 个文件夹", comment: ""), app.settings.fileScopes.count)
@@ -53,7 +53,7 @@ struct SearchExtensionSettingsView: View {
                         .settingsHighlightTarget("search-respect-gitignore", router: app.settingsRouter)
                 }
 
-                Section(NSLocalizedString("文件夹导航", comment: "")) {
+                SettingsSection(NSLocalizedString("文件夹导航", comment: "")) {
                     LabeledContent(NSLocalizedString("输入框为空时按退格键", comment: "")) {
                         SettingsChoice(selection: $app.preferences.folderBackspaceBehavior, options: [
                             (FolderBackspaceBehavior.parent, NSLocalizedString("返回上一层", comment: "")),
@@ -72,13 +72,13 @@ struct CalculatorSettingsView: View {
     var body: some View {
         SettingsPageScaffold(tab: .calculator) {
             SettingsForm {
-                Section(L10n.text("指令与快捷键")) {
+                SettingsSection(L10n.text("指令与快捷键")) {
                     ForEach(PanelCommand.calculations) { panel in
                         PanelShortcutRow(app: app, panel: panel)
                     }
                 }
 
-                Section(NSLocalizedString("换算默认值", comment: "")) {
+                SettingsSection(NSLocalizedString("换算默认值", comment: "")) {
                     LabeledContent(NSLocalizedString("默认目标时区", comment: "")) {
                         SettingsChoice(selection: $app.preferences.defaultTimeZoneIdentifier,
                                        options: Self.timeZoneOptions,
@@ -98,7 +98,7 @@ struct CalculatorSettingsView: View {
                     .settingsHighlightTarget("search-currency", router: app.settingsRouter)
                 }
 
-                Section(NSLocalizedString("计算与换算", comment: "")) {
+                SettingsSection(NSLocalizedString("计算与换算", comment: "")) {
                     Toggle(NSLocalizedString("数字千分位分隔", comment: ""), isOn: $app.preferences.useNumberGroupingSeparator)
                         .settingsHighlightTarget("search-number-format", router: app.settingsRouter)
                     LabeledContent(NSLocalizedString("历史保留时间", comment: "")) {

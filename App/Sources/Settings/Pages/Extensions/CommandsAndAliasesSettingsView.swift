@@ -141,7 +141,7 @@ struct CommandsAndAliasesSettingsView: View {
                         builtInCommandsSection(builtIns)
                     }
                     if !isSearching && selectedTab == .quicklinks {
-                        Section(L10n.text("指令与快捷键")) {
+                        SettingsSection(L10n.text("指令与快捷键")) {
                             ForEach(AppModel.quicklinkCommandIDs, id: \.self) { id in
                                 LauncherSearchCommandRow(app: app, commandID: id, focus: $focusedCommand)
                                     .disabled(!app.isCommandAvailable(id))
@@ -237,7 +237,7 @@ struct CommandsAndAliasesSettingsView: View {
     @ViewBuilder
     private func tabOwnedSearchCommandSection(_ commandID: String) -> some View {
         if let item = app.availableSearchCommands.first(where: { $0.0 == commandID }) {
-            Section(L10n.text("搜索指令")) {
+            SettingsSection(L10n.text("搜索指令")) {
                 searchCommandRow(item)
             }
         }
@@ -260,7 +260,7 @@ struct CommandsAndAliasesSettingsView: View {
                     searchCommandRow(item)
                 }
             } header: {
-                if isSearching { Text(L10n.text("搜索指令")) }
+                if isSearching { SettingsSectionTitle(L10n.text("搜索指令")) }
             }
         }
     }
@@ -279,7 +279,7 @@ struct CommandsAndAliasesSettingsView: View {
                         .settingsHighlightID("command-" + command.keyword)
                 }
             } header: {
-                if isSearching { Text(L10n.text("内置指令")) }
+                if isSearching { SettingsSectionTitle(L10n.text("内置指令")) }
             }
         }
     }
@@ -331,7 +331,7 @@ struct CommandsAndAliasesSettingsView: View {
                     .settingsHighlightTarget("quicklink-\(item.id.uuidString)", router: app.settingsRouter)
                 }
             } header: {
-                if isSearching { Text(L10n.text("快速链接")) }
+                if isSearching { SettingsSectionTitle(L10n.text("快速链接")) }
             }
         }
     }
@@ -358,7 +358,7 @@ struct CommandsAndAliasesSettingsView: View {
                     catalogRow(item)
                 }
             } header: {
-                Text(kind.title)
+                SettingsSectionTitle(kind.title)
             }
         }
     }

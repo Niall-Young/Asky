@@ -88,7 +88,7 @@ struct ScreenshotSettingsView: View {
                     }
                 }
 
-                Section(L10n.text("保存与导出")) {
+                SettingsSection(L10n.text("保存与导出"), rowsEnabled: active) {
                     LabeledContent(L10n.text("导出格式")) {
                         SettingsChoice(
                             selection: $app.preferences.screenshotExportFormat,
@@ -118,10 +118,8 @@ struct ScreenshotSettingsView: View {
                     }
                     .settingsHighlightTarget("screenshot-folder", router: app.settingsRouter)
                 }
-                .disabled(!active)
-                .opacity(active ? 1 : 0.5)
 
-                Section(L10n.text("捕获与浮窗")) {
+                SettingsSection(L10n.text("捕获与浮窗"), rowsEnabled: active) {
                     Toggle(L10n.text("窗口截图保留阴影"), isOn: $app.preferences.screenshotIncludeWindowShadow)
                     Toggle(L10n.text("截图包含鼠标指针"), isOn: $app.preferences.screenshotIncludeCursor)
                     Toggle(L10n.text("截完显示可拖拽预览浮窗"), isOn: previewEnabledBinding)
@@ -139,16 +137,12 @@ struct ScreenshotSettingsView: View {
                         }
                     }
                 }
-                .disabled(!active)
-                .opacity(active ? 1 : 0.5)
 
-                Section(L10n.text("指令与快捷键")) {
+                SettingsSection(L10n.text("指令与快捷键"), rowsEnabled: active) {
                     ForEach(ScreenshotCommand.allCommandIDs, id: \.self) { id in
                         LauncherSearchCommandRow(app: app, commandID: id)
                     }
                 }
-                .disabled(!active)
-                .opacity(active ? 1 : 0.5)
             }
         }
     }

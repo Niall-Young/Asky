@@ -22,12 +22,12 @@ struct ModelSettingsView: View {
         let catalog = app.modelProfileCatalog
         SettingsPageScaffold(tab: .model) {
             SettingsForm {
-                Section(NSLocalizedString("本机 AI", comment: "")) {
+                SettingsSection(NSLocalizedString("本机 AI", comment: "")) {
                     ForEach(LocalAIProvider.allCases, id: \.self) { provider in
                         LocalAIProviderRow(app: app, provider: provider, result: $app.localCatalogs[provider])
                     }
                 }
-                Section(NSLocalizedString("已配置供应商", comment: "")) {
+                SettingsSection(NSLocalizedString("已配置供应商", comment: "")) {
                     SettingsListAddRow(identifier: "model-profile-add") {
                         editor = ModelProfileEditorTarget(profileID: nil)
                     }

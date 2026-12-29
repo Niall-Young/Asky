@@ -13,7 +13,7 @@ struct ScriptCommandsSettingsView: View {
     var body: some View {
         SettingsPageScaffold(tab: .scriptCommands) {
             SettingsForm {
-                Section(L10n.text("指令与快捷键")) {
+                SettingsSection(L10n.text("指令与快捷键")) {
                     ForEach(AppModel.scriptCommandIDs, id: \.self) { id in
                         LauncherSearchCommandRow(app: app, commandID: id, focus: $focused)
                             .settingsHighlightID("command-" + id)

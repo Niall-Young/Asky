@@ -16,6 +16,42 @@ enum SettingsPalette {
     }
 }
 
+/// Apply the same typography to extracted cards, legacy grouped forms and standalone lists.
+struct SettingsSectionTitle: View {
+    let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: SettingsMetrics.sectionHeaderSize, weight: .medium))
+            .foregroundStyle(SettingsTextStyle.sectionHeader)
+    }
+}
+
+/// Keep headings legible when a feature dims its dependent rows.
+struct SettingsSection<Content: View>: View {
+    let title: String
+    let rowsEnabled: Bool
+    let content: Content
+
+    init(_ title: String, rowsEnabled: Bool = true, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.rowsEnabled = rowsEnabled
+        self.content = content()
+    }
+
+    var body: some View {
+        Section {
+            content
+                .disabled(!rowsEnabled)
+                .opacity(rowsEnabled ? 1 : 0.5)
+        } header: {
+            SettingsSectionTitle(title)
+        }
+    }
+}
+
 private struct SettingsScrollBounds: PreferenceKey {
     static let defaultValue: Anchor<CGRect>? = nil
     static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
@@ -250,8 +286,6 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
                 if !section.header.isEmpty {
                     section.header
                         .padding(.leading, SettingsMetrics.rowHorizontalPadding)
-                        .font(.system(size: SettingsMetrics.sectionHeaderSize, weight: .medium))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 let firstRowID = section.content.first?.id
@@ -275,7 +309,7 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
                 if !section.footer.isEmpty {
                     section.footer
                         .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                        .foregroundStyle(ThemeColor.kTextSubtlest)
+                        .foregroundStyle(SettingsTextStyle.helper)
                 }
             }
         }

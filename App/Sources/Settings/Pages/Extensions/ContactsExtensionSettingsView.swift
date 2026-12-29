@@ -9,17 +9,15 @@ struct ContactsExtensionSettingsView: View {
                 Section {
                     Toggle(L10n.text("启用联系人"), isOn: $app.preferences.contactsEnabled)
                 }
-                Section(L10n.text("系统权限")) {
+                SettingsSection(L10n.text("系统权限")) {
                     FeaturePermissionRow(permission: .contacts, toast: app.settingsToast)
                 }
-                Section(L10n.text("指令与快捷键")) {
+                SettingsSection(L10n.text("指令与快捷键"), rowsEnabled: app.preferences.contactsEnabled) {
                     ForEach(PanelCommand.contactsCommands) { panel in
                         PanelShortcutRow(app: app, panel: panel, keywordWidth: 104)
                     }
                 }
-                .disabled(!app.preferences.contactsEnabled)
-                .opacity(app.preferences.contactsEnabled ? 1 : 0.5)
-                Section(L10n.text("快速操作", table: .quickActions)) {
+                SettingsSection(L10n.text("快速操作", table: .quickActions)) {
                     SettingsListAddRow(L10n.text("新建联系人"), isDisabled: !app.preferences.contactsEnabled) {
                         app.onOpenLauncherForm?(.contact(ContactForm(direct: true)))
                     }

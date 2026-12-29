@@ -14,7 +14,7 @@ struct AboutSettingsView: View {
                     Toggle(NSLocalizedString("自动更新", comment: ""), isOn: $app.preferences.automaticUpdates)
                     StarRepositoryRow()
                 }
-                Section(L10n.text("关于作者")) {
+                SettingsSection(L10n.text("关于作者")) {
                     HStack {
                         SettingsListLabel(symbol: "person.crop.circle", title: L10n.text("作者"))
                         Spacer()

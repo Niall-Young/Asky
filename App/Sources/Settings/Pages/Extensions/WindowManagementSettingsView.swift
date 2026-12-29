@@ -34,13 +34,13 @@ struct WindowManagementSettingsView: View {
                     .opacity(enabled ? 1 : 0.5)
                 }
 
-                Section(L10n.text("系统权限")) {
+                SettingsSection(L10n.text("系统权限")) {
                     FeaturePermissionRow(permission: .accessibility, toast: app.settingsToast,
                                          model: app.permissionSettings)
                 }
 
                 if preparation != .firstRows {
-                    Section(L10n.text("指令与快捷键")) {
+                    SettingsSection(L10n.text("指令与快捷键")) {
                         PanelShortcutRow(app: app, panel: .windowManagement)
                             .disabled(!enabled)
                             .opacity(enabled ? 1 : 0.5)
@@ -72,7 +72,7 @@ struct WindowManagementSettingsView: View {
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.5)
 
-        Section(L10n.text("分屏指令与快捷键", table: .windowManagement)) {
+        SettingsSection(L10n.text("分屏指令与快捷键", table: .windowManagement), rowsEnabled: enabled) {
             SettingsNavigationRow(
                 L10n.text("配置分屏指令与快捷键"),
                 value: L10n.format("已设 %d 项", app.preferences.windowCommandHotKeys.count)
@@ -104,10 +104,8 @@ struct WindowManagementSettingsView: View {
                 }
             }
         }
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.5)
 
-        Section(L10n.text("选项")) {
+        SettingsSection(L10n.text("选项"), rowsEnabled: enabled) {
             LabeledContent(L10n.text("重复触发循环", table: .windowManagement)) {
                 SettingsChoice(
                     selection: Binding(
@@ -142,8 +140,6 @@ struct WindowManagementSettingsView: View {
 
             Toggle(L10n.text("跨屏保持比例", table: .windowManagement), isOn: $app.preferences.windowKeepsProportions)
         }
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.5)
     }
 
     private func applyPreset(_ preset: WindowShortcutPreset) async {
@@ -243,7 +239,7 @@ struct WindowTilingCommandsSubpage: View {
                     }
                 } else {
                     ForEach(groups, id: \.group) { section in
-                        Section(L10n.text(section.group.titleKey, table: .windowManagement)) {
+                        SettingsSection(L10n.text(section.group.titleKey, table: .windowManagement), rowsEnabled: enabled) {
                             ForEach(section.commands) { command in
                                 WindowCommandSettingsRow(
                                     app: app,
@@ -256,8 +252,6 @@ struct WindowTilingCommandsSubpage: View {
                                 .settingsHighlightTarget("window-cmd-\(command.id.rawValue)", router: app.settingsRouter)
                             }
                         }
-                        .disabled(!enabled)
-                        .opacity(enabled ? 1 : 0.5)
                     }
                 }
             }

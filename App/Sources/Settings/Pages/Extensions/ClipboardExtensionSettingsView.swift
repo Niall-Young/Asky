@@ -9,11 +9,11 @@ struct ClipboardExtensionSettingsView: View {
     var body: some View {
         SettingsPageScaffold(tab: .clipboard) {
             SettingsForm {
-                Section(L10n.text("指令与快捷键")) {
+                SettingsSection(L10n.text("指令与快捷键")) {
                     LauncherSearchCommandRow(app: app, commandID: "clipboard")
                 }
 
-                Section(NSLocalizedString("剪贴板", comment: "")) {
+                SettingsSection(NSLocalizedString("剪贴板", comment: "")) {
                     Toggle(NSLocalizedString("记录剪贴板历史", comment: ""), isOn: $app.settings.clipboardEnabled)
                     LabeledContent(NSLocalizedString("历史保留时间", comment: "")) {
                         HStack(spacing: 12) {
@@ -38,7 +38,7 @@ struct ClipboardExtensionSettingsView: View {
                     .settingsHighlightTarget("clipboard-history", router: app.settingsRouter)
                 }
 
-                Section(NSLocalizedString("隐私保护", comment: "")) {
+                SettingsSection(NSLocalizedString("隐私保护", comment: "")) {
                     SettingsNavigationRow(
                         NSLocalizedString("排除的应用", comment: ""),
                         value: String(format: NSLocalizedString("%d 项", comment: ""), app.settings.clipboardExcludedApps.count)

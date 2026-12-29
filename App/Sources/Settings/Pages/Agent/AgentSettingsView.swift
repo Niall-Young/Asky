@@ -87,7 +87,7 @@ struct AgentSettingsView: View {
 
             AgentPersonalizationSection(app: app)
 
-            Section(NSLocalizedString("执行权限", comment: "")) {
+            SettingsSection(NSLocalizedString("执行权限", comment: "")) {
                 LabeledContent(NSLocalizedString("访问权限", comment: "")) {
                     SettingsChoice(selection: Binding(
                         get: { app.settings.approvalMode ?? .autoReview },
@@ -100,7 +100,7 @@ struct AgentSettingsView: View {
                 .settingsHighlightTarget("agent-data-control", router: app.settingsRouter)
             }
 
-            Section(NSLocalizedString("数据控制", comment: "")) {
+            SettingsSection(NSLocalizedString("数据控制", comment: "")) {
                 HStack(spacing: SettingsMetrics.rowSpacing) {
                     Text(NSLocalizedString("开启记忆", comment: ""))
                     Spacer(minLength: 8)

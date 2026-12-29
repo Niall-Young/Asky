@@ -57,10 +57,25 @@ enum SettingsMetrics {
 
     // MARK: Typography
     static let pageTitleSize: CGFloat = 16
-    static let sectionHeaderSize: CGFloat = 13.5
+    static let sectionHeaderSize: CGFloat = 12.5
     static let rowTitleSize: CGFloat = 14
     static let rowSubtitleSize: CGFloat = 12.5
     static let badgeTextSize: CGFloat = 12
+}
+
+/// Secondary copy on the neutral Settings canvas and cards.
+enum SettingsTextStyle: ShapeStyle {
+    case helper, sectionHeader
+
+    func resolve(in environment: EnvironmentValues) -> Color {
+        let dark = environment.colorScheme == .dark
+        let ink: Color = dark ? .white : .black
+        if environment.colorSchemeContrast == .increased { return ink.opacity(0.75) }
+        switch self {
+        case .helper: return ink.opacity(dark ? 0.44 : 0.42)
+        case .sectionHeader: return ink.opacity(dark ? 0.42 : 0.40)
+        }
+    }
 }
 
 // MARK: - Unified Row & Label Primitives
@@ -237,7 +252,6 @@ struct SettingsFolderLabel: View {
 struct SettingsRowLabel: View {
     let title: String
     var subtitle: String? = nil
-    var subtitleColor: ThemeColor = .kTextSubtlest
 
     var body: some View {
         VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
@@ -248,7 +262,7 @@ struct SettingsRowLabel: View {
             if let subtitle, !subtitle.isEmpty {
                 Text(subtitle)
                     .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                    .foregroundStyle(subtitleColor)
+                    .foregroundStyle(SettingsTextStyle.helper)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

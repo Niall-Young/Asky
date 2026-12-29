@@ -20,6 +20,8 @@ Use the AI form's shared calendar and time pickers across the app. Use `FormTemp
 
 Use medium weight (500) for Settings module titles. Align section headings with the leading edge of row content using the shared row inset.
 
+Use `SettingsSection` for titled Settings groups and `SettingsSectionTitle` for custom list headers. Dim only the disabled rows with `rowsEnabled`. Use `SettingsTextStyle.helper` for subtitles and footers. Keep “Enable …” switches on a single 56 pt row without a subtitle.
+
 Keep Settings list search and filter controls outside the list card. In a section header, place the title on the left and the controls on the right.
 
 Use icon-only refresh actions in Settings. Put page-wide refresh actions in the header with `SettingsPageIconAction`, 8 pt before search when both are present. Reserve `SettingsRefreshButton` for section and row actions. Preserve the full localized name in help and accessibility labels and show the refresh indicator while loading.

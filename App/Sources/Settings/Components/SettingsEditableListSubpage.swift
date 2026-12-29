@@ -7,7 +7,7 @@ struct SettingsListHeader<Trailing: View>: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            Text(title)
+            SettingsSectionTitle(title)
             Spacer()
             trailing.padding(.trailing, SettingsMetrics.rowHorizontalPadding)
         }
@@ -68,7 +68,7 @@ struct SettingsEditableListSubpage: View {
                         }
                     }
                 } header: {
-                    Text(title)
+                    SettingsSectionTitle(title)
                 }
             }
         }

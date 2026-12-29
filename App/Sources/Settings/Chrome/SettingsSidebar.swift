@@ -265,7 +265,7 @@ struct SettingsSidebar: View {
                                         .truncationMode(.middle)
                                     Text(item.breadcrumb)
                                         .font(.system(size: 11.5))
-                                        .foregroundStyle(ThemeColor.kTextSubtlest)
+                                        .foregroundStyle(SettingsTextStyle.helper)
                                         .lineLimit(2)
                                         .truncationMode(.middle)
                                 }
