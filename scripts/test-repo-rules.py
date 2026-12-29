@@ -105,12 +105,15 @@ class ScrollEdgeFadeTests(unittest.TestCase):
     def test_editor_and_shared_mask_are_both_required(self):
         name = 'Launcher/LauncherForm.swift'
         self.reject(name, 'LauncherScrollView(', 'ScrollView(')
-        self.reject(name, 'LauncherEditorScrollView {', 'Group {')
-        self.reject(name, '.padding(.trailing, -gutter)', '.clipped()')
+        self.reject(name, 'LauncherEditorScrollView(width: width) {', 'Group {')
+        self.reject(name, 'fadeLeadingInset: width / 2', 'fadeLeadingInset: 0')
+        self.reject(name, '.frame(width: width, alignment: .center)', '.clipped()')
+        self.reject(name, '.overlay(alignment: .leading)', '.background(alignment: .leading)')
+        self.reject('ScrollEdgeBlur.swift', '.padding(.leading, leadingInset)', '')
         mask = '.scrollEdgeFade(axis == .vertical ? metrics.fade : ScrollEdgeFade())'
         for replacement in ('', '.clipped()', '.mask { Color.black }', '// ' + mask):
             self.reject('FadingScrollIndicator.swift', mask, replacement)
-        self.reject('Launcher/LauncherScrollView.swift', '.scrollEdgeFade(metrics.fade)', '.mask { Color.black }')
+        self.reject('Launcher/LauncherScrollView.swift', '.scrollEdgeFade(metrics.fade, leadingInset: fadeLeadingInset)', '.mask { Color.black }')
         self.reject('Settings/Components/SettingsForm.swift', '.scrollEdgeFade(fade)', '.clipped()')
 
     def test_variable_blur_and_fade_cannot_be_separated(self):
@@ -124,7 +127,7 @@ class ScrollEdgeFadeTests(unittest.TestCase):
     def test_form_chrome_and_compact_edges_are_required(self):
         name = 'Launcher/LauncherForm.swift'
         self.reject(name, '.padding(.bottom, -bottom)', '')
-        self.reject(name, 'footerHeight: LauncherLayout.actionBarHeight) {', 'footerHeight: 0) {')
+        self.reject(name, 'footerHeight: LauncherLayout.actionBarHeight,', 'footerHeight: 0,')
         self.reject('Settings/Components/SettingsSearchField.swift', 'compact: true', 'compact: false')
         self.reject('Settings/Chrome/SettingsSidebar.swift',
                     '.scrollEdgeFade(fade, clearTop: Self.searchBottom)', '')

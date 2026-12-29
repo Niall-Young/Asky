@@ -11,6 +11,7 @@ import ToolService
 /// Floating, non-activating launcher panel that still takes key focus for the input field.
 final class LauncherPanel: NSPanel {
     var editingForm = false
+    weak var editorDocumentProbe: NSView?
     private(set) var selectingPath = false
 
     /// Cover the gap before AppKit attaches a file sheet and while it detaches.
@@ -60,6 +61,7 @@ final class LauncherPanel: NSPanel {
 
     override func sendEvent(_ event: NSEvent) {
         if editingForm {
+            if event.type == .scrollWheel, routeEditorWheel(event, at: event.locationInWindow) { return }
             if FormKeyLoop.handle(event, in: self) { return }
             if onActionKey(event) { return }
             if openSettingsIfMatched(event) { return }
@@ -88,6 +90,24 @@ final class LauncherPanel: NSPanel {
         if event.type == .scrollWheel, !usesNativeScrolling(event.locationInWindow),
            routeScrollWheel(event, at: event.locationInWindow) { return }
         super.sendEvent(event)
+    }
+
+    /// The pinned editor is a sibling of the page, so AppKit cannot chain its wheel events
+    /// to the document. Keep the original deltas and momentum in the overflowing editor.
+    func routeEditorWheel(_ event: NSEvent, at point: NSPoint) -> Bool {
+        guard let probe = editorDocumentProbe, probe.window === self, !probe.isHiddenOrHasHiddenAncestor,
+              let page = probe.enclosingScrollView, let contentView,
+              SettingsChoicePresenter.shared.activeOverlay == nil, FormPickerOverlayController.active == nil,
+              page.convert(page.bounds, to: nil).contains(point) else { return false }
+        let hit = contentView.hitTest(contentView.convert(point, from: nil))
+        if let inner = hit as? NSScrollView ?? hit?.enclosingScrollView, inner !== page,
+           let text = inner.documentView as? NSTextView,
+           ScrollIndicatorStyle.isScrollable(viewport: inner.contentSize.height, total: text.frame.height) {
+            inner.scrollWheel(with: event)
+        } else {
+            page.scrollWheel(with: event)
+        }
+        return true
     }
 
     private func openSettingsIfMatched(_ event: NSEvent) -> Bool {

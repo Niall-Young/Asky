@@ -44,7 +44,9 @@ Search, clipboard, and AI in one native macOS launcher.
 
 在启动器输入 `scrc` 新建快捷脚本。在「设置 › 启动器 › 快捷脚本」点新建或编辑也会打开同一个启动器表单。在左栏用 ⌥Tab 缩进代码。设置「参数提示」后，可在右栏「工作目录」下方填写「试跑参数」。点右栏底部的「试运行」查看输出或错误。按 ⌘↵ 保存脚本时不会保存试跑参数。
 
-用 Tab 或 ⇧Tab 在输入框和下拉菜单之间移动。按空格、回车或方向键 ↑ ↓ 展开菜单，按 Esc 只收起菜单。「工作目录」可直接输入路径，也可点文件夹图标选择。脚本表单和设置行共用同一个别名，快捷键在设置行录制。
+在快捷脚本、文本片段等双栏表单里，滚动右侧表单时，左侧编辑框保持固定，滚动条显示在窗口右缘。左侧内容超过一屏时，将指针移到编辑框内即可单独滚动文本。
+
+用 Tab 或 ⇧Tab 在输入框、下拉菜单、文件夹按钮和「试运行」之间移动。按空格、回车或方向键 ↑ ↓ 展开菜单，按 Esc 只收起菜单。「工作目录」可直接输入路径，也可点文件夹图标选择。脚本表单和设置行共用同一个别名，快捷键在设置行录制。
 
 在设置里可以分别修改搜索、新建和运行历史指令的别名、录制全局快捷键或停用入口。也可以导入 Shell、Python、AppleScript 和 Node.js 脚本。导入时会读取 Raycast 的标题、输出模式、首个参数提示和工作目录。
 
@@ -258,7 +260,9 @@ On the main **Browser Search** page, use **Open Searches With** to choose the sy
 
 Type `scrc` in the launcher to create a script. Creating or editing a script in **Settings › Launcher › Script Commands** opens the same launcher form. Use ⌥Tab to indent code on the left. Fill in **Argument Hint** to show **Test Argument** below **Working directory** on the right. Click **Test Run** at the bottom of that column to see output or errors. Press ⌘↵ to save the script without the test argument.
 
-Press Tab or ⇧Tab to move between fields and menus. Press Space, Return, ↑ or ↓ to open a menu and Esc to close it. Type a working directory or click the folder icon to choose one. The script form and its Settings row share one alias. Record a keyboard shortcut in Settings.
+In two-column forms such as Script Commands and Snippets, the editor stays in place as you scroll the fields on the right. The scrollbar appears at the right edge of the window. When the text exceeds the editor’s height, scroll inside the editor to read it independently.
+
+Press Tab or ⇧Tab to move between fields, menus, the folder button, and **Test Run**. Press Space, Return, ↑ or ↓ to open a menu and Esc to close it. Type a working directory or click the folder icon to choose one. The script form and its Settings row share one alias. Record a keyboard shortcut in Settings.
 
 In Settings, you can change the aliases, assign global hotkeys, or disable the search, creation, and history commands individually. You can also import shell, Python, AppleScript, and Node.js scripts. Imports recognize Raycast titles, output modes, first argument placeholders, and working directories.
 

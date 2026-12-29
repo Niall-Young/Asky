@@ -146,17 +146,19 @@ struct ScrollEdgeFade: Equatable, Sendable {
 }
 
 extension View {
-    func scrollEdgeFade(_ fade: ScrollEdgeFade, clearTop: CGFloat = 0) -> some View {
+    func scrollEdgeFade(_ fade: ScrollEdgeFade, clearTop: CGFloat = 0, leadingInset: CGFloat = 0) -> some View {
         mask {
             GeometryReader { geometry in
                 LinearGradient(stops: fade.stops(height: geometry.size.height, clearTop: clearTop),
                                startPoint: .top, endPoint: .bottom)
+                    .padding(.leading, leadingInset)
             }
         }
         .overlay {
             if fade.blurSpec.isActive {
                 ScrollEdgeBlurOverlay(spec: fade.blurSpec)
                     .allowsHitTesting(false)
+                    .padding(.leading, leadingInset)
                     .accessibilityHidden(true)
             }
         }

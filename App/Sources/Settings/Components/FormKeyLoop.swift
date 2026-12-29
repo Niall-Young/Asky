@@ -1,5 +1,34 @@
 import AppKit
 import Carbon.HIToolbox
+import SwiftUI
+
+/// Join the live AppKit key loop without replacing the SwiftUI button or intercepting clicks.
+struct FormButtonAnchor: NSViewRepresentable {
+    var action: () -> Void
+    @Environment(\.isEnabled) private var enabled
+
+    init(action: @escaping () -> Void) { self.action = action }
+
+    func makeNSView(context: Context) -> Anchor {
+        let view = Anchor()
+        view.focusRingType = .exterior
+        return view
+    }
+
+    func updateNSView(_ view: Anchor, context: Context) {
+        view.action = enabled ? action : nil
+    }
+
+    final class Anchor: NSView {
+        var action: (() -> Void)?
+        override var acceptsFirstResponder: Bool { action != nil }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override var focusRingMaskBounds: NSRect { bounds }
+        override func drawFocusRingMask() {
+            NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
+        }
+    }
+}
 
 /// Resolve the live controls on Tab. Dynamic rows, disabled fields and shebang changes
 /// then need no parallel registry, and clicks automatically define the starting point.
@@ -22,7 +51,7 @@ enum FormKeyLoop {
                     return
                 }
                 frame = control
-            } else if view is SettingsChoiceAnchorView {
+            } else if view is SettingsChoiceAnchorView || view is FormButtonAnchor.Anchor {
                 frame = view
             } else {
                 view.subviews.forEach(visit)
@@ -89,7 +118,13 @@ enum FormKeyLoop {
             guard fields.contains(where: { $0 is SettingsChoiceAnchorView }) else { return false }
             return move(in: window, controls: fields, backwards: flags == .shift)
         case kVK_Space, kVK_Return, kVK_ANSI_KeypadEnter, kVK_DownArrow, kVK_UpArrow:
-            guard flags.isEmpty, let choice = window.firstResponder as? SettingsChoiceAnchorView else { return false }
+            guard flags.isEmpty else { return false }
+            if let button = window.firstResponder as? FormButtonAnchor.Anchor {
+                guard ![kVK_DownArrow, kVK_UpArrow].contains(Int(event.keyCode)) else { return false }
+                if !event.isARepeat { button.action?() }
+                return true
+            }
+            guard let choice = window.firstResponder as? SettingsChoiceAnchorView else { return false }
             if !event.isARepeat { choice.openMenu() }
             return true
         default: return false
