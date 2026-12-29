@@ -130,36 +130,40 @@ struct LocalAIProviderRow: View {
     #if DEBUG
     @ViewBuilder private var onboardingContent: some View {
         HStack(spacing: 9) {
-            ModelProviderIcon(image: provider.providerIcon, size: 26)
-                .foregroundStyle(provider == .claude ? BrandColor.orange.color(for: scheme) : ThemeColor.kText.color(for: scheme))
-                .onboardingIcon(accent: provider == .claude ? .orange : nil)
+            Image(nsImage: provider.providerIcon)
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 26, height: 26)
+                .foregroundStyle(scheme == .dark ? Color.white : .black.opacity(0.87))
+                .onboardingIcon()
+                .accessibilityHidden(true)
             Text(provider.title)
                 .font(.system(size: 14, weight: .medium))
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
+                .accessibilityIdentifier("onboarding-provider-\(provider.rawValue)")
                 .frame(maxWidth: .infinity, alignment: .leading)
             if installed && saved.isEmpty {
-                OnboardingAction(title: L10n.text("连接"), busy: busy) { perform(.connect) }
-                    .fixedSize()
+                OnboardingCapsule(.connect, busy: busy) { perform(.connect) }
             } else {
                 HStack(spacing: 4) {
                     if !installed {
-                        onboardingStatus(connected: false)
+                        OnboardingCapsule(.unavailable)
                     } else if let result, error == nil {
-                        onboardingStatus(connected: true)
+                        OnboardingCapsule(.connected)
                             .help(result.plan ?? L10n.text("已连接"))
                     }
-                    refreshButton.help(L10n.text("刷新"))
+                    // Only the light icon token has a tint. Keep the native spinner observer unflattened.
+                    let refresh = refreshButton.help(L10n.text("刷新"))
+                    if scheme == .light && !busy {
+                        refresh.grayscale(1).drawingGroup()
+                    } else {
+                        refresh
+                    }
                 }
             }
         }
-    }
-
-    private func onboardingStatus(connected: Bool) -> some View {
-        SettingsStatusBadge(
-            title: connected ? L10n.text("已连接") : L10n.text("未安装"),
-            tone: connected ? .positive : .neutral
-        )
     }
     #endif
 }

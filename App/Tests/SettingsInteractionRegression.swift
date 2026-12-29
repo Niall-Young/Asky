@@ -1117,7 +1117,7 @@ enum SettingsInteractionRegression {
         let controller = OnboardingWindowController(app: app, launcher: launcher)
         var requests: [SystemPermission] = []
         var finished = 0
-        controller.onPermissionRequest = { requests.append($0) }
+        controller.onPermissionRequest = { requests.append($0); return .authorized }
         controller.onFinish = { window in finished += 1; window.close() }
         let windows = NSHashTable<NSWindow>.weakObjects()
         for index in 0..<10 {

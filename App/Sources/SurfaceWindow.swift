@@ -791,40 +791,44 @@ enum SolidWindowPalette {
 
     #if DEBUG
     static func onboardingCanvas(_ scheme: ColorScheme) -> LinearGradient {
-        let colors = scheme == .dark ? [srgb(0x0B0D14), srgb(0x0B0D14)] : [srgb(0xF9FAFF), srgb(0xF4F6FD)]
+        let colors = scheme == .dark ? [gray(0x12), gray(0x0C)] : [.white, gray(0xFA)]
         return LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
     }
 
     static func onboardingTitle(_ scheme: ColorScheme, contrast: ColorSchemeContrast) -> LinearGradient {
-        let primary = scheme == .dark ? Color.white : srgb(0x10152C)
-        let accent = scheme == .dark ? srgb(0xD6DFFF) : srgb(0x343C70)
+        let primary = scheme == .dark ? Color.white : gray(0x11)
+        let accent = scheme == .dark ? gray(0xDF) : gray(0x39)
         return LinearGradient(colors: [primary, primary, contrast == .increased ? primary : accent],
                               startPoint: .leading, endPoint: .trailing)
     }
 
     static func onboardingDetail(_ scheme: ColorScheme, contrast: ColorSchemeContrast) -> Color {
-        if contrast == .increased { return ThemeColor.kText.color(for: scheme) }
-        return scheme == .dark ? srgb(0xC5CDE4) : srgb(0x454F6C)
+        if contrast == .increased { return scheme == .dark ? .white : .black }
+        return scheme == .dark ? gray(0xCC) : gray(0x50)
+    }
+
+    static var onboardingGlow: LinearGradient {
+        LinearGradient(colors: [gray(0xC2), .white, gray(0xC2)], startPoint: .leading, endPoint: .trailing)
     }
 
     static func onboardingSpark(_ index: Int) -> Color {
         switch index % 5 {
-        case 0: srgb(0x9DE2FF)
-        case 1: srgb(0xC6C2FF)
-        default: srgb(0xF6FAFF)
+        case 0: gray(0xCF)
+        case 1: gray(0xE5)
+        default: .white
         }
     }
 
     static func onboardingMark(_ scheme: ColorScheme) -> LinearGradient {
         let colors = scheme == .dark
-            ? [srgb(0xCDDAFF), .white, srgb(0xD3DEF7), srgb(0xEBF7FF), .white]
-            : [srgb(0x0B1022), srgb(0x343C58), srgb(0x060918), srgb(0x1B223D), srgb(0x070A16)]
+            ? [gray(0xDA), .white, gray(0xD4), gray(0xF2), .white]
+            : [gray(0x10), gray(0x40), gray(0x08), gray(0x22), gray(0x09)]
         return LinearGradient(colors: colors, startPoint: UnitPoint(x: 0.43, y: 0.2),
                               endPoint: UnitPoint(x: 0.58, y: 0.8))
     }
 
     static func onboardingShadow(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? .black.opacity(0.21) : srgb(0x243D8A, alpha: 0.085)
+        .black.opacity(scheme == .dark ? 0.21 : 0.075)
     }
 
     static func onboardingPanel(_ scheme: ColorScheme) -> LinearGradient {
@@ -836,23 +840,23 @@ enum SolidWindowPalette {
 
     static func onboardingRim(_ scheme: ColorScheme) -> LinearGradient {
         let colors = scheme == .dark
-            ? [Color.white.opacity(0.32), srgb(0xB2D7FF, alpha: 0.15), srgb(0xD8CEFF, alpha: 0.19)]
-            : [Color.white, srgb(0xFFFFFF, alpha: 0.58), srgb(0xADC3FF, alpha: 0.31)]
+            ? [Color.white.opacity(0.32), .white.opacity(0.15), .white.opacity(0.19)]
+            : [Color.white, .white.opacity(0.58), .white.opacity(0.31)]
         return LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
     }
 
     static func onboardingButton(light: Bool) -> LinearGradient {
-        let colors = light ? [Color.white, srgb(0xEDF2FF)] : [srgb(0x252C46), srgb(0x14192B)]
+        let colors = light ? [Color.white, gray(0xEF)] : [gray(0x2C), gray(0x15)]
         return LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
     }
 
     static func keycapFace(_ scheme: ColorScheme) -> LinearGradient {
-        LinearGradient(colors: scheme == .dark ? [srgb(0x343B58), srgb(0x22273B)] : [.white, srgb(0xECF2FF)],
+        LinearGradient(colors: scheme == .dark ? [gray(0x3C), gray(0x26)] : [.white, gray(0xEF)],
                        startPoint: .top, endPoint: .bottom)
     }
 
     static func keycapSide(_ scheme: ColorScheme) -> LinearGradient {
-        LinearGradient(colors: scheme == .dark ? [srgb(0x34416A), srgb(0x161D36)] : [srgb(0xDFEAFF), srgb(0xC7D1E9)],
+        LinearGradient(colors: scheme == .dark ? [gray(0x40), gray(0x1B)] : [gray(0xE6), gray(0xCE)],
                        startPoint: .top, endPoint: .bottom)
     }
     #endif

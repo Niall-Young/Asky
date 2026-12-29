@@ -22,7 +22,7 @@ extension SettingsInteractionRegression {
                 SurfaceCompatibility.state.liquidGlassEnabled = glass
                 let launcher = LauncherController(model: LauncherModel(app: app, searchProviders: []))
                 let controller = OnboardingWindowController(app: app, launcher: launcher)
-                controller.onPermissionRequest = { _ in }
+                controller.onPermissionRequest = { _ in .authorized }
                 let window = controller.makeWindow()
                 defer { controller.close() }
                 window.appearance = NSAppearance(named: style == "dark" ? .darkAqua : .aqua)
@@ -37,19 +37,20 @@ extension SettingsInteractionRegression {
                                     step == .welcome ? "onboarding-import" : "onboarding-back"]
                     switch step {
                     case .shortcut: controls.append("settings-launch-at-login")
-                    case .permissions: controls += ["onboarding-accessibility", "onboarding-full-disk"]
+                    case .permissions:
+                        try await click("onboarding-accessibility", root)
+                        try checkPermissionCapsules(root)
+                        controls += ["onboarding-granted", "onboarding-full-disk"]
                     case .ai: controls.append("onboarding-add-provider")
                     default: break
                     }
                     for id in controls {
-                        guard let control = element(id, root) as AnyObject?,
-                              let frame = control.accessibilityFrame?(), !frame.isEmpty,
-                              root.bounds.contains(window.convertFromScreen(frame)) else { throw Failure("Clipped " + id) }
+                        let frame = try onboardingFrame(id, root)
                         if id == "onboarding-back", frame.size != CGSize(width: 38, height: 38) {
                             throw Failure("Expected 38 pt onboarding back button, got \(frame.size)")
                         }
                     }
-                    try await onboardingCapture(root, name + "-\(step.rawValue + 1)")
+                    try await onboardingCapture(root, name + "-\(step.rawValue + 1)", step: step)
                 }
                 if glass {
                     for _ in 0..<4 { try await click("onboarding-back", root) }
@@ -61,9 +62,53 @@ extension SettingsInteractionRegression {
         }
     }
 
+    private static func onboardingFrame(_ id: String, _ root: NSView) throws -> CGRect {
+        guard let control = element(id, root) as AnyObject?, let frame = control.accessibilityFrame?(),
+              let rect = root.window?.convertFromScreen(frame), !rect.isEmpty, root.bounds.contains(rect)
+            else { throw Failure("Missing or clipped " + id) }
+        return rect
+    }
+
+    private static func checkPermissionCapsules(_ root: NSView) throws {
+        let granted = try onboardingFrame("onboarding-granted", root)
+        let action = try onboardingFrame("onboarding-full-disk", root)
+        guard abs(granted.width - action.width) <= 0.5, abs(granted.height - action.height) <= 0.5,
+              abs(granted.minX - action.minX) <= 0.5, abs(granted.maxX - action.maxX) <= 0.5,
+              granted.width >= 72, granted.height == 28, action.height == 28 else {
+            throw Failure("Permission capsules \(granted) / \(action)")
+        }
+        print("PASS permission capsules \(granted) / \(action)")
+    }
+
+    private static func checkProviderIcons(_ image: NSBitmapImageRep, _ root: NSView) throws {
+        for provider in LocalAIProvider.allCases {
+            let title = try onboardingFrame("onboarding-provider-" + provider.rawValue, root)
+            // The 28 pt tile ends 9 pt before the provider title, centred on the same row.
+            let tile = CGRect(x: title.minX - 9 - 28, y: title.midY - 14, width: 28, height: 28)
+            guard root.bounds.contains(tile) else { throw Failure("Clipped " + provider.title) }
+            var low = 255, high = 0, chroma = 0
+            for y in Int(tile.minY * 2)..<Int(tile.maxY * 2) {
+                for x in Int(tile.minX * 2)..<Int(tile.maxX * 2) {
+                    guard let pixel = image.colorAt(x: x, y: image.pixelsHigh - 1 - y)?.usingColorSpace(.sRGB)
+                        else { throw Failure("Missing icon pixel") }
+                    let r = Int((pixel.redComponent * 255).rounded())
+                    let g = Int((pixel.greenComponent * 255).rounded())
+                    let b = Int((pixel.blueComponent * 255).rounded())
+                    chroma = max(chroma, max(r, g, b) - min(r, g, b))
+                    low = min(low, r)
+                    high = max(high, r)
+                }
+            }
+            guard chroma <= 1, high - low > 100 else {
+                throw Failure("\(provider.title) tile \(tile) chroma \(chroma), range \(low)...\(high)")
+            }
+            print("PASS \(provider.title) tile \(tile) chroma \(chroma)")
+        }
+    }
+
     // cacheDisplay omits CAMetalLayer drawables. Use the mounted surface's
     // production pipeline and uniforms to render the same frame to a 2x texture.
-    private static func onboardingCapture(_ root: NSView, _ name: String) async throws {
+    private static func onboardingCapture(_ root: NSView, _ name: String, step: OnboardingFlow.Step? = nil) async throws {
         guard !NSApp.isActive, root.window?.isVisible == false,
               let surface = views(OnboardingMetalView.Surface.self, root).first,
               let renderer = surface.renderer, surface.bounds.size == root.bounds.size else { throw Failure("Metal surface " + name) }
@@ -85,6 +130,15 @@ extension SettingsInteractionRegression {
         guard command.status == .completed else { throw Failure("Metal completion") }
         var pixels = [UInt32](repeating: 0, count: width * height)
         texture.getBytes(&pixels, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        for y in stride(from: 0, to: height, by: 17) {
+            for x in stride(from: 0, to: width, by: 17) {
+                let pixel = pixels[y * width + x]
+                let r = Int((pixel >> 16) & 255), g = Int((pixel >> 8) & 255), b = Int(pixel & 255)
+                guard max(r, g, b) - min(r, g, b) <= 1 else {
+                    throw Failure("Tinted canvas \(name) at \(x),\(y): \(r),\(g),\(b)")
+                }
+            }
+        }
         let data = pixels.withUnsafeBytes { Data($0) }
         let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
         let frame = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
@@ -97,10 +151,10 @@ extension SettingsInteractionRegression {
         defer { copy.removeFromSuperview() }
         let image = try captureOffscreen(root, in: root.bounds)
         guard image.pixelsWide == width, image.pixelsHigh == height else { throw Failure("Expected 2x image") }
+        if step == .ai { try checkProviderIcons(image, root) }
         if views(SettingsDialogOverlay.self, root).isEmpty {
             for id in ["onboarding-title", "onboarding-detail"] {
-                guard let text = element(id, root) as AnyObject?, let screenFrame = text.accessibilityFrame?(),
-                      let rect = root.window?.convertFromScreen(screenFrame) else { throw Failure(id) }
+                let rect = try onboardingFrame(id, root)
                 try checkTextContrast(image, in: rect, name: name + " " + id)
             }
         }

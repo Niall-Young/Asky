@@ -34,7 +34,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     private let launcher: LauncherController
     private var window: SettingsEditingWindow?
     private(set) var flow = OnboardingFlow()
-    var onPermissionRequest: ((SystemPermission) -> Void)?
+    var onPermissionRequest: ((SystemPermission) -> PermissionState)?
     var onFinish: ((NSWindow) -> Void)?
     private var toastPresenter: SettingsToastPresenter?
     private let entrance = OnboardingEntrance()
@@ -169,7 +169,7 @@ struct OnboardingView: View {
     @State private var reviewingBackup = false
     let navigate: (OnboardingFlow.Action) -> Void
     let close: () -> Void
-    var onPermissionRequest: ((SystemPermission) -> Void)?
+    var onPermissionRequest: ((SystemPermission) -> PermissionState)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -190,7 +190,7 @@ struct OnboardingView: View {
         .opacity(reviewingBackup ? 0 : flow.contentOpacity)
         .allowsHitTesting(flow.contentOpacity == 1)
         .font(.system(size: 13))
-        .foregroundStyle(ThemeColor.kText)
+        .foregroundStyle(scheme == .dark ? Color.white.opacity(0.9) : .black.opacity(0.86))
         .environment(app.settingsToast)
         .background {
             OnboardingBackdrop(position: Double(flow.step.rawValue))
@@ -223,18 +223,19 @@ struct OnboardingView: View {
     }
 
     private var header: some View {
+        let ink = scheme == .dark ? Color.white : .black
         let diameter: CGFloat = 5
         let spacing: CGFloat = 7
         return ZStack {
             WindowDragArea()
             HStack(spacing: spacing) {
                 ForEach(OnboardingFlow.Step.allCases, id: \.self) { _ in
-                    Circle().fill(ThemeColor.kText.opacity(0.22))
+                    Circle().fill(ink.opacity(0.22))
                         .frame(width: diameter, height: diameter)
                 }
             }
             .overlay(alignment: .leading) {
-                Circle().fill(ThemeColor.kText.opacity(0.9))
+                Circle().fill(ink.opacity(0.9))
                     .frame(width: diameter, height: diameter)
                     .offset(x: CGFloat(flow.step.rawValue) * (diameter + spacing))
                     .animation(pageAnimation, value: flow.step)
@@ -331,6 +332,7 @@ struct OnboardingView: View {
             }
             .frame(maxHeight: 182)
             LaunchAtLoginRow(app: app)
+                .grayscale(1)
                 .font(.system(size: 14, weight: .medium))
                 .padding(.horizontal, 18)
                 .padding(.vertical, 10)
@@ -399,7 +401,8 @@ private struct OnboardingPermissionRow: View {
     let permission: SystemPermission
     let detail: String
     let toast: SettingsToastModel
-    let onRequest: ((SystemPermission) -> Void)?
+    let onRequest: ((SystemPermission) -> PermissionState)?
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var model = PermissionSettingsModel()
     @Environment(\.colorScheme) private var scheme
 
@@ -408,23 +411,27 @@ private struct OnboardingPermissionRow: View {
             SettingsIconLabel(spacing: Self.iconSpacing) {
                 LauncherSystemArtwork.permission(permission)
                     .environment(\.launcherCommandIconScale, Self.iconSize / LauncherIconTile.size)
+                    .padding(4)
+                    .grayscale(1)
+                    .drawingGroup()
                     .frame(width: Self.iconSize, height: Self.iconSize)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(permission.title).font(.system(size: 15, weight: .semibold))
                         .settingsRowTitle()
                     Text(detail).font(.system(size: 13))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .foregroundStyle(SolidWindowPalette.onboardingDetail(scheme, contrast: contrast))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 16)
             if let state = model.states[permission] {
                 if state == .authorized {
-                    SettingsStatusBadge(title: L10n.text("已授权"), tone: .positive)
+                    OnboardingCapsule(.granted)
+                        .accessibilityIdentifier(permission == .accessibility ? "onboarding-granted" : "onboarding-full-disk-granted")
                 } else {
-                    OnboardingAction(title: L10n.text("去授权")) {
-                        if let onRequest { onRequest(permission); return }
+                    OnboardingCapsule(.grant) {
+                        if let onRequest { model.states[permission] = onRequest(permission); return }
                         if permission == .accessibility {
                             PermissionAuthorizationWindow.shared.show(permission, colorScheme: scheme)
                         } else {
@@ -532,7 +539,7 @@ struct OnboardingButtonStyle: ButtonStyle {
             .background {
                 if prominent {
                     shape.fill(SolidWindowPalette.onboardingButton(light: light))
-                        .shadow(color: .indigo.opacity(0.08), radius: 6, y: 2)
+                        .shadow(color: .black.opacity(0.08), radius: 6, y: 2)
                         .overlay(shape.strokeBorder(.white.opacity(0.22), lineWidth: 1))
                 } else {
                     OnboardingGlass(shape: shape)
@@ -546,32 +553,90 @@ struct OnboardingButtonStyle: ButtonStyle {
     }
 }
 
-struct OnboardingAction: View {
-    let title: String
-    var busy = false
-    let action: () -> Void
+struct OnboardingCapsule: View {
+    enum Label {
+        case grant, granted, connect, connected, unavailable
+
+        var title: String {
+            switch self {
+            case .grant: L10n.text("去授权")
+            case .granted: L10n.text("已授权")
+            case .connect: L10n.text("连接")
+            case .connected: L10n.text("已连接")
+            case .unavailable: L10n.text("未安装")
+            }
+        }
+
+        var group: [Label] {
+            switch self {
+            case .grant, .granted: [.grant, .granted]
+            case .connect, .connected, .unavailable: [.connect, .connected, .unavailable]
+            }
+        }
+    }
+
+    let label: Label
+    let busy: Bool
+    let action: (() -> Void)?
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
 
+    init(_ label: Label, busy: Bool = false, action: (() -> Void)? = nil) {
+        self.label = label
+        self.busy = busy
+        self.action = action
+    }
+
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
-        Button(action: action) {
-            Text(title).font(.system(size: 12, weight: .medium))
-                .foregroundStyle(ThemeColor.kText)
+        if let action {
+            Button(action: action) { capsule }
+                .buttonStyle(.pressScale)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
+                .onHover { hovered = $0 }
+                .disabled(busy)
+        } else {
+            capsule.accessibilityElement(children: .combine)
+        }
+    }
+
+    private var capsule: some View {
+        let dark = scheme == .dark
+        let interactive = action != nil
+        let hover = hovered && !busy
+        let ink = dark ? Color.white : .black
+        let fill = interactive ? (dark ? Color.white.opacity(hover ? 0.18 : 0.12) : .white)
+                               : ink.opacity(dark ? 0.06 : 0.04)
+        let border = interactive ? (dark ? 0.16 : (hover ? 0.17 : 0.11)) : (dark ? 0.10 : 0.07)
+        let shape = Capsule(style: .circular)
+        // Let SwiftUI measure every localized state in the same font before showing the active one.
+        return ZStack {
+            ForEach(label.group, id: \.self) { state in
+                Text(state.title).hidden()
+            }
+            Text(label.title)
+                .foregroundStyle(interactive ? (dark ? Color.white : ThemeColor.kText.color(for: scheme))
+                                             : ink.opacity(0.72))
+                .grayscale(1)
+                .drawingGroup()
                 .opacity(busy ? 0 : 1)
                 .overlay { if busy { SettingsActivityIndicator() } }
-                .padding(.horizontal, 12)
-                .frame(minWidth: 58, minHeight: 28)
-                .background(ThemeColor.kInteractionHover.opacity(hovered && !busy ? 1 : 0), in: shape)
-                .background(ThemeColor.kBackgroundNeutralHover, in: shape)
-                .overlay(shape.strokeBorder(contrast == .increased ? ThemeColor.kTextSubtle : .kBorderIntense, lineWidth: 1))
-                .contentShape(shape)
         }
-        .buttonStyle(.pressScale)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
-        .onHover { hovered = $0 }
-        .disabled(busy)
+        .font(.system(size: 13, weight: .medium))
+        .lineLimit(1)
+        .padding(.horizontal, 12)
+        .frame(minWidth: 72)
+        .frame(height: 28)
+        .fixedSize()
+        .background {
+            shape.fill(fill)
+                .overlay(shape.strokeBorder(ink.opacity(contrast == .increased ? 0.5 : border),
+                                            lineWidth: interactive ? 0.75 : 0.5))
+                .drawingGroup()
+                .shadow(color: .black.opacity(interactive && !dark ? 0.04 : 0), radius: 2, y: 1)
+        }
+        .contentShape(shape)
     }
 }
 
@@ -610,8 +675,8 @@ extension View {
         }
     }
 
-    func onboardingIcon(accent: BrandColor? = nil) -> some View {
-        let tint = accent?.tint ?? Color.primary
+    func onboardingIcon() -> some View {
+        let tint = Color.primary
         let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         // Keep the provider mark inset inside its onboarding tile.
         return scaleEffect(0.75)

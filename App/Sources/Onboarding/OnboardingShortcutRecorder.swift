@@ -38,7 +38,7 @@ struct OnboardingShortcutRecorder: View {
         let face = SolidWindowPalette.keycapFace(scheme)
         return Text(token)
             .font(.system(size: 21, weight: .semibold))
-            .foregroundStyle(ThemeColor.kText)
+            .foregroundStyle(dark ? Color.white : .black.opacity(0.86))
             .padding(.horizontal, 11)
             .frame(minWidth: token == "Space" ? 164 : 66, minHeight: 58)
             .background {
