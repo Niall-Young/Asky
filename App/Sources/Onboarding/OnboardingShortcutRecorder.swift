@@ -1,4 +1,3 @@
-#if DEBUG
 import SwiftUI
 import Theme
 
@@ -55,4 +54,3 @@ struct OnboardingShortcutRecorder: View {
             }
     }
 }
-#endif

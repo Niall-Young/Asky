@@ -9,10 +9,8 @@ struct LocalAIProviderRow: View {
     let app: AppModel
     let provider: LocalAIProvider
     @Binding var result: LocalAICatalog?
-    #if DEBUG
     var onboarding = false
     @Environment(\.colorScheme) private var scheme
-    #endif
     @State private var installed = false
     @State private var busy = false
     @State private var refresh = 0
@@ -78,15 +76,11 @@ struct LocalAIProviderRow: View {
     }
 
     @ViewBuilder private var row: some View {
-        #if DEBUG
         if onboarding {
             onboardingContent
         } else {
             settingsRow
         }
-        #else
-        settingsRow
-        #endif
     }
 
     private var settingsRow: some View {
@@ -127,7 +121,6 @@ struct LocalAIProviderRow: View {
         .accessibilityLabel(NSLocalizedString(busy ? "检查中…" : "刷新", comment: ""))
     }
 
-    #if DEBUG
     @ViewBuilder private var onboardingContent: some View {
         HStack(spacing: 9) {
             Image(nsImage: provider.providerIcon)
@@ -162,5 +155,4 @@ struct LocalAIProviderRow: View {
             }
         }
     }
-    #endif
 }

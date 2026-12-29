@@ -1,4 +1,3 @@
-#if DEBUG
 import SwiftUI
 
 struct OnboardingMark: View {
@@ -30,4 +29,3 @@ struct OnboardingWelcome: View {
         .frame(maxWidth: 630, maxHeight: .infinity, alignment: .top)
     }
 }
-#endif

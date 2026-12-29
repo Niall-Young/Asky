@@ -1,4 +1,3 @@
-#if DEBUG
 import Contracts
 import SwiftUI
 import Theme
@@ -122,4 +121,3 @@ struct OnboardingReadyReveal: ViewModifier, Animatable {
             }
     }
 }
-#endif

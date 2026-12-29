@@ -6,7 +6,78 @@ import MetalKit
 import ToolService
 
 extension SettingsInteractionRegression {
+    private static func onboardingLaunch(_ home: URL) async throws {
+        let domain = "app.asky.onboarding-tests." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: domain)!
+        defer {
+            defaults.removePersistentDomain(forName: domain)
+            SettingsFileSelectionFixture.url = nil
+        }
+        let key = "hasCompletedOnboarding"
+        func pending(_ root: URL, arguments: [String] = []) -> OnboardingLaunch? {
+            OnboardingLaunch.pending(root: root, defaults: UserDefaults(suiteName: domain)!,
+                                     domain: domain, arguments: arguments, isolated: false)
+        }
+        guard OnboardingLaunch.pending(root: home, defaults: defaults, domain: domain) == nil,
+              pending(home, arguments: ["--offscreen"]) == nil,
+              pending(home, arguments: ["--test-clipboard"]) == nil,
+              defaults.object(forKey: key) == nil else { throw Failure("Test launch consumed onboarding") }
+
+        let legacy = home.appending(path: "legacy")
+        _ = try LocalStore(root: legacy)
+        guard pending(legacy) == nil, defaults.bool(forKey: key) else { throw Failure("Existing database") }
+        defaults.removePersistentDomain(forName: domain)
+        defaults.set("{}", forKey: SettingsPreferences.key)
+        guard pending(home) == nil, defaults.bool(forKey: key) else { throw Failure("Existing preferences") }
+
+        for action in ["close", "ready", "native", "raycast"] {
+            defaults.removePersistentDomain(forName: domain)
+            let folder = home.appending(path: "first-" + action)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            guard let launch = pending(folder) else { throw Failure("Skipped first launch") }
+            let app = try AppModel(root: folder)
+            guard app.keychain.isIsolated, pending(folder) != nil else { throw Failure("Interrupted onboarding") }
+            let launcher = LauncherController(model: LauncherModel(app: app, searchProviders: []))
+            let controller = OnboardingWindowController(app: app, launcher: launcher, firstLaunch: launch)
+            var finished = false
+            controller.onFinish = { window in finished = true; window.close() }
+            controller.onPermissionRequest = { _ in .authorized }
+            let window = controller.makeWindow()
+            defer { controller.close() }
+            let root = window.contentView!
+            root.layoutSubtreeIfNeeded()
+            switch action {
+            case "close":
+                try await click("onboarding-close", root)
+            case "ready":
+                for _ in OnboardingFlow.Step.allCases { try await click("onboarding-next", root) }
+            default:
+                let file = folder.appending(path: "import.json")
+                if action == "native" {
+                    let source = try AppModel(root: folder.appending(path: "source"))
+                    guard source.keychain.isIsolated else { throw Failure("Backup isolation") }
+                    source.upsertSnippet(Snippet(name: "Restore", content: "Imported"))
+                    try ConfigurationBackupService.exportToFile(url: file, from: source, sections: [.snippets])
+                } else {
+                    try Data(#"[{"name":"Restore","text":"Imported"}]"#.utf8).write(to: file)
+                }
+                SettingsFileSelectionFixture.url = file
+                try await click("onboarding-import", root)
+                try await wait("First launch import") { element("backup-section-snippets", root) != nil }
+                guard let dialog = views(SettingsDialogOverlay.self, root).first,
+                      let confirm = views(NSButton.self, dialog).first(where: { $0.keyEquivalent == "\r" && $0.isEnabled }),
+                      !defaults.bool(forKey: key) else { throw Failure("Import preview completed onboarding") }
+                confirm.performClick(nil)
+                try await wait("Imported " + action) { app.snippets.map(\.name) == ["Restore"] && !controller.isOpen }
+            }
+            guard !window.isVisible, !controller.isOpen, finished == (action == "ready"),
+                  defaults.bool(forKey: key), pending(folder) == nil else { throw Failure("Repeat after " + action) }
+        }
+        print("PASS onboarding isolation, upgrades, interrupted launch, close, finish and successful imports")
+    }
+
     static func onboardingMatrix(_ home: URL) async throws {
+        try await onboardingLaunch(home)
         let original = SurfaceCompatibility.state.liquidGlassEnabled
         defer {
             SurfaceCompatibility.state.liquidGlassEnabled = original
