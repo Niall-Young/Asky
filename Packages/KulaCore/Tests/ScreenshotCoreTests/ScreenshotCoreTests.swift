@@ -137,6 +137,22 @@ struct ScreenshotCoreTests {
         #expect(hit?.windowID == 3)
     }
 
+    @Test(arguments: [0, 3, 8, 101])
+    func excludingScreenshotWindowsKeepsOtherWindowsOfTheSameProcess(layer: Int) {
+        let rect = CGRect(x: 50, y: 50, width: 500, height: 300)
+        let point = CGPoint(x: 100, y: 100)
+        let tray = ScreenshotWindowCandidate(windowID: 1, ownerPID: 50, ownerName: "Asky", title: "",
+                                            frame: rect, layer: 3)
+        let target = ScreenshotWindowCandidate(windowID: 2, ownerPID: 50, ownerName: "Asky", title: "",
+                                               frame: rect, layer: layer)
+        let windows = [tray, target]
+        #expect(ScreenshotCropGeometry.bestWindow(at: point, candidates: windows,
+                                                  excludingWindowIDs: [tray.windowID]) == target)
+        #expect(ScreenshotCropGeometry.bestWindow(at: point, candidates: windows,
+                                                  excludingWindowIDs: [tray.windowID, target.windowID]) == nil)
+        #expect(ScreenshotCropGeometry.canCaptureWindow(target, selection: rect))
+    }
+
     @Test func bestWindowSelectsFloatingOverlaysAndSkipsSystemLayers() {
         let dock = ScreenshotWindowCandidate(
             windowID: 10, ownerPID: 1, ownerName: "Dock", title: "",

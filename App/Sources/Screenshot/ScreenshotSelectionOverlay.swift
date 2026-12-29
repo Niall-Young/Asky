@@ -832,7 +832,6 @@ final class ScreenshotOverlayCanvasView: NSView {
     }
 
     private let displayFrame: CapturedDisplayFrame
-    private let snapWindows: [ScreenshotWindowCandidate]
     private let mode: ScreenshotOverlayMode
     private let loupe: ScreenshotLoupe
 
@@ -860,9 +859,6 @@ final class ScreenshotOverlayCanvasView: NSView {
 
     init(frame: CGRect, displayFrame: CapturedDisplayFrame, mode: ScreenshotOverlayMode, colorFormat: ScreenColorFormat) {
         self.displayFrame = displayFrame
-        // Keep floating occluders in the original snapshot for backdrop compositing.
-        // Only ordinary windows can be selected. Filtering preserves front-to-back order.
-        snapWindows = displayFrame.windows.filter { $0.layer == 0 }
         self.mode = mode
         loupe = ScreenshotLoupe(format: colorFormat, frame: displayFrame)
         super.init(frame: frame)
@@ -1227,7 +1223,7 @@ final class ScreenshotOverlayCanvasView: NSView {
     private func bestWindowAtLocal(_ localPoint: CGPoint) -> ScreenshotWindowCandidate? {
         ScreenshotCropGeometry.bestWindow(
             at: toScreenPoint(localPoint),
-            candidates: snapWindows
+            candidates: displayFrame.windows
         )
     }
 

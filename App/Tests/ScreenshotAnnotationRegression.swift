@@ -62,43 +62,68 @@ private enum ScreenshotAnnotationRegression {
     private static func checkWindowSelection() {
         let bounds = CGRect(x: 0, y: 0, width: 640, height: 400)
         let screen = bounds.offsetBy(dx: -640, dy: 180)
-        func candidate(_ id: UInt32, _ rect: CGRect, layer: Int = 0, alpha: Double = 1) -> ScreenshotWindowCandidate {
-            ScreenshotWindowCandidate(windowID: id, ownerPID: 42, ownerName: "Editor", title: "",
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        func candidate(_ id: UInt32, _ rect: CGRect, layer: Int = 0, alpha: Double = 1,
+                       own: Bool = false) -> ScreenshotWindowCandidate {
+            ScreenshotWindowCandidate(windowID: id, ownerPID: own ? ownPID : ownPID + 1,
+                ownerName: own ? "Asky" : "Editor", title: "",
                 frame: rect.offsetBy(dx: screen.minX, dy: screen.minY), layer: layer, alpha: alpha)
         }
-        let front = candidate(4, CGRect(x: 120, y: 80, width: 340, height: 240))
+        let target = CGRect(x: 120, y: 80, width: 340, height: 240)
+        let front = candidate(4, target, own: true)
         let behind = candidate(5, CGRect(x: 60, y: 60, width: 700, height: 300))
         let image = CGContext(data: nil, width: 1280, height: 800, bitsPerComponent: 8, bytesPerRow: 0,
                               space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         image.fill(CGRect(x: 0, y: 0, width: 1280, height: 800))
-        let frame = CapturedDisplayFrame(displayID: 7, screenFrame: screen, scaleFactor: 2, image: image.makeImage()!,
-            windows: [candidate(1, bounds, layer: 3), candidate(2, bounds, alpha: 0),
-                      candidate(3, CGRect(x: 115, y: 140, width: 20, height: 20)), front, behind])
-        let canvas = ScreenshotOverlayCanvasView(frame: bounds, displayFrame: frame, mode: .standard, colorFormat: .hex)
+        let snapshot = image.makeImage()!
+        image.scaleBy(x: 2, y: 2)
         let panel = HiddenPanel(contentRect: bounds, styleMask: [.borderless, .nonactivatingPanel],
                                 backing: .buffered, defer: true)
-        panel.contentView = canvas
         var results: [(CGRect?, ScreenshotWindowCandidate?)] = []
-        canvas.onSelectionChanged = { display, rect, window, dragging in
-            precondition(display == frame.displayID)
-            if !dragging { results.append((rect, window)) }
-        }
         let start = CGPoint(x: 121, y: 150)
-        let count = ScreenshotCaptureEngine.windowEnumerationCount
-        for _ in 0..<120 { canvas.mouseMoved(with: mouseEvent(.mouseMoved, at: start)) }
-        precondition(ScreenshotCaptureEngine.windowEnumerationCount == count)
-        precondition(canvas.hoveredWindow == front && canvas.hoveredColor != nil)
-        image.scaleBy(x: 2, y: 2)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: image, flipped: false)
-        canvas.draw(bounds)
-        NSGraphicsContext.restoreGraphicsState()
-        // At 2x, exactly two bright pixels on the left edge, then a clear cutout.
-        let row = image.data!.assumingMemoryBound(to: UInt8.self) + 320 * image.bytesPerRow
-        precondition(row[239 * 4] == 0 && row[240 * 4] > 200 && row[241 * 4] > 200 && row[242 * 4] == 0)
-        canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: start))
-        canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 118, y: 150)))
-        precondition(results.count == 1 && results[0].0 == front.frame && results[0].1 == front)
+        func checkSnap(_ expected: ScreenshotWindowCandidate,
+                       over background: [ScreenshotWindowCandidate]) -> ScreenshotOverlayCanvasView {
+            let windows = [candidate(6, bounds, layer: 1000), candidate(7, bounds, layer: 24),
+                           candidate(8, bounds, layer: 20), candidate(2, bounds, alpha: 0),
+                           candidate(3, CGRect(x: 115, y: 140, width: 20, height: 20)), expected] + background
+            let frame = CapturedDisplayFrame(displayID: 7, screenFrame: screen, scaleFactor: 2, image: snapshot, windows: windows)
+            let canvas = ScreenshotOverlayCanvasView(frame: bounds, displayFrame: frame, mode: .standard, colorFormat: .hex)
+            panel.contentView = canvas
+            results.removeAll()
+            canvas.onSelectionChanged = { display, rect, window, dragging in
+                precondition(display == frame.displayID)
+                if !dragging { results.append((rect, window)) }
+            }
+            let count = ScreenshotCaptureEngine.windowEnumerationCount
+            for offset in (0..<120).reversed() {
+                let point = CGPoint(x: start.x + CGFloat(offset), y: start.y)
+                canvas.mouseMoved(with: mouseEvent(.mouseMoved, at: point))
+                precondition(canvas.hoveredWindow == expected && canvas.hoveredColor != nil)
+            }
+            precondition(ScreenshotCaptureEngine.windowEnumerationCount == count)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: image, flipped: false)
+            canvas.draw(bounds)
+            NSGraphicsContext.restoreGraphicsState()
+            // At 2x, exactly two bright pixels on the left edge, then a clear cutout.
+            let row = image.data!.assumingMemoryBound(to: UInt8.self) + 320 * image.bytesPerRow
+            precondition(row[239 * 4] == 0 && row[240 * 4] > 200 && row[241 * 4] > 200 && row[242 * 4] == 0)
+            canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: start))
+            canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 118, y: 150)))
+            guard results.count == 1, let rect = results[0].0, let window = results[0].1 else {
+                preconditionFailure("Expected a single window selection")
+            }
+            precondition(rect == expected.frame && window == expected)
+            precondition(ScreenshotCropGeometry.canCaptureWindow(window, selection: rect))
+            return canvas
+        }
+
+        // Launcher, focused onboarding, pinned chat and floating panels share the same PID and level.
+        let floating = candidate(1, target, layer: 3, own: true)
+        _ = checkSnap(floating, over: [behind])
+        _ = checkSnap(candidate(9, target, layer: 3), over: [front])
+        _ = checkSnap(candidate(10, target, layer: 101, own: true), over: [floating, front])
+        let canvas = checkSnap(front, over: [behind])
         canvas.clearSelection()
         let edge = CGPoint(x: 600, y: 160)
         canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: edge))
@@ -118,7 +143,7 @@ private enum ScreenshotAnnotationRegression {
         canvas.mouseDragged(with: mouseEvent(.leftMouseDragged, at: edge))
         canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: start))
         precondition(results[4].0 == nil && results[4].1 == nil && !panel.isVisible)
-        print("PASS frozen Z order, 120 moves without enumeration, click, display clipping, drag and reversal")
+        print("PASS own and external windows, floating and popup highlights, 120 moves per case without enumeration, click, display clipping, drag and reversal")
     }
 
     private static func checkPinOpacity() {
@@ -1911,13 +1936,15 @@ private enum ScreenshotAnnotationRegression {
         let agent = AgentWindowController(model: AgentModel(app: app), presentation: WindowPresentation())
         var createdPanels: [OffscreenOverlayPanel] = []
         var captureContinuations: [CheckedContinuation<[CapturedDisplayFrame], Error>] = []
+        var lastExcludedIDs: Set<CGWindowID> = []
 
         let coordinator = ScreenshotCoordinator(
             app: app,
             agentWindow: agent,
             checkScreenRecordingPermission: { true },
-            captureDisplays: { _, _ in
-                try await withCheckedThrowingContinuation { continuation in
+            captureDisplays: { _, excludedIDs in
+                lastExcludedIDs = excludedIDs
+                return try await withCheckedThrowingContinuation { continuation in
                     captureContinuations.append(continuation)
                 }
             },
@@ -1996,8 +2023,10 @@ private enum ScreenshotAnnotationRegression {
         await pumpMainRunLoop()
         precondition(createdPanels.count == 2 && createdPanels.allSatisfy(\.isOffscreenVisible))
 
+        let previousIDs = Set(createdPanels.map { CGWindowID($0.windowNumber) })
         coordinator.execute(.area, afterHidingLauncher: false)
         await pumpMainRunLoop()
+        precondition(previousIDs.count == 2 && previousIDs.isSubset(of: lastExcludedIDs))
         precondition(createdPanels.count == 2 && createdPanels.allSatisfy { !$0.isOffscreenVisible && $0.closedCount == 1 },
                      "Re-triggering must dismiss the active overlay before capturing again")
         captureContinuations[1].resume(returning: dualFrames)
