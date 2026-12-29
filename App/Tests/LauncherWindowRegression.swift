@@ -134,6 +134,10 @@ enum LauncherWindowRegression {
                     }
                     print("appearance=\(appearance.rawValue) passed")
                 }
+                if offscreen {
+                    try require(Keychain.systemOperationCount == 0, "Offscreen launcher tests must use isolated credentials")
+                    print("Offscreen launcher system Keychain operations=0")
+                }
                 print("LauncherWindow native regression checks passed")
                 exit(0)
             } catch {
@@ -1291,6 +1295,25 @@ enum LauncherWindowRegression {
             }
         }
         try require(!leadingMarginHasInk, "Footer button leading inset must not render an icon at \(scale)x")
+
+        // Sample the label before glass compositing, so any fill is visible in the alpha channel.
+        for primary in [false, true] {
+            let label = try render(LauncherActionLabel(title: primary ? "保存" : "更多",
+                                                       shortcut: primary ? "⌘ ↩" : "⌘ K",
+                                                       tableName: primary ? "Localizable" : "Launcher", isPrimary: primary))
+            let opacity = scheme == .dark ? (primary ? 0.24 : 0.18) : 0.14
+            for index in 0..<2 {
+                let x = label.pixelsWide - (8 + 10 + index * 24) * scale
+                let edge = (8 * scale..<(9 * scale)).reduce(CGFloat.zero) { sum, y in
+                    sum + (label.colorAt(x: x, y: y)?.alphaComponent ?? 0)
+                }
+                try require(abs(edge / CGFloat(scale) - 0.75 * opacity) < 0.02, "Unexpected action keycap stroke")
+                try require(label.colorAt(x: x, y: 10 * scale)?.alphaComponent == 0, "Filled action keycap")
+            }
+        }
+        let standalone = try render(LauncherActionKeyCap(value: "K"))
+        try require((standalone.colorAt(x: 10 * scale, y: 2 * scale)?.alphaComponent ?? 0) > 0,
+                    "Standalone shortcuts must keep their fill")
 
         func ink(_ pixels: NSBitmapImageRep, center: Int) -> [Range<Int>] {
             let area = (-12 * scale)..<(12 * scale)

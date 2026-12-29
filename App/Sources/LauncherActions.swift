@@ -319,6 +319,7 @@ struct LauncherActionLabel: View {
     let shortcut: String?
     var tableName = "Launcher"
     var titleArgument: String?
+    var isPrimary = false
 
     var localizedTitle: String {
         let format = NSLocalizedString(title, tableName: tableName, comment: "Launcher action")
@@ -328,7 +329,9 @@ struct LauncherActionLabel: View {
     var body: some View {
         HStack(spacing: 7) {
             Text(localizedTitle).lineLimit(1)
-            if let shortcut { LauncherActionKeyCap(value: shortcut) }
+            if let shortcut {
+                LauncherActionKeyCap(value: shortcut, style: isPrimary ? .primaryAction : .action)
+            }
         }
         .font(LauncherTypography.actionBarTitle)
         .foregroundStyle(ThemeColor.kText)
@@ -361,6 +364,7 @@ struct LauncherActionKeyCap: View {
 
     let value: String
     var size: KeycapBadge.Size = .standard
+    var style: KeycapBadge.Style = .standard
 
     nonisolated static func tokens(for value: String) -> [LauncherShortcutToken] {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -425,7 +429,7 @@ struct LauncherActionKeyCap: View {
         let items = Self.tokens(for: value)
         HStack(spacing: size.spacing) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, token in
-                KeycapBadge(token: token, size: size)
+                KeycapBadge(token: token, size: size, style: style)
             }
         }
         .accessibilityHidden(true)

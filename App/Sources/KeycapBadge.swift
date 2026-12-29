@@ -3,6 +3,10 @@ import Theme
 
 /// A key has the same optical center whether it contains a MingCute vector or a text glyph.
 struct KeycapBadge: View {
+    enum Style {
+        case standard, action, primaryAction
+    }
+
     enum Size: CGFloat, CaseIterable {
         case compact = 18, standard = 20, recording = 34
         var height: CGFloat { rawValue }
@@ -26,17 +30,18 @@ struct KeycapBadge: View {
 
     let token: LauncherShortcutToken
     let size: Size
+    let style: Style
     var rejected = false
     @Environment(\.colorScheme) private var scheme
 
-    init(token: LauncherShortcutToken, size: Size) {
+    init(token: LauncherShortcutToken, size: Size, style: Style = .standard) {
         self.token = token
         self.size = size
+        self.style = style
     }
 
     init(key: String, size: Size, rejected: Bool = false) {
-        token = LauncherActionKeyCap.tokens(for: key).first ?? .text(key)
-        self.size = size
+        self.init(token: LauncherActionKeyCap.tokens(for: key).first ?? .text(key), size: size)
         self.rejected = rejected
     }
 
@@ -61,7 +66,15 @@ struct KeycapBadge: View {
         .foregroundStyle(ink)
         .frame(minWidth: size.height)
         .frame(height: size.height)
-        .background(tint.opacity(dark ? 0.08 : 0.045), in: shape)
-        .overlay(shape.strokeBorder(tint.opacity(rejected ? 0.5 : dark ? 0.18 : 0.13), lineWidth: 0.5))
+        .background(style == .standard ? tint.opacity(dark ? 0.08 : 0.045) : .clear, in: shape)
+        .overlay {
+            switch style {
+            case .standard:
+                shape.strokeBorder(tint.opacity(rejected ? 0.5 : dark ? 0.18 : 0.13), lineWidth: 0.5)
+            case .action, .primaryAction:
+                let opacity = dark ? (style == .primaryAction ? 0.24 : 0.18) : 0.14
+                shape.strokeBorder(tint.opacity(opacity), lineWidth: 0.75)
+            }
+        }
     }
 }
