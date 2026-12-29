@@ -151,7 +151,7 @@ final class AgentWindowController {
         w.animationBehavior = .none
         w.isMovableByWindowBackground = false
         w.level = .normal
-        w.collectionBehavior = [.moveToActiveSpace, .primary]
+        w.collectionBehavior = WindowPresentation.crossDisplayBehavior
         w.minSize = NSSize(width: WindowMetrics.agentMinSize.width, height: WindowMetrics.agentMinSize.height)
         w.maxSize = w.minSize
         w.isReleasedWhenClosed = false

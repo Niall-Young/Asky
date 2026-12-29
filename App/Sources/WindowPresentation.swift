@@ -6,6 +6,12 @@ import CoreGraphics
 final class WindowPresentation: NSObject {
     static let shared = WindowPresentation()
 
+    // A drag can cross into another app’s full-screen Space without activating
+    // Asky again. Allow the owner there without pinning it to every desktop.
+    static let crossDisplayBehavior: NSWindow.CollectionBehavior = [
+        .moveToActiveSpace, .canJoinAllApplications, .fullScreenAuxiliary,
+    ]
+
     /// Only explicit requests to present UI may undo a launch/login hide or ⌘H.
     /// Leave activation to the target: Launcher and capture must preserve the external app.
     static func prepareForPresentation(

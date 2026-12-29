@@ -57,7 +57,8 @@ enum SettingsWindow {
         window.contentMinSize = minimumSize
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        window.collectionBehavior = [.moveToActiveSpace, .primary, .fullScreenNone, .fullScreenDisallowsTiling]
+        // Joining an existing full-screen Space must still leave the green button as vertical zoom.
+        window.collectionBehavior = WindowPresentation.crossDisplayBehavior.union(.fullScreenDisallowsTiling)
         // Give the native buttons enough titlebar height to center them in the header.
         window.toolbarStyle = .unified
         window.toolbar = NSToolbar(identifier: "Settings")
