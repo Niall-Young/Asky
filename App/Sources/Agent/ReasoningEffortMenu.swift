@@ -31,33 +31,30 @@ struct EffortFeedback: Equatable {
 
 private struct EffortLabel: View {
     let effort: ReasoningEffort
-    let options: [ReasoningEffort]
     let feedback: EffortFeedback
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        // Reserve the widest localized title even when changing from a single glyph.
-        ZStack {
-            ForEach(options, id: \.self) { Text($0.localizedTitle).hidden() }
-        }
-        .fixedSize()
-        .overlay {
-            let title = Text(effort.localizedTitle).fixedSize()
+        let title = Text(effort.localizedTitle).lineLimit(1).fixedSize()
+        Group {
             if reduceMotion {
                 title
             } else {
                 let direction = CGFloat(feedback.direction)
                 title.keyframeAnimator(initialValue: CGFloat(1), trigger: effort) { content, progress in
-                    ZStack {
-                        if let previous = feedback.previous, progress < 1 {
-                            Text(previous.localizedTitle)
-                                .fixedSize()
-                                .offset(y: -4 * direction * progress)
-                                .opacity(1 - progress)
-                                .accessibilityHidden(true)
+                    // Only the current title participates in layout, even during a downshift.
+                    content
+                        .offset(y: 4 * direction * (1 - progress))
+                        .opacity(progress)
+                        .overlay {
+                            if let previous = feedback.previous, progress < 1 {
+                                Text(previous.localizedTitle)
+                                    .fixedSize()
+                                    .offset(y: -4 * direction * progress)
+                                    .opacity(1 - progress)
+                                    .accessibilityHidden(true)
+                            }
                         }
-                        content.offset(y: 4 * direction * (1 - progress)).opacity(progress)
-                    }
                 } keyframes: { _ in
                     MoveKeyframe(0)
                     CubicKeyframe(1, duration: 0.14)
@@ -93,7 +90,7 @@ private struct ComposerModelLabel: View {
                 Spacer(minLength: 0)
             }
             if let effort {
-                EffortLabel(effort: effort, options: profile.configuration.availableEfforts, feedback: feedback)
+                EffortLabel(effort: effort, feedback: feedback)
                     .id(profile.choiceID)
             }
             if showsChevron {
@@ -154,6 +151,7 @@ struct ReasoningEffortPicker: View {
     let model: AgentModel
     @Binding var showing: Bool
     var isHiddenForOverlay: Bool = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private func help(for active: ModelProfile) -> String {
         guard active.configuration.availableEfforts.count > 1 else { return active.menuDetails }
@@ -175,6 +173,7 @@ struct ReasoningEffortPicker: View {
                         ComposerModelLabel(profile: active, effort: effort, feedback: model.effortFeedback)
                     }
                     .buttonStyle(ComposerTriggerButtonStyle())
+                    .animation(ComposerMorphMotion.effortAnimation(reduceMotion: reduceMotion), value: effort)
                     .actionArrowCursor()
                     .opacity(isHiddenForOverlay ? 0 : 1)
                     .allowsHitTesting(!isHiddenForOverlay)

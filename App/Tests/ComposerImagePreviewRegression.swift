@@ -6,6 +6,156 @@ import Theme
 import ToolService
 
 extension ComposerModelRegression {
+    private static func checkEffortSize(_ frame: CGRect, effort: ReasoningEffort) {
+        let title = effort.localizedTitle
+        let text = NSHostingView(rootView: Text(title).font(.system(size: 13)).fixedSize()).fittingSize
+        // Full single-line text plus the icon, chevron, two 5 pt gaps and two 7 pt insets.
+        let expected = text.width + AgentMenuLayout.iconSize + 11 + 2 * 5 + 2 * 7
+        precondition(text.height <= 26 && frame.height == 28 && abs(frame.width - expected) <= 1,
+                     "\(title): expected \(expected) × 28, got \(frame)")
+    }
+
+    static func checkEffortLayout(app: AppModel, profiles: [ModelProfile], language: String) async throws {
+        precondition(Bundle.main.preferredLocalizations.first == language)
+        precondition(ComposerMorphMotion.effortAnimation(reduceMotion: true) == nil)
+        precondition(ComposerMorphMotion.animation(reduceMotion: true) == nil)
+        let previousGlass = SurfaceCompatibility.state.liquidGlassEnabled
+        defer { SurfaceCompatibility.state.liquidGlassEnabled = previousGlass }
+        SurfaceCompatibility.state.liquidGlassEnabled = false
+        var panes: [NSBitmapImageRep] = []
+        for scheme in language == "zh-Hans" ? [ColorScheme.light, .dark] : [.light] {
+            let glm = profiles.first { $0.provider == "glm" }!
+            app.modelProfileCatalog = ModelProfileCatalog(profiles: [glm], activeID: glm.id)
+            let model = AgentModel(app: app)
+            let draft = "帮我整理一下今天的会议记录"
+            model.prefillDraft(draft)
+            let previewHeight = AgentLayout.singleLineComposerOuterHeight + AgentLayout.composerBottomPadding
+            let size = CGSize(width: 460, height: language == "zh-Hans" ? previewHeight : 124)
+            let window = AgentWindow(contentRect: CGRect(origin: .zero, size: size),
+                                     styleMask: .borderless, backing: .buffered, defer: false)
+            window.model = model
+            window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            var showing = false
+            let host = NSHostingView(rootView: Composer(model: model,
+                showingReasoningMenu: Binding(get: { showing }, set: { showing = $0 }),
+                spaceBelow: 0, compactState: ComposerCompactState())
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .background(SolidWindowPalette.windowBackground(scheme))
+                .environment(\.colorScheme, scheme))
+            window.contentView = host
+            defer { window.contentView = nil }
+            func settle() async throws {
+                host.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(350))
+                host.layoutSubtreeIfNeeded()
+                precondition(NSApp.activationPolicy() == .prohibited && !NSApp.isActive && NSApp.keyWindow == nil)
+                precondition(!NSApp.windows.contains(where: \.isVisible) && Keychain.systemOperationCount == 0)
+            }
+            try await settle()
+            let editor = window.initialFirstResponder as! ComposerTextView
+            let scroll = editor.enclosingScrollView!
+            var selection = NSRange(location: draft.utf16.count, length: 0)
+            precondition(window.makeFirstResponder(editor))
+            editor.setSelectedRange(selection)
+            func button(_ label: String) -> NSObject {
+                guard let button = composerButton(in: host, label: L10n.text(label)) else { fatalError(label) }
+                return button
+            }
+            func frame(_ label: String) -> CGRect {
+                let value = button(label).value(forKey: "accessibilityFrame") as! NSValue
+                return host.convert(window.convertFromScreen(value.rectValue), from: nil)
+            }
+            func check(_ effort: ReasoningEffort, inline: Bool? = nil) async throws -> CGRect {
+                let reflow = inline != nil && editor.isSingleLine != inline
+                model.reasoningEffort = effort
+                if reflow {
+                    // AX reports fractional positions while the AppKit viewport snaps to pixels.
+                    for _ in 0..<8 {
+                        try await Task.sleep(for: .milliseconds(24))
+                        host.layoutSubtreeIfNeeded()
+                        let field = host.convert(scroll.bounds, from: scroll)
+                        let picker = frame("思考强度")
+                        let inside = field.insetBy(dx: 1, dy: 1)
+                        let voice = frame("语音输入")
+                        precondition(!inside.intersects(picker) && !inside.intersects(frame("添加"))
+                                     && picker.maxX <= voice.minX && voice.maxX <= frame("发送消息").minX
+                                     && field.width >= editor.singleLineContentWidth(),
+                                     "\(language) \(effort) during reflow: \(field) vs \(picker)")
+                    }
+                }
+                try await settle()
+                let trigger = frame("思考强度")
+                checkEffortSize(trigger, effort: effort)
+                let buttons = [frame("添加"), trigger, frame("语音输入"), frame("发送消息")]
+                let field = host.convert(scroll.bounds, from: scroll)
+                precondition(model.reasoningEffort == effort)
+                if let inline {
+                    precondition(editor.isSingleLine == inline, "\(language) \(effort), editor \(field), picker \(trigger)")
+                }
+                precondition(host.bounds.contains(field) && editor.singleLineContentWidth() <= field.width)
+                for rect in buttons {
+                    precondition(host.bounds.contains(rect) && !rect.intersects(field), "\(rect) vs \(field)")
+                }
+                for (left, right) in zip(buttons, buttons.dropFirst()) {
+                    precondition(left.maxX <= right.minX && abs(left.midY - right.midY) <= 1)
+                }
+                if editor.isSingleLine {
+                    precondition(abs(field.maxX - trigger.minX) <= 1)
+                } else {
+                    precondition(field.width > trigger.minX && abs(field.midY - trigger.midY) >= 28)
+                }
+                showing = false
+                precondition((button("思考强度") as AnyObject).accessibilityPerformPress?() == true && showing)
+                precondition(window.firstResponder === editor && editor.selectedRange() == selection && editor.string == draft)
+                return trigger
+            }
+
+            var widths: [ReasoningEffort: CGFloat] = [:]
+            for effort in [ReasoningEffort.low, .high, .max] {
+                widths[effort] = try await check(effort).width
+                if language == "zh-Hans", ProcessInfo.processInfo.environment["ASKY_COMPOSER_EXPORT"] != nil {
+                    // A 1× offscreen window otherwise upscales cached toolbar glyphs.
+                    func redraw(_ layer: CALayer) {
+                        if String(describing: Swift.type(of: layer)) == "CGDrawingLayer", layer.contentsScale < 2 {
+                            layer.contentsScale = 2
+                            layer.setNeedsDisplay()
+                            layer.displayIfNeeded()
+                        }
+                        layer.sublayers?.forEach { redraw($0) }
+                    }
+                    if let layer = host.layer { redraw(layer) }
+                    panes.append(snapshot(host))
+                }
+            }
+            window.setContentSize(CGSize(width: size.width, height: 124))
+            for provider in ["minimax", "qwen"] {
+                let profile = profiles.first { $0.provider == provider }!
+                app.modelProfileCatalog = ModelProfileCatalog(profiles: [profile], activeID: profile.id)
+                for effort in profile.configuration.availableEfforts where widths[effort] == nil {
+                    widths[effort] = try await check(effort).width
+                }
+            }
+            precondition(widths.count == ReasoningEffort.allCases.count)
+            let wide: ReasoningEffort = language == "zh-Hans" ? .max : .off
+            precondition(widths[wide]! - widths[.low]! > 12)
+            let profile = profiles.first { $0.provider == "deepseek" }!
+            app.modelProfileCatalog = ModelProfileCatalog(profiles: [profile], activeID: profile.id)
+            selection = NSRange(location: 2, length: 3)
+            editor.setSelectedRange(selection)
+            _ = try await check(.low, inline: true)
+            // Allow 16 pt of editor insets and exactly the 20 pt collapse margin.
+            let spare = scroll.bounds.width - editor.singleLineContentWidth() - 36
+            window.setContentSize(CGSize(width: host.bounds.width - spare, height: host.bounds.height))
+            let low = try await check(.low, inline: true)
+            let expanded = try await check(wide, inline: false)
+            let restored = try await check(.low, inline: true)
+            precondition(low == restored && low.maxX == expanded.maxX)
+            precondition(Keychain.systemOperationCount == 0)
+            print("Effort layout \(language) \(scheme): \(widths), bidirectional reflow passed, system credential operations = 0")
+        }
+        if !panes.isEmpty { try export(panes, name: "thinking-effort-compact-light-dark@2x.png") }
+    }
+
     static func checkImagePreview(app: AppModel, profile: ModelProfile, root: URL) async throws {
         typealias Metrics = ComposerCardMetrics
         let radius = Metrics.mediaCardCornerRadius
@@ -103,7 +253,9 @@ extension ComposerModelRegression {
             for effort in [ReasoningEffort.off, .max, .high] {
                 model.reasoningEffort = effort
                 try await settle(host)
-                precondition(buttonFrame(effortTitle) == trigger)
+                let frame = buttonFrame(effortTitle)
+                checkEffortSize(frame, effort: effort)
+                precondition(frame.maxX == trigger.maxX && frame.midY == trigger.midY)
             }
             func key(_ code: UInt16, in target: NSWindow) -> NSEvent {
                 let chars = code == 16 ? "y" : ""

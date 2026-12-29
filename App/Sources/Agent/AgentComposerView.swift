@@ -28,8 +28,12 @@ enum ComposerMorphMotion {
             : .spring(response: 0.24, dampingFraction: 0.60)
     }
 
-    static func animation(reduceMotion: Bool) -> Animation {
-        reduceMotion ? .easeOut(duration: 0.14) : .spring(response: 0.28, dampingFraction: 0.86)
+    static func animation(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.86)
+    }
+
+    static func effortAnimation(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .easeInOut(duration: 0.2)
     }
 
     static func heightAnimation(reduceMotion: Bool) -> Animation {
@@ -38,6 +42,41 @@ enum ComposerMorphMotion {
 
     static func expandSettleDelay(reduceMotion: Bool) -> Duration {
         reduceMotion ? .milliseconds(160) : .milliseconds(320)
+    }
+}
+
+// Lift the editor clear of the toolbar before widening it. On the way back
+// narrow it first, so even a long translation can move past the draft.
+private struct ComposerReflow: ViewModifier, Animatable {
+    enum Part { case shell, editor }
+    let part: Part
+    let toolbarChanged: Bool
+    nonisolated var progress: CGFloat
+    nonisolated var dimension: CGFloat
+
+    nonisolated var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(progress, dimension) }
+        set { (progress, dimension) = (newValue.first, newValue.second) }
+    }
+
+    func body(content: Content) -> some View {
+        let inset = AgentLayout.composerToolbarInset
+        let liftEnd: CGFloat = 0.2
+        let lift = toolbarChanged ? min(1, max(0, progress / liftEnd)) : progress
+        switch part {
+        case .shell:
+            let rise = AgentLayout.multilineComposerEditorBottomPadding + AgentLayout.multilineComposerTopPadding - 2 * inset
+            content.frame(height: dimension + (lift - progress) * rise, alignment: .bottom)
+        case .editor:
+            let spread = toolbarChanged ? min(1, max(0, (progress - liftEnd) / (1 - liftEnd))) : progress
+            let leading = inset + AgentLayout.composerButtonSize
+            let trailing = inset + dimension
+            let expanded = AgentLayout.multilineComposerHorizontalPadding
+            content
+                .padding(.leading, leading + (expanded - leading) * spread)
+                .padding(.trailing, trailing + (expanded - trailing) * spread)
+                .padding(.bottom, inset + (AgentLayout.multilineComposerEditorBottomPadding - inset) * lift)
+        }
     }
 }
 
@@ -57,6 +96,7 @@ struct Composer: View {
     @State private var singleLineTextWidth: CGFloat = 0
     @State private var hasNewline = false
     @State private var isMultiline = false
+    @State private var toolbarReflow = false
     @State private var cachedQuotes: [MessageQuote] = []
     @State private var quoteDismissTask: Task<Void, Never>?
     @State private var mentionSelectionIndex = 0
@@ -178,6 +218,7 @@ struct Composer: View {
             .padding(.horizontal, AgentLayout.composerEdgeInset)
             .padding(.bottom, AgentLayout.composerBottomPadding)
             .animation(ComposerMorphMotion.animation(isCompact: isCompact, reduceMotion: reduceMotion), value: isCompact)
+            .animation(ComposerMorphMotion.effortAnimation(reduceMotion: reduceMotion), value: trailingControlsWidth)
             .animation(ComposerMorphMotion.animation(reduceMotion: reduceMotion), value: isExpandedLayout)
             .animation(ComposerMorphMotion.heightAnimation(reduceMotion: reduceMotion), value: activeEditorHeight)
             .animation(ComposerCardMotion.heightAnimation(reduceMotion: reduceMotion), value: cardsExtraHeight)
@@ -267,6 +308,10 @@ struct Composer: View {
             }
     }
 
+    private var shellFrame: ComposerReflow {
+        ComposerReflow(part: .shell, toolbarChanged: toolbarReflow, progress: isExpandedLayout ? 1 : 0, dimension: targetHeight)
+    }
+
     @ViewBuilder
     private var glassShell: some View {
         if #available(macOS 26, *), useNativeLiquidGlass {
@@ -275,18 +320,18 @@ struct Composer: View {
                 // between the collapsed capsule, single-line bar, and multi-line / card-carrying composer.
                 composerShape
                     .fill(.clear)
-                    .frame(height: targetHeight)
+                    .modifier(shellFrame)
                     .glassEffect(.regular, in: composerShape)
                     .overlay(alignment: .bottom) {
                         composerForeground
-                            .frame(height: targetHeight, alignment: .bottom)
+                            .modifier(shellFrame)
                             .clipShape(composerShape)
                     }
                     .glassEffect(.identity)
             }
         } else {
             composerForeground
-                .frame(height: targetHeight, alignment: .bottom)
+                .modifier(shellFrame)
                 .clipShape(composerShape)
                 .nativeGlassBackground(in: composerShape)
         }
@@ -419,9 +464,8 @@ struct Composer: View {
                 shortcuts: model.shortcutPreferences
             )
             .frame(height: activeEditorHeight)
-            .padding(.leading, isExpandedLayout ? AgentLayout.multilineComposerHorizontalPadding : singleLineLeadingInset)
-            .padding(.trailing, isExpandedLayout ? AgentLayout.multilineComposerHorizontalPadding : AgentLayout.composerToolbarInset + trailingControlsWidth)
-            .padding(.bottom, isExpandedLayout ? AgentLayout.multilineComposerEditorBottomPadding : AgentLayout.composerToolbarInset)
+            .modifier(ComposerReflow(part: .editor, toolbarChanged: toolbarReflow,
+                                     progress: isExpandedLayout ? 1 : 0, dimension: trailingControlsWidth))
 
             HStack(spacing: 6) {
                 SettingsMoreMenu(items: composerAddMenuItems,
@@ -448,7 +492,7 @@ struct Composer: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
                     if width > 0, abs(trailingControlsWidth - width) > 0.5 {
                         trailingControlsWidth = width
-                        updateMultilineState()
+                        updateMultilineState(toolbarChanged: true)
                     }
                 }
             }
@@ -476,7 +520,7 @@ struct Composer: View {
         return items
     }
 
-    private func updateMultilineState() {
+    private func updateMultilineState(toolbarChanged: Bool = false) {
         let next: Bool
         if hasCards || hasNewline {
             next = true
@@ -488,6 +532,7 @@ struct Composer: View {
             next = singleLineTextWidth > max(80, singleLineAvailableWidth - 8)
         }
         if isMultiline != next {
+            toolbarReflow = toolbarChanged
             isMultiline = next
         }
     }
@@ -597,6 +642,7 @@ struct Composer: View {
             singleLineTextWidth = 0
             hasNewline = false
             editorHeight = AgentLayout.multilineComposerMinEditorHeight
+            toolbarReflow = false
             isMultiline = false
         }
     }
