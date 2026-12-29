@@ -115,7 +115,7 @@ struct LocalAIProviderRow: View {
     }
 
     private func refreshButton(color: Color? = nil) -> some View {
-        SettingsIconButton(systemImage: "arrow.clockwise", isLoading: busy, iconColor: color) {
+        SettingsRefreshButton(isLoading: busy, iconColor: color) {
             perform(.refresh)
         }
         .accessibilityLabel(NSLocalizedString(busy ? "检查中…" : "刷新", comment: ""))
@@ -150,7 +150,6 @@ struct LocalAIProviderRow: View {
                     }
                     refreshButton(color: (scheme == .dark ? Color.white : .black).opacity(0.6))
                         .accessibilityIdentifier("onboarding-action-\(provider.rawValue)")
-                        .help(L10n.text("刷新"))
                 }
             }
         }

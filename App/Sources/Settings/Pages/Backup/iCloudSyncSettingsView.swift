@@ -24,6 +24,7 @@ struct iCloudSyncViewState: Equatable {
     var canEnable: Bool
     var lastSyncedAt: Date?
     var pendingCount: Int
+    var recheckingAvailability = false
 }
 
 struct iCloudSyncViewActions {
@@ -77,7 +78,12 @@ struct iCloudSyncSettingsView: View {
                 Text(L10n.text("启用 iCloud 同步"))
                 Spacer(minLength: 0)
                 if !state.canEnable {
-                    SettingsRowActions(items: recoveryActions, rowTitle: L10n.text("iCloud 同步"))
+                    if recoveryActions.count == 1 || state.recheckingAvailability {
+                        SettingsRefreshButton(title: L10n.text("重新检测"), isLoading: state.recheckingAvailability,
+                                              action: actions.recheckAvailability)
+                    } else {
+                        SettingsRowActions(items: recoveryActions, rowTitle: L10n.text("iCloud 同步"))
+                    }
                 } else if state.isEnabled {
                     syncActions
                 }
@@ -200,13 +206,10 @@ struct iCloudSyncSettingsView: View {
                     alwaysUseMenu: true
                 )
             } else {
-                SettingsIconButton(systemImage: "arrow.clockwise", isLoading: isSyncing, action: actions.syncNow)
-                    .help(syncTitle)
-                    .accessibilityLabel(syncTitle)
+                SettingsRefreshButton(title: syncTitle, isLoading: isSyncing, action: actions.syncNow)
                     .accessibilityIdentifier("icloud-sync-now")
             }
         }
-        .settingsTrailingIcon()
     }
 }
 

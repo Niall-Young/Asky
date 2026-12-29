@@ -144,12 +144,15 @@ struct PermissionSettingsView: View {
     @Environment(\.settingsPreparation) private var preparation
     private var model: PermissionSettingsModel { app.permissionSettings }
 
+    static func refreshButton(loading: Bool, disabled: Bool, action: @escaping () -> Void) -> SettingsPageIconAction {
+        SettingsPageIconAction(image: Image(mingCute: "arrow.clockwise"), title: L10n.text("刷新权限状态"),
+                               identifier: "permissions-refresh", isLoading: loading, isDisabled: disabled, action: action)
+    }
+
     var body: some View {
-        let refreshAction = SettingsPageIconAction(
-            image: Image(mingCute: "arrow.clockwise"), title: L10n.text("刷新权限状态"),
-            identifier: "permissions-refresh", showsTitle: true, isLoading: refreshing,
-            isDisabled: model.requesting != nil
-        ) { Task { await refresh(userInitiated: true) } }
+        let refreshAction = Self.refreshButton(loading: refreshing, disabled: model.requesting != nil) {
+            Task { await refresh(userInitiated: true) }
+        }
         SettingsPageScaffold(tab: .permissions, iconAction: refreshAction) {
             let groups = PermissionGroup.groups(in: model.states, firstRows: preparation == .firstRows)
             SettingsForm {

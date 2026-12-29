@@ -112,6 +112,19 @@ struct SettingsIconButton: View {
     }
 }
 
+struct SettingsRefreshButton: View {
+    var title: String = L10n.text("刷新")
+    let isLoading: Bool
+    var iconColor: Color? = nil
+    let action: () -> Void
+
+    var body: some View {
+        SettingsIconButton(systemImage: "arrow.clockwise", isLoading: isLoading, iconColor: iconColor, action: action)
+            .help(title)
+            .accessibilityLabel(title)
+    }
+}
+
 private struct SettingsRowHoverFillModifier: ViewModifier {
     let visible: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -408,7 +421,7 @@ struct SettingsCheckboxStyle: ToggleStyle {
         }
         .buttonStyle(.pressless)
         .opacity(enabled ? 1 : 0.45)
-        .padding(.trailing, -6)
+        .settingsTrailingIcon(hasLeadingLabel: showsLabel)
         .accessibilityRepresentation { Toggle(configuration).toggleStyle(.checkbox) }
     }
 }

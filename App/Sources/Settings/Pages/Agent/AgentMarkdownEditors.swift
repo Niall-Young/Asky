@@ -51,10 +51,13 @@ private struct MarkdownDocumentHeader: View {
                 .foregroundStyle(ThemeColor.kText)
                 .fileNameLineLimit(1)
             Spacer(minLength: 8)
-            icon("folder", title: NSLocalizedString("在访达中显示", comment: ""), action: revealInFinder)
-            if let reset {
-                icon("arrow.counterclockwise", title: NSLocalizedString("恢复默认人设模板", comment: ""), action: reset)
+            HStack(spacing: 4) {
+                icon("folder", title: NSLocalizedString("在访达中显示", comment: ""), action: revealInFinder)
+                if let reset {
+                    icon("arrow.counterclockwise", title: NSLocalizedString("恢复默认人设模板", comment: ""), action: reset)
+                }
             }
+            .settingsTrailingIcon()
         }
         .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
     }

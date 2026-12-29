@@ -24,20 +24,83 @@ struct TooltipBubble: View {
         return !shortcut.isEmpty
     }
 
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+    var isBreakdown: Bool { !metrics.isEmpty && !text.isEmpty }
+
     var body: some View {
+        if isBreakdown {
+            breakdown
+        } else {
+            compact
+        }
+    }
+
+    private var breakdown: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(verbatim: text)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(ThemeColor.kText)
+            VStack(spacing: 8) {
+                ForEach(metrics, id: \.label) { metric in
+                    HStack(spacing: 0) {
+                        Text(verbatim: metric.label)
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                        Spacer(minLength: 36)
+                        Text(verbatim: metric.value)
+                            .fontWeight(.semibold)
+                            .monospacedDigit()
+                            .foregroundStyle(ThemeColor.kText)
+                    }
+                    .frame(minWidth: 152)
+                }
+            }
+            .font(.system(size: 13))
+        }
+        .fixedSize()
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .background { breakdownSurface }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var breakdownSurface: some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let highContrast = contrast == .increased
+        let wash = scheme == .dark ? Color.black.opacity(0.18) : Color.white.opacity(0.28)
+        return shape.fill(highContrast ? Color.clear : wash)
+            .background {
+                if !highContrast, reduceTransparency || SurfaceCompatibility.useLegacyMaterial {
+                    shape.fill(.ultraThinMaterial)
+                } else {
+                    // Clip the system shadow before adding the same soft lift as onboarding.
+                    Color.clear.nativeGlassBackground(in: shape, clear: true, followsLiquidGlassSetting: true)
+                        .clipShape(shape)
+                }
+            }
+            .overlay {
+                if !highContrast {
+                    shape.strokeBorder(scheme == .dark ? Color.white.opacity(0.11) : Color.black.opacity(0.06),
+                                       lineWidth: 0.75)
+                    if scheme == .light {
+                        shape.inset(by: 0.75).strokeBorder(.white.opacity(0.7), lineWidth: 0.5)
+                    }
+                }
+            }
+            .shadow(color: SolidWindowPalette.onboardingShadow(scheme), radius: 8, y: 2)
+    }
+
+    private var compact: some View {
         let cornerRadius = hasShortcut ? Self.cornerRadiusWithShortcut : Self.cornerRadiusWithoutShortcut
-        HStack(spacing: 6) {
+        return HStack(spacing: 6) {
             if metrics.isEmpty {
                 Text(verbatim: text)
                     .font(.system(size: 12))
                     .foregroundStyle(ThemeColor.kText)
             } else {
                 VStack(alignment: .leading, spacing: 4) {
-                    if !text.isEmpty {
-                        Text(verbatim: text)
-                            .fontWeight(.medium)
-                            .foregroundStyle(ThemeColor.kText)
-                    }
                     ForEach(metrics, id: \.label) { metric in
                         HStack(spacing: 0) {
                             Text(verbatim: metric.label).foregroundStyle(ThemeColor.kTextSubtle)
