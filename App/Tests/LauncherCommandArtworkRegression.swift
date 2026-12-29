@@ -275,7 +275,7 @@ enum LauncherCommandArtworkRegression {
             for scheme in [ColorScheme.light, .dark] {
                 for scale in [1, 2] {
                     let image = NSBitmapImageRep(data: pixels(SettingsSidebarIcon(tab: tab), scheme, scale))!
-                    let edge = 16 * scale
+                    let edge = 20 * scale
                     precondition(image.pixelsWide == edge && image.pixelsHigh == edge, name)
                     precondition(image.colorAt(x: edge / 2, y: edge / 2)!.alphaComponent > 0.9, name)
                     for x in [0, edge - 1] {
