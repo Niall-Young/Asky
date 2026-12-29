@@ -116,7 +116,7 @@ class ScrollEdgeFadeTests(unittest.TestCase):
     def test_variable_blur_and_fade_cannot_be_separated(self):
         name = 'ScrollEdgeBlur.swift'
         self.reject(name, 'ScrollEdgeBlurOverlay(spec: fade.blurSpec)', 'Color.clear')
-        self.reject(name, 'fade.stops(height: geometry.size.height)', '[]')
+        self.reject(name, 'fade.stops(height: geometry.size.height, clearTop: clearTop)', '[]')
         self.reject(name, 'layer.filters = [filter]', 'layer.filters = []')
         self.reject(name, '.allowsHitTesting(false)', '.allowsHitTesting(true)')
         self.reject('AppKitScrollIndicator.swift', 'host.spec = fade.blurSpec', 'host.spec = ScrollEdgeBlurSpec()')
@@ -126,7 +126,8 @@ class ScrollEdgeFadeTests(unittest.TestCase):
         self.reject(name, '.padding(.bottom, -bottom)', '')
         self.reject(name, 'footerHeight: LauncherLayout.actionBarHeight) {', 'footerHeight: 0) {')
         self.reject('Settings/Components/SettingsSearchField.swift', 'compact: true', 'compact: false')
-        self.reject('Settings/Chrome/SettingsSidebar.swift', '.scrollEdgeFade(fade)', '')
+        self.reject('Settings/Chrome/SettingsSidebar.swift',
+                    '.scrollEdgeFade(fade, clearTop: Self.searchBottom)', '')
         self.reject('Agent/TranscriptView.swift', '.scrollEdgeFade(fade)', '')
 
     def test_nested_or_adjacent_viewports_cannot_borrow_a_mask(self):

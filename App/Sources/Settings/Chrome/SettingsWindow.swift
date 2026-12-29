@@ -10,9 +10,11 @@ enum SettingsWindow {
     static func make(app: AppModel) -> NSWindow {
         app.permissionSettings.prewarmIfNeeded()
         let controller = SettingsContainerController(app: app)
-        let window = SettingsEditingWindow(contentRect: NSRect(origin: .zero, size: initialSize),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-                              backing: .buffered, defer: false)
+        let window = SettingsMainWindow(
+            contentRect: NSRect(origin: .zero, size: initialSize),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered, defer: false
+        )
         window.onFocusSearch = { [weak app] in
             app?.settingsRouter.focusGlobalSearch()
         }
@@ -21,19 +23,77 @@ enum SettingsWindow {
         window.isOpaque = false
         window.backgroundColor = .clear
         window.contentViewController = controller
+        window.delegate = controller
         window.contentMinSize = minimumSize
-        window.contentMaxSize.width = SettingsMetrics.windowWidth
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        hideStandardWindowButtons(on: window)
-        window.setContentSize(initialSize)
+        window.collectionBehavior = [.moveToActiveSpace, .primary, .fullScreenNone, .fullScreenDisallowsTiling]
+        // Give the native buttons enough titlebar height to center them in the header.
+        window.toolbarStyle = .unified
+        window.toolbar = NSToolbar(identifier: "Settings")
+        window.titlebarSeparatorStyle = .none
+        NotificationCenter.default.addObserver(window, selector: #selector(SettingsMainWindow.screenParametersChanged(_:)),
+                                               name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        window.refreshSizeLimits()
+        window.setContentSize(NSSize(width: initialSize.width, height: window.standardHeight))
         controller.panes.updateChrome()
         return window
     }
+}
 
-    static func hideStandardWindowButtons(on window: NSWindow) {
-        for buttonType: NSWindow.ButtonType in [.closeButton, .miniaturizeButton, .zoomButton] {
-            window.standardWindowButton(buttonType)?.isHidden = true
+/// Only Settings has native window controls. Onboarding shares the editing behavior.
+@MainActor
+private final class SettingsMainWindow: SettingsEditingWindow {
+    private static let screenInset: CGFloat = 12
+
+    private var availableFrame: NSRect? {
+        (screen ?? NSScreen.main)?.visibleFrame.insetBy(dx: 0, dy: Self.screenInset)
+    }
+
+    @objc func screenParametersChanged(_ notification: Notification) {
+        refreshSizeLimits()
+    }
+
+    var standardHeight: CGFloat {
+        let preferred = SettingsWindow.initialSize.height
+        // On short displays leave room for a distinct zoomed state, down to the minimum.
+        return maxSize.height > preferred ? preferred : max(minSize.height, maxSize.height - 2 * Self.screenInset)
+    }
+
+    func refreshSizeLimits() {
+        let height = max(SettingsWindow.minimumSize.height, availableFrame?.height ?? .greatestFiniteMagnitude)
+        let maximum = NSSize(width: SettingsMetrics.windowWidth, height: height)
+        if contentMaxSize != maximum { contentMaxSize = maximum }
+    }
+
+    override func zoom(_ sender: Any?) {
+        guard let available = availableFrame else { return }
+        let maximum = min(maxSize.height, available.height)
+        let height = abs(frame.height - maximum) < 0.5 ? standardHeight : maximum
+        var target = frame
+        target.size.height = height
+        target.origin.y = min(max(frame.midY - height / 2, available.minY), available.maxY - height)
+        setFrame(target, display: isVisible, animate: isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+
+    // AppKit may lay out the titlebar again after a resize or appearance change.
+    override func update() {
+        super.update()
+        alignWindowButtons()
+    }
+
+    func alignWindowButtons() {
+        guard let close = standardWindowButton(.closeButton) else { return }
+        close.superview?.layoutSubtreeIfNeeded()
+        let red = close.convert(close.bounds, to: nil)
+        let dx = SettingsMetrics.sidebarContentInset - red.minX
+        let dy = frame.height - SettingsMetrics.headerHeight / 2 - red.midY
+        guard dx != 0 || dy != 0 else { return }
+        // Move the group together, preserving the system's spacing and hover tracking.
+        for type: ButtonType in [.closeButton, .miniaturizeButton, .zoomButton] {
+            guard let button = standardWindowButton(type), let bar = button.superview else { continue }
+            let rect = button.convert(button.bounds, to: nil).offsetBy(dx: dx, dy: dy)
+            button.setFrameOrigin(bar.convert(rect, from: nil).origin)
         }
     }
 }
@@ -59,7 +119,6 @@ final class SettingsWindowController {
     private func makeAndStoreWindow() -> NSWindow {
         let made = SettingsWindow.make(app: app)
         made.level = .normal
-        made.collectionBehavior = [.moveToActiveSpace, .primary]
         made.isReleasedWhenClosed = false
         if var lastFrame, NSScreen.screens.contains(where: { $0.visibleFrame.intersects(lastFrame) }) {
             lastFrame.size.width = made.frame.width
@@ -149,7 +208,15 @@ final class SettingsWindowController {
 
 /// Hosts both panes and mounts the toast overlay only while active.
 @MainActor
-private final class SettingsContainerController: NSViewController {
+private final class SettingsContainerController: NSViewController, NSWindowDelegate {
+    func windowDidResize(_ notification: Notification) {
+        (notification.object as? SettingsMainWindow)?.alignWindowButtons()
+    }
+
+    func windowDidChangeScreen(_ notification: Notification) {
+        (notification.object as? SettingsMainWindow)?.refreshSizeLimits()
+    }
+
     private static let toastDetachDelay: Duration = .milliseconds(350)
 
     private let app: AppModel
@@ -309,9 +376,6 @@ private final class SettingsSplitViewController: NSSplitViewController {
             self?.subpageTitle = title
             self?.updateChrome()
         }
-        subpageChrome.onClose = { [weak self] in
-            self?.view.window?.performClose(nil)
-        }
         app.settingsRouter.onNavigationChange = { [weak self] in
             self?.updateChrome()
         }
@@ -360,7 +424,7 @@ private final class SettingsSplitViewController: NSSplitViewController {
         if window.appearance != desiredAppearance {
             window.appearance = desiredAppearance
         }
-        SettingsWindow.hideStandardWindowButtons(on: window)
+        (window as? SettingsMainWindow)?.alignWindowButtons()
     }
 }
 

@@ -190,7 +190,7 @@ struct SettingsPageSearch: View {
     }
 
     // Keep the same glass surface alive in both states. The trailing edge stays
-    // beside Close while the leading edge carries the magnifier into the field.
+    // fixed while the leading edge carries the magnifier into the field.
     private func surfaceContent(size: CGFloat) -> some View {
         ZStack(alignment: .leading) {
             if expanded {

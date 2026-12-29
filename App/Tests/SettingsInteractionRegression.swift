@@ -92,6 +92,9 @@ enum SettingsInteractionRegression {
             return
         }
         try await coldWindowSearch(app)
+        var searchFrame = CGRect.zero
+        SettingsSidebar.onSearchFrame = { searchFrame = $0 }
+        defer { SettingsSidebar.onSearchFrame = nil }
         let window = SettingsWindow.make(app: app)
         window.isReleasedWhenClosed = false
         defer { window.close() }
@@ -101,11 +104,19 @@ enum SettingsInteractionRegression {
         if let only, !["pages", "subpages", "search", "onboarding"].contains(only) {
             throw Failure("Unknown interaction group " + only)
         }
-        if only == nil || only == "pages" { try await pages(app, root) }
+        if only == nil || only == "pages" {
+            try await windowControls(window, search: searchFrame)
+            try await pages(app, root)
+        }
         if only == nil || only == "subpages" { try await subpages(app, root) }
         if only == nil || only == "search" { try await search(app, root) }
         router.selectTab(.general)
         if only == nil || only == "onboarding" { try await onboarding(app) }
+        let controller = SettingsWindowController(app: app)
+        controller.prewarmIfNeeded()
+        guard let close = controller.window?.standardWindowButton(.closeButton) else { throw Failure("Close button") }
+        close.performClick(nil)
+        try await wait("native close") { controller.window == nil }
         guard Keychain.systemOperationCount == 0 else { throw Failure("Regression accessed live credentials") }
         print("PASS system credential operations = 0")
     }
@@ -573,6 +584,64 @@ enum SettingsInteractionRegression {
         return !view.visibleRect.isEmpty
     }
 
+    static func windowControls(_ window: NSWindow, search: CGRect) async throws {
+        guard let frameView = window.contentView?.superview, let screen = window.screen ?? NSScreen.main,
+              window.collectionBehavior.contains(.fullScreenNone),
+              window.styleMask.isSuperset(of: [.closable, .miniaturizable, .resizable]),
+              window.minSize.width == 800, window.maxSize.width == 800
+        else { throw Failure("Settings window constraints") }
+        func checkButtons() throws {
+            frameView.layoutSubtreeIfNeeded()
+            var frames: [CGRect] = []
+            for type: NSWindow.ButtonType in [.closeButton, .miniaturizeButton, .zoomButton] {
+                guard let button = window.standardWindowButton(type), !button.isHiddenOrHasHiddenAncestor,
+                      button.isEnabled, button.action != nil else { throw Failure("Window control \(type)") }
+                let rect = button.convert(button.bounds, to: nil)
+                let point = CGPoint(x: rect.midX, y: rect.midY)
+                guard frameView.hitTest(point) === button,
+                      abs(window.frame.height - rect.midY - 28) <= 0.5,
+                      rect.minX > (frames.last?.maxX ?? 0) else { throw Failure("Window button \(type) \(rect)") }
+                frames.append(rect)
+            }
+            let gap = search.minY - (window.frame.height - frames[0].minY)
+            let top = window.frame.height - frames[0].maxY
+            guard abs(frames[0].minX - 20) <= 0.5, abs(top - 21) <= 0.5, abs(gap - top) <= 0.5,
+                  abs(search.minX - 12) <= 0.5, abs(SettingsMetrics.sidebarWidth - search.maxX - 12) <= 0.5,
+                  abs(search.minY - 56) <= 0.5, abs(search.maxY - SettingsSidebar.searchBottom) <= 0.5,
+                  abs(SettingsSidebar.headerInset - search.maxY - 16) <= 0.5,
+                  frameView.hitTest(CGPoint(x: 150, y: window.frame.height - 28)) is WindowSnapDragArea.DragView
+            else { throw Failure("Sidebar alignment or drag region \(frames) \(search)") }
+            print("LIGHTS \(window.frame) \(frames) search=\(search) gap=\(gap)")
+        }
+        try checkButtons()
+        let available = screen.visibleFrame.insetBy(dx: 0, dy: 12)
+        let maximum = min(window.maxSize.height, available.height)
+        let standard = window.frame.height
+        guard maximum == available.height, standard == (maximum > 720 ? 720 : max(580, maximum - 24))
+        else { throw Failure("Settings height limits") }
+        for height in [maximum, standard] {
+            window.standardWindowButton(.zoomButton)?.performClick(nil)
+            try await pause(200)
+            let frame = window.frame
+            guard frame.width == 800, frame.height == height,
+                  frame.minY >= available.minY, frame.maxY <= available.maxY,
+                  !window.styleMask.contains(.fullScreen) else { throw Failure("Zoom \(frame) expected \(height)") }
+            try checkButtons()
+        }
+    }
+
+    static func checkHeader(_ id: String, _ root: NSView) async throws {
+        try await wait(id) { element(id, root) != nil }
+        guard let control = element(id, root), let window = root.window else { throw Failure("Missing " + id) }
+        let target: AnyObject = control
+        guard target.isAccessibilityEnabled?() == true, let frame = target.accessibilityFrame?()
+        else { throw Failure("Disabled " + id) }
+        let rect = window.convertFromScreen(frame)
+        print("HEADER \(id) \(rect)")
+        guard abs(rect.maxX - window.frame.width + 18) <= 0.5,
+              abs(window.frame.height - rect.midY - 28) <= 0.5 else { throw Failure("Header alignment " + id) }
+    }
+
     static func pages(_ app: AppModel, _ root: NSView) async throws {
         guard Set(SettingsTab.allCases).count == 35, SettingsMetrics.singleLineRowHeight == 56 else { throw Failure("Page or row contract") }
         var states: [SettingsTab: SettingsPageScrollState] = [:]
@@ -580,12 +649,28 @@ enum SettingsInteractionRegression {
         defer { SettingsPageScrollState.didMount = nil }
         let initialCount = app.settingsToast.presentationCount
         try await tab(.about, app, root)
+        let actions: [SettingsTab: String] = [
+            .apps: "command-search-open", .commands: "command-search-open",
+            .quicklinks: "command-search-open", .shortcutAliases: "command-search-open",
+            .extensions: "plugin-search-open", .snippets: "snippets-search-open",
+            .settingsPages: "settings-page-search-open", .systemSettings: "system-setting-search-open",
+            .systemActions: "system-action-search-open", .permissions: "permissions-refresh",
+            .usage: "settings-usage-share"
+        ]
         for page in SettingsTab.allCases {
             states[page] = nil
             try await tab(page, app, root)
             try await pause(100)
             root.layoutSubtreeIfNeeded()
             try await wait("mounted " + page.id) { states[page] != nil }
+            guard element("settings-window-close", root) == nil else { throw Failure("Duplicate close on " + page.id) }
+            if let id = actions[page] {
+                try await checkHeader(id, root)
+            } else {
+                let topRight = CGPoint(x: root.bounds.width - 34, y: root.bounds.height - 28)
+                guard root.superview?.hitTest(topRight) is WindowSnapDragArea.DragView
+                else { throw Failure("Unexpected trailing control on " + page.id) }
+            }
             guard let image = root.bitmapImageRepForCachingDisplay(in: root.bounds) else { throw Failure(page.id) }
             root.cacheDisplay(in: root.bounds, to: image)
             let scroll = views(NSScrollView.self, root)
@@ -618,6 +703,11 @@ enum SettingsInteractionRegression {
             guard app.settingsToast.presentationCount == initialCount else { throw Failure("Passive toast on \(page.id)") }
             print("TAB \(page.id) \(page.title) scroll=\(Int(travel)) fade=\(Int(fade)) title=\(title)")
         }
+        try await tab(.usage, app, root)
+        try await click("settings-usage-share", root)
+        guard let preview = ChatShareWindowController.shared.window, preview.contentView != nil,
+              !preview.isVisible else { throw Failure("Missing offscreen usage preview") }
+        preview.close()
     }
 
     static func closeDialog(_ root: NSView) async throws {
@@ -691,6 +781,9 @@ enum SettingsInteractionRegression {
                 (item.id.hasPrefix("plugin-field/") && !item.id.contains("/cmd-")) {
                 try await closeDialog(root)
             }
+            if expected.selectedPlugin != nil {
+                try await checkHeader("plugin-command-search-open", root)
+            }
             print("SEARCH \(item.id) \(title) -> \(router.selectedTab.id) \(router.activePageTitle) \(anchor ?? "-")")
         }
         guard failures.isEmpty else { throw Failure(failures.joined(separator: ", ")) }
@@ -707,10 +800,18 @@ enum SettingsInteractionRegression {
             (.windows, "window-management-commands-entry", .windowTilingCommands),
             (.chrome, "built-in-web-search-entry", .builtInWebSearch)
         ]
+        let controls: [SettingsExtensionRoute: String] = [
+            .windowRooms: "window-rooms-search-open", .windowTilingCommands: "window-command-search-open",
+            .builtInWebSearch: "command-search-open"
+        ]
         for (page, id, route) in routes {
             try await tab(page, app, root)
             try await click(id, root)
             try await wait(id) { router.extensionPath == [route] }
+            if let id = controls[route] {
+                try await pause(300)
+                try await checkHeader(id, root)
+            }
             if route == .builtInWebSearch {
                 try await click("command-search-open", root)
                 try await type("GitHub", placeholder: L10n.text("搜索指令或名称"), in: root)
@@ -761,6 +862,8 @@ enum SettingsInteractionRegression {
         try await click("settings-subpage-back", root)
         try await click("edit-external-mcp-offline", root)
         try await wait("edit external MCP") { router.dataAndMCPPath == [.editExternalMCP(id: "offline")] }
+        try await pause(300)
+        try await checkHeader("external-mcp-delete", root)
         try await click("settings-subpage-back", root)
         try await click("settings-asky-mcp", root)
         try await click("mcp-connect", root)

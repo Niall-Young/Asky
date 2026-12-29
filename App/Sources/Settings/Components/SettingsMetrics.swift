@@ -10,10 +10,15 @@ enum SettingsMetrics {
     static let windowInitialSize = NSSize(width: windowWidth, height: 720)
     static let windowMinimumSize = NSSize(width: windowWidth, height: 580)
     static let sidebarWidth: CGFloat = 232
+    static let sidebarListInset: CGFloat = 10
+    static let sidebarRowInset: CGFloat = 10
+    static let sidebarContentInset = sidebarListInset + sidebarRowInset
+    static let sidebarSearchInset: CGFloat = 12
     static let detailMinimumWidth = windowWidth - sidebarWidth - 1 // Thin split divider
 
     // MARK: Page & Card Layout
-    static let headerHeight: CGFloat = 52
+    static let headerHeight: CGFloat = 56
+    static let headerEdgeInset: CGFloat = 18
     static let contentHorizontalPadding: CGFloat = 24
     static let contentTopSpacing: CGFloat = 16
     static let contentBottomSpacing: CGFloat = 24

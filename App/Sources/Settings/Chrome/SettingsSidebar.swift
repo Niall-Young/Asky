@@ -21,8 +21,12 @@ private struct SettingsChromeObserver: View {
 
 /// Grouped navigation and global search (⌘F).
 struct SettingsSidebar: View {
-    private static let searchBottomPadding: CGFloat = 10
-    private static let headerInset = SettingsMetrics.headerHeight + SettingsMetrics.controlHeight + searchBottomPadding
+    #if DEBUG
+    static var onSearchFrame: ((CGRect) -> Void)?
+    #endif
+    private static let searchBottomPadding: CGFloat = 16
+    static let searchBottom = SettingsMetrics.headerHeight + SettingsMetrics.controlHeight
+    static let headerInset = searchBottom + searchBottomPadding
 
     @Bindable var app: AppModel
     let subpageChrome: SettingsSubpageChrome
@@ -66,13 +70,14 @@ struct SettingsSidebar: View {
                             }
                         }
                     }
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, SettingsMetrics.sidebarListInset)
                     .padding(.top, Self.headerInset)
                     .padding(.bottom, 14)
                     .background(ScrollIndicatorProbe(target: indicatorTarget))
                     .settingsScrollContent(fade: $fade, header: Self.headerInset)
                 }
-                .scrollEdgeFade(fade)
+                // Keep scrolled labels out of the traffic lights and the transparent search field.
+                .scrollEdgeFade(fade, clearTop: Self.searchBottom)
                 .settingsScrollIndicator(topInset: Self.headerInset, target: indicatorTarget)
                 .id(isSearching)
             }
@@ -111,14 +116,8 @@ struct SettingsSidebar: View {
     private var header: some View {
         @Bindable var routerBinding = app.settingsRouter
         return VStack(spacing: 0) {
-            Text(NSLocalizedString("Settings", comment: ""))
-                .font(.system(size: SettingsMetrics.pageTitleSize, weight: .medium))
-                .foregroundStyle(ThemeColor.kText)
-                .lineLimit(1)
-                .padding(.horizontal, 18)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(height: SettingsMetrics.headerHeight)
-                .allowsHitTesting(false)
+            // The native titlebar buttons sit above this draggable area.
+            Color.clear.frame(height: SettingsMetrics.headerHeight).allowsHitTesting(false)
 
             SettingsSearchField(
                 query: $routerBinding.searchQuery,
@@ -127,7 +126,10 @@ struct SettingsSidebar: View {
                 identifier: "settings-global-search",
                 surface: .settings
             )
-            .padding(.horizontal, 12)
+            #if DEBUG
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { Self.onSearchFrame?($0) }
+            #endif
+            .padding(.horizontal, SettingsMetrics.sidebarSearchInset)
             .padding(.bottom, Self.searchBottomPadding)
             .onSubmit {
                 if let first = searchResults.first { openResult(first) }
@@ -148,7 +150,7 @@ struct SettingsSidebar: View {
             Text(group.title)
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(ThemeColor.kTextSubtlest)
-                .padding(.horizontal, 10)
+                .padding(.horizontal, SettingsMetrics.sidebarRowInset)
                 .padding(.top, isFirst ? 2 : (compact ? 8 : 14))
                 .padding(.bottom, compact ? 2 : 4)
 
@@ -188,7 +190,7 @@ struct SettingsSidebar: View {
             }
             .font(.system(size: SettingsMetrics.rowTitleSize, weight: isSelected ? .medium : .regular))
             .foregroundStyle(isSelected ? ThemeColor.kText : ThemeColor.kTextSubtle)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, SettingsMetrics.sidebarRowInset)
             .padding(.vertical, 4)
             .frame(minHeight: compact ? 29 : 33)
             .background(
@@ -243,7 +245,7 @@ struct SettingsSidebar: View {
                 .font(.system(size: 13))
                 .foregroundStyle(ThemeColor.kTextSubtlest)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 10)
+                .padding(.horizontal, SettingsMetrics.sidebarRowInset)
                 .padding(.top, 10)
                 .accessibilityIdentifier("settings-global-search-empty")
         } else {
@@ -270,7 +272,7 @@ struct SettingsSidebar: View {
                                 }
                                 Spacer(minLength: 0)
                             }
-                            .padding(.horizontal, 10)
+                            .padding(.horizontal, SettingsMetrics.sidebarRowInset)
                             .padding(.vertical, 6)
                             .contentShape(Rectangle())
                         }

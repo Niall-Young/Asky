@@ -95,15 +95,6 @@ struct SettingsView: View {
         .tint(SolidWindowPalette.actionFill(scheme))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .settingsTooltipOverlay()
-        .overlay(alignment: .topTrailing) {
-            if let chrome, chrome.onClose != nil {
-                SettingsWindowCloseButton {
-                    chrome.closeWindow()
-                }
-                .padding(.top, 10)
-                .padding(.trailing, 12)
-            }
-        }
         .environment(app.settingsToast)
     }
 }
