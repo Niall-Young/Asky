@@ -603,11 +603,7 @@ struct ChatBubble: View {
                         )
                     }
                     let linkShareAction: () -> Void = {
-                        ChatShareWindowController.shared.show(
-                            text: ChatLinkCard.replyQuoteText(for: link),
-                            fullTurnText: fullTurnText,
-                            colorScheme: scheme
-                        )
+                        shareReply(ChatLinkCard.replyQuoteText(for: link))
                     }
                     AssistantInteractiveCardRow(
                         targetID: linkTargetID,
@@ -725,11 +721,7 @@ struct ChatBubble: View {
                             )
                         }
                         let shareAction: () -> Void = {
-                            ChatShareWindowController.shared.show(
-                                text: summary,
-                                fullTurnText: fullTurnText,
-                                colorScheme: scheme
-                            )
+                            shareReply(summary)
                         }
                         AssistantInteractiveCardRow(
                             targetID: resultTargetID,
@@ -788,11 +780,7 @@ struct ChatBubble: View {
                                     model.copyGeneratedFileForCardAction(file)
                                 }
                                 let shareAction: () -> Void = {
-                                    ChatShareWindowController.shared.show(
-                                        text: model.shareTextForGeneratedFile(file),
-                                        fullTurnText: fullTurnText,
-                                        colorScheme: scheme
-                                    )
+                                    shareReply(model.shareTextForGeneratedFile(file))
                                 }
                                 AssistantInteractiveCardRow(
                                     targetID: fileTargetID,
@@ -853,6 +841,13 @@ struct ChatBubble: View {
         { model.showToast(NSLocalizedString("已复制", comment: ""), kind: .success) }
     }
 
+    private func shareReply(_ text: String) {
+        ChatShareWindowController.shared.show(
+            text: text, fullTurnText: fullTurnText, colorScheme: scheme,
+            from: bubblePopover.transcriptAnchor.view?.window
+        )
+    }
+
     private var assistantContextActions: ChatBubbleContextActions {
         let turn = item.kind == .assistant ? fullTurnText : nil
         func copy(_ text: String) {
@@ -862,7 +857,7 @@ struct ChatBubble: View {
             copy: { copy(item.text) },
             copyFullTurn: turn.map { text in { copy(text) } },
             reply: { model.addQuote(AgentReplyProtocol(item.text).storedText, sourceMessageID: item.id, kind: .reply) },
-            share: { ChatShareWindowController.shared.show(text: item.text, fullTurnText: fullTurnText, colorScheme: scheme) }
+            share: { shareReply(item.text) }
         )
     }
 

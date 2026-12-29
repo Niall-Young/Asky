@@ -7025,6 +7025,46 @@ enum AgentReplyRegression {
         print("Turn isolation passed: external draft, early cancellation, follow-up timing and video replacement")
     }
 
+    private static func shareSourceRegression() {
+        let size = WindowMetrics.agentInitialSize
+        let agent = AgentWindow(contentRect: NSRect(x: 0, y: 0, width: size.width, height: size.height),
+                                styleMask: [.borderless, .fullSizeContentView], backing: .buffered, defer: false)
+        let launcher = LauncherPanel()
+        for window in [agent as NSWindow, launcher] {
+            let popover = ChatBubblePopoverController()
+            let host = NSHostingView(rootView: Color.clear.modifier(
+                ChatBubblePopoverPresentation(controller: popover, headerHeight: AgentLayout.headerHeight)
+            ))
+            host.sizingOptions = []
+            window.contentView = host
+            host.layoutSubtreeIfNeeded()
+            precondition(!window.isVisible && popover.transcriptAnchor.view?.window === window)
+            window.contentView = nil
+        }
+        agent.center()
+        let visible = agent.screen!.visibleFrame
+        let preview = ChatShareWindowController()
+        let long = String(repeating: "Long reply paragraph.\n\n", count: 45)
+        for height in [680, 580, 750] as [CGFloat] where height <= visible.height - 16 {
+            if height != 680 {
+                agent.setFrame(NSRect(x: visible.minX, y: visible.maxY - height - 10,
+                                      width: size.width, height: height), display: false)
+            }
+            preview.present(subject: .reply(long, fullTurn: nil), colorScheme: .light, from: agent)
+            let frame = preview.window!.frame
+            precondition(frame == agent.frame && frame.midX == agent.frame.midX && frame.midY == agent.frame.midY)
+            precondition(frame.minY == agent.frame.minY && frame.maxY == agent.frame.maxY)
+            preview.dismiss()
+        }
+        launcher.setFrame(NSRect(x: visible.minX, y: visible.minY, width: WindowMetrics.launcherWidth, height: 220),
+                          display: false)
+        preview.present(subject: .reply(long, fullTurn: nil), colorScheme: .light, from: launcher)
+        precondition(preview.window!.frame.height == min(680, visible.height - 16))
+        precondition(preview.window!.frame.minY == visible.minY)
+        preview.dismiss()
+        print("Share source passed: offscreen agent and launcher transcript hosts, edge alignment and height limits")
+    }
+
     private static func shareRecoveryRegression() async throws {
         let service = NSSharingService(title: "Test", image: NSImage(size: NSSize(width: 1, height: 1)),
                                        alternateImage: nil, handler: { preconditionFailure("No UI expected") })
@@ -7125,6 +7165,7 @@ enum AgentReplyRegression {
             try await shareRecoveryRegression()
         }
         if offscreen {
+            shareSourceRegression()
             let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
             defer { try? FileManager.default.removeItem(at: root) }
             let app = try AppModel(root: root)
@@ -7144,6 +7185,8 @@ enum AgentReplyRegression {
                 toolsProvider: { [] }, toolHandler: { _ in preconditionFailure("Unexpected tool") }))
             try await xmlFormRegression(app: app)
             try pagingRegression(app: app)
+            precondition(Keychain.systemOperationCount == 0, "Offscreen regression accessed system credentials")
+            print("PASS offscreen agent replies, system credential operations = 0")
             precondition(!application.isActive && !application.windows.contains(where: \.isVisible))
             return
         }
@@ -8027,9 +8070,9 @@ enum AgentReplyRegression {
             print("Share card math (\(appearance.rawValue)): \(mathRep.pixelsWide)x\(mathRep.pixelsHigh) (\(mathPNG.count) bytes)")
         }
 
-        // 3. Open the actual share preview window for both short and long replies to inspect layout, entrance settle, and bottom fade.
+        // 3. Open the actual share preview window for both short and long replies to inspect adaptive sizing and entrance settle.
         let longReply = sampleReply + "\n\n" + (1...6).map { index in
-            "### 第 \(index) 项补充说明\n\n这是用于验证长图预览在固定高度截断后，底部是否通过平滑渐变自然融合到窗口背景中的长段落示例文本。"
+            "### 第 \(index) 项补充说明\n\n这是用于验证长图预览在超过屏幕上限时，能否滚动到完整内容末尾的补充说明。"
         }.joined(separator: "\n\n")
         var settledOrigin: NSPoint?
         for (name, content, scheme) in [("window", sampleReply, ColorScheme.dark), ("long", longReply, .light)] {
@@ -8039,12 +8082,12 @@ enum AgentReplyRegression {
                let surface = shareWindow.contentView {
                 precondition(abs(shareWindow.alphaValue - 1) < 0.01,
                              "Expected share window entrance to settle at alpha 1, got \(shareWindow.alphaValue)")
-                let expectedSize = NSSize(width: WindowMetrics.agentWidth, height: 516)
-                precondition(shareWindow.frame.size == expectedSize,
-                             "Expected share window size \(expectedSize), got \(shareWindow.frame.size)")
-                if let expectedOrigin = settledOrigin {
-                    precondition(abs(shareWindow.frame.origin.y - expectedOrigin.y) < 0.5,
-                                 "Expected reopened share window origin to remain stable, got \(shareWindow.frame.origin) vs \(expectedOrigin)")
+                let visible = shareWindow.screen!.visibleFrame
+                let limit = min(680, visible.height - 16)
+                precondition(abs(shareWindow.frame.width - WindowMetrics.agentWidth) <= 1 && visible.contains(shareWindow.frame))
+                precondition(shareWindow.frame.height <= limit)
+                if name == "long" {
+                    precondition(shareWindow.frame.height == limit)
                 } else {
                     settledOrigin = shareWindow.frame.origin
                 }
