@@ -3229,6 +3229,23 @@ _FEEDBACK_SCOPE = re.compile(
 _FEEDBACK_VIEW = re.compile(r'\b(?:Text|Label|(?:Settings)?Button|SettingsRowLabel|errorLabel)\s*\(')
 
 
+def check_toast_actions(root: Path) -> list[str]:
+    """E43: toast and HUD actions use the shared button instead of underlined text."""
+    errors = []
+    for path in sorted((root / 'App/Sources').rglob('*.swift')):
+        source = path.read_text(encoding='utf-8')
+        if 'underline' not in source:
+            continue
+        code = _swift_code(source)
+        for view in re.finditer(r'\b(?:struct|class|extension)\s+\w*(?:Toast|HUD)\w*\b[^{}]*\{', code):
+            span = _extract_brace_block(code, view.end() - 1)
+            if span:
+                for match in re.finditer(r'\.\s*underline\s*\(', code[view.end():span[1]]):
+                    errors.append(_runtime_error(path.relative_to(root), source, view.end() + match.start(),
+                        '[E43] Use the shared translucent capsule button for HUD and toast actions.'))
+    return errors
+
+
 def check_settings_cell_feedback(root: Path) -> list[str]:
     """E43: keep transient errors and their recovery actions out of row layout."""
     errors = []
@@ -3279,7 +3296,7 @@ def check_settings_cell_feedback(root: Path) -> list[str]:
 # File-specific invariants must not turn green merely because their target moved.
 # Keep partial rule fixtures independent by doing this only at the repository entry point.
 _RULE_TARGETS = {
-    'E43': 'App/Sources/Settings',
+    'E43': 'App/Sources/Settings App/Sources/ClipboardStatusToast.swift',
     'E41': 'App/Tests/FormPolishRegression.swift ' + ' '.join(
         'App/Sources/' + name for name in sorted(_FADE_WRAPPERS.keys() | _FADE_CONTRACTS.keys())),
     'E42': ' '.join(_FORM_CONTRACTS),
@@ -3375,6 +3392,7 @@ def run_all_checks(root: Path) -> list[str]:
         check_scroll_edge_fades,
         check_form_choices_and_aliases,
         check_settings_cell_feedback,
+        check_toast_actions,
     ]
     errors: list[str] = []
     for check in checks:

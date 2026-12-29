@@ -481,7 +481,7 @@ extension ScriptCommandsRegression {
                                 actionTitle: L10n.text("查看详情"))
         var captures: [[NSBitmapImageRep]] = []
         func checkPanel() {
-            precondition(panel.ignoresMouseEvents == (hud.current?.actionTitle == nil))
+            precondition(panel.ignoresMouseEvents, "Unordered HUD must pass through until the pointer enters the action")
             precondition(panel.styleMask.contains(.nonactivatingPanel))
             precondition(!panel.canBecomeKey && !panel.canBecomeMain && !panel.isKeyWindow && !panel.isVisible)
             precondition(!NSApp.isActive && NSApp.activationPolicy() == .prohibited)

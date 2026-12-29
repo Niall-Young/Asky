@@ -1,0 +1,123 @@
+import AppKit
+import SwiftUI
+import Theme
+
+/// Both hosts must route the entire button rectangle, including its padding.
+@MainActor
+enum ToastActionRegression {
+    /// Capture the actual offscreen host, including its material, at two pixels per point.
+    static func bitmap(_ root: NSView) -> NSBitmapImageRep {
+        root.layoutSubtreeIfNeeded()
+        root.displayIfNeeded()
+        func redraw(_ layer: CALayer) {
+            if layer.bounds.width > 36 && layer.contentsScale != 2 {
+                layer.contentsScale = 2
+                layer.setNeedsDisplay()
+                layer.displayIfNeeded()
+            }
+            layer.sublayers?.forEach(redraw)
+        }
+        if let layer = root.layer { redraw(layer) }
+        CATransaction.flush()
+        let size = root.bounds.size
+        let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2),
+            pixelsHigh: Int(size.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+            isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        image.size = size
+        root.effectiveAppearance.performAsCurrentDrawingAppearance {
+            root.cacheDisplay(in: root.bounds, to: image)
+        }
+        return image
+    }
+
+    static func capture(_ root: NSView, _ name: String) throws {
+        guard let path = ProcessInfo.processInfo.environment["ASKY_TOAST_IMAGES"] else { return }
+        let image = bitmap(root)
+        try image.representation(using: .png, properties: [:])!.write(
+            to: URL(filePath: path).appending(path: "\(name)@2x.png"))
+    }
+
+    /// Sample just the button, without the window glass underneath its translucent fill.
+    static func checkFill(_ scheme: ColorScheme) async throws {
+        let pointer = ToastActionPointer()
+        let button = ToastActionButton(title: L10n.text("查看详情"), action: {}, pointer: pointer)
+        let host = NSHostingView(rootView: button.frame(width: 76, height: 28).environment(\.colorScheme, scheme))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 76, height: 28),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.backgroundColor = .clear
+        window.isOpaque = false
+        window.contentView = host
+        defer { window.close() }
+        for hover in [false, true] {
+            pointer.inside = hover
+            try await Task.sleep(for: .milliseconds(180))
+            let image = bitmap(host)
+            let alpha = image.colorAt(x: 12, y: 28)!.alphaComponent
+            let expected: CGFloat
+            if scheme == .light { expected = hover ? 0.11 : 0.06 }
+            else if WindowSurface.usesNativeGlass { expected = hover ? 0.19 : 0.12 }
+            else { expected = hover ? 0.13 : 0.08 }
+            precondition(abs(alpha - expected) < 0.015 && image.colorAt(x: 1, y: 1)!.alphaComponent < 0.01,
+                         "Capsule fill \(scheme) hover=\(hover) alpha=\(alpha)")
+            print("Capsule fill \(scheme) hover=\(hover) alpha=\(alpha)")
+        }
+    }
+
+    @discardableResult
+    static func check(_ root: NSView, title: String, context: String, desktop: Bool) -> CGRect {
+        root.layoutSubtreeIfNeeded()
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let views = descendants(root)
+        func frame(_ id: String) -> CGRect {
+            guard let probe = views.first(where: { $0.accessibilityIdentifier() == id })
+            else { fatalError("Missing \(id) in \(context)") }
+            return probe.convert(probe.bounds, to: nil)
+        }
+        let outer = desktop ? root.convert(root.bounds, to: nil) : frame("settings-status-toast-surface")
+        let button = frame("settings-toast-action-frame")
+        let label = frame("settings-toast-action-text")
+        let body = frame("settings-toast-message-text")
+        let right = outer.maxX - button.maxX
+        let top = outer.maxY - button.maxY
+        let bottom = button.minY - outer.minY
+        let dx = (outer.maxX - outer.height / 2) - (button.maxX - button.height / 2)
+        let dy = outer.midY - button.midY
+        let metrics = "\(context) outer=\(outer) button=\(button) top/bottom/right=\(top)/\(bottom)/\(right) centers=(\(dx), \(dy))"
+        print(metrics)
+        precondition(abs(right - bottom) <= 0.5 && abs(bottom - top) <= 0.5 && abs(dx) <= 0.5 && abs(dy) <= 0.5, metrics)
+        precondition(abs(top - 5) <= 0.5 && button.height >= 28 && button.width >= button.height, metrics)
+        let reference = NSHostingView(rootView: Text(title).font(.system(size: 13, weight: .medium)).fixedSize()).fittingSize
+        precondition(abs(label.width - reference.width) <= 1 && abs(label.height - reference.height) <= 1
+                     && abs(label.midX - button.midX) <= 0.5 && abs(label.midY - button.midY) <= 0.5
+                     && abs(button.width - label.width - 24) <= 1, "\(metrics) label=\(label) expected=\(reference)")
+        precondition(abs(body.midY - button.midY) <= 0.5 && button.minX - body.maxX >= 9.5, "\(metrics) body=\(body)")
+        let host: NSView
+        if desktop {
+            host = views.first { $0 is ToastActionHostingView<ClipboardStatusToast> }!
+        } else {
+            host = views.first { $0 is ToastActionHostingView<SettingsToastOverlay> }!
+        }
+        func checkHit(_ x: CGFloat, _ y: CGFloat, _ expected: Bool) {
+            let point = CGPoint(x: x, y: y)
+            let hit = host.hitTest(host.superview!.convert(point, from: nil))
+            precondition((hit != nil) == expected, "\(metrics) hit=\(point)")
+            let hand = ActionArrowCursor.CursorView.cursor(at: point, in: root.window!) == .pointingHand
+            precondition(hand == expected, "\(metrics) cursor=\(point)")
+            if desktop {
+                let hud = WindowRoomHUD.shared
+                hud.updateActionPointer(at: point)
+                precondition(hud.toastWindow.ignoresMouseEvents != expected)
+            }
+        }
+        for x in [button.minX + 1, button.midX, button.maxX - 1] {
+            for y in [button.minY + 1, button.midY, button.maxY - 1] { checkHit(x, y, true) }
+        }
+        checkHit(button.minX - 2, button.midY, false)
+        checkHit(button.maxX + 2, button.midY, false)
+        checkHit(button.midX, button.minY - 2, false)
+        checkHit(button.midX, button.maxY + 2, false)
+        checkHit(body.midX, body.midY, false)
+        return button
+    }
+}

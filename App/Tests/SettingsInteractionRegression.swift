@@ -322,24 +322,6 @@ enum SettingsInteractionRegression {
         print("PASS silent shortcut load and reactivation failures")
     }
 
-    static func assertToastText(_ root: NSView, _ item: SettingsToastItem, style: String) throws {
-        func textFrame(_ id: String, _ value: String) throws -> CGRect {
-            guard let probe = views(NSView.self, root).first(where: { $0.accessibilityIdentifier() == id })
-            else { throw Failure("Missing text probe \(id)") }
-            let frame = probe.convert(probe.bounds, to: root)
-            let reference = NSHostingView(rootView: Text(value).textStyle(.resultPrimary).fixedSize()).fittingSize
-            guard abs(frame.width - reference.width) <= 1, abs(frame.height - reference.height) <= 1
-            else { throw Failure("\(id) \(frame) expected \(reference)") }
-            return frame
-        }
-        let message = ClipboardStatusToast.displayMessage(item.message, locale: Locale(identifier: "zh-Hans"))
-        let body = try textFrame("settings-toast-message-text", message)
-        let link = try textFrame("settings-toast-link-text", item.actionTitle ?? "")
-        let delta = abs(body.midY - link.midY)
-        guard delta <= 0.5, abs(body.height - link.height) <= 0.5 else { throw Failure("Text drift \(body) \(link)") }
-        print("TEXT \(style) \(TextStyle.resultPrimary.size) pt weight \(TextStyle.resultPrimary.weight) body=\(body) link=\(link) center delta=\(delta) pt")
-    }
-
     /// Use the real Settings window with a synthetic login item. Never register or open System Settings.
     static func feedback(_ app: AppModel) async throws {
         guard #available(macOS 15, *), !SurfaceCompatibility.useMacOS14Compatibility else { return }
@@ -438,7 +420,7 @@ enum SettingsInteractionRegression {
                   item.actionTitle == L10n.text("打开登录项设置"), try snapshot("error") == baseline,
                   let action = views(NSView.self, root).first(where: { $0.accessibilityIdentifier() == "settings-toast-action-frame" }),
                   let overlay = root.subviews.last else { throw Failure("Failed login rollback or geometry") }
-            try assertToastText(root, item, style: style)
+            ToastActionRegression.check(root, title: item.actionTitle!, context: "Settings \(style)", desktop: false)
             let rect = action.convert(action.bounds, to: root)
             let hit = root.hitTest(NSPoint(x: rect.midX, y: rect.midY))
             guard hit === overlay || hit?.isDescendant(of: overlay) == true,

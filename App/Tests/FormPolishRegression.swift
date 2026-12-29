@@ -1204,7 +1204,7 @@ extension ScriptCommandsRegression {
                     precondition(hud.current?.message == L10n.format("脚本退出码 %d", 2) + ": 连接超时")
                 }
                 precondition(hud.current?.kind == .error && hud.current?.actionTitle == "查看详情")
-                precondition(!panel.ignoresMouseEvents && !panel.isKeyWindow && !panel.isVisible && !NSApp.isActive)
+                precondition(panel.ignoresMouseEvents && !panel.isKeyWindow && !panel.isVisible && !NSApp.isActive)
                 func appendNewer(_ number: Int) async throws {
                     let other = ScriptCommand(title: "同步项目 \(number)", script: "true")
                     try await history.append(ScriptRunRecord(command: other, argument: nil, exitCode: 0,
@@ -1212,7 +1212,10 @@ extension ScriptCommandsRegression {
                 }
                 if cleared { try await history.clear() }
                 else { for n in 1...16 { try await appendNewer(n) } }
-                panel.contentView!.layoutSubtreeIfNeeded()
+                let button = ToastActionRegression.check(panel.contentView!, title: "查看详情",
+                    context: "Script history \(mode) \(scheme)", desktop: true)
+                hud.updateActionPointer(at: CGPoint(x: button.minX + 2, y: button.midY))
+                precondition(!panel.ignoresMouseEvents)
                 try await click("settings-toast-action", in: panel.contentView!)
                 launcher.contentView!.layoutSubtreeIfNeeded()
                 precondition(opened == record.id && model.isPresented && state.isPresented && state.hasExpanded)

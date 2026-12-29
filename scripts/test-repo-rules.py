@@ -23,6 +23,21 @@ spec.loader.exec_module(rules)
 
 
 class SettingsCellFeedbackTests(unittest.TestCase):
+    def test_hud_and_toast_actions_do_not_underline(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / 'App/Sources/Feedback.swift'
+            path.parent.mkdir(parents=True)
+            path.write_text("""
+                struct ClipboardStatusToast: View { var body: some View { Text(title).underline(isAction) } }
+                struct PinHUD: View { var body: some View { Button(title) {}.underline() } }
+                struct ToastActionButton: View { var body: some View { Text(title) } } // .underline()
+                struct AboutPage: View { var body: some View { Text(title).underline() } }
+            """)
+            errors = rules.check_toast_actions(root)
+            self.assertEqual(len(errors), 2, errors)
+            self.assertTrue(all('[E43]' in item and 'Feedback.swift:' in item for item in errors))
+
     def scan(self, source, directory='Settings/Pages'):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
