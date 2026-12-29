@@ -146,6 +146,7 @@ struct LocalAIProviderRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             if installed && saved.isEmpty {
                 OnboardingCapsule(.connect, busy: busy) { perform(.connect) }
+                    .accessibilityIdentifier("onboarding-action-\(provider.rawValue)")
             } else {
                 HStack(spacing: 4) {
                     if !installed {
@@ -155,6 +156,7 @@ struct LocalAIProviderRow: View {
                             .help(result.plan ?? L10n.text("已连接"))
                     }
                     refreshButton(color: (scheme == .dark ? Color.white : .black).opacity(0.6))
+                        .accessibilityIdentifier("onboarding-action-\(provider.rawValue)")
                         .help(L10n.text("刷新"))
                 }
             }

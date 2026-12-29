@@ -50,8 +50,8 @@ struct OnboardingShortcutRecorder: View {
             .background {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(SolidWindowPalette.keycapSide(scheme))
-                    .shadow(color: .black.opacity(dark ? 0.32 : 0.10), radius: 1, y: 1)
-                    .shadow(color: .black.opacity(dark ? 0.20 : 0.08), radius: 4, y: 3)
+                    .shadow(color: .black.opacity(dark ? 0.08 : 0.025), radius: 1, y: 1)
+                    .shadow(color: .black.opacity(dark ? 0.05 : 0.02), radius: 3, y: 2)
             }
     }
 }

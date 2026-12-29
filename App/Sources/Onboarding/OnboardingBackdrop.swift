@@ -130,9 +130,9 @@ struct OnboardingMetal: Sendable {
         float t = params.x * 0.38;
         float dark = params.y, hero = params.z;
         float x = in.uv.x - 0.5, y = in.uv.y;
-        float base = mix(mix(1., 250./255., y), 14./255., dark);
-        float silver = mix(0.92, 0.16, dark);
-        float pearl = mix(1., 0.22, dark);
+        float base = mix(1., 14./255., dark);
+        float silver = mix(0.965, 0.09, dark);
+        float pearl = mix(1., 0.16, dark);
 
         // A slow twist opens two opposing fans around the mark. Keep the
         // lower edge of the light above the title, even at maximum travel.
@@ -157,7 +157,7 @@ struct OnboardingMetal: Sendable {
         float extent = (1.-smoothstep(0.27,0.61,abs(x))) * smoothstep(0.21,0.44,y);
         quiet = mix(base,quiet,extent*(1.-smoothstep(0.68,0.94,y)));
         float grain = fract(52.982 * fract(dot(in.position.xy,float2(0.06711056,0.00583715)))) - 0.5;
-        float L = saturate(mix(quiet, ribbon, hero) + grain*0.005);
+        float L = clamp(mix(quiet, ribbon, hero) + grain*0.005, min(base, silver), pearl);
         return half4(half3(float3(L)), 1);
     }
     """

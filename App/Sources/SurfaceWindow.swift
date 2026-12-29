@@ -790,9 +790,8 @@ enum SolidWindowPalette {
     }
 
     #if DEBUG
-    static func onboardingCanvas(_ scheme: ColorScheme) -> LinearGradient {
-        let colors = scheme == .dark ? [gray(0x12), gray(0x0C)] : [.white, gray(0xFA)]
-        return LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
+    static func onboardingCanvas(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? gray(0x0E) : .white
     }
 
     static func onboardingTitle(_ scheme: ColorScheme, contrast: ColorSchemeContrast) -> LinearGradient {
@@ -828,7 +827,7 @@ enum SolidWindowPalette {
     }
 
     static func onboardingShadow(_ scheme: ColorScheme) -> Color {
-        .black.opacity(scheme == .dark ? 0.21 : 0.075)
+        .black.opacity(scheme == .dark ? 0.10 : 0.022)
     }
 
     static func onboardingPanel(_ scheme: ColorScheme) -> LinearGradient {
@@ -838,11 +837,8 @@ enum SolidWindowPalette {
         return LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
-    static func onboardingRim(_ scheme: ColorScheme) -> LinearGradient {
-        let colors = scheme == .dark
-            ? [Color.white.opacity(0.32), .white.opacity(0.15), .white.opacity(0.19)]
-            : [Color.white, .white.opacity(0.58), .white.opacity(0.31)]
-        return LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
+    static func onboardingRim(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? .white.opacity(0.11) : .black.opacity(0.065)
     }
 
     static func onboardingButton(light: Bool) -> LinearGradient {

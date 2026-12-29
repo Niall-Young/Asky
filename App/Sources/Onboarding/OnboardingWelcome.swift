@@ -10,8 +10,8 @@ struct OnboardingMark: View {
             .resizable()
             .frame(width: Self.size, height: Self.size)
             .foregroundStyle(SolidWindowPalette.onboardingMark(scheme))
-            .shadow(color: .black.opacity(0.10), radius: 1, y: 1)
-            .shadow(color: .black.opacity(scheme == .dark ? 0.28 : 0.10), radius: 10, y: 6)
+            .shadow(color: .black.opacity(0.025), radius: 1, y: 1)
+            .shadow(color: .black.opacity(scheme == .dark ? 0.07 : 0.025), radius: 8, y: 2)
             .accessibilityHidden(true)
     }
 }

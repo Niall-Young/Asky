@@ -74,18 +74,33 @@ extension SettingsInteractionRegression {
         let action = try onboardingFrame("onboarding-full-disk", root)
         guard abs(granted.width - action.width) <= 0.5, abs(granted.height - action.height) <= 0.5,
               abs(granted.minX - action.minX) <= 0.5, abs(granted.maxX - action.maxX) <= 0.5,
-              granted.width >= 72, granted.height == 28, action.height == 28 else {
+              abs(granted.maxX - 600) <= 0.5, granted.width >= 72,
+              granted.height == 28, action.height == 28 else {
             throw Failure("Permission capsules \(granted) / \(action)")
         }
         print("PASS permission capsules \(granted) / \(action)")
     }
 
     private static func checkProviderIcons(_ image: NSBitmapImageRep, _ root: NSView) throws {
-        for provider in LocalAIProvider.allCases {
+        let title = try onboardingFrame("onboarding-title", root)
+        let add = try onboardingFrame("onboarding-add-provider", root)
+        // The page spans y = 90...472 in the window's bottom-up coordinate system.
+        guard abs((title.maxY + add.minY) / 2 - 281) <= 1 else {
+            throw Failure("AI page off centre: \(title) / \(add)")
+        }
+        for (index, provider) in LocalAIProvider.allCases.enumerated() {
             let title = try onboardingFrame("onboarding-provider-" + provider.rawValue, root)
             // The 28 pt tile ends 9 pt before the provider title, centred on the same row.
             let tile = CGRect(x: title.minX - 9 - 28, y: title.midY - 14, width: 28, height: 28)
-            guard root.bounds.contains(tile) else { throw Failure("Clipped " + provider.title) }
+            let action = try onboardingFrame("onboarding-action-" + provider.rawValue, root)
+            // Two 309 × 60 cards per row, with 14 pt gutters and 30 pt above the add button.
+            let card = CGRect(x: 44 + CGFloat(index % 2) * 323, y: add.maxY + 30 + CGFloat(1 - index / 2) * 74,
+                              width: 309, height: 60)
+            guard abs(tile.minX - card.minX - 18) <= 0.5, abs(card.maxX - action.maxX - 18) <= 0.5,
+                  abs(tile.minY - card.minY - 16) <= 0.5, abs(action.midY - card.midY) <= 0.5,
+                  action.height == 28 else {
+                throw Failure("\(provider.title) card \(card), tile \(tile), action \(action)")
+            }
             var low = 255, high = 0, chroma = 0
             for y in Int(tile.minY * 2)..<Int(tile.maxY * 2) {
                 for x in Int(tile.minX * 2)..<Int(tile.maxX * 2) {
@@ -102,7 +117,7 @@ extension SettingsInteractionRegression {
             guard chroma == 0, high - low > 100 else {
                 throw Failure("\(provider.title) tile \(tile) chroma \(chroma), range \(low)...\(high)")
             }
-            print("PASS \(provider.title) tile \(tile) chroma \(chroma)")
+            print("PASS \(provider.title) tile \(tile) action \(action) chroma \(chroma)")
         }
     }
 
@@ -155,12 +170,13 @@ extension SettingsInteractionRegression {
         guard command.status == .completed else { throw Failure("Metal completion") }
         var pixels = [UInt32](repeating: 0, count: width * height)
         texture.getBytes(&pixels, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        let tones = parameters.y == 1 ? 14...41 : 246...255
         for y in stride(from: 0, to: height, by: 17) {
             for x in stride(from: 0, to: width, by: 17) {
                 let pixel = pixels[y * width + x]
                 let r = Int((pixel >> 16) & 255), g = Int((pixel >> 8) & 255), b = Int(pixel & 255)
-                guard max(r, g, b) - min(r, g, b) <= 1 else {
-                    throw Failure("Tinted Metal texture \(name) at \(x),\(y): \(r),\(g),\(b)")
+                guard tones.contains(r), max(r, g, b) - min(r, g, b) <= 1 else {
+                    throw Failure("Unexpected Metal tone \(name) at \(x),\(y): \(r),\(g),\(b)")
                 }
             }
         }

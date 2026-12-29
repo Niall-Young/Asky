@@ -163,6 +163,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
 struct OnboardingView: View {
     nonisolated static let radius: CGFloat = 24
     static let headerHeight: CGFloat = 48
+    static let titleSpacing: CGFloat = 30
     static let importListMaxHeight: CGFloat = 120
     let app: AppModel
     let flow: OnboardingFlow
@@ -205,7 +206,7 @@ struct OnboardingView: View {
         case .welcome: OnboardingWelcome()
         case .shortcut: shortcut
         case .permissions:
-            VStack(spacing: 36) {
+            VStack(spacing: Self.titleSpacing) {
                 OnboardingTitle(title: L10n.text("设置系统权限", table: .onboarding), detail: L10n.text("按需授权，也可以稍后在设置中开启", table: .onboarding))
                 VStack(spacing: 0) {
                     OnboardingPermissionRow(permission: .accessibility,
@@ -214,7 +215,7 @@ struct OnboardingView: View {
                     OnboardingPermissionRow(permission: .fullDiskAccess,
                         detail: L10n.text("索引桌面、文稿和下载文件夹，方便本地搜索", table: .onboarding), toast: app.settingsToast, onRequest: onPermissionRequest)
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, 24)
                 .onboardingCard()
             }
         case .ai: OnboardingAIView(app: app)
@@ -315,7 +316,7 @@ struct OnboardingView: View {
 
     private var shortcut: some View {
         let status = app.shortcutCoordinator.status(for: .launcher)
-        return VStack(spacing: 0) {
+        return VStack(spacing: Self.titleSpacing) {
             OnboardingTitle(title: L10n.text("设置呼出快捷键", table: .onboarding), detail: L10n.text("保留默认组合，或点击按键录制新快捷键", table: .onboarding))
             VStack(spacing: 20) {
                 OnboardingShortcutRecorder(app: app)
@@ -330,7 +331,6 @@ struct OnboardingView: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxHeight: 182)
             LaunchAtLoginRow(app: app)
                 .font(.system(size: 14, weight: .medium))
                 .padding(.horizontal, 18)
@@ -343,7 +343,7 @@ struct OnboardingView: View {
     private var ready: some View {
         let prefs = app.preferences
         let shortcut = prefs.launcherHotKey.label
-        return VStack(spacing: 34) {
+        return VStack(spacing: Self.titleSpacing) {
             OnboardingTitle(title: L10n.text("准备就绪", table: .onboarding),
                             detail: !shortcut.isEmpty && app.hotKeyStatus == L10n.text("已注册")
                                 ? L10n.format("现在按下 %@，试试快速搜索", table: .onboarding, shortcut) : nil)
@@ -377,9 +377,7 @@ private struct OnboardingPages<Content: View>: View, Animatable {
                 if abs(distance) < 1 {
                     content(step)
                         .frame(width: step == .welcome || step == .ready ? proxy.size.width : 528)
-                        .padding(.top, step == .welcome ? 0 : 24)
-                        .frame(width: proxy.size.width, height: proxy.size.height,
-                               alignment: step == .welcome ? .center : .top)
+                        .frame(width: proxy.size.width, height: proxy.size.height)
                         .clipped()
                         .offset(x: distance * proxy.size.width)
                         // The incoming controls are interactive as soon as they reach the pointer.
@@ -394,7 +392,7 @@ private struct OnboardingPages<Content: View>: View, Animatable {
 
 private struct OnboardingPermissionRow: View {
     private static let iconSize: CGFloat = 26
-    private static let iconSpacing: CGFloat = 12
+    private static let iconSpacing: CGFloat = 14
     static let textInset = iconSize + iconSpacing
 
     let permission: SystemPermission
@@ -412,7 +410,7 @@ private struct OnboardingPermissionRow: View {
                     .environment(\.launcherCommandIconScale, Self.iconSize / LauncherIconTile.size)
                     .frame(width: Self.iconSize, height: Self.iconSize)
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 6) {
                     Text(permission.title).font(.system(size: 15, weight: .semibold))
                         .settingsRowTitle()
                     Text(detail).font(.system(size: 13))
@@ -442,7 +440,7 @@ private struct OnboardingPermissionRow: View {
                 SettingsActivityIndicator()
             }
         }
-        .padding(.vertical, 16)
+        .padding(.vertical, 21)
         .onPermissionRefresh(poll: permission != .fullDiskAccess) {
             if onRequest != nil { model.states[permission] = .denied }
             else { await model.refresh([permission]) }
@@ -455,23 +453,18 @@ private struct OnboardingAIView: View {
     @State private var editing = false
 
     var body: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: OnboardingView.titleSpacing) {
             OnboardingTitle(title: L10n.text("连接 AI", table: .onboarding), detail: L10n.text("无需连接 AI，也能使用本地搜索和剪贴板", table: .onboarding))
-            AskyScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 2), spacing: 12) {
-                    ForEach(LocalAIProvider.allCases, id: \.self) { provider in
-                        LocalAIProviderRow(app: app, provider: provider,
-                                           result: $app.localCatalogs[provider], onboarding: true)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .frame(minHeight: 82)
-                            .onboardingCard()
-                    }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 2), spacing: 14) {
+                ForEach(LocalAIProvider.allCases, id: \.self) { provider in
+                    LocalAIProviderRow(app: app, provider: provider,
+                                       result: $app.localCatalogs[provider], onboarding: true)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 16)
+                        .onboardingCard(radius: 18)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 14)
             }
-            .frame(width: 656, height: 204)
+            .frame(width: 632)
             Button { editing = true } label: {
                 HStack(spacing: 6) {
                     Image(mingCute: "plus", size: 15)
@@ -535,7 +528,7 @@ struct OnboardingButtonStyle: ButtonStyle {
             .background {
                 if prominent {
                     shape.fill(SolidWindowPalette.onboardingButton(light: light))
-                        .shadow(color: .black.opacity(0.08), radius: 6, y: 2)
+                        .shadow(color: .black.opacity(0.02), radius: 4, y: 1)
                         .overlay(shape.strokeBorder(.white.opacity(0.22), lineWidth: 1))
                 } else {
                     OnboardingGlass(shape: shape)
@@ -626,7 +619,7 @@ struct OnboardingCapsule: View {
             shape.fill(fill)
                 .overlay(shape.strokeBorder(ink.opacity(contrast == .increased ? 0.5 : border),
                                             lineWidth: interactive ? 0.75 : 0.5))
-                .shadow(color: .black.opacity(interactive && !dark ? 0.04 : 0), radius: 2, y: 1)
+                .shadow(color: .black.opacity(interactive && !dark ? 0.01 : 0), radius: 2, y: 1)
         }
         .contentShape(shape)
     }
@@ -647,14 +640,18 @@ private struct OnboardingGlass<Shape: InsettableShape>: View {
                     shape.fill(.ultraThinMaterial).opacity(scheme == .dark ? 0.44 : 0.38)
                 } else {
                     Color.clear.nativeGlassBackground(in: shape, clear: true, followsLiquidGlassSetting: true)
+                        .clipShape(shape)
                 }
             }
             .overlay {
                 if !opaque {
                     shape.strokeBorder(SolidWindowPalette.onboardingRim(scheme), lineWidth: 0.75)
+                    if scheme == .light {
+                        shape.inset(by: 0.75).strokeBorder(.white, lineWidth: 0.75)
+                    }
                 }
             }
-            .shadow(color: shadow, radius: 10, y: 4)
+            .shadow(color: shadow, radius: 8, y: 2)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
