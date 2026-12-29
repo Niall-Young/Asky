@@ -1335,11 +1335,7 @@ class SurfacePanel: NSPanel {
     /// (`inputRefractionOpacity = 0`), hides its specular rim (`CASDFLayer @2`),
     /// and dims the glass face unless its owning window reports `hasKeyAppearance`.
     var locksKeyAppearance = false {
-        didSet {
-            if locksKeyAppearance {
-                applyLockedKeyAppearance()
-            }
-        }
+        didSet { applyLockedKeyAppearance() }
     }
 
     private static let acquireKeyAppearanceSelector = NSSelectorFromString("acquireKeyAppearance")
@@ -1374,10 +1370,11 @@ class SurfacePanel: NSPanel {
     override var canBecomeMain: Bool { false }
 
     /// Installs `view` on native glass, or as an opaque surface when `glass` is false.
-    func setSurface<V: View>(_ view: V, size: NSSize, cornerRadius: CGFloat,
-                             circular: Bool = false, glass: Bool = true) {
+    final func setSurface<V: View>(_ view: V, size: NSSize, cornerRadius: CGFloat,
+                                   circular: Bool = false, glass: Bool = true,
+                                   makeHost: @MainActor (V) -> NSHostingView<V> = { FirstMouseHostingView(rootView: $0) }) {
         setContentSize(size)
-        let host = FirstMouseHostingView(rootView: view)
+        let host = makeHost(view)
         host.sizingOptions = []
         host.frame = NSRect(origin: .zero, size: size)
         if glass {

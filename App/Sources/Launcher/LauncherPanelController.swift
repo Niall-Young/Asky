@@ -190,11 +190,12 @@ final class LauncherController {
         case windowSearch(query: String?)
         case menuSearch
         case launcherFilter(LauncherFilter, query: String?)
+        case scriptRun(UUID)
         case clipboard(query: String?, scope: ClipboardAccess.SearchScope, openedDirectly: Bool)
 
         var usesLauncherInputSource: Bool {
             switch self {
-            case .search: true
+            case .search, .scriptRun: true
             case .launcherFilter(let filter, _): filter != .windows && filter != .menuItems
             case .command, .windowSearch, .menuSearch, .clipboard: false
             }
@@ -514,6 +515,16 @@ final class LauncherController {
         present(mode: .menuSearch, on: targetScreen)
     }
 
+    func openScriptRunHistory(selecting recordID: UUID) {
+        if isVisible {
+            if presentation.isClipboard { leaveClipboardState() }
+            model.openScriptRunHistory(selecting: recordID)
+            showLauncherFilter(.scriptHistory)
+        } else {
+            present(mode: .scriptRun(recordID))
+        }
+    }
+
     func toggleLauncherFilter(_ filter: LauncherFilter) {
         if !NSApp.isHidden && isVisible && !presentation.isClipboard && model.filter == filter {
             hide()
@@ -796,6 +807,13 @@ final class LauncherController {
             resumedSearchSession = false
             startsExpanded = true
             model.enterMenuSearch(directly: true)
+            searchInitializedInSession = true
+            clipboardInitializedInSession = false
+        case .scriptRun(let recordID):
+            startsInClipboard = false
+            resumedSearchSession = false
+            startsExpanded = true
+            model.openScriptRunHistory(selecting: recordID)
             searchInitializedInSession = true
             clipboardInitializedInSession = false
         case .launcherFilter(let filter, let initialQuery):

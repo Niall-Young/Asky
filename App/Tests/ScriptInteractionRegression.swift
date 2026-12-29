@@ -67,7 +67,7 @@ extension ScriptCommandsRegression {
         throw NSError(domain: "ScriptCommands", code: 1, userInfo: [NSLocalizedDescriptionKey: "Missing \(name)"])
     }
 
-    private static func click(_ id: String, in root: NSView) async throws {
+    static func click(_ id: String, in root: NSView) async throws {
         let control = try await waitFor(id) { element(id, in: root) }
         _ = control.perform(#selector(NSAccessibilityProtocol.accessibilityPerformPress))
         try await Task.sleep(for: .milliseconds(90))

@@ -65,6 +65,10 @@ extension AppModel {
         onOpenLauncherForm?(.script(ScriptForm(app: self, editing: item, direct: true)))
     }
 
+    func openScriptRunHistory(selecting recordID: UUID) {
+        onOpenScriptHistory?(recordID)
+    }
+
     /// Desktop executions outlive the launcher. History and preview reruns have their own inline activities.
     @discardableResult
     func runScript(_ command: ScriptCommand, argument: String? = nil, completion: (() -> Void)? = nil) -> Bool {
@@ -119,7 +123,13 @@ extension AppModel {
         case let .preview(title, text):
             ContentPreviewWindow.quick.showScript(text: text, title: title, record: record, app: self)
         case let .toast(message, success):
-            WindowRoomHUD.shared.show(message, kind: success ? .success : .error)
+            if success {
+                WindowRoomHUD.shared.show(message, kind: .success)
+            } else {
+                WindowRoomHUD.shared.show(message, kind: .error, actionTitle: L10n.text("查看详情")) { [weak self, id = record.id] in
+                    self?.openScriptRunHistory(selecting: id)
+                }
+            }
         }
     }
 }

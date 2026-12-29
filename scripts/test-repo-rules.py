@@ -1605,6 +1605,21 @@ class SwiftSafetyTests(unittest.TestCase):
             self.assertTrue(any('Overlay.swift:' in e and 'setSurface' in e for e in errors), errors)
             self.assertTrue(any('Overlay.swift:' in e and 'WindowSurface.glassContentView' in e for e in errors), errors)
 
+    def test_e26_tracks_toast_background_through_custom_host(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            app = root / 'App/Sources'
+            app.mkdir(parents=True)
+            source = SCRIPTS_DIR.parent / 'App/Sources'
+            for name in ('SurfaceWindow.swift', 'ClipboardStatusToast.swift'):
+                (app / name).write_text((source / name).read_text(encoding='utf-8'), encoding='utf-8')
+            self.assertEqual(rules.check_glass_surface_fallback_invariants(root), [])
+            toast = app / 'ClipboardStatusToast.swift'
+            toast.write_text(toast.read_text(encoding='utf-8').replace('.windowSurfaceBackground(', '.background('),
+                             encoding='utf-8')
+            errors = rules.check_glass_surface_fallback_invariants(root)
+            self.assertTrue(any('ClipboardStatusToast.swift:' in e and 'setSurface' in e for e in errors), errors)
+
     def test_e26_accepts_paired_view_structs_and_rejects_empty_legacy_container(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

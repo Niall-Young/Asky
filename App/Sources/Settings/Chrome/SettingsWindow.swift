@@ -222,7 +222,7 @@ private final class SettingsContainerController: NSViewController, NSWindowDeleg
 
     private let app: AppModel
     let panes: SettingsSplitViewController
-    private var toastOverlay: SettingsToastHostingView<SettingsToastOverlay>?
+    private var toastOverlay: ToastActionHostingView<SettingsToastOverlay>?
     private var toastDetachTask: Task<Void, Never>?
 
     init(app: AppModel) {
@@ -263,7 +263,7 @@ private final class SettingsContainerController: NSViewController, NSWindowDeleg
             toastDetachTask?.cancel()
             toastDetachTask = nil
             if toastOverlay == nil {
-                let overlay = SettingsToastHostingView(rootView: SettingsToastOverlay(model: app.settingsToast))
+                let overlay = ToastActionHostingView(rootView: SettingsToastOverlay(model: app.settingsToast))
                 overlay.sizingOptions = [.intrinsicContentSize]
                 overlay.safeAreaRegions = []
                 overlay.translatesAutoresizingMaskIntoConstraints = false
@@ -318,23 +318,6 @@ private final class SettingsDetailBackgroundView: NSView {
         let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         layer?.isOpaque = true
         layer?.backgroundColor = SolidWindowPalette.settingsWindowBackgroundNSColor(isDark: isDark).cgColor
-    }
-}
-
-private final class SettingsToastHostingView<Content: View>: NSHostingView<Content> {
-    // Let controls behind the overlay receive clicks everywhere except on the action.
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        guard let action = actionFrame(in: self),
-              action.bounds.contains(action.convert(point, from: superview)) else { return nil }
-        return super.hitTest(point)
-    }
-
-    private func actionFrame(in view: NSView) -> NSView? {
-        for child in view.subviews {
-            if child.accessibilityIdentifier() == "settings-toast-action-frame" { return child }
-            if let match = actionFrame(in: child) { return match }
-        }
-        return nil
     }
 }
 

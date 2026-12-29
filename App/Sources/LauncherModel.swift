@@ -53,6 +53,7 @@ final class LauncherModel {
     var scriptScope: ScriptCommand?
     var scriptArgument = ""
     let scriptActivity = ScriptActivity()
+    var scriptHistoryTarget: UUID?
     var scriptHistoryRows: [ScriptRunRecord] = []
     var scriptHistoryRecords: [ScriptRunRecord] = []
     var scriptHistoryReturn: (query: String, selection: Int, direct: Bool)?
@@ -759,6 +760,7 @@ final class LauncherModel {
         typeMenu.close()
         fileType = .all
         inputRevision += 1
+        scriptHistoryTarget = nil
         scriptHistoryReturn = nil
         scriptHistoryRecords = []
         scriptHistoryRows = []
