@@ -37,18 +37,8 @@ struct CommandsAndAliasesSettingsView: View {
             term.isEmpty ? app.isStandaloneSearchCommand($0.0) : belongsToLauncherCommandTabs($0.0)
         }
         guard !term.isEmpty else { return pool }
-        return pool.filter {
-            let localized = L10n.text($0.1)
-            return app.commandKeyword($0.0).localizedStandardContains(term)
-                || CommandShortcut.launcher(app, commandID: $0.0).label.localizedStandardContains(term)
-                || AppModel.commandAliases(for: $0.0).contains { $0.localizedStandardContains(term) }
-                || CalendarCommand(rawValue: $0.0)?.matchesAlias(term) == true
-                || $0.0.localizedStandardContains(term)
-                || $0.1.localizedStandardContains(term)
-                || localized.localizedStandardContains(term)
-                || PinyinMatcher.matches(term, in: $0.1)
-                || PinyinMatcher.matches(term, in: localized)
-        }
+        let search = SettingsCommandSearch(term)
+        return pool.filter { search.matchesCommand($0.0, titleKey: $0.1, app: app) }
     }
 
     static func filteredWebCommands(app: AppModel, query: String) -> [KeywordCommand] {
@@ -141,7 +131,7 @@ struct CommandsAndAliasesSettingsView: View {
                     if isSearching && searches.isEmpty && builtIns.isEmpty
                         && links.isEmpty && apps.isEmpty && actions.isEmpty && !loadingShortcuts {
                         Section {
-                            Text(L10n.text("未找到匹配的功能或指令")).foregroundStyle(ThemeColor.kTextSubtle)
+                            SettingsCommandSearch.emptyMessage
                         }
                     }
                     if isSearching || selectedTab == .search {

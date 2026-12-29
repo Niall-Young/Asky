@@ -137,7 +137,7 @@ enum SettingsCellRegression {
         print("\(scheme) Asky and Raycast imports: two \(row) px rows at 2x")
 
         let shortcuts = SettingsForm {
-            ShortcutsSettingsView(app: app).agentSection
+            ShortcutsSettingsView(app: app).localSection(.chat)
         }
         .environment(\.isShortcutsSettingsPage, true)
         .frame(width: SettingsMetrics.detailMinimumWidth, height: 240)

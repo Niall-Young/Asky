@@ -75,7 +75,9 @@ enum SettingsRegression {
                     exit(0)
                 }
                 if commandRows {
+                    precondition(Keychain().isIsolated)
                     try await assertCommandRows()
+                    precondition(Keychain.systemOperationCount == 0)
                     exit(0)
                 }
                 if permissionRows {
@@ -261,7 +263,9 @@ enum SettingsRegression {
                 }
                 if CommandLine.arguments.contains("--module-title-collapse") {
                     defer { try? FileManager.default.removeItem(at: root) }
+                    precondition(model.keychain.isIsolated)
                     try await assertModuleTitleCollapse(model)
+                    precondition(Keychain.systemOperationCount == 0)
                     print("Settings module title collapse regression passed")
                     exit(0)
                 }
@@ -2770,7 +2774,9 @@ enum SettingsRegression {
                                  "Reset buttons and menus must keep the shortcut column aligned: \(starts)")
                 }
                 for keyword in keywords {
-                    let matches = fields.filter { $0.stringValue == keyword }
+                    let matches = fields.filter {
+                        $0.stringValue == keyword && $0.placeholderString != L10n.text("搜索指令或名称")
+                    }
                     precondition(matches.count == 1, "Expected one \(keyword) field on \(name)")
                     let rect = matches[0].convert(matches[0].bounds, to: host)
                     if tab == .contacts, let font = matches[0].font {
@@ -4541,6 +4547,9 @@ enum SettingsRegression {
         precondition(SettingsPageLayout.titleProgress(top: bar + band / 2) == 0.5)
         precondition(SettingsPageLayout.titleProgress(top: bar) == 1)
 
+        var mounted: SettingsPageScrollState?
+        SettingsPageScrollState.didMount = { _, state in mounted = state }
+        defer { SettingsPageScrollState.didMount = nil }
         model.settingsRouter.selectedTab = .calculator
         let window = SettingsWindow.make(app: model)
         window.isReleasedWhenClosed = false
@@ -4600,6 +4609,7 @@ enum SettingsRegression {
             window.appearance = NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua)
             try await Task.sleep(for: .milliseconds(400))
             var previous: CGFloat = 0
+            var reference = CGRect.zero
             for offset in [0, 45, 64, 80, 110, 160] {
                 setScrollOffset(CGFloat(offset))
                 try await Task.sleep(for: .milliseconds(150))
@@ -4616,10 +4626,30 @@ enum SettingsRegression {
                 if offset == 0 { precondition(title < 0.02 && hero > 0.6) }
                 if offset == 64 { precondition((0.25...0.65).contains(title) && (0.2...0.65).contains(hero)) }
                 if offset >= 80 { precondition(title > 0.65 && hero < 0.08) }
+                if offset == 160 {
+                    guard let mounted, mounted.titleProgress == 1 else { preconditionFailure("Incomplete handoff") }
+                    reference = mounted.compactTitleFrame
+                }
             }
             setScrollOffset(0)
             try await Task.sleep(for: .milliseconds(150))
-            precondition(contrast(capture(), in: compact) < 0.02, "Pinned title remained after scrolling back")
+            precondition(contrast(capture(), in: compact) < 0.02 && mounted?.titleProgress == 0,
+                         "Pinned title remained after scrolling back")
+            let detailX = detailView().convert(detailView().bounds, to: content).minX
+            precondition(abs(reference.minX - detailX - SettingsMetrics.contentHorizontalPadding) <= 0.5 &&
+                         abs(reference.midY - bar / 2) <= 0.5, "Unexpected scrolled title frame \(reference)")
+            for page in [SettingsTab.general, .shortcuts] {
+                mounted = nil
+                model.settingsRouter.selectTab(page)
+                try await Task.sleep(for: .milliseconds(300))
+                let image = capture()
+                guard let state = mounted else { preconditionFailure("Missing compact title") }
+                let frame = state.compactTitleFrame
+                print("TITLE \(appearance) \(page.id) alpha=\(state.titleProgress) frame=\(frame) reference=\(reference)")
+                precondition(state.fadeHeight == 0 && state.titleProgress == 1 && contrast(image, in: compact) > 0.65)
+                precondition(abs(frame.minX - reference.minX) <= 0.5 && abs(frame.midY - reference.midY) <= 0.5)
+            }
+            model.settingsRouter.selectTab(.calculator)
         }
     }
 

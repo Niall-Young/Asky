@@ -94,7 +94,7 @@ if "--settings-interactions" in sys.argv:
                            SWIFT_BACKTRACE="enable=no")
         subprocess.run([str(executable), *sys.argv[1:], "-AppleLanguages", "(zh-Hans)"],
                        env=environment, cwd=home, check=True, timeout=900)
-elif any(flag in sys.argv for flag in ("--permission-rows", "--cell-layout", "--toast", "--architecture")):
+elif any(flag in sys.argv for flag in ("--permission-rows", "--cell-layout", "--toast", "--architecture", "--module-title-collapse", "--command-rows")):
     with tempfile.TemporaryDirectory(prefix="asky-settings-rows-") as home:
         environment.update(HOME=home, ASKY_ISOLATED_CREDENTIALS="1", CFFIXED_USER_HOME=home, TMPDIR=home + "/",
                            XDG_CACHE_HOME=home, SWIFT_BACKTRACE="enable=no")

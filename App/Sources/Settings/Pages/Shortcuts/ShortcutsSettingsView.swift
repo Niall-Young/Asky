@@ -19,122 +19,145 @@ struct ShortcutsSettingsView: View {
 
     private var coordinator: ShortcutCoordinator { app.shortcutCoordinator }
 
-    private var boundWindowShortcutCount: Int {
-        app.preferences.windowCommandHotKeys.count
-    }
+    @State private var query = ""
 
     var body: some View {
-        SettingsPageScaffold {
-            SettingsTitlebarDragArea()
-        } content: {
-            @Bindable var router = app.settingsRouter
+        @Bindable var router = app.settingsRouter
+        let search = SettingsCommandSearch(query)
+        SettingsPageScaffold(tab: .shortcuts) {
             SettingsForm(slideIndex: router.shortcutScope.rawValue) {
-                SettingsSegmentedControl(
-                    selection: $router.shortcutScope,
-                    options: ShortcutScope.allCases.map { ($0, $0.title) },
-                    identifier: "shortcut-scope",
-                    accessibilityLabel: SettingsTab.shortcuts.title
-                )
-                .fixedSize()
-                .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 0) {
+                    SettingsSegmentedControl(
+                        selection: $router.shortcutScope,
+                        options: ShortcutScope.allCases.map { ($0, $0.title) },
+                        identifier: "shortcut-scope",
+                        accessibilityLabel: SettingsTab.shortcuts.title
+                    )
+                    .fixedSize()
+                    Spacer(minLength: SettingsMetrics.rowSpacing)
+                    SettingsPageSearch(query: $query, prompt: L10n.text("搜索指令或名称"),
+                                       identifier: "shortcut-search", alwaysExpanded: true)
+                }
             } content: {
                 if router.shortcutScope == .global {
-                    globalSection
+                    globalSections(search)
                 } else {
-                    Section(NSLocalizedString("通用", comment: "")) {
-                        localRows([.settings, .typeFilter])
+                    let groups = localGroups(search)
+                    if groups.isEmpty {
+                        Section { SettingsCommandSearch.emptyMessage }
                     }
-
-                    Section(NSLocalizedString("文件与应用", comment: "")) {
-                        localRows([.reveal, .copyPath, .copyFile, .copyName, .fileInfo, .launcherPreview])
+                    ForEach(groups, id: \.title) { group in
+                        localSection(group)
                     }
-
-                    Section(NSLocalizedString("启动器", comment: "")) {
-                        localRows([.askAI, .launcherMore, .copyCommandLink, .windowPreviousDisplay, .windowNextDisplay])
-                    }
-
-                    Section(NSLocalizedString("剪贴板历史", comment: "")) {
-                        localRows([.clipboardCopy, .clipboardPasteKeepingOpen, .delete, .clipboardPreview, .clipboardMore])
-                    }
-
-                    Section(NSLocalizedString("快速预览", comment: "")) {
-                        localRows(LocalShortcutAction.previewActions)
-                    }
-
-                    Section(L10n.text("快速操作", table: .quickActions)) {
-                        localRows([.quickInsert, .quickCopy, .quickRetry, .quickCompare])
-                    }
-
-                    agentSection
                 }
             }
         }
+        .onChange(of: router.highlightNonce) { _, _ in query = "" }
         .environment(\.isShortcutsSettingsPage, true)
     }
 
-    var agentSection: some View {
-        Section(NSLocalizedString("AI 对话", comment: "")) {
-            localRows([.increaseReasoningEffort, .decreaseReasoningEffort, .closeChat])
+    struct LocalGroup {
+        let title: String
+        let actions: [LocalShortcutAction]
+
+        static var chat: Self {
+            Self(title: L10n.text("AI 对话"), actions: [.increaseReasoningEffort, .decreaseReasoningEffort, .closeChat])
         }
     }
 
-    @ViewBuilder private var globalSection: some View {
-        Section {
-            ForEach(GlobalHotKeySlot.allCases.filter { $0.commandID == nil }) { slot in
-                GlobalShortcutRow(app: app, slot: slot)
-                    .settingsHighlightTarget("hotkey-global-\(slot.rawValue)", router: app.settingsRouter)
+    private func localGroups(_ search: SettingsCommandSearch) -> [LocalGroup] {
+        let groups: [LocalGroup] = [
+            .init(title: L10n.text("通用"), actions: [.settings, .typeFilter]),
+            .init(title: L10n.text("文件与应用"), actions: [.reveal, .copyPath, .copyFile, .copyName, .fileInfo, .launcherPreview]),
+            .init(title: L10n.text("启动器"), actions: [.askAI, .launcherMore, .copyCommandLink, .windowPreviousDisplay, .windowNextDisplay]),
+            .init(title: L10n.text("剪贴板历史"), actions: [.clipboardCopy, .clipboardPasteKeepingOpen, .delete, .clipboardPreview, .clipboardMore]),
+            .init(title: L10n.text("快速预览"), actions: LocalShortcutAction.previewActions),
+            .init(title: L10n.text("快速操作", table: .quickActions), actions: [.quickInsert, .quickCopy, .quickRetry, .quickCompare]),
+            .chat
+        ]
+        guard !search.term.isEmpty else { return groups }
+        return groups.compactMap { group in
+            let actions = group.actions.filter {
+                search.matchesTitle($0.title) || search.matchesTitle(NSLocalizedString($0.title, comment: ""))
+                    || search.matchesShortcut(app.preferences.shortcut($0).label)
+            }
+            return actions.isEmpty ? nil : LocalGroup(title: group.title, actions: actions)
+        }
+    }
+
+    func localSection(_ group: LocalGroup) -> some View {
+        Section(group.title) { localRows(group.actions) }
+    }
+
+    private static let panels = PanelCommand.calculations + [.systemSettings]
+        + PanelCommand.featurePanels + PanelCommand.calendarCommands
+        + PanelCommand.standalone.filter { BuiltInSearchFeature.owner(of: $0.id) != nil }
+
+    @ViewBuilder private func globalSections(_ search: SettingsCommandSearch) -> some View {
+        let slots = GlobalHotKeySlot.allCases.filter { slot in
+            if let id = slot.commandID {
+                return search.matchesCommand(id, app: app)
+                    || (slot == .agent && "aichat".localizedStandardContains(search.term))
+            }
+            return search.matchesTitle(slot.localizedTitle) || search.matchesTitle(slot.titleKey)
+                || search.matchesShortcut(slot.shortcut(in: app.preferences).label)
+        }
+        let standalone = slots.filter { $0.commandID == nil }
+        let commands = slots.filter { $0.commandID != nil }
+        let menu = search.matchesCommand("menuItems", app: app)
+        let panels = Self.panels.filter { search.matchesCommand($0.id, app: app) }
+        let settings = search.matchesTitle(SettingsTab.systemSettings.title)
+        let tilingTitle = L10n.text("分屏指令与快捷键")
+        let tiling = search.matchesTitle(tilingTitle)
+        let hasCommands = !commands.isEmpty || menu || !panels.isEmpty
+
+        if standalone.isEmpty && !hasCommands && !settings && !tiling {
+            Section { SettingsCommandSearch.emptyMessage }
+        }
+        if !standalone.isEmpty {
+            Section { globalRows(standalone) }
+        }
+        if hasCommands {
+            Section(L10n.text("指令与快捷键")) {
+                globalRows(commands)
+                if menu {
+                    LauncherSearchCommandRow(app: app, commandID: "menuItems")
+                        .settingsHighlightTarget("hotkey-global-menuSearch", router: app.settingsRouter)
+                }
+                ForEach(panels) { panel in
+                    let active = app.isCommandAvailable(panel.id)
+                    PanelShortcutRow(app: app, panel: panel)
+                        .disabled(!active)
+                        .opacity(active ? 1 : 0.5)
+                }
             }
         }
-
-        Section(L10n.text("指令与快捷键")) {
-            ForEach(GlobalHotKeySlot.allCases.filter { $0.commandID != nil }) { slot in
-                GlobalShortcutRow(app: app, slot: slot)
-                    .settingsHighlightTarget("hotkey-global-\(slot.rawValue)", router: app.settingsRouter)
-            }
-            LauncherSearchCommandRow(app: app, commandID: "menuItems")
-                .settingsHighlightTarget("hotkey-global-menuSearch", router: app.settingsRouter)
-
-            ForEach(PanelCommand.calculations) { panel in
-                PanelShortcutRow(app: app, panel: panel)
-            }
-
-            let systemSettingsEnabled = app.preferences.systemSettingsEnabled
-            PanelShortcutRow(app: app, panel: .systemSettings)
-                .disabled(!systemSettingsEnabled)
-                .opacity(systemSettingsEnabled ? 1 : 0.5)
-
-            ForEach(PanelCommand.featurePanels + PanelCommand.calendarCommands) { panel in
-                let active = app.isCommandAvailable(panel.id)
-                PanelShortcutRow(app: app, panel: panel)
-                    .disabled(!active)
-                    .opacity(active ? 1 : 0.5)
-            }
-            ForEach(PanelCommand.standalone.filter { BuiltInSearchFeature.owner(of: $0.id) != nil }) { command in
-                let active = app.isCommandAvailable(command.id)
-                PanelShortcutRow(app: app, panel: command)
-                    .disabled(!active)
-                    .opacity(active ? 1 : 0.5)
+        if settings || tiling {
+            Section {
+                if settings {
+                    SettingsNavigationRow(
+                        SettingsTab.systemSettings.title,
+                        value: app.preferences.systemSettingsEnabled
+                            ? String(format: NSLocalizedString("已设 %d 项", comment: ""), app.preferences.systemSettingHotKeys.count)
+                            : L10n.text("已停用")
+                    ) { app.settingsRouter.navigate(to: .tab(.systemSettings)) }
+                }
+                if tiling {
+                    SettingsNavigationRow(
+                        tilingTitle,
+                        value: app.preferences.windowManagementEnabled
+                            ? String(format: NSLocalizedString("已设 %d 项", comment: ""), app.preferences.windowCommandHotKeys.count)
+                            : L10n.text("已停用")
+                    ) { app.settingsRouter.extensionPath.append(.windowTilingCommands) }
+                }
             }
         }
+    }
 
-        Section {
-            SettingsNavigationRow(
-                SettingsTab.systemSettings.title,
-                value: app.preferences.systemSettingsEnabled
-                    ? String(format: NSLocalizedString("已设 %d 项", comment: ""), app.preferences.systemSettingHotKeys.count)
-                    : NSLocalizedString("已停用", comment: "")
-            ) {
-                app.settingsRouter.navigate(to: .tab(.systemSettings))
-            }
-
-            SettingsNavigationRow(
-                NSLocalizedString("分屏指令与快捷键", comment: ""),
-                value: app.preferences.windowManagementEnabled
-                    ? String(format: NSLocalizedString("已设 %d 项", comment: ""), boundWindowShortcutCount)
-                    : NSLocalizedString("已停用", comment: "")
-            ) {
-                app.settingsRouter.extensionPath.append(.windowTilingCommands)
-            }
+    private func globalRows(_ slots: [GlobalHotKeySlot]) -> some View {
+        ForEach(slots) { slot in
+            GlobalShortcutRow(app: app, slot: slot)
+                .settingsHighlightTarget("hotkey-global-\(slot.rawValue)", router: app.settingsRouter)
         }
     }
 

@@ -66,9 +66,7 @@ final class LaunchAtLoginModel {
 struct GeneralSettingsView: View {
     @Bindable var app: AppModel
     var body: some View {
-        SettingsPageScaffold {
-            SettingsTitlebarDragArea()
-        } content: {
+        SettingsPageScaffold(tab: .general) {
             SettingsForm {
                 Section(NSLocalizedString("启动", comment: "")) {
                     GlobalShortcutRow(app: app, slot: .launcher)
