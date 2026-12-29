@@ -154,12 +154,11 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .commands: "MingCute-list_check"
         case .builtIn: SettingsPage.keywords.iconAsset
         case .quicklinks: "MingCute-link"
-        case .scriptCommands: sidebarIconAsset
+        case .scriptCommands, .settingsPages: sidebarIconAsset
         case .shortcutAliases: "MingCute-layers"
         case .calculator: "Calculator"
         case .usage, .notepad, .calendar, .contacts, .screenshot, .iCloudSync, .voiceInput: sidebarIconAsset
         case .backup: "MingCute-transfer_vertical"
-        case .settingsPages: "MingCute-settings_3"
         case .systemSettings: "MingCute-tool"
         case .systemActions, .snippets, .windows, .mcp, .search, .chrome, .clipboard, .terminal: "Settings-" + rawValue
         case .extensions: "Settings-plugins"
