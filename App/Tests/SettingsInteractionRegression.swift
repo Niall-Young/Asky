@@ -623,7 +623,7 @@ enum SettingsInteractionRegression {
             let gap = search.minY - (window.frame.height - frames[0].minY)
             let top = window.frame.height - frames[0].maxY
             guard abs(frames[0].minX - 20) <= 0.5, abs(top - 21) <= 0.5, abs(gap - top) <= 0.5,
-                  search.minX == frames[0].minX, SettingsMetrics.sidebarWidth - search.maxX == search.minX,
+                  abs(search.minX - 12) <= 0.5, abs(SettingsMetrics.sidebarWidth - search.maxX - 12) <= 0.5,
                   abs(search.minY - 56) <= 0.5, abs(search.maxY - SettingsSidebar.searchBottom) <= 0.5,
                   abs(SettingsSidebar.headerInset - search.maxY - 16) <= 0.5,
                   frameView.hitTest(CGPoint(x: 150, y: window.frame.height - 28)) is WindowSnapDragArea.DragView

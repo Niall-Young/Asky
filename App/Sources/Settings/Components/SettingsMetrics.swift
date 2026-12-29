@@ -15,7 +15,7 @@ enum SettingsMetrics {
     static let sidebarIconSize: CGFloat = 20
     static let sidebarIconSpacing: CGFloat = 12
     static let sidebarContentInset = sidebarListInset + sidebarRowInset
-    static let sidebarSearchInset = sidebarContentInset
+    static let sidebarSearchInset: CGFloat = 12
     static let detailMinimumWidth = windowWidth - sidebarWidth - 1 // Thin split divider
 
     // MARK: Page & Card Layout
