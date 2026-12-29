@@ -914,7 +914,6 @@ final class ScreenshotOverlayCanvasView: NSView {
     private static let handleVisualRadius: CGFloat = 4.5
     private static let dragThreshold: CGFloat = 4
     private static let highlightWidth: CGFloat = 1
-    private static let windowOutlineOffset: CGFloat = 5.5
 
     init(frame: CGRect, displayFrame: CapturedDisplayFrame, mode: ScreenshotOverlayMode, colorFormat: ScreenColorFormat) {
         self.displayFrame = displayFrame
@@ -1024,7 +1023,7 @@ final class ScreenshotOverlayCanvasView: NSView {
         refreshHoverState(at: point)
         if NSApp.activationPolicy() != .prohibited { updateCursor(at: point) }
         if let previous, selectionLocal == nil, previousID == hoveredWindow?.windowID {
-            loupe.invalidateMovement(in: self, from: previous, to: point, cutout: previewRect.map(windowOutline(for:)))
+            loupe.invalidateMovement(in: self, from: previous, to: point, cutout: previewRect)
         } else {
             needsDisplay = true
         }
@@ -1171,19 +1170,33 @@ final class ScreenshotOverlayCanvasView: NSView {
         ctx.clear(dirtyRect)
         ctx.interpolationQuality = .none
 
-        let activeCutout = selectionLocal ?? previewRect
-        let isWindow = selectedWindow != nil || hoveredWindow != nil
-        if isWindow, let cutout = activeCutout {
-            // A strong scrim makes the preserved shadow area look like a bright halo.
-            drawWindowScrim(ctx, around: cutout, opacity: selectionLocal == nil ? 0.16 : 0.22)
+        let preview = previewRect
+        let cutout = (selectionLocal ?? preview).flatMap { $0.width > 1 && $0.height > 1 ? $0 : nil }
+        let opacity: CGFloat = if preview != nil {
+            0.12
+        } else if selectedWindow != nil {
+            0.16
         } else {
-            ctx.saveGState()
-            ctx.addRect(bounds)
-            if let cutout = activeCutout, cutout.width > 1, cutout.height > 1 { ctx.addRect(cutout) }
-            ctx.setFillColor(CGColor(gray: 0, alpha: ScreenshotSelectionOverlaySession.scrimOpacity))
-            ctx.fillPath(using: .evenOdd)
-            ctx.restoreGState()
+            ScreenshotSelectionOverlaySession.scrimOpacity
         }
+
+        // A uniform scrim preserves desktop shadow contrast right up to the window.
+        ctx.saveGState()
+        ctx.setFillColor(CGColor(gray: 0, alpha: opacity))
+        ctx.addRect(bounds)
+        if let cutout, preview != nil {
+            let radius = min(14, cutout.width / 2, cutout.height / 2)
+            ctx.addPath(RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: cutout).cgPath)
+            // Clip both passes so the stroke's antialiased inner edge cannot lighten the rim.
+            ctx.clip(using: .evenOdd)
+            ctx.fill(bounds)
+            drawSelectionFrame(ctx: ctx, rect: cutout, previewRadius: radius)
+        } else {
+            if let cutout { ctx.addRect(cutout) }
+            ctx.fillPath(using: .evenOdd)
+            if let cutout { drawSelectionFrame(ctx: ctx, rect: cutout, previewRadius: 0) }
+        }
+        ctx.restoreGState()
 
         let showLoupe: Bool = switch dragMode {
         case .creating, .resizing: true
@@ -1192,72 +1205,35 @@ final class ScreenshotOverlayCanvasView: NSView {
         }
         let box = showLoupe ? pointerLocal.map { loupe.box(at: $0, within: bounds) } : nil
 
-        // 4. Selection or smart window highlight border + size badge + anchors
-        if let cutout = activeCutout, cutout.width > 1, cutout.height > 1 {
+        if let cutout {
             let isConfirmedSelection = selectionLocal != nil
-            let outline = isWindow ? windowOutline(for: cutout) : cutout
-            drawSelectionFrame(ctx: ctx, rect: outline, isWindow: isWindow)
-            drawDimensionBadge(ctx: ctx, rect: cutout, anchor: outline, avoiding: box,
+            drawDimensionBadge(ctx: ctx, rect: cutout, avoiding: box,
                                windowName: isConfirmedSelection ? selectedWindow?.ownerName : hoveredWindow?.ownerName)
             if isConfirmedSelection, case .none = dragMode, annotations?.session.tool == nil {
-                drawResizeHandles(ctx: ctx, rect: outline.intersection(bounds))
+                drawResizeHandles(ctx: ctx, rect: cutout)
             }
         }
 
         if let box, let pointerLocal, let hoveredColor {
-            loupe.draw(ctx, box: box, pointer: pointerLocal, sample: hoveredColor, cutout: activeCutout ?? .null)
+            loupe.draw(ctx, box: box, pointer: pointerLocal, sample: hoveredColor, cutout: cutout ?? .null)
         }
     }
 
-    /// kCGWindowBounds excludes the shadow. Fade the scrim outside the native
-    /// rim with four strips and four quarter circles, without blurring the desktop.
-    private func drawWindowScrim(_ ctx: CGContext, around rect: CGRect, opacity: CGFloat) {
-        let inset = min(8, rect.width / 2, rect.height / 2)
-        let inner = rect.integral.insetBy(dx: inset, dy: inset)
-        let start: CGFloat = 18, end: CGFloat = 56
-        let outer = inner.insetBy(dx: -end, dy: -end)
-        let colors = [0, 0.15, 0.5, 0.85, 1].map { CGColor(gray: 0, alpha: opacity * $0) }
-        guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceGray(),
-                                        colors: colors as CFArray, locations: nil) else { return }
+    private func drawSelectionFrame(ctx: CGContext, rect: CGRect, previewRadius: CGFloat) {
         ctx.saveGState()
-        defer { ctx.restoreGState() }
-        ctx.addRect(bounds)
-        ctx.addRect(outer)
-        ctx.setFillColor(CGColor(gray: 0, alpha: opacity))
-        ctx.fillPath(using: .evenOdd)
-        for sign: CGFloat in [-1, 1] {
-            let x = sign < 0 ? inner.minX : inner.maxX
-            let y = sign < 0 ? inner.minY : inner.maxY
-            ctx.saveGState()
-            ctx.clip(to: CGRect(x: x, y: inner.minY, width: sign * end, height: inner.height).standardized)
-            ctx.drawLinearGradient(gradient, start: CGPoint(x: x + sign * start, y: y),
-                                   end: CGPoint(x: x + sign * end, y: y), options: [])
-            ctx.restoreGState()
-            ctx.saveGState()
-            ctx.clip(to: CGRect(x: inner.minX, y: y, width: inner.width, height: sign * end).standardized)
-            ctx.drawLinearGradient(gradient, start: CGPoint(x: x, y: y + sign * start),
-                                   end: CGPoint(x: x, y: y + sign * end), options: [])
-            ctx.restoreGState()
-            for side: CGFloat in [-1, 1] {
-                let corner = CGPoint(x: x, y: side < 0 ? inner.minY : inner.maxY)
-                ctx.saveGState()
-                ctx.clip(to: CGRect(x: x, y: corner.y, width: sign * end, height: side * end).standardized)
-                ctx.drawRadialGradient(gradient, startCenter: corner, startRadius: start,
-                                       endCenter: corner, endRadius: end, options: .drawsAfterEndLocation)
-                ctx.restoreGState()
-            }
-        }
-    }
-
-    private func drawSelectionFrame(ctx: CGContext, rect: CGRect, isWindow: Bool) {
-        ctx.saveGState()
-        if isWindow {
-            let radius: CGFloat = 12
+        if previewRadius > 0 || selectedWindow != nil {
+            // Keep the entire stroke outside the crop. Only hover has rounded corners.
+            let outset = Self.highlightWidth / 2
+            let outline = rect.insetBy(dx: -outset, dy: -outset)
             ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.88))
             ctx.setLineWidth(Self.highlightWidth)
-            ctx.addPath(CGPath(roundedRect: rect,
-                               cornerWidth: radius, cornerHeight: radius, transform: nil))
-            ctx.strokePath()
+            if previewRadius > 0 {
+                let shape = RoundedRectangle(cornerRadius: previewRadius + outset, style: .continuous)
+                ctx.addPath(shape.path(in: outline).cgPath)
+                ctx.strokePath()
+            } else {
+                ctx.stroke(outline)
+            }
         } else {
             ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.95).cgColor)
             ctx.setLineWidth(1.5)
@@ -1284,7 +1260,7 @@ final class ScreenshotOverlayCanvasView: NSView {
         ctx.restoreGState()
     }
 
-    private func drawDimensionBadge(ctx: CGContext, rect: CGRect, anchor: CGRect, avoiding box: CGRect?, windowName: String?) {
+    private func drawDimensionBadge(ctx: CGContext, rect: CGRect, avoiding box: CGRect?, windowName: String?) {
         let pixelW = Int((rect.width * displayFrame.scaleFactor).rounded())
         let pixelH = Int((rect.height * displayFrame.scaleFactor).rounded())
         let modeTag: String? = switch mode {
@@ -1295,7 +1271,7 @@ final class ScreenshotOverlayCanvasView: NSView {
         }
         let labels = [modeTag, windowName].compactMap { $0 }.filter { !$0.isEmpty }
         loupe.drawBadge(ctx, dimensions: "\(pixelW) × \(pixelH)", label: labels.joined(separator: "  "),
-                        rect: anchor, bounds: bounds, avoiding: box)
+                        rect: rect, bounds: bounds, avoiding: box)
     }
 
     // MARK: Geometry & Helpers
@@ -1358,14 +1334,9 @@ final class ScreenshotOverlayCanvasView: NSView {
         }
     }
 
-    private func windowOutline(for rect: CGRect) -> CGRect {
-        rect.insetBy(dx: -Self.windowOutlineOffset, dy: -Self.windowOutlineOffset)
-    }
-
     private func hitHandle(at point: CGPoint, in rect: CGRect) -> ScreenshotResizeHandle? {
-        let hitRect = selectedWindow == nil ? rect : windowOutline(for: rect).intersection(bounds)
         for handle in ScreenshotResizeHandle.allCases {
-            let center = handlePoint(handle, in: hitRect)
+            let center = handlePoint(handle, in: rect)
             if hypot(point.x - center.x, point.y - center.y) <= Self.handleHitRadius {
                 return handle
             }

@@ -108,8 +108,8 @@ private enum ScreenshotAnnotationRegression {
             NSGraphicsContext.restoreGraphicsState()
             // At 2x the two-pixel outline sits outside the native window rim.
             let row = image.data!.assumingMemoryBound(to: UInt8.self) + 320 * image.bytesPerRow
-            precondition(row[228 * 4] > 200 && row[229 * 4] > 200 && row[230 * 4] == 0)
-            precondition(row[239 * 4 + 3] == 0 && row[240 * 4 + 3] == 0)
+            precondition(row[237 * 4] == 0 && row[238 * 4] > 200 && row[239 * 4] > 200)
+            precondition(row[240 * 4 + 3] == 0 && row[241 * 4 + 3] == 0)
             canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: start))
             canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 118, y: 150)))
             guard results.count == 1, let rect = results[0].0, let window = results[0].1 else {
@@ -163,17 +163,18 @@ private enum ScreenshotAnnotationRegression {
         let desktop = bitmap()
         desktop.setFillColor(CGColor(srgbRed: 0.82, green: 0.87, blue: 0.94, alpha: 1))
         desktop.fill(bounds)
-        let path = CGPath(roundedRect: rect, cornerWidth: 14, cornerHeight: 14, transform: nil)
+        let path = RoundedRectangle(cornerRadius: 14, style: .continuous).path(in: rect).cgPath
         desktop.saveGState()
         desktop.setShadow(offset: CGSize(width: 0, height: -10), blur: 34, color: CGColor(gray: 0, alpha: 0.48))
         desktop.addPath(path)
-        desktop.setFillColor(CGColor(gray: 0.98, alpha: 1))
+        // Both pixels of the 1 pt rim belong inside the captured window.
+        desktop.setFillColor(NSColor(srgbRed: 125 / 255, green: 125 / 255, blue: 125 / 255, alpha: 1).cgColor)
         desktop.fillPath()
         desktop.restoreGState()
-        desktop.setStrokeColor(CGColor(gray: 0.34, alpha: 1))
-        desktop.setLineWidth(1)
-        desktop.addPath(path)
-        desktop.strokePath()
+        let content = RoundedRectangle(cornerRadius: 13, style: .continuous)
+        desktop.addPath(content.path(in: rect.insetBy(dx: 1, dy: 1)).cgPath)
+        desktop.setFillColor(CGColor(gray: 0.98, alpha: 1))
+        desktop.fillPath()
         let frame = CapturedDisplayFrame(displayID: 12, screenFrame: bounds, scaleFactor: 2,
                                          image: desktop.makeImage()!, windows: [window])
         let canvas = ScreenshotOverlayCanvasView(frame: bounds, displayFrame: frame, mode: .standard, colorFormat: .hex)
@@ -196,28 +197,67 @@ private enum ScreenshotAnnotationRegression {
             composite.draw(frame.image, in: bounds)
             composite.draw(layer.makeImage()!, in: bounds)
             let result = composite.makeImage()!
-            // Sample the 1 px outer + inner rim, the shadow on both sides of the outline,
-            // and the shadow below the window. Stay clear of the badge and handle centers.
-            for (x, y) in [(163, 210), (164, 210), (158, 210), (146, 210), (322, 356)] {
-                let expected = ScreenshotImageEncoder.samplePixel(in: frame.image, x: x, y: y)
-                precondition(expected != nil && ScreenshotImageEncoder.samplePixel(in: result, x: x, y: y) == expected)
+            let bytes = layer.data!.assumingMemoryBound(to: UInt8.self)
+            func alpha(_ x: Int, _ y: Int) -> Int { Int(bytes[y * layer.bytesPerRow + x * 4 + 3]) }
+            // Scan past the former 48 pt halo on all sides, away from the badge and handles.
+            let dim = snapped ? 41 : 31
+            for d in 2...110 {
+                for (x, y) in [(163 - d, 210), (604 + d, 210), (528, 131 - d), (528, 340 + d)] {
+                    precondition(abs(alpha(x, y) - dim) <= 1)
+                }
             }
-            let row = layer.data!.assumingMemoryBound(to: UInt8.self) + 210 * layer.bytesPerRow
-            func alpha(_ x: Int) -> UInt8 { row[x * 4 + 3] }
-            precondition(alpha(151) == 0 && alpha(152) > 200 && alpha(153) > 200 && alpha(154) == 0)
-            precondition(alpha(144) == 0 && alpha(116) > 0 && alpha(116) < alpha(60))
-            precondition(abs(Int(alpha(60)) - (snapped ? 56 : 41)) <= 1)
-            // Start beyond the lower-left handle and trace the diagonal fade.
-            var last: UInt8?
-            for d in 36...86 {
-                let pixel = layer.data!.assumingMemoryBound(to: UInt8.self) + (324 + d) * layer.bytesPerRow
-                let value = pixel[(180 - d) * 4 + 3]
-                if let last { precondition(Int(value) + 1 >= Int(last) && Int(value) <= Int(last) + 3) }
-                last = value
+            for d in 0...1 {
+                for (x, y) in [(163 - d, 210), (604 + d, 210), (528, 131 - d), (528, 340 + d)] {
+                    precondition(alpha(x, y) > 200)
+                }
+                for (x, y) in [(164 + d, 210), (603 - d, 210), (528, 132 + d), (528, 339 - d)] {
+                    precondition(alpha(x, y) == 0)
+                    precondition(ScreenshotImageEncoder.samplePixel(in: result, x: x, y: y)?.hexString == "#7D7D7D")
+                }
             }
-            precondition(last == alpha(60))
+            for (x, y) in [(158, 210), (610, 210), (322, 356)] {
+                let source = ScreenshotImageEncoder.samplePixel(in: frame.image, x: x, y: y)!
+                let actual = ScreenshotImageEncoder.samplePixel(in: result, x: x, y: y)!
+                precondition(abs(Int(actual.red) - Int(source.red) * (255 - dim) / 255) <= 2)
+            }
+            if snapped {
+                // The frame must reach every handle, including all four square corners.
+                for x in [164, 384, 604] {
+                    for y in [132, 236, 340] where x != 384 || y != 236 {
+                        precondition(alpha(x, y) == 255)
+                    }
+                }
+                for x in 164..<604 { precondition(alpha(x, 131) > 180 && alpha(x, 340) > 180) }
+                for y in 132..<340 { precondition(alpha(163, y) > 180 && alpha(604, y) > 180) }
+            } else {
+                precondition(abs(alpha(164, 132) - dim) <= 1)
+                // Check every solid rim pixel, including the continuous corner transitions.
+                let original = desktop.data!.assumingMemoryBound(to: UInt8.self)
+                let output = composite.data!.assumingMemoryBound(to: UInt8.self)
+                for y in 132..<340 {
+                    for x in 164..<604 {
+                        let i = y * desktop.bytesPerRow + x * 4
+                        guard original[i] == 125, original[i + 1] == 125, original[i + 2] == 125 else { continue }
+                        precondition(output[i] == 125 && output[i + 1] == 125 && output[i + 2] == 125)
+                    }
+                }
+            }
         }
-        print("PASS 2x popup rim, near shadow and distant scrim during hover and snap")
+        // Start just inside the 9 pt hit area. A shifted handle would move the entire crop.
+        var resized: CGRect?
+        canvas.onSelectionChanged = { _, selection, _, _ in resized = selection }
+        canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: rect.minX + 8, y: rect.midY)))
+        let drag = CGPoint(x: rect.minX + 12, y: rect.midY)
+        canvas.mouseDragged(with: mouseEvent(.leftMouseDragged, at: drag))
+        canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: drag))
+        precondition(resized?.minX == rect.minX + 4 && resized?.maxX == rect.maxX)
+        let manual = bitmap()
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: manual, flipped: false)
+        canvas.draw(bounds)
+        NSGraphicsContext.restoreGraphicsState()
+        precondition(abs(Int(manual.data!.assumingMemoryBound(to: UInt8.self)[3]) - 107) <= 1)
+        print("PASS 2x popup rim, uniform shadow scrim, flush stroke, eight attached handles and resize hit area")
     }
 
     private static func checkPinOpacity() {
