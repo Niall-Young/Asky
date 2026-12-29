@@ -8,6 +8,13 @@ import ToolService
 /// Exercise the same preview models and views without ordering a window or posting input.
 @MainActor
 enum GlobalPreviewRegression {
+    private static func key(_ code: UInt16) -> NSEvent {
+        let chars = code == 16 ? "y" : ""
+        return NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: code == 16 ? .command : [],
+            timestamp: 0, windowNumber: 0, context: nil, characters: chars, charactersIgnoringModifiers: chars,
+            isARepeat: false, keyCode: code)!
+    }
+
     static func run(app: AppModel, files: [URL], unsupported: [URL], csv: URL, csvText: String) async throws {
         app.browserSearch.bookmarkEnabled = [.chrome]
         app.preferences.snippetsEnabled = true
@@ -60,11 +67,19 @@ enum GlobalPreviewRegression {
         select(SearchResult(source: .calculator, target: TargetRef(kind: "calculator-history", identifier: "history"),
                             title: "1 + 2 = 3", actions: [.copy("3")], score: 100))
         guard case .calculation(_, "3", _) = model.quickPreviewPayload else { fatalError("Missing calculation") }
-        let y = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
-            timestamp: 0, windowNumber: 0, context: nil, characters: "y", charactersIgnoringModifiers: "y",
-            isARepeat: false, keyCode: 16)!
+        let y = key(16)
         precondition(controller.handlePreviewKey(y) && opened.count == 1 && !controller.isVisible)
         guard case .calculation(_, "3", _) = opened.first else { fatalError("Command-Y did not route") }
+        model.results = files.prefix(2).map { url in
+            SearchResult(source: .file, target: TargetRef(kind: "file", identifier: url.path),
+                         title: url.lastPathComponent, actions: [.open, .revealInFinder], score: 100)
+        }
+        for (arrow, expected) in [(UInt16(125), files[1]), (126, files[0])] {
+            precondition(model.handleActionKey(key(arrow)))
+            precondition(controller.handlePreviewKey(y))
+            guard case .file(let selected, _) = opened.last else { fatalError("Missing selected file") }
+            precondition(selected.url == expected)
+        }
         let sample = ScreenColor(red: 255, green: 87, blue: 51)
         try app.colorHistory.record(sample)
         select(SearchResult(source: .keyword, target: TargetRef(kind: "color-history", identifier: app.colorHistory.entries[0].id),
@@ -127,12 +142,17 @@ enum GlobalPreviewRegression {
         preview.window = nil
         let item = ClipboardItem(kind: .image, filePath: clipboardImage.path, byteSize: try Data(contentsOf: clipboardImage).count,
                                  contentHash: "preview")
-        guard let file = PreviewFile(clipboardItem: item) else { fatalError("Missing clipboard preview") }
-        preview.show(ClipboardController.previewPayload(for: item, file: file), from: owner,
-                     shortcut: app.preferences.shortcut(.clipboardPreview), onBlur: {})
+        let clipboard = ClipboardController(app: app)
+        clipboard.items = [ClipboardItem(kind: .image, filePath: image.path, byteSize: item.byteSize,
+                                         contentHash: "other"), item]
+        precondition(clipboard.handleActionKey(key(125)) && clipboard.selectedItem?.id == item.id)
+        precondition(clipboard.previewFile(for: key(16))?.url == clipboardImage)
+        precondition(clipboard.handleActionKey(key(16)))
         let clipboardPanel = preview.window!
+        defer { clipboardPanel.close() }
         try await settle(clipboardPanel)
         PreviewZoomRegression.check(clipboardPanel, "clipboard")
+        precondition(clipboard.handleActionKey(key(126)) && clipboard.previewFile(for: key(16))?.url == image)
 
         let state = PreviewChromeState(origin: .chat)
         state.configure(title: image.lastPathComponent, file: .image(image))

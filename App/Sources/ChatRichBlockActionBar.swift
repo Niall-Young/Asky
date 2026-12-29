@@ -109,12 +109,6 @@ private struct ChatCardHeaderIconButton: View {
     @State private var feedbackID: UUID?
     @State private var hovered = false
 
-    // Multiple previewable blocks can coexist in the transcript. Bind ⌘Y only on the hovered preview.
-    private var shortcut: KeyboardShortcut? {
-        if hovered, case .expand = item.kind { return KeyboardShortcut("y", modifiers: .command) }
-        return nil
-    }
-
     private func perform() {
         switch item.kind {
         case .copy(let write): feedbackID = ChatRichBlockActionBar.copy(write, toast: toast)
@@ -146,7 +140,6 @@ private struct ChatCardHeaderIconButton: View {
                 .background { if hovered { Circle().fill(ThemeColor.kInteractionHover) } }
                 .contentShape(Circle())
         }
-        .keyboardShortcut(shortcut)
         .buttonStyle(.pressScale)
         .onHover { hovered = $0 }
         .help(help)

@@ -1415,7 +1415,7 @@ private struct MuseFileTile: View {
         .background(shape.fill(surfaceFill))
         .overlay(shape.strokeBorder(colorScheme == .dark ? .white.opacity(0.08) : .black.opacity(0.06), lineWidth: 0.5))
         .contentShape(shape)
-        .onTapGesture {
+        .onAttachmentPreview(attachment) {
             AttachmentPreviewOpener.openFile(attachment)
         }
         .overlay(alignment: .topTrailing) {
@@ -1516,6 +1516,13 @@ private struct MusePastedTextTile: View {
 }
 
 // MARK: - Shared Attachment Preview Routing
+
+extension View {
+    func onAttachmentPreview(_ attachment: AttachmentRef, perform action: @escaping () -> Void) -> some View {
+        onTapGesture(perform: action)
+            .chatCardAccessibility("attachment-preview-" + attachment.id, action: action)
+    }
+}
 
 enum AttachmentThumbnailLoader {
     static func load(for attachment: AttachmentRef, pointSize: CGSize, displayScale: CGFloat) async -> NSImage? {

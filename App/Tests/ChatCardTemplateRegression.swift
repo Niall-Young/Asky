@@ -223,6 +223,7 @@ extension AgentReplyRegression {
         precondition(actions.last == "submit")
         verifyCardInsets(in: window)
         verifyHeaderActions(in: window)
+        try await verifyPreviewClicks(file: file, root: root)
         try await verifyDiffCopy(in: window)
         precondition(!NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
         print("ChatCardTemplateRegression passed: geometry, accessibility identifiers, actions, missing file, light/dark \(path)")
@@ -318,6 +319,50 @@ extension AgentReplyRegression {
                        last: frame(submit ? "open" : "detail", in: shell), name: "\(scheme) footer=\(submit)")
             }
         }
+    }
+
+    private static func verifyPreviewClicks(file: URL, root: URL) async throws {
+        let preview = ContentPreviewWindow.shared
+        let window = AgentWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 240),
+                                 styleMask: .borderless, backing: .buffered, defer: false)
+        window.acceptsMouseMovedEvents = true
+        defer { window.contentView = nil }
+        func check(_ content: some View, id: String, title: String) async throws {
+            let host = NSHostingView(rootView: content.environment(\.chatCardTestMarkers, true))
+            window.contentView = host
+            host.layoutSubtreeIfNeeded()
+            let control = cardElement(id, in: host)
+            let point = control.convert(NSPoint(x: control.bounds.midX, y: control.bounds.midY), to: nil)
+            window.sendEvent(NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!)
+            try await Task.sleep(for: .milliseconds(100))
+            let y = NSEvent.keyEvent(with: .keyDown, location: point, modifierFlags: .command,
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "y",
+                charactersIgnoringModifiers: "y", isARepeat: false, keyCode: 16)!
+            precondition(!window.performKeyEquivalent(with: y))
+            window.sendEvent(y)
+            precondition(preview.window == nil && !ContentPreviewWindow.quick.isShowing(from: window))
+            control.trigger?()
+            precondition(preview.window?.title == title, "Expected click to preview \(title)")
+            preview.window?.close()
+            preview.window = nil
+        }
+        let image = URL(filePath: "docs/assets/launcher.png")
+        let photo = try ComposerAttachmentService.importFile(image, into: root).reference
+        let document = try ComposerAttachmentService.importFile(file, into: root).reference
+        let deck = SentAttachmentDeck(attachments: [photo, document], pastedTexts: [])
+        try await check(deck, id: "attachment-preview-" + photo.id, title: image.lastPathComponent)
+        try await check(deck, id: "attachment-preview-" + document.id, title: file.lastPathComponent)
+        let tray = ComposerMediaTray(attachments: [document], thumbnails: [:], pastedTexts: [],
+            onPreviewImage: { _ in }, hover: ComposerAttachmentHover(), onRemoveAttachment: { _ in },
+            onRemovePastedText: { _ in }, onExpandPastedText: { _ in })
+        try await check(tray, id: "attachment-preview-" + document.id, title: file.lastPathComponent)
+        let expand = ChatCardHeaderIconAction.expand(action: {
+            preview.showCode(text: "print(42)", language: nil, title: "Swift")
+        }, accessibilityLabel: L10n.text("预览"))
+        try await check(ChatRichBlockActionBar(actions: [expand]), id: "chat-rich-preview", title: "Swift")
+        print("Offscreen chat attachments and rich blocks open on click only")
     }
 
     private static func verifyHeaderActions(in window: NSWindow) {

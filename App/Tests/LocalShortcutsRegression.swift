@@ -69,6 +69,9 @@ enum LocalShortcutsRegression {
         let defaultClipboardPreview = settings.shortcut(.clipboardPreview)
         precondition(defaultLauncherPreview.code == UInt32(kVK_ANSI_Y) && defaultLauncherPreview.modifiers == UInt32(cmdKey) && defaultLauncherPreview.label == "⌘ Y")
         precondition(defaultClipboardPreview.code == UInt32(kVK_ANSI_Y) && defaultClipboardPreview.modifiers == UInt32(cmdKey) && defaultClipboardPreview.label == "⌘ Y")
+        precondition(!ShortcutsSettingsView.LocalGroup.chat.actions.contains {
+            settings.shortcut($0).hasSameKeys(as: defaultLauncherPreview)
+        })
         precondition(!defaultLauncherPreview.requiresSystemPreviewCapture && !defaultClipboardPreview.requiresSystemPreviewCapture)
         precondition(LauncherActionShortcut(code: UInt32(kVK_Space), modifiers: UInt32(controlKey), label: "⌃ Space").requiresSystemPreviewCapture)
         let dummyPanel = NSPanel(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)
@@ -600,6 +603,8 @@ enum LocalShortcutsRegression {
     }
 
     static func main() async throws {
+        let offscreen = CommandLine.arguments.contains("--offscreen")
+        if offscreen { NSApplication.shared.setActivationPolicy(.prohibited) }
         if CommandLine.arguments.contains("--shortcut-conflicts") {
             NSApplication.shared.setActivationPolicy(.prohibited)
             try await checkPluginShortcutConflicts()
@@ -610,17 +615,19 @@ enum LocalShortcutsRegression {
             try checkSettingsPageCommands()
             try await checkRootCommandResults()
             try checkSystemSettingsCommands()
+            precondition(Keychain.systemOperationCount == 0)
             print("Plugin shortcut conflicts, zoom aliases, reset, preset preservation and revalidation passed")
             return
         }
         checkPreviewShortcuts()
         if CommandLine.arguments.contains("--preview-shortcuts") {
             checkPreviewLayout()
+            precondition(Keychain.systemOperationCount == 0)
             print("Preview footer widths, menu navigation, bindings, visibility, remapping and conflicts passed")
             return
         }
         _ = NSApplication.shared
-        NSApp.setActivationPolicy(.accessory)
+        if !offscreen { NSApp.setActivationPolicy(.accessory) }
         Task { @MainActor in
             do {
                 let root = FileManager.default.temporaryDirectory.appending(path: "Asky-shortcuts-\(UUID())")
@@ -695,11 +702,14 @@ enum LocalShortcutsRegression {
                 app.settingsRouter.shortcutScope = .local
                 let window = SettingsWindow.make(app: app)
                 window.setContentSize(NSSize(width: 1000, height: 1100))
-                window.makeKeyAndOrderFront(nil)
+                if offscreen { window.contentView?.layoutSubtreeIfNeeded() }
+                else { window.makeKeyAndOrderFront(nil) }
                 try await Task.sleep(for: .milliseconds(350))
                 @MainActor func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
                 let content = window.contentView!
                 let recorders = views(content).compactMap { $0 as? HotKeyRecorderField }
+                precondition(recorders.filter { $0.label == "⌘ Y" }.count == 2,
+                             "Only Launcher and Clipboard have editable Command-Y preview bindings")
                 guard let recorder = recorders.first(where: { $0.label == "⌘ C" }) else {
                     fatalError("Copy file must have a native editable recorder")
                 }
@@ -865,7 +875,7 @@ enum LocalShortcutsRegression {
                 host.frame = NSRect(x: 0, y: 0, width: 400, height: 100)
                 let composerWindow = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
                 composerWindow.contentView = host
-                composerWindow.makeKeyAndOrderFront(nil)
+                if !offscreen { composerWindow.makeKeyAndOrderFront(nil) }
                 try await Task.sleep(for: .milliseconds(200))
                 host.layoutSubtreeIfNeeded()
                 let editor = views(host).compactMap { $0 as? NSTextView }.first!
@@ -876,6 +886,8 @@ enum LocalShortcutsRegression {
                 precondition(editor.string.contains("\n") && sends == 1)
                 editor.keyDown(with: event(36, window: composerWindow))
                 precondition(sends == 2, "Return must retain the fixed send action")
+                precondition(Keychain.systemOperationCount == 0)
+                if offscreen { precondition(!NSApp.isActive && !NSApp.windows.contains(where: \.isVisible)) }
                 print("Local actions and fixed keyboard operations: migration, conflict scopes, persistence, native recording, reset, launcher, clipboard and AI composer dispatch passed")
                 exit(0)
             } catch { fatalError("\(error)") }

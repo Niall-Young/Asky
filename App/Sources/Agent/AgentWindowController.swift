@@ -58,21 +58,16 @@ final class AgentWindow: NSWindow {
         super.orderOut(sender)
     }
 
-    @discardableResult
-    func previewImage(_ id: String?) -> Bool {
+    func previewImage(_ id: String) {
         guard let model, let editor = composerTextView, editor.window === self,
-              attachedSheet == nil, !editor.hasMarkedText() else { return false }
+              attachedSheet == nil, !editor.hasMarkedText() else { return }
         let images = model.attachments.filter { $0.kind == .image }
-        guard !images.isEmpty else { return false }
-        guard let index = id == nil ? images.indices.last : images.firstIndex(where: { $0.id == id }) else {
-            return false
-        }
+        guard let index = images.firstIndex(where: { $0.id == id }) else { return }
         let items = AttachmentPreviewOpener.galleryItems(images) { ref in
             model.attachmentThumbnails[ref.id].flatMap(NSImage.init(data:))
         }
         ContentPreviewWindow.quick.show(gallery: items, initialIndex: index, from: editor,
                                         shortcut: LocalShortcutAction.launcherPreview.defaultShortcut)
-        return true
     }
 
     // AppKit may try a key equivalent first or deliver the key straight to the text view.
@@ -84,19 +79,6 @@ final class AgentWindow: NSWindow {
             model.stepReasoningEffort(by: 1)
         } else if shortcuts.shortcut(.decreaseReasoningEffort).matches(event) {
             model.stepReasoningEffort(by: -1)
-        } else if LocalShortcutAction.launcherPreview.defaultShortcut.matches(event) {
-            let reserved: [LocalShortcutAction] = [.send, .newline, .closeChat, .agentEscape]
-            guard !event.isARepeat, !reserved.contains(where: { shortcuts.shortcut($0).matches(event) }),
-                  NSApp.keyWindow == nil || isKeyWindow else { return false }
-            let target = model.attachmentHover.id.flatMap { id in
-                model.attachments.first { $0.kind == .image && ComposerTrayItem.attachment($0).id == id }?.id
-            }
-            // Draft selections are preserved. A selection elsewhere belongs to that responder.
-            if target == nil, let text = firstResponder as? NSTextView, text !== composerTextView {
-                if text.isEditable || text.selectedRange().length > 0 ||
-                    (text as? ChatSelectableTextView)?.selectedContent.isEmpty == false { return false }
-            }
-            return previewImage(target)
         } else {
             return false
         }
