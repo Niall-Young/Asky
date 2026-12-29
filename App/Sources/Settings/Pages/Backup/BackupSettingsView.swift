@@ -30,15 +30,8 @@ struct BackupSettingsView: View {
                 }
 
                 Section(L10n.text("导入")) {
-                    HStack {
-                        SettingsRowLabel(title: L10n.text("导入备份"), subtitle: L10n.text("选择 Asky 备份文件，预览并选择要恢复的项目"))
-                        Spacer()
-                        BackupImportButton(app: app) { beginImport in
-                            SettingsButton(L10n.text("选择文件…"), action: beginImport)
-                        }
-                        .accessibilityIdentifier("general-import-configuration")
-                    }
-                    RaycastImportRow(app: app)
+                    BackupImportRow(app: app, raycastOnly: false)
+                    BackupImportRow(app: app, raycastOnly: true)
                         .settingsHighlightTarget("backup-raycast", router: app.settingsRouter)
                 }
 
@@ -90,17 +83,22 @@ struct BackupSettingsView: View {
 
 }
 
-struct RaycastImportRow: View {
+struct BackupImportRow: View {
     let app: AppModel
+    let raycastOnly: Bool
 
     var body: some View {
         HStack {
-            Text(L10n.text("从 Raycast 导入")).settingsRowTitle()
+            SettingsRowLabel(
+                title: raycastOnly ? L10n.text("从 Raycast 导入") : L10n.text("导入备份"),
+                subtitle: raycastOnly ? L10n.text("支持 .rayconfig 备份包与片段、快速链接 JSON")
+                    : L10n.text("选择 Asky 备份文件，预览并选择要恢复的项目")
+            )
             Spacer()
-            BackupImportButton(app: app, raycastOnly: true) { begin in
+            BackupImportButton(app: app, raycastOnly: raycastOnly) { begin in
                 SettingsButton(L10n.text("选择文件…"), action: begin)
             }
-            .accessibilityIdentifier("backup-import-raycast")
+            .accessibilityIdentifier(raycastOnly ? "backup-import-raycast" : "general-import-configuration")
         }
     }
 }
@@ -351,7 +349,9 @@ private struct BackupReviewDialog: View {
                     SettingsChoice(selection: $mode, options: [
                         (ConfigurationImportMode.replace, L10n.text("覆盖所选项目")),
                         (ConfigurationImportMode.merge, NSLocalizedString("合并保留本机现有项", comment: "")),
-                    ]).fixedSize()
+                    ])
+                    .fixedSize()
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 }
 
                 SettingsDialogCard {
@@ -403,7 +403,11 @@ struct BackupToggle: View {
         )
         Toggle(isOn: selected) {
             SettingsIconLabel {
-                BackupTile(asset: section.tab.iconAsset)
+                if section == .scriptCommands {
+                    SettingsSidebarIcon(tab: section.tab, size: 20)
+                } else {
+                    BackupTile(asset: section.tab.iconAsset)
+                }
                 SettingsRowLabel(title: title ?? section.title, subtitle: detail)
                 Spacer(minLength: 0)
             }

@@ -58,9 +58,28 @@ extension SettingsInteractionRegression {
                 }
                 button.performClick(nil)
             }
-            func captureSheet() throws -> NSBitmapImageRep {
+            func captureSheet(preview: Bool = false) throws -> NSBitmapImageRep {
                 root.layoutSubtreeIfNeeded()
-                return try captureRaycast(overlay, in: overlay.card.frame.integral.insetBy(dx: -26, dy: -26))
+                let rect = overlay.card.frame.integral.insetBy(dx: -26, dy: -26)
+                let bitmap = try captureRaycast(overlay, in: rect)
+                guard let close = views(NSButton.self, overlay).first(where: {
+                    $0.accessibilityIdentifier() == "settings-dialog-close"
+                }) else { throw Failure("Missing dialog close button") }
+                let button = close.convert(close.bounds, to: overlay)
+                // Sample the glyph inside the bezel. The overlay is unflipped, the bitmap is top-down.
+                let x = Int((button.midX - rect.minX) * 2)
+                let y = Int((rect.maxY - button.midY) * 2)
+                let background = bitmap.colorAt(x: x - 14, y: y)!.redComponent
+                let ink = (x - 10...x + 10).filter {
+                    abs(bitmap.colorAt(x: $0, y: y)!.redComponent - background) > 0.2
+                }
+                guard !ink.isEmpty else { throw Failure("Invisible \(style) close glyph") }
+                if preview {
+                    guard let choice = views(SettingsChoiceAnchorView.self, overlay).first,
+                          abs(choice.convert(choice.bounds, to: overlay).maxX - button.maxX) <= 0.5
+                    else { throw Failure("Restore mode must align with the trailing edge of the header") }
+                }
+                return bitmap
             }
             func enterPassword(_ password: String) async throws {
                 guard field.window?.makeFirstResponder(field) == true, let editor = field.currentEditor() as? NSTextView
@@ -92,7 +111,7 @@ extension SettingsInteractionRegression {
             try confirm()
             try await waitForUnlock { element("backup-section-snippets", overlay) != nil }
             try await pause(420)
-            sheets.append(try captureSheet())
+            sheets.append(try captureSheet(preview: true))
             for section in ["commands", "quicklinks", "clipboard", "snippets"] {
                 guard element("backup-section-" + section, overlay) != nil else { throw Failure(section) }
             }

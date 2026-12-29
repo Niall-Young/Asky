@@ -1850,6 +1850,7 @@
 "退出码 %d" = "Code de sortie %d";
 
 "从 Raycast 导入" = "Importer depuis Raycast";
+"支持 .rayconfig 备份包与片段、快速链接 JSON" = "Accepte les sauvegardes .rayconfig et les fichiers JSON d’extraits ou de liens rapides";
 "导出密码" = "Mot de passe d’exportation";
 "解锁" = "Déverrouiller";
 "密码至少需要 8 个字符" = "Saisissez au moins 8 caractères";

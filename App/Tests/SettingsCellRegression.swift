@@ -98,15 +98,24 @@ enum SettingsCellRegression {
         print("\(scheme) switch, feature, status, grant, panel, command, picker + button: \(heights) px")
         precondition(heights.allSatisfy { $0 == Int(SettingsMetrics.singleLineRowHeight * 2) }, "Unexpected row heights: \(heights)")
 
-        let raycast = try await snapshot("raycast-row", scheme, SettingsForm {
-            Section { RaycastImportRow(app: app) }
-        }.frame(width: SettingsMetrics.detailMinimumWidth, height: 130))
-        let base = raycast.colorAt(x: 0, y: 10)!.redComponent
-        let pixels = (0..<raycast.pixelsHigh).filter {
-            abs(raycast.colorAt(x: inset, y: $0)!.redComponent - base) > 0.015
+        let imports = try await snapshot("backup-imports", scheme, SettingsForm {
+            Section {
+                BackupImportRow(app: app, raycastOnly: false)
+                BackupImportRow(app: app, raycastOnly: true)
+            }
+        }.frame(width: SettingsMetrics.detailMinimumWidth, height: 180))
+        let base = imports.colorAt(x: 0, y: 10)!.redComponent
+        let pixels = (0..<imports.pixelsHigh).filter {
+            abs(imports.colorAt(x: inset, y: $0)!.redComponent - base) > 0.015
         }
-        precondition(pixels.count == 112, "Raycast row must be 56 pt at 2x")
-        print("Raycast \(scheme) row height \(pixels.count) px at 2x")
+        let half = pixels.count / 2
+        precondition(half > Int(SettingsMetrics.singleLineRowHeight * 2) && pixels.count == 2 * half + 1,
+                     "Expected two subtitle rows and one divider: \(pixels.count) px")
+        let middle = pixels[half]
+        precondition(abs(imports.colorAt(x: gap, y: middle)!.redComponent
+                         - imports.colorAt(x: inset, y: middle)!.redComponent) > 0.02,
+                     "Asky and Raycast import rows must be equally tall")
+        print("\(scheme) Asky and Raycast imports: two \(half) px rows at 2x")
 
         let shortcuts = SettingsForm {
             ShortcutsSettingsView(app: app).agentSection
