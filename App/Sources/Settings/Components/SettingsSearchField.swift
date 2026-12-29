@@ -47,7 +47,8 @@ struct SettingsSearchField: View {
                     .frame(height: SettingsMetrics.controlHeight)
             case .menu(let inset):
                 field(clearIconSize: 14)
-                    .padding(.horizontal, inset)
+                    .padding(.leading, inset)
+                    .padding(.trailing, query.isEmpty ? inset : (Self.menuHeight - Self.clearButtonSize) / 2)
                     .frame(height: Self.menuHeight)
             }
         }
