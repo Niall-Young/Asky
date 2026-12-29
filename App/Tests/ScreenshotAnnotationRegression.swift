@@ -19,6 +19,7 @@ private enum ScreenshotAnnotationRegression {
         NSApplication.shared.setActivationPolicy(.prohibited)
         precondition(Keychain().isIsolated)
         checkWindowSelection()
+        checkSmallWindowRim()
         checkPinOpacity()
         let symbols: [ScreenshotAnnotationTool: String] = [
             .pen: "screenshot-pencil", .highlighter: "mark-pen", .text: "text-2",
@@ -105,9 +106,10 @@ private enum ScreenshotAnnotationRegression {
             NSGraphicsContext.current = NSGraphicsContext(cgContext: image, flipped: false)
             canvas.draw(bounds)
             NSGraphicsContext.restoreGraphicsState()
-            // At 2x, exactly two bright pixels on the left edge, then a clear cutout.
+            // At 2x the two-pixel outline sits outside the native window rim.
             let row = image.data!.assumingMemoryBound(to: UInt8.self) + 320 * image.bytesPerRow
-            precondition(row[239 * 4] == 0 && row[240 * 4] > 200 && row[241 * 4] > 200 && row[242 * 4] == 0)
+            precondition(row[228 * 4] > 200 && row[229 * 4] > 200 && row[230 * 4] == 0)
+            precondition(row[239 * 4 + 3] == 0 && row[240 * 4 + 3] == 0)
             canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: start))
             canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 118, y: 150)))
             guard results.count == 1, let rect = results[0].0, let window = results[0].1 else {
@@ -144,6 +146,78 @@ private enum ScreenshotAnnotationRegression {
         canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: start))
         precondition(results[4].0 == nil && results[4].1 == nil && !panel.isVisible)
         print("PASS own and external windows, floating and popup highlights, 120 moves per case without enumeration, click, display clipping, drag and reversal")
+    }
+
+    private static func checkSmallWindowRim() {
+        let bounds = CGRect(x: 0, y: 0, width: 384, height: 236)
+        let rect = CGRect(x: 82, y: 66, width: 220, height: 104)
+        let window = ScreenshotWindowCandidate(windowID: 42, ownerPID: 21, ownerName: "Asky",
+                                               title: "", frame: rect, layer: 101, alpha: 1)
+        func bitmap() -> CGContext {
+            let ctx = CGContext(data: nil, width: 768, height: 472, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            ctx.scaleBy(x: 2, y: 2)
+            return ctx
+        }
+        let desktop = bitmap()
+        desktop.setFillColor(CGColor(srgbRed: 0.82, green: 0.87, blue: 0.94, alpha: 1))
+        desktop.fill(bounds)
+        let path = CGPath(roundedRect: rect, cornerWidth: 14, cornerHeight: 14, transform: nil)
+        desktop.saveGState()
+        desktop.setShadow(offset: CGSize(width: 0, height: -10), blur: 34, color: CGColor(gray: 0, alpha: 0.48))
+        desktop.addPath(path)
+        desktop.setFillColor(CGColor(gray: 0.98, alpha: 1))
+        desktop.fillPath()
+        desktop.restoreGState()
+        desktop.setStrokeColor(CGColor(gray: 0.34, alpha: 1))
+        desktop.setLineWidth(1)
+        desktop.addPath(path)
+        desktop.strokePath()
+        let frame = CapturedDisplayFrame(displayID: 12, screenFrame: bounds, scaleFactor: 2,
+                                         image: desktop.makeImage()!, windows: [window])
+        let canvas = ScreenshotOverlayCanvasView(frame: bounds, displayFrame: frame, mode: .standard, colorFormat: .hex)
+        let panel = HiddenPanel(contentRect: bounds, styleMask: [.borderless, .nonactivatingPanel],
+                                backing: .buffered, defer: true)
+        panel.contentView = canvas
+        canvas.setPreviewStateForTesting(pointer: nil, selection: nil, hoveredWindow: window)
+        for snapped in [false, true] {
+            if snapped {
+                let center = CGPoint(x: rect.midX, y: rect.midY)
+                canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: center))
+                canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: center))
+            }
+            let layer = bitmap()
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: layer, flipped: false)
+            canvas.draw(bounds)
+            NSGraphicsContext.restoreGraphicsState()
+            let composite = bitmap()
+            composite.draw(frame.image, in: bounds)
+            composite.draw(layer.makeImage()!, in: bounds)
+            let result = composite.makeImage()!
+            // Sample the 1 px outer + inner rim, the shadow on both sides of the outline,
+            // and the shadow below the window. Stay clear of the badge and handle centers.
+            for (x, y) in [(163, 210), (164, 210), (158, 210), (146, 210), (322, 356)] {
+                let expected = ScreenshotImageEncoder.samplePixel(in: frame.image, x: x, y: y)
+                precondition(expected != nil && ScreenshotImageEncoder.samplePixel(in: result, x: x, y: y) == expected)
+            }
+            let row = layer.data!.assumingMemoryBound(to: UInt8.self) + 210 * layer.bytesPerRow
+            func alpha(_ x: Int) -> UInt8 { row[x * 4 + 3] }
+            precondition(alpha(151) == 0 && alpha(152) > 200 && alpha(153) > 200 && alpha(154) == 0)
+            precondition(alpha(144) == 0 && alpha(116) > 0 && alpha(116) < alpha(60))
+            precondition(abs(Int(alpha(60)) - (snapped ? 56 : 41)) <= 1)
+            // Start beyond the lower-left handle and trace the diagonal fade.
+            var last: UInt8?
+            for d in 36...86 {
+                let pixel = layer.data!.assumingMemoryBound(to: UInt8.self) + (324 + d) * layer.bytesPerRow
+                let value = pixel[(180 - d) * 4 + 3]
+                if let last { precondition(Int(value) + 1 >= Int(last) && Int(value) <= Int(last) + 3) }
+                last = value
+            }
+            precondition(last == alpha(60))
+        }
+        print("PASS 2x popup rim, near shadow and distant scrim during hover and snap")
     }
 
     private static func checkPinOpacity() {
@@ -900,6 +974,9 @@ private enum ScreenshotAnnotationRegression {
 
     private static func checkTransparentWindow() {
         let frame = CGRect(x: -204.5, y: 200.5, width: 80.5, height: 50)
+        let display = ScreenshotCaptureEngine.displayConfiguration(frame: frame, scale: 2, includeCursor: true)
+        precondition(display.width == 161 && display.height == 100 && display.showsCursor)
+        precondition(!display.ignoreShadowsDisplay && !display.capturesShadowsOnly)
         let shadowless = ScreenshotCaptureEngine.windowConfiguration(frame: frame, scale: 2,
                                                                      includeShadow: false, includeCursor: false)
         precondition(shadowless.width == 161 && shadowless.height == 100)
@@ -1809,12 +1886,21 @@ private enum ScreenshotAnnotationRegression {
     }
 
     private static func checkOverlayConcurrencyAndCleanup() async throws {
+        let initialKeys = ScreenshotSelectionOverlaySession.shortcutEvents(hasSelection: false)
+        let selectionKeys = ScreenshotSelectionOverlaySession.shortcutEvents(hasSelection: true)
+        precondition(initialKeys.contains { $0.keyCode == 53 } && initialKeys.contains { $0.keyCode == 49 })
+        precondition(!initialKeys.contains { $0.keyCode == 36 || $0.modifierFlags.contains(.command) })
+        precondition(selectionKeys.contains { $0.keyCode == 36 })
+        for code: UInt16 in 123...126 {
+            precondition(selectionKeys.contains { $0.keyCode == code && $0.modifierFlags.contains(.shift) })
+            precondition(selectionKeys.contains { $0.keyCode == code && !$0.modifierFlags.contains(.shift) })
+        }
+
         final class OffscreenOverlayPanel: ScreenshotOverlayPanel {
             override var isOffscreenTestPanel: Bool { true }
             var isOffscreenVisible = false
             var closedCount = 0
             var keyRequests = 0
-            override var canBecomeKey: Bool { false }
             override func makeKey() { keyRequests += 1 }
             override func orderFrontRegardless() { isOffscreenVisible = true }
             override func orderOut(_ sender: Any?) { isOffscreenVisible = false }
@@ -1882,6 +1968,7 @@ private enum ScreenshotAnnotationRegression {
             NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: nil)
             session.resumeFromEditor(with: artwork)
             let initialRequests = panel.keyRequests
+            precondition(initialRequests == 0 && !panel.canBecomeKey && panel.styleMask.contains(.nonactivatingPanel))
             NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: nil)
             let previousApp = NSWorkspace.shared.frontmostApplication
             workspace.post(name: NSWorkspace.didActivateApplicationNotification, object: nil,
@@ -1890,7 +1977,7 @@ private enum ScreenshotAnnotationRegression {
             switch exit {
             case .focus:
                 try await Task.sleep(for: .milliseconds(500))
-                precondition(panel.keyRequests > initialRequests && panel.isOffscreenVisible)
+                precondition(panel.keyRequests == initialRequests && panel.isOffscreenVisible)
                 workspace.post(name: NSWorkspace.didActivateApplicationNotification, object: nil,
                                userInfo: previousApp.map { [NSWorkspace.applicationUserInfoKey: $0] })
             case .space: workspace.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
@@ -1920,6 +2007,7 @@ private enum ScreenshotAnnotationRegression {
             )
             session?.present()
             precondition(orphanPanels.count == 2 && orphanPanels.allSatisfy(\.isOffscreenVisible))
+            precondition(orphanPanels.allSatisfy { $0.keyRequests == 0 })
             precondition(ScreenshotSelectionOverlaySession.isOverlayVisible)
             session = nil
         }

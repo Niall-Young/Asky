@@ -336,6 +336,17 @@ actor ShareableContentCache {
 /// Native ScreenCaptureKit-backed capture engine supporting multi-display frozen frames,
 /// transparent window captures, and silent background captures of external app windows.
 enum ScreenshotCaptureEngine {
+    static func displayConfiguration(frame: CGRect, scale: CGFloat, includeCursor: Bool) -> SCStreamConfiguration {
+        let config = SCStreamConfiguration()
+        config.width = max(1, Int((frame.width * scale).rounded()))
+        config.height = max(1, Int((frame.height * scale).rounded()))
+        config.showsCursor = includeCursor
+        config.capturesAudio = false
+        // Keep WindowServer's full composition, including framing outside kCGWindowBounds.
+        config.ignoreShadowsDisplay = false
+        return config
+    }
+
     /// Captures all connected displays at native Retina resolution while excluding specified window IDs.
     @MainActor
     static func captureAllDisplays(
@@ -376,11 +387,7 @@ enum ScreenshotCaptureEngine {
         for entry in screenEntries {
             guard let scDisplay = displayByID[entry.displayID] else { continue }
             let filter = SCContentFilter(display: scDisplay, excludingWindows: excludedSCWindows)
-            let config = SCStreamConfiguration()
-            config.width = max(1, Int((entry.frame.width * entry.scale).rounded()))
-            config.height = max(1, Int((entry.frame.height * entry.scale).rounded()))
-            config.showsCursor = includeCursor
-            config.capturesAudio = false
+            let config = displayConfiguration(frame: entry.frame, scale: entry.scale, includeCursor: includeCursor)
 
             let cgImage = try await ScreenCaptureWatch.shared.captureImage(
                 filter: ScreenCaptureTransferBox(filter),
@@ -423,11 +430,7 @@ enum ScreenshotCaptureEngine {
             excludingWindowIDs.contains(window.windowID)
         }
         let filter = SCContentFilter(display: scDisplay, excludingWindows: excludedSCWindows)
-        let config = SCStreamConfiguration()
-        config.width = max(1, Int((screen.frame.width * screen.backingScaleFactor).rounded()))
-        config.height = max(1, Int((screen.frame.height * screen.backingScaleFactor).rounded()))
-        config.showsCursor = includeCursor
-        config.capturesAudio = false
+        let config = displayConfiguration(frame: screen.frame, scale: screen.backingScaleFactor, includeCursor: includeCursor)
 
         let cgImage = try await ScreenCaptureWatch.shared.captureImage(
             filter: ScreenCaptureTransferBox(filter),

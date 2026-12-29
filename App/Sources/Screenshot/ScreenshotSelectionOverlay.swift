@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import CoreGraphics
 import CoreText
 import ScreenshotCore
@@ -60,6 +61,7 @@ final class ScreenshotSelectionOverlaySession {
     }
     private var inspectorLayout: InspectorLayout?
     private var annotationCanvas: ScreenshotAnnotationCanvasView?
+    private var shortcuts: [HotKey] = []
     private var keyMonitor: Any?
     private var globalKeyMonitor: Any?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
@@ -141,9 +143,6 @@ final class ScreenshotSelectionOverlaySession {
         let targets = frames.map { makePanel($0.screenFrame) }
         // Only injected test doubles that intercept ordering and key requests can run offscreen.
         guard onscreen || targets.allSatisfy(\.isOffscreenTestPanel) else { return }
-        if let currentKey = NSApp.keyWindow, !(currentKey is ScreenshotOverlayPanel) {
-            previousKeyWindow = currentKey
-        }
         isPresented = true
         Self.activeSessionCount += 1
         Self.visibleOverlaySessionCount += 1
@@ -206,10 +205,7 @@ final class ScreenshotSelectionOverlaySession {
             }
         }
 
-        // Order both displays before requesting key focus. A later order on the other
-        // display must not supersede the panel under the pointer.
         let target = targets.first { $0.frame.contains(pointer) } ?? targets[0]
-        target.makeKey()
         if onscreen {
             guard Self.verifyPresentation(of: targets, target: target) else { finish(.cancel); return }
             NSCursor.crosshair.set()
@@ -218,11 +214,10 @@ final class ScreenshotSelectionOverlaySession {
     }
 
     static func verifyPresentation(of panels: [ScreenshotOverlayPanel], target: ScreenshotOverlayPanel) -> Bool {
-        if !target.isKeyWindow || panels.contains(where: { !$0.isVisible }) {
+        if panels.contains(where: { !$0.isVisible }) {
             WindowDiagnostics.shared.record("selection-reorder", window: target)
             // One synchronous retry only. Never resurrect a session after focus/Space loss.
-            for panel in panels where panel !== target && !panel.isVisible { panel.orderFrontRegardless() }
-            target.makeKeyAndOrderFront(nil)
+            for panel in panels where !panel.isVisible { panel.orderFrontRegardless() }
         }
         let visible = panels.filter(\.isVisible).count
         WindowDiagnostics.shared.record("selection-present", window: target, extra: [
@@ -231,15 +226,65 @@ final class ScreenshotSelectionOverlaySession {
         return visible > 0
     }
 
+    // A nonactivating panel can still take the key window from a popover.
+    // While another app owns keyboard focus, reserve only the overlay's shortcuts.
+    // The events below are local values for the existing handler, never posted.
+    private func updateShortcuts() {
+        shortcuts.removeAll()
+        guard isPresented, !isSuspendedForEditor, NSApp.activationPolicy() != .prohibited,
+              !NSApp.isActive, !panels.contains(where: \.isKeyWindow) else { return }
+        for event in Self.shortcutEvents(hasSelection: activeSelection != nil) {
+            var modifiers: UInt32 = 0
+            if event.modifierFlags.contains(.command) { modifiers |= UInt32(cmdKey) }
+            if event.modifierFlags.contains(.shift) { modifiers |= UInt32(shiftKey) }
+            if let binding = try? HotKey(keyCode: UInt32(event.keyCode), modifiers: modifiers, action: { [weak self] in
+                _ = self?.handleKeyDown(event)
+            }) {
+                shortcuts.append(binding)
+            }
+        }
+    }
+
+    static func shortcutEvents(hasSelection: Bool) -> [NSEvent] {
+        func event(_ code: Int, _ flags: CGEventFlags = []) -> NSEvent? {
+            guard let key = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(code), keyDown: true) else { return nil }
+            key.flags = flags
+            return NSEvent(cgEvent: key)
+        }
+        var events = [kVK_Escape, kVK_Space].compactMap { event($0) }
+        var letters: Set<String> = ["C"]
+        if hasSelection {
+            letters.insert("P")
+            letters.formUnion(ScreenshotAnnotationTool.allCases.map(\.shortcut))
+            events += [kVK_Return, kVK_ANSI_KeypadEnter, kVK_Delete, kVK_ForwardDelete].compactMap { event($0) }
+            for code in [kVK_LeftArrow, kVK_RightArrow, kVK_DownArrow, kVK_UpArrow] {
+                events += [event(code), event(code, .maskShift)].compactMap { $0 }
+            }
+        }
+        // Resolve letters through the current keyboard layout just like handleKeyDown.
+        for code in 0...kVK_ANSI_Grave {
+            guard let key = event(code), let letter = key.charactersIgnoringModifiers?.uppercased() else { continue }
+            if letters.contains(letter) { events.append(key) }
+            if hasSelection, ["C", "S", "Z"].contains(letter), let command = event(code, .maskCommand) {
+                events.append(command)
+                if letter == "Z", let redo = event(code, [.maskCommand, .maskShift]) { events.append(redo) }
+            }
+        }
+        return events
+    }
+
     private func installKeyMonitor() {
         removeKeyMonitor()
+        updateShortcuts()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
             return self.handleKeyDown(event) ? nil : event
         }
-        globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard event.keyCode == 53 else { return }
-            self?.cancelAfterFocusLoss()
+        if NSApp.activationPolicy() != .prohibited {
+            globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard event.keyCode == 53 else { return }
+                self?.cancelAfterFocusLoss()
+            }
         }
         let workspace = NSWorkspace.shared.notificationCenter
         let notifications: [(NotificationCenter, Notification.Name)] = [
@@ -257,6 +302,7 @@ final class ScreenshotSelectionOverlaySession {
                         if pid == ProcessInfo.processInfo.processIdentifier { return }
                         if self.isReturningFromEditor, pid == nil || self.preEditorPID == nil || pid == self.preEditorPID { return }
                     } else if name == NSApplication.didResignActiveNotification, self.isReturningFromEditor {
+                        self.updateShortcuts()
                         return
                     }
                     WindowDiagnostics.shared.record("selection-focus-loss", extra: [("notification", name.rawValue)])
@@ -279,6 +325,7 @@ final class ScreenshotSelectionOverlaySession {
     }
 
     private func removeKeyMonitor() {
+        shortcuts.removeAll()
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
         if let globalKeyMonitor { NSEvent.removeMonitor(globalKeyMonitor) }
@@ -327,13 +374,7 @@ final class ScreenshotSelectionOverlaySession {
             panel.orderFrontRegardless()
         }
         installKeyMonitor()
-        canvasViews[displayID]?.window?.makeKey()
         presentToolbar(for: selection, onDisplayID: displayID)
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.isPresented, !self.isSuspendedForEditor,
-                  self.editorReturnDeadline == deadline, self.activeDisplayID == displayID else { return }
-            self.canvasViews[displayID]?.window?.makeKey()
-        }
     }
 
     func dismiss(restoreFocus: Bool = true) {
@@ -344,7 +385,7 @@ final class ScreenshotSelectionOverlaySession {
         removeKeyMonitor()
         guard isPresented else { return }
         let wasSuspended = isSuspendedForEditor
-        let focusTarget = restoreFocus ? previousKeyWindow : nil
+        let focusTarget = restoreFocus && panels.contains(where: \.isKeyWindow) ? previousKeyWindow : nil
         previousKeyWindow = nil
         isPresented = false
         isCompleted = true
@@ -431,9 +472,11 @@ final class ScreenshotSelectionOverlaySession {
             annotationCanvas?.removeFromSuperview()
             annotationCanvas = nil
         }
+        let selectionChanged = (activeSelection == nil) != (rectInScreen == nil)
         activeDisplayID = rectInScreen != nil ? displayID : nil
         activeSelection = rectInScreen
         selectedWindowCandidate = windowCandidate
+        if selectionChanged { updateShortcuts() }
 
         if isDragging || rectInScreen == nil {
             toolbarPanel?.orderOut(nil)
@@ -483,6 +526,13 @@ final class ScreenshotSelectionOverlaySession {
             annotationCanvas = canvas
             parent.addSubview(canvas)
             parent.annotations = canvas
+            canvas.onBeginText = { [weak self, weak parent] in
+                guard let self, let panel = parent?.window as? ScreenshotOverlayPanel,
+                      !panel.isKeyWindow, NSApp.activationPolicy() != .prohibited else { return }
+                self.previousKeyWindow = NSApp.keyWindow
+                panel.takeTextFocus()
+                self.updateShortcuts()
+            }
             canvas.session.onChange = { [weak self, weak parent] in
                 parent?.needsDisplay = true
                 self?.presentInspector()
@@ -807,7 +857,15 @@ class ScreenshotOverlayPanel: NSPanel {
         setFrame(contentRect, display: false)
     }
 
-    override var canBecomeKey: Bool { true }
+    private var requestingTextFocus = false
+    override var canBecomeKey: Bool { requestingTextFocus || isKeyWindow }
+
+    func takeTextFocus() {
+        requestingTextFocus = true
+        defer { requestingTextFocus = false }
+        makeKey()
+    }
+
     override var canBecomeMain: Bool { false }
 
     override func cancelOperation(_ sender: Any?) {
@@ -856,6 +914,7 @@ final class ScreenshotOverlayCanvasView: NSView {
     private static let handleVisualRadius: CGFloat = 4.5
     private static let dragThreshold: CGFloat = 4
     private static let highlightWidth: CGFloat = 1
+    private static let windowOutlineOffset: CGFloat = 5.5
 
     init(frame: CGRect, displayFrame: CapturedDisplayFrame, mode: ScreenshotOverlayMode, colorFormat: ScreenColorFormat) {
         self.displayFrame = displayFrame
@@ -869,6 +928,7 @@ final class ScreenshotOverlayCanvasView: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -964,7 +1024,7 @@ final class ScreenshotOverlayCanvasView: NSView {
         refreshHoverState(at: point)
         if NSApp.activationPolicy() != .prohibited { updateCursor(at: point) }
         if let previous, selectionLocal == nil, previousID == hoveredWindow?.windowID {
-            loupe.invalidateMovement(in: self, from: previous, to: point, cutout: previewRect)
+            loupe.invalidateMovement(in: self, from: previous, to: point, cutout: previewRect.map(windowOutline(for:)))
         } else {
             needsDisplay = true
         }
@@ -1111,25 +1171,19 @@ final class ScreenshotOverlayCanvasView: NSView {
         ctx.clear(dirtyRect)
         ctx.interpolationQuality = .none
 
-        // Round only the preview. Crop, annotation and resize geometry stays rectangular.
-        let preview = previewRect
-        let activeCutout = selectionLocal ?? preview
-        let radius = preview.map { min(12, min($0.width, $0.height) / 2) } ?? 0
-        ctx.saveGState()
-        let scrimPath = CGMutablePath()
-        scrimPath.addRect(bounds)
-        if let cutout = activeCutout, cutout.width > 1, cutout.height > 1 {
-            if preview != nil {
-                scrimPath.addRoundedRect(in: cutout, cornerWidth: radius, cornerHeight: radius)
-            } else {
-                scrimPath.addRect(cutout)
-            }
+        let activeCutout = selectionLocal ?? previewRect
+        let isWindow = selectedWindow != nil || hoveredWindow != nil
+        if isWindow, let cutout = activeCutout {
+            // A strong scrim makes the preserved shadow area look like a bright halo.
+            drawWindowScrim(ctx, around: cutout, opacity: selectionLocal == nil ? 0.16 : 0.22)
+        } else {
+            ctx.saveGState()
+            ctx.addRect(bounds)
+            if let cutout = activeCutout, cutout.width > 1, cutout.height > 1 { ctx.addRect(cutout) }
+            ctx.setFillColor(CGColor(gray: 0, alpha: ScreenshotSelectionOverlaySession.scrimOpacity))
+            ctx.fillPath(using: .evenOdd)
+            ctx.restoreGState()
         }
-        ctx.addPath(scrimPath)
-        let dim = preview == nil ? ScreenshotSelectionOverlaySession.scrimOpacity : 0.24
-        ctx.setFillColor(CGColor(gray: 0, alpha: dim))
-        ctx.fillPath(using: .evenOdd)
-        ctx.restoreGState()
 
         let showLoupe: Bool = switch dragMode {
         case .creating, .resizing: true
@@ -1141,11 +1195,12 @@ final class ScreenshotOverlayCanvasView: NSView {
         // 4. Selection or smart window highlight border + size badge + anchors
         if let cutout = activeCutout, cutout.width > 1, cutout.height > 1 {
             let isConfirmedSelection = selectionLocal != nil
-            drawSelectionFrame(ctx: ctx, rect: cutout, previewRadius: radius)
-            drawDimensionBadge(ctx: ctx, rect: cutout, avoiding: box,
+            let outline = isWindow ? windowOutline(for: cutout) : cutout
+            drawSelectionFrame(ctx: ctx, rect: outline, isWindow: isWindow)
+            drawDimensionBadge(ctx: ctx, rect: cutout, anchor: outline, avoiding: box,
                                windowName: isConfirmedSelection ? selectedWindow?.ownerName : hoveredWindow?.ownerName)
             if isConfirmedSelection, case .none = dragMode, annotations?.session.tool == nil {
-                drawResizeHandles(ctx: ctx, rect: cutout)
+                drawResizeHandles(ctx: ctx, rect: outline.intersection(bounds))
             }
         }
 
@@ -1154,14 +1209,53 @@ final class ScreenshotOverlayCanvasView: NSView {
         }
     }
 
-    private func drawSelectionFrame(ctx: CGContext, rect: CGRect, previewRadius: CGFloat) {
+    /// kCGWindowBounds excludes the shadow. Fade the scrim outside the native
+    /// rim with four strips and four quarter circles, without blurring the desktop.
+    private func drawWindowScrim(_ ctx: CGContext, around rect: CGRect, opacity: CGFloat) {
+        let inset = min(8, rect.width / 2, rect.height / 2)
+        let inner = rect.integral.insetBy(dx: inset, dy: inset)
+        let start: CGFloat = 18, end: CGFloat = 56
+        let outer = inner.insetBy(dx: -end, dy: -end)
+        let colors = [0, 0.15, 0.5, 0.85, 1].map { CGColor(gray: 0, alpha: opacity * $0) }
+        guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceGray(),
+                                        colors: colors as CFArray, locations: nil) else { return }
         ctx.saveGState()
-        if previewRadius > 0 {
-            let inset = Self.highlightWidth / 2
-            let radius = previewRadius - inset
+        defer { ctx.restoreGState() }
+        ctx.addRect(bounds)
+        ctx.addRect(outer)
+        ctx.setFillColor(CGColor(gray: 0, alpha: opacity))
+        ctx.fillPath(using: .evenOdd)
+        for sign: CGFloat in [-1, 1] {
+            let x = sign < 0 ? inner.minX : inner.maxX
+            let y = sign < 0 ? inner.minY : inner.maxY
+            ctx.saveGState()
+            ctx.clip(to: CGRect(x: x, y: inner.minY, width: sign * end, height: inner.height).standardized)
+            ctx.drawLinearGradient(gradient, start: CGPoint(x: x + sign * start, y: y),
+                                   end: CGPoint(x: x + sign * end, y: y), options: [])
+            ctx.restoreGState()
+            ctx.saveGState()
+            ctx.clip(to: CGRect(x: inner.minX, y: y, width: inner.width, height: sign * end).standardized)
+            ctx.drawLinearGradient(gradient, start: CGPoint(x: x, y: y + sign * start),
+                                   end: CGPoint(x: x, y: y + sign * end), options: [])
+            ctx.restoreGState()
+            for side: CGFloat in [-1, 1] {
+                let corner = CGPoint(x: x, y: side < 0 ? inner.minY : inner.maxY)
+                ctx.saveGState()
+                ctx.clip(to: CGRect(x: x, y: corner.y, width: sign * end, height: side * end).standardized)
+                ctx.drawRadialGradient(gradient, startCenter: corner, startRadius: start,
+                                       endCenter: corner, endRadius: end, options: .drawsAfterEndLocation)
+                ctx.restoreGState()
+            }
+        }
+    }
+
+    private func drawSelectionFrame(ctx: CGContext, rect: CGRect, isWindow: Bool) {
+        ctx.saveGState()
+        if isWindow {
+            let radius: CGFloat = 12
             ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.88))
             ctx.setLineWidth(Self.highlightWidth)
-            ctx.addPath(CGPath(roundedRect: rect.insetBy(dx: inset, dy: inset),
+            ctx.addPath(CGPath(roundedRect: rect,
                                cornerWidth: radius, cornerHeight: radius, transform: nil))
             ctx.strokePath()
         } else {
@@ -1190,7 +1284,7 @@ final class ScreenshotOverlayCanvasView: NSView {
         ctx.restoreGState()
     }
 
-    private func drawDimensionBadge(ctx: CGContext, rect: CGRect, avoiding box: CGRect?, windowName: String?) {
+    private func drawDimensionBadge(ctx: CGContext, rect: CGRect, anchor: CGRect, avoiding box: CGRect?, windowName: String?) {
         let pixelW = Int((rect.width * displayFrame.scaleFactor).rounded())
         let pixelH = Int((rect.height * displayFrame.scaleFactor).rounded())
         let modeTag: String? = switch mode {
@@ -1201,7 +1295,7 @@ final class ScreenshotOverlayCanvasView: NSView {
         }
         let labels = [modeTag, windowName].compactMap { $0 }.filter { !$0.isEmpty }
         loupe.drawBadge(ctx, dimensions: "\(pixelW) × \(pixelH)", label: labels.joined(separator: "  "),
-                        rect: rect, bounds: bounds, avoiding: box)
+                        rect: anchor, bounds: bounds, avoiding: box)
     }
 
     // MARK: Geometry & Helpers
@@ -1264,9 +1358,14 @@ final class ScreenshotOverlayCanvasView: NSView {
         }
     }
 
+    private func windowOutline(for rect: CGRect) -> CGRect {
+        rect.insetBy(dx: -Self.windowOutlineOffset, dy: -Self.windowOutlineOffset)
+    }
+
     private func hitHandle(at point: CGPoint, in rect: CGRect) -> ScreenshotResizeHandle? {
+        let hitRect = selectedWindow == nil ? rect : windowOutline(for: rect).intersection(bounds)
         for handle in ScreenshotResizeHandle.allCases {
-            let center = handlePoint(handle, in: rect)
+            let center = handlePoint(handle, in: hitRect)
             if hypot(point.x - center.x, point.y - center.y) <= Self.handleHitRadius {
                 return handle
             }

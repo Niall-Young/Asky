@@ -134,6 +134,7 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextViewDelegate {
     }
     private var scale: CGFloat { hasViewport ? max(0.001, bounds.width / viewport.width) : 1 }
     var isEditingText: Bool { field != nil }
+    var onBeginText: (() -> Void)?
     var artwork: ScreenshotArtwork {
         ScreenshotArtwork(image: renderer.image, viewport: viewport, document: session.document)
     }
@@ -486,6 +487,7 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextViewDelegate {
         input.finish = { [weak self] in self?.commitText() }
         input.discard = { [weak self] in self?.endText(commit: false) }
         input.delegate = self
+        onBeginText?()
         window?.makeFirstResponder(input)
         input.selectAll(nil)
         NotificationCenter.default.addObserver(self, selector: #selector(markedSelectionChanged(_:)),

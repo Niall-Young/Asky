@@ -613,10 +613,11 @@ enum GUICrashSmokeRegression {
         right.suppressed = false
         right.ordered = true
         defer { left.ordered = false; right.ordered = false }
-        precondition(verify() && left.isKeyWindow && right.isVisible && !right.isKeyWindow)
+        precondition(verify() && left.isVisible && !left.isKeyWindow && right.isVisible && !right.isKeyWindow)
+        precondition(!left.canBecomeKey && !right.canBecomeKey)
         precondition(left.orders == 2 && right.orders == 1)
         precondition(verify() && left.orders == 2 && right.orders == 1, "Do not reorder healthy panels")
-        print("  [PASS] Dual-display selection retries once and preserves the pointer display")
+        print("  [PASS] Dual-display selection retries only missing panels without taking key focus")
     }
 
     static func main() {
