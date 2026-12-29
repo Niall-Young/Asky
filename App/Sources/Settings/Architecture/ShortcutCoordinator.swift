@@ -530,9 +530,7 @@ struct ShortcutCoordinator {
     }
 
     func clearGlobal(_ slot: GlobalHotKeySlot) {
-        guard slot != .launcher else { return }
-        let empty = LauncherActionShortcut.unassignedGlobal
-        slot.write(empty, into: &app.preferences)
+        slot.write(.unassignedGlobal, into: &app.preferences)
     }
 
     @discardableResult
@@ -642,6 +640,13 @@ struct ShortcutCoordinator {
         app.onLocalShortcutChange?()
         #endif
         return .accepted
+    }
+
+    func clearLocal(_ action: LocalShortcutAction) {
+        guard app.preferences.setShortcut(action, .unassignedGlobal) else { return }
+        #if DEBUG
+        app.onLocalShortcutChange?()
+        #endif
     }
 
     @discardableResult

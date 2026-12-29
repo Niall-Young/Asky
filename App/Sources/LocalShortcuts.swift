@@ -218,7 +218,8 @@ extension SettingsPreferences {
     }
 
     mutating func setShortcut(_ action: LocalShortcutAction, _ shortcut: LauncherActionShortcut) -> Bool {
-        guard action.isConfigurable, conflictingShortcutTitle(for: action, shortcut: shortcut) == nil else { return false }
+        guard action.isConfigurable,
+              shortcut == .unassignedGlobal || conflictingShortcutTitle(for: action, shortcut: shortcut) == nil else { return false }
         if action == .reveal { revealInFinderHotKey = shortcut }
         else if action == .copyPath { copyPathHotKey = shortcut }
         else { localShortcuts[action.rawValue] = shortcut }
@@ -246,6 +247,11 @@ extension LauncherActionShortcut {
             if modifiers & UInt32(carbon) != 0 { flags.insert(flag) }
         }
         return flags
+    }
+
+    var keyboardShortcut: KeyboardShortcut? {
+        guard self != .unassignedGlobal else { return nil }
+        return KeyboardShortcut(keyEquivalent, modifiers: eventModifiers)
     }
 
     var keyEquivalent: KeyEquivalent {

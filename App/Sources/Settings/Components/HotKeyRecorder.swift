@@ -17,7 +17,8 @@ struct SettingsShortcutRow: View {
     var status: String = ""
     var allowsPlainKey: Bool = false
     var allowsDoubleTapModifier: Bool = false
-    var onClear: (() -> Void)? = nil
+    let onClear: () -> Void
+    var showsClearMenuItem = false
     var onRecordingChange: ((Bool) -> Void)? = nil
     let apply: (UInt32, UInt32, String) -> HotKeyApplyResult
     let reset: () -> HotKeyApplyResult
@@ -36,8 +37,8 @@ struct SettingsShortcutRow: View {
                     settingsToast?.showError(message.isEmpty ? fallback : message)
                 }
             }
-        ] + (onClear.map { [.action(L10n.text("清除快捷键", table: .windowManagement),
-                                     icon: "delete-3", disabled: label.isEmpty, $0)] } ?? []) : []) {
+        ] + (showsClearMenuItem ? [.action(L10n.text("清除快捷键", table: .windowManagement),
+                                           icon: "delete-3", disabled: label.isEmpty, onClear)] : []) : []) {
             SettingsRowLabel(title: title, subtitle: subtitle)
         } controls: {
             HotKeyRecorder(
@@ -137,6 +138,7 @@ struct HotKeyRecorderControl: NSViewRepresentable {
 
 @MainActor @Observable
 final class HotKeyRecorderPopoverState {
+    var canClear = false
     var liveModifiers: [String] = []
     var pendingDoubleTapModifier: DoubleTapModifier?
     var isSecondPress = false
@@ -146,13 +148,14 @@ final class HotKeyRecorderPopoverState {
     var allowsDoubleTapModifier = false
 }
 
-private struct HotKeyRecorderPopoverView: View {
+struct HotKeyRecorderPopoverView: View {
     static let size = NSSize(width: 260, height: 138)
     static let keyRowHeight: CGFloat = 40
     static let messageHeight: CGFloat = 40
 
     var state: HotKeyRecorderPopoverState
     let onCancel: () -> Void
+    let onClear: () -> Void
     @Environment(\.colorScheme) private var scheme
 
     private var isError: Bool { state.errorMessage != nil }
@@ -196,11 +199,27 @@ private struct HotKeyRecorderPopoverView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                KeycapBadge(key: "Esc", size: .standard)
-                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .onTapGesture(perform: onCancel)
-                Spacer()
+            HStack(spacing: 0) {
+                let shape = RoundedRectangle(cornerRadius: KeycapBadge.Size.standard.radius, style: .continuous)
+                Button(action: onCancel) {
+                    KeycapBadge(key: "Esc", size: .standard)
+                        .contentShape(shape)
+                }
+                .buttonStyle(.pressScale)
+                .focusable(false)
+                .accessibilityIdentifier("hotkey-cancel")
+                Spacer(minLength: 32)
+                if state.canClear {
+                    Button(action: onClear) {
+                        KeycapBadge(token: .text(L10n.text("清除")), size: .standard, leadingIcon: "delete.left")
+                            .contentShape(shape)
+                            .glassHoverFeedback(in: shape)
+                    }
+                    .buttonStyle(.pressScale)
+                    .focusable(false)
+                    .accessibilityLabel(L10n.text("清除快捷键", table: .windowManagement))
+                    .accessibilityIdentifier("hotkey-clear")
+                }
             }
             .padding(.top, 10)
             .padding(.horizontal, 12)
@@ -240,12 +259,16 @@ private struct HotKeyRecorderPopoverView: View {
 
 /// The transparent AppKit control handles input. Its popover previews the live shortcut.
 final class HotKeyRecorderField: NSView {
-    var label: String
+    var label: String {
+        didSet { if recording { updateClearAvailability() } }
+    }
     var apply: (UInt32, UInt32, String) -> HotKeyApplyResult
     var allowsPlainKey: Bool
     var allowsDoubleTapModifier: Bool
     var placeholder: String { L10n.text("录制快捷键") }
-    var onClear: (() -> Void)?
+    var onClear: (() -> Void)? {
+        didSet { if recording { updateClearAvailability() } }
+    }
     var onRecordingChange: ((Bool) -> Void)?
     var onVisualStateChange: ((Bool, Bool) -> Void)?
     weak var toast: SettingsToastModel?
@@ -311,6 +334,7 @@ final class HotKeyRecorderField: NSView {
         let accepted = super.becomeFirstResponder()
         guard accepted else { return false }
         recording = true
+        updateClearAvailability()
         rejectedMessage = nil
         clearDoubleTapState()
         popoverState.allowsPlainKey = allowsPlainKey
@@ -378,6 +402,20 @@ final class HotKeyRecorderField: NSView {
         DispatchQueue.main.asyncAfter(deadline: .now() + doubleTapDetector.maxInterval, execute: item)
     }
 
+    private func updateClearAvailability() {
+        popoverState.canClear = onClear != nil && !label.isEmpty
+    }
+
+    private func clearShortcut() {
+        guard recording, let onClear else { return }
+        if !label.isEmpty {
+            onClear()
+            label = ""
+        }
+        if window?.firstResponder === self { window?.makeFirstResponder(nil) }
+        if recording { endRecording() }
+    }
+
     private func showPopover() {
         guard let window else { return }
         closePopover()
@@ -385,9 +423,9 @@ final class HotKeyRecorderField: NSView {
         pop.behavior = .applicationDefined
         pop.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         pop.contentSize = HotKeyRecorderPopoverView.size
-        let controller = NSHostingController(rootView: HotKeyRecorderPopoverView(state: popoverState) { [weak self] in
+        let controller = NSHostingController(rootView: HotKeyRecorderPopoverView(state: popoverState, onCancel: { [weak self] in
             self?.window?.makeFirstResponder(nil)
-        })
+        }, onClear: { [weak self] in self?.clearShortcut() }))
         controller.preferredContentSize = HotKeyRecorderPopoverView.size
         pop.contentViewController = controller
         popover = pop
@@ -464,12 +502,10 @@ final class HotKeyRecorderField: NSView {
             return
         }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        if let onClear,
+        if onClear != nil,
            (event.keyCode == UInt16(kVK_Delete) || event.keyCode == UInt16(kVK_ForwardDelete)),
            flags.intersection([.command, .option, .control, .shift]).isEmpty {
-            onClear()
-            label = ""
-            window?.makeFirstResponder(nil)
+            clearShortcut()
             return
         }
         let keyTitle = Self.keyName(event)

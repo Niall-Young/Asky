@@ -11,7 +11,7 @@ import shutil
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
-if any(mode in sys.argv for mode in ("--action-menus", "--form-polish", "--launcher-visuals", "--settings-scroll-samples")) and "--script-commands" not in sys.argv:
+if any(mode in sys.argv for mode in ("--action-menus", "--form-polish", "--launcher-visuals", "--settings-scroll-samples", "--hotkey-recorder")) and "--script-commands" not in sys.argv:
     sys.argv.append("--script-commands")
 derived_data = Path(os.environ.get("ASKY_DERIVED_DATA", os.environ.get("KULAHERE_DERIVED_DATA", root / "build/DerivedData")))
 products = derived_data / "Build/Products/Debug"
@@ -54,13 +54,15 @@ if "--settings-interactions" in sys.argv:
                    root / "Packages/KulaCore/Tests/DirectActionsTests/RaycastFixture.swift"]
 if "--script-commands" in sys.argv:
     test_files += [root / "App/Tests/ScriptInteractionRegression.swift", root / "App/Tests/FormPolishRegression.swift",
-                   root / "App/Tests/LauncherVisualRegression.swift"]
+                   root / "App/Tests/LauncherVisualRegression.swift", root / "App/Tests/HotKeyRecorderRegression.swift"]
 if "--status-menu" in sys.argv or "--dock-reopen" in sys.argv:
     # The standard regression linker omits the app entry point. Include its real delegate.
     command += ["-D", "ASKY_STATUS_MENU_TEST"]
     regression = "DockReopenRegression.swift" if "--dock-reopen" in sys.argv else "StatusMenuRegression.swift"
     test_files = [root / "App/Sources/AskyApp.swift", root / "App/Tests" / regression]
 _, link_args = built_app_link_args(root, derived_data, products, sources, test_files)
+if jobs := os.environ.get("ASKY_BUILD_JOBS"):
+    command += ["-j", jobs]
 command += link_args
 output = root / "build/FormPolish" if "--form-polish" in sys.argv else root / "build"
 if "--settings-scroll-samples" in sys.argv:
@@ -108,10 +110,11 @@ if "--settings-interactions" in sys.argv or "--status-menu" in sys.argv or "--do
     if "--status-menu" in sys.argv and "--release-menu" not in sys.argv:
         # Recompile the actual delegate without DEBUG, keeping the instrumented dependencies.
         subprocess.run([sys.executable, *sys.argv, "--release-menu"], check=True)
-elif "--about-page" in sys.argv:
+elif "--about-page" in sys.argv or "--hotkey-recorder" in sys.argv:
     environment.setdefault("ASKY_ABOUT_IMAGES", str(root / "build"))
+    environment.setdefault("ASKY_SCRIPT_IMAGES", str(root / "build"))
     for language in ("zh-Hans", "en", "zh-Hant", "ja", "ko", "es", "fr", "pt"):
-        with tempfile.TemporaryDirectory(prefix="asky-about-") as home:
+        with tempfile.TemporaryDirectory(prefix="asky-settings-") as home:
             environment.update(HOME=home, CFFIXED_USER_HOME=home, TMPDIR=home + "/", XDG_CACHE_HOME=home,
                                ASKY_ISOLATED_CREDENTIALS="1", SWIFT_BACKTRACE="enable=no")
             subprocess.run([str(executable), *sys.argv[1:], "-AppleLanguages", f"({language})"],

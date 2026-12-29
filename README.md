@@ -80,7 +80,7 @@ brew install --cask niall-young/asky/asky
 
 1. **唤起**：从菜单栏或按 `⌥Space` 打开启动器，输入应用名并回车。
 2. **授权**：在「设置 › 系统权限」按需授予辅助功能（自动粘贴、窗口管理）与屏幕录制（截图）权限。
-3. **快捷键**：在「设置 › 快捷键」按名称、别名或按键搜索并自定义全局 / 应用内快捷键与指令别名。
+3. **快捷键**：在「设置 › 快捷键」按名称、别名或按键搜索并自定义全局 / 应用内快捷键与指令别名。点击已绑定的快捷键，再点「⌫ 清除」或按退格键即可解绑。
 4. **连接 AI（可选）**：在「设置 › 智能 › 模型配置」接入本机 CLI 或模型服务。
 
 ### 常用快捷键与指令
@@ -221,7 +221,7 @@ Or download the notarized DMG from [GitHub Releases](https://github.com/Niall-Yo
 
 1. **Launch**: Open Asky from the menu bar or press `⌥Space`, type an app name, and press `Return`.
 2. **Permissions**: Grant Accessibility (auto-paste, window management) and Screen Recording (capture) as needed in **Settings › System Permissions**.
-3. **Shortcuts**: Search and customize global/in-app hotkeys and command aliases in **Settings › Shortcuts**.
+3. **Shortcuts**: Search and customize global/in-app hotkeys and command aliases in **Settings › Shortcuts**. To remove a shortcut, click its keycaps, then click **⌫ Clear** or press Delete.
 4. **AI (optional)**: Connect a signed-in local CLI or model provider in **Settings › Intelligence › Model Configuration**.
 
 ### Shortcuts & Commands

@@ -245,8 +245,8 @@ struct AgentView: View {
         }
         .background {
             Button("") { model.openSettings() }
-                .keyboardShortcut(model.shortcutPreferences.shortcut(.settings).keyEquivalent,
-                                  modifiers: model.shortcutPreferences.shortcut(.settings).eventModifiers).hidden().accessibilityHidden(true)
+                .keyboardShortcut(model.shortcutPreferences.shortcut(.settings).keyboardShortcut)
+                .hidden().accessibilityHidden(true)
         }
     }
 
@@ -282,8 +282,7 @@ struct AgentView: View {
         .background {
             Group {
                 Button("", action: close)
-                    .keyboardShortcut(model.shortcutPreferences.shortcut(.closeChat).keyEquivalent,
-                                      modifiers: model.shortcutPreferences.shortcut(.closeChat).eventModifiers)
+                    .keyboardShortcut(model.shortcutPreferences.shortcut(.closeChat).keyboardShortcut)
             }
             .hidden().accessibilityHidden(true)
         }
