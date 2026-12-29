@@ -14,18 +14,26 @@ enum ScriptPresentation: Equatable {
     case clipboard(String)
 }
 
+struct ScriptInvocation: Hashable {
+    let id: UUID
+    let argument: String?
+}
+
 @MainActor @Observable
 final class ScriptActivity {
     private(set) var running = false
     private(set) var isSlow = false
 
     func start(_ item: ScriptCommand, argument: String?, in store: LocalStore,
+               onSlow: (() -> Void)? = nil,
                completion: @escaping (ScriptCommandRunner.Run) -> Void) {
         guard !running else { return }
         running = true
         let delay = Task {
             try await Task.sleep(for: .milliseconds(180))
+            try Task.checkCancellation()
             isSlow = true
+            onSlow?()
         }
         Task {
             let run = await ScriptCommandRunner.runRecorded(item, argument: argument, in: store) {
@@ -57,31 +65,46 @@ extension AppModel {
         onOpenLauncherForm?(.script(ScriptForm(app: self, editing: item, direct: true)))
     }
 
-    func runScript(_ command: ScriptCommand, argument: String? = nil, activity: ScriptActivity = ScriptActivity(),
-                   completion: (() -> Void)? = nil) {
-        activity.start(command, argument: argument, in: store) { [self] run in
-            completion?()
-            if let error = run.persistenceError { WindowRoomHUD.shared.show(error, kind: .error) }
-            if command.outputMode == .previewPanel {
-                presentScript(.preview(title: run.panelTitle, text: run.panelText), record: run.record)
-                return
+    /// Desktop executions outlive the launcher. History and preview reruns have their own inline activities.
+    @discardableResult
+    func runScript(_ command: ScriptCommand, argument: String? = nil, completion: (() -> Void)? = nil) -> Bool {
+        let key = ScriptInvocation(id: command.id, argument: argument)
+        guard desktopScripts[key] == nil else { return false }
+        let activity = ScriptActivity()
+        desktopScripts[key] = activity
+        let token = UUID()
+        activity.start(command, argument: argument, in: store, onSlow: {
+            WindowRoomHUD.shared.showLoading(L10n.format("正在运行：%@", command.title), token: token)
+        }) { [self] run in
+            desktopScripts[key] = nil
+            defer {
+                WindowRoomHUD.shared.dismissLoading(token: token)
+                completion?()
             }
+            let presentation: ScriptPresentation
             switch run.result {
             case .failure(let error):
-                presentScript(.toast(error.localizedDescription, success: false), record: run.record)
-            case .success(let result):
-                let ok = run.record.succeeded
-                if ok && command.outputMode == .silent { return }
-                if ok && command.outputMode == .clipboard && !result.stdout.isEmpty {
-                    presentScript(.clipboard(result.stdout), record: run.record)
+                presentation = .toast(error.localizedDescription, success: false)
+            case .success(let output):
+                if !run.record.succeeded {
+                    let failure = L10n.format("脚本退出码 %d", Int(output.exitCode))
+                    presentation = .toast(output.summary.map { failure + ": " + $0 } ?? failure, success: false)
+                } else if command.outputMode == .previewPanel {
+                    WindowRoomHUD.shared.dismissLoading(token: token, animated: false)
+                    presentation = .preview(title: run.panelTitle, text: run.panelText)
+                } else if command.outputMode == .clipboard && !output.stdout.isEmpty {
+                    presentation = .clipboard(output.stdout)
+                } else if command.outputMode == .silent {
+                    if let error = run.persistenceError { WindowRoomHUD.shared.show(error, kind: .error) }
                     return
+                } else {
+                    presentation = .toast(output.summary ?? L10n.format("已执行：%@", command.title), success: true)
                 }
-                let failure = L10n.format("脚本退出码 %d", Int(result.exitCode))
-                let message = ok ? result.summary ?? L10n.format("已执行：%@", command.title)
-                    : result.summary.map { failure + ": " + $0 } ?? failure
-                presentScript(.toast(message, success: ok), record: run.record)
             }
+            presentScript(presentation, record: run.record)
+            if let error = run.persistenceError { WindowRoomHUD.shared.show(error, kind: .error) }
         }
+        return true
     }
 
     private func presentScript(_ presentation: ScriptPresentation, record: ScriptRunRecord) {
@@ -90,7 +113,7 @@ extension AppModel {
         #endif
         switch presentation {
         case .clipboard(let text):
-            let copied = ToolService.copyPluginText(text)
+            let copied = scriptResultCopier(text)
             WindowRoomHUD.shared.show(copied ? L10n.text("复制成功") : L10n.text("复制失败，请重试"),
                                       kind: copied ? .success : .error)
         case let .preview(title, text):
@@ -164,18 +187,29 @@ struct ScriptLauncherDomain: LauncherDomainHandler {
         } else {
             let argument = item.requiresArgument ? model.scriptArgument : nil
             guard argument != "" else { return true }
-            let revision = model.inputRevision
-            model.app.runScript(item, argument: argument, activity: model.scriptActivity) { [weak model] in
-                guard let model, model.inputRevision == revision, model.selectedActionResult == result,
-                      model.activeForm == nil else { return }
-                model.onHide()
-            }
+            model.runDesktopScript(item, argument: argument)
         }
         return true
     }
 }
 
 extension LauncherModel {
+    func runScriptHotKey(_ id: UUID, requestInput: () -> Void) {
+        guard let item = app.scriptCommands.first(where: { $0.id == id && $0.isEnabled }) else { return }
+        if item.requiresArgument {
+            requestInput()
+            enterScript(item, text: "")
+        } else {
+            runDesktopScript(item)
+        }
+    }
+
+    func runDesktopScript(_ item: ScriptCommand, argument: String? = nil) {
+        guard app.runScript(item, argument: argument), isPresented else { return }
+        (onHidePreservingState ?? onHide)()
+        if filter == .scriptSearch, scriptScope == item { leaveCommand() }
+    }
+
     func enterScriptCommand(_ value: String) -> Bool {
         guard !app.preferences.scriptAliases.isEmpty, let space = value.firstIndex(where: \.isWhitespace) else { return false }
         let token = String(value[..<space])

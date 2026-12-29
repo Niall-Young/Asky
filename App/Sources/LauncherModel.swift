@@ -348,6 +348,7 @@ final class LauncherModel {
     var onQuit: () -> Void = { NSApp.terminate(nil) }
     var onWillHide: () -> Void = {}
     var onHide: () -> Void = {}
+    var onHidePreservingState: (() -> Void)?
     var onQuickPreview: (LauncherQuickPreview) -> Void = { _ in }
     var onAskAI: (String) -> Void = { _ in }
     var onOpenNewChat: (() -> Void)?

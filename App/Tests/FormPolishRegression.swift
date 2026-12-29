@@ -829,10 +829,12 @@ extension ScriptCommandsRegression {
             } else { model.setFilter(.scriptSearch, query: item.title) }
             press(36)
             press(36)
-            precondition(model.scriptActivity.running && !model.scriptActivity.isSlow)
+            let key = ScriptInvocation(id: item.id, argument: item == success ? argument : nil)
+            guard let activity = app.desktopScripts[key] else { fatalError("Missing desktop run") }
+            precondition(activity.running && !activity.isSlow && !model.scriptActivity.running)
             var appeared = false
             try await wait {
-                appeared = appeared || model.scriptActivity.isSlow
+                appeared = appeared || activity.isSlow
                 return output != nil
             }
             precondition(appeared == (item == slow))

@@ -1829,6 +1829,7 @@
 "试运行" = "Test Run";
 "可选" = "Optional";
 "脚本代码" = "Script Code";
+"正在运行：%@" = "Running %@";
 "已执行：%@" = "Ran %@";
 "脚本退出码 %d" = "Script exited with code %d";
 "运行" = "Run";
