@@ -629,6 +629,7 @@ final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
     private let outsideClickDismissal = OutsideClickDismissal()
     private let entranceAnimator = WindowEntranceAnimator()
     private var previewState: ChatSharePreviewState?
+    private var isApplyingFrame = false
     private var autoDismissSuspensionCount = 0
     private var shareCoordinator: SystemShareCoordinator?
 
@@ -653,7 +654,7 @@ final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
             || AppDialogPresenter.shared.isPresenting(in: window)
     }
 
-    func show(text: String, fullTurnText: String? = nil, colorScheme: ColorScheme) {
+    func show(text: String, fullTurnText: String? = nil, colorScheme: ColorScheme, from sourceWindow: NSWindow? = nil) {
         let normalizedFullTurn: String? = fullTurnText.flatMap { candidate in
             let trimmedCandidate = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
             let trimmedSingle = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -661,28 +662,42 @@ final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
             return trimmedCandidate
         }
 
-        show(subject: .reply(text, fullTurn: normalizedFullTurn), colorScheme: colorScheme)
+        let key = NSApp.keyWindow
+        let source = sourceWindow ?? (key is AgentWindow || key is LauncherPanel ? key : nil)
+        show(subject: .reply(text, fullTurn: normalizedFullTurn), colorScheme: colorScheme, from: source)
     }
 
     func show(usage: UsageSnapshot, colorScheme: ColorScheme) {
-        show(subject: .usage(usage), colorScheme: colorScheme)
+        show(subject: .usage(usage), colorScheme: colorScheme, from: nil)
     }
 
-    private func show(subject: ShareSubject, colorScheme: ColorScheme) {
+    private func show(subject: ShareSubject, colorScheme: ColorScheme, from sourceWindow: NSWindow?) {
+        let source = sourceWindow.flatMap { $0.isVisible && !$0.isMiniaturized && $0.screen != nil ? $0 : nil }
+        let wasVisible = window?.isVisible == true
+        let screen: NSScreen?
+        let anchor: NSRect?
+        switch subject {
+        case .reply:
+            screen = source?.screen ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+            anchor = source?.frame
+        case .usage:
+            screen = (wasVisible ? window?.screen : NSApp.keyWindow?.screen) ?? NSScreen.main
+            anchor = wasVisible ? window?.frame : nil
+        }
+        guard let visible = screen?.visibleFrame else { return }
+        let level = source?.level ?? NSApp.keyWindow?.level ?? .normal
         shareCoordinator?.cancel()
         shareCoordinator = nil
         autoDismissSuspensionCount = 0
         entranceAnimator.stop()
 
-        let level = NSApp.keyWindow?.level ?? .normal
-        let wasVisible = window?.isVisible == true
-        let screen = (wasVisible ? window?.screen : NSApp.keyWindow?.screen) ?? NSScreen.main
-        guard let visible = screen?.visibleFrame else { return }
         let appearance = ShareCardAppearance(colorScheme: colorScheme)
-        let previous = wasVisible ? window?.frame : nil
         let window = self.window ?? makeWindow(frame: ChatShareLayout.frame(visible: visible))
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let entrance = ChatSharePreviewState(isPresented: wasVisible || reduceMotion || NSApp.activationPolicy() == .prohibited)
+        let entrance = ChatSharePreviewState(
+            isPresented: wasVisible || reduceMotion || NSApp.activationPolicy() == .prohibited,
+            anchor: anchor ?? visible
+        )
         previewState = nil
         window.title = subject.title
         let content = ChatSharePreviewSheet(
@@ -724,24 +739,24 @@ final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
             // Resolve Markdown block margins in the actual viewport before revealing the window.
             surface.layoutSubtreeIfNeeded()
         }
-        let frame = ChatShareLayout.frame(contentHeight: entrance.contentHeight, visible: visible, centeredOn: previous)
+        let frame = ChatShareLayout.frame(contentHeight: entrance.contentHeight, visible: visible, centeredOn: entrance.anchor)
         window.setFrame(frame, display: false)
         previewState = entrance
-        if !wasVisible {
-            window.alphaValue = 1
-            presentation.show(window, level: level) { [weak self] revealedWindow, targetAlpha in
-                self?.beginEntrance(
-                    window: revealedWindow,
-                    targetOrigin: frame.origin,
-                    targetAlpha: targetAlpha,
-                    entrance: entrance
-                )
-            }
-        } else {
-            window.alphaValue = 1
+        window.alphaValue = 1
+        if wasVisible {
             presentation.show(window, level: level)
+        } else {
+            presentation.show(window, level: level) { [weak self] revealedWindow, targetAlpha in
+                guard let self, self.previewState === entrance else { return }
+                self.beginEntrance(window: revealedWindow, targetAlpha: targetAlpha, entrance: entrance)
+            }
         }
         updateOutsideClickDismissal()
+    }
+
+    func windowDidMove(_ notification: Notification) {
+        guard !isApplyingFrame, let window else { return }
+        previewState?.anchor = window.frame
     }
 
     func windowDidChangeScreen(_ notification: Notification) {
@@ -749,35 +764,18 @@ final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func fitPreview() {
-        guard let window, let visible = window.screen?.visibleFrame, let previewState else { return }
+        guard !isApplyingFrame, let window, let visible = window.screen?.visibleFrame, let previewState else { return }
         let frame = ChatShareLayout.frame(contentHeight: previewState.contentHeight,
-                                          visible: visible, centeredOn: window.frame)
+                                          visible: visible, centeredOn: previewState.anchor)
         guard frame != window.frame else { return }
-        entranceAnimator.cancelPositionMotion()
-        if window.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.18
-                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                window.animator().setFrame(frame, display: true)
-            }
-        } else {
-            window.setFrame(frame, display: false)
-        }
+        isApplyingFrame = true
+        defer { isApplyingFrame = false }
+        window.setFrame(frame, display: window.isVisible)
     }
 
-    private func beginEntrance(
-        window: NSWindow,
-        targetOrigin: NSPoint,
-        targetAlpha: CGFloat,
-        entrance: ChatSharePreviewState
-    ) {
+    private func beginEntrance(window: NSWindow, targetAlpha: CGFloat, entrance: ChatSharePreviewState) {
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        entranceAnimator.start(
-            window: window,
-            targetOrigin: targetOrigin,
-            targetAlpha: targetAlpha,
-            reduceMotion: reduceMotion
-        )
+        entranceAnimator.start(window: window, targetAlpha: targetAlpha, reduceMotion: reduceMotion)
         guard !reduceMotion else {
             entrance.isPresented = true
             return
@@ -816,12 +814,6 @@ final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
             guard let self else { return }
             self.autoDismissSuspensionCount = max(0, self.autoDismissSuspensionCount - 1)
             self.updateOutsideClickDismissal()
-        }
-    }
-
-    func windowWillMove(_ notification: Notification) {
-        if !entranceAnimator.isUpdatingFrame {
-            entranceAnimator.cancelPositionMotion()
         }
     }
 
@@ -889,6 +881,7 @@ final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
             defer: false
         )
         window.delegate = self
+        window.animationBehavior = .none
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
@@ -1090,11 +1083,11 @@ private struct ChatSharePreviewSheet: View {
 
     var body: some View {
         GeometryReader { canvas in
-            preview(height: canvas.size.height)
+            preview(width: canvas.size.width, height: canvas.size.height)
         }
     }
 
-    private func preview(height: CGFloat) -> some View {
+    private func preview(width: CGFloat, height: CGFloat) -> some View {
         let cardShape = RoundedRectangle(cornerRadius: ChatCardTokens.outerCornerRadius, style: .continuous)
 
         return ZStack {
@@ -1102,7 +1095,7 @@ private struct ChatSharePreviewSheet: View {
             Image(nsImage: backdrop.sharp)
                 .resizable()
                 .scaledToFill()
-                .frame(width: ChatShareLayout.width, height: height)
+                .frame(width: width, height: height)
                 .scaleEffect(revealed ? 1.0 : 1.055)
                 .clipped()
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.34), value: revealed)
@@ -1172,7 +1165,7 @@ private struct ChatSharePreviewSheet: View {
                             Image(nsImage: backdrop.blurred)
                                 .resizable()
                                 .scaledToFill()
-                                .frame(width: ChatShareLayout.width, height: height)
+                                .frame(width: width, height: height)
                                 .clipped()
                                 .offset(x: -origin.x, y: -origin.y)
                                 .frame(width: cardProxy.size.width, height: cardProxy.size.height, alignment: .topLeading)
@@ -1246,7 +1239,7 @@ private struct ChatSharePreviewSheet: View {
                 .frame(height: ChatShareLayout.footerHeight)
             }
         }
-        .frame(width: ChatShareLayout.width, height: height)
+        .frame(width: width, height: height)
         .coordinateSpace(name: "share-modal-canvas")
         .overlay {
             if WindowSurface.usesNativeGlass {

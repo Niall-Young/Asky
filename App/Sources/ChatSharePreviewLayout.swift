@@ -11,13 +11,23 @@ enum ChatShareLayout {
     static let footerHeight = 22 + 46 + 8 + 16 + GlassWindowLayout.contentInset
     static let chromeHeight = headerHeight + footerHeight
 
-    static func frame(contentHeight: CGFloat = .infinity, visible: NSRect, centeredOn previous: NSRect? = nil) -> NSRect {
+    static func frame(contentHeight: CGFloat = .infinity, visible: NSRect, centeredOn anchor: NSRect? = nil) -> NSRect {
+        let safe = visible.insetBy(dx: 16, dy: 24)
+        let center = anchor ?? visible
         let limit = max(1, min(860, floor(visible.height - 80)))
-        let height = min(limit, ceil(contentHeight) + 2 * verticalPadding + chromeHeight)
-        let center = previous ?? visible
-        let x = min(max(visible.minX, (center.midX - width / 2).rounded()), visible.maxX - width)
-        // Keep the same center pixel when switching repeatedly between odd and even heights.
-        let y = min(max(visible.minY, floor(center.midY) - floor(height / 2)), visible.maxY - height)
+        // AppKit snaps origins to whole points even on Retina. Match the parity
+        // of each span to its anchor, staying within the cap on a full screen.
+        func aligned(_ length: CGFloat, around midpoint: CGFloat, limit: CGFloat) -> CGFloat {
+            let span = min(length, limit)
+            let origin = midpoint - span / 2
+            guard origin != origin.rounded() else { return span }
+            return span < limit ? span + 1 : max(1, span - 1)
+        }
+        let measured = ceil(contentHeight) + 2 * verticalPadding + chromeHeight
+        let width = aligned(Self.width, around: center.midX, limit: safe.width)
+        let height = aligned(measured, around: center.midY, limit: limit)
+        let x = min(max(safe.minX, center.midX - width / 2), safe.maxX - width)
+        let y = min(max(safe.minY, center.midY - height / 2), safe.maxY - height)
         return NSRect(x: x, y: y, width: width, height: height)
     }
 }
@@ -27,7 +37,11 @@ final class ChatSharePreviewState {
     var isPresented: Bool
     var contentHeight: CGFloat = 0
 
-    init(isPresented: Bool) {
+    // Keep the requested center even if a tall preview temporarily hits the screen edge.
+    var anchor: NSRect
+
+    init(isPresented: Bool, anchor: NSRect) {
+        self.anchor = anchor
         self.isPresented = isPresented
     }
 }

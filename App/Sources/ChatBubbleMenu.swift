@@ -46,6 +46,7 @@ enum ChatBubblePopoverPayload {
 
 @MainActor @Observable
 final class ChatBubblePopoverController {
+    let transcriptAnchor = ChatBubbleAnchorBox()
     private(set) var target: ChatBubblePopoverTarget?
     private(set) var anchorRect: CGRect?
     @ObservationIgnored private(set) var payload: ChatBubblePopoverPayload?
@@ -159,6 +160,7 @@ struct ChatBubblePopoverPresentation: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .background(ChatBubbleAnchorReader(box: controller.transcriptAnchor))
             .overlay {
                 GeometryReader { geometry in
                     ZStack(alignment: .topLeading) {

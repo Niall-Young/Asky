@@ -7025,6 +7025,25 @@ enum AgentReplyRegression {
         print("Turn isolation passed: external draft, early cancellation, follow-up timing and video replacement")
     }
 
+    private static func shareSourceRegression() {
+        let size = WindowMetrics.agentInitialSize
+        let agent = AgentWindow(contentRect: NSRect(x: 0, y: 0, width: size.width, height: size.height),
+                                styleMask: [.borderless, .fullSizeContentView], backing: .buffered, defer: false)
+        let launcher = LauncherPanel()
+        for window in [agent as NSWindow, launcher] {
+            let popover = ChatBubblePopoverController()
+            let host = NSHostingView(rootView: Color.clear.modifier(
+                ChatBubblePopoverPresentation(controller: popover, headerHeight: AgentLayout.headerHeight)
+            ))
+            host.sizingOptions = []
+            window.contentView = host
+            host.layoutSubtreeIfNeeded()
+            precondition(!window.isVisible && popover.transcriptAnchor.view?.window === window)
+            window.contentView = nil
+        }
+        print("Share source passed: offscreen agent and launcher transcript hosts")
+    }
+
     private static func shareRecoveryRegression() async throws {
         let service = NSSharingService(title: "Test", image: NSImage(size: NSSize(width: 1, height: 1)),
                                        alternateImage: nil, handler: { preconditionFailure("No UI expected") })
@@ -7125,6 +7144,7 @@ enum AgentReplyRegression {
             try await shareRecoveryRegression()
         }
         if offscreen {
+            shareSourceRegression()
             let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
             defer { try? FileManager.default.removeItem(at: root) }
             let app = try AppModel(root: root)
@@ -7145,6 +7165,7 @@ enum AgentReplyRegression {
             try await xmlFormRegression(app: app)
             try pagingRegression(app: app)
             precondition(Keychain.systemOperationCount == 0, "Offscreen regression accessed system credentials")
+            print("PASS offscreen agent replies, system credential operations = 0")
             precondition(!application.isActive && !application.windows.contains(where: \.isVisible))
             return
         }
@@ -8042,10 +8063,10 @@ enum AgentReplyRegression {
                              "Expected share window entrance to settle at alpha 1, got \(shareWindow.alphaValue)")
                 let visible = shareWindow.screen!.visibleFrame
                 let limit = min(860, floor(visible.height - 80))
-                precondition(shareWindow.frame.width == WindowMetrics.agentWidth && visible.contains(shareWindow.frame))
+                precondition(abs(shareWindow.frame.width - WindowMetrics.agentWidth) <= 1 && visible.contains(shareWindow.frame))
                 precondition(shareWindow.frame.height <= limit)
                 if name == "long" {
-                    precondition(shareWindow.frame.height == limit)
+                    precondition(abs(shareWindow.frame.height - limit) <= 1)
                 } else {
                     settledOrigin = shareWindow.frame.origin
                 }

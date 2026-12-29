@@ -52,10 +52,18 @@ enum ChatSharePreviewRegression {
         precondition(constrained.height == 640 && small.contains(constrained))
         let large = NSRect(x: 0, y: 0, width: 1920, height: 1200)
         precondition(ChatShareLayout.frame(contentHeight: 3000, visible: large).height == 860)
+        let oddScreen = NSRect(x: -1365, y: 31, width: 1365, height: 961)
+        checkPlacement(ChatShareLayout.frame(visible: oddScreen), source: oddScreen, visible: oddScreen)
+        for x in [small.minX, small.maxX - 100] {
+            for y in [small.minY, small.maxY - 100] {
+                let corner = NSRect(x: x, y: y, width: 100, height: 100)
+                checkPlacement(ChatShareLayout.frame(visible: small, centeredOn: corner), source: corner, visible: small)
+            }
+        }
         let odd = ChatShareLayout.frame(contentHeight: 447, visible: large)
         let even = ChatShareLayout.frame(contentHeight: 84, visible: large, centeredOn: odd)
         precondition(ChatShareLayout.frame(contentHeight: 447, visible: large, centeredOn: even) == odd)
-        let visible = NSScreen.main!.visibleFrame
+        let visible = (NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main!).visibleFrame
         let limit = min(860, floor(visible.height - 80))
         print("visible=\(visible) limit=\(limit) small=\(constrained)")
         for (name, text) in samples {
@@ -79,11 +87,11 @@ enum ChatSharePreviewRegression {
             let travel = total - viewport
             print("\(name) first=\(first) settled=\(window.frame) viewport=\(viewport) total=\(total)")
             precondition(!window.isVisible && !NSApp.isActive && first == frame)
-            precondition(visible.contains(frame) && frame.width == WindowMetrics.agentWidth)
+            checkPlacement(frame, source: visible, visible: visible)
             precondition(abs(frame.height - min(limit, total + ChatShareLayout.chromeHeight)) <= 1)
             if name == "short" { precondition(frame.height < 400 && travel <= 1) }
-            if name == "medium" { precondition(frame.height >= min(limit, 620) && (travel <= 1 || frame.height == limit)) }
-            if name == "long" { precondition(frame.height == limit && travel > 1000) }
+            if name == "medium" { precondition(frame.height >= min(limit, 620) && (travel <= 1 || abs(frame.height - limit) <= 1)) }
+            if name == "long" { precondition(abs(frame.height - limit) <= 1 && travel > 1000) }
             try capture(root, folder, name)
             if travel > 1 {
                 checkBlur(root, top: false, bottom: true)
@@ -104,6 +112,7 @@ enum ChatSharePreviewRegression {
             let copy = pasteboard.data(forType: .png)!
             try copy.write(to: folder.appending(path: name + "-copy.png"))
             try saved.write(to: folder.appending(path: name + "-poster.png"))
+            precondition(saved == copy, "Copy and save must produce identical PNG bytes")
             comparePixels(saved, copy)
             let image = NSBitmapImageRep(data: saved)!
             precondition(image.pixelsWide == 1200 && CGFloat(image.pixelsHigh) >= 2 * total)
@@ -115,6 +124,7 @@ enum ChatSharePreviewRegression {
             try capture(root, folder, name + "-dark")
         }
 
+        try await checkSourceWindows()
         let controller = ChatShareWindowController.shared
         SurfaceCompatibility.state.liquidGlassEnabled = false
         controller.show(text: samples[0].1, fullTurnText: samples[2].1, colorScheme: .light)
@@ -123,23 +133,113 @@ enum ChatSharePreviewRegression {
         precondition((root as? LegacySurfaceContainerView)?.effectView.blendingMode == .behindWindow)
         try await settle(root)
         let original = window.frame
-        precondition(original.height == limit)
+        precondition(abs(original.height - limit) <= 1)
         try await press("share-scope-singleBubble", root)
         precondition(window.frame.height < 400 && abs(window.frame.midY - original.midY) <= 0.5)
         try await press("share-scope-fullTurn", root)
-        precondition(window.frame.height == limit && abs(window.frame.midY - original.midY) <= 0.5)
+        precondition(abs(window.frame.height - limit) <= 1 && abs(window.frame.midY - original.midY) <= 0.5)
         try capture(root, folder, "full-turn-legacy")
         controller.dismiss()
         SurfaceCompatibility.state.liquidGlassEnabled = true
         controller.show(usage: UsageSnapshot(records: [], period: .week, page: 0), colorScheme: .light)
         let report = controller.window!.contentView!
         try await settle(report)
-        precondition(visible.contains(controller.window!.frame))
+        precondition(controller.window!.screen!.visibleFrame.contains(controller.window!.frame))
         try capture(report, folder, "usage")
         controller.dismiss()
         precondition(!NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
         precondition(Keychain.systemOperationCount == 0)
         print("PASS share preview, system credential operations = 0")
+    }
+
+    // Simulate a visible presenter without ever ordering it on the desktop.
+    private final class SourceWindow: NSWindow {
+        var presenting = false
+        override var isVisible: Bool { presenting }
+    }
+
+    static func checkPlacement(_ frame: NSRect, source: NSRect, visible: NSRect) {
+        let safe = visible.insetBy(dx: 16, dy: 24)
+        let expectedWidth = WindowMetrics.agentWidth + (source.midX.rounded() == source.midX ? 0 : 1)
+        precondition(frame.width == expectedWidth && safe.contains(frame))
+        let x = min(max(source.midX, safe.minX + frame.width / 2), safe.maxX - frame.width / 2)
+        let y = min(max(source.midY, safe.minY + frame.height / 2), safe.maxY - frame.height / 2)
+        precondition(abs(frame.midX - x) <= 0.5 && abs(frame.midY - y) <= 0.5, "Misaligned \(frame) vs \(source)")
+        if x == source.midX && y == source.midY {
+            precondition(abs((source.minX - frame.minX) - (frame.maxX - source.maxX)) <= 0.5)
+            precondition(abs((source.minY - frame.minY) - (frame.maxY - source.maxY)) <= 0.5)
+        }
+    }
+
+    static func checkSourceWindows() async throws {
+        let size = WindowMetrics.agentInitialSize
+        let source = SourceWindow(contentRect: NSRect(x: 0, y: 0, width: size.width, height: size.height),
+                                  styleMask: [.borderless, .miniaturizable, .fullSizeContentView],
+                                  backing: .buffered, defer: false)
+        source.center()
+        let visible = source.screen!.visibleFrame
+        let controller = ChatShareWindowController()
+        defer { controller.dismiss(); source.presenting = false }
+        source.presenting = true
+        let offset = NSRect(x: visible.midX - size.width / 2 + 74, y: visible.midY - size.height / 2 - 10,
+                            width: size.width, height: size.height)
+        let edge = NSRect(x: visible.minX, y: visible.minY, width: WindowMetrics.launcherWidth, height: 220)
+        for (position, rect) in [("default", source.frame), ("offset", offset), ("launcher", edge)] {
+            source.setFrame(rect, display: false)
+            for (name, text) in samples {
+                controller.show(text: text, colorScheme: .light, from: source)
+                let window = controller.window!
+                let first = window.frame
+                checkPlacement(first, source: source.frame, visible: visible)
+                try await settle(window.contentView!)
+                precondition(first == window.frame && !window.isVisible && !NSApp.isActive)
+                checkPlacement(window.frame, source: source.frame, visible: visible)
+                let total = views(NSScrollView.self, window.contentView!).first!.documentView!.bounds.height
+                let expected = min(860, floor(visible.height - 80), total + ChatShareLayout.chromeHeight)
+                precondition(abs(first.height - expected) <= 1)
+                print("\(position) \(name) source=\(source.frame) first=\(first) settled=\(window.frame)")
+                controller.dismiss()
+            }
+        }
+
+        for screen in NSScreen.screens where screen.visibleFrame != visible {
+            let other = screen.visibleFrame
+            source.setFrame(NSRect(x: other.midX - size.width / 2, y: other.midY - size.height / 2,
+                                   width: size.width, height: size.height), display: false)
+            controller.show(text: samples[2].1, colorScheme: .light, from: source)
+            let window = controller.window!
+            let first = window.frame
+            try await settle(window.contentView!)
+            precondition(first == window.frame && abs(first.height - min(860, other.height - 80)) <= 1)
+            checkPlacement(first, source: source.frame, visible: other)
+            print("secondary screen=\(other) source=\(source.frame) long=\(first)")
+            controller.dismiss()
+        }
+
+        // A clamped tall preview must not overwrite the short preview's anchor.
+        source.setFrame(offset.offsetBy(dx: -40, dy: 65), display: false)
+        controller.show(text: samples[0].1, fullTurnText: samples[2].1, colorScheme: .light, from: source)
+        let window = controller.window!
+        let root = window.contentView!
+        try await settle(root)
+        checkPlacement(window.frame, source: source.frame, visible: visible)
+        try await press("share-scope-singleBubble", root)
+        checkPlacement(window.frame, source: source.frame, visible: visible)
+        try await press("share-theme", root)
+        checkPlacement(window.frame, source: source.frame, visible: visible)
+        window.setFrameOrigin(NSPoint(x: offset.minX, y: visible.midY - window.frame.height / 2))
+        let moved = window.frame
+        try await press("share-scope-fullTurn", root)
+        checkPlacement(window.frame, source: moved, visible: visible)
+        try await press("share-scope-singleBubble", root)
+        precondition(window.frame == moved)
+        controller.dismiss()
+
+        source.presenting = false
+        let fallback = (NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main!).visibleFrame
+        controller.show(text: samples[0].1, colorScheme: .light, from: source)
+        checkPlacement(controller.window!.frame, source: fallback, visible: fallback)
+        print("PASS source centers, clamping, manual move and hidden source")
     }
 
     static func comparePixels(_ a: Data, _ b: Data) {
