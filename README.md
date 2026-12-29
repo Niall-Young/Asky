@@ -58,7 +58,7 @@ Search, clipboard, and AI in one native macOS launcher.
 - **备份与 Raycast 导入**：JSON 备份覆盖 14 类配置；支持在本机解密导入 Raycast 2.x `.rayconfig` 及独立的片段 / 快速链接 JSON，可选合并或覆盖。
 - **原生与隐私**：基于 SwiftUI 与 AppKit 构建，支持 8 种界面语言与 macOS 26+ 液态玻璃。搜索与剪贴板历史离线可用，API Key 仅存本机钥匙串，不向作者服务器上传数据，详见[隐私政策](PRIVACY.md)。
 
-「导入备份」也能识别 Asky 备份和上述 Raycast 文件。在 Debug 版中，打开菜单栏的「预览欢迎引导」，点击首屏左下角的「从备份导入」，即可在引导窗口中解锁并勾选要恢复的项目。
+全新安装后首次打开 Asky 会显示五步欢迎引导，老用户升级时会自动跳过。点击首屏左下角的「从备份导入」，可从 Asky 备份或上述 Raycast 文件中选择要恢复的项目。完成、关闭或成功导入后，引导不再自动弹出。仅 Debug 版可从菜单栏选择「预览欢迎引导」重新打开。
 
 ### 插件、Skills 与双向 MCP
 
@@ -199,7 +199,7 @@ Connect local CLIs (Codex, Claude Code, Cursor, OpenCode 2) or any OpenAI-compat
 - **Backups & Raycast import**: JSON backups cover 14 categories; locally decrypt and selectively import Raycast 2.x `.rayconfig` archives as well as standalone snippet and quicklink JSON exports.
 - **Native & private**: Built with SwiftUI and AppKit in 8 interface languages with Liquid Glass on macOS 26+. Local search and clipboard work offline, API keys stay in the macOS Keychain, and no user data is sent to the developer's servers—see [PRIVACY.md](PRIVACY.md).
 
-**Import Backup** accepts both Asky backups and these Raycast files. In a Debug build, choose **Preview Welcome Tour** from the menu bar and click **Import from Backup** at the bottom left of the first screen to unlock the file and select what to restore.
+Asky opens a five-step welcome tour on first launch after a fresh install. Upgrades skip the tour. Choose **Import from Backup** at the bottom left of the first screen to select what to restore from an Asky backup or a Raycast file. Once you finish or close the tour or successfully import a backup, it won't open automatically again. Only Debug builds offer **Preview Welcome Tour** in the menu bar.
 
 ### Plugins, Skills & MCP
 

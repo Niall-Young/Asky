@@ -24,8 +24,10 @@ sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], e
 
 sources = [path for path in sorted((root / "App/Sources").rglob("*.swift"))
            if path.stem != "AskyApp"]
-command = ["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6", "-D", "DEBUG",
+command = ["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6",
            "-sdk", sdk, "-target", platform.machine() + "-apple-macos14.0", "-I", str(products)]
+if "--status-menu" not in sys.argv or "--release-menu" not in sys.argv:
+    command += ["-D", "DEBUG"]
 command += ["-external-plugin-path", "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins#/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/bin/swift-plugin-server"]
 maps = derived_data / "Build/Intermediates.noindex/GeneratedModuleMaps"
 for path in sorted(maps.glob("*.modulemap")):
@@ -93,12 +95,15 @@ if "--form-polish" in sys.argv and not (root / "App/Resources/de.lproj").is_dir(
                        "模型": "Modell", "思考强度": "Denkaufwand"}, strings)
 # Refresh the bundle signature after replacing its executable and resources.
 subprocess.run(["codesign", "--force", "--sign", "-", str(bundle.parent)], check=True)
-if "--settings-interactions" in sys.argv:
+if "--settings-interactions" in sys.argv or "--status-menu" in sys.argv:
     with tempfile.TemporaryDirectory(prefix="asky-settings-ui-") as home:
         environment.update(HOME=home, ASKY_ISOLATED_CREDENTIALS="1", CFFIXED_USER_HOME=home, TMPDIR=home + "/", XDG_CACHE_HOME=home,
                            SWIFT_BACKTRACE="enable=no")
         subprocess.run([str(executable), *sys.argv[1:], "-AppleLanguages", "(zh-Hans)"],
                        env=environment, cwd=home, check=True, timeout=900)
+    if "--status-menu" in sys.argv and "--release-menu" not in sys.argv:
+        # Recompile the actual delegate without DEBUG, keeping the instrumented dependencies.
+        subprocess.run([sys.executable, *sys.argv, "--release-menu"], check=True)
 elif any(flag in sys.argv for flag in ("--model-check-only", "--dialog-surfaces", "--permission-rows", "--cell-layout", "--toast", "--architecture", "--module-title-collapse", "--command-rows")):
     with tempfile.TemporaryDirectory(prefix="asky-settings-rows-") as home:
         environment.update(HOME=home, ASKY_ISOLATED_CREDENTIALS="1", CFFIXED_USER_HOME=home, TMPDIR=home + "/",

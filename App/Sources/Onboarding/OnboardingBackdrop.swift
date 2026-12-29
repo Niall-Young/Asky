@@ -1,4 +1,3 @@
-#if DEBUG
 import MetalKit
 import SwiftUI
 
@@ -168,4 +167,3 @@ struct OnboardingMetal: Sendable {
     }
     """
 }
-#endif

@@ -19,10 +19,8 @@ extension NSWindow {
 @MainActor
 class SettingsEditingWindow: NSWindow {
     var onFocusSearch: (() -> Void)?
-    #if DEBUG
     var onReturn: (() -> Void)?
     var routesRecorderClicks = false
-    #endif
 
     override var canBecomeKey: Bool {
         super.canBecomeKey && WindowPresentation.allowsAutomaticKeyPromotion(for: self)
@@ -32,7 +30,6 @@ class SettingsEditingWindow: NSWindow {
         super.canBecomeMain && WindowPresentation.allowsAutomaticKeyPromotion(for: self)
     }
 
-    #if DEBUG
     private static let interactiveAccessibilityRoles: Set<NSAccessibility.Role> = [
         .button, .checkBox, .popUpButton, .radioButton, .textField, .textArea, .comboBox, .slider, .menuButton,
     ]
@@ -57,7 +54,6 @@ class SettingsEditingWindow: NSWindow {
               !hasFocusedInteractiveResponder else { return false }
         return true
     }
-    #endif
 
     override func performClose(_ sender: Any?) {
         if delegate?.windowShouldClose?(self) ?? true {
@@ -86,21 +82,17 @@ class SettingsEditingWindow: NSWindow {
             return
         }
         if FormKeyLoop.handle(event, in: self) { return }
-        #if DEBUG
         if canDispatchReturn(for: event) {
             if !event.isARepeat { onReturn?() }
             return
         }
-        #endif
         if event.type == .leftMouseDown {
-            #if DEBUG
             // Deliver the tour's first click directly, just like recorder key events.
             if routesRecorderClicks, let contentView, let parent = contentView.superview,
                let recorder = contentView.hitTest(parent.convert(event.locationInWindow, from: nil)) as? HotKeyRecorderField {
                 recorder.mouseDown(with: event)
                 return
             }
-            #endif
             if let recorder = firstResponder as? HotKeyRecorderField,
                !recorder.bounds.contains(recorder.convert(event.locationInWindow, from: nil)) {
                 makeFirstResponder(nil)

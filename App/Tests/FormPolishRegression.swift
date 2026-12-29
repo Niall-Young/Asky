@@ -1057,7 +1057,8 @@ extension ScriptCommandsRegression {
                 anchor.openMenu()
                 guard let overlay = SettingsMoreMenuPresenter.shared.activeOverlay,
                       overlay.model.entries.compactMap(\.title) == anchor.itemTitles else { fatalError("Menu mismatch") }
-                precondition(overlay.model.entries.allSatisfy(\.isSelectable))
+                precondition(overlay.model.entries.map(\.isSelectable) == [true, false, true])
+                guard case .divider = overlay.model.entries[1].kind else { fatalError("Missing record action divider") }
                 let expanded = try await snapshot(page)
                 // Pair each full page with the expanded menu detail from the same window.
                 let top = min(expanded.size.height - 204, floor(menu.midY - 118))

@@ -1,4 +1,5 @@
 import AppKit
+import LocalStore
 import os
 import ToolService
 
@@ -10,6 +11,7 @@ enum StatusMenuRegression {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
+        precondition(app.keychain.isIsolated && OnboardingLaunch.pending() == nil)
         let queries = OSAllocatedUnfairLock(initialState: 0)
         let login = LaunchAtLoginModel(query: {
             precondition(!Thread.isMainThread)
@@ -51,15 +53,20 @@ enum StatusMenuRegression {
         }
 
         delegate.menuNeedsUpdate(menu)
-        check(menu, [
+        var expected = [
             ("打开启动器", "openLauncher"), ("搜索窗口", "openWindowSearch"),
             ("剪贴板历史", "openClipboard"), ("AI 对话", "openAgent"), ("", ""),
             ("记录剪贴板历史", "toggleClipboardRecording"), ("允许 AI 搜索公开网页", "toggleWebSearch"),
             ("主动提醒", "toggleProactiveReminders"), ("AI 审批模式", ""), ("外观", ""),
-            ("登录时启动", "toggleLaunchAtLogin:"), ("预览提醒卡片", "previewReminderBanner"),
-            ("预览欢迎引导", "previewOnboarding"), ("", ""), ("设置…", "openSettings"),
-            ("", ""), ("退出 Asky", "terminate:")
-        ])
+            ("登录时启动", "toggleLaunchAtLogin:")
+        ]
+        #if DEBUG
+        expected += [("预览提醒卡片", "previewReminderBanner"), ("预览欢迎引导", "previewOnboarding")]
+        #else
+        precondition(!delegate.responds(to: NSSelectorFromString("previewOnboarding")))
+        #endif
+        expected += [("", ""), ("设置…", "openSettings"), ("", ""), ("退出 Asky", "terminate:")]
+        check(menu, expected)
         let items = menu.items
         let approval = items[8].submenu!
         let appearance = items[9].submenu!
@@ -76,8 +83,9 @@ enum StatusMenuRegression {
             ("搜索笔记", "searchNotesFromStatusBar"), ("", ""), ("设置…", "openNotepadSettingsFromStatusBar"),
             ("隐藏菜单栏图标", "hideNotepadStatusItem")
         ])
-        precondition(items[14].keyEquivalent == "," && items[14].keyEquivalentModifierMask == .command)
-        precondition(items[16].keyEquivalent == "q" && items[16].keyEquivalentModifierMask == .command)
+        let settings = items[items.count - 3]
+        precondition(settings.keyEquivalent == "," && settings.keyEquivalentModifierMask == .command)
+        precondition(items.last?.keyEquivalent == "q" && items.last?.keyEquivalentModifierMask == .command)
         for (item, shortcut) in zip(items, [app.preferences.launcherHotKey, app.preferences.windowSearchHotKey,
                                           app.preferences.clipboardHotKey, app.preferences.agentHotKey]) {
             precondition(item.keyEquivalent == shortcut.menuKeyEquivalent && item.keyEquivalentModifierMask == shortcut.modifierFlags)
@@ -169,6 +177,7 @@ enum StatusMenuRegression {
         precondition(items[8].submenu === approval && items[9].submenu === appearance)
         precondition(queries.withLock { $0 } == 1)
         precondition(!NSApp.isActive)
-        print("PASS status menus, shortcuts and four memory pressure notifications")
+        precondition(Keychain.systemOperationCount == 0)
+        print("PASS status menus, shortcuts and four memory pressure notifications, system Keychain operations=0")
     }
 }

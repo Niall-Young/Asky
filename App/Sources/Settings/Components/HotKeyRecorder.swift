@@ -260,11 +260,9 @@ final class HotKeyRecorderField: NSView {
     private let popoverState = HotKeyRecorderPopoverState()
     private(set) var popover: NSPopover?
 
-    #if DEBUG
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         (window as? SettingsEditingWindow)?.routesRecorderClicks == true || super.acceptsFirstMouse(for: event)
     }
-    #endif
 
     override var acceptsFirstResponder: Bool { true }
     override var isFlipped: Bool { true }

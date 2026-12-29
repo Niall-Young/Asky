@@ -185,9 +185,11 @@ brew audit --cask niall-young/asky/asky
 
 `audit` 使用已添加的 tap 中的文件；验证未推送改动时，先将待验证版本放入独立的本地 tap。应用有内置更新，因此 Cask 声明 `auto_updates true`，主动通过 brew 升级需使用 `--greedy`。普通卸载仅移除应用，不清除用户数据。
 
-### 欢迎引导预览
+### 首次启动与欢迎引导
 
-在 Debug 版中，点击菜单栏的 Asky 图标，选择「预览欢迎引导」。关闭后再打开会从欢迎页开始。引导不会随启动自动弹出。修改快捷键、登录项、AI 配置或导入备份会影响实际设置。Release 不包含此入口。
+Release 和 Debug 均在全新安装首次启动时展示五步引导。创建 `AppModel` 前检查已有数据库和应用偏好，升级用户自动跳过。完成、关闭或成功导入后，`hasCompletedOnboarding` 会写入本机偏好。中途退出后，下次启动仍会显示引导。测试和离屏回归不会触发自动展示。
+
+仅 Debug 版提供菜单栏「预览欢迎引导」。预览从欢迎页开始，修改快捷键、登录项、AI 配置或导入备份会影响实际设置。`--status-menu` 回归分别在定义和未定义 `DEBUG` 时编译应用委托，验证菜单项和操作。
 
 ### 通知预览
 
@@ -378,9 +380,11 @@ brew audit --cask niall-young/asky/asky
 
 `audit` reads the file in the installed tap. To validate unpublished changes, first place the candidate in a separate local tap. Since the app has a built-in updater, the cask declares `auto_updates true`; explicit brew upgrades require `--greedy`. Normal uninstall removes the app and preserves user data.
 
-### Welcome Tour Preview
+### First Launch and the Welcome Tour
 
-In Debug, click the Asky menu bar icon and choose **Preview Welcome Tour**. Closing and reopening the tour starts it from the welcome screen. It never opens automatically at launch. Changes to shortcuts, login items and AI connections, as well as backup imports, affect your actual settings. Release builds omit this menu item.
+Both Release and Debug show the five-step tour on first launch after a fresh install. Asky checks for an existing database and app preferences before creating `AppModel` so upgrades skip the tour. Finishing, closing, or successfully importing a backup sets `hasCompletedOnboarding` in local preferences. An interrupted tour opens again at the next launch. Tests and offscreen regressions skip automatic presentation.
+
+Only Debug builds offer **Preview Welcome Tour** in the menu bar. Each preview starts at the welcome screen. Changes to shortcuts, login items and AI connections, as well as backup imports, affect your actual settings. The `--status-menu` regression compiles the app delegate with and without `DEBUG` to check menu items and actions.
 
 ### Notification Preview
 

@@ -1,4 +1,3 @@
-#if DEBUG
 import AppKit
 import Contracts
 import SwiftUI
@@ -32,6 +31,7 @@ final class OnboardingFlow {
 final class OnboardingWindowController: NSObject, NSWindowDelegate {
     private let app: AppModel
     private let launcher: LauncherController
+    private let firstLaunch: OnboardingLaunch?
     private var window: SettingsEditingWindow?
     private(set) var flow = OnboardingFlow()
     var onPermissionRequest: ((SystemPermission) -> PermissionState)?
@@ -39,9 +39,10 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     private var toastPresenter: SettingsToastPresenter?
     private let entrance = OnboardingEntrance()
 
-    init(app: AppModel, launcher: LauncherController) {
+    init(app: AppModel, launcher: LauncherController, firstLaunch: OnboardingLaunch? = nil) {
         self.app = app
         self.launcher = launcher
+        self.firstLaunch = firstLaunch
     }
 
     var isOpen: Bool { window != nil }
@@ -85,7 +86,8 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         window.routesRecorderClicks = true
         window.onReturn = { [weak self] in self?.navigate(.next) }
         let view = OnboardingView(app: app, flow: flow, navigate: { [weak self] in self?.navigate($0) },
-                                  close: { [weak self] in self?.close() }, onPermissionRequest: onPermissionRequest)
+                                  close: { [weak self] in self?.close() }, completesOnImport: firstLaunch != nil,
+                                  onPermissionRequest: onPermissionRequest)
         let host = NSHostingView(rootView: view)
         host.sizingOptions = []
         // The custom header occupies the full-size window's transparent title bar.
@@ -127,6 +129,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     func windowDidBecomeKey(_ notification: Notification) { window?.level = .floating }
 
     func windowWillClose(_ notification: Notification) {
+        firstLaunch?.complete()
         entrance.finish()
         window?.makeFirstResponder(nil)
         toastPresenter = nil
@@ -150,6 +153,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
 
     private func finish() {
         guard let window else { return }
+        firstLaunch?.complete()
         entrance.finish()
         window.makeFirstResponder(nil)
         window.delegate = nil
@@ -170,6 +174,7 @@ struct OnboardingView: View {
     @State private var reviewingBackup = false
     let navigate: (OnboardingFlow.Action) -> Void
     let close: () -> Void
+    var completesOnImport = false
     var onPermissionRequest: ((SystemPermission) -> PermissionState)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
@@ -266,7 +271,8 @@ struct OnboardingView: View {
     private var footer: some View {
         HStack(spacing: 14) {
             if flow.step == .welcome {
-                BackupImportButton(app: app, listMaxHeight: Self.importListMaxHeight, reviewing: $reviewingBackup) { beginImport in
+                BackupImportButton(app: app, listMaxHeight: Self.importListMaxHeight,
+                                   reviewing: $reviewingBackup, onImported: completesOnImport ? close : nil) { beginImport in
                     Button(action: beginImport) {
                         HStack(spacing: 6) {
                             Image(mingCute: "arrow.down.to.line", size: 16).accessibilityHidden(true)
@@ -677,4 +683,3 @@ extension View {
             }
     }
 }
-#endif

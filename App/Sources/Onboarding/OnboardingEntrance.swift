@@ -1,4 +1,3 @@
-#if DEBUG
 import AppKit
 import SwiftUI
 
@@ -283,4 +282,3 @@ struct OnboardingLaunchArt: View {
         }
     }
 }
-#endif

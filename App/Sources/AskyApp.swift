@@ -74,9 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var systemActionsMenu = makeSystemActionsStatusMenu()
     private var notepadStatusItem: NSStatusItem?
     private var systemActionsStatusItem: NSStatusItem?
-    #if DEBUG
     private var onboardingWindow: OnboardingWindowController?
-    #endif
     private var settingsWindow: SettingsWindowController!
     private var pressure: MemoryPressureMonitor?
     private var appearanceObserver: AppAppearanceObserver?
@@ -153,6 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         #endif
         guard !AppInstallationPrompt.handleLaunchIfNeeded() else { return }
+        let firstLaunch = OnboardingLaunch.pending()
         do { model = try AppModel() } catch {
             if LocalStore.isCorruptionError(error),
                let recovered = Self.handleCorruptedDatabaseLaunch(error: error) {
@@ -488,6 +487,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             model.cloudSync.start()
             reminders.start()
         }
+        if let firstLaunch { showOnboarding(firstLaunch) }
         let queuedURLs = pendingExternalURLs.markReadyAndDrain()
         if !queuedURLs.isEmpty {
             Task { @MainActor [weak self] in
@@ -593,9 +593,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Silent relaunch only when nothing is open, running or waiting for the user.
     private var isQuietForUpdate: Bool {
-        #if DEBUG
         if onboardingWindow?.isOpen == true { return false }
-        #endif
         return !launcher.isVisible
             && !agentWindow.isVisible && !agentWindow.model.isRunning
             && !model.quickActionRunner.isActive
@@ -619,14 +617,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ("settingsVisible", settingsWindow?.isVisible == true ? "1" : "0"),
             ("agentVisible", agentWindow?.isVisible == true ? "1" : "0"),
         ])
-        #if DEBUG
         if let onboardingWindow, onboardingWindow.isOpen {
             windowPresentation.reopenWindow {
                 onboardingWindow.show(presentation: windowPresentation)
             }
             return false
         }
-        #endif
         if let settingsWindow, settingsWindow.isOpen {
             windowPresentation.reopenWindow {
                 settingsWindow.show(presentation: windowPresentation)
@@ -683,9 +679,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         WindowDiagnostics.shared.record("hotkey-fired", extra: [("binding", id.diagnosticName)])
         switch id {
         case .global(.launcher):
-            #if DEBUG
             if onboardingWindow?.handleLauncherHotKey() == true { return }
-            #endif
             launcher.toggle()
         case .global(.windowSearch): launcher.toggleWindowSearch()
         case .global(.clipboard): launcher.toggleClipboard()
@@ -756,9 +750,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if snippetExpander == nil {
             let expander = SnippetExpansionService()
             expander.shouldSkipFrontmostContext = { [weak self] in
-                #if DEBUG
                 if NSApp.isActive && self?.onboardingWindow?.isOpen == true { return true }
-                #endif
                 return self?.launcher.isVisible == true ||
                     (NSApp.isActive && self?.settingsWindow?.isVisible == true)
             }
@@ -1203,14 +1195,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     #if DEBUG
     @objc private func previewReminderBanner() { ReminderBannerCenter.shared.showPreview() }
 
-    @objc private func previewOnboarding() {
+    @objc private func previewOnboarding() { showOnboarding(nil) }
+    #endif
+
+    private func showOnboarding(_ firstLaunch: OnboardingLaunch?) {
         launcher.hide()
-        if onboardingWindow == nil {
-            onboardingWindow = OnboardingWindowController(app: model, launcher: launcher)
+        if onboardingWindow?.isOpen != true {
+            onboardingWindow = OnboardingWindowController(app: model, launcher: launcher, firstLaunch: firstLaunch)
         }
         onboardingWindow?.show(presentation: windowPresentation)
     }
-    #endif
+
     @objc private func selectApprovalMode(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let mode = ApprovalMode(rawValue: raw) else { return }
         model.settings.approvalMode = mode

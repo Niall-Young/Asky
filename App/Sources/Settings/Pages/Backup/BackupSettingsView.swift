@@ -133,6 +133,7 @@ struct BackupImportButton<Label: View>: View {
     var listMaxHeight: CGFloat = ConfigurationImportConfirmDialog.defaultListMaxHeight
     var raycastOnly = false
     var reviewing: Binding<Bool>?
+    var onImported: (() -> Void)?
     @State private var errorID: UUID?
     @State private var fileName = ""
     @State private var locked: RaycastArchive?
@@ -258,6 +259,7 @@ struct BackupImportButton<Label: View>: View {
                                                                       into: app, selection: importSections)
             cancelImport()
             app.settingsToast.showSuccess(result.message, duration: .seconds(5))
+            onImported?()
         } catch {
             app.settingsToast.showError(L10n.text("导入配置失败") + " " + error.localizedDescription)
         }
@@ -278,6 +280,7 @@ struct BackupImportButton<Label: View>: View {
             } else {
                 app.settingsToast.showSuccess(NSLocalizedString("配置已导入并立即生效", comment: ""))
             }
+            onImported?()
         } catch {
             app.settingsToast.showError(NSLocalizedString("导入配置失败", comment: "") + " " + error.localizedDescription)
         }

@@ -789,7 +789,6 @@ enum SolidWindowPalette {
         scheme == .dark ? gray(0x2A) : gray(0xFF)
     }
 
-    #if DEBUG
     static func onboardingCanvas(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? gray(0x0E) : .white
     }
@@ -855,7 +854,6 @@ enum SolidWindowPalette {
         LinearGradient(colors: scheme == .dark ? [gray(0x40), gray(0x1B)] : [gray(0xE6), gray(0xCE)],
                        startPoint: .top, endPoint: .bottom)
     }
-    #endif
 
     static func settingsDialogBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast) -> Color {
         if scheme == .dark && contrast == .standard { return gray(0x45) }

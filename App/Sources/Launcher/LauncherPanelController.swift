@@ -161,8 +161,8 @@ final class LauncherController {
     private let outsideClickDismissal = OutsideClickDismissal()
     #if DEBUG
     var suppressAutoDismiss = false
-    private var onboardingReveal: SurfaceSpring?
     #endif
+    private var onboardingReveal: SurfaceSpring?
     private let model: LauncherModel
     let clipboard: ClipboardController
     private var hosting: NSHostingView<AnyView>?
@@ -403,7 +403,6 @@ final class LauncherController {
         present(mode: .search(query: query), on: targetScreen)
     }
 
-    #if DEBUG
     /// Keep the tour visible during cold layout. Crossfade the two real windows
     /// without moving the search field or competing with live result resizing.
     func showSearchFromOnboarding(_ tour: NSWindow) {
@@ -433,7 +432,6 @@ final class LauncherController {
             reveal.set(1)
         }
     }
-    #endif
 
     /// Commands can share the search shell without opening a new search session.
     func showCommand(query: String? = nil) {
@@ -1077,9 +1075,7 @@ final class LauncherController {
         resizeTask?.cancel()
         resizeTask = nil
         panel.orderOut(nil)
-        #if DEBUG
         onboardingReveal?.set(1)
-        #endif
         // Commit orderOut to the window server before off-screen SwiftUI teardown
         // and frame reset so dismissing mid-expansion never freezes a partial frame.
         CATransaction.flush()
