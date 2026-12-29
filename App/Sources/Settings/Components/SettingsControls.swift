@@ -153,65 +153,46 @@ struct SettingsButton: View {
     let action: () -> Void
     var systemImage: String?
     var assetImage: String?
-    // nil means this button never loads and needs no extra space.
-    var isLoading: Bool?
+    var isLoading: Bool
     var loadingTitle: String?
     var isProminent: Bool
     var minimumWidth: CGFloat?
-    var indicatorOnlyWhenLoading: Bool
     var horizontalPadding: CGFloat
 
     init(_ title: String, systemImage: String? = nil, assetImage: String? = nil,
-         isLoading: Bool? = nil, loadingTitle: String? = nil,
+         isLoading: Bool = false, loadingTitle: String? = nil,
          isProminent: Bool = false, minimumWidth: CGFloat? = nil,
-         indicatorOnlyWhenLoading: Bool = false, horizontalPadding: CGFloat = 12, action: @escaping () -> Void) {
+         horizontalPadding: CGFloat = 12, action: @escaping () -> Void) {
         self.title = title; self.systemImage = systemImage; self.assetImage = assetImage; self.action = action
         self.isLoading = isLoading; self.loadingTitle = loadingTitle
         self.isProminent = isProminent
         self.minimumWidth = minimumWidth
-        self.indicatorOnlyWhenLoading = indicatorOnlyWhenLoading
         self.horizontalPadding = horizontalPadding
     }
 
     var body: some View {
-        let loading = isLoading == true
         let iconOnly = title.isEmpty
 
         Button(action: action) {
-            ZStack {
-                // Measure both titles without running a hidden animation or moving adjacent controls.
-                if isLoading != nil && !iconOnly && !indicatorOnlyWhenLoading {
-                    HStack(spacing: 6) {
-                        Color.clear.frame(width: 14, height: 14)
-                        Text(loadingTitle ?? title)
-                    }
-                    .hidden()
-                }
-                if indicatorOnlyWhenLoading {
-                    label.opacity(loading ? 0 : 1)
-                        .animation(.easeOut(duration: 0.1), value: loading)
-                    if loading {
-                        SettingsActivityIndicator(size: 14)
+            // Keep the resting label's intrinsic width throughout loading.
+            label
+                .opacity(isLoading ? 0 : 1)
+                .animation(.easeOut(duration: 0.1), value: isLoading)
+                .overlay {
+                    if isLoading {
+                        SettingsActivityIndicator(refresh: systemImage == "arrow.clockwise", size: iconOnly ? 13 : 14)
                             .foregroundStyle(ThemeColor.kIcon)
                     }
-                } else if loading {
-                    label.hidden()
-                    HStack(spacing: 6) {
-                        SettingsActivityIndicator(refresh: systemImage == "arrow.clockwise", size: iconOnly ? 13 : 14)
-                        if !iconOnly { Text(loadingTitle ?? title) }
-                    }
-                } else {
-                    label
                 }
-            }
-            .font(.system(size: 14))
-            .lineLimit(1)
-            .padding(.horizontal, iconOnly ? 0 : horizontalPadding)
-            .frame(minWidth: iconOnly ? 32 : minimumWidth)
-            .frame(height: SettingsMetrics.controlHeight)
+                .font(.system(size: 13))
+                .lineLimit(1)
+                .padding(.horizontal, iconOnly ? 0 : horizontalPadding)
+                .frame(minWidth: iconOnly ? SettingsMetrics.controlHeight : minimumWidth)
+                .frame(height: SettingsMetrics.controlHeight)
         }
-        .buttonStyle(SolidActionButtonStyle(prominent: isProminent))
-        .disabled(loading)
+        .buttonStyle(SolidActionButtonStyle(prominent: isProminent, settings: true))
+        .accessibilityLabel(isLoading ? loadingTitle ?? title : title)
+        .disabled(isLoading)
         .fixedSize()
     }
 
@@ -285,7 +266,7 @@ private struct SettingsListAddAccessibility: ViewModifier {
 struct SettingsFilePicker<Leading: View>: View {
     let value: String?
     var helpText: String? = nil
-    var valueColor: ThemeColor = .kText
+    var onOpen: (() -> Void)?
     let emptyButtonTitle: String
     let changeButtonTitle: String
     var buttonIdentifier: String? = nil
@@ -304,11 +285,16 @@ struct SettingsFilePicker<Leading: View>: View {
         HStack(spacing: 8) {
             if let value, !value.isEmpty {
                 leading()
-                Text(value)
-                    .foregroundStyle(valueColor)
-                    .fileNameLineLimit(1)
-                    .layoutPriority(-1)
-                    .help(helpText ?? value)
+                Group {
+                    if let onOpen {
+                        SettingsLinkButton(title: value, action: onOpen)
+                    } else {
+                        Text(value).foregroundStyle(ThemeColor.kText)
+                    }
+                }
+                .fileNameLineLimit(1)
+                .layoutPriority(-1)
+                .help(helpText ?? value)
             }
             if showsChooseButton {
                 if let buttonIdentifier {
@@ -329,7 +315,7 @@ extension SettingsFilePicker where Leading == EmptyView {
     init(
         value: String?,
         helpText: String? = nil,
-        valueColor: ThemeColor = .kText,
+        onOpen: (() -> Void)? = nil,
         emptyButtonTitle: String,
         changeButtonTitle: String = NSLocalizedString("更换…", comment: ""),
         buttonIdentifier: String? = nil,
@@ -340,7 +326,7 @@ extension SettingsFilePicker where Leading == EmptyView {
         self.init(
             value: value,
             helpText: helpText,
-            valueColor: valueColor,
+            onOpen: onOpen,
             emptyButtonTitle: emptyButtonTitle,
             changeButtonTitle: changeButtonTitle,
             buttonIdentifier: buttonIdentifier,

@@ -79,11 +79,11 @@ struct LocalAIProviderRow: View {
         if onboarding {
             onboardingContent
         } else {
-            settingsRow
+            settingsRow(installed: installed)
         }
     }
 
-    private var settingsRow: some View {
+    func settingsRow(installed: Bool) -> some View {
         HStack(spacing: SettingsMetrics.listIconSpacing) {
             SettingsIconLabel {
                 ModelProviderIcon(image: provider.providerIcon, size: SettingsMetrics.listIconSize)
@@ -110,7 +110,7 @@ struct LocalAIProviderRow: View {
                 }
             }
             if !installed || !saved.isEmpty {
-                refreshButton().settingsTrailingIcon()
+                refreshButton().settingsTrailingIcon(hasLeadingLabel: !installed)
             }
         }
     }

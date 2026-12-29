@@ -168,7 +168,8 @@ enum AboutSettingsRegression {
         precondition(check.height == 32 && repository.height == check.height && check.maxX == repository.maxX)
         precondition(ToolService.currentAppVersion == Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
         if language == "zh-Hans" {
-            precondition(check.width == 84 && repository.width == 104)
+            // Four 13 pt glyphs plus the About row's 14 pt insets and optional GitHub mark.
+            precondition(check.width == 80 && repository.width == 100)
         }
         let shown = toast.presentationCount
         precondition(element("about-check")?.accessibilityPerformPress?() == true)

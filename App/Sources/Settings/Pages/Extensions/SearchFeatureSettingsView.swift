@@ -108,7 +108,7 @@ struct SearchFeatureSettingsView: View {
                         .settingsHighlightTarget("color-format", router: app.settingsRouter)
                         .disabled(!active)
                         LabeledContent(L10n.text("取色历史")) {
-                            SettingsButton(L10n.text("清空历史")) {
+                            SettingsButton(L10n.text("清空")) {
                                 Task { await confirmClearHistory() }
                             }
                             .disabled(app.colorHistory.entries.isEmpty)

@@ -32,9 +32,11 @@ E45 keeps Settings tags rectangular with continuous corners. Use `SettingsStatus
 
 Use the same 56 pt `settingsCardRow()` height and vertical padding for all single-line Settings cells, including command rows with shortcuts and checkboxes. Let multiline rows grow with the same insets. In `SettingsIconLabel`, mark the title with `.settingsRowTitle()` so the artwork centers on its first line. Keep trailing controls centered in the row. Verify with `python3 App/Tests/run-settings-regression.py --cell-layout`.
 
-Keep labeled Settings buttons at 14 pt regular, 32 pt tall with an 8 pt continuous corner radius. Reduce excess minimum width or horizontal padding to shorten a button. Use the shared 0.75 pt secondary button border with 7% black in light mode and 10% white in dark mode.
+Keep labeled Settings row buttons at 13 pt regular, 32 pt tall with an 8 pt continuous corner radius. Size them to the resting label and horizontal padding. Center progress within that width. Use the shared 0.75 pt secondary border at 6.5% black in light mode and 9% white in dark mode, increasing to 11% and 14% on hover. Verify with `--cell-layout` and `--button-states`.
 
-For Settings external links, keep the original 14 pt MingCute `arrow.up.right` artwork. Trim transparent margins while keeping 7–8 pt of visible space between text and arrow. Use secondary gray for both and transition to the primary text color on hover. Check the About rows at native resolution in both themes with `python3 App/Tests/run-settings-regression.py --about-page`.
+When a Settings row or group identifies the data to clear, use the localized “清空” label. Keep the specific object in confirmation dialogs and leave icon-only actions intact.
+
+For Settings external links, reuse `SettingsLinkLabel` with the original 14 pt MingCute `arrow.up.right` artwork. Keep 8.5 pt of visible ink and a 7.5 pt visible gap after the text. Use secondary gray for both and transition to the primary text color on hover. Check the About rows at native resolution in both themes with `python3 App/Tests/run-settings-regression.py --about-page`.
 
 E43 keeps Settings rows and dialogs stable. Never append error text or recovery buttons beneath a control. Keep page loads, background checks, focus changes and turning switches or checkboxes off silent. When a user explicitly enables an option or invokes an action and it fails, restore the effective value and show one `app.settingsToast`.
 

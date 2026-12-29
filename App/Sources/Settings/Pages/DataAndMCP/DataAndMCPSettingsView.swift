@@ -205,7 +205,7 @@ struct DataAndMCPSettingsView: View {
         SettingsSection(NSLocalizedString("备忘录", comment: "")) {
             SettingsNavigationRow(
                 NSLocalizedString("授权的备忘录文件夹", comment: ""),
-                value: notesFoldersSummary
+                value: notesFoldersSummary, statusTone: app.settings.notesFolders.isEmpty ? .neutral : nil
             ) {
                 app.settingsRouter.dataAndMCPPath.append(.notesFolders)
             }

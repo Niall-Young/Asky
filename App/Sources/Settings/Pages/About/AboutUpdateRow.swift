@@ -58,7 +58,7 @@ struct AboutUpdateRow: View {
                 .matchedGeometryEffect(id: "action", in: action, anchor: .trailing)
             } else {
                 SettingsButton(L10n.text("检查更新"), isLoading: updater.status == .checking,
-                               indicatorOnlyWhenLoading: true, horizontalPadding: 14) {
+                               horizontalPadding: 14) {
                     if let feedbackID { toast.dismiss(id: feedbackID) }
                     #if DEBUG
                     if NSApp.currentEvent?.modifierFlags.contains(.option) == true {

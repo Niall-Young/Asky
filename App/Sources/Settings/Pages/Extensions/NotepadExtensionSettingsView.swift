@@ -38,9 +38,10 @@ struct NotepadExtensionSettingsView: View {
 
                 SettingsSection(L10n.text("笔记数据", table: .notepad)) {
                     LabeledContent(L10n.text("已保存笔记", table: .notepad)) {
-                        SettingsButton(L10n.text("清空全部笔记", table: .notepad)) {
+                        SettingsButton(L10n.text("清空")) {
                             confirmClearAllNotes()
                         }
+                        .accessibilityLabel(L10n.text("清空全部笔记", table: .notepad))
                         .disabled(noteCount == 0)
                         .accessibilityIdentifier("notepad-clear-all-button")
                     }

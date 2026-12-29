@@ -285,8 +285,7 @@ struct PermissionOverviewRow: View {
                         .accessibilityLabel(L10n.text(state.rawValue))
                         .accessibilityIdentifier("permission-status-" + permission.id)
                 } else {
-                    PermissionGrantButton(permission: permission, state: state, model: model, toast: toast,
-                                          reserveLoadingSpace: true)
+                    PermissionGrantButton(permission: permission, state: state, model: model, toast: toast)
                 }
             }
         }
@@ -319,12 +318,11 @@ private struct PermissionGrantButton: View {
     let state: PermissionState
     let model: PermissionSettingsModel
     let toast: SettingsToastModel
-    var reserveLoadingSpace = false
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let loading = model.requesting == permission
-        SettingsButton(L10n.text("去授权"), isLoading: reserveLoadingSpace || loading ? loading : nil) {
+        SettingsButton(L10n.text("去授权"), isLoading: loading) {
             grant(from: state)
         }
         .disabled(model.requesting != nil)

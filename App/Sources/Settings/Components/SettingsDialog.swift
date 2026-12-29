@@ -107,13 +107,7 @@ struct SettingsDialogLink: View {
             case .button(let loading):
                 SettingsButton(title, isLoading: loading, minimumWidth: 76, action: action)
             case .link:
-                Button(action: action) {
-                    Text(title)
-                        .foregroundStyle(disabled ? ThemeColor.kTextSubtlest : ThemeColor.kText)
-                        .frame(height: AppDialogLayout.cardButtonHeight)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.pressless)
+                SettingsLinkButton(title: title, external: false, action: action)
             }
         }
         .disabled(disabled)

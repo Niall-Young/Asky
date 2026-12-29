@@ -1028,6 +1028,11 @@ enum SolidWindowPalette {
         return scheme == .dark ? .white.opacity(0.10) : .black.opacity(0.07)
     }
 
+    static func settingsCellBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast, hovered: Bool) -> Color {
+        if contrast == .increased { return settingsButtonBorder(scheme, contrast: contrast) }
+        return scheme == .dark ? .white.opacity(hovered ? 0.14 : 0.09) : .black.opacity(hovered ? 0.11 : 0.065)
+    }
+
     static func settingsBadgeBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast) -> Color {
         if contrast == .increased { return settingsButtonBorder(scheme, contrast: contrast) }
         return scheme == .dark ? gray(0x38) : gray(0xDE)

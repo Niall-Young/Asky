@@ -1,4 +1,5 @@
 import AppKit
+import Contracts
 import LocalStore
 import SwiftUI
 import Theme
@@ -278,6 +279,100 @@ enum SettingsCellRegression {
         app.panelHotKeyStatuses.removeValue(forKey: .windowManagement)
     }
 
+    /// Compose native rows without starting a provider probe or opening a folder.
+    private static func buttonSamples(_ app: AppModel, scheme: ColorScheme, compact: Bool) -> some View {
+        func provider(_ id: LocalAIProvider, installed: Bool) -> some View {
+            LocalAIProviderRow(app: app, provider: id, result: .constant(nil))
+                .settingsRow(installed: installed).settingsCardRow()
+        }
+        return VStack(spacing: SettingsMetrics.sectionSpacing) {
+            HStack {
+                Text(L10n.text("已保存笔记", table: .notepad))
+                Spacer()
+                SettingsButton(L10n.text("清空")) {}
+            }.settingsCardRow().settingsCardSurface()
+            VStack(spacing: 0) {
+                provider(.codex, installed: true)
+                SettingsCardDivider()
+                provider(.claude, installed: true)
+                SettingsCardDivider()
+                provider(.cursor, installed: false)
+                SettingsCardDivider()
+                provider(.opencode, installed: false)
+            }.settingsCardSurface()
+            VStack(spacing: 0) {
+                HStack {
+                    Text(L10n.text("保存位置"))
+                    Spacer()
+                    SettingsOutputDirectoryPicker(directory: URL.downloadsDirectory,
+                                                  canReset: false, onChoose: { _ in }, onReset: {})
+                }.settingsCardRow()
+                SettingsCardDivider()
+                SettingsNavigationRow("GitHub", value: "@Niall-Young", isExternalLink: true, action: {}) {
+                    SettingsListGlyph(asset: "GitHubMark")
+                }.settingsCardRow()
+                if !compact {
+                    SettingsCardDivider()
+                    SettingsNavigationRow("Asky MCP", value: mcpEnabledSummary(false), statusTone: .neutral) {}
+                        .settingsCardRow()
+                }
+            }.settingsCardSurface()
+            SettingsLinkButton(title: L10n.text("阅读插件开发指南", table: .plugins)) {}
+        }
+        .font(.system(size: SettingsMetrics.rowTitleSize))
+        .foregroundStyle(ThemeColor.kText)
+        .padding(compact ? 16 : SettingsMetrics.contentHorizontalPadding)
+        .frame(width: compact ? 344 : SettingsMetrics.detailMinimumWidth)
+        .background(SolidWindowPalette.settingsWindowBackground(scheme))
+        .environment(\.colorScheme, scheme)
+    }
+
+    private static func assertButtons(_ app: AppModel) async throws {
+        for scheme in [ColorScheme.light, .dark] {
+            for title in ["清空", "连接", "去授权"] {
+                let button = SettingsButton(L10n.text(title), isLoading: false, loadingTitle: L10n.text("检查中…")) {}
+                let size = NSHostingView(rootView: button.environment(\.colorScheme, scheme)).fittingSize
+                let expected = NSHostingView(rootView: Text(L10n.text(title)).font(.system(size: 13))).fittingSize
+                precondition(size.width == expected.width + 24 && size.height == 32, "\(title): \(size)")
+                print("\(scheme) \(title) \(size)")
+            }
+            let badge = SettingsStatusBadge(title: L10n.text("未安装"))
+            let size = NSHostingView(rootView: badge.environment(\.colorScheme, scheme)).fittingSize
+            precondition(size.height == 26)
+            let row = LocalAIProviderRow(app: app, provider: .cursor, result: .constant(nil))
+                .settingsRow(installed: false).settingsCardRow().settingsCardSurface().frame(width: 344)
+            let image = try await snapshot(nil, scheme, row)
+            let mid = image.pixelsHigh / 2
+            let refreshLeft = image.pixelsWide - Int(2 * (SettingsMetrics.rowHorizontalPadding +
+                (SettingsMetrics.rowActionSize + SettingsMetrics.rowActionGlyphSize) / 2))
+            let base = image.colorAt(x: refreshLeft, y: mid)!.redComponent
+            let right = (0..<refreshLeft).last { abs(image.colorAt(x: $0, y: mid)!.redComponent - base) > 0.025 }!
+            let edges = (0..<image.pixelsHigh).filter {
+                abs(image.colorAt(x: right - 1, y: $0)!.redComponent - base) > 0.025
+            }
+            // Measure the gap to the button hit area, and compare both painted centers.
+            let refreshInk = (0..<image.pixelsHigh).filter { y in
+                (refreshLeft..<(refreshLeft + Int(SettingsMetrics.rowActionSize * 2))).contains { x in
+                    abs(image.colorAt(x: x, y: y)!.redComponent - base) > 0.1
+                }
+            }
+            let gap = CGFloat(refreshLeft - right - 1) / 2
+            let offset = CGFloat(edges.first! + edges.last! - refreshInk.first! - refreshInk.last!) / 4
+            print("\(scheme) badge \(size) gap \(gap) pt, midY delta \(offset) pt")
+            precondition(gap == 8 && offset == 0)
+        }
+        for compact in [true, false] {
+            let name = compact ? "buttons-closeup-1to1" : "clear-and-link-buttons-light-dark"
+            let image = try await snapshot(nil, .light, HStack(spacing: 0) {
+                buttonSamples(app, scheme: .light, compact: compact)
+                buttonSamples(app, scheme: .dark, compact: compact)
+            })
+            precondition(image.pixelsHigh <= 1400)
+            try image.representation(using: .png, properties: [:])!.write(
+                to: URL(filePath: "build/\(name)@2x.png"))
+        }
+    }
+
     static func main() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -286,6 +381,7 @@ enum SettingsCellRegression {
         precondition(app.keychain.isIsolated)
         app.settings.fileScopes = ["/Users/Asky"]
         app.settings.excludedDirectories.append("~/Downloads/Archive")
+        try await assertButtons(app)
         let width = SettingsMetrics.detailMinimumWidth - 2 * SettingsMetrics.contentHorizontalPadding
         let room = WindowRoom(name: "工作空间", items: [
             WindowRoomItem(bundleIdentifier: "com.apple.Safari", applicationName: "Safari", placement: .preset(.leftHalf)),

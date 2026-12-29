@@ -241,7 +241,7 @@ struct PluginExtensionSettingsView: View {
     private var emptyCatalog: some View {
         VStack(spacing: 12) {
             SearchEmptyState(title: pluginLabel("尚未安装插件"), symbol: .plugin)
-            SettingsButton(pluginLabel("阅读插件开发指南")) {
+            SettingsLinkButton(title: pluginLabel("阅读插件开发指南")) {
                 _ = ToolService.openLauncherURL(URL(string: "https://github.com/Niall-Young/Asky/blob/main/docs/plugins.md")!)
             }
             .accessibilityIdentifier("plugin-development-guide")

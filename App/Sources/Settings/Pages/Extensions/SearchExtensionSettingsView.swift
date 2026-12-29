@@ -110,7 +110,7 @@ struct CalculatorSettingsView: View {
                                 (CalculatorHistoryRetention.ninetyDays, NSLocalizedString("90 天", comment: "")),
                                 (CalculatorHistoryRetention.unlimited, NSLocalizedString("不限时间", comment: ""))
                             ]).fixedSize()
-                            SettingsButton(NSLocalizedString("清空历史", comment: "")) {
+                            SettingsButton(L10n.text("清空")) {
                                 do {
                                     try app.clearCalculatorHistory()
                                     app.settingsToast.showSuccess(NSLocalizedString("已清空计算与换算历史", comment: ""))

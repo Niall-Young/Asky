@@ -135,7 +135,8 @@ enum SettingsRegression {
                 try await assertModelDiscovery()
                 if buttonStates {
                     try await assertSettingsButtonStates()
-                    print("Settings button state regression passed")
+                    precondition(Keychain().isIsolated && Keychain.systemOperationCount == 0)
+                    print("Settings button state regression passed, system credential operations = 0")
                     exit(0)
                 }
                 try assertModelProfileCatalog()
@@ -3181,6 +3182,8 @@ enum SettingsRegression {
                 func button(_ busy: Bool) -> some View {
                     SettingsButton(title, systemImage: icon, isLoading: busy,
                                    loadingTitle: loadingTitle) {}
+                        // The dark cell fill is translucent. Measure ink against its actual card.
+                        .background(SolidWindowPalette.cardBackground(scheme))
                 }
                 let renderer = ImageRenderer(content: button(false).environment(\.colorScheme, scheme))
                 renderer.scale = 2
@@ -3198,7 +3201,10 @@ enum SettingsRegression {
                     precondition(busy.pixelsWide == 64)
                     return
                 }
-                // Require ink in both the leading icon slot and the trailing text region.
+                let natural = render(SettingsButton(title, systemImage: icon) {})
+                precondition(idle.pixelsWide == natural.pixelsWide, "Loading must not reserve extra width")
+                if title == "连接" { precondition(idle.pixelsWide == 100) }
+                // The spinner replaces the label in its existing frame.
                 let background = busy.colorAt(x: 8, y: 32)!.usingColorSpace(.deviceRGB)!.brightnessComponent
                 func hasInk(_ range: Range<Int>) -> Bool {
                     range.contains { x in
@@ -3208,7 +3214,9 @@ enum SettingsRegression {
                         }
                     }
                 }
-                precondition(hasInk(24..<52) && hasInk(64..<(busy.pixelsWide - 20)), "Missing progress or text for \(title)")
+                let mid = busy.pixelsWide / 2
+                precondition(hasInk((mid - 14)..<mid) && hasInk(mid..<(mid + 14)), "Missing progress for \(title) in \(scheme)")
+                precondition(!hasInk(8..<(mid - 16)) && !hasInk((mid + 16)..<(busy.pixelsWide - 8)))
             }
             check("重新检查", loadingTitle: "检查中…")
             check("连接", loadingTitle: "检查中…")
