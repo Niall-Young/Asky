@@ -293,6 +293,10 @@ enum ComposerModelRegression {
                     baseURL: URL(string: preset.baseURL)!, modelName: name, credentialRef: "test"))
             }
         }
+        if let index = CommandLine.arguments.firstIndex(of: "--effort-layout") {
+            try await checkEffortLayout(app: app, profiles: profiles, language: CommandLine.arguments[index + 1])
+            return
+        }
         let glm = profiles.first { $0.provider == "glm" }!
         let fixed = profiles.first { $0.provider == "openai" }!
         let deepSeek = profiles.filter { $0.provider == "deepseek" }
