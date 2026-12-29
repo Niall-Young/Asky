@@ -115,13 +115,13 @@ struct LocalAIProviderRow: View {
                 }
             }
             if !installed || !saved.isEmpty {
-                refreshButton.settingsTrailingIcon()
+                refreshButton().settingsTrailingIcon()
             }
         }
     }
 
-    private var refreshButton: some View {
-        SettingsIconButton(systemImage: "arrow.clockwise", isLoading: busy) {
+    private func refreshButton(color: Color? = nil) -> some View {
+        SettingsIconButton(systemImage: "arrow.clockwise", isLoading: busy, iconColor: color) {
             perform(.refresh)
         }
         .accessibilityLabel(NSLocalizedString(busy ? "检查中…" : "刷新", comment: ""))
@@ -154,13 +154,8 @@ struct LocalAIProviderRow: View {
                         OnboardingCapsule(.connected)
                             .help(result.plan ?? L10n.text("已连接"))
                     }
-                    // Only the light icon token has a tint. Keep the native spinner observer unflattened.
-                    let refresh = refreshButton.help(L10n.text("刷新"))
-                    if scheme == .light && !busy {
-                        refresh.grayscale(1).drawingGroup()
-                    } else {
-                        refresh
-                    }
+                    refreshButton(color: (scheme == .dark ? Color.white : .black).opacity(0.6))
+                        .help(L10n.text("刷新"))
                 }
             }
         }

@@ -99,10 +99,35 @@ extension SettingsInteractionRegression {
                     high = max(high, r)
                 }
             }
-            guard chroma <= 1, high - low > 100 else {
+            guard chroma == 0, high - low > 100 else {
                 throw Failure("\(provider.title) tile \(tile) chroma \(chroma), range \(low)...\(high)")
             }
             print("PASS \(provider.title) tile \(tile) chroma \(chroma)")
+        }
+    }
+
+    // Sample the composited canvas 8 pt inside each edge, away from rounded
+    // corners, controls and the original full-colour artwork in the content.
+    private static func checkCanvasEdges(_ image: NSBitmapImageRep, _ name: String) throws {
+        let width = image.pixelsWide, height = image.pixelsHigh
+        func check(_ x: Int, _ y: Int) throws {
+            guard let pixel = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else {
+                throw Failure("Missing canvas pixel")
+            }
+            let r = Int((pixel.redComponent * 255).rounded())
+            let g = Int((pixel.greenComponent * 255).rounded())
+            let b = Int((pixel.blueComponent * 255).rounded())
+            guard max(r, g, b) - min(r, g, b) <= 1 else {
+                throw Failure("Tinted canvas \(name) at \(x),\(y): \(r),\(g),\(b)")
+            }
+        }
+        for x in stride(from: 64, to: width - 64, by: 17) {
+            try check(x, 16)
+            try check(x, height - 17)
+        }
+        for y in stride(from: 64, to: height - 64, by: 17) {
+            try check(16, y)
+            try check(width - 17, y)
         }
     }
 
@@ -135,7 +160,7 @@ extension SettingsInteractionRegression {
                 let pixel = pixels[y * width + x]
                 let r = Int((pixel >> 16) & 255), g = Int((pixel >> 8) & 255), b = Int(pixel & 255)
                 guard max(r, g, b) - min(r, g, b) <= 1 else {
-                    throw Failure("Tinted canvas \(name) at \(x),\(y): \(r),\(g),\(b)")
+                    throw Failure("Tinted Metal texture \(name) at \(x),\(y): \(r),\(g),\(b)")
                 }
             }
         }
@@ -151,6 +176,7 @@ extension SettingsInteractionRegression {
         defer { copy.removeFromSuperview() }
         let image = try captureOffscreen(root, in: root.bounds)
         guard image.pixelsWide == width, image.pixelsHigh == height else { throw Failure("Expected 2x image") }
+        if step != nil { try checkCanvasEdges(image, name) }
         if step == .ai { try checkProviderIcons(image, root) }
         if views(SettingsDialogOverlay.self, root).isEmpty {
             for id in ["onboarding-title", "onboarding-detail"] {

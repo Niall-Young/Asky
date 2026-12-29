@@ -332,7 +332,6 @@ struct OnboardingView: View {
             }
             .frame(maxHeight: 182)
             LaunchAtLoginRow(app: app)
-                .grayscale(1)
                 .font(.system(size: 14, weight: .medium))
                 .padding(.horizontal, 18)
                 .padding(.vertical, 10)
@@ -411,9 +410,6 @@ private struct OnboardingPermissionRow: View {
             SettingsIconLabel(spacing: Self.iconSpacing) {
                 LauncherSystemArtwork.permission(permission)
                     .environment(\.launcherCommandIconScale, Self.iconSize / LauncherIconTile.size)
-                    .padding(4)
-                    .grayscale(1)
-                    .drawingGroup()
                     .frame(width: Self.iconSize, height: Self.iconSize)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
@@ -616,10 +612,7 @@ struct OnboardingCapsule: View {
                 Text(state.title).hidden()
             }
             Text(label.title)
-                .foregroundStyle(interactive ? (dark ? Color.white : ThemeColor.kText.color(for: scheme))
-                                             : ink.opacity(0.72))
-                .grayscale(1)
-                .drawingGroup()
+                .foregroundStyle(ink.opacity(interactive ? (dark ? 1 : 0.9) : 0.72))
                 .opacity(busy ? 0 : 1)
                 .overlay { if busy { SettingsActivityIndicator() } }
         }
@@ -633,7 +626,6 @@ struct OnboardingCapsule: View {
             shape.fill(fill)
                 .overlay(shape.strokeBorder(ink.opacity(contrast == .increased ? 0.5 : border),
                                             lineWidth: interactive ? 0.75 : 0.5))
-                .drawingGroup()
                 .shadow(color: .black.opacity(interactive && !dark ? 0.04 : 0), radius: 2, y: 1)
         }
         .contentShape(shape)

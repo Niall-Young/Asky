@@ -11,8 +11,6 @@ struct OnboardingLauncherPreview: View {
 
     var body: some View {
         launcher
-            .grayscale(1)
-            .drawingGroup()
             .frame(width: 632)
             .onboardingCard(radius: LauncherLayout.shellCornerRadius)
             .padding(.horizontal, 44)
