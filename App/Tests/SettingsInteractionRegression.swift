@@ -119,7 +119,10 @@ enum SettingsInteractionRegression {
         if only == nil || only == "subpages" { try await subpages(app, root) }
         if only == nil || only == "search" { try await search(app, root) }
         router.selectTab(.general)
-        if only == nil || only == "onboarding" { try await onboarding(app) }
+        if only == nil || only == "onboarding" {
+            try await onboarding(app)
+            try await onboardingMatrix(home)
+        }
         let controller = SettingsWindowController(app: app)
         controller.prewarmIfNeeded()
         guard let close = controller.window?.standardWindowButton(.closeButton) else { throw Failure("Close button") }

@@ -109,7 +109,7 @@ struct OnboardingReadyReveal: ViewModifier, Animatable {
             .opacity(opacity)
             .background(alignment: .top) {
                 if light > 0 {
-                    LinearGradient(colors: [Color.orange, .pink.opacity(0.75), .purple],
+                    LinearGradient(colors: [Color.cyan, .blue.opacity(0.75), .indigo],
                                    startPoint: .leading, endPoint: .trailing)
                         .overlay(EllipticalGradient(colors: [.white, .clear], endRadiusFraction: 0.36))
                         .mask(EllipticalGradient(colors: [.black, .black.opacity(0.54), .clear],

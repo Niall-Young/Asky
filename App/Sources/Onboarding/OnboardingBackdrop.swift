@@ -34,7 +34,7 @@ struct OnboardingBackdrop: View, Animatable {
     }
 }
 
-private struct OnboardingMetalView: NSViewRepresentable {
+struct OnboardingMetalView: NSViewRepresentable {
     let renderer: OnboardingMetal
     let parameters: SIMD4<Float>
 
@@ -117,52 +117,51 @@ struct OnboardingMetal: Sendable {
         return exp2(-x*x);
     }
 
-    // A stripe of reflected light through a curved sheet. The narrow rim
-    // disperses more than the broad reflection on the face.
-    float3 fold(float d, float slope, float phase) {
-        float k = 0.5 + 0.5*sin(phase + 2.5*slope + 3.*d);
-        float3 tint = mix(float3(0.84,0.75,0.98), float3(1,0.48,0.17), k);
-        float face = bell(d - 0.01, 0.098) * smoothstep(-0.001, 0.002, d);
-        float rim = bell(d, 0.0015)*1.7 + 0.38*bell(d, 0.008);
-        float ridge = bell(d-0.011,0.003) + 0.44*bell(d-0.059,0.03);
-        float caustic = bell(d + 0.012,0.02) * bell(slope,0.55);
-        float fresnel = 0.4 + 0.6 * bell(slope,0.82);
-        float3 reflection = (face * (1.0 + 0.085*sin(380.*d+phase*3.)) + ridge) * mix(float3(0.92),tint,0.78)
-                          + rim*tint + caustic*tint;
-        return reflection * fresnel;
+    // Reflect a pearl edge over the coloured face rather than subtracting
+    // complementary colours from white. All stops stay in the blue-violet arc.
+    float3 silk(float3 under, float3 tint, float d, float width, float strength, float dark) {
+        float u = d / width;
+        float face = smoothstep(-0.045, 0.04, u) * bell(u - 0.15, 0.62);
+        float sheen = 0.68*bell(u, 0.022) + 0.19*bell(u - 0.09, 0.062) + 0.29*bell(u - 0.55, 0.20);
+        float3 pearl = mix(float3(1.), mix(tint, float3(0.75,0.96,1.), 0.56), dark);
+        float3 sheet = mix(under, tint, strength*(0.18*bell(u,1.2) + 0.78*face));
+        return mix(sheet, pearl, saturate(sheen * strength));
     }
 
     fragment half4 fragmentMain(Raster in [[stage_in]], constant float4 &params [[buffer(0)]]) {
-        float t = params.x * 0.48 + 0.35;
-        float dark = params.y;
-        float hero = params.z;
-        float2 uv = in.uv;
-        float2 p = (uv - float2(0.5,mix(0.49,0.32,hero))) * float2(1.385,1);
-        float x = p.x, y = p.y;
-        float2 q = p;
-        q.x += 0.11*sin(5.2*y + 2.1*x + t) + 0.075*sin(3.1*x - 6.0*y - 1.3*t);
-        q.y += 0.095*sin(q.x*4.4 + 1.2*t + 1.3*y) + 0.095*cos(7.0*y - 2.6*x + t);
-        float tilt = sin(t*0.72 + 4.0*q.x);
-        float d = q.y - 0.08*cos(q.x*6.2 - t + 0.7) + q.x*0.18;
-        float e = 0.15*sin(3.8*q.x + t*0.77 + 0.8) - q.y - 0.14*q.x;
-        float3 sheen = fold(d, tilt, t*0.56 + 0.85);
-        sheen += 0.72 * fold(e, cos(5.*q.x-0.6*t), 1.42-t*0.45);
-        sheen += 0.48 * fold(d + 0.083 + 0.082*sin(3.1*x-t),sin(5.*x+t),t-0.67);
-        float3 metal = 1.-exp(-sheen * 1.4);
-        float center = smoothstep(0.04,0.43,abs(x));
-        float mask = (1.-smoothstep(0.085,0.32,abs(y))) * (0.15 + 0.85 * center) * smoothstep(0.02,0.19,uv.y);
-        float3 base = mix(float3(0.963,0.959,0.954),float3(0.057,0.057,0.057),dark);
-        float3 body = mix(1.-metal.bgr*float3(0.46,0.52,0.58), metal, dark);
-        // Keep a soft, stable reflection beneath translucent controls. Blending
-        // the two fields avoids winding the animation clock back during a slide.
-        float side = smoothstep(0.03,0.66,abs(x));
-        float h = p.y + 0.14*sin(4.6*x + params.w*1.2) + x*0.08;
-        float3 light = mix(float3(1.0,0.57,0.29),float3(0.81,0.74,0.93),smoothstep(-0.4,0.4,x));
-        float3 glint = (0.21*bell(h,0.14) + 0.12*bell(h+0.12,0.077)) * light;
-        float3 quiet = base + mix(glint - 0.235*bell(h+0.025,0.18), glint, dark) * (0.34+0.66*side);
-        float3 color = mix(quiet, mix(base, body, mask), hero);
+        float t = params.x * 0.38;
+        float dark = params.y, hero = params.z;
+        float x = in.uv.x - 0.5, y = in.uv.y;
+        float3 base = mix(mix(float3(249,250,255), float3(244,246,253), y), float3(11,13,20), dark)/255.;
+        float3 ice = mix(float3(0.37,0.81,1.), float3(0.13,0.73,0.96), dark);
+        float3 blue = mix(float3(0.41,0.57,1.), float3(0.15,0.34,0.94), dark);
+        float3 iris = mix(float3(0.67,0.50,1.), float3(0.52,0.30,0.98), dark);
+        float3 spectrum = mix(mix(ice,blue,smoothstep(-0.43,0.03,x)),iris,smoothstep(-0.08,0.4,x));
+
+        // A slow twist opens two opposing fans around the mark. Keep the
+        // lower edge of the light above the title, even at maximum travel.
+        float v = y - 0.34;
+        float a = v - 0.117*sin(7.6*x + 0.73*sin(t) + 0.34*cos(9.*x+t)) + 0.16*x + 0.042*cos(t+6.*x);
+        float b = -v + 0.118*sin(6.*x + 2.3 + 0.65*cos(t) + 0.34*sin(8.*x-t)) - 0.06*x + 0.04*sin(8.*x-t);
+        float fan = 0.126 + 0.085*cos(7.*x + t);
+        float3 ribbon = mix(base, spectrum, 0.17*bell(v,0.19));
+        ribbon = silk(ribbon, spectrum, a, fan, 0.68, dark);
+        ribbon = silk(ribbon, mix(blue,ice,0.35+0.32*sin(6.*x+t)), b, 0.18, 0.47, dark);
+        ribbon = silk(ribbon, mix(iris,spectrum,0.67), a+0.62*fan, 0.09, 0.33, dark);
+        float envelope = (1.-smoothstep(0.10,0.25,abs(v))) * (0.52 + 0.48*smoothstep(0.02,0.38,abs(x)));
+        ribbon = mix(base,ribbon,envelope*mix(0.79,0.70,dark));
+
+        // Later steps are static. The wide, softer reflection passes through
+        // the card centres, with a lower crest under the login-item switch.
+        float phase = params.w * 1.15;
+        float h = y - 0.50 - 0.12*bell(params.w-1.,0.5) - 0.102*sin(6.5*x+phase) + 0.08*x;
+        float k = y - 0.52 + 0.14*sin(5.*x - phase) - 0.08*x;
+        float3 quiet = mix(base, spectrum, (0.26*bell(h,0.19)+0.14*bell(k,0.12)) * mix(1.,0.55,dark));
+        quiet = silk(quiet, spectrum, h, 0.19, 0.12, dark);
+        float extent = (1.-smoothstep(0.27,0.61,abs(x))) * smoothstep(0.21,0.44,y);
+        quiet = mix(base,quiet,extent*(1.-smoothstep(0.68,0.94,y)));
         float grain = fract(52.982 * fract(dot(in.position.xy,float2(0.06711056,0.00583715)))) - 0.5;
-        return half4(half3(saturate(color + grain*(0.022+mask*0.076*hero))),1);
+        return half4(half3(saturate(mix(quiet, ribbon, hero) + grain*0.009)),1);
     }
     """
 }

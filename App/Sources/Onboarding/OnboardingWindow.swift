@@ -36,6 +36,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     private(set) var flow = OnboardingFlow()
     var onPermissionRequest: ((SystemPermission) -> Void)?
     var onFinish: ((NSWindow) -> Void)?
+    private var toastPresenter: SettingsToastPresenter?
     private let entrance = OnboardingEntrance()
 
     init(app: AppModel, launcher: LauncherController) {
@@ -90,7 +91,9 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         // The custom header occupies the full-size window's transparent title bar.
         host.safeAreaRegions = []
         host.frame = frame
-        window.contentView = WindowSurface.solidContentView(host, cornerRadius: OnboardingView.radius)
+        let container = WindowSurface.solidContentView(host, cornerRadius: OnboardingView.radius)
+        window.contentView = container
+        toastPresenter = SettingsToastPresenter(model: app.settingsToast, in: container, compact: true)
         WindowSurface.register(window)
         window.setContentSize(frame.size)
         window.center()
@@ -126,6 +129,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         entrance.finish()
         window?.makeFirstResponder(nil)
+        toastPresenter = nil
         window = nil
     }
 
@@ -149,6 +153,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         entrance.finish()
         window.makeFirstResponder(nil)
         window.delegate = nil
+        toastPresenter = nil
         self.window = nil
         if let onFinish { onFinish(window) }
         else { launcher.showSearchFromOnboarding(window) }
@@ -161,10 +166,13 @@ struct OnboardingView: View {
     static let importListMaxHeight: CGFloat = 120
     let app: AppModel
     let flow: OnboardingFlow
+    @State private var reviewingBackup = false
     let navigate: (OnboardingFlow.Action) -> Void
     let close: () -> Void
     var onPermissionRequest: ((SystemPermission) -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private var pageAnimation: Animation? {
         reduceMotion ? nil : .timingCurve(0.22, 0.72, 0.24, 1, duration: 0.28)
@@ -176,10 +184,10 @@ struct OnboardingView: View {
             OnboardingPages(step: flow.step, content: stepContent)
                 .animation(pageAnimation, value: flow.step)
                 .clipped()
-                .overlay(alignment: .bottom) { SettingsToastOverlay(model: app.settingsToast) }
             footer
         }
-        .opacity(flow.contentOpacity)
+        // Keep the live background but clear the mark and footer from behind the modal.
+        .opacity(reviewingBackup ? 0 : flow.contentOpacity)
         .allowsHitTesting(flow.contentOpacity == 1)
         .font(.system(size: 13))
         .foregroundStyle(ThemeColor.kText)
@@ -206,7 +214,6 @@ struct OnboardingView: View {
                     OnboardingPermissionRow(permission: .fullDiskAccess,
                         detail: L10n.text("索引桌面、文稿和下载文件夹，方便本地搜索", table: .onboarding), toast: app.settingsToast, onRequest: onPermissionRequest)
                 }
-                .padding(.horizontal, 20)
                 .onboardingCard()
             }
         case .ai: OnboardingAIView(app: app)
@@ -256,7 +263,7 @@ struct OnboardingView: View {
     private var footer: some View {
         HStack(spacing: 14) {
             if flow.step == .welcome {
-                BackupImportButton(app: app, listMaxHeight: Self.importListMaxHeight) { beginImport in
+                BackupImportButton(app: app, listMaxHeight: Self.importListMaxHeight, reviewing: $reviewingBackup) { beginImport in
                     Button(action: beginImport) {
                         HStack(spacing: 6) {
                             Image(mingCute: "arrow.down.to.line", size: 16).accessibilityHidden(true)
@@ -266,6 +273,7 @@ struct OnboardingView: View {
                         .frame(height: 38)
                     }
                     .buttonStyle(OnboardingButtonStyle())
+                    .accessibilityIdentifier("onboarding-import")
                 }
             } else {
                 Button { navigate(.back) } label: {
@@ -303,28 +311,21 @@ struct OnboardingView: View {
     }
 
     private var shortcut: some View {
-        let status = app.shortcutCoordinator.status(for: .launcher)
-        return VStack(spacing: 0) {
+        VStack(spacing: 0) {
             OnboardingTitle(title: L10n.text("设置呼出快捷键", table: .onboarding), detail: L10n.text("保留默认组合，或点击按键录制新快捷键", table: .onboarding))
             VStack(spacing: 20) {
                 OnboardingShortcutRecorder(app: app)
-                VStack(spacing: 4) {
-                    if !status.isEmpty, status != L10n.text("已注册") {
-                        Text(status).foregroundStyle(ThemeColor.kTextNegative)
-                    }
-                    Text(L10n.text("如要使用 ⌘ Space，请先在系统设置中停用 Spotlight 快捷键", table: .onboarding))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                }
-                .font(.system(size: 12))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+                    .help(app.hotKeyStatus)
+                Text(L10n.text("如要使用 ⌘ Space，请先在系统设置中停用 Spotlight 快捷键", table: .onboarding))
+                    .foregroundStyle(SolidWindowPalette.onboardingDetail(scheme, contrast: contrast))
+                    .font(.system(size: 12))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxHeight: 182)
             LaunchAtLoginRow(app: app)
                 .font(.system(size: 14, weight: .medium))
-                .padding(.horizontal, 18)
-                .padding(.vertical, 10)
-                .frame(minHeight: 54)
+                .settingsCardRow()
                 .onboardingCard(radius: 17)
         }
     }
@@ -382,9 +383,7 @@ private struct OnboardingPages<Content: View>: View, Animatable {
 }
 
 private struct OnboardingPermissionRow: View {
-    private static let iconSize: CGFloat = 26
-    private static let iconSpacing: CGFloat = 12
-    static let textInset = iconSize + iconSpacing
+    static let textInset = SettingsMetrics.rowHorizontalPadding + SettingsMetrics.listTextInset
 
     let permission: SystemPermission
     let detail: String
@@ -395,11 +394,9 @@ private struct OnboardingPermissionRow: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            SettingsIconLabel(spacing: Self.iconSpacing) {
+            SettingsIconLabel(spacing: SettingsMetrics.listIconSpacing) {
                 LauncherSystemArtwork.permission(permission)
-                    .environment(\.launcherCommandIconScale, Self.iconSize / LauncherIconTile.size)
-                    .frame(width: Self.iconSize, height: Self.iconSize)
-                    .accessibilityHidden(true)
+                    .settingsListIcon()
                 VStack(alignment: .leading, spacing: 4) {
                     Text(permission.title).font(.system(size: 15, weight: .semibold))
                         .settingsRowTitle()
@@ -429,7 +426,7 @@ private struct OnboardingPermissionRow: View {
                 SettingsActivityIndicator()
             }
         }
-        .padding(.vertical, 16)
+        .settingsCardRow()
         .onPermissionRefresh(poll: permission != .fullDiskAccess) {
             if onRequest != nil { model.states[permission] = .denied }
             else { await model.refresh([permission]) }
@@ -442,23 +439,21 @@ private struct OnboardingAIView: View {
     @State private var editing = false
 
     var body: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 28) {
             OnboardingTitle(title: L10n.text("连接 AI", table: .onboarding), detail: L10n.text("无需连接 AI，也能使用本地搜索和剪贴板", table: .onboarding))
             AskyScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 2), spacing: 12) {
                     ForEach(LocalAIProvider.allCases, id: \.self) { provider in
                         LocalAIProviderRow(app: app, provider: provider,
                                            result: $app.localCatalogs[provider], onboarding: true)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .frame(minHeight: 82)
+                            .settingsCardRow()
                             .onboardingCard()
                     }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 14)
             }
-            .frame(width: 656, height: 204)
+            .frame(width: 656, height: 160)
             Button { editing = true } label: {
                 HStack(spacing: 6) {
                     Image(mingCute: "plus", size: 15)
@@ -494,11 +489,13 @@ struct OnboardingTitle: View {
                 .foregroundStyle(SolidWindowPalette.onboardingTitle(scheme, contrast: contrast))
                 .lineLimit(1).minimumScaleFactor(0.72)
                 .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("onboarding-title")
             if let detail {
                 Text(detail)
                     .font(.system(size: hero ? 16 : 14))
                     .foregroundStyle(SolidWindowPalette.onboardingDetail(scheme, contrast: contrast))
                     .frame(minHeight: 21)
+                    .accessibilityIdentifier("onboarding-detail")
             }
         }
         .multilineTextAlignment(.center)
@@ -514,13 +511,17 @@ struct OnboardingButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let light = prominent == (scheme == .dark)
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let shape = Capsule()
         return configuration.label
             .foregroundStyle(light ? Color.black : .white)
             .background {
-                shape.fill(SolidWindowPalette.onboardingButton(light: light, prominent: prominent))
-                    .shadow(color: .black.opacity(prominent ? 0.10 : 0.06), radius: 2, y: 1)
-                    .overlay(shape.strokeBorder(light ? .black.opacity(0.12) : .white.opacity(0.14), lineWidth: 1))
+                if prominent {
+                    shape.fill(SolidWindowPalette.onboardingButton(light: light))
+                        .shadow(color: .indigo.opacity(0.08), radius: 6, y: 2)
+                        .overlay(shape.strokeBorder(.white.opacity(0.22), lineWidth: 1))
+                } else {
+                    OnboardingGlass(shape: shape)
+                }
             }
             .contentShape(shape)
             .brightness(hovered ? (light ? -0.04 : 0.06) : 0)
@@ -559,31 +560,39 @@ struct OnboardingAction: View {
     }
 }
 
-private struct OnboardingCard: ViewModifier {
+private struct OnboardingGlass<Shape: InsettableShape>: View {
+    let shape: Shape
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
-    let radius: CGFloat
 
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let dark = scheme == .dark
+    var body: some View {
         let opaque = reduceTransparency || contrast == .increased
-        content.background {
-            shape.fill(SolidWindowPalette.onboardingPanel(scheme, opaque: opaque))
-                .shadow(color: .black.opacity(dark ? 0.15 : 0.07), radius: 12, y: 7)
-                .shadow(color: .black.opacity(0.10), radius: 1, y: 1)
-        }
-        .overlay {
-            shape.strokeBorder(SolidWindowPalette.onboardingRim(scheme, contrast: contrast), lineWidth: 1)
-                .allowsHitTesting(false)
-        }
+        let shadow = SolidWindowPalette.onboardingShadow(scheme)
+        shape.fill(SolidWindowPalette.onboardingPanel(scheme))
+            .background {
+                if !opaque, SurfaceCompatibility.useLegacyMaterial {
+                    shape.fill(.ultraThinMaterial).opacity(scheme == .dark ? 0.44 : 0.38)
+                } else {
+                    Color.clear.nativeGlassBackground(in: shape, clear: true, followsLiquidGlassSetting: true)
+                }
+            }
+            .overlay {
+                if !opaque {
+                    shape.strokeBorder(SolidWindowPalette.onboardingRim(scheme), lineWidth: 0.75)
+                }
+            }
+            .shadow(color: shadow, radius: 10, y: 4)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
 extension View {
     func onboardingCard(radius: CGFloat = 21) -> some View {
-        modifier(OnboardingCard(radius: radius))
+        background {
+            OnboardingGlass(shape: RoundedRectangle(cornerRadius: radius, style: .continuous))
+        }
     }
 
     func onboardingIcon(accent: BrandColor? = nil) -> some View {

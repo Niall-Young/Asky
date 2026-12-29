@@ -1,0 +1,251 @@
+import AppKit
+import Contracts
+import DirectActions
+import LocalStore
+import MetalKit
+import ToolService
+
+extension SettingsInteractionRegression {
+    static func onboardingMatrix(_ home: URL) async throws {
+        let original = SurfaceCompatibility.state.liquidGlassEnabled
+        defer {
+            SurfaceCompatibility.state.liquidGlassEnabled = original
+            SettingsFileSelectionFixture.url = nil
+        }
+        for glass in [true, false] {
+            for style in ["light", "dark"] {
+                let name = style + (glass ? "-glass" : "-material")
+                let app = try AppModel(root: home.appending(path: name))
+                guard app.keychain.isIsolated, !app.cloudSync.preferences.isEnabled else { throw Failure("Isolation") }
+                app.preferences.appearance = style
+                app.hotKeyStatus = L10n.text("已注册")
+                SurfaceCompatibility.state.liquidGlassEnabled = glass
+                let launcher = LauncherController(model: LauncherModel(app: app, searchProviders: []))
+                let controller = OnboardingWindowController(app: app, launcher: launcher)
+                controller.onPermissionRequest = { _ in }
+                let window = controller.makeWindow()
+                defer { controller.close() }
+                window.appearance = NSAppearance(named: style == "dark" ? .darkAqua : .aqua)
+                let root = window.contentView!
+                root.layoutSubtreeIfNeeded()
+                for step in OnboardingFlow.Step.allCases {
+                    if step != .welcome { try await click("onboarding-next", root) }
+                    try await pause(step == .ready ? 1250 : 500)
+                    guard controller.flow.step == step, SurfaceCompatibility.state.liquidGlassEnabled == glass,
+                          root.bounds.size == CGSize(width: 720, height: 520) else { throw Failure(name) }
+                    var controls = ["onboarding-title", "onboarding-detail", "onboarding-close", "onboarding-next",
+                                    step == .welcome ? "onboarding-import" : "onboarding-back"]
+                    switch step {
+                    case .shortcut: controls.append("settings-launch-at-login")
+                    case .permissions: controls += ["onboarding-accessibility", "onboarding-full-disk"]
+                    case .ai: controls.append("onboarding-add-provider")
+                    default: break
+                    }
+                    for id in controls {
+                        guard let control = element(id, root) as AnyObject?,
+                              let frame = control.accessibilityFrame?(), !frame.isEmpty,
+                              root.bounds.contains(window.convertFromScreen(frame)) else { throw Failure("Clipped " + id) }
+                    }
+                    try await onboardingCapture(root, name + "-\(step.rawValue + 1)")
+                }
+                if glass {
+                    for _ in 0..<4 { try await click("onboarding-back", root) }
+                    try await pause(500)
+                    try await onboardingImport(app, root, name)
+                }
+                print("PASS onboarding \(name) five steps")
+            }
+        }
+    }
+
+    // cacheDisplay omits CAMetalLayer drawables. Use the mounted surface's
+    // production pipeline and uniforms to render the same frame to a 2x texture.
+    private static func onboardingCapture(_ root: NSView, _ name: String) async throws {
+        guard !NSApp.isActive, root.window?.isVisible == false,
+              let surface = views(OnboardingMetalView.Surface.self, root).first,
+              let renderer = surface.renderer, surface.bounds.size == root.bounds.size else { throw Failure("Metal surface " + name) }
+        let width = Int(root.bounds.width * 2), height = Int(root.bounds.height * 2)
+        let spec = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        spec.usage = .renderTarget
+        spec.storageMode = .shared
+        guard let texture = renderer.pipeline.device.makeTexture(descriptor: spec) else { throw Failure("Texture") }
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = texture
+        pass.colorAttachments[0].storeAction = .store
+        var parameters = surface.parameters
+        parameters.x = 0
+        guard let command = renderer.encode(pass: pass, parameters: parameters) else { throw Failure("Metal encode") }
+        await withCheckedContinuation { continuation in
+            command.addCompletedHandler { _ in continuation.resume() }
+            command.commit()
+        }
+        guard command.status == .completed else { throw Failure("Metal completion") }
+        var pixels = [UInt32](repeating: 0, count: width * height)
+        texture.getBytes(&pixels, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        let data = pixels.withUnsafeBytes { Data($0) }
+        let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+        let frame = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                            bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            bitmapInfo: CGBitmapInfo(rawValue: info), provider: CGDataProvider(data: data as CFData)!,
+                            decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
+        let copy = NSImageView(frame: surface.bounds)
+        copy.image = NSImage(cgImage: frame, size: surface.bounds.size)
+        surface.addSubview(copy)
+        defer { copy.removeFromSuperview() }
+        let image = try captureOffscreen(root, in: root.bounds)
+        guard image.pixelsWide == width, image.pixelsHigh == height else { throw Failure("Expected 2x image") }
+        if views(SettingsDialogOverlay.self, root).isEmpty {
+            for id in ["onboarding-title", "onboarding-detail"] {
+                guard let text = element(id, root) as AnyObject?, let screenFrame = text.accessibilityFrame?(),
+                      let rect = root.window?.convertFromScreen(screenFrame) else { throw Failure(id) }
+                try checkTextContrast(image, in: rect, name: name + " " + id)
+            }
+        }
+        if let path = ProcessInfo.processInfo.environment["ASKY_ONBOARDING_IMAGES"] {
+            try image.representation(using: .png, properties: [:])!.write(to: URL(filePath: path).appending(path: name + ".png"))
+        }
+    }
+
+    // Sample the interior of the actual accessibility frame, with the bitmap's
+    // top-left origin. Percentiles ignore isolated antialiasing and grain.
+    private static func checkTextContrast(_ image: NSBitmapImageRep, in rect: CGRect, name: String) throws {
+        func linear(_ component: CGFloat) -> CGFloat {
+            component < 0.04045 ? component / 12.92 : pow((component + 0.055) / 1.055, 2.4)
+        }
+        var samples = [CGFloat]()
+        for y in stride(from: Int(rect.minY * 2), to: Int(rect.maxY * 2), by: 2) {
+            for x in stride(from: Int(rect.minX * 2), to: Int(rect.maxX * 2), by: 2) {
+                guard let color = image.colorAt(x: x, y: image.pixelsHigh - y - 1)?.usingColorSpace(.sRGB) else { continue }
+                samples.append(0.2126 * linear(color.redComponent) + 0.7152 * linear(color.greenComponent)
+                               + 0.0722 * linear(color.blueComponent))
+            }
+        }
+        guard samples.count > 100 else { throw Failure("Missing text " + name) }
+        samples.sort()
+        let tail = samples.count / 100
+        let ratio = (samples[samples.count - tail - 1] + 0.05) / (samples[tail] + 0.05)
+        guard ratio >= 4.5 else { throw Failure("Contrast \(name) \(ratio) at \(rect)") }
+    }
+
+    private static func onboardingImport(_ app: AppModel, _ root: NSView, _ name: String) async throws {
+        let folder = app.store.root
+        let archive = folder.appending(path: "Raycast.rayconfig")
+        try RaycastFixture.archive().write(to: archive)
+        let toast = app.settingsToast
+        func select(_ url: URL) async throws {
+            SettingsFileSelectionFixture.url = url
+            try await click("onboarding-import", root)
+            try await wait("Onboarding dialog") { !views(SettingsDialogOverlay.self, root).isEmpty }
+        }
+        func dialog() throws -> SettingsDialogOverlay {
+            root.layoutSubtreeIfNeeded()
+            guard let overlay = views(SettingsDialogOverlay.self, root).first, overlay.window === root.window
+                else { throw Failure("Missing onboarding dialog") }
+            guard overlay.bounds.contains(overlay.card.frame) else {
+                throw Failure("Onboarding dialog \(overlay.card.frame) outside \(overlay.bounds)")
+            }
+            return overlay
+        }
+        func confirm() throws {
+            guard let button = views(NSButton.self, try dialog()).first(where: { $0.keyEquivalent == "\r" && $0.isEnabled })
+                else { throw Failure("Import action") }
+            button.performClick(nil)
+        }
+        func cancel() async throws {
+            try await click("settings-dialog-close", root)
+            try await wait("Cancelled preview") { views(SettingsDialogOverlay.self, root).isEmpty }
+        }
+        func unlock(_ password: String) async throws {
+            try await wait("Password field") { views(NSSecureTextField.self, root).first?.currentEditor() != nil }
+            guard let field = views(NSSecureTextField.self, try dialog()).first,
+                  let editor = field.currentEditor() as? NSTextView else { throw Failure("Password editor") }
+            editor.insertText(password, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+            try await pause(60)
+            let count = toast.presentationCount
+            try confirm()
+            for _ in 0..<600 {
+                if password == RaycastFixture.password {
+                    if element("backup-section-snippets", root) != nil, views(NSSecureTextField.self, root).isEmpty { return }
+                } else if toast.presentationCount > count, toast.current?.kind == .error { return }
+                try await pause(50)
+            }
+            throw Failure("Onboarding unlock timeout")
+        }
+        func commit() async throws {
+            try confirm()
+            try await wait("Restore success") {
+                views(SettingsDialogOverlay.self, root).isEmpty && toast.current?.kind == .success
+            }
+            try await pause(350)
+            guard let probe = element("settings-status-toast-surface", root) as? NSView,
+                  abs(probe.bounds.height - 40) < 0.5 else { throw Failure("40 pt import feedback") }
+            toast.dismiss()
+        }
+        let baseline = app.preferences
+        try await select(archive)
+        try await pause(200)
+        try await onboardingCapture(root, name + "-6")
+        try await cancel()
+        guard toast.current == nil, app.preferences == baseline, app.snippets.isEmpty else { throw Failure("Cancel unlock") }
+        try await select(archive)
+        try await unlock("incorrect")
+        // The presenter mounts its hosting view on the next main-actor turn.
+        let passwordDialog = try dialog()
+        try await wait("Password feedback above the dialog") {
+            root.subviews.last !== passwordDialog && element("settings-status-toast-surface", root) != nil
+        }
+        guard toast.current?.message == L10n.text("密码错误或文件已损坏"),
+              app.preferences == baseline, app.snippets.isEmpty else { throw Failure("Wrong password") }
+        try await unlock(RaycastFixture.password)
+        try await pause(450)
+        try await onboardingCapture(root, name + "-7")
+        let review = try dialog()
+        for section in ["clipboard", "snippets", "quicklinks", "commands"] {
+            guard let item = element("backup-section-" + section, review) as AnyObject?,
+                  let frame = item.accessibilityFrame?(), !frame.isEmpty,
+                  let rect = root.window?.convertFromScreen(frame), review.card.frame.contains(rect)
+            else { throw Failure("Clipped section " + section) }
+        }
+        try await cancel()
+        guard app.preferences == baseline, app.snippets.isEmpty, toast.current == nil else { throw Failure("Cancelled restore") }
+        try await select(archive)
+        try await unlock(RaycastFixture.password)
+        try await click("backup-section-commands", root)
+        try await commit()
+        guard app.snippets.count == 2, app.preferences.quicklinks.first?.keyword == "rql",
+              app.preferences.commandKeywords == baseline.commandKeywords,
+              ClipboardStore(app.store).recent(limit: 10).isEmpty else { throw Failure("Selected Raycast sections") }
+
+        let file = folder.appending(path: "Asky.json")
+        let source = try AppModel(root: folder.appending(path: "source"))
+        guard source.keychain.isIsolated else { throw Failure("Backup source isolation") }
+        source.upsertSnippet(Snippet(name: "Native", content: "Imported"))
+        try ConfigurationBackupService.exportToFile(url: file, from: source, sections: [.snippets])
+        try await select(file)
+        try await wait("Native section") { element("backup-section-snippets", root) != nil }
+        try await commit()
+        guard app.snippets.map(\.name) == ["Native"] else { throw Failure("Native restore") }
+
+        for (section, json) in [
+            ("snippets", #"[{"name":"Plain","text":"Standalone"}]"#),
+            ("quicklinks", #"[{"name":"Docs","link":"https://example.org/docs"}]"#)
+        ] {
+            let url = folder.appending(path: section + ".json")
+            try Data(json.utf8).write(to: url)
+            try await select(url)
+            try await wait(section) { element("backup-section-" + section, root) != nil }
+            try await commit()
+        }
+        guard app.snippets.contains(where: { $0.name == "Plain" }),
+              app.preferences.quicklinks.contains(where: { $0.name == "Docs" }) else { throw Failure("Standalone JSON") }
+        let newer = #"{"schemaVersion":999,"snippets":[{"name":"Invalid","text":"Not a standalone export"}]}"#
+        try Data(newer.utf8).write(to: file)
+        SettingsFileSelectionFixture.url = file
+        try await click("onboarding-import", root)
+        try await wait("Reject unsupported backup") { toast.current?.kind == .error }
+        guard views(SettingsDialogOverlay.self, root).isEmpty,
+              !app.snippets.contains(where: { $0.name == "Invalid" }) else { throw Failure("Backup fallback") }
+        toast.dismiss()
+        print("PASS onboarding native backup, Raycast retry, cancel, selection, standalone JSON and 40 pt toast")
+    }
+}

@@ -375,6 +375,7 @@ struct ClipboardStatusToast: View {
 /// spans both sidebar and detail panes without obscuring headers or controls.
 struct SettingsToastOverlay: View {
     let model: SettingsToastModel
+    var compact = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -390,7 +391,8 @@ struct SettingsToastOverlay: View {
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("settings-status-toast")
                     .padding(.top, 20)
-                    .padding(.bottom, 24)
+                    // Leave the tour's two footer actions clear even for a long import summary.
+                    .padding(.bottom, compact ? 90 : 24)
                     .padding(.horizontal, 48)
                     .transition(
                         reduceMotion
@@ -421,5 +423,67 @@ private struct SettingsToastFrameProbe: NSViewRepresentable {
 
     private final class PassiveProbeView: NSView {
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+}
+
+/// Keep feedback above SettingsDialogOverlay even when the presenting button is behind it.
+@MainActor
+final class SettingsToastPresenter {
+    private let model: SettingsToastModel
+    private weak var view: NSView?
+    private let compact: Bool
+    private var toastOverlay: ToastActionHostingView<SettingsToastOverlay>?
+    private var toastDetachTask: Task<Void, Never>?
+
+    init(model: SettingsToastModel, in view: NSView, compact: Bool = false) {
+        self.model = model
+        self.view = view
+        self.compact = compact
+        observeToastState()
+    }
+
+    private func observeToastState() {
+        let hasToast = withObservationTracking {
+            model.current != nil
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.observeToastState()
+            }
+        }
+        syncToastOverlay(hasToast: hasToast)
+    }
+
+    private func syncToastOverlay(hasToast: Bool) {
+        guard let view else { return }
+        if hasToast {
+            toastDetachTask?.cancel()
+            toastDetachTask = nil
+            if toastOverlay == nil {
+                let overlay = ToastActionHostingView(rootView: SettingsToastOverlay(model: model, compact: compact))
+                overlay.sizingOptions = [.intrinsicContentSize]
+                overlay.safeAreaRegions = []
+                overlay.translatesAutoresizingMaskIntoConstraints = false
+                view.addSubview(overlay)
+                NSLayoutConstraint.activate([
+                    overlay.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                    overlay.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                    overlay.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+                    overlay.topAnchor.constraint(greaterThanOrEqualTo: view.topAnchor),
+                ])
+                toastOverlay = overlay
+            } else if let overlay = toastOverlay, view.subviews.last !== overlay {
+                // A dialog may have mounted while a previous toast was fading out.
+                view.addSubview(overlay, positioned: .above, relativeTo: nil)
+            }
+        } else if toastOverlay != nil {
+            toastDetachTask?.cancel()
+            toastDetachTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(350))
+                guard !Task.isCancelled, let self, self.model.current == nil else { return }
+                self.toastOverlay?.removeFromSuperview()
+                self.toastOverlay = nil
+                self.toastDetachTask = nil
+            }
+        }
     }
 }
