@@ -75,7 +75,9 @@ enum SettingsRegression {
                     exit(0)
                 }
                 if commandRows {
+                    precondition(Keychain().isIsolated)
                     try await assertCommandRows()
+                    precondition(Keychain.systemOperationCount == 0)
                     exit(0)
                 }
                 if permissionRows {
@@ -261,7 +263,9 @@ enum SettingsRegression {
                 }
                 if CommandLine.arguments.contains("--module-title-collapse") {
                     defer { try? FileManager.default.removeItem(at: root) }
+                    precondition(model.keychain.isIsolated)
                     try await assertModuleTitleCollapse(model)
+                    precondition(Keychain.systemOperationCount == 0)
                     print("Settings module title collapse regression passed")
                     exit(0)
                 }
@@ -2770,7 +2774,9 @@ enum SettingsRegression {
                                  "Reset buttons and menus must keep the shortcut column aligned: \(starts)")
                 }
                 for keyword in keywords {
-                    let matches = fields.filter { $0.stringValue == keyword }
+                    let matches = fields.filter {
+                        $0.stringValue == keyword && $0.placeholderString != L10n.text("搜索指令或名称")
+                    }
                     precondition(matches.count == 1, "Expected one \(keyword) field on \(name)")
                     let rect = matches[0].convert(matches[0].bounds, to: host)
                     if tab == .contacts, let font = matches[0].font {
@@ -4541,6 +4547,9 @@ enum SettingsRegression {
         precondition(SettingsPageLayout.titleProgress(top: bar + band / 2) == 0.5)
         precondition(SettingsPageLayout.titleProgress(top: bar) == 1)
 
+        var mounted: SettingsPageScrollState?
+        SettingsPageScrollState.didMount = { _, state in mounted = state }
+        defer { SettingsPageScrollState.didMount = nil }
         model.settingsRouter.selectedTab = .calculator
         let window = SettingsWindow.make(app: model)
         window.isReleasedWhenClosed = false
@@ -4600,6 +4609,7 @@ enum SettingsRegression {
             window.appearance = NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua)
             try await Task.sleep(for: .milliseconds(400))
             var previous: CGFloat = 0
+            var reference = CGRect.zero
             for offset in [0, 45, 64, 80, 110, 160] {
                 setScrollOffset(CGFloat(offset))
                 try await Task.sleep(for: .milliseconds(150))
@@ -4616,10 +4626,30 @@ enum SettingsRegression {
                 if offset == 0 { precondition(title < 0.02 && hero > 0.6) }
                 if offset == 64 { precondition((0.25...0.65).contains(title) && (0.2...0.65).contains(hero)) }
                 if offset >= 80 { precondition(title > 0.65 && hero < 0.08) }
+                if offset == 160 {
+                    guard let mounted, mounted.titleProgress == 1 else { preconditionFailure("Incomplete handoff") }
+                    reference = mounted.compactTitleFrame
+                }
             }
             setScrollOffset(0)
             try await Task.sleep(for: .milliseconds(150))
-            precondition(contrast(capture(), in: compact) < 0.02, "Pinned title remained after scrolling back")
+            precondition(contrast(capture(), in: compact) < 0.02 && mounted?.titleProgress == 0,
+                         "Pinned title remained after scrolling back")
+            let detailX = detailView().convert(detailView().bounds, to: content).minX
+            precondition(abs(reference.minX - detailX - SettingsMetrics.contentHorizontalPadding) <= 0.5 &&
+                         abs(reference.midY - bar / 2) <= 0.5, "Unexpected scrolled title frame \(reference)")
+            for page in [SettingsTab.general, .shortcuts] {
+                mounted = nil
+                model.settingsRouter.selectTab(page)
+                try await Task.sleep(for: .milliseconds(300))
+                let image = capture()
+                guard let state = mounted else { preconditionFailure("Missing compact title") }
+                let frame = state.compactTitleFrame
+                print("TITLE \(appearance) \(page.id) alpha=\(state.titleProgress) frame=\(frame) reference=\(reference)")
+                precondition(state.fadeHeight == 0 && state.titleProgress == 1 && contrast(image, in: compact) > 0.65)
+                precondition(abs(frame.minX - reference.minX) <= 0.5 && abs(frame.midY - reference.midY) <= 0.5)
+            }
+            model.settingsRouter.selectTab(.calculator)
         }
     }
 
@@ -4994,6 +5024,43 @@ enum SettingsRegression {
                      "Additional tools must extend the settings page without a separate scrolling area")
     }
 
+    private static func assertSettingsZoom(_ window: NSWindow) {
+        let available = NSRect(x: 0, y: 109, width: 1470, height: 814)
+        let initialFrame = NSRect(x: 335, y: 169, width: 800, height: 720)
+        let expanded = NSRect(x: 335, y: 109, width: 800, height: 814)
+        precondition(initialFrame.maxY == 889 && expanded.maxY == 923)
+
+        // Always run the laptop geometry. On a matching screen also exercise the actual green button.
+        let original = window.frame
+        let useWindow = window.screen?.visibleFrame == available
+        defer { if useWindow { window.setFrame(original, display: false) } }
+        var zoom = SettingsWindow.ZoomState()
+        func click(from frame: NSRect, expecting expected: NSRect) {
+            let result = zoom.toggle(frame: frame, in: available, standardHeight: 720)
+            precondition(result == expected, "Zoom \(frame) -> \(result), expected \(expected)")
+            if useWindow {
+                if window.frame != frame { window.setFrame(frame, display: false) }
+                precondition(window.frame == frame)
+                window.standardWindowButton(.zoomButton)?.performClick(nil)
+                precondition(window.frame == expected && !window.isVisible && !window.isKeyWindow)
+            }
+            print("ZOOM native=\(useWindow) height=\(result.height) top=\(result.maxY) delta=\(result.maxY - expected.maxY)")
+        }
+        for _ in 0..<3 {
+            click(from: initialFrame, expecting: expanded)
+            click(from: expanded, expecting: initialFrame)
+        }
+        let moved = initialFrame.offsetBy(dx: 0, dy: -39)
+        precondition(moved.maxY == 850)
+        click(from: moved, expecting: expanded)
+        click(from: expanded, expecting: moved)
+        let resized = NSRect(x: 335, y: 190, width: 800, height: 640)
+        click(from: resized, expecting: expanded)
+        click(from: expanded.offsetBy(dx: 80, dy: 0), expecting: resized.offsetBy(dx: 80, dy: 0))
+        click(from: initialFrame.offsetBy(dx: -400, dy: -80), expecting: expanded.offsetBy(dx: -335, dy: 0))
+        click(from: expanded.offsetBy(dx: -335, dy: 0), expecting: NSRect(x: 0, y: 109, width: 800, height: 720))
+    }
+
     private static func assertSettingsArchitecture(_ model: AppModel) async throws {
         assertMCPServiceIcons()
         try assertExternalMCPTools(model)
@@ -5338,8 +5405,13 @@ enum SettingsRegression {
         // 6. Exercise the fixed-width native window at its default and minimum heights.
         precondition(SettingsPageLayout.headerHeight == 56 && SettingsMetrics.headerEdgeInset == 18)
         var searchButton: (id: String, frame: CGRect, expand: () -> Void)?
+        var searchFrame: CGRect?
         SettingsPageSearch.onSearchButton = { searchButton = ($0, $1, $2) }
-        defer { SettingsPageSearch.onSearchButton = nil }
+        SettingsPageSearch.onSearchFrame = { _, frame in searchFrame = frame }
+        defer {
+            SettingsPageSearch.onSearchButton = nil
+            SettingsPageSearch.onSearchFrame = nil
+        }
         let window = SettingsWindow.make(app: model)
         window.isReleasedWhenClosed = false
         window.contentView?.layoutSubtreeIfNeeded()
@@ -5350,11 +5422,13 @@ enum SettingsRegression {
         precondition(standardSize.width == 800 && standardSize.height <= 720 && standardSize.height >= 580)
         precondition(window.styleMask.contains(.resizable) && window.contentMinSize == NSSize(width: 800, height: 580))
         precondition(window.contentMaxSize.width == 800 && window.contentMaxSize.height >= standardSize.height)
+        assertSettingsZoom(window)
         guard let split = window.contentViewController?.children.first as? NSSplitViewController else {
             preconditionFailure("Missing Settings split view")
         }
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         let searches: [SettingsTab: (String, String)] = [
+            .shortcuts: ("shortcut-search", L10n.text("搜索指令或名称")),
             .apps: ("command-search", L10n.text("搜索指令或名称")),
             .commands: ("command-search", L10n.text("搜索指令或名称")),
             .quicklinks: ("command-search", L10n.text("搜索指令或名称")),
@@ -5405,6 +5479,15 @@ enum SettingsRegression {
                 }
             }
             try await openSearch()
+            if id == "shortcut-search" || id == "command-search" {
+                let right = content.bounds.width - SettingsMetrics.headerEdgeInset
+                let collapsed = CGRect(x: right - 32, y: 12, width: 32, height: 32)
+                let expanded = CGRect(x: right - SettingsMetrics.searchFieldWidth, y: 12,
+                                      width: SettingsMetrics.searchFieldWidth, height: 32)
+                precondition(button.frame == collapsed, "Unexpected \(id) trigger \(button.frame)")
+                try await waitForSearch("exact \(id) frame \(expanded)") { searchFrame == expanded }
+                print("SEARCH \(id) button=\(button.frame) field=\(expanded)")
+            }
             guard let local = field(prompt), let sidebar = field(L10n.text("搜索设置…")) else {
                 preconditionFailure("Missing page or global search for \(id)")
             }
@@ -5418,7 +5501,7 @@ enum SettingsRegression {
             let sidebarCenter = SettingsMetrics.headerHeight + SettingsMetrics.controlHeight / 2
             precondition(abs(sidebarY - sidebarCenter) <= 1 && abs(localY - SettingsPageLayout.headerHeight / 2) <= 1,
                          "Search moved out of its header")
-            if id == "settings-page-search" {
+            if id == "settings-page-search" || id == "shortcut-search" {
                 guard let editor = local.currentEditor() else { preconditionFailure("Search did not gain focus") }
                 editor.insertText("no-page-matches-84729")
                 try await Task.sleep(for: .milliseconds(100))
@@ -5469,6 +5552,7 @@ enum SettingsRegression {
                 assertDetailFillsPane(split, window: window)
                 for tab in SettingsTab.allCases {
                     searchButton = nil
+                    searchFrame = nil
                     router.selectTab(tab)
                     try await Task.sleep(for: .milliseconds(snapshots ? 320 : 100))
                     content.layoutSubtreeIfNeeded()

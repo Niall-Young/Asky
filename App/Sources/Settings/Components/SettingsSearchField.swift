@@ -101,6 +101,7 @@ struct SettingsSearchField: View {
 struct SettingsPageSearch: View {
     #if DEBUG
     // Offscreen hosting views don't expose SwiftUI buttons in their accessibility tree.
+    static var onSearchFrame: ((String, CGRect) -> Void)?
     static var onSearchButton: ((String, CGRect, @escaping () -> Void) -> Void)?
     #endif
 
@@ -172,6 +173,11 @@ struct SettingsPageSearch: View {
                     .buttonPressScale(isTriggerPressed && !expanded)
             }
         }
+        #if DEBUG
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            Self.onSearchFrame?(identifier, frame)
+        }
+        #endif
         // A quick reopen can reuse the fading field without another onAppear.
         .task(id: expanded) {
             guard expanded else { return }

@@ -168,8 +168,13 @@ final class SettingsPageScrollState {
     #if DEBUG
     static var didMount: ((SettingsTab?, SettingsPageScrollState) -> Void)?
     var fadeHeight: CGFloat = 0
+    @ObservationIgnored var compactTitleFrame: CGRect = .zero
     #endif
-    var titleProgress: CGFloat = 0
+    var titleProgress: CGFloat
+
+    init(titleProgress: CGFloat = 0) {
+        self.titleProgress = titleProgress
+    }
 }
 
 private struct SettingsScrollTopInsetKey: EnvironmentKey {
@@ -249,11 +254,12 @@ struct SettingsPageIconAction {
 /// the header and fades out, instead of being clipped below a divider line.
 struct SettingsPageScaffold<Header: View, Content: View>: View {
     private let moduleHeader: SettingsModuleHeader?
+    private let compactTitle: String?
     private let search: SettingsPageSearch?
     private let iconAction: SettingsPageIconAction?
     @ViewBuilder var header: Header
     @ViewBuilder var content: Content
-    @State private var scroll = SettingsPageScrollState()
+    @State private var scroll: SettingsPageScrollState
     #if DEBUG
     @Environment(\.settingsPreparation) private var preparation
     #endif
@@ -266,7 +272,11 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
             SettingsPageIconAction(image: Image("ChatShare"), title: L10n.text("分享使用情况"),
                                    identifier: "settings-usage-share", action: $0)
         }
-        self.moduleHeader = SettingsModuleHeader(tab: tab, title: title ?? tab.title, subtitle: subtitle ?? tab.moduleDescription)
+        let title = title ?? tab.title
+        let hasHero = tab != .general && tab != .shortcuts
+        self.compactTitle = title
+        self.moduleHeader = hasHero ? SettingsModuleHeader(tab: tab, title: title, subtitle: subtitle ?? tab.moduleDescription) : nil
+        _scroll = State(initialValue: SettingsPageScrollState(titleProgress: hasHero ? 0 : 1))
         self.header = SettingsTitlebarDragArea()
         self.content = content()
     }
@@ -277,6 +287,8 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
         self.search = search
         self.iconAction = iconAction
         self.moduleHeader = nil
+        self.compactTitle = nil
+        _scroll = State(initialValue: SettingsPageScrollState())
         self.header = header()
         self.content = content()
     }
@@ -339,11 +351,11 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
     }
 
     @ViewBuilder private var headerSlot: some View {
-        if let moduleHeader {
+        if let compactTitle {
             ZStack(alignment: .leading) {
                 header.frame(maxWidth: .infinity)
                 SettingsCompactModuleTitle(
-                    title: moduleHeader.title,
+                    title: compactTitle,
                     scroll: scroll
                 )
             }
@@ -368,6 +380,9 @@ private struct SettingsCompactModuleTitle: View {
             .font(.system(size: SettingsMetrics.pageTitleSize, weight: .medium))
             .foregroundStyle(ThemeColor.kText)
             .lineLimit(1)
+            #if DEBUG
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { scroll.compactTitleFrame = $0 }
+            #endif
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.leading, SettingsMetrics.contentHorizontalPadding)
             .padding(.trailing, SettingsMetrics.headerEdgeInset)

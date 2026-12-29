@@ -108,13 +108,14 @@ enum SettingsInteractionRegression {
         let root = window.contentView!
         root.layoutSubtreeIfNeeded()
         try await pause(250)
-        if let only, !["pages", "subpages", "search", "onboarding"].contains(only) {
+        if let only, !["pages", "subpages", "search", "onboarding", "shortcuts"].contains(only) {
             throw Failure("Unknown interaction group " + only)
         }
         if only == nil || only == "pages" {
             try await windowControls(window, search: searchFrame)
             try await pages(app, root)
         }
+        if only == nil || only == "shortcuts" { try await shortcutSearch(app, root) }
         if only == nil || only == "subpages" { try await subpages(app, root) }
         if only == nil || only == "search" { try await search(app, root) }
         router.selectTab(.general)
@@ -396,7 +397,9 @@ enum SettingsInteractionRegression {
                 let inset = Int(2 * (SettingsMetrics.sidebarWidth + 1 + SettingsMetrics.contentHorizontalPadding
                                      + SettingsMetrics.rowHorizontalPadding - 1))
                 func red(_ x: Int, _ y: Int) -> CGFloat { bitmap.colorAt(x: x, y: y)!.redComponent }
-                let card = (0..<bitmap.pixelsHigh).filter { abs(red(inset, $0) - red(bitmap.pixelsWide - 10, $0)) > 0.015 }
+                // General now has title ink at this x coordinate above the form.
+                let formTop = Int(2 * SettingsPageLayout.headerHeight)
+                let card = (formTop..<bitmap.pixelsHigh).filter { abs(red(inset, $0) - red(bitmap.pixelsWide - 10, $0)) > 0.015 }
                 // AppKit may host an offscreen window on a 1x screen. The 2x bitmap
                 // then contains two pixels for the native one-pixel divider.
                 let divider = Int(2 / window.backingScaleFactor)
@@ -592,6 +595,7 @@ enum SettingsInteractionRegression {
     }
 
     static func windowControls(_ window: NSWindow, search: CGRect) async throws {
+        window.center()
         guard let frameView = window.contentView?.superview, let screen = window.screen ?? NSScreen.main,
               window.collectionBehavior.contains(.fullScreenNone),
               window.styleMask.isSuperset(of: [.closable, .miniaturizable, .resizable]),
@@ -621,24 +625,26 @@ enum SettingsInteractionRegression {
             print("LIGHTS \(window.frame) \(frames) search=\(search) gap=\(gap)")
         }
         try checkButtons()
-        let available = screen.visibleFrame.insetBy(dx: 0, dy: 12)
-        let maximum = min(window.maxSize.height, available.height)
-        let standard = window.frame.height
-        guard maximum == available.height, standard == (maximum > 720 ? 720 : max(580, maximum - 24))
+        let available = screen.visibleFrame
+        let initial = window.frame
+        let maximum = available.height
+        guard window.maxSize.height == maximum, initial.height == (maximum > 720 ? 720 : max(580, maximum - 24))
         else { throw Failure("Settings height limits") }
-        var zoomedTop = available.maxY
-        for height in [maximum, standard] {
+        let expanded = NSRect(x: initial.minX, y: available.minY, width: 800, height: maximum)
+        func clickZoom(expecting expected: NSRect) async throws {
             window.standardWindowButton(.zoomButton)?.performClick(nil)
             try await pause(200)
             let frame = window.frame
-            guard frame.width == 800, frame.height == height,
-                  frame.minY >= available.minY, frame.maxY <= available.maxY,
-                  abs(frame.maxY - zoomedTop) < 0.5,
-                  !window.styleMask.contains(.fullScreen) else { throw Failure("Zoom \(frame) expected \(height)") }
-            print("ZOOM height=\(height) top=\(frame.maxY) delta=\(frame.maxY - zoomedTop)")
-            zoomedTop = frame.maxY
+            guard frame == expected, !window.styleMask.contains(.fullScreen)
+            else { throw Failure("Zoom \(frame) expected \(expected)") }
+            print("ZOOM height=\(frame.height) top=\(frame.maxY) delta=\(frame.maxY - expected.maxY)")
             try checkButtons()
         }
+        try await clickZoom(expecting: expanded)
+        try await clickZoom(expecting: initial)
+        // Reopening at maximum height has no saved frame. Match the original AppKit center.
+        window.setFrame(expanded, display: false)
+        try await clickZoom(expecting: initial)
     }
 
     static func checkHeader(_ id: String, _ root: NSView) async throws {
@@ -661,6 +667,7 @@ enum SettingsInteractionRegression {
         let initialCount = app.settingsToast.presentationCount
         try await tab(.about, app, root)
         let actions: [SettingsTab: String] = [
+            .shortcuts: "shortcut-search-open",
             .apps: "command-search-open", .commands: "command-search-open",
             .quicklinks: "command-search-open", .shortcutAliases: "command-search-open",
             .extensions: "plugin-search-open", .snippets: "snippets-search-open",
@@ -696,6 +703,11 @@ enum SettingsInteractionRegression {
             }
             var travel: CGFloat = 0
             guard let state = states[page] else { throw Failure(page.id) }
+            let pinned = page == .general || page == .shortcuts
+            guard state.titleProgress == (pinned ? 1 : 0), state.fadeHeight == 0,
+                  !state.compactTitleFrame.isEmpty, !pinned || element("settings-compact-module-title", root) != nil
+            else { throw Failure("Initial title \(page.id) alpha=\(state.titleProgress)") }
+            print("INITIAL \(page.id) \(page.title) alpha=\(state.titleProgress) frame=\(state.compactTitleFrame)")
             var fade = state.fadeHeight
             var title = state.titleProgress
             if let scroll, let document = scroll.documentView {
@@ -707,8 +719,7 @@ enum SettingsInteractionRegression {
                     root.layoutSubtreeIfNeeded()
                     fade = state.fadeHeight
                     title = state.titleProgress
-                    let hasTitle = page != .general && page != .shortcuts
-                    if travel > 180 && (fade < SettingsPageLayout.topFadeHeight || (hasTitle && title < 0.99)) {
+                    if travel > 180 && (fade < SettingsPageLayout.topFadeHeight || title != 1) {
                         throw Failure("Scroll handoff \(page.id) travel=\(travel) fade=\(fade) title=\(title)")
                     }
                     scroll.contentView.scroll(to: .zero)
@@ -723,6 +734,174 @@ enum SettingsInteractionRegression {
         guard let preview = ChatShareWindowController.shared.window, preview.contentView != nil,
               !preview.isVisible else { throw Failure("Missing offscreen usage preview") }
         preview.close()
+    }
+
+    static func shortcutSearch(_ app: AppModel, _ root: NSView) async throws {
+        guard let window = root.window, let frameView = root.superview else { throw Failure("Offscreen window") }
+        let prompt = L10n.text("搜索指令或名称")
+        var frames: [String: CGRect] = [:]
+        var mounted: SettingsPageScrollState?
+        SettingsPageSearch.onSearchFrame = { frames[$0] = $1 }
+        SettingsPageScrollState.didMount = { _, state in mounted = state }
+        defer {
+            SettingsPageSearch.onSearchFrame = nil
+            SettingsPageScrollState.didMount = nil
+        }
+        func snapshot(_ name: String) throws {
+            guard let directory = ProcessInfo.processInfo.environment["ASKY_SETTINGS_IMAGES"] else { return }
+            frameView.layoutSubtreeIfNeeded()
+            guard !window.isVisible, !NSApp.isActive,
+                  let image = frameView.bitmapImageRepForCachingDisplay(in: frameView.bounds),
+                  image.pixelsWide == Int(frameView.bounds.width * 2) else { throw Failure("Expected offscreen 2x") }
+            frameView.cacheDisplay(in: frameView.bounds, to: image)
+            try image.representation(using: .png, properties: [:])?.write(
+                to: URL(filePath: directory).appending(path: name + "@2x.png"))
+        }
+        // Include rows below the viewport, excluding the two prewarmed pages.
+        func rows<T: NSView>(_ type: T.Type) -> [T] {
+            guard let scroll = views(SettingsSolidSegmentedControlView.self, root)
+                .first(where: { isDisplayed($0) })?.enclosingScrollView else { return [] }
+            return views(type, scroll)
+        }
+        func recorders() -> [HotKeyRecorderField] { rows(HotKeyRecorderField.self) }
+        func filter(_ query: String) async throws {
+            try await type(query, placeholder: prompt, in: root)
+            root.layoutSubtreeIfNeeded()
+            try await pause(80)
+        }
+        func aliases() -> [String] {
+            rows(NSTextField.self).filter {
+                $0.isEditable && $0.placeholderString == L10n.text("别名")
+            }.map(\.stringValue)
+        }
+        func empty() -> Bool { element("settings-command-search-empty", root) != nil && recorders().isEmpty }
+
+        let router = app.settingsRouter
+        let originalAppearance = app.preferences.appearance
+        let originalWindowAppearance = window.appearance
+        defer {
+            app.preferences.appearance = originalAppearance
+            window.appearance = originalWindowAppearance
+            router.selectTab(.general)
+        }
+        router.shortcutScope = .global
+        for theme in ["light", "dark"] {
+            frames.removeAll()
+            app.preferences.appearance = theme
+            window.appearance = NSAppearance(named: theme == "dark" ? .darkAqua : .aqua)
+            router.selectTab(.general)
+            try await pause(300)
+            try snapshot("general-" + theme)
+            try await tab(.commands, app, root)
+            try await wait("Commands search trigger") { frames["command-search"]?.width == SettingsMetrics.controlHeight }
+            let trigger = frames["command-search"]
+            try snapshot("commands-collapsed-" + theme)
+            try await click("command-search-open", root)
+            try await pause(400)
+            try snapshot("commands-" + theme)
+            try await filter("剪贴")
+            try await pause(160)
+            try snapshot("commands-filtered-" + theme)
+            mounted = nil
+            try await tab(.shortcuts, app, root)
+            try await pause(300)
+            try snapshot("shortcuts-" + theme)
+            guard let scope = views(SettingsSolidSegmentedControlView.self, root).first(where: { isDisplayed($0) }),
+                  let scroll = scope.enclosingScrollView, let state = mounted,
+                  let sibling = frames["command-search"], sibling.width == SettingsMetrics.searchFieldWidth,
+                  let trigger, frames["shortcut-search"] == trigger else {
+                throw Failure("Missing search geometry \(frames)")
+            }
+            let segment = scope.convert(scope.bounds, to: root)
+            let title = state.compactTitleFrame
+            guard title.midY == 28, title.midY == trigger.midY, title.midY == sibling.midY,
+                  segment.minX == title.minX else { throw Failure("Shortcut title or scope alignment") }
+            func checkPinned(_ expected: CGRect) async throws {
+                for y: CGFloat in [160, 0] {
+                    scroll.contentView.scroll(to: CGPoint(x: 0, y: y))
+                    scroll.reflectScrolledClipView(scroll.contentView)
+                    try await pause(150)
+                    root.layoutSubtreeIfNeeded()
+                    guard scroll.contentView.bounds.minY == y, state.titleProgress == 1,
+                          state.compactTitleFrame == title, frames["shortcut-search"] == expected
+                    else { throw Failure("Shortcut header moved at \(y) pt: \(frames)") }
+                }
+            }
+            try await checkPinned(trigger)
+            try await click("shortcut-search-open", root)
+            try await wait("Shortcut field matching Commands") { frames["shortcut-search"] == sibling }
+            try await checkPinned(sibling)
+            print("FIELDS \(theme) trigger=\(trigger) expanded=\(sibling) title=\(title) segment=\(segment) scroll=160")
+            let original = recorders().count
+            guard original > 10 else { throw Failure("Global shortcut rows") }
+            try await filter("剪贴")
+            guard aliases() == ["cb"], recorders().count == 1,
+                  recorders().first?.label == app.preferences.clipboardHotKey.label,
+                  rows(SettingsMoreMenuAnchorView.self).contains(where: {
+                      $0.itemTitles.contains(L10n.text("恢复默认指令"))
+                  }) else { throw Failure("Filtered command controls \(aliases()) \(recorders().map(\.label))") }
+            try await pause(160)
+            try snapshot("filtered-" + theme)
+            guard let clipboard = recorders().first, clipboard.apply(18, 6656, "⌃⌥⇧ 1") == .accepted,
+                  let menu = rows(SettingsMoreMenuAnchorView.self).first else { throw Failure("Filtered recorder") }
+            menu.openMenu()
+            guard let overlay = SettingsMoreMenuPresenter.shared.activeOverlay?.model,
+                  let reset = overlay.entries.first(where: { $0.title == L10n.text("恢复默认快捷键") && $0.isSelectable })
+            else { throw Failure("Filtered reset menu") }
+            overlay.onInvoke(reset.id)
+            try await pause(100)
+            guard app.preferences.clipboardHotKey == GlobalHotKeySlot.clipboard.defaultShortcut else {
+                throw Failure("Filtered reset")
+            }
+            app.settingsToast.dismiss()
+            try await type("clipqa", placeholder: L10n.text("别名"), in: root)
+            _ = window.makeFirstResponder(nil)
+            try await wait("Edited alias") { app.commandKeyword("clipboard") == "clipqa" }
+            try await filter("CLIPQA")
+            guard aliases() == ["clipqa"] else { throw Failure("Custom alias") }
+            _ = app.commandCoordinator.resetLauncherKeyword(for: "clipboard")
+            try await wait("Alias reset") { empty() }
+            for (term, alias) in [("jiantie", "cb"), (" SW ", "sw"), ("CB", "cb"), ("newchat", "newchat"), ("aichat", "newchat"),
+                                  ("menu", "menu"), ("math", "math"), ("unit", "unit"), ("fx", "fx"), ("calc", "calc")] {
+                try await filter(term)
+                guard aliases().contains(alias) else { throw Failure("Alias \(term) -> \(aliases())") }
+            }
+            try await filter("Space")
+            guard Set(recorders().map(\.label)) == [app.preferences.launcherHotKey.label, app.preferences.voiceInputHotKey.label]
+            else { throw Failure("Space filter") }
+            try await filter("⌃⇧ W")
+            guard aliases() == ["sw"] else { throw Failure("Window binding") }
+            try await click("shortcut-search-clear", root)
+            try await wait("Clear global") { recorders().count == original }
+            try await filter("unmatched-84729")
+            guard empty() else { throw Failure("Empty global results") }
+            try await click("shortcut-scope-1", root)
+            try await pause(300)
+            guard router.shortcutScope == .local && empty() else { throw Failure("Lost query on scope change") }
+            try await click("shortcut-search-clear", root)
+            try await pause(100)
+            let local = recorders().count
+            guard local == LocalShortcutAction.allCases.filter(\.isConfigurable).count else { throw Failure("Local rows \(local)") }
+            for term in ["关闭对话", "Cmd+W", "⌘ W"] {
+                try await filter(term)
+                guard recorders().map(\.label) == ["⌘ W"] else { throw Failure("Local filter \(term)") }
+            }
+            try await filter("W")
+            guard recorders().contains(where: { $0.label == "⌘ W" }) else { throw Failure("Key W") }
+            try await filter("Cmd")
+            let labels = recorders().map(\.label).sorted()
+            try await filter("⌘")
+            guard !labels.isEmpty, labels == recorders().map(\.label).sorted() else { throw Failure("Cmd vs ⌘") }
+            try await click("shortcut-search-clear", root)
+            try await pause(100)
+            guard recorders().count == local else { throw Failure("Clear local") }
+            try await filter("unmatched-84729")
+            router.navigate(to: .tab(.shortcuts, highlightID: "hotkey-global-launcher"))
+            try await pause(350)
+            guard recorders().count == original, router.shortcutScope == .global,
+                  element("shortcut-search-clear", root) == nil else { throw Failure("Global highlight under filter") }
+            print("PASS shortcut search \(theme) global=\(original) local=\(local)")
+        }
     }
 
     static func closeDialog(_ root: NSView) async throws {

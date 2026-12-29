@@ -7,6 +7,35 @@ enum SettingsWindow {
     static let initialSize = SettingsMetrics.windowInitialSize
     static let minimumSize = SettingsMetrics.windowMinimumSize
 
+    struct ZoomState {
+        private var savedPreZoomFrame: NSRect?
+
+        mutating func toggle(frame: NSRect, in available: NSRect, standardHeight: CGFloat) -> NSRect {
+            var target = frame
+            if frame.height < available.height {
+                // Capture every expansion so moving or resizing the normal window sets a new baseline.
+                savedPreZoomFrame = frame
+                target.origin.y = available.minY
+                target.size.height = available.height
+            } else {
+                if let savedPreZoomFrame {
+                    // Expansion preserves x within bounds. Keep any horizontal drag made since then.
+                    target.origin.y = savedPreZoomFrame.origin.y
+                    target.size.height = min(savedPreZoomFrame.height, available.height)
+                } else {
+                    // Match NSWindow.center() on the current display, including whole-point rounding.
+                    target.size.height = min(standardHeight, available.height)
+                    target.origin.x = floor(available.midX - target.width / 2)
+                    target.origin.y = floor(available.minY + (available.height - target.height) * 0.75)
+                }
+                savedPreZoomFrame = nil
+                target.origin.y = max(available.minY, min(target.origin.y, available.maxY - target.height))
+            }
+            target.origin.x = max(available.minX, min(target.origin.x, available.maxX - target.width))
+            return target
+        }
+    }
+
     static func make(app: AppModel) -> NSWindow {
         app.permissionSettings.prewarmIfNeeded()
         let controller = SettingsContainerController(app: app)
@@ -44,10 +73,10 @@ enum SettingsWindow {
 /// Only Settings has native window controls. Onboarding shares the editing behavior.
 @MainActor
 private final class SettingsMainWindow: SettingsEditingWindow {
-    private static let screenInset: CGFloat = 12
+    private var zoomState = SettingsWindow.ZoomState()
 
     private var availableFrame: NSRect? {
-        (screen ?? NSScreen.main)?.visibleFrame.insetBy(dx: 0, dy: Self.screenInset)
+        (screen ?? NSScreen.main)?.visibleFrame
     }
 
     @objc func screenParametersChanged(_ notification: Notification) {
@@ -57,7 +86,7 @@ private final class SettingsMainWindow: SettingsEditingWindow {
     var standardHeight: CGFloat {
         let preferred = SettingsWindow.initialSize.height
         // On short displays leave room for a distinct zoomed state, down to the minimum.
-        return maxSize.height > preferred ? preferred : max(minSize.height, maxSize.height - 2 * Self.screenInset)
+        return maxSize.height > preferred ? preferred : max(minSize.height, maxSize.height - 24)
     }
 
     func refreshSizeLimits() {
@@ -68,12 +97,7 @@ private final class SettingsMainWindow: SettingsEditingWindow {
 
     override func zoom(_ sender: Any?) {
         guard let available = availableFrame else { return }
-        let maximum = min(maxSize.height, available.height)
-        let height = abs(frame.height - maximum) < 0.5 ? standardHeight : maximum
-        var target = frame
-        target.size.height = height
-        let topY = min(frame.maxY, available.maxY)
-        target.origin.y = max(available.minY, topY - height)
+        let target = zoomState.toggle(frame: frame, in: available, standardHeight: standardHeight)
         setFrame(target, display: isVisible, animate: isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
 
