@@ -248,7 +248,7 @@ struct CommandLinkDispatcher {
                     launcher.showCommand(query: "")
                     model.enterScript(item, text: "")
                 } else {
-                    app.runScript(item, argument: item.requiresArgument ? text : nil)
+                    model.runDesktopScript(item, argument: item.requiresArgument ? text : nil)
                 }
             }
         case .quicklinkSelection:

@@ -846,13 +846,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .shortcutAlias(_, let name):
             launcherModel.runShortcut(name)
         case .script(let id):
-            guard let item = model.scriptCommands.first(where: { $0.id == id && $0.isEnabled }) else { return }
-            if item.requiresArgument {
-                launcher.showCommand(query: "")
-                launcherModel.enterScript(item, text: "")
-            } else {
-                model.runScript(item)
-            }
+            launcherModel.runScriptHotKey(id) { launcher.showCommand(query: "") }
         case .quicklink(let id):
             guard let item = model.preferences.quicklinks.first(where: { $0.id == id }) else { return }
             launcher.showCommand(query: "")

@@ -1829,6 +1829,7 @@
 "试运行" = "Probar";
 "可选" = "Opcional";
 "脚本代码" = "Código del script";
+"正在运行：%@" = "Ejecutando %@";
 "已执行：%@" = "Se ejecutó %@";
 "脚本退出码 %d" = "Código de salida del script %d";
 "运行" = "Ejecutar";

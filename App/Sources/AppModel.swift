@@ -838,6 +838,8 @@ final class AppModel {
     }
 
     var clipboardStore: ClipboardStore { ClipboardStore(store, retention: settings.clipboardRetention) }
+    @ObservationIgnored var desktopScripts: [ScriptInvocation: ScriptActivity] = [:]
+    @ObservationIgnored var scriptResultCopier: @MainActor (String) -> Bool = ToolService.copyPluginText
     var scriptStore: ScriptCommandStore { ScriptCommandStore(store) }
     private(set) var scriptCommands: [ScriptCommand] = [] { didSet { syncHotKeys() } }
 

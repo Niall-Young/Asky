@@ -177,6 +177,27 @@ extension ScriptCommandTests {
         #expect(rows.count == 1 && rows.first?.output == argument && rows.first?.argument == argument)
     }
 
+    @Test func recordedRunsPublishCompleteOutputAcrossModes() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try LocalStore(root: root)
+        var updates = try await db.scriptRunHistory.snapshots().makeAsyncIterator()
+        #expect(await updates.next() == [])
+        var expected: [ScriptRunRecord] = []
+        for mode in ScriptCommand.OutputMode.allCases {
+            let fail = mode == .previewPanel
+            let source = fail ? "sleep 0.38; echo trace; echo timeout >&2; exit 2" : "sleep 0.015; echo done"
+            let item = ScriptCommand(title: mode.rawValue, script: source, interpreter: .sh, outputMode: mode)
+            let run = await ScriptCommandRunner.runRecorded(item, argument: nil, in: db)
+            #expect(run.persistenceError == nil)
+            #expect(run.record.exitCode == (fail ? 2 : 0))
+            #expect(run.record.output == (fail ? "trace\ntimeout\n" : "done\n"))
+            if fail { #expect(run.record.durationMs >= 380) }
+            expected.insert(run.record, at: 0)
+            #expect(await updates.next() == expected)
+            #expect(try await ScriptRunHistoryStore(root: root).records() == expected)
+        }
+    }
+
     @Test func localHistoryBoundsAndErrors() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let db = try LocalStore(root: root)

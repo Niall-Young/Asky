@@ -30,6 +30,7 @@ enum ScriptCommandsRegression {
         }
         try await interactionChecks(app)
         try await historyChecks(app)
+        try await desktopHUDChecks(app)
         let item = ScriptCommand(title: "解析网址", script: """
             import sys
             from urllib.parse import urlsplit
@@ -436,5 +437,251 @@ enum ScriptCommandsRegression {
         NSGraphicsContext.restoreGraphicsState()
         try result.representation(using: .png, properties: [:])!.write(to: url)
         print(url.lastPathComponent, result.pixelsWide, result.pixelsHigh)
+    }
+}
+
+extension ScriptCommandsRegression {
+    private enum Trigger { case root, browser, hotKey, link }
+
+    private static func desktopHUDChecks(_ app: AppModel) async throws {
+        let saved = app.scriptCommands
+        let hud = WindowRoomHUD.shared
+        let panel = hud.toastWindow
+        let board = NSPasteboard.withUniqueName()
+        let copy = app.scriptResultCopier
+        let glass = SurfaceCompatibility.state.liquidGlassEnabled
+        let appearance = NSApp.appearance
+        defer {
+            hud.dismiss()
+            panel.appearance = nil
+            NSApp.appearance = appearance
+            SurfaceCompatibility.state.liquidGlassEnabled = glass
+            app.scriptResultCopier = copy
+            board.releaseGlobally()
+        }
+        app.scriptResultCopier = { text in
+            board.clearContents()
+            return board.setString(text, forType: .string)
+        }
+        let history = app.store.scriptRunHistory
+        try await history.clear()
+        let title = "每日构建检查"
+        let running = StatusToast(message: L10n.format("正在运行：%@", title), kind: .loading)
+        let success = StatusToast(message: "已执行", kind: .success)
+        let copied = StatusToast(message: L10n.text("复制成功"), kind: .success)
+        let error = StatusToast(message: L10n.format("脚本退出码 %d", 2) + ": 连接超时", kind: .error)
+        var captures: [[NSBitmapImageRep]] = []
+        func checkPanel() {
+            precondition(panel.ignoresMouseEvents && panel.styleMask.contains(.nonactivatingPanel))
+            precondition(!panel.canBecomeKey && !panel.canBecomeMain && !panel.isKeyWindow && !panel.isVisible)
+            precondition(!NSApp.isActive && NSApp.activationPolicy() == .prohibited)
+        }
+        func wait(_ ready: () -> Bool, line: Int = #line) async throws {
+            for _ in 0..<1000 {
+                if ready() { return }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            fatalError("Desktop HUD timeout at \(line)")
+        }
+        func run(_ trigger: Trigger, _ mode: ScriptCommand.OutputMode, fast: Bool = false, fails: Bool = false,
+                 capture: ColorScheme? = nil) async throws {
+            hud.dismiss()
+            let count = hud.loadingCount
+            let body = fails ? "echo trace; echo 连接超时 >&2; exit 2" : "printf 已执行"
+            let script = ScriptCommand(title: title, script: "sleep " + (fast ? "0.015" : "0.38") + "; " + body,
+                                       interpreter: .sh, outputMode: mode)
+            try app.scriptStore.replaceAll([script])
+            app.reloadScriptCommands()
+            let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false,
+                                      clipboardTextProvider: { "" })
+            let controller = LauncherController(model: model)
+            let dispatcher = CommandLinkDispatcher(app: app, model: model, launcher: controller,
+                                                   performWindowCommand: { _ in preconditionFailure() })
+            var clock = Date()
+            controller.nowProvider = { clock }
+            var hidden: Double?
+            var preview: ScriptPresentation?
+            if mode == .previewPanel && !fails {
+                app.onScriptOutput = { output in
+                    precondition(hud.current == nil)
+                    preview = output
+                }
+            }
+            defer {
+                app.onScriptOutput = nil
+                model.onHidePreservingState = nil
+                controller.discardSuspendedSession()
+            }
+            let fromLauncher = trigger == .root || trigger == .browser
+            if fromLauncher {
+                model.isPresented = true
+                model.setFilter(trigger == .root ? .all : .scriptSearch, query: title)
+                model.selection = model.results.firstIndex { $0.target.identifier == script.id.uuidString }!
+            }
+            var link: CommandLinkDispatcher.Command?
+            if trigger == .link {
+                link = try await dispatcher.authorizedCommand(.init(.script, script.id.uuidString),
+                                                             grants: app.commandLinkGrants) { _, _, _ in .alertSecondButtonReturn }
+                precondition(link != nil)
+            }
+            let start = ContinuousClock.now
+            func ms() -> Double { start.duration(to: .now) / .milliseconds(1) }
+            model.onHidePreservingState = {
+                precondition(hidden == nil)
+                hidden = ms()
+                controller.endSearchSession(preservingState: true)
+            }
+            switch trigger {
+            case .root, .browser:
+                let enter = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                    windowNumber: 0, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!
+                precondition(model.handleActionKey(enter))
+                precondition((hidden ?? .infinity) < 30 && !model.isPresented)
+            case .hotKey:
+                for _ in 0..<3 { model.runScriptHotKey(script.id) { preconditionFailure() } }
+            case .link:
+                link?.run()
+            }
+            precondition(app.desktopScripts.count == 1 && hud.current == nil && !model.scriptActivity.running)
+            var loading: Double?
+            var surface: NSView?
+            if !fast {
+                try await wait { hud.current == running }
+                loading = ms()
+                precondition(loading! > 180 && !app.desktopScripts.isEmpty)
+                checkPanel()
+                surface = panel.contentView!
+                if !WindowSurface.usesNativeGlass {
+                    precondition(surface is LegacySurfaceContainerView)
+                    precondition(descendants(NSVisualEffectView.self, in: surface!).contains { $0.blendingMode == .behindWindow })
+                }
+                if let capture, !fails {
+                    try await Task.sleep(for: .milliseconds(55))
+                    precondition(hud.current == running)
+                    captures.append([hudSnapshot(panel, capture)])
+                }
+            }
+            try await wait { app.desktopScripts.isEmpty }
+            let finished = ms()
+            checkPanel()
+            let expected = fails ? error : mode == .clipboard ? copied : mode == .silentToast ? success : nil
+            precondition(hud.loadingCount - count == (fast ? 0 : 1) && hud.current == expected)
+            if !fast && expected != nil { precondition(panel === hud.toastWindow && panel.contentView === surface) }
+            if mode == .clipboard && !fails { precondition(board.string(forType: .string) == success.message) }
+            if mode == .previewPanel && !fails { precondition(preview == .preview(title: title, text: success.message)) }
+            if let capture {
+                try await Task.sleep(for: .milliseconds(80))
+                captures.append([hudSnapshot(panel, capture)])
+            }
+            let disk = try await ScriptRunHistoryStore(root: app.store.root).records()
+            let memory = try await history.records()
+            precondition(memory == disk && disk.first?.scriptID == script.id && disk.filter { $0.scriptID == script.id }.count == 1)
+            let record = disk[0]
+            precondition(record.output == (fails ? "trace\n连接超时\n" : success.message) && record.exitCode == (fails ? 2 : 0))
+            precondition(fast ? record.durationMs <= 180 : record.durationMs >= 380)
+            if trigger == .browser {
+                clock.addTimeInterval(299)
+                controller.expireSuspendedSessionIfNeeded()
+                model.prepareForPresentation(resuming: true)
+                precondition(model.filter == .scriptSearch && model.inputText == title && model.selectedScript == script)
+                let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+                    windowNumber: 0, context: nil, characters: "h", charactersIgnoringModifiers: "h", isARepeat: false, keyCode: 4)!
+                precondition(model.handleActionKey(key) && model.filter == .scriptHistory)
+            } else {
+                model.enterLauncherFilter(.scriptHistory, directly: true)
+            }
+            let observer = Task { await model.observeScriptHistory() }
+            defer { observer.cancel() }
+            try await wait { model.scriptHistoryRows.first == record }
+            print("HUD", trigger, mode, "exit", record.exitCode, "hide", hidden ?? -1, "loading", loading ?? -1,
+                  "process", record.durationMs, "result", finished, "loadingCount", hud.loadingCount - count)
+        }
+
+        try await run(.root, .silentToast, fast: true)
+        try await run(.root, .silentToast)
+        try await run(.browser, .silentToast)
+        try await run(.browser, .silent)
+        try await run(.browser, .clipboard, fails: true)
+        try await run(.browser, .silentToast, fails: true)
+        try await run(.browser, .previewPanel)
+        for scheme in [ColorScheme.light, .dark] {
+            NSApp.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            panel.appearance = NSApp.appearance
+            SurfaceCompatibility.state.liquidGlassEnabled = false
+            try await run(.browser, .clipboard, capture: scheme)
+            try await run(.browser, .previewPanel, fails: true, capture: scheme)
+        }
+        SurfaceCompatibility.state.liquidGlassEnabled = true
+        try await run(.hotKey, .silentToast)
+        try await run(.link, .silent, fails: true)
+        // Opening history while a command runs must subscribe to the eventual result.
+        // A newer unrelated HUD must survive the silent command finishing.
+        let silent = ScriptCommand(title: title, script: "sleep 0.38; echo live", interpreter: .sh, outputMode: .silent)
+        try app.scriptStore.upsert(silent)
+        app.reloadScriptCommands()
+        let live = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false, clipboardTextProvider: { "" })
+        live.runScriptHotKey(silent.id) { preconditionFailure() }
+        try await wait { hud.current == running }
+        live.enterLauncherFilter(.scriptHistory, directly: true)
+        let subscription = Task { await live.observeScriptHistory() }
+        defer { subscription.cancel() }
+        try await wait { !live.scriptHistoryRows.isEmpty }
+        precondition(live.scriptHistoryRows.first?.scriptID != silent.id)
+        hud.show(copied.message)
+        try await wait { live.scriptHistoryRows.first?.scriptID == silent.id && app.desktopScripts.isEmpty }
+        precondition(live.scriptHistoryRows.first?.output == "live\n" && hud.current == copied)
+        let owner = UUID()
+        hud.showLoading(title, token: owner)
+        try await Task.sleep(for: .milliseconds(2700))
+        precondition(hud.current?.kind == .loading)
+        hud.dismissLoading(token: UUID())
+        precondition(hud.current?.kind == .loading)
+        hud.show(success.message, duration: .milliseconds(80))
+        hud.dismissLoading(token: owner)
+        precondition(hud.current == success)
+        try await wait { hud.current == nil }
+        let target = URL(filePath: ProcessInfo.processInfo.environment["ASKY_SCRIPT_IMAGES"] ?? "build")
+        try save(captures, to: target.appending(path: "script-hud-states-light-dark@2x.png"))
+        try app.scriptStore.replaceAll(saved)
+        app.reloadScriptCommands()
+        print("PASS desktop script HUD, ownership, retention, history, Keychain", Keychain.systemOperationCount)
+    }
+
+    /// Capture the real offscreen panel content at 2×, then place it on a neutral desktop backdrop.
+    private static func hudSnapshot(_ panel: NSPanel, _ scheme: ColorScheme) -> NSBitmapImageRep {
+        let view = panel.contentView!
+        view.layoutSubtreeIfNeeded()
+        panel.displayIfNeeded()
+        CATransaction.flush()
+        func prepareLayer(_ layer: CALayer) {
+            // Redraw the label and surface at 2× without invalidating cached symbol images.
+            if layer.bounds.width > 36 {
+                layer.contentsScale = 2
+                layer.setNeedsDisplay()
+            }
+            layer.sublayers?.forEach(prepareLayer)
+        }
+        if let layer = view.layer {
+            prepareLayer(layer)
+            view.displayIfNeeded()
+            CATransaction.flush()
+        }
+        let pill = bitmap(view.bounds.size)
+        panel.effectiveAppearance.performAsCurrentDrawingAppearance {
+            view.cacheDisplay(in: view.bounds, to: pill)
+        }
+        let canvas = bitmap(NSSize(width: 390, height: 116))
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: canvas)
+        let context = NSGraphicsContext.current!.cgContext
+        context.setFillColor(NSColor(srgbRed: scheme == .dark ? 0.11 : 0.91, green: scheme == .dark ? 0.12 : 0.93,
+                                     blue: scheme == .dark ? 0.15 : 0.96, alpha: 1).cgColor)
+        context.fill(NSRect(origin: .zero, size: canvas.size))
+        context.setShadow(offset: CGSize(width: 0, height: -3), blur: 14,
+                          color: NSColor.black.withAlphaComponent(scheme == .dark ? 0.38 : 0.15).cgColor)
+        context.draw(pill.cgImage!, in: NSRect(x: (canvas.size.width - pill.size.width) / 2,
+            y: (canvas.size.height - pill.size.height) / 2, width: pill.size.width, height: pill.size.height))
+        return canvas
     }
 }

@@ -308,6 +308,7 @@ final class LauncherController {
         }
         model.onWillHide = { [weak self] in self?.prepareForHide() }
         model.onHide = { [weak self] in self?.hide() }
+        model.onHidePreservingState = { [weak self] in self?.hide(preservingState: true) }
         model.onQuickPreview = { [weak self] payload in
             guard let self else { return }
             ContentPreviewWindow.quick.show(payload, from: self.panel,
@@ -1017,10 +1018,6 @@ final class LauncherController {
         hiding = true
         defer { hiding = false }
         let wasClipboard = presentation.isClipboard
-        let behavior = model.app.preferences.launcherPopToRootBehavior
-        let shouldPreserve = preservingState && !wasClipboard && behavior != .immediately && model.hasRetainableState
-        popToRootTask?.cancel()
-        popToRootTask = nil
         inputSource.finish()
         // Invalidate before orderOut or model reset can invoke any old callbacks.
         presentation.isPresented = false
@@ -1046,16 +1043,7 @@ final class LauncherController {
         chrome = LauncherChrome()
         panel.makeFirstResponder(nil)
         clipboard.endHostedSession()
-        if shouldPreserve {
-            model.suspendForHide()
-            hasSuspendedSearchSession = true
-            suspendedAt = nowProvider()
-            schedulePopToRootTimer(for: behavior)
-        } else {
-            hasSuspendedSearchSession = false
-            suspendedAt = nil
-            model.reset()
-        }
+        endSearchSession(preservingState: preservingState && !wasClipboard)
         presentation.hasExpanded = false
         presentation.statusHeight = 0
         // Reset the retained shell off-screen. Never leave it expanded until next show.
@@ -1067,6 +1055,23 @@ final class LauncherController {
             hosting?.layoutSubtreeIfNeeded()
         }
         LauncherPresentationTrace.record("session-unmounted", panel: panel)
+    }
+
+    func endSearchSession(preservingState: Bool) {
+        let behavior = model.app.preferences.launcherPopToRootBehavior
+        let shouldPreserve = preservingState && behavior != .immediately && model.hasRetainableState
+        popToRootTask?.cancel()
+        popToRootTask = nil
+        if shouldPreserve {
+            model.suspendForHide()
+            hasSuspendedSearchSession = true
+            suspendedAt = nowProvider()
+            schedulePopToRootTimer(for: behavior)
+        } else {
+            hasSuspendedSearchSession = false
+            suspendedAt = nil
+            model.reset()
+        }
     }
 
     func refreshPopToRootSchedule() {

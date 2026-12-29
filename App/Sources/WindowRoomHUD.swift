@@ -12,6 +12,11 @@ final class WindowRoomHUD {
     static let summaryDuration: Duration = .seconds(3.2)
 
     private let panel = SurfacePanel()
+    private let resize = SurfaceSpring()
+    private var loadingToken: UUID?
+    #if DEBUG
+    private(set) var loadingCount = 0
+    #endif
     private var dismissTask: Task<Void, Never>?
     private(set) var current: StatusToast?
 
@@ -59,6 +64,16 @@ final class WindowRoomHUD {
         return String(format: NSLocalizedString("已恢复「%@」：%@", comment: ""), report.roomName, detail)
     }
 
+    func showLoading(_ message: String, token: UUID) {
+        show(message, kind: .loading)
+        if current?.kind == .loading { loadingToken = token }
+    }
+
+    func dismissLoading(token: UUID, animated: Bool = true) {
+        guard loadingToken == token else { return }
+        if animated { fadeOut() } else { dismiss() }
+    }
+
     func show(
         _ message: String,
         kind: StatusToastKind = .success,
@@ -76,37 +91,96 @@ final class WindowRoomHUD {
         }
 
         let toast = StatusToast(message: trimmed, kind: kind)
+        let replacingLoading = current?.kind == .loading && kind != .loading
         current = toast
-        let size = panel.setToast(toast, maxWidth: maxWidth, lineLimit: lineLimit)
-
-        let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
-            ?? NSScreen.main
-            ?? NSScreen.screens.first
-        if let screen {
-            let visible = screen.visibleFrame
-            let origin = NSPoint(
-                x: (visible.midX - size.width / 2).rounded(),
-                y: (visible.minY + 48).rounded()
-            )
-            panel.setFrameOrigin(origin)
-        }
-        if NSApp?.activationPolicy() != .prohibited {
-            panel.orderFrontRegardless()
+        loadingToken = nil
+        resize.stop()
+        panel.alphaValue = 1
+        if !replacingLoading || !morph(to: toast, maxWidth: maxWidth, lineLimit: lineLimit) {
+            let size = panel.setToast(toast, maxWidth: maxWidth, lineLimit: lineLimit)
+            let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
+                ?? NSScreen.main ?? NSScreen.screens.first
+            if let visible = screen?.visibleFrame {
+                panel.setFrameOrigin(NSPoint(x: (visible.midX - size.width / 2).rounded(), y: (visible.minY + 48).rounded()))
+            }
+            if NSApp?.activationPolicy() != .prohibited { panel.orderFrontRegardless() }
         }
 
-        let resolvedDuration = duration ?? (kind == .error || kind == .warning ? Self.alertDuration : Self.defaultDuration)
+        #if DEBUG
+        if kind == .loading { loadingCount += 1 }
+        #endif
+        // The script runner times out after 30 s. Keep a separate last-resort bound on the UI.
+        let timeout: Duration = switch kind {
+        case .loading: .seconds(45)
+        case .error, .warning: Self.alertDuration
+        default: Self.defaultDuration
+        }
         dismissTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: resolvedDuration)
+            try? await Task.sleep(for: duration ?? timeout)
             guard !Task.isCancelled else { return }
-            self?.panel.remove()
-            self?.current = nil
-            self?.dismissTask = nil
+            self?.fadeOut()
+        }
+    }
+
+    /// Keep the glass, hosting view and bottom-centre anchor even if the pointer changed displays.
+    private func morph(to toast: StatusToast, maxWidth: CGFloat, lineLimit: Int?) -> Bool {
+        let content: NSView?
+        if #available(macOS 26, *), let glass = panel.contentView as? GlassSurfaceView {
+            content = glass.hostedContent
+        } else {
+            content = (panel.contentView as? LegacySurfaceContainerView)?.hostedContent
+        }
+        guard let host = content as? FirstMouseHostingView<ClipboardStatusToast> else { return false }
+        let view = ClipboardStatusToast(message: toast.message, kind: toast.kind, lineLimit: lineLimit, inPanel: true)
+        let target = SurfacePanel.fittingSize(of: view, maxWidth: maxWidth)
+        let from = panel.frame
+        let animate = panel.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if animate {
+            let transition = CATransition()
+            transition.type = .fade
+            transition.duration = 0.12
+            host.layer?.add(transition, forKey: "toast")
+        }
+        host.rootView = view
+        resize.onStep = { [weak panel] progress in
+            guard let panel, let surface = panel.contentView else { return }
+            let width = (from.width + (target.width - from.width) * progress).rounded()
+            let height = (from.height + (target.height - from.height) * progress).rounded()
+            panel.setFrame(NSRect(x: (from.midX - width / 2).rounded(), y: from.minY,
+                                  width: width, height: height), display: true)
+            WindowSurface.updateCorners(of: surface, radius: min(width, height) / 2, circular: true)
+        }
+        if animate {
+            resize.set(0)
+            resize.animate(to: 1, response: 0.14, damping: 1, in: panel)
+        } else {
+            resize.set(1)
+        }
+        return true
+    }
+
+    private func fadeOut() {
+        guard panel.isVisible else { dismiss(); return }
+        dismissTask?.cancel()
+        current = nil
+        loadingToken = nil
+        dismissTask = Task { @MainActor [weak self] in
+            let start = ContinuousClock.now
+            while !Task.isCancelled {
+                let elapsed = start.duration(to: .now) / .milliseconds(140)
+                if elapsed >= 1 { break }
+                self?.panel.alphaValue = 1 - elapsed
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            if !Task.isCancelled { self?.dismiss() }
         }
     }
 
     func dismiss() {
         dismissTask?.cancel()
         dismissTask = nil
+        resize.stop()
+        loadingToken = nil
         current = nil
         panel.remove()
     }
