@@ -10,19 +10,6 @@ import SwiftUI
 import Theme
 import ToolService
 
-enum ShareCardScope: String, CaseIterable, Identifiable {
-    case fullTurn
-    case singleBubble
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .fullTurn: NSLocalizedString("整轮回复", comment: "")
-        case .singleBubble: NSLocalizedString("仅此条", comment: "")
-        }
-    }
-}
-
 enum ChatShareTurnText {
     /// Combines multiple assistant reply bubbles from the same response turn into one cohesive shareable text.
     /// Returns `nil` when the turn contains only a single assistant bubble.
@@ -633,15 +620,6 @@ enum ChatShareCardRenderer {
     }
 }
 
-@MainActor @Observable
-private final class ChatShareEntranceState {
-    var isPresented: Bool
-
-    init(isPresented: Bool = false) {
-        self.isPresented = isPresented
-    }
-}
-
 @MainActor
 final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
     static let shared = ChatShareWindowController()
@@ -650,11 +628,24 @@ final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
     private let presentation = WindowPresentation.shared
     private let outsideClickDismissal = OutsideClickDismissal()
     private let entranceAnimator = WindowEntranceAnimator()
-    private var entranceState: ChatShareEntranceState?
+    private var previewState: ChatSharePreviewState?
     private var autoDismissSuspensionCount = 0
     private var shareCoordinator: SystemShareCoordinator?
 
-    private init() { super.init(window: nil) }
+    struct ImageActions {
+        var copy: @MainActor (Data) -> Bool = { ShareImageService.copyPNG($0) }
+        var save: @MainActor (Data, NSWindow?) async throws -> URL? = {
+            try await ShareImageService.savePNG($0, for: $1)
+        }
+    }
+
+    private let imageActions: ImageActions
+
+    init(imageActions: ImageActions = ImageActions()) {
+        self.imageActions = imageActions
+        super.init(window: nil)
+    }
+
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     private var isAutoDismissSuspended: Bool {
@@ -684,23 +675,33 @@ final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
         entranceAnimator.stop()
 
         let level = NSApp.keyWindow?.level ?? .normal
-        let window = self.window ?? makeWindow()
-        let wasVisible = window.isVisible
-        if !wasVisible {
-            window.alphaValue = 1
-            window.center()
-        }
-        let targetOrigin = window.frame.origin
+        let wasVisible = window?.isVisible == true
+        let screen = (wasVisible ? window?.screen : NSApp.keyWindow?.screen) ?? NSScreen.main
+        guard let visible = screen?.visibleFrame else { return }
+        let appearance = ShareCardAppearance(colorScheme: colorScheme)
+        let previous = wasVisible ? window?.frame : nil
+        let window = self.window ?? makeWindow(frame: ChatShareLayout.frame(visible: visible))
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let entrance = ChatShareEntranceState(isPresented: wasVisible || reduceMotion)
-        entranceState = entrance
-
+        let entrance = ChatSharePreviewState(isPresented: wasVisible || reduceMotion || NSApp.activationPolicy() == .prohibited)
+        previewState = nil
         window.title = subject.title
         let content = ChatSharePreviewSheet(
             subject: subject,
-            initialAppearance: ShareCardAppearance(colorScheme: colorScheme),
+            imageActions: imageActions,
+            initialAppearance: appearance,
             entrance: entrance,
             windowProvider: { [weak window] in window },
+            onContentHeight: { [weak self, weak entrance] height in
+                guard let entrance, height > 0, height != entrance.contentHeight else { return }
+                entrance.contentHeight = height
+                guard self?.previewState === entrance else { return }
+                // Coalesce Markdown margin updates before resizing the window.
+                DispatchQueue.main.async { [weak self, weak entrance] in
+                    guard let self, let entrance, self.previewState === entrance,
+                          entrance.contentHeight == height else { return }
+                    self.fitPreview()
+                }
+            },
             suspendAutoDismiss: { [weak self] in
                 self?.suspendAutoDismiss() ?? {}
             },
@@ -720,12 +721,18 @@ final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
         window.contentView = WindowSurface.glassContentView(host, cornerRadius: Self.cornerRadius)
         if let surface = window.contentView {
             WindowSurface.updateCorners(of: surface, radius: Self.cornerRadius, circular: true)
+            // Resolve Markdown block margins in the actual viewport before revealing the window.
+            surface.layoutSubtreeIfNeeded()
         }
+        let frame = ChatShareLayout.frame(contentHeight: entrance.contentHeight, visible: visible, centeredOn: previous)
+        window.setFrame(frame, display: false)
+        previewState = entrance
         if !wasVisible {
+            window.alphaValue = 1
             presentation.show(window, level: level) { [weak self] revealedWindow, targetAlpha in
                 self?.beginEntrance(
                     window: revealedWindow,
-                    targetOrigin: targetOrigin,
+                    targetOrigin: frame.origin,
                     targetAlpha: targetAlpha,
                     entrance: entrance
                 )
@@ -737,11 +744,32 @@ final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
         updateOutsideClickDismissal()
     }
 
+    func windowDidChangeScreen(_ notification: Notification) {
+        if window?.isVisible == true { fitPreview() }
+    }
+
+    private func fitPreview() {
+        guard let window, let visible = window.screen?.visibleFrame, let previewState else { return }
+        let frame = ChatShareLayout.frame(contentHeight: previewState.contentHeight,
+                                          visible: visible, centeredOn: window.frame)
+        guard frame != window.frame else { return }
+        entranceAnimator.cancelPositionMotion()
+        if window.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.18
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                window.animator().setFrame(frame, display: true)
+            }
+        } else {
+            window.setFrame(frame, display: false)
+        }
+    }
+
     private func beginEntrance(
         window: NSWindow,
         targetOrigin: NSPoint,
         targetAlpha: CGFloat,
-        entrance: ChatShareEntranceState
+        entrance: ChatSharePreviewState
     ) {
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         entranceAnimator.start(
@@ -755,14 +783,14 @@ final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
             return
         }
         DispatchQueue.main.async { [weak self, weak entrance] in
-            guard let self, let entrance, self.entranceState === entrance else { return }
+            guard let self, let entrance, self.previewState === entrance else { return }
             entrance.isPresented = true
         }
     }
 
     func dismiss() {
         entranceAnimator.stop()
-        entranceState = nil
+        previewState = nil
         outsideClickDismissal.hide()
         shareCoordinator?.cancel()
         shareCoordinator = nil
@@ -805,7 +833,7 @@ final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         entranceAnimator.stop()
-        entranceState = nil
+        previewState = nil
         outsideClickDismissal.hide()
         shareCoordinator?.cancel()
         shareCoordinator = nil
@@ -853,9 +881,9 @@ final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
         created.present(items: [url], relativeTo: anchor.bounds, of: anchor)
     }
 
-    private func makeWindow() -> NSWindow {
+    private func makeWindow(frame: NSRect) -> NSWindow {
         let window = ChatShareWindow(
-            contentRect: NSRect(x: 0, y: 0, width: ChatSharePreviewSheet.modalWidth, height: ChatSharePreviewSheet.modalHeight),
+            contentRect: frame,
             styleMask: [.borderless, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -868,7 +896,6 @@ final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
         window.backgroundColor = .clear
         window.hasShadow = true
         window.isMovableByWindowBackground = false
-        window.center()
         self.window = window
         return window
     }
@@ -968,33 +995,12 @@ private final class ChatShareWindow: NSWindow {
     }
 }
 
-private enum ShareSubject {
-    case reply(String, fullTurn: String?)
-    case usage(UsageSnapshot)
-
-    var title: String {
-        switch self {
-        case .reply: L10n.text("分享回复")
-        case .usage: L10n.text("分享使用情况")
-        }
-    }
-
-    var hasFullTurn: Bool {
-        if case .reply(_, .some) = self { return true }
-        return false
-    }
-}
-
 private struct ChatSharePreviewSheet: View {
-    static let modalWidth: CGFloat = WindowMetrics.agentWidth
-    static let modalHeight: CGFloat = 516
-    private static let cardHorizontalInset = GlassWindowLayout.contentInset
-    private static let maxCardHeight: CGFloat = 310
-    private static let bottomFadeHeight: CGFloat = 78
-
     let subject: ShareSubject
-    let entrance: ChatShareEntranceState
+    let imageActions: ChatShareWindowController.ImageActions
+    let entrance: ChatSharePreviewState
     let windowProvider: () -> NSWindow?
+    let onContentHeight: (CGFloat) -> Void
     let suspendAutoDismiss: () -> () -> Void
     let presentSystemShareAction: (URL, NSView) -> Void
     let close: () -> Void
@@ -1002,8 +1008,6 @@ private struct ChatSharePreviewSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appearance: ShareCardAppearance
     @State private var scope: ShareCardScope
-    @State private var cardHeight: CGFloat = 0
-    @State private var reportHeight: CGFloat = 440
     @State private var copied = false
     @State private var saved = false
     @State private var errorMessage: String?
@@ -1017,16 +1021,20 @@ private struct ChatSharePreviewSheet: View {
 
     init(
         subject: ShareSubject,
+        imageActions: ChatShareWindowController.ImageActions,
         initialAppearance: ShareCardAppearance,
-        entrance: ChatShareEntranceState,
+        entrance: ChatSharePreviewState,
         windowProvider: @escaping () -> NSWindow?,
+        onContentHeight: @escaping (CGFloat) -> Void,
         suspendAutoDismiss: @escaping () -> () -> Void,
         presentSystemShare: @escaping (URL, NSView) -> Void,
         close: @escaping () -> Void
     ) {
         self.subject = subject
+        self.imageActions = imageActions
         self.entrance = entrance
         self.windowProvider = windowProvider
+        self.onContentHeight = onContentHeight
         self.suspendAutoDismiss = suspendAutoDismiss
         self.presentSystemShareAction = presentSystemShare
         self.close = close
@@ -1043,33 +1051,37 @@ private struct ChatSharePreviewSheet: View {
     private var frostedStyle: ShareCardFrostedGlassStyle { ShareCardFrostedGlassStyle(isDark: isDark) }
     private var revealed: Bool { entrance.isPresented || reduceMotion }
     private var backdrop: ShareCardBackdropCache.Pair { ShareCardBackdropCache.shared.backdrop(for: appearance) }
-    @ViewBuilder private var previewContent: some View {
+
+    @ViewBuilder private func previewContent(height: CGFloat) -> some View {
         switch subject {
         case .reply:
-            ChatShareCardContent(text: activeText, appearance: appearance, images: resolvedImages,
-                                 isLoadingImages: isLoadingImages)
+            AskyScrollView {
+                ChatShareCardContent(text: activeText, appearance: appearance, images: resolvedImages,
+                                     isLoadingImages: isLoadingImages)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onContentHeight($0) }
+                    .padding(.horizontal, ChatShareLayout.horizontalPadding)
+                    .padding(.vertical, ChatShareLayout.verticalPadding)
+                    .frame(width: ChatShareLayout.cardWidth, alignment: .leading)
+                    .allowsHitTesting(false)
+            }
+            .id(scope)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(width: ChatShareLayout.cardWidth)
         case .usage(let snapshot):
-            // Scale the entire report, independent of the clipped long-reply preview.
+            // Keep the entire usage grid visible even on a small display.
             let width = ShareCardCanvas<UsageShareContent>.contentWidth
+            let available = max(1, height - 2 * ChatShareLayout.verticalPadding)
+            let scale = min(1, available / max(1, entrance.contentHeight))
             UsageShareContent(snapshot: snapshot)
-                .environment(\.colorScheme, appearance.colorScheme)
                 .frame(width: width)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { reportHeight = $0 }
-                .scaleEffect(reportScale)
-                .frame(width: width * reportScale, height: reportHeight * reportScale)
-                .frame(maxWidth: .infinity, alignment: .center)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onContentHeight($0) }
+                .scaleEffect(scale)
+                .frame(width: width * scale, height: entrance.contentHeight * scale)
+                .padding(.horizontal, ChatShareLayout.horizontalPadding)
+                .padding(.vertical, ChatShareLayout.verticalPadding)
+                .allowsHitTesting(false)
         }
-    }
-
-    private var reportScale: CGFloat { min(1, (Self.maxCardHeight - 40) / max(1, reportHeight)) }
-
-    private var previewWidth: CGFloat {
-        if case .usage = subject { return ShareCardCanvas<UsageShareContent>.contentWidth * reportScale + 44 }
-        return Self.modalWidth - Self.cardHorizontalInset * 2
-    }
-    private var isOverflowing: Bool { cardHeight > Self.maxCardHeight }
-    private var visibleCardHeight: CGFloat {
-        cardHeight > 0 ? min(cardHeight, Self.maxCardHeight) : Self.maxCardHeight
     }
 
     private var chromeTextColor: Color {
@@ -1077,14 +1089,20 @@ private struct ChatSharePreviewSheet: View {
     }
 
     var body: some View {
+        GeometryReader { canvas in
+            preview(height: canvas.size.height)
+        }
+    }
+
+    private func preview(height: CGFloat) -> some View {
         let cardShape = RoundedRectangle(cornerRadius: ChatCardTokens.outerCornerRadius, style: .continuous)
 
-        ZStack {
+        return ZStack {
             // Full-bleed scenic landscape as the modal's own backdrop.
             Image(nsImage: backdrop.sharp)
                 .resizable()
                 .scaledToFill()
-                .frame(width: Self.modalWidth, height: Self.modalHeight)
+                .frame(width: ChatShareLayout.width, height: height)
                 .scaleEffect(revealed ? 1.0 : 1.055)
                 .clipped()
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.34), value: revealed)
@@ -1139,28 +1157,22 @@ private struct ChatSharePreviewSheet: View {
                 }
                 .padding(.horizontal, GlassWindowLayout.contentInset)
                 .padding(.top, GlassWindowLayout.contentInset)
-                .padding(.bottom, 10)
+                .padding(.bottom, 18)
+                .frame(height: ChatShareLayout.headerHeight)
                 .opacity(revealed ? 1 : 0)
                 .offset(y: revealed ? 0 : 6)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: revealed)
                 .zIndex(1)
 
-                Spacer(minLength: 0)
-
-                previewContent
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 20)
-                    .frame(width: previewWidth, alignment: .leading)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
-                    .frame(width: previewWidth, height: visibleCardHeight, alignment: .top)
-                    .clipped()
+                previewContent(height: height - ChatShareLayout.chromeHeight)
+                    .clipShape(cardShape)
                     .background {
                         GeometryReader { cardProxy in
                             let origin = cardProxy.frame(in: .named("share-modal-canvas")).origin
                             Image(nsImage: backdrop.blurred)
                                 .resizable()
                                 .scaledToFill()
-                                .frame(width: Self.modalWidth, height: Self.modalHeight)
+                                .frame(width: ChatShareLayout.width, height: height)
                                 .clipped()
                                 .offset(x: -origin.x, y: -origin.y)
                                 .frame(width: cardProxy.size.width, height: cardProxy.size.height, alignment: .topLeading)
@@ -1173,31 +1185,12 @@ private struct ChatSharePreviewSheet: View {
                         }
                         .compositingGroup()
                         .shadow(
-                            color: isOverflowing ? .clear : frostedStyle.shadowColor,
+                            color: frostedStyle.shadowColor,
                             radius: frostedStyle.shadowRadius,
                             x: 0,
                             y: frostedStyle.shadowOffsetY
                         )
                     }
-                    .mask {
-                        VStack(spacing: 0) {
-                            Color.black
-                            if isOverflowing {
-                                LinearGradient(
-                                    stops: [
-                                        .init(color: .black, location: 0.0),
-                                        .init(color: .black.opacity(0.62), location: 0.38),
-                                        .init(color: .black.opacity(0.18), location: 0.74),
-                                        .init(color: .clear, location: 1.0)
-                                    ],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                                .frame(height: Self.bottomFadeHeight)
-                            }
-                        }
-                    }
-                    .allowsHitTesting(false)
                     .scaleEffect(revealed ? 1 : 0.94, anchor: .center)
                     .offset(y: revealed ? 0 : 12)
                     .opacity(revealed ? 1 : 0)
@@ -1206,10 +1199,9 @@ private struct ChatSharePreviewSheet: View {
                         value: revealed
                     )
 
-                Spacer(minLength: 0)
-
                 HStack(spacing: 4) {
                     ShareCircleActionButton(
+                        identifier: "share-copy",
                         title: copied ? NSLocalizedString("已复制", comment: "") : NSLocalizedString("复制图片", comment: ""),
                         mingCute: copied ? "checkmark" : "doc.on.clipboard",
                         isDark: isDark,
@@ -1218,6 +1210,7 @@ private struct ChatSharePreviewSheet: View {
                     .shareActionEntrance(revealed: revealed, index: 0, reduceMotion: reduceMotion)
 
                     ShareCircleActionButton(
+                        identifier: "share-save",
                         title: saved ? NSLocalizedString("已保存图片", comment: "") : NSLocalizedString("保存图片", comment: ""),
                         mingCute: saved ? "checkmark" : "arrow.down.to.line",
                         isDark: isDark,
@@ -1226,6 +1219,7 @@ private struct ChatSharePreviewSheet: View {
                     .shareActionEntrance(revealed: revealed, index: 1, reduceMotion: reduceMotion)
 
                     ShareCircleActionButton(
+                        identifier: "share-system",
                         title: NSLocalizedString("系统分享", comment: ""),
                         assetImage: "ChatShare",
                         isDark: isDark,
@@ -1235,6 +1229,7 @@ private struct ChatSharePreviewSheet: View {
                     .shareActionEntrance(revealed: revealed, index: 2, reduceMotion: reduceMotion)
 
                     ShareCircleActionButton(
+                        identifier: "share-theme",
                         title: appearance.title,
                         assetImage: "ChatThemeToggle",
                         isDark: isDark,
@@ -1246,11 +1241,12 @@ private struct ChatSharePreviewSheet: View {
                     )
                     .shareActionEntrance(revealed: revealed, index: 3, reduceMotion: reduceMotion)
                 }
-                .padding(.top, 14)
+                .padding(.top, 22)
                 .padding(.bottom, GlassWindowLayout.contentInset)
+                .frame(height: ChatShareLayout.footerHeight)
             }
         }
-        .frame(width: Self.modalWidth, height: Self.modalHeight)
+        .frame(width: ChatShareLayout.width, height: height)
         .coordinateSpace(name: "share-modal-canvas")
         .overlay {
             if WindowSurface.usesNativeGlass {
@@ -1395,7 +1391,7 @@ private struct ChatSharePreviewSheet: View {
 
     private func copyImage() {
         withRenderedPNG { png in
-            guard ShareImageService.copyPNG(png) else {
+            guard imageActions.copy(png) else {
                 showError(NSLocalizedString("生成分享图片失败", comment: ""))
                 return
             }
@@ -1409,7 +1405,7 @@ private struct ChatSharePreviewSheet: View {
             Task {
                 defer { resume() }
                 do {
-                    if try await ShareImageService.savePNG(png, for: windowProvider()) != nil {
+                    if try await imageActions.save(png, windowProvider()) != nil {
                         saved = true
                     }
                 } catch {
@@ -1515,6 +1511,7 @@ private struct ShareScopeOptionButton: View {
 private struct ShareCircleActionButton: View {
     static let slotWidth: CGFloat = 76
 
+    let identifier: String
     let title: String
     var mingCute: String? = nil
     var assetImage: String? = nil
@@ -1538,6 +1535,7 @@ private struct ShareCircleActionButton: View {
                 .frame(width: 46, height: 46)
             }
             .buttonStyle(GlassCircleButtonStyle())
+            .accessibilityIdentifier(identifier)
             Text(title)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(isDark ? Color.white.opacity(0.90) : Color(white: 0.14))

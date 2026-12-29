@@ -60,6 +60,8 @@ elif "--avatar" in sys.argv:
     test_source = "AgentAvatarRegression.swift"
 elif "--image-gallery" in sys.argv:
     test_source = "ChatImageGalleryRegression.swift"
+elif "--share-preview" in sys.argv:
+    test_source = "ChatSharePreviewRegression.swift"
 elif "--card-catalog" in sys.argv:
     test_source = "ChatCardCatalogRegression.swift"
 elif "--link-card" in sys.argv:
@@ -103,15 +105,16 @@ if test_source == "ChatCardCatalogRegression.swift":
     resources = products / "Asky.app/Contents/Resources"
     shutil.copytree(resources / "zh-Hans.lproj", bundle / "Resources/zh-Hans.lproj", dirs_exist_ok=True)
     shutil.copy2(resources / "AskyNative.icns", bundle / "Resources/AskyNative.icns")
-if test_source in ("AgentAvatarRegression.swift", "CalendarStreamRegression.swift"):
+if test_source in ("AgentAvatarRegression.swift", "CalendarStreamRegression.swift", "ChatSharePreviewRegression.swift"):
     for localization in (products / "Asky.app/Contents/Resources").glob("*.lproj"):
         shutil.copytree(localization, bundle / "Resources" / localization.name, dirs_exist_ok=True)
 with (bundle / "Info.plist").open("wb") as output:
     plistlib.dump({"CFBundleExecutable": "AgentReplyRegression", "CFBundleIdentifier": "app.asky.reply-regression",
                   "CFBundleName": "AgentReplyRegression", "CFBundlePackageType": "APPL", "LSUIElement": True, "KHSourceRoot": str(root)}, output)
 subprocess.run(["codesign", "--force", "--sign", "-", str(bundle.parent)], check=True)
-if test_source == "ComposerModelRegression.swift":
-    with tempfile.TemporaryDirectory(prefix="Asky-Composer-") as home:
+if test_source in ("ComposerModelRegression.swift", "ChatSharePreviewRegression.swift"):
+    prefix = "Asky-Composer-" if test_source == "ComposerModelRegression.swift" else "Asky-SharePreview-"
+    with tempfile.TemporaryDirectory(prefix=prefix) as home:
         environment.update(ASKY_ISOLATED_CREDENTIALS="1", HOME=home, CFFIXED_USER_HOME=home, TMPDIR=home)
         subprocess.run([str(executable), *sys.argv[1:]], env=environment, cwd=root, check=True)
 else:

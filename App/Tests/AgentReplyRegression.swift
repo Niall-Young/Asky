@@ -7144,6 +7144,7 @@ enum AgentReplyRegression {
                 toolsProvider: { [] }, toolHandler: { _ in preconditionFailure("Unexpected tool") }))
             try await xmlFormRegression(app: app)
             try pagingRegression(app: app)
+            precondition(Keychain.systemOperationCount == 0, "Offscreen regression accessed system credentials")
             precondition(!application.isActive && !application.windows.contains(where: \.isVisible))
             return
         }
@@ -8027,9 +8028,9 @@ enum AgentReplyRegression {
             print("Share card math (\(appearance.rawValue)): \(mathRep.pixelsWide)x\(mathRep.pixelsHigh) (\(mathPNG.count) bytes)")
         }
 
-        // 3. Open the actual share preview window for both short and long replies to inspect layout, entrance settle, and bottom fade.
+        // 3. Open the actual share preview window for both short and long replies to inspect adaptive sizing and entrance settle.
         let longReply = sampleReply + "\n\n" + (1...6).map { index in
-            "### 第 \(index) 项补充说明\n\n这是用于验证长图预览在固定高度截断后，底部是否通过平滑渐变自然融合到窗口背景中的长段落示例文本。"
+            "### 第 \(index) 项补充说明\n\n这是用于验证长图预览在超过屏幕上限时，能否滚动到完整内容末尾的补充说明。"
         }.joined(separator: "\n\n")
         var settledOrigin: NSPoint?
         for (name, content, scheme) in [("window", sampleReply, ColorScheme.dark), ("long", longReply, .light)] {
@@ -8039,12 +8040,12 @@ enum AgentReplyRegression {
                let surface = shareWindow.contentView {
                 precondition(abs(shareWindow.alphaValue - 1) < 0.01,
                              "Expected share window entrance to settle at alpha 1, got \(shareWindow.alphaValue)")
-                let expectedSize = NSSize(width: WindowMetrics.agentWidth, height: 516)
-                precondition(shareWindow.frame.size == expectedSize,
-                             "Expected share window size \(expectedSize), got \(shareWindow.frame.size)")
-                if let expectedOrigin = settledOrigin {
-                    precondition(abs(shareWindow.frame.origin.y - expectedOrigin.y) < 0.5,
-                                 "Expected reopened share window origin to remain stable, got \(shareWindow.frame.origin) vs \(expectedOrigin)")
+                let visible = shareWindow.screen!.visibleFrame
+                let limit = min(860, floor(visible.height - 80))
+                precondition(shareWindow.frame.width == WindowMetrics.agentWidth && visible.contains(shareWindow.frame))
+                precondition(shareWindow.frame.height <= limit)
+                if name == "long" {
+                    precondition(shareWindow.frame.height == limit)
                 } else {
                     settledOrigin = shareWindow.frame.origin
                 }

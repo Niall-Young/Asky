@@ -220,6 +220,8 @@ Debug 构建后，运行 `python3 App/Tests/run-settings-regression.py --form-po
 
 运行 `./scripts/check.sh --app` 可追加 Debug 构建、验签和离屏测试，覆盖八种语言、表单键盘导航、快捷脚本、「更多」菜单滚动、回复协议、表情角标与 AI 卡片。资源紧张时可用 `ASKY_BUILD_JOBS=3 ASKY_SERIAL_TESTS=1 ./scripts/check.sh --app` 限制构建并发并串行运行 KulaCore 测试。
 
+Debug 构建后，运行 `python3 App/Tests/run-agent-reply-regression.py --share-preview` 可离屏检查「分享回复」的自适应高度、长文滚动和主题切换。测试会逐像素比对复制与保存的完整 PNG，并将 2× 预览图写入 `build/share-preview/`。
+
 已有 Debug 构建时，单独运行 `python3 App/Tests/run-agent-reply-regression.py --card-catalog`，可在 `build/` 下生成浅色和深色的 AI 对话卡片图鉴，并生成图标与改动统计特写 `ai-card-logos-diff-fixed.png` 和模板总图 `ai-card-system-spec-sheet.png`。总图展示顶栏图标组、标题、底部按钮和五种正文布局。
 
 `ai-card-form-padding-fixed.png` 以 2× 分辨率并排展示浅色和深色下的单选、多选、日期时间和只读表单。
@@ -437,6 +439,8 @@ After a Debug build, run `python3 App/Tests/run-settings-regression.py --form-po
 Run `python3 App/Tests/run-settings-regression.py --settings-interactions` to exercise the Settings sidebar, search results, subpages and onboarding offscreen. Run `python3 App/Tests/run-configuration-backup-regression.py` to check full and selective restores. Both tests use isolated in-memory credentials.
 
 Run `./scripts/check.sh --app` to also build and verify the signed Debug app and test localization, form navigation, Script Commands, More menu scrolling, reply protocols, reaction badges and AI cards offscreen. On busy machines, use `ASKY_BUILD_JOBS=3 ASKY_SERIAL_TESTS=1 ./scripts/check.sh --app` to limit build concurrency and run KulaCore tests serially.
+
+After a Debug build, run `python3 App/Tests/run-agent-reply-regression.py --share-preview` to check adaptive reply preview height, scrolling for long replies, and theme switching offscreen. The test compares the full copied and saved PNGs pixel by pixel and writes 2× previews to `build/share-preview/`.
 
 With a Debug build available, run `python3 App/Tests/run-agent-reply-regression.py --card-catalog` to render light and dark AI chat card catalogs in `build/`. The same command saves a close-up of source icons and line change counts as `ai-card-logos-diff-fixed.png`. The template sheet `ai-card-system-spec-sheet.png` shows header icons, titles, footer actions and the five body layouts.
 
