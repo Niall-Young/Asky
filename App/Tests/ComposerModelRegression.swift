@@ -362,8 +362,7 @@ enum ComposerModelRegression {
         }
         precondition(model.reasoningEffort == .low)
         try await checkEffortTrack(model: model, profile: glm)
-        let control = NSHostingView(rootView: ReasoningEffortPicker(model: model, showing: .constant(false)))
-        let size = control.fittingSize
+        let size = NSHostingView(rootView: ReasoningEffortPicker(model: model, showing: .constant(false))).fittingSize
         precondition(size.width < 100 && size.height == 28, "Compact picker grew to \(size)")
 
         let twoRows = AgentMenuLayout.padding * 2 + AgentMenuLayout.rowHeight * 2 + AgentMenuLayout.rowSpacing
@@ -379,6 +378,9 @@ enum ComposerModelRegression {
         }
 
         // Exercise the real menus in a window that is never ordered on screen.
+        let morph = MenuMorphRegression()
+        morph.observe()
+        defer { morph.stop() }
         let state = PanelState()
         let modelMenu = ComposerModelMenu()
         @Bindable var panel = state
@@ -431,6 +433,18 @@ enum ComposerModelRegression {
                 context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!)
         }
         precondition(!hasSearchField(host))
+        try await morph.close("Effort Escape", in: host, mounted: { state.mounted }) { press(53) }
+        state.showing = true
+        try await wait()
+        press(53)
+        try await Task.sleep(for: .milliseconds(24))
+        state.showing = true
+        try await wait()
+        try await morph.close("Effort reopen", in: host, mounted: { state.mounted }) {
+            MenuMorphRegression.outside(window)
+        }
+        state.showing = true
+        try await wait()
         let menu = try await openModels()
         precondition(menu.selectedIndex == 0 && menu.searchable && menu.options.allSatisfy { $0.image != nil })
         menu.searchQuery = "openai"
@@ -454,8 +468,9 @@ enum ComposerModelRegression {
         model.reasoningEffort = .high
         try await wait()
         let next = try await openModels()
-        next.onSelect(next.options.count - 1)
-        try await wait()
+        try await morph.close("Effort to fixed model", in: host, mounted: { state.mounted }) {
+            next.onSelect(next.options.count - 1)
+        }
         precondition(!state.mounted && !state.showing && model.reasoningEffort == nil && modelMenu.choices == nil)
         anchor(host)!.openMenu()
         try await wait()
@@ -466,10 +481,10 @@ enum ComposerModelRegression {
         state.showing = true
         try await wait()
         _ = try await openModels()
-        NSApp.sendEvent(NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 8, y: 8), modifierFlags: [],
-            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-            context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!)
-        try await wait()
+        try await morph.close("Model list outside", in: host, mounted: { state.mounted }) {
+            MenuMorphRegression.outside(window)
+        }
+        morph.stop()
         precondition(!state.mounted && !state.showing && modelMenu.choices == nil && !hasSearchField(host))
         app.activeConversationIDs.insert("busy")
         await model.switchModel(to: fixed.id)

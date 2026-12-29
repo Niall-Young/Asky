@@ -89,7 +89,6 @@ struct AgentView: View {
             }
             Composer(model: model,
                      showingReasoningMenu: $showingReasoningMenu,
-                     hideReasoningTrigger: showingReasoningMenu || reasoningOverlayMounted,
                      spaceBelow: isEmptyConversation ? emptyComposerBottomOffset : 0,
                      compactState: composerCompact)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in

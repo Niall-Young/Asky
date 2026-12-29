@@ -1249,7 +1249,7 @@ enum LauncherWindowRegression {
             triggerRect: CGRect(x: 490, y: 410, width: 24, height: 24), containerSize: CGSize(width: 540, height: 460),
             topInset: 0, onInvoke: { _ in }, onRequestClose: {})
         settings.isExpanded = true
-        let overlay = SettingsMoreMenuOverlay(model: settings, triggerIcon: Image(mingCute: "ellipsis.vertical", size: 16))
+        let overlay = SettingsMoreMenuOverlay(model: settings)
         panel.setContentSize(NSSize(width: 540, height: 460))
         panel.contentView = overlay
         try await checkCompactMenu(overlay)
@@ -1269,13 +1269,19 @@ enum LauncherWindowRegression {
         func checkBubble(_ target: ChatBubblePopoverTarget, _ payload: ChatBubblePopoverPayload) async throws {
             controller.toggle(target, anchor: CGRect(x: 430, y: 280, width: 24, height: 24), payload: payload)
             try await checkCompactMenu(chat)
-            try require(controller.isMorphOverlayMounted(target) &&
+            try require(controller.isMorphOverlayMounted(target) && controller.expandedMoreTarget == target &&
                         descendants(chat).contains { $0.bounds.width == AgentMenuLayout.width },
                         "Chat bubble actions must open at the standard chat menu width")
+            controller.dismiss()
+            try await Task.sleep(for: .milliseconds(50))
+            chat.layoutSubtreeIfNeeded()
+            try require(controller.expandedMoreTarget == nil, "Chat trigger must return during contraction")
+            try await Task.sleep(for: .milliseconds(450))
+            chat.layoutSubtreeIfNeeded()
+            try require(!controller.isMorphOverlayMounted(target), "Chat bubble menu must unmount")
         }
         try await checkBubble(.assistantMore(messageID: "a"), .assistantMore(timestamp: Date(), onCopy: {}, onShare: {}))
         try await checkBubble(.userMore(messageID: "u"), .userMore(timestamp: nil, canDelete: false, onReply: {}, onDelete: {}))
-        controller.dismiss()
     }
 
     private static func checkFooterLabelAndIcons(scheme: ColorScheme, scale: Int) throws {

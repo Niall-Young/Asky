@@ -136,13 +136,16 @@ enum MoreActionsScrollRegression {
         let picker = SettingsChoicePresenter.shared
         guard let anchor = firstAnchor(host) else { fatalError("Missing script picker") }
         for searchable in [true, false] {
+            var expanded = false
             picker.present(from: anchor, options: (0..<24).map { SettingsChoiceOption(id: $0, title: "Option \($0)") },
-                           selectedIndex: 0, searchable: searchable, onSelect: { _ in }, onOpenChanged: { _ in })
+                           selectedIndex: 0, onExpansionChanged: { expanded = $0 }, searchable: searchable,
+                           onSelect: { _ in }, onOpenChanged: { _ in })
             try await settle()
-            guard let overlay = picker.activeOverlay, let list = scrollView(in: overlay) else { fatalError("Missing select list") }
+            guard expanded, let overlay = picker.activeOverlay, let list = scrollView(in: overlay) else { fatalError("Missing select list") }
             let rect = list.convert(list.bounds, to: nil)
             try await checkMenu("select searchable=\(searchable)", list, at: NSPoint(x: rect.midX, y: rect.midY), over: [page, editor])
             picker.dismiss(animated: false)
+            precondition(!expanded)
         }
 
         for preset in [QuickAction.Preset.summarize, .translate] {

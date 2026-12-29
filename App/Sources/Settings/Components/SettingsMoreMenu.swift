@@ -268,6 +268,7 @@ struct SettingsMoreMenu: View {
     @State private var anchorBox = SettingsMoreMenuAnchorBox()
     @State private var activeSessionID: UUID?
     @State private var isPresenting = false
+    @State private var isExpanded = false
     @Environment(\.isEnabled) private var enabled
 
     private var actionTitles: [String] {
@@ -305,8 +306,8 @@ struct SettingsMoreMenu: View {
     var body: some View {
         trigger
         .onHover(perform: setHovered)
-        .opacity(isPresenting ? 0 : 1)
-        .allowsHitTesting(!isPresenting)
+        .modifier(MenuMorphOpacity(.trigger, expanded: isExpanded))
+        .allowsHitTesting(!isExpanded)
         .background(
             SettingsMoreMenuAnchorReader(
                 box: anchorBox,
@@ -335,7 +336,7 @@ struct SettingsMoreMenu: View {
         hovered = false
         activeSessionID = SettingsMoreMenuPresenter.shared.present(
             from: anchor,
-            triggerIcon: triggerIcon,
+            onExpansionChanged: { isExpanded = $0 },
             items: items,
             menuRows: menuRows,
             motion: motion,
@@ -499,7 +500,6 @@ final class SettingsMoreMenuOverlayModel {
 
 private struct SettingsMoreMenuOverlayView: View {
     @Bindable var model: SettingsMoreMenuOverlayModel
-    let triggerIcon: Image
 
     var body: some View {
         let placement = model.placement
@@ -510,11 +510,8 @@ private struct SettingsMoreMenuOverlayView: View {
                 triggerSize: model.triggerRect.size,
                 menuSize: placement.menuRect.size,
                 alignment: placement.alignment,
-                collapsedCornerRadius: model.aboveTriggerGap != nil ? model.triggerRect.height / 2 : nil,
-                motion: model.motion
+                collapsedCornerRadius: model.aboveTriggerGap != nil ? model.triggerRect.height / 2 : nil
             ) {
-                collapsedTrigger
-            } menu: {
                 menuContainer(entries: model.entries, rect: placement.menuRect)
             }
             .position(x: placement.menuRect.midX, y: placement.menuRect.midY)
@@ -522,9 +519,7 @@ private struct SettingsMoreMenuOverlayView: View {
 
             if model.isExpanded, let rect = model.submenuRect {
                 SettingsChoiceSurface(isExpanded: true, triggerSize: .zero, menuSize: rect.size,
-                                      alignment: .topLeading, motion: model.motion) {
-                    EmptyView()
-                } menu: {
+                                      alignment: .topLeading) {
                     menuContainer(entries: model.submenuEntries, rect: rect, isSubmenu: true)
                 }
                 .position(x: rect.midX, y: rect.midY)
@@ -542,13 +537,6 @@ private struct SettingsMoreMenuOverlayView: View {
         let trailing = model.placement.alignment.horizontal == .trailing
         return CGSize(width: trailing ? trigger.maxX - menu.maxX : trigger.minX - menu.minX,
                       height: model.placement.expandsUpward ? trigger.maxY - menu.maxY : trigger.minY - menu.minY)
-    }
-
-    private var collapsedTrigger: some View {
-        triggerIcon
-            .renderingMode(.template)
-            .foregroundStyle(model.aboveTriggerGap == nil ? ThemeColor.kIconSubtle : ThemeColor.kIcon)
-            .frame(width: model.triggerRect.width, height: model.triggerRect.height)
     }
 
     private func menuContainer(entries: [SettingsMoreMenuEntry], rect: CGRect, isSubmenu: Bool = false) -> some View {
@@ -602,9 +590,9 @@ final class SettingsMoreMenuOverlay: NSView {
     let model: SettingsMoreMenuOverlayModel
     private let hostingView: NSHostingView<SettingsMoreMenuOverlayView>
 
-    init(model: SettingsMoreMenuOverlayModel, triggerIcon: Image) {
+    init(model: SettingsMoreMenuOverlayModel) {
         self.model = model
-        self.hostingView = NSHostingView(rootView: SettingsMoreMenuOverlayView(model: model, triggerIcon: triggerIcon))
+        self.hostingView = NSHostingView(rootView: SettingsMoreMenuOverlayView(model: model))
         super.init(frame: .zero)
         setAccessibilityIdentifier("settings-more-menu-overlay")
         hostingView.safeAreaRegions = []
@@ -645,7 +633,7 @@ final class SettingsMoreMenuPresenter {
     @discardableResult
     func present(
         from anchor: SettingsMoreMenuAnchorView,
-        triggerIcon: Image,
+        onExpansionChanged: @escaping (Bool) -> Void,
         items: [SettingsMoreMenuItem],
         menuRows: MenuRowMetrics = .settings,
         motion: SettingsMenuMotion = .standard,
@@ -694,15 +682,16 @@ final class SettingsMoreMenuPresenter {
         } else {
             container = resolved.contentView
         }
-        mount(model: model, triggerIcon: triggerIcon, window: resolved.window, in: container, onOpenChanged: onOpenChanged)
+        mount(model: model, window: resolved.window, in: container,
+              onExpansionChanged: onExpansionChanged, onOpenChanged: onOpenChanged)
         return sessionID
     }
 
-    func mount(model: SettingsMoreMenuOverlayModel, triggerIcon: Image, window: NSWindow,
-               in container: NSView, onOpenChanged: @escaping (Bool) -> Void) {
+    func mount(model: SettingsMoreMenuOverlayModel, window: NSWindow, in container: NSView,
+               onExpansionChanged: @escaping (Bool) -> Void, onOpenChanged: @escaping (Bool) -> Void) {
         sessions.teardownImmediately()
         SettingsChoicePresenter.shared.dismiss(animated: false)
-        let overlay = SettingsMoreMenuOverlay(model: model, triggerIcon: triggerIcon)
+        let overlay = SettingsMoreMenuOverlay(model: model)
         let session = SettingsMenuSessionController<SettingsMoreMenuOverlay>.Session(
             id: model.id,
             window: window,
@@ -710,7 +699,7 @@ final class SettingsMoreMenuPresenter {
             motion: model.motion,
             isClosing: { model.isClosing },
             setClosing: { model.isClosing = $0 },
-            setExpanded: { model.isExpanded = $0 },
+            setExpanded: { model.isExpanded = $0; onExpansionChanged($0) },
             containsWindowPoint: { overlay.containsWindowPoint($0) },
             isScrollable: { false },
             shouldIgnoreKeyDown: { false },

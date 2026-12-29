@@ -71,7 +71,7 @@ private struct ChatSideIconButton<Icon: View>: View {
 
 private struct ChatMoreButton: View {
     let isActive: Bool
-    var isHiddenForOverlay: Bool = false
+    let isExpanded: Bool
     let action: () -> Void
 
     var body: some View {
@@ -79,8 +79,8 @@ private struct ChatMoreButton: View {
             Image(mingCute: "ellipsis.vertical", size: ChatSideActionButtonLayout.iconSize)
                 .rotationEffect(.degrees(90))
         }
-        .opacity(isHiddenForOverlay ? 0 : 1)
-        .allowsHitTesting(!isHiddenForOverlay)
+        .modifier(MenuMorphOpacity(.trigger, expanded: isExpanded))
+        .allowsHitTesting(!isActive)
     }
 }
 
@@ -208,8 +208,8 @@ struct AssistantSideActionBar: View {
             }
             .focused($actionFocused)
 
-            ChatMoreButton(isActive: isMoreOpen, isHiddenForOverlay: isMoreOpen || isMoreOverlayMounted) {
-                guard !isMoreOverlayMounted, let anchor = moreAnchor.swiftUIFrameInWindow() else { return }
+            ChatMoreButton(isActive: isMoreOpen, isExpanded: bubblePopover.expandedMoreTarget == moreTarget) {
+                guard let anchor = moreAnchor.swiftUIFrameInWindow() else { return }
                 bubblePopover.toggle(
                     moreTarget,
                     anchor: anchor,
@@ -328,8 +328,8 @@ struct UserSideActionBar: View {
             forceVisible: isMoreOpen || isMoreOverlayMounted || actionFocused || copyFeedbackID != nil,
             hoverState: hoverState
         ) {
-            ChatMoreButton(isActive: isMoreOpen, isHiddenForOverlay: isMoreOpen || isMoreOverlayMounted) {
-                guard !isMoreOverlayMounted, let anchor = moreAnchor.swiftUIFrameInWindow() else { return }
+            ChatMoreButton(isActive: isMoreOpen, isExpanded: bubblePopover.expandedMoreTarget == moreTarget) {
+                guard let anchor = moreAnchor.swiftUIFrameInWindow() else { return }
                 bubblePopover.toggle(
                     moreTarget,
                     anchor: anchor,

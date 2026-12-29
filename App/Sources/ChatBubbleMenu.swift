@@ -50,8 +50,9 @@ final class ChatBubblePopoverController {
     private(set) var target: ChatBubblePopoverTarget?
     private(set) var anchorRect: CGRect?
     @ObservationIgnored private(set) var payload: ChatBubblePopoverPayload?
-    /// Tracks a morphing "more" menu while mounted (including its close contraction)
-    /// so the underlying trigger stays hidden until teardown completes.
+    /// Keep the side bar mounted through contraction, but reveal its real icon
+    /// as soon as the surface starts shrinking.
+    var expandedMoreTarget: ChatBubblePopoverTarget?
     private(set) var mountedMoreTarget: ChatBubblePopoverTarget?
 
     func toggle(_ target: ChatBubblePopoverTarget, anchor: CGRect, payload: ChatBubblePopoverPayload) {
@@ -134,15 +135,9 @@ struct ChatBubblePopoverPresentation: ViewModifier {
     @State private var morphTarget: ChatBubblePopoverTarget?
     @State private var morphAnchor: CGRect?
     @State private var morphPayload: ChatBubblePopoverPayload?
-    @State private var isMorphExpanded = false
     @State private var isMorphClosing = false
     @State private var morphSessionID = UUID()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private var morphAnimation: Animation? {
-        guard !reduceMotion else { return nil }
-        return isMorphExpanded ? SettingsChoiceLayout.openAnimation : SettingsChoiceLayout.closeAnimation
-    }
-
     private var isEmojiTargetActive: Bool {
         if case .emojiPicker = controller.target { return true }
         return false
@@ -311,22 +306,13 @@ struct ChatBubblePopoverPresentation: ViewModifier {
             trigger: trigger,
             containerSize: containerSize
         )
-        SettingsChoiceSurface(isExpanded: isMorphExpanded, triggerSize: trigger.size,
+        SettingsChoiceSurface(isExpanded: controller.expandedMoreTarget == target,
+                              triggerSize: trigger.size,
                               menuSize: placement.menuRect.size, alignment: placement.alignment) {
-            collapsedMoreTrigger(size: trigger.size)
-        } menu: {
             morphMoreMenuContent(for: target, payload: payload, size: placement.menuRect.size)
         }
         .background(AppDialogViewReader(box: menuView).allowsHitTesting(false))
         .position(x: placement.menuRect.midX, y: placement.menuRect.midY)
-        .animation(morphAnimation, value: isMorphExpanded)
-    }
-
-    private func collapsedMoreTrigger(size: CGSize) -> some View {
-        Image(mingCute: "ellipsis.vertical", size: AgentMenuLayout.iconSize)
-            .rotationEffect(.degrees(90))
-            .foregroundStyle(ThemeColor("iconSubtlest"))
-            .frame(width: size.width, height: size.height)
     }
 
     private func extraAssistantRowCount(for target: ChatBubblePopoverTarget) -> Int {
@@ -504,7 +490,7 @@ struct ChatBubblePopoverPresentation: ViewModifier {
         let nextID = UUID()
         morphSessionID = nextID
         isMorphClosing = false
-        isMorphExpanded = false
+        controller.expandedMoreTarget = nil
         morphTarget = target
         morphAnchor = anchor
         morphPayload = payload
@@ -512,14 +498,14 @@ struct ChatBubblePopoverPresentation: ViewModifier {
         startMorphMonitoring()
 
         if reduceMotion {
-            isMorphExpanded = true
+            controller.expandedMoreTarget = target
         } else {
             // Wait one display frame so Core Animation commits the collapsed glass
             // circle before GlassEffectContainer morphs it into the menu.
             DispatchQueue.main.asyncAfter(deadline: .now() + SettingsChoiceLayout.openFrameDelay) {
                 guard morphSessionID == nextID, !isMorphClosing, morphTarget == target else { return }
                 withAnimation(SettingsChoiceLayout.openAnimation) {
-                    isMorphExpanded = true
+                    controller.expandedMoreTarget = target
                 }
             }
         }
@@ -541,22 +527,20 @@ struct ChatBubblePopoverPresentation: ViewModifier {
 
         let closingID = morphSessionID
         isMorphClosing = true
-        withAnimation(SettingsChoiceLayout.closeAnimation) {
-            isMorphExpanded = false
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + SettingsChoiceLayout.closeTeardownDelay) {
-            guard morphSessionID == closingID, isMorphClosing else { return }
-            isMorphClosing = false
-            morphTarget = nil
-            morphAnchor = nil
-            morphPayload = nil
-            controller.setMorphOverlayMounted(nil)
+        withAnimation(SettingsChoiceLayout.closeAnimation, completionCriteria: .removed) {
+            controller.expandedMoreTarget = nil
+        } completion: {
+            guard morphSessionID == closingID, isMorphClosing, controller.target == nil else { return }
+            #if DEBUG
+            MenuMorphOpacity.willUnmount?()
+            #endif
+            teardownMorphMenuImmediately()
         }
     }
 
     private func teardownMorphMenuImmediately() {
         morphSessionID = UUID()
-        isMorphExpanded = false
+        controller.expandedMoreTarget = nil
         isMorphClosing = false
         morphTarget = nil
         morphAnchor = nil

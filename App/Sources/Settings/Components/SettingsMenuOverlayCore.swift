@@ -24,7 +24,6 @@ enum SettingsChoiceLayout {
     static let openAnimationDuration: TimeInterval = 0.28
     static let closeAnimationDuration: TimeInterval = 0.22
     static let openFrameDelay: TimeInterval = 0.016
-    static let closeTeardownDelay: TimeInterval = closeAnimationDuration + 0.04
 
     static var searchHeaderTotalHeight: CGFloat {
         SettingsSearchField.menuHeight + dividerHeight
@@ -49,10 +48,6 @@ enum SettingsMenuMotion {
     var close: Animation {
         self == .quick ? .spring(response: 0.12, dampingFraction: 0.94) : SettingsChoiceLayout.closeAnimation
     }
-
-    var teardownDelay: TimeInterval {
-        self == .quick ? 0.12 : SettingsChoiceLayout.closeTeardownDelay
-    }
 }
 
 /// Placement and drawing must use the same dimensions, including for menus hosted outside Settings.
@@ -72,18 +67,59 @@ struct MenuRowMetrics: Equatable {
     )
 }
 
-/// A single menu surface resizes from its trigger while the two labels crossfade.
-struct SettingsChoiceSurface<Trigger: View, Menu: View>: View {
+/// The real trigger and temporary material share one spring transaction. Clamp the
+/// spring overshoot only for alpha, leaving the geometry free to bounce.
+struct MenuMorphOpacity: ViewModifier, Animatable {
+    enum Layer { case trigger, surface, rows }
+
+    // A selected row can carry exactly the same text at a different origin.
+    // Fade rows in the wide part of the spring and the trigger in the narrow
+    // part. The material itself fades continuously across both intervals.
+    static func opacity(_ layer: Layer, progress: Double) -> Double {
+        let p = min(1, max(0, progress))
+        let handoff = 0.68
+        switch layer {
+        case .surface: return p
+        case .trigger:
+            let t = min(1, p / handoff)
+            return (1 - t * t * t).squareRoot()
+        case .rows:
+            let t = min(1, (1 - p) / (1 - handoff))
+            return (1 - t * t).squareRoot()
+        }
+    }
+
+    let layer: Layer
+    nonisolated var animatableData: Double
+
+    init(_ layer: Layer, expanded: Bool) {
+        self.layer = layer
+        animatableData = expanded ? 1 : 0
+    }
+
+    #if DEBUG
+    static var sample: ((Layer, Double) -> Void)?
+    static var willUnmount: (() -> Void)?
+    #endif
+
+    func body(content: Content) -> some View {
+        let alpha = Self.opacity(layer, progress: animatableData)
+        #if DEBUG
+        let _ = Self.sample?(layer, alpha)
+        #endif
+        return content.opacity(alpha)
+    }
+}
+
+/// Never draw a second trigger in the overlay. The original owns its current
+/// text, intrinsic width, hover and keyboard focus throughout the handoff.
+struct SettingsChoiceSurface<Menu: View>: View {
     let isExpanded: Bool
     let triggerSize: CGSize
     let menuSize: CGSize
     let alignment: Alignment
-    var showsCollapsedSurface = true
     var collapsedCornerRadius: CGFloat? = nil
-    var motion: SettingsMenuMotion = .standard
-    @ViewBuilder let trigger: () -> Trigger
     @ViewBuilder let menu: () -> Menu
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -92,11 +128,6 @@ struct SettingsChoiceSurface<Trigger: View, Menu: View>: View {
             return SurfaceCompatibility.supportsLiquidGlass && !reduceTransparency && contrast != .increased
         }
         return false
-    }
-
-    private var morphAnimation: Animation? {
-        guard !reduceMotion else { return nil }
-        return isExpanded ? motion.open : motion.close
     }
 
     var body: some View {
@@ -121,17 +152,17 @@ struct SettingsChoiceSurface<Trigger: View, Menu: View>: View {
                     .legacyFloatingShadow()
             }
         }
-        .opacity(isExpanded || showsCollapsedSurface ? 1 : 0)
-        .animation(morphAnimation, value: isExpanded)
+        .modifier(MenuMorphOpacity(.surface, expanded: isExpanded))
         .frame(width: menuSize.width, height: menuSize.height, alignment: alignment)
     }
 
     private func content(size: CGSize) -> some View {
         ZStack(alignment: alignment) {
             if isExpanded {
-                menu().transition(.opacity)
-            } else {
-                trigger().transition(.opacity)
+                menu().transition(.modifier(
+                    active: MenuMorphOpacity(.rows, expanded: false),
+                    identity: MenuMorphOpacity(.rows, expanded: true)
+                ))
             }
         }
         .frame(width: size.width, height: size.height, alignment: alignment)
@@ -333,7 +364,8 @@ final class SettingsMenuSessionController<Overlay: NSView> {
             return
         }
 
-        removeMonitors(for: session)
+        // Window close, resize and deactivation must still interrupt a contraction.
+        removeEventMonitor(for: session)
         if let anchor = session.returnFocus, anchor.window === session.window {
             anchor.finishMenu(restoringKeyboardFocus: restoringKeyboardFocus)
         }
@@ -343,13 +375,16 @@ final class SettingsMenuSessionController<Overlay: NSView> {
             return
         }
 
-        session.setClosing(true)
-        withAnimation(session.motion.close) {
-            session.setExpanded(false)
-        }
         let closingID = session.id
-        DispatchQueue.main.asyncAfter(deadline: .now() + session.motion.teardownDelay) { [weak self] in
-            guard let self, self.activeSession?.id == closingID else { return }
+        session.setClosing(true)
+        withAnimation(session.motion.close, completionCriteria: .removed) {
+            session.setExpanded(false)
+        } completion: { [weak self] in
+            guard let self, let current = self.activeSession,
+                  current.id == closingID, current.isClosing() else { return }
+            #if DEBUG
+            MenuMorphOpacity.willUnmount?()
+            #endif
             self.teardownImmediately()
         }
     }
@@ -358,6 +393,7 @@ final class SettingsMenuSessionController<Overlay: NSView> {
         guard let session = activeSession else { return }
         activeSession = nil
         removeMonitors(for: session)
+        if !session.isClosing() { session.setExpanded(false) }
         session.overlay.removeFromSuperview()
         session.backdropCursor.removeFromSuperview()
         session.onDismissed()
@@ -441,11 +477,15 @@ final class SettingsMenuSessionController<Overlay: NSView> {
         }
     }
 
-    private func removeMonitors(for session: Session) {
+    private func removeEventMonitor(for session: Session) {
         if let monitor = session.monitor {
             NSEvent.removeMonitor(monitor)
             session.monitor = nil
         }
+    }
+
+    private func removeMonitors(for session: Session) {
+        removeEventMonitor(for: session)
         let center = NotificationCenter.default
         for observer in session.observers {
             center.removeObserver(observer)
