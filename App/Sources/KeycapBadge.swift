@@ -31,13 +31,15 @@ struct KeycapBadge: View {
     let token: LauncherShortcutToken
     let size: Size
     let style: Style
+    private var leadingIcon: String?
     var rejected = false
     @Environment(\.colorScheme) private var scheme
 
-    init(token: LauncherShortcutToken, size: Size, style: Style = .standard) {
+    init(token: LauncherShortcutToken, size: Size, style: Style = .standard, leadingIcon: String? = nil) {
         self.token = token
         self.size = size
         self.style = style
+        self.leadingIcon = leadingIcon
     }
 
     init(key: String, size: Size, rejected: Bool = false) {
@@ -55,12 +57,18 @@ struct KeycapBadge: View {
             case .icon(let symbol):
                 Image(mingCute: symbol, size: size.iconSize)
             case .text(let label):
-                Text(label)
-                    .font(.system(size: size.fontSize, weight: .medium))
-                    .lineLimit(1)
-                    .fixedSize()
-                    .padding(.horizontal, size.padding(label))
-                    .offset(y: size == .recording ? -0.5 : 0)
+                HStack(spacing: size.spacing) {
+                    if let leadingIcon {
+                        Image(mingCute: leadingIcon, size: size.iconSize)
+                            .accessibilityHidden(true)
+                    }
+                    Text(label)
+                        .font(.system(size: size.fontSize, weight: .medium))
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                .padding(.horizontal, size.padding(label))
+                .offset(y: size == .recording ? -0.5 : 0)
             }
         }
         .foregroundStyle(ink)

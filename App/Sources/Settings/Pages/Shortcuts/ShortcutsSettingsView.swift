@@ -167,6 +167,7 @@ struct ShortcutsSettingsView: View {
                 title: NSLocalizedString(action.title, comment: ""),
                 label: app.preferences.shortcut(action).label,
                 allowsPlainKey: true,
+                onClear: { coordinator.clearLocal(action) },
                 onRecordingChange: { app.onHotKeyRecordingChange?($0) },
                 apply: { code, modifiers, label in
                     coordinator.applyLocal(action, code: code, modifiers: modifiers, label: label)
@@ -195,7 +196,8 @@ struct GlobalShortcutRow: View {
                 label: slot.shortcut(in: app.preferences).label,
                 status: coordinator.status(for: slot),
                 allowsDoubleTapModifier: true,
-                onClear: slot == .voiceInput ? { coordinator.clearGlobal(slot) } : nil,
+                onClear: { coordinator.clearGlobal(slot) },
+                showsClearMenuItem: slot == .voiceInput,
                 onRecordingChange: { app.onHotKeyRecordingChange?($0) },
                 apply: { code, modifiers, label in
                     coordinator.applyGlobal(slot, code: code, modifiers: modifiers, label: label)

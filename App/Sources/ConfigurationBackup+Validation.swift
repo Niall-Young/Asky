@@ -118,15 +118,18 @@ extension ConfigurationBackupCodec {
     }
 
     static func validateShortcutPreferences(_ preferences: SettingsPreferences) throws {
-        try validateShortString(preferences.hotKeyLabel, field: "preferences.hotKeyLabel", allowEmpty: false)
+        try validateShortString(preferences.hotKeyLabel, field: "preferences.hotKeyLabel",
+                                allowEmpty: preferences.launcherHotKey == .unassignedGlobal)
         try validateShortString(preferences.windowSearchHotKeyLabel, field: "preferences.windowSearchHotKeyLabel",
                                 allowEmpty: preferences.windowSearchHotKey == .unassignedGlobal)
         try validateShortString(preferences.clipboardHotKeyLabel, field: "preferences.clipboardHotKeyLabel",
                                 allowEmpty: preferences.clipboardHotKey == .unassignedGlobal)
         try validateShortString(preferences.agentHotKeyLabel, field: "preferences.agentHotKeyLabel",
                                 allowEmpty: preferences.agentHotKey == .unassignedGlobal)
-        try validateShortString(preferences.revealInFinderHotKey.label, field: "preferences.revealInFinderHotKey.label", allowEmpty: false)
-        try validateShortString(preferences.copyPathHotKey.label, field: "preferences.copyPathHotKey.label", allowEmpty: false)
+        try validateShortString(preferences.revealInFinderHotKey.label, field: "preferences.revealInFinderHotKey.label",
+                                allowEmpty: preferences.revealInFinderHotKey == .unassignedGlobal)
+        try validateShortString(preferences.copyPathHotKey.label, field: "preferences.copyPathHotKey.label",
+                                allowEmpty: preferences.copyPathHotKey == .unassignedGlobal)
         if preferences.voiceInputHotKey != .unassignedGlobal {
             try validateCommandShortcut(preferences.voiceInputHotKey, "preferences.voiceInputHotKey")
         }
@@ -214,7 +217,8 @@ extension ConfigurationBackupCodec {
         try validateCollectionCount(preferences.localShortcuts.count, field: "preferences.localShortcuts")
         for (key, shortcut) in preferences.localShortcuts {
             try validateShortString(key, field: "preferences.localShortcuts.key", allowEmpty: false)
-            try validateShortString(shortcut.label, field: "preferences.localShortcuts.label", allowEmpty: false)
+            try validateShortString(shortcut.label, field: "preferences.localShortcuts.label",
+                                    allowEmpty: shortcut == .unassignedGlobal)
         }
     }
 }
