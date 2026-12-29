@@ -5024,6 +5024,43 @@ enum SettingsRegression {
                      "Additional tools must extend the settings page without a separate scrolling area")
     }
 
+    private static func assertSettingsZoom(_ window: NSWindow) {
+        let available = NSRect(x: 0, y: 109, width: 1470, height: 814)
+        let initialFrame = NSRect(x: 335, y: 169, width: 800, height: 720)
+        let expanded = NSRect(x: 335, y: 109, width: 800, height: 814)
+        precondition(initialFrame.maxY == 889 && expanded.maxY == 923)
+
+        // Always run the laptop geometry. On a matching screen also exercise the actual green button.
+        let original = window.frame
+        let useWindow = window.screen?.visibleFrame == available
+        defer { if useWindow { window.setFrame(original, display: false) } }
+        var zoom = SettingsWindow.ZoomState()
+        func click(from frame: NSRect, expecting expected: NSRect) {
+            let result = zoom.toggle(frame: frame, in: available, standardHeight: 720)
+            precondition(result == expected, "Zoom \(frame) -> \(result), expected \(expected)")
+            if useWindow {
+                if window.frame != frame { window.setFrame(frame, display: false) }
+                precondition(window.frame == frame)
+                window.standardWindowButton(.zoomButton)?.performClick(nil)
+                precondition(window.frame == expected && !window.isVisible && !window.isKeyWindow)
+            }
+            print("ZOOM native=\(useWindow) height=\(result.height) top=\(result.maxY) delta=\(result.maxY - expected.maxY)")
+        }
+        for _ in 0..<3 {
+            click(from: initialFrame, expecting: expanded)
+            click(from: expanded, expecting: initialFrame)
+        }
+        let moved = initialFrame.offsetBy(dx: 0, dy: -39)
+        precondition(moved.maxY == 850)
+        click(from: moved, expecting: expanded)
+        click(from: expanded, expecting: moved)
+        let resized = NSRect(x: 335, y: 190, width: 800, height: 640)
+        click(from: resized, expecting: expanded)
+        click(from: expanded.offsetBy(dx: 80, dy: 0), expecting: resized.offsetBy(dx: 80, dy: 0))
+        click(from: initialFrame.offsetBy(dx: -400, dy: -80), expecting: expanded.offsetBy(dx: -335, dy: 0))
+        click(from: expanded.offsetBy(dx: -335, dy: 0), expecting: NSRect(x: 0, y: 109, width: 800, height: 720))
+    }
+
     private static func assertSettingsArchitecture(_ model: AppModel) async throws {
         assertMCPServiceIcons()
         try assertExternalMCPTools(model)
@@ -5385,6 +5422,7 @@ enum SettingsRegression {
         precondition(standardSize.width == 800 && standardSize.height <= 720 && standardSize.height >= 580)
         precondition(window.styleMask.contains(.resizable) && window.contentMinSize == NSSize(width: 800, height: 580))
         precondition(window.contentMaxSize.width == 800 && window.contentMaxSize.height >= standardSize.height)
+        assertSettingsZoom(window)
         guard let split = window.contentViewController?.children.first as? NSSplitViewController else {
             preconditionFailure("Missing Settings split view")
         }

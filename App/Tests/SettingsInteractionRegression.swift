@@ -595,6 +595,7 @@ enum SettingsInteractionRegression {
     }
 
     static func windowControls(_ window: NSWindow, search: CGRect) async throws {
+        window.center()
         guard let frameView = window.contentView?.superview, let screen = window.screen ?? NSScreen.main,
               window.collectionBehavior.contains(.fullScreenNone),
               window.styleMask.isSuperset(of: [.closable, .miniaturizable, .resizable]),
@@ -624,24 +625,26 @@ enum SettingsInteractionRegression {
             print("LIGHTS \(window.frame) \(frames) search=\(search) gap=\(gap)")
         }
         try checkButtons()
-        let available = screen.visibleFrame.insetBy(dx: 0, dy: 12)
-        let maximum = min(window.maxSize.height, available.height)
-        let standard = window.frame.height
-        guard maximum == available.height, standard == (maximum > 720 ? 720 : max(580, maximum - 24))
+        let available = screen.visibleFrame
+        let initial = window.frame
+        let maximum = available.height
+        guard window.maxSize.height == maximum, initial.height == (maximum > 720 ? 720 : max(580, maximum - 24))
         else { throw Failure("Settings height limits") }
-        var zoomedTop = available.maxY
-        for height in [maximum, standard] {
+        let expanded = NSRect(x: initial.minX, y: available.minY, width: 800, height: maximum)
+        func clickZoom(expecting expected: NSRect) async throws {
             window.standardWindowButton(.zoomButton)?.performClick(nil)
             try await pause(200)
             let frame = window.frame
-            guard frame.width == 800, frame.height == height,
-                  frame.minY >= available.minY, frame.maxY <= available.maxY,
-                  abs(frame.maxY - zoomedTop) < 0.5,
-                  !window.styleMask.contains(.fullScreen) else { throw Failure("Zoom \(frame) expected \(height)") }
-            print("ZOOM height=\(height) top=\(frame.maxY) delta=\(frame.maxY - zoomedTop)")
-            zoomedTop = frame.maxY
+            guard frame == expected, !window.styleMask.contains(.fullScreen)
+            else { throw Failure("Zoom \(frame) expected \(expected)") }
+            print("ZOOM height=\(frame.height) top=\(frame.maxY) delta=\(frame.maxY - expected.maxY)")
             try checkButtons()
         }
+        try await clickZoom(expecting: expanded)
+        try await clickZoom(expecting: initial)
+        // Reopening at maximum height has no saved frame. Match the original AppKit center.
+        window.setFrame(expanded, display: false)
+        try await clickZoom(expecting: initial)
     }
 
     static func checkHeader(_ id: String, _ root: NSView) async throws {
