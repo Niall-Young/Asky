@@ -145,16 +145,19 @@ struct SettingsButton: View {
     var loadingTitle: String?
     var isProminent: Bool
     var minimumWidth: CGFloat?
-    var compact: Bool
+    var indicatorOnlyWhenLoading: Bool
+    var horizontalPadding: CGFloat
 
     init(_ title: String, systemImage: String? = nil, assetImage: String? = nil,
          isLoading: Bool? = nil, loadingTitle: String? = nil,
-         isProminent: Bool = false, minimumWidth: CGFloat? = nil, compact: Bool = false, action: @escaping () -> Void) {
+         isProminent: Bool = false, minimumWidth: CGFloat? = nil,
+         indicatorOnlyWhenLoading: Bool = false, horizontalPadding: CGFloat = 12, action: @escaping () -> Void) {
         self.title = title; self.systemImage = systemImage; self.assetImage = assetImage; self.action = action
         self.isLoading = isLoading; self.loadingTitle = loadingTitle
         self.isProminent = isProminent
         self.minimumWidth = minimumWidth
-        self.compact = compact
+        self.indicatorOnlyWhenLoading = indicatorOnlyWhenLoading
+        self.horizontalPadding = horizontalPadding
     }
 
     var body: some View {
@@ -164,18 +167,18 @@ struct SettingsButton: View {
         Button(action: action) {
             ZStack {
                 // Measure both titles without running a hidden animation or moving adjacent controls.
-                if isLoading != nil && !iconOnly && !compact {
+                if isLoading != nil && !iconOnly && !indicatorOnlyWhenLoading {
                     HStack(spacing: 6) {
                         Color.clear.frame(width: 14, height: 14)
                         Text(loadingTitle ?? title)
                     }
                     .hidden()
                 }
-                if compact {
+                if indicatorOnlyWhenLoading {
                     label.opacity(loading ? 0 : 1)
                         .animation(.easeOut(duration: 0.1), value: loading)
                     if loading {
-                        SettingsActivityIndicator(size: 13)
+                        SettingsActivityIndicator(size: 14)
                             .foregroundStyle(ThemeColor.kIcon)
                     }
                 } else if loading {
@@ -188,11 +191,11 @@ struct SettingsButton: View {
                     label
                 }
             }
-            .font(.system(size: compact ? 13 : 14))
+            .font(.system(size: 14))
             .lineLimit(1)
-            .padding(.horizontal, iconOnly ? 0 : 12)
+            .padding(.horizontal, iconOnly ? 0 : horizontalPadding)
             .frame(minWidth: iconOnly ? 32 : minimumWidth)
-            .frame(height: compact ? SettingsMetrics.rowActionSize : SettingsMetrics.controlHeight)
+            .frame(height: SettingsMetrics.controlHeight)
         }
         .buttonStyle(SolidActionButtonStyle(prominent: isProminent))
         .disabled(loading)

@@ -1019,15 +1019,16 @@ enum SolidWindowPalette {
         return hovered ? gray(0xF5) : gray(0xFF)
     }
 
-    /// Solid border for Settings push buttons, matching solid inputs with subtle hover strengthening.
-    static func settingsButtonBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast = .standard, hovered: Bool = false) -> Color {
-        if contrast == .increased {
-            return scheme == .dark ? gray(0x62) : gray(0x9A)
-        }
-        if scheme == .dark {
-            return hovered ? gray(0x45) : gray(0x38)
-        }
-        return hovered ? gray(0xCC) : gray(0xDE)
+    static let settingsButtonBorderWidth: CGFloat = 0.75
+
+    static func settingsButtonBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast) -> Color {
+        if contrast == .increased { return scheme == .dark ? gray(0x62) : gray(0x9A) }
+        return scheme == .dark ? .white.opacity(0.10) : .black.opacity(0.07)
+    }
+
+    static func settingsBadgeBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast) -> Color {
+        if contrast == .increased { return settingsButtonBorder(scheme, contrast: contrast) }
+        return scheme == .dark ? gray(0x38) : gray(0xDE)
     }
 
     /// Solid divider inside grouped cards and code blocks.

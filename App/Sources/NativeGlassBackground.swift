@@ -366,8 +366,8 @@ struct SolidActionButtonStyle: ButtonStyle {
                     shape.fill(SolidWindowPalette.settingsButtonBackground(scheme, hovered: showHover))
                         .overlay {
                             shape.strokeBorder(
-                                SolidWindowPalette.settingsButtonBorder(scheme, contrast: contrast, hovered: showHover),
-                                lineWidth: 1
+                                SolidWindowPalette.settingsButtonBorder(scheme, contrast: contrast),
+                                lineWidth: SolidWindowPalette.settingsButtonBorderWidth
                             )
                         }
                 }
@@ -511,7 +511,7 @@ final class LegacyCompatibleButton: NSButton {
         case .neutral:
             let showHover = hovered && isEnabled
             fillColor = NSColor(SolidWindowPalette.settingsButtonBackground(legacyScheme, hovered: showHover))
-            borderColor = NSColor(SolidWindowPalette.settingsButtonBorder(legacyScheme, contrast: legacyContrast, hovered: showHover))
+            borderColor = NSColor(SolidWindowPalette.settingsButtonBorder(legacyScheme, contrast: legacyContrast))
             titleColor = NSColor((isEnabled ? ThemeColor.kText : ThemeColor.kTextSubtlest).color(for: legacyScheme))
         case .closeCircle:
             let alpha: CGFloat = hovered ? (isDark ? 0.13 : 0.09) : (isDark ? 0.08 : 0.05)
@@ -525,7 +525,7 @@ final class LegacyCompatibleButton: NSButton {
         path.fill()
         if let borderColor {
             borderColor.setStroke()
-            path.lineWidth = 1
+            path.lineWidth = legacyRole == .neutral ? SolidWindowPalette.settingsButtonBorderWidth : 1
             path.stroke()
         }
 

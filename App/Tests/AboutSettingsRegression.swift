@@ -116,11 +116,15 @@ enum AboutSettingsRegression {
                 for row in 1...3 {
                     let pixels = ink(row)
                     let edge = pixels.last!
-                    let glyph = pixels.suffix(28)
-                    let gap = glyph.first! - pixels.dropLast(28).last! - 1
-                    precondition(edge == authorEdge && gap == 8, "Link \(row) edge \(edge) vs \(authorEdge), gap \(gap) px")
+                    // Find the last contiguous ink run independently of the expected arrow size.
+                    var start = pixels.count - 1
+                    while start > 0 && pixels[start - 1] + 1 == pixels[start] { start -= 1 }
+                    let width = edge - pixels[start] + 1
+                    let gap = pixels[start] - pixels[start - 1] - 1
+                    print("Link \(row) edge=\(edge) author=\(authorEdge) arrow=\(width) px gap=\(gap) px")
+                    precondition(edge == authorEdge && (16...18).contains(width) && (14...16).contains(gap),
+                                 "Link \(row) edge \(edge) vs \(authorEdge), width \(width) px, gap \(gap) px")
                 }
-                print("Link right edges=\(authorEdge) px, gaps=4.0 pt")
             }
             print("\(language) \(scheme) \(name) row=\(Double(divider - top)/2) pt")
         }
@@ -128,10 +132,10 @@ enum AboutSettingsRegression {
         try capture("idle")
         let check = frame("about-check"), repository = frame("about-repository")
         print("\(language) \(scheme) check=\(check) repo=\(repository) version=\(ToolService.currentAppVersion)")
-        precondition(check.height == 28 && repository.height == 28 && check.maxX == repository.maxX)
+        precondition(check.height == 32 && repository.height == check.height && check.maxX == repository.maxX)
         precondition(ToolService.currentAppVersion == Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
         if language == "zh-Hans" {
-            precondition((76...82).contains(check.width) && (92...98).contains(repository.width))
+            precondition(check.width == 84 && repository.width == 104)
         }
         let shown = toast.presentationCount
         precondition(element("about-check")?.accessibilityPerformPress?() == true)
@@ -164,7 +168,7 @@ enum AboutSettingsRegression {
             try await Task.sleep(for: .milliseconds(state == "ready" ? 740 : 420))
             precondition(element("about-check") == nil && toast.current == nil)
             let control = frame(state == "ready" ? "about-restart" : "about-download")
-            precondition(control.height == 28 && control.maxX == check.maxX)
+            precondition(control.height == check.height && control.midY == check.midY && control.maxX == check.maxX)
             precondition(state == "ready" || control.width == 208)
             print("\(state) control=\(control)")
             try capture(state)

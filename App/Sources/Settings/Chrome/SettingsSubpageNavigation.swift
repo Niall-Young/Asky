@@ -15,6 +15,18 @@ struct SettingsNavigationRow<Leading: View>: View {
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var linkHovered = false
+
+    private func linkColor(arrow: Bool) -> Color {
+        if linkHovered && enabled { return ThemeColor.kText.color(for: scheme) }
+        return scheme == .dark ? .white.opacity(arrow ? 0.42 : 0.50) : .black.opacity(arrow ? 0.38 : 0.46)
+    }
+
+    private var valueColor: Color {
+        guard enabled else { return ThemeColor.kTextSubtlest.color(for: scheme) }
+        return isExternalLink ? linkColor(arrow: false) : ThemeColor.kTextSubtle.color(for: scheme)
+    }
 
     init(
         _ title: String,
@@ -51,21 +63,21 @@ struct SettingsNavigationRow<Leading: View>: View {
                     }
                 }
                 Spacer(minLength: 12)
-                HStack(spacing: isExternalLink ? 4 : 12) {
+                HStack(spacing: isExternalLink ? 5.5 : 12) {
                     if let value, !value.isEmpty {
                         Text(value)
                             .font(.system(size: 14))
-                            .foregroundStyle(enabled ? ThemeColor.kTextSubtle.color(for: scheme) : ThemeColor.kTextSubtlest.color(for: scheme))
+                            .foregroundStyle(valueColor)
                             .lineLimit(1)
                     }
                     if enabled {
                         Group {
                             if isExternalLink {
-                                // The arrow occupies 14 pt of its 24 pt MingCute artboard.
-                                Image(mingCute: "arrow.up.right", size: 24)
-                                    .frame(width: 14, height: 14)
-                                    // Match the trailing side bearing of the author's name.
-                                    .offset(x: -1)
+                                // Trim only the transparent side bearings of the original 14 pt artwork.
+                                Image(mingCute: "arrow.up.right", size: 14)
+                                    .frame(width: 10)
+                                    .padding(.trailing, 0.5) // Align the ink with the author name.
+                                    .foregroundStyle(linkColor(arrow: true))
                             } else {
                                 Image(systemName: "chevron.right")
                                     .font(.system(size: 11.5, weight: .semibold))
@@ -81,6 +93,10 @@ struct SettingsNavigationRow<Leading: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressless)
+        .onHover { inside in
+            guard isExternalLink else { return }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) { linkHovered = inside }
+        }
     }
 }
 

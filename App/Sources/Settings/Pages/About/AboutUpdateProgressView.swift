@@ -41,10 +41,11 @@ struct AboutUpdateProgressView: View {
                 .padding(.leading, 6)
         }
         .padding(.horizontal, 14)
-        .frame(width: 208, height: SettingsMetrics.rowActionSize)
+        .frame(width: 208, height: SettingsMetrics.controlHeight)
         .background {
-            Capsule(style: .circular).fill(tint.opacity(dark ? 0.10 : 0.07))
-                .overlay { Capsule(style: .circular).strokeBorder(tint.opacity(dark ? 0.24 : 0.17), lineWidth: 0.75) }
+            let shape = RoundedRectangle(cornerRadius: SolidActionButtonStyle.cornerRadius, style: .continuous)
+            shape.fill(tint.opacity(dark ? 0.10 : 0.07))
+                .overlay { shape.strokeBorder(tint.opacity(dark ? 0.24 : 0.17), lineWidth: 0.75) }
         }
         .background(WindowVisibilityObserver(isVisible: $visible))
         .onChange(of: finishing) { start = .now }
