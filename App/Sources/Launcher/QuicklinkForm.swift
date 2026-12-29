@@ -126,15 +126,14 @@ private struct QuicklinkIconPicker: View {
                 AnyView(QuicklinkIconGrid(form: form) { [weak overlay] in overlay?.dismiss() })
             }
         } label: {
-            HStack(spacing: 8) {
-                Image(mingCute: symbol, size: 16)
-                Image(mingCute: "chevron.down", size: 12)
-                    .foregroundStyle(ThemeColor.kIconSubtle)
-                    .rotationEffect(.degrees(overlay?.isOpen("quicklink-icon") == true ? 180 : 0))
+            LauncherEditorAccessoryLabel {
+                HStack(spacing: 8) {
+                    Image(mingCute: symbol, size: 16)
+                    Image(mingCute: "chevron.down", size: 12)
+                        .foregroundStyle(ThemeColor.kIconSubtle)
+                        .rotationEffect(.degrees(overlay?.isOpen("quicklink-icon") == true ? 180 : 0))
+                }
             }
-            .frame(width: 44, height: 28)
-            .contentShape(RoundedRectangle(cornerRadius: 8))
-            .glassHoverFeedback(in: RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.pressScale)
         .background(ChatBubbleAnchorReader(box: anchor).allowsHitTesting(false))
@@ -184,7 +183,6 @@ struct QuicklinkEditor: View {
     @State private var editingTemplate = true
     @State private var touchedTemplate = false
     @State private var touchedName = false
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         LauncherFormLayout(canSubmit: form.canSave(model.app), error: nil,
@@ -223,23 +221,9 @@ struct QuicklinkEditor: View {
     }
 
     private var nameField: some View {
-        let title = L10n.text("名称")
-        let prompt = L10n.text("例如：Linear 搜索、项目目录", table: .commands)
-        return VStack(alignment: .leading, spacing: 8) {
-            Text(title).frame(minHeight: 18)
-            HStack(spacing: 8) {
-                TextField(title, text: $form.name, prompt: Text(prompt).foregroundStyle(ThemeColor.kTextSubtlest))
-                    .labelsHidden()
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 14))
-                    .focused($focus, equals: "name")
-                    .accessibilityLabel(title)
-                Rectangle().fill(ThemeColor.kBorder).frame(width: 1, height: 18)
-                QuicklinkIconPicker(form: form)
-            }
-            .padding(.leading, 4)
-            .settingsInputSurface(scheme: scheme, focused: focus == "name", horizontalPadding: 8)
-        }
+        LauncherEditorField(title: L10n.text("名称"), prompt: L10n.text("例如：Linear 搜索、项目目录", table: .commands),
+                            text: $form.name, focus: $focus, index: "name",
+                            trailingAction: AnyView(QuicklinkIconPicker(form: form)))
     }
 
     @ViewBuilder private var templateEditor: some View {

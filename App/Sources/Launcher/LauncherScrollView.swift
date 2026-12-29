@@ -12,6 +12,7 @@ struct LauncherScrollView<Content: View>: View {
     var origin: String?
     var continuousText = false
     var indicatorTrailingInset: CGFloat = 0
+    var fadeLeadingInset: CGFloat = 0
     @ViewBuilder let content: Content
     @State private var metrics = ScrollViewportMetrics()
     @State private var indicatorTarget = ScrollIndicatorTarget()
@@ -30,7 +31,7 @@ struct LauncherScrollView<Content: View>: View {
                 } action: { metrics = $0 }
         }
         .scrollIndicators(.never)
-        .scrollEdgeFade(metrics.fade)
+        .scrollEdgeFade(metrics.fade, leadingInset: fadeLeadingInset)
         // Keep the covered band outside the scroll view's interactive bounds.
         .padding(.top, -overlap)
         .contentShape(Rectangle())

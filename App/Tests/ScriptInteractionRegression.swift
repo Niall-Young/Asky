@@ -258,9 +258,16 @@ extension ScriptCommandsRegression {
         panel.resignKey()
         precondition(blurs == 1)
         form.draft.workingDirectory = nil
+        let editorScroll = form.editor!.enclosingScrollView!
+        let fixedEditor = editorScroll.convert(editorScroll.bounds, to: nil)
         try await click("script-test", in: card)
         try await click("script-test", in: card)
         let trial = try await waitFor("test run output") { form.output }
+        let page = directory.enclosingScrollView!
+        _ = try await waitFor("Trial output at bottom") {
+            abs(page.documentVisibleRect.maxY - page.documentView!.bounds.maxY) <= 1 ? true : nil
+        }
+        precondition(page.bounds.width == LauncherLayout.toolbarWidth && editorScroll.convert(editorScroll.bounds, to: nil) == fixedEditor)
         let draftHistory = try await app.store.scriptRunHistory.records()
         precondition(draftHistory.isEmpty)
         precondition(trial == "value=test 123" && !form.failed && app.scriptCommands.isEmpty && output.isEmpty)

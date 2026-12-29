@@ -127,15 +127,21 @@ private enum LauncherFormRegression {
                 precondition(!panel.isVisible && !NSApp.isActive && model.activeForm != nil)
             }
             func tour(_ start: NSTextView, prompts: [String]) async throws {
+                let editor = start.enclosingScrollView!
+                let fixed = editor.convert(editor.bounds, to: nil)
                 precondition(panel.makeFirstResponder(start))
                 try await Task.sleep(for: .milliseconds(90))
                 for reverse in [false, true] {
                     let order = reverse ? Array(prompts.reversed()) : prompts
                     for prompt in order + ["editor"] {
                         try await key(kVK_Tab, reverse ? .shift : [])
+                        precondition(editor.convert(editor.bounds, to: nil) == fixed)
                         let responder = panel.firstResponder
                         if prompt == "editor" {
                             precondition(responder === start, "Expected multiline editor, got \(String(describing: responder))")
+                        } else if prompt == "script-choose-directory" || prompt == "script-test" {
+                            guard let button = responder as? FormButtonAnchor.Anchor else { fatalError("Expected \(prompt)") }
+                            precondition(button.convert(button.bounds, to: view) == footerFrame(prompt))
                         } else if prompt == "choice" {
                             precondition(responder is SettingsChoiceAnchorView, "Missing application picker")
                         } else {
@@ -144,7 +150,8 @@ private enum LauncherFormRegression {
                             precondition(actual == prompt, "Expected \(prompt), got \(String(describing: actual))")
                         }
                         if prompt != "editor" {
-                            let control = (responder as? SettingsChoiceAnchorView) as NSView?
+                            let control = (responder as? FormButtonAnchor.Anchor) as NSView?
+                                ?? (responder as? SettingsChoiceAnchorView)
                                 ?? ((responder as? NSTextView)?.delegate as? NSTextField)
                             guard let control else { fatalError("Missing focused control") }
                             let frame = control.convert(control.bounds, to: nil)
@@ -256,7 +263,32 @@ private enum LauncherFormRegression {
             active.draft.argumentPlaceholder = "value"
             try await Task.sleep(for: .milliseconds(150))
             let prompts = [L10n.text("名称"), "choice", "choice", L10n.text("别名"),
-                           L10n.text("例如：输入要解析的网址"), "~", L10n.text("可选，仅在试跑时传入")]
+                           L10n.text("例如：输入要解析的网址"), "~", "script-choose-directory",
+                           L10n.text("可选，仅在试跑时传入"), "script-test"]
+            guard let editorPage = panel.editorDocumentProbe?.enclosingScrollView,
+                  let inner = codeEditor.enclosingScrollView else { fatalError("Missing editor page") }
+            let fixed = inner.convert(inner.bounds, to: nil)
+            let point = NSPoint(x: fixed.midX, y: fixed.midY)
+            func wheel(_ location: NSPoint) async throws {
+                let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                    wheel1: -48, wheel2: 0, wheel3: 0)!
+                precondition(panel.routeEditorWheel(NSEvent(cgEvent: event)!, at: location))
+                try await Task.sleep(for: .milliseconds(150))
+                precondition(inner.convert(inner.bounds, to: nil) == fixed && !panel.isVisible && !NSApp.isActive)
+            }
+            for x in [point.x, size.width / 2, size.width * 0.75, size.width - 4] {
+                editorPage.contentView.scroll(to: .zero)
+                try await wheel(NSPoint(x: x, y: point.y))
+                precondition(editorPage.documentVisibleRect.minY > 0 && inner.documentVisibleRect.minY == 0, "Page wheel at \(x)")
+            }
+            active.draft.script = String(repeating: "echo ok\n", count: 100)
+            try await Task.sleep(for: .milliseconds(180))
+            inner.contentView.scroll(to: .zero)
+            editorPage.contentView.scroll(to: .zero)
+            try await wheel(point)
+            precondition(inner.documentVisibleRect.minY > 0 && editorPage.documentVisibleRect.minY == 0, "Code wheel")
+            active.draft.script = "echo ok"
+            try await Task.sleep(for: .milliseconds(150))
             try await tour(codeEditor, prompts: prompts)
             active.draft.script = "#!/bin/sh\necho ok"
             try await Task.sleep(for: .milliseconds(120))

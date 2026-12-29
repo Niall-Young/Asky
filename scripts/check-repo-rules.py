@@ -3026,18 +3026,21 @@ _FADE_CONTRACTS = {
     'FadingScrollIndicator.swift': {'AskyScrollView': ('ScrollViewportMetrics($0)',)},
     'Settings/Components/SettingsSearchField.swift': {'SearchResultsScrollView': ('ScrollViewportMetrics($0,compact:true)',)},
     'Launcher/LauncherForm.swift': {
-        'LauncherEditorColumns': ('LauncherEditorScrollView{',),
+        'LauncherEditorColumns': ('LauncherEditorScrollView(width:width){', '.frame(width:columns,alignment:.trailing)',
+                                  '.overlay(alignment:.leading){VStack(alignment:.leading,spacing:8){editor}'),
         'LauncherEditorScrollView': (
             'LauncherScrollView(headerHeight:LauncherLayout.secondaryHeaderHeight,'
-            'topInset:LauncherLayout.editorVerticalInset,footerHeight:LauncherLayout.actionBarHeight)',
-            'content.padding(.trailing,gutter).padding(.bottom,bottom)',
-            '.padding(.bottom,-bottom).padding(.trailing,-gutter)',
+            'topInset:LauncherLayout.editorVerticalInset,footerHeight:LauncherLayout.actionBarHeight,'
+            'indicatorTrailingInset:GlassWindowLayout.edgeInset-ScrollIndicatorStyle.edgeInset,fadeLeadingInset:width/2)',
+            'content.frame(width:width,alignment:.center).padding(.bottom,bottom)',
+            '.padding(.bottom,-bottom)', '.background(EditorScrollProbe())',
             'letbottom=LauncherLayout.actionBarHeight+LauncherLayout.editorVerticalInset',
         ),
         'LauncherFormLayout': ('.frame(height:LauncherLayout.actionBarHeight,alignment:.bottom).zIndex(1)',),
     },
     'Launcher/LauncherScrollView.swift': {
         'LauncherScrollView': ('ScrollViewportMetrics(geometry,header:headerHeight,footer:footerHeight,fadeEnd:fadeEnd)',
+                               '.scrollEdgeFade(metrics.fade,leadingInset:fadeLeadingInset)',
                                '.padding(.top,overlap)', '.padding(.top,-overlap)', '.padding(.bottom,footerHeight)'),
     },
     'ScrollEdgeBlur.swift': {
@@ -3090,9 +3093,9 @@ def check_scroll_edge_fades(root: Path) -> list[str]:
                     kind == 'LauncherEditorScrollView' and '.clipped(' in body):
                 fail(bodies[0][2] if bodies else 0, f'{kind} must preserve the shared dynamic scroll edge fade.')
         if name == 'ScrollEdgeBlur.swift' and not re.search(
-                r'funcscrollEdgeFade\([^{}]*\)[^{]*\{mask\{GeometryReader\{[^{}]*fade\.stops\([^{}]*\}\}'
+                r'funcscrollEdgeFade\([^{}]*\)[^{]*\{mask\{GeometryReader\{[^{}]*fade\.stops\([^{}]*\.padding\(\.leading,leadingInset\)\}\}'
                 r'\.overlay\{iffade\.blurSpec\.isActive\{ScrollEdgeBlurOverlay\(spec:fade\.blurSpec\)'
-                r'\.allowsHitTesting\(false\)', re.sub(r'\s+', '', code)):
+                r'\.allowsHitTesting\(false\)\.padding\(\.leading,leadingInset\)', re.sub(r'\s+', '', code)):
             fail(0, 'Keep the shared gradient and noninteractive variable blur together before the thumb.')
         if name == 'AppKitScrollIndicator.swift' and not re.search(r'installAskyScrollIndicator\([^)]*\)\.enableEdgeFade\(header:\s*header\)', code):
             fail(0, 'The native viewport must install its clip mask.')

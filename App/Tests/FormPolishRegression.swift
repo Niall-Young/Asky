@@ -178,7 +178,7 @@ extension ScriptCommandsRegression {
             image.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!.brightnessComponent
         }
         let left = Int(text.minX * 2), right = Int(text.maxX * 2)
-        let trailing = (field.placeholderAttributedString?.string ?? field.placeholderString) == "~" ? 88 : 32
+        let trailing = (field.placeholderAttributedString?.string ?? field.placeholderString) == "~" ? 152 : 32
         let reference = brightness(left - 32)
         guard let start = (left - 32..<left).first(where: { abs(brightness($0) - reference) > 0.08 }),
               let end = (right..<right + trailing).last(where: { abs(brightness($0) - reference) > 0.08 }) else {
@@ -208,10 +208,11 @@ extension ScriptCommandsRegression {
         guard let first = columns.first, let last = columns.last else { fatalError("Missing visible thumb \(viewport)") }
         let minX = CGFloat(first) / 2, maxX = CGFloat(last + 1) / 2
         precondition(maxX - minX == ScrollIndicatorStyle.thickness && !fields.isEmpty)
-        precondition(root.bounds.maxX - maxX >= GlassWindowLayout.edgeInset)
+        precondition(viewport.width == LauncherLayout.toolbarWidth && viewport.midX == root.bounds.midX)
+        precondition(viewport.maxX - maxX == GlassWindowLayout.edgeInset && !scroll.hasVerticalScroller)
         precondition(fields.allSatisfy { minX >= $0.maxX + 4 }, "Overlap \(fields) vs \(minX)")
         if fields.count == 5 {
-            precondition(fields.allSatisfy { $0.maxX == 711 } && minX == 719)
+            precondition(fields.allSatisfy { $0.maxX == 711 } && minX == 754 && maxX == 758)
             let thumbRows = (0..<visible.pixelsHigh).filter { row in
                 let a = visible.bitmapData![row * visible.bytesPerRow + (first + 2) * 4]
                 let b = idle.bitmapData![row * idle.bytesPerRow + (first + 2) * 4]
@@ -224,13 +225,39 @@ extension ScriptCommandsRegression {
               "fields", fields.map(\.maxX), "thumb", minX, maxX)
     }
 
+    /// Sample both horizontal strokes (including rounded corners) in the composited 2x render.
+    /// A fitting left editor must not inherit any opacity or filter from the right viewport.
+    private static func checkSticky(_ editor: NSScrollView, in root: NSView, fixed: CGRect, viewport: CGRect,
+                                    offset: CGFloat, image: NSBitmapImageRep, reference: NSBitmapImageRep) {
+        let rect = editor.convert(editor.bounds, to: root)
+        precondition(rect == fixed && rect.maxX < viewport.midX && editor.enclosingScrollView == nil)
+        let bottom = viewport.maxY - LauncherLayout.actionBarHeight - LauncherLayout.editorVerticalInset
+        let xs = Int(rect.minX * 2)..<Int(rect.maxX * 2)
+        for edge in [rect.minY, bottom] {
+            let line = Int(edge * 2)
+            let rows = (line - 6)..<(line + 6)
+            let sample = rows.map { row in
+                Int(image.colorAt(x: Int(rect.midX * 2), y: row)!.usingColorSpace(.sRGB)!.brightnessComponent * 255)
+            }
+            precondition(image.bitsPerPixel == 32 && reference.bitsPerPixel == 32)
+            precondition(sample.max()! - sample.min()! > 8, "Missing stroke at \(edge): \(sample)")
+            for y in rows {
+                let a = image.bitmapData!.advanced(by: y * image.bytesPerRow + xs.lowerBound * 4)
+                let b = reference.bitmapData!.advanced(by: y * reference.bytesPerRow + xs.lowerBound * 4)
+                precondition(memcmp(a, b, xs.count * 4) == 0, "Changed editor edge at row \(y), offset \(offset)")
+            }
+        }
+        print("STICKY", offset, "editor", rect, "chrome", rect.minY, bottom, "viewport", viewport)
+    }
+
     private static func checkOtherColumns(_ model: LauncherModel, scheme: ColorScheme) async throws {
-        let snippet = SnippetFormView(model: model, form: SnippetForm(editing: nil))
+        let form = SnippetForm(editing: nil)
+        let snippet = SnippetFormView(model: model, form: form)
         let single = LauncherFormLayout(error: nil, cancel: {}, submit: {}) {
             PluginFields(nodes: (0..<8).map { PluginPage.Field("item\($0)", "text", "Item \($0)") },
                          focused: .constant(nil), binding: { _ in .constant("") }, submit: {})
         }
-        for content in [AnyView(snippet), AnyView(single)] {
+        for (index, content) in [AnyView(snippet), AnyView(single)].enumerated() {
             let window = mount(content, scheme, width: LauncherLayout.toolbarWidth, height: 280)
             defer { window.close() }
             _ = try await snapshot(window)
@@ -239,6 +266,26 @@ extension ScriptCommandsRegression {
             let scroll = fields.first!.enclosingScrollView!
             let document = scroll.documentView!
             precondition(document.bounds.height > scroll.contentSize.height)
+            if index == 0 {
+                let editor = form.editor!.enclosingScrollView!
+                let fixed = editor.convert(editor.bounds, to: root)
+                let viewport = scroll.convert(scroll.bounds, to: root)
+                let overflow = document.bounds.height - viewport.height
+                let reference = try compositedSnapshot(window)
+                for offset in [0, floor(overflow / 2), overflow] {
+                    scroll.contentView.scroll(to: CGPoint(x: 0, y: offset))
+                    scroll.reflectScrolledClipView(scroll.contentView)
+                    _ = try await snapshot(window)
+                    precondition(scroll.documentVisibleRect.minY == offset)
+                    checkSticky(editor, in: root, fixed: fixed, viewport: viewport, offset: offset,
+                                image: try compositedSnapshot(window), reference: reference)
+                    checkBlur(scroll, in: root, expected: ScrollEdgeFade(
+                        offset: offset, viewport: viewport.height, total: document.bounds.height,
+                        header: LauncherLayout.secondaryHeaderHeight, footer: LauncherLayout.actionBarHeight), split: true)
+                }
+                scroll.contentView.scroll(to: .zero)
+                _ = try await snapshot(window)
+            }
             document.scrollToVisible(CGRect(x: 0, y: document.bounds.maxY - 1, width: 1, height: 1))
             let visible = try await snapshot(window)
             try await Task.sleep(for: ScrollIndicatorStyle.fadeDelay)
@@ -257,7 +304,7 @@ extension ScriptCommandsRegression {
             (AnyView(AskyScrollView { Color.white.frame(height: 600) }), 0, false),
             (AnyView(SearchResultsScrollView { Color.white.frame(height: 600) }), 0, true),
             (AnyView(SettingsScrollView(topInset: header) { Color.white.frame(height: 600) }), header, false),
-            (AnyView(sidebar), header + SettingsMetrics.controlHeight + 10, false)
+            (AnyView(sidebar), SettingsSidebar.headerInset, false)
         ]
         for (fixture, overlap, compact) in fixtures {
             let window = mount(fixture, scheme, width: SettingsMetrics.sidebarWidth, height: 240)
@@ -308,8 +355,9 @@ extension ScriptCommandsRegression {
         print("PASS native preview fade", scheme)
     }
 
-    private static func checkBlur(_ scroll: NSScrollView, in root: NSView, expected: ScrollEdgeFade) {
-        let viewport = scroll.convert(scroll.bounds, to: root)
+    private static func checkBlur(_ scroll: NSScrollView, in root: NSView, expected: ScrollEdgeFade, split: Bool = false) {
+        let full = scroll.convert(scroll.bounds, to: root)
+        let viewport = split ? full.divided(atDistance: full.width / 2, from: .maxXEdge).slice : full
         let hosts = descendants(ScrollEdgeBlurOverlay.EdgeBlurHostView.self, in: root).filter {
             $0.convert($0.bounds, to: root) == viewport
         }
@@ -496,17 +544,28 @@ extension ScriptCommandsRegression {
         let overflow = document.bounds.height - height
         precondition(overflow >= 40)
         state.maxShellHeight = height
+        _ = try await snapshot(window)
+        // Return to the real top so the fading thumb is visible in both comparison frames.
+        scroll.contentView.scroll(to: CGPoint(x: 0, y: 8))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try await Task.sleep(for: .milliseconds(100))
+        scroll.contentView.scroll(to: .zero)
+        scroll.reflectScrolledClipView(scroll.contentView)
         let normal = try await snapshot(window)
         let viewport = scroll.convert(scroll.bounds, to: root)
         let shell = root.bounds.insetBy(dx: 16, dy: 46)
-        precondition(viewport.minY == shell.minY && viewport.height == height && viewport.maxX == 725)
+        precondition(viewport == shell, "Viewport \(viewport) vs \(shell)")
+        let triggers = choices(window)
+        precondition(triggers.allSatisfy { $0.minX > shell.midX && $0.maxX <= shell.midX + 320 }, "Choice edges \(triggers)")
+        print("SELECT", scheme, triggers.map(\.maxX))
         let title = frame("script-code-title", window)
         let label = frame("launcher-editor-label-\(L10n.text("名称"))", window)
         precondition(title.minY == label.minY, "\(title) vs \(label)")
         let editor = form.editor!.enclosingScrollView!
         let code = editor.convert(editor.bounds, to: root)
-        precondition(code.height == 330 && code.maxX < viewport.minX)
+        precondition(code.height == 330 && code.maxX < viewport.midX)
         var result = [NSBitmapImageRep]()
+        let clear = try compositedSnapshot(window)
         for offset in [0, floor(overflow / 2), overflow] {
             scroll.contentView.scroll(to: CGPoint(x: 0, y: offset))
             scroll.reflectScrolledClipView(scroll.contentView)
@@ -521,12 +580,14 @@ extension ScriptCommandsRegression {
             let fade = ScrollEdgeFade(offset: offset, viewport: height, total: document.bounds.height,
                                       header: LauncherLayout.secondaryHeaderHeight, footer: LauncherLayout.actionBarHeight)
             precondition(fade.blurSpec.isTopActive == (offset > 0) && fade.blurSpec.isBottomActive == (offset < overflow))
-            checkBlur(scroll, in: root, expected: fade)
+            checkBlur(scroll, in: root, expected: fade, split: true)
+            let details = CGRect(x: viewport.midX + 12, y: viewport.minY, width: 308, height: height)
             for top in [true, false] {
-                checkFadeBand(image, viewport: viewport, offset: offset, reference: reference, origin: full.minY, fade: fade, top: top)
+                checkFadeBand(image, viewport: details, offset: offset, reference: reference, origin: full.minY, fade: fade, top: top)
             }
             let crop = CGRect(x: 0, y: 60, width: normal.pixelsWide, height: Int((height + 32) * 2))
             let composite = try compositedSnapshot(window)
+            checkSticky(editor, in: root, fixed: code, viewport: viewport, offset: offset, image: composite, reference: clear)
             let cropped = NSBitmapImageRep(cgImage: composite.cgImage!.cropping(to: crop)!)
             cropped.size = CGSize(width: width + 32, height: height + 32)
             result.append(cropped)
@@ -586,10 +647,11 @@ extension ScriptCommandsRegression {
             let dialogX = choices(dialog).map(\.minX)
             let resize = try await checkResize(scheme)
             print("GEOMETRY", language, scheme, scriptX, dialogX, resize, L10n.text("解释器"), L10n.text("输出模式"))
+            let samples = try await checkScrollFade(app, script: form.draft, scheme: scheme)
+            try await checkOtherColumns(model, scheme: scheme)
             if language == "zh-Hans" {
                 try await checkNativeFade(scheme)
                 try await checkSharedEdges(app, scheme: scheme)
-                let samples = try await checkScrollFade(app, script: form.draft, scheme: scheme)
                 standard.append(samples)
                 defaults.append(initial)
                 let root = launcher.contentView!
@@ -600,7 +662,6 @@ extension ScriptCommandsRegression {
                 precondition(scroll.documentVisibleRect.minY == 0)
                 let editor = form.editor!.enclosingScrollView!
                 precondition(abs(editor.convert(editor.bounds, to: root).maxY - viewport.maxY + 64) <= 1)
-                try await checkOtherColumns(model, scheme: scheme)
                 precondition(launcher.makeFirstResponder(form.editor))
                 for code: UInt16 in [48, 48, 49] {
                     let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
@@ -640,8 +701,8 @@ extension ScriptCommandsRegression {
             let editor = form.editor!.enclosingScrollView!
             let code = editor.convert(editor.bounds, to: root)
             let title = frame("script-code-title", launcher)
-            precondition(viewport.minX > root.bounds.midX && argument.enclosingScrollView === scroll)
-            precondition(title.maxX < viewport.minX && code.minY > title.maxY && code.maxX < viewport.minX)
+            precondition(viewport.width == LauncherLayout.toolbarWidth && argument.enclosingScrollView === scroll)
+            precondition(title.maxX < viewport.midX && code.minY > title.maxY && code.maxX < viewport.midX)
             precondition(code.height == 330 && code.maxY == viewport.maxY - 64 && code.minY == viewport.minY + 86, "\(code) \(viewport)")
             let inputs = descendants(NSTextField.self, in: root).filter(\.isEditable)
             precondition(inputs.count == 5 && inputs.allSatisfy { $0.enclosingScrollView === scroll })
@@ -657,7 +718,7 @@ extension ScriptCommandsRegression {
             precondition(scroll.documentVisibleRect.minY == middleOffset)
             checkBlur(scroll, in: root, expected: ScrollEdgeFade(
                 offset: middleOffset, viewport: viewport.height, total: document.bounds.height,
-                header: LauncherLayout.secondaryHeaderHeight, footer: LauncherLayout.actionBarHeight))
+                header: LauncherLayout.secondaryHeaderHeight, footer: LauncherLayout.actionBarHeight), split: true)
             let nameField = inputs.first { $0.stringValue == form.draft.title }!
             precondition(nameField.convert(nameField.bounds, to: root).midY < viewport.minY + LauncherLayout.secondaryHeaderHeight)
             precondition(frame("script-test", launcher).midY > viewport.maxY - LauncherLayout.actionBarHeight)
@@ -667,6 +728,16 @@ extension ScriptCommandsRegression {
             try await Task.sleep(for: ScrollIndicatorStyle.fadeDelay)
             let bottom = try await snapshot(launcher)
             edges += [directory, argument].map { fieldEdges($0, in: root, image: bottom) }
+            let folder = frame("script-choose-directory", launcher)
+            precondition(folder.size == CGSize(width: 44, height: 28) && folder.maxX == edges[0].maxX - 8)
+            let divider = Int((folder.minX - 9) * 2)
+            let row = Int(folder.midY * 2)
+            func pixel(_ x: Int, _ y: Int) -> Int { Int(bottom.bitmapData![y * bottom.bytesPerRow + x * 4]) }
+            let dividerRows = (row - 23..<row + 23).filter { y in
+                abs(pixel(divider, y) - pixel(divider - 2, y)) > 4 && abs(pixel(divider + 1, y) - pixel(divider + 3, y)) > 4
+            }
+            precondition(dividerRows.count == 36, "Expected 1 × 18 pt directory separator: \(dividerRows)")
+            print("DIRECTORY", scheme, folder, "divider", CGFloat(divider) / 2, dividerRows.count / 2)
             let dir = directory.convert(directory.bounds, to: root)
             let arg = argument.convert(argument.bounds, to: root)
             let test = frame("script-test", launcher)
@@ -771,6 +842,8 @@ extension ScriptCommandsRegression {
         }
         if !forms.isEmpty {
             try save(comparisons, to: target.appending(path: "script-form-vs-launcher-progressive-blur-light-dark@2x.png"))
+            try save(standard.flatMap { [[$0[0]], [$0[2]]] },
+                     to: target.appending(path: "script-form-sticky-scroll-states-light-dark@2x.png"))
             try save(standard, to: target.appending(path: "script-form-scroll-fade-top-mid-bottom-light-dark@2x.png"))
             try save(standard, to: target.appending(path: "script-form-scroll-fade-standard-light-dark@2x.png"))
             precondition(focused.count == 2 && expandedMenus.count == 2)

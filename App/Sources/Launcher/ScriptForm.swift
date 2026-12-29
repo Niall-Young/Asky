@@ -172,6 +172,7 @@ struct ScriptFormView: View {
     let model: LauncherModel
     @Bindable var form: ScriptForm
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var directoryAnchor = AppDialogWeakViewBox()
     @FocusState private var focus: ScriptForm.Field?
 
@@ -193,7 +194,10 @@ struct ScriptFormView: View {
                     if field != .source { proxy.scrollTo(field, anchor: .center) }
                 }
                 .onChange(of: form.output, initial: true) { _, output in
-                    if output != nil { proxy.scrollTo(LauncherEditorAnchor.end, anchor: .bottom) }
+                    guard output != nil else { return }
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) {
+                        proxy.scrollTo(LauncherEditorAnchor.end, anchor: .bottom)
+                    }
                 }
             }
         }
@@ -203,6 +207,27 @@ struct ScriptFormView: View {
         .onChange(of: focus) { _, field in if let field { form.focus = field } }
         .onChange(of: form.alias) { form.error = nil }
         .onDisappear { form.cancelTest() }
+    }
+
+    private func chooseDirectory() {
+        guard let window = directoryAnchor.view?.window as? LauncherPanel, !window.selectingPath else { return }
+        Task {
+            await form.chooseDirectory(in: window)
+            if case .script(let current) = model.activeForm, current === form { focus = .directory }
+        }
+    }
+
+    private var directoryButton: some View {
+        Button(action: chooseDirectory) {
+            LauncherEditorAccessoryLabel {
+                Image(mingCute: "folder.open", size: 16).foregroundStyle(ThemeColor.kIconSubtle)
+            }
+        }
+        .buttonStyle(.pressScale)
+        .background(FormButtonAnchor(action: chooseDirectory))
+        .accessibilityIdentifier("script-choose-directory")
+        .accessibilityLabel(L10n.text("选择文件夹…"))
+        .help(L10n.text("选择文件夹…"))
     }
 
     private var testButton: some View {
@@ -216,6 +241,7 @@ struct ScriptFormView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.pressScale)
+        .background(FormButtonAnchor(action: form.test))
         .disabled(!form.draft.isValid || form.testing)
         .opacity(form.draft.isValid && !form.testing ? 1 : 0.5)
         .accessibilityIdentifier("script-test")
@@ -255,14 +281,7 @@ struct ScriptFormView: View {
                 .id(ScriptForm.Field.hint)
             LauncherEditorField(title: L10n.text("工作目录"), prompt: "~",
                                 text: optional(\.workingDirectory), focus: $focus, index: .directory,
-                                chooseDirectory: {
-                                    guard let window = directoryAnchor.view?.window as? LauncherPanel,
-                                          !window.selectingPath else { return }
-                                    Task {
-                                        await form.chooseDirectory(in: window)
-                                        if case .script(let current) = model.activeForm, current === form { focus = .directory }
-                                    }
-                                })
+                                trailingAction: AnyView(directoryButton))
                 .background(AppDialogViewReader(box: directoryAnchor))
                 .id(ScriptForm.Field.directory)
             if form.draft.requiresArgument {

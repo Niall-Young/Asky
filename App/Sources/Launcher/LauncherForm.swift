@@ -185,24 +185,39 @@ extension LauncherLayout {
 
 enum LauncherEditorAnchor { case end }
 
-/// Expand only the scrolling viewport so the thumb and its drag target stay outside the fields.
+/// The document spans the shell. Its leading half is empty underneath the fixed editor.
 struct LauncherEditorScrollView<Content: View>: View {
+    let width: CGFloat
     @ViewBuilder let content: Content
 
     var body: some View {
-        let gutter = ScrollIndicatorStyle.hitWidth + ScrollIndicatorStyle.edgeInset
         let bottom = LauncherLayout.actionBarHeight + LauncherLayout.editorVerticalInset
         LauncherScrollView(headerHeight: LauncherLayout.secondaryHeaderHeight,
                            topInset: LauncherLayout.editorVerticalInset,
-                           footerHeight: LauncherLayout.actionBarHeight) {
+                           footerHeight: LauncherLayout.actionBarHeight,
+                           indicatorTrailingInset: GlassWindowLayout.edgeInset - ScrollIndicatorStyle.edgeInset,
+                           fadeLeadingInset: width / 2) {
             content
-                .padding(.trailing, gutter)
+                .frame(width: width, alignment: .center)
                 .padding(.bottom, bottom)
+                .background(EditorScrollProbe())
                 .overlay(alignment: .bottom) { Color.clear.frame(height: 0).id(LauncherEditorAnchor.end) }
         }
         .padding(.bottom, -bottom)
-        .padding(.trailing, -gutter)
         .contentShape(Rectangle())
+    }
+
+    private struct EditorScrollProbe: NSViewRepresentable {
+        func makeNSView(context: Context) -> Probe { Probe() }
+        func updateNSView(_ view: Probe, context: Context) {}
+
+        final class Probe: NSView {
+            override func hitTest(_ point: NSPoint) -> NSView? { nil }
+            override func viewDidMoveToWindow() {
+                super.viewDidMoveToWindow()
+                (window as? LauncherPanel)?.editorDocumentProbe = self
+            }
+        }
     }
 }
 
@@ -211,22 +226,28 @@ struct LauncherEditorColumns<Editor: View, Details: View>: View {
     @ViewBuilder let details: Details
 
     var body: some View {
-        HStack(alignment: .top, spacing: 24) {
-            VStack(alignment: .leading, spacing: 8) { editor }
-                .alignHorizontalFormLabels()
-                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            LauncherEditorScrollView {
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            let columns = min(LauncherLayout.editorColumnsWidth, max(0, width - 2 * GlassWindowLayout.contentInset))
+            let column = max(0, (columns - 24) / 2)
+            LauncherEditorScrollView(width: width) {
                 VStack(alignment: .leading, spacing: 18) { details }
                     .alignHorizontalFormLabels()
-                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
+                    .frame(width: column, alignment: .topLeading)
+                    .frame(width: columns, alignment: .trailing)
             }
-            .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
+            // Keep AppKit text and its chrome outside the moving clip view and both edge effects.
+            .overlay(alignment: .leading) {
+                VStack(alignment: .leading, spacing: 8) { editor }
+                    .alignHorizontalFormLabels()
+                    .frame(width: column, alignment: .topLeading)
+                    .frame(maxHeight: .infinity, alignment: .topLeading)
+                    .padding(.leading, (width - columns) / 2)
+            }
         }
-        .frame(maxWidth: LauncherLayout.editorColumnsWidth)
         .toggleStyle(LauncherCheckboxStyle(usesTranslucentBorder: true))
         .font(.system(size: 13))
         .environment(\.settingsInputStyle, .translucent)
-        .padding(.horizontal, GlassWindowLayout.contentInset)
         .padding(.vertical, LauncherLayout.editorVerticalInset)
     }
 }
@@ -273,36 +294,44 @@ struct LauncherEditorField<Field: Hashable>: View {
     @Binding var text: String
     let focus: FocusState<Field?>.Binding
     let index: Field
-    var chooseDirectory: (() -> Void)?
+    var trailingAction: AnyView?
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).frame(minHeight: 18)
                 .accessibilityIdentifier("launcher-editor-label-\(title)")
-            HStack(spacing: 4) {
-                TextField(title, text: $text, prompt: Text(prompt).foregroundStyle(ThemeColor.kTextSubtlest))
-                    .labelsHidden()
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 14))
-                    .focused(focus, equals: index)
-                    .accessibilityLabel(title)
-                if let chooseDirectory {
-                    Button(action: chooseDirectory) {
-                        Image(mingCute: "folder.open", size: 16)
-                            .foregroundStyle(ThemeColor.kIconSubtle)
-                            .frame(width: 24, height: 28)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.pressless)
-                    .accessibilityIdentifier("script-choose-directory")
-                    .accessibilityLabel(L10n.text("选择文件夹…"))
-                    .help(L10n.text("选择文件夹…"))
+            let input = TextField(title, text: $text, prompt: Text(prompt).foregroundStyle(ThemeColor.kTextSubtlest))
+                .labelsHidden()
+                .textFieldStyle(.plain)
+                .font(.system(size: 14))
+                .focused(focus, equals: index)
+                .accessibilityLabel(title)
+            if let trailingAction {
+                HStack(spacing: 8) {
+                    input
+                    Rectangle().fill(ThemeColor.kBorder).frame(width: 1, height: 18)
+                    trailingAction
                 }
+                .padding(.leading, 4)
+                .settingsInputSurface(scheme: scheme, focused: focus.wrappedValue == index, horizontalPadding: 8)
+            } else {
+                input.settingsInputSurface(scheme: scheme, focused: focus.wrappedValue == index)
             }
-            .settingsInputSurface(scheme: scheme, focused: focus.wrappedValue == index)
         }
         .contentShape(Rectangle())
         .onTapGesture { focus.wrappedValue = index }
+    }
+}
+
+
+struct LauncherEditorAccessoryLabel<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        content
+            .frame(width: 44, height: 28)
+            .contentShape(RoundedRectangle(cornerRadius: 8))
+            .glassHoverFeedback(in: RoundedRectangle(cornerRadius: 8))
     }
 }

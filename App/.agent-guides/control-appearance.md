@@ -62,7 +62,11 @@ In the Snippets (`sn`) and Script Commands (`scr`) browsers, show the configured
 
 E41 pairs progressive blur with the Launcher opacity curve on every exposed vertical viewport. Keep fitting content clear. Enable the top effect only after scrolling and remove the bottom effect within 1 pt of the end. Apply `scrollEdgeFade` before the indicator and keep fixed controls and borders outside the effect. Use `installAskyFadingViewport` for native previews and lists. Bordered multiline editors retain their own interior scrolling.
 
-Let `LauncherEditorColumns` wrap its right column in one `LauncherEditorScrollView`. Use the real header and footer heights to scroll beneath both bars, with matching document padding so resting fields stay clear. Keep the fixed editor aligned with the first label and preserve the 8 pt field-to-thumb gap and symmetric footer insets. Run `python3 App/Tests/run-settings-regression.py --form-polish` to verify both appearances, the three scroll positions and the 2× layer renders.
+Use one shell-wide `LauncherEditorScrollView` in `LauncherEditorColumns` for scripts, snippets, quicklinks, quick actions and plugin columns. Keep the left editor in a fixed overlay outside the clip, gradient and blur. Only the right half scrolls under the header and footer. Match their heights in the document padding. Keep the 640 pt group centered with a 24 pt gap. Align the thumb with single-column forms at 8 pt from the shell edge. Route wheel events to the page except over an overflowing text editor.
+
+For an editable field with a trailing action, use `LauncherEditorField` with `trailingAction` and `LauncherEditorAccessoryLabel`. The Quicklink icon picker and Script working directory share a 1 × 18 pt divider and a 44 × 28 pt button.
+
+Run `python3 App/Tests/run-launcher-window-regression.py --forms` for wheel routing, the focus loop and footer insets. Run `python3 App/Tests/run-settings-regression.py --form-polish` for fixed editor geometry, stroke pixels, progressive blur and the 2× comparison at three scroll positions.
 
 In two-column Launcher and Clipboard detail panes, use `PreviewDetailPane` so the upper preview stage keeps a fixed height and overflowing metadata rows scroll independently below the divider rather than squeezing the preview.
 
