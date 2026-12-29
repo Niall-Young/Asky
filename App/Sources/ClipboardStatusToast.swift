@@ -193,56 +193,37 @@ extension View {
     }
 }
 
-/// Keep the host's glass visible through the button. Neutral and loading icons
-/// use the text palette, which would leave a grey wash if used as a tint.
-struct ToastActionGlass: View {
+/// A single translucent fill lets the host supply both refraction and contrast.
+private struct ToastActionGlass: View {
     let kind: StatusToastKind
     let hovered: Bool
-    let pressed: Bool
-    let inPanel: Bool
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let shape = Capsule(style: .circular)
         let dark = scheme == .dark
         let tinted = kind != .neutral && kind != .loading
-        let tint = kind.accent.color(for: scheme)
-        let white = dark
-            ? (pressed ? 0.045 : hovered ? 0.115 : 0.065)
-            : (pressed ? 0.52 : hovered ? 0.88 : 0.66)
-        let wash = dark ? (hovered ? 0.16 : 0.10) : (hovered ? 0.095 : 0.055)
-        let edge = dark
-            ? Color.white.opacity(hovered ? 0.18 : 0.12)
-            : Color.black.opacity(tinted ? 0.045 : 0.06)
-
-        ZStack {
-            // The legacy desktop panel's lighter wash needs extra contrast behind white text.
-            if inPanel && dark && !WindowSurface.usesNativeGlass {
-                shape.fill(ThemeColor.kBackground.color(for: scheme, opaque: true).opacity(0.30))
-            }
-            shape.fill(.white.opacity(white))
-            if tinted {
-                shape.fill(tint.opacity(wash))
-                shape.strokeBorder(tint.opacity(dark ? 0.18 : 0.16), lineWidth: 0.5)
-            } else if !dark {
-                shape.inset(by: 0.5).strokeBorder(
-                    LinearGradient(colors: [.white.opacity(0.75), .clear], startPoint: .top, endPoint: .center),
-                    lineWidth: 0.5
-                )
-            }
-            shape.strokeBorder(edge, lineWidth: 0.5)
+        let tint = (tinted ? kind.accent : ThemeColor.kText).color(for: scheme)
+        let opacity: (fill: Double, edge: Double) = switch (tinted, dark) {
+        case (true, false): hovered ? (0.17, 0.32) : (0.11, 0.22)
+        case (true, true): hovered ? (0.155, 0.44) : (0.12, 0.32)
+        case (false, false): hovered ? (0.08, 0.16) : (0.05, 0.11)
+        case (false, true): hovered ? (0.065, 0.16) : (0.045, 0.11)
         }
+
+        // Follow the toast's top glow without stacking an extra white highlight.
+        shape.fill(LinearGradient(colors: [tint.opacity(opacity.fill), tint.opacity(opacity.fill * 0.7)],
+                                  startPoint: .top, endPoint: .bottom))
+            .overlay { shape.strokeBorder(tint.opacity(opacity.edge), lineWidth: 0.5) }
     }
 }
 
 struct ToastActionButton: View {
     let title: String
     let kind: StatusToastKind
-    let inPanel: Bool
     let action: () -> Void
     let pointer: ToastActionPointer?
     @State private var hovered = false
-    @State private var pressed = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -259,11 +240,10 @@ struct ToastActionButton: View {
                 #endif
                 .padding(.horizontal, 12)
                 .frame(minHeight: StatusToastLayout.contentHeight, maxHeight: .infinity)
-                .background(ToastActionGlass(kind: kind, hovered: active, pressed: pressed, inPanel: inPanel))
-                .buttonPressScale(pressed)
+                .background(ToastActionGlass(kind: kind, hovered: active))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(PressTrackingButtonStyle(isPressed: $pressed))
+        .buttonStyle(.pressScale)
         .accessibilityIdentifier("settings-toast-action")
         .background(SettingsToastFrameProbe(identifier: "settings-toast-action-frame"))
         .pointingHandCursor()
@@ -354,7 +334,7 @@ struct ClipboardStatusToast: View {
                     text[VerticalAlignment.center] - (hasAction ? 0 : (text[.lastTextBaseline] - text[.firstTextBaseline]) / 2)
                 }
             if let actionTitle, let action {
-                ToastActionButton(title: actionTitle, kind: kind, inPanel: inPanel, action: action, pointer: pointer)
+                ToastActionButton(title: actionTitle, kind: kind, action: action, pointer: pointer)
             }
         }
         // Measure at the message’s intrinsic height, then fill the rounded panel height.
