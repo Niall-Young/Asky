@@ -66,12 +66,23 @@ extension LauncherModel {
         }
     }
 
+    func openScriptRunHistory(selecting recordID: UUID) {
+        enterLauncherFilter(.scriptHistory, directly: true)
+        scriptHistoryTarget = recordID
+    }
+
     func observeScriptHistory() async {
+        let request = scriptHistoryTarget
         do {
             for await records in try await app.store.scriptRunHistory.snapshots() {
-                guard !Task.isCancelled, filter == .scriptHistory else { return }
+                guard !Task.isCancelled, filter == .scriptHistory, scriptHistoryTarget == request else { return }
+                // Preserve a linked selection through insertions, without overriding later navigation.
+                let follow = request != nil && (scriptHistoryRecords.isEmpty || selectedRun?.id == request)
                 scriptHistoryRecords = records
                 searchScriptHistory()
+                if follow {
+                    selection = scriptHistoryRows.firstIndex { $0.id == request } ?? 0
+                }
             }
         } catch { showToast(error.localizedDescription, kind: .error) }
     }
@@ -102,6 +113,7 @@ extension LauncherModel {
                 activeForm = .script(ScriptForm(app: app, editing: script, direct: false))
                 return
             }
+            scriptHistoryTarget = nil
             let revision = inputRevision
             scriptActivity.start(script, argument: record.argument, in: app.store) { [weak self] run in
                 guard let self, filter == .scriptHistory, inputRevision == revision else { return }
@@ -169,7 +181,7 @@ struct ScriptRunHistoryBrowser: View {
             }
         }
         .overlay(alignment: .bottom) { LauncherActionBar(model: model) }
-        .task { await model.observeScriptHistory() }
+        .task(id: model.scriptHistoryTarget) { await model.observeScriptHistory() }
     }
 }
 

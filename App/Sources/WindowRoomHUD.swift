@@ -14,6 +14,9 @@ final class WindowRoomHUD {
     private let panel = SurfacePanel()
     private let resize = SurfaceSpring()
     private var loadingToken: UUID?
+    private var actionID: UUID? {
+        didSet { panel.ignoresMouseEvents = actionID == nil }
+    }
     #if DEBUG
     private(set) var loadingCount = 0
     #endif
@@ -79,7 +82,9 @@ final class WindowRoomHUD {
         kind: StatusToastKind = .success,
         duration: Duration? = nil,
         maxWidth: CGFloat = 460,
-        lineLimit: Int? = 2
+        lineLimit: Int? = 2,
+        actionTitle: String? = nil,
+        action: (() -> Void)? = nil
     ) {
         dismissTask?.cancel()
         dismissTask = nil
@@ -90,14 +95,27 @@ final class WindowRoomHUD {
             return
         }
 
-        let toast = StatusToast(message: trimmed, kind: kind)
+        let title = actionTitle?.trimmingCharacters(in: .whitespacesAndNewlines)
+        var view = ClipboardStatusToast(message: trimmed, kind: kind, lineLimit: lineLimit, inPanel: true)
+        if let title, !title.isEmpty, let action {
+            let id = UUID()
+            actionID = id
+            view.actionTitle = title
+            view.action = { [weak self] in
+                guard let self, actionID == id else { return }
+                dismiss()
+                action()
+            }
+        } else {
+            actionID = nil
+        }
         let replacingLoading = current?.kind == .loading && kind != .loading
-        current = toast
+        current = StatusToast(message: trimmed, kind: kind, actionTitle: view.actionTitle)
         loadingToken = nil
         resize.stop()
         panel.alphaValue = 1
-        if !replacingLoading || !morph(to: toast, maxWidth: maxWidth, lineLimit: lineLimit) {
-            let size = panel.setToast(toast, maxWidth: maxWidth, lineLimit: lineLimit)
+        if !replacingLoading || !morph(to: view, maxWidth: maxWidth) {
+            let size = panel.setToast(view, maxWidth: maxWidth)
             let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
                 ?? NSScreen.main ?? NSScreen.screens.first
             if let visible = screen?.visibleFrame {
@@ -111,6 +129,7 @@ final class WindowRoomHUD {
         #endif
         // The script runner times out after 30 s. Keep a separate last-resort bound on the UI.
         let timeout: Duration = switch kind {
+        case _ where actionID != nil: SettingsToastModel.errorDuration
         case .loading: .seconds(45)
         case .error, .warning: Self.alertDuration
         default: Self.defaultDuration
@@ -123,15 +142,14 @@ final class WindowRoomHUD {
     }
 
     /// Keep the glass, hosting view and bottom-centre anchor even if the pointer changed displays.
-    private func morph(to toast: StatusToast, maxWidth: CGFloat, lineLimit: Int?) -> Bool {
+    private func morph(to view: ClipboardStatusToast, maxWidth: CGFloat) -> Bool {
         let content: NSView?
         if #available(macOS 26, *), let glass = panel.contentView as? GlassSurfaceView {
             content = glass.hostedContent
         } else {
             content = (panel.contentView as? LegacySurfaceContainerView)?.hostedContent
         }
-        guard let host = content as? FirstMouseHostingView<ClipboardStatusToast> else { return false }
-        let view = ClipboardStatusToast(message: toast.message, kind: toast.kind, lineLimit: lineLimit, inPanel: true)
+        guard let host = content as? ToastActionHostingView<ClipboardStatusToast> else { return false }
         let target = SurfacePanel.fittingSize(of: view, maxWidth: maxWidth)
         let from = panel.frame
         let animate = panel.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -162,6 +180,7 @@ final class WindowRoomHUD {
     private func fadeOut() {
         guard panel.isVisible else { dismiss(); return }
         dismissTask?.cancel()
+        actionID = nil
         current = nil
         loadingToken = nil
         dismissTask = Task { @MainActor [weak self] in
@@ -181,6 +200,7 @@ final class WindowRoomHUD {
         dismissTask = nil
         resize.stop()
         loadingToken = nil
+        actionID = nil
         current = nil
         panel.remove()
     }

@@ -477,10 +477,12 @@ extension ScriptCommandsRegression {
         let running = StatusToast(message: L10n.format("正在运行：%@", title), kind: .loading)
         let success = StatusToast(message: "已执行", kind: .success)
         let copied = StatusToast(message: L10n.text("复制成功"), kind: .success)
-        let error = StatusToast(message: L10n.format("脚本退出码 %d", 2) + ": 连接超时", kind: .error)
+        let error = StatusToast(message: L10n.format("脚本退出码 %d", 2) + ": 连接超时", kind: .error,
+                                actionTitle: L10n.text("查看详情"))
         var captures: [[NSBitmapImageRep]] = []
         func checkPanel() {
-            precondition(panel.ignoresMouseEvents && panel.styleMask.contains(.nonactivatingPanel))
+            precondition(panel.ignoresMouseEvents == (hud.current?.actionTitle == nil))
+            precondition(panel.styleMask.contains(.nonactivatingPanel))
             precondition(!panel.canBecomeKey && !panel.canBecomeMain && !panel.isKeyWindow && !panel.isVisible)
             precondition(!NSApp.isActive && NSApp.activationPolicy() == .prohibited)
         }
@@ -606,6 +608,7 @@ extension ScriptCommandsRegression {
         }
 
         try await run(.root, .silentToast, fast: true)
+        try await run(.root, .silent, fast: true, fails: true)
         try await run(.root, .silentToast)
         try await run(.browser, .silentToast)
         try await run(.browser, .silent)
@@ -650,6 +653,7 @@ extension ScriptCommandsRegression {
         try await wait { hud.current == nil }
         let target = URL(filePath: ProcessInfo.processInfo.environment["ASKY_SCRIPT_IMAGES"] ?? "build")
         try save(captures, to: target.appending(path: "script-hud-states-light-dark@2x.png"))
+        try await linkedHistoryChecks(app, target: target)
         try app.scriptStore.replaceAll(saved)
         app.reloadScriptCommands()
         print("PASS desktop script HUD, ownership, retention, history, Keychain", Keychain.systemOperationCount)

@@ -143,6 +143,7 @@ extension LauncherModel {
         }
         if value != filter { filterOpenedDirectly = false }
         if value != .scriptHistory {
+            scriptHistoryTarget = nil
             scriptHistoryReturn = nil
             scriptHistoryRecords = []
             scriptHistoryRows = []

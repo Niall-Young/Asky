@@ -1140,3 +1140,106 @@ extension ScriptCommandsRegression {
         print("PASS script history, live updates, preview rerun, private clipboard, deletion, navigation")
     }
 }
+
+extension ScriptCommandsRegression {
+    /// Exercise the real HUD button and browser without ordering a window or changing the active app.
+    static func linkedHistoryChecks(_ app: AppModel, target: URL) async throws {
+        let history = app.store.scriptRunHistory
+        let hud = WindowRoomHUD.shared
+        let panel = hud.toastWindow
+        let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false,
+                                  clipboardTextProvider: { "" })
+        let state = LauncherPresentationState()
+        let argument = "release/Asky"
+        var opened: UUID?
+        app.onOpenScriptHistory = { id in
+            guard let id else { preconditionFailure() }
+            precondition(hud.current == nil && panel.ignoresMouseEvents && panel.contentView == nil)
+            opened = id
+            model.openScriptRunHistory(selecting: id)
+            model.isPresented = true
+            state.hasExpanded = true
+            state.isPresented = true
+        }
+        defer { app.onOpenScriptHistory = nil }
+        func wait(_ ready: () -> Bool, line: Int = #line) async throws {
+            for _ in 0..<250 {
+                if ready() { return }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            fatalError("Missing linked run at \(line), rows=\(model.scriptHistoryRows.count), selection=\(model.selection), "
+                       + "target=\(String(describing: opened)), actual=\(String(describing: model.selectedRun?.id))")
+        }
+        var captures: [[NSBitmapImageRep]] = []
+        for scheme in [ColorScheme.light, .dark] {
+            NSApp.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            app.preferences.appearance = scheme == .dark ? "dark" : "light"
+            let launcher = mount(LauncherView(model: model, presentation: state), scheme,
+                                 width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight)
+            defer { launcher.close() }
+            for mode in ScriptCommand.OutputMode.allCases {
+                let launchFailure = mode == .clipboard || mode == .silent
+                let cleared = mode == .silent
+                try await history.clear()
+                let script = ScriptCommand(title: "每日构建检查", script: "sleep 0.38; echo trace; echo 连接超时 >&2; exit 2",
+                    interpreter: .sh, outputMode: mode, argumentPlaceholder: "分支",
+                    workingDirectory: launchFailure ? app.store.root.appending(path: "absent").path : nil)
+                try app.scriptStore.replaceAll([script])
+                app.reloadScriptCommands()
+                if mode == .silentToast {
+                    state.isPresented = false
+                    model.isPresented = false
+                } else {
+                    model.enterLauncherFilter(.scriptHistory, directly: true, query: "unmatched")
+                }
+                opened = nil
+                precondition(app.runScript(script, argument: argument))
+                try await wait { app.desktopScripts.isEmpty }
+                let record = try await history.records()[0]
+                precondition(record.argument == argument && record.scriptID == script.id)
+                if launchFailure {
+                    precondition(record.errorMessage != nil && record.exitCode == -1 && hud.current?.message == record.errorMessage)
+                } else {
+                    precondition(record.exitCode == 2 && record.output == "trace\n连接超时\n")
+                    precondition(hud.current?.message == L10n.format("脚本退出码 %d", 2) + ": 连接超时")
+                }
+                precondition(hud.current?.kind == .error && hud.current?.actionTitle == "查看详情")
+                precondition(!panel.ignoresMouseEvents && !panel.isKeyWindow && !panel.isVisible && !NSApp.isActive)
+                func appendNewer(_ number: Int) async throws {
+                    let other = ScriptCommand(title: "同步项目 \(number)", script: "true")
+                    try await history.append(ScriptRunRecord(command: other, argument: nil, exitCode: 0,
+                        errorMessage: nil, durationMs: 8, startedAt: Date(), output: "done"))
+                }
+                if cleared { try await history.clear() }
+                else { for n in 1...16 { try await appendNewer(n) } }
+                panel.contentView!.layoutSubtreeIfNeeded()
+                try await click("settings-toast-action", in: panel.contentView!)
+                launcher.contentView!.layoutSubtreeIfNeeded()
+                precondition(opened == record.id && model.isPresented && state.isPresented && state.hasExpanded)
+                precondition(model.filter == .scriptHistory && model.inputText.isEmpty && model.activeForm == nil)
+                if cleared {
+                    precondition(model.selectedRun == nil && model.selection == 0 && model.scriptHistoryRows.isEmpty)
+                    continue
+                }
+                func visibleRow() async throws -> CGRect {
+                    try await Task.sleep(for: .milliseconds(220))
+                    launcher.contentView!.layoutSubtreeIfNeeded()
+                    let row = frame("plugin-list-" + record.id.uuidString, launcher)
+                    precondition(row.minY >= LauncherLayout.inputHeight &&
+                                 row.maxY <= LauncherLayout.expandedHeight - LauncherLayout.actionBarHeight)
+                    return row
+                }
+                try await wait { model.selectedRun == record && model.selection == 16 }
+                _ = try await visibleRow()
+                try await appendNewer(17)
+                try await wait { model.selection == 17 && model.selectedRun == record }
+                precondition(model.selectedRun?.logText == (record.errorMessage ?? record.output))
+                precondition(model.selectedActionResult?.target.identifier == record.id.uuidString)
+                let row = try await visibleRow()
+                print("HUD → scrh", mode, "id", record.id, "selection", model.selection, "visible", row, "exit", record.exitCode)
+                if mode == .previewPanel { captures.append([try compositedSnapshot(launcher)]) }
+            }
+        }
+        try save(captures, to: target.appending(path: "script-error-selected-history-light-dark@2x.png"))
+    }
+}

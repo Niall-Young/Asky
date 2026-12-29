@@ -146,6 +146,7 @@ enum SettingsRegression {
                 if CommandLine.arguments.contains("--toast") {
                     precondition(Keychain().isIsolated)
                     try await assertSettingsToasts()
+                    try await assertDesktopToastAction()
                     precondition(Keychain.systemOperationCount == 0)
                     print("Settings toast regression passed, system credential operations = 0")
                     exit(0)
@@ -5566,6 +5567,76 @@ enum SettingsRegression {
         let frame = sidebar.convert(sidebar.bounds, to: root)
         precondition(frame == NSRect(x: 0, y: 0, width: SettingsMetrics.sidebarWidth, height: root.bounds.height))
         precondition(!frame.intersects(detail.convert(detail.bounds, to: root)))
+    }
+
+    private static func assertDesktopToastAction() async throws {
+        let hud = WindowRoomHUD.shared
+        let panel = hud.toastWindow
+        let original = SurfaceCompatibility.state.liquidGlassEnabled
+        defer {
+            hud.dismiss()
+            SurfaceCompatibility.state.liquidGlassEnabled = original
+        }
+        let title = L10n.text("查看详情")
+        precondition(title == "查看详情" && TextStyle.resultPrimary.size == 14)
+        let message = L10n.format("脚本退出码 %d", 2) + ": 连接超时"
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        for glass in [false, true] {
+            SurfaceCompatibility.state.liquidGlassEnabled = glass
+            var calls = 0
+            hud.show(message, kind: .error, actionTitle: title)
+            precondition(panel.ignoresMouseEvents && hud.current?.actionTitle == nil)
+            hud.show(message, kind: .error) { calls += 1 }
+            precondition(panel.ignoresMouseEvents && hud.current?.actionTitle == nil)
+            hud.show(message, kind: .error, actionTitle: title) {
+                precondition(hud.current == nil && panel.ignoresMouseEvents)
+                calls += 1
+            }
+            try await Task.sleep(for: .milliseconds(80))
+            precondition(!NSApp.isActive && !panel.isVisible && !panel.isKeyWindow && !panel.canBecomeKey)
+            precondition(panel.styleMask.contains(.nonactivatingPanel) && !panel.ignoresMouseEvents)
+            let surface = panel.contentView!
+            surface.layoutSubtreeIfNeeded()
+            let views = descendants(surface)
+            guard let host = views.compactMap({ $0 as? ToastActionHostingView<ClipboardStatusToast> }).first,
+                  let action = host.rootView.action else { fatalError("Missing desktop toast host") }
+            precondition(host.acceptsFirstMouse(for: nil) && host.rootView.actionTitle == title)
+            if !WindowSurface.usesNativeGlass {
+                precondition(surface is LegacySurfaceContainerView)
+                precondition(views.contains { ($0 as? NSVisualEffectView)?.blendingMode == .behindWindow })
+            }
+            func rect(_ id: String) -> CGRect {
+                let view = views.first { $0.accessibilityIdentifier() == id }!
+                return view.convert(view.bounds, to: host.superview)
+            }
+            let body = rect("settings-toast-message-text"), link = rect("settings-toast-link-text")
+            let area = rect("settings-toast-action-frame")
+            let delta = abs(body.midY - link.midY)
+            for (value, frame) in [(message, body), (title, link)] {
+                let reference = NSHostingView(rootView: Text(value).textStyle(.resultPrimary).fixedSize()).fittingSize
+                precondition(abs(frame.height - reference.height) <= 0.5 && abs(frame.width - reference.width) <= 1)
+            }
+            precondition(delta <= 0.5 && body.maxX < link.minX && area.contains(link))
+            precondition(host.hitTest(CGPoint(x: link.midX, y: link.midY)) != nil)
+            precondition(host.hitTest(CGPoint(x: body.midX, y: body.midY)) == nil)
+            precondition(host.hitTest(CGPoint(x: area.maxX + 1, y: area.midY)) == nil && host.hitTest(.zero) == nil)
+            print("Desktop HUD glass", glass, "14 pt body", body, "link", link, "center delta", delta)
+            if glass {
+                action()
+                action()
+                precondition(calls == 1 && hud.current == nil && panel.contentView == nil)
+            } else {
+                hud.showLoading(message, token: UUID())
+                action()
+                precondition(calls == 0 && hud.current?.kind == .loading && panel.ignoresMouseEvents)
+            }
+            hud.dismiss()
+        }
+        hud.show(message, kind: .error, actionTitle: title) { preconditionFailure() }
+        try await Task.sleep(for: .milliseconds(3850))
+        precondition(hud.current?.actionTitle == title && !panel.ignoresMouseEvents)
+        try await Task.sleep(for: .milliseconds(550))
+        precondition(hud.current == nil && panel.ignoresMouseEvents)
     }
 
     private static func assertSettingsToasts() async throws {

@@ -33,6 +33,7 @@ enum StatusToastKind: Equatable {
 struct StatusToast: Equatable {
     let message: String
     let kind: StatusToastKind
+    var actionTitle: String? = nil
 }
 
 struct SettingsToastItem: Equatable {
@@ -127,14 +128,39 @@ final class SettingsToastModel {
     }
 }
 
+final class ToastActionHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        window is SurfacePanel || super.acceptsFirstMouse(for: event)
+    }
+
+    // Let controls behind the overlay receive clicks everywhere except on the action.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let action = actionFrame(in: self),
+              action.bounds.contains(action.convert(point, from: superview)) else { return nil }
+        return super.hitTest(point)
+    }
+
+    private func actionFrame(in view: NSView) -> NSView? {
+        for child in view.subviews {
+            if child.accessibilityIdentifier() == "settings-toast-action-frame" { return child }
+            if let match = actionFrame(in: child) { return match }
+        }
+        return nil
+    }
+}
+
 extension SurfacePanel {
     /// Standalone toasts get their glass from the panel. Only overlays draw SwiftUI glass.
     @discardableResult
     func setToast(_ toast: StatusToast, maxWidth: CGFloat, lineLimit: Int? = nil) -> NSSize {
-        let view = ClipboardStatusToast(message: toast.message, kind: toast.kind, lineLimit: lineLimit, inPanel: true)
+        setToast(ClipboardStatusToast(message: toast.message, kind: toast.kind, lineLimit: lineLimit, inPanel: true),
+                 maxWidth: maxWidth)
+    }
+
+    func setToast(_ view: ClipboardStatusToast, maxWidth: CGFloat) -> NSSize {
         let size = Self.fittingSize(of: view, maxWidth: maxWidth)
         let radius = min(size.width, size.height) / 2
-        setSurface(view, size: size, cornerRadius: radius, circular: true)
+        self.setSurface(view, size: size, cornerRadius: radius, circular: true) { ToastActionHostingView(rootView: $0) }
         locksKeyAppearance = true
         return size
     }
