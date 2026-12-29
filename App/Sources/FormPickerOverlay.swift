@@ -47,7 +47,7 @@ final class FormPickerOverlayController {
     @ObservationIgnored private var contentBuilder: (() -> AnyView)?
     @ObservationIgnored private var onKeyDown: ((NSEvent) -> Bool)?
     @ObservationIgnored private var monitor: Any?
-    @ObservationIgnored private weak var returnFocus: NSView?
+    @ObservationIgnored private weak var returnFocus: SettingsChoiceAnchorView?
     @ObservationIgnored weak var panelView: NSView?
 
     var isPresented: Bool { targetID != nil }
@@ -60,7 +60,7 @@ final class FormPickerOverlayController {
         id: String,
         anchor: CGRect,
         preferredSize: CGSize,
-        returnFocus: NSView? = nil,
+        returnFocus: SettingsChoiceAnchorView? = nil,
         onKeyDown: ((NSEvent) -> Bool)? = nil,
         content: @escaping () -> AnyView
     ) {
@@ -91,10 +91,10 @@ final class FormPickerOverlayController {
         }
     }
 
-    func dismiss(animated: Bool = true) {
+    func dismiss(animated: Bool = true, restoringKeyboardFocus: Bool = false) {
         guard sessionID != nil else { return }
         stopMonitoring()
-        if let returnFocus { returnFocus.window?.makeFirstResponder(returnFocus) }
+        returnFocus?.finishMenu(restoringKeyboardFocus: restoringKeyboardFocus)
         returnFocus = nil
         let teardown = {
             self.targetID = nil
@@ -164,7 +164,7 @@ final class FormPickerOverlayController {
                 if onKeyDown(event) { return true }
             }
             guard event.keyCode == 53 else { return false }
-            dismiss(animated: true)
+            dismiss(animated: true, restoringKeyboardFocus: true)
             return true
         }
         guard event.type == .leftMouseDown || event.type == .rightMouseDown else {
@@ -173,9 +173,13 @@ final class FormPickerOverlayController {
         if contains(point: point, in: window) {
             return false
         }
-        let sameWindow = window != nil && window === panelView?.window
+        // Clicking the open trigger toggles it closed. Passing that click on would reopen it.
+        let onTrigger = returnFocus.map { view in
+            window === view.window && view.bounds.contains(view.convert(point, from: nil))
+        }
+        let consume = onTrigger ?? (window != nil && window === panelView?.window)
         dismiss(animated: true)
-        return sameWindow
+        return consume
     }
 
     private func contains(point: NSPoint, in window: NSWindow?) -> Bool {

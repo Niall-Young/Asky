@@ -202,9 +202,7 @@ struct SettingsChoice<Value: Hashable>: View {
         .accessibilityValue(selectedTitle)
         .accessibilityIdentifier("settings-choice-trigger")
         .onChange(of: focusRequested, initial: true) { _, requested in
-            guard requested, let anchor = anchorBox.view, anchor.acceptsFirstResponder,
-                  let window = anchor.window, window.firstResponder !== anchor else { return }
-            window.makeFirstResponder(anchor)
+            if requested { anchorBox.view?.focusFromKeyboard() }
         }
         .onDisappear {
             if let activeSessionID {
@@ -224,7 +222,6 @@ struct SettingsChoice<Value: Hashable>: View {
 
     private func openMenu() {
         guard enabled, !options.isEmpty, let anchor = anchorBox.view else { return }
-        if anchor.acceptsFirstResponder { anchor.window?.makeFirstResponder(anchor) }
         let items = options.enumerated().map { index, option in
             SettingsChoiceOption(
                 id: index,
@@ -528,15 +525,38 @@ final class SettingsChoiceAnchorView: NSView {
     var focusChanged: (Bool) -> Void = { _ in }
     override var acceptsFirstResponder: Bool { canFocus }
 
+    private(set) var showsKeyboardFocusRing = false {
+        didSet {
+            if oldValue != showsKeyboardFocusRing { focusChanged(showsKeyboardFocusRing) }
+        }
+    }
+
+    // Only keyboard traversal, shortcuts and keyboard dismissal request visible focus.
+    // AppKit may also assign a responder while rebuilding a hosting view.
+    @discardableResult
+    func focusFromKeyboard() -> Bool {
+        guard canFocus, let window, window.makeFirstResponder(self), window.firstResponder === self else { return false }
+        showsKeyboardFocusRing = true
+        return true
+    }
+
+    func finishMenu(restoringKeyboardFocus: Bool) {
+        if restoringKeyboardFocus {
+            focusFromKeyboard()
+        } else if let window, window.firstResponder === self {
+            window.makeFirstResponder(nil)
+        }
+    }
+
     override func becomeFirstResponder() -> Bool {
         guard super.becomeFirstResponder() else { return false }
-        focusChanged(true)
+        if let window, window.keyViewSelectionDirection != .directSelection { showsKeyboardFocusRing = true }
         return true
     }
 
     override func resignFirstResponder() -> Bool {
         guard super.resignFirstResponder() else { return false }
-        focusChanged(false)
+        showsKeyboardFocusRing = false
         return true
     }
 
@@ -1122,9 +1142,9 @@ final class SettingsChoicePresenter {
             onConfirm: { [weak self] isSpace in
                 if isSpace && model.actionTitle != nil { return false }
                 if let targetID = model.activeSelectionID {
-                    self?.choose(index: targetID, sessionID: sessionID, apply: onSelect)
+                    self?.choose(index: targetID, sessionID: sessionID, keyboard: true, apply: onSelect)
                 } else {
-                    self?.dismiss(sessionID: sessionID, animated: true)
+                    self?.sessions.dismiss(sessionID: sessionID, animated: true, restoringKeyboardFocus: true)
                 }
                 return true
             },
@@ -1146,12 +1166,12 @@ final class SettingsChoicePresenter {
         sessions.dismiss(sessionID: sessionID, animated: animated)
     }
 
-    private func choose(index: Int, sessionID: UUID, apply: (Int) -> Void) {
+    private func choose(index: Int, sessionID: UUID, keyboard: Bool = false, apply: (Int) -> Void) {
         guard let overlay = activeOverlay, sessions.isActive(sessionID: sessionID),
               !overlay.model.isClosing, overlay.model.options.indices.contains(index) else { return }
         if overlay.model.actionTitle == nil { overlay.model.selectedIndex = index }
         overlay.model.highlightedIndex = index
         apply(index)
-        dismiss(sessionID: sessionID, animated: true)
+        sessions.dismiss(sessionID: sessionID, animated: true, restoringKeyboardFocus: keyboard)
     }
 }

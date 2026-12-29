@@ -275,6 +275,12 @@ extension ScriptCommandsRegression {
         try await send(53)
         try await Task.sleep(for: .milliseconds(300))
         precondition(SettingsChoicePresenter.shared.activeOverlay == nil && window.firstResponder === inputs[0])
+        let choice = inputs[0] as! SettingsChoiceAnchorView
+        precondition(choice.showsKeyboardFocusRing)
+        window.sendEvent(NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 8, y: 8), modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 1, clickCount: 1, pressure: 1)!)
+        precondition(!closed && window.firstResponder !== choice && !choice.showsKeyboardFocusRing)
     }
 
     private static func checkResize(_ scheme: ColorScheme) async throws -> [CGFloat] {

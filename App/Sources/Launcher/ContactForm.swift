@@ -76,7 +76,7 @@ struct ContactEditor: View {
     let model: LauncherModel
     @Bindable var form: ContactForm
     @FocusState private var focus: Field?
-    private enum Field: Hashable { case family, given, nickname, company, job, label(UUID), entry(UUID) }
+    private enum Field: Hashable { case family, given, nickname, company, job, entry(UUID) }
 
     var body: some View {
         LauncherFormLayout(cancelTitle: "退出", submitTitle: "完成",
@@ -152,10 +152,9 @@ struct ContactEditor: View {
                                 Spacer(minLength: 0)
                                 Image(mingCute: "chevron.down", size: 14).foregroundStyle(ThemeColor.kIconSubtle)
                             }
-                            .modifier(LauncherInputSurface(focused: focus == .label(id)))
+                            .modifier(LauncherInputSurface(focused: false))
                         ))
                         .frame(width: 108)
-                        .focused($focus, equals: .label(id))
                         .accessibilityLabel(title)
                         input(title, $row.value, .entry(id))
                     }

@@ -171,7 +171,7 @@ struct PluginFields: View {
                         Spacer()
                         Image(mingCute: "chevron.down", size: 14).foregroundStyle(ThemeColor.kIconSubtle)
                     }
-                    .modifier(LauncherInputSurface(focused: focus == field.id))
+                    .modifier(LauncherInputSurface(focused: false))
                 ))
                 .onChoiceFocus(when: focused == field.id) { focused = field.id }
                 .accessibilityLabel(field.label)

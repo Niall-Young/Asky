@@ -1,9 +1,24 @@
 import AppKit
 
 extension NSWindow {
+    /// Form anchors do not participate in hit testing. Release them before SwiftUI
+    /// dispatches the original click, even when its destination never takes focus.
+    func endFormFocusOnMouseDown(_ event: NSEvent) {
+        guard event.type == .leftMouseDown || event.type == .rightMouseDown else { return }
+        if firstResponder is SettingsChoiceAnchorView {
+            // Only release the non-hit-testing anchor, never a menu's search editor.
+            // The trigger itself also switches to pointer input, even during dismissal.
+            makeFirstResponder(nil)
+        } else if let button = firstResponder as? FormButtonAnchor.Anchor,
+                  !button.bounds.contains(button.convert(event.locationInWindow, from: nil)) {
+            makeFirstResponder(nil)
+        }
+    }
+
     /// End active text editing before dispatching a left click outside the editor,
     /// preserving the clicked control's action while leaving read-only text views alone.
     func endEditingIfOutsideClick(_ event: NSEvent) {
+        endFormFocusOnMouseDown(event)
         guard event.type == .leftMouseDown,
               let editor = firstResponder as? NSTextView,
               editor.isEditable else { return }
@@ -86,6 +101,7 @@ class SettingsEditingWindow: NSWindow {
             if !event.isARepeat { onReturn?() }
             return
         }
+        endEditingIfOutsideClick(event)
         if event.type == .leftMouseDown {
             // Deliver the tour's first click directly, just like recorder key events.
             if routesRecorderClicks, let contentView, let parent = contentView.superview,
@@ -96,8 +112,6 @@ class SettingsEditingWindow: NSWindow {
             if let recorder = firstResponder as? HotKeyRecorderField,
                !recorder.bounds.contains(recorder.convert(event.locationInWindow, from: nil)) {
                 makeFirstResponder(nil)
-            } else {
-                endEditingIfOutsideClick(event)
             }
         }
         super.sendEvent(event)

@@ -33,6 +33,7 @@ final class NotepadPanel: NSPanel {
     }
 
     override func sendEvent(_ event: NSEvent) {
+        endFormFocusOnMouseDown(event)
         if event.type == .keyDown {
             if hasBlockingDialog {
                 let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])

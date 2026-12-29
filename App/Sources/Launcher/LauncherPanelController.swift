@@ -60,6 +60,7 @@ final class LauncherPanel: NSPanel {
     }
 
     override func sendEvent(_ event: NSEvent) {
+        endFormFocusOnMouseDown(event)
         if editingForm {
             if event.type == .scrollWheel, routeEditorWheel(event, at: event.locationInWindow) { return }
             if FormKeyLoop.handle(event, in: self) { return }

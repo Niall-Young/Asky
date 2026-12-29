@@ -105,7 +105,7 @@ struct QuicklinkApplicationPicker: View {
                         .rotationEffect(.degrees(isOpen ? 180 : 0))
                 }
                 .font(.system(size: 14))
-                .settingsInputSurface(scheme: scheme, focused: focused || isOpen)
+                .settingsInputSurface(scheme: scheme, focused: focused)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.pressless)
@@ -155,7 +155,6 @@ struct QuicklinkApplicationPicker: View {
         guard let overlay, let view = anchor.view, let rect = view.resolveWindowPlacement()?.rect,
               let height = anchor.view?.window?.contentView?.bounds.height else { return }
         if isOpen { overlay.dismiss(); return }
-        view.window?.makeFirstResponder(view)
         let selected = form.applicationPath
         menu.open(selected: selected)
         let below = height - LauncherLayout.actionBarHeight - rect.maxY
@@ -163,16 +162,16 @@ struct QuicklinkApplicationPicker: View {
         let room = below >= 150 ? below : max(below, above)
         let menuHeight = min(LauncherLayout.searchableActionsMenuMaxHeight, room - FormPickerOverlayMetrics.triggerGap)
         let size = CGSize(width: rect.width, height: max(96, menuHeight))
-        let choose: (String) -> Void = { [weak overlay, form] path in
+        let choose: (String, Bool) -> Void = { [weak overlay, form] path, keyboard in
             form.applicationPath = path
-            overlay?.dismiss()
+            overlay?.dismiss(restoringKeyboardFocus: keyboard)
         }
         let menu = menu
         overlay.toggle(id: pickerID, anchor: rect, preferredSize: size, returnFocus: view, onKeyDown: {
-            menu.handleKey($0, choose: choose)
+            menu.handleKey($0) { choose($0, true) }
         }) { [weak overlay, pickerID] in
             AnyView(QuicklinkApplicationList(menu: menu, selected: selected,
-                                             isOpen: { overlay?.isOpen(pickerID) == true }, choose: choose)
+                                             isOpen: { overlay?.isOpen(pickerID) == true }, choose: { choose($0, false) })
                 .frame(width: size.width, height: size.height, alignment: .top))
         }
     }
