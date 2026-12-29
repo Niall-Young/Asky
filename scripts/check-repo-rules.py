@@ -3230,8 +3230,24 @@ _FEEDBACK_VIEW = re.compile(r'\b(?:Text|Label|(?:Settings)?Button|SettingsRowLab
 
 
 def check_toast_actions(root: Path) -> list[str]:
-    """E43: toast and HUD actions use the shared button instead of underlined text."""
+    """E43: keep single-line status capsules on the shared layout and actions free of underlines."""
     errors = []
+    layouts = {
+        'ClipboardStatusToast.swift': (
+            r'\bsingleLineHeight\s*:\s*CGFloat\s*=\s*40\s*$',
+            r'\binset\s*:\s*CGFloat\s*=\s*6\s*$',
+            r'\.statusToastLayout\s*\(\s*hasAction:\s*hasAction\s*\)',
+            r'\.frame\s*\(\s*minHeight:\s*StatusToastLayout\.contentHeight\s*,',
+        ),
+        'Screenshot/ScreenshotPinWindow.swift': (r'\.statusToastLayout\s*\(\s*\)',),
+    }
+    for name, patterns in layouts.items():
+        path = root / 'App/Sources' / name
+        if not path.exists():
+            continue
+        code = _swift_code(path.read_text(encoding='utf-8'))
+        if any(not re.search(pattern, code, re.M) for pattern in patterns):
+            errors.append(f'{path.relative_to(root)}:1: [E43] Use statusToastLayout with a 40 pt capsule and 6 pt action inset.')
     for path in sorted((root / 'App/Sources').rglob('*.swift')):
         source = path.read_text(encoding='utf-8')
         if 'underline' not in source:
@@ -3296,7 +3312,7 @@ def check_settings_cell_feedback(root: Path) -> list[str]:
 # File-specific invariants must not turn green merely because their target moved.
 # Keep partial rule fixtures independent by doing this only at the repository entry point.
 _RULE_TARGETS = {
-    'E43': 'App/Sources/Settings App/Sources/ClipboardStatusToast.swift',
+    'E43': 'App/Sources/Settings App/Sources/ClipboardStatusToast.swift App/Sources/Screenshot/ScreenshotPinWindow.swift',
     'E41': 'App/Tests/FormPolishRegression.swift ' + ' '.join(
         'App/Sources/' + name for name in sorted(_FADE_WRAPPERS.keys() | _FADE_CONTRACTS.keys())),
     'E42': ' '.join(_FORM_CONTRACTS),

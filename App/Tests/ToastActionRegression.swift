@@ -5,6 +5,25 @@ import Theme
 /// Both hosts must route the entire button rectangle, including its padding.
 @MainActor
 enum ToastActionRegression {
+    /// Use a literal reference independent of the layout tokens. Every host must match exactly.
+    static func checkSingleLine(_ size: CGSize, context: String) {
+        print("\(context) single line=\(size)")
+        precondition(size.height == 40, "\(context) expected 40 pt, got \(size)")
+    }
+
+    static func checkInWindowFeedback(scheme: ColorScheme, context: String) {
+        let copy = ClipboardStatusToast(message: L10n.text("复制成功"), kind: .success)
+        let host = NSHostingView(rootView: copy.environment(\.colorScheme, scheme))
+        checkSingleLine(host.fittingSize, context: "\(context) copy")
+        for text in [L10n.format("缩放: %d%%", 125), L10n.format("不透明度: %d%%", 80)] {
+            let badge = PinStatusLabel(text: text).environment(\.colorScheme, scheme)
+            let size = SurfacePanel.fittingSize(of: badge, maxWidth: 460)
+            checkSingleLine(size, context: "\(context) \(text)")
+            precondition(ScreenshotPinHUDLayout.shouldUseExternalStatus(pinSize: CGSize(width: 170, height: 84), badgeSize: size))
+            precondition(!ScreenshotPinHUDLayout.shouldUseExternalStatus(pinSize: CGSize(width: 360, height: 240), badgeSize: size))
+        }
+    }
+
     /// Capture the actual offscreen host, including its material, at two pixels per point.
     static func bitmap(_ root: NSView) -> NSBitmapImageRep {
         root.layoutSubtreeIfNeeded()
@@ -65,7 +84,7 @@ enum ToastActionRegression {
     }
 
     @discardableResult
-    static func check(_ root: NSView, title: String, context: String, desktop: Bool) -> CGRect {
+    static func check(_ root: NSView, title: String, context: String, desktop: Bool, multiline: Bool = false) -> CGRect {
         root.layoutSubtreeIfNeeded()
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         let views = descendants(root)
@@ -86,7 +105,13 @@ enum ToastActionRegression {
         let metrics = "\(context) outer=\(outer) button=\(button) top/bottom/right=\(top)/\(bottom)/\(right) centers=(\(dx), \(dy))"
         print(metrics)
         precondition(abs(right - bottom) <= 0.5 && abs(bottom - top) <= 0.5 && abs(dx) <= 0.5 && abs(dy) <= 0.5, metrics)
-        precondition(abs(top - 5) <= 0.5 && button.height >= 28 && button.width >= button.height, metrics)
+        precondition([top, bottom, right].allSatisfy { abs($0 - 6) <= 0.5 } && button.width >= button.height, metrics)
+        if multiline {
+            precondition(outer.height > 40 && button.height > 28, metrics)
+        } else {
+            checkSingleLine(outer.size, context: context)
+            precondition(button.height == 28, metrics)
+        }
         let reference = NSHostingView(rootView: Text(title).font(.system(size: 13, weight: .medium)).fixedSize()).fittingSize
         precondition(abs(label.width - reference.width) <= 1 && abs(label.height - reference.height) <= 1
                      && abs(label.midX - button.midX) <= 0.5 && abs(label.midY - button.midY) <= 0.5

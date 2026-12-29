@@ -176,6 +176,23 @@ final class ToastActionPointer {
     var inside = false
 }
 
+enum StatusToastLayout {
+    static let singleLineHeight: CGFloat = 40
+    static let inset: CGFloat = 6
+    static let horizontalPadding: CGFloat = 16
+    static let contentHeight = singleLineHeight - 2 * inset
+}
+
+extension View {
+    /// Keep one-line feedback stable as actions appear. Wrapped text can grow the capsule.
+    func statusToastLayout(hasAction: Bool = false) -> some View {
+        frame(minHeight: StatusToastLayout.contentHeight)
+            .padding(.leading, StatusToastLayout.horizontalPadding)
+            .padding(.trailing, hasAction ? StatusToastLayout.inset : StatusToastLayout.horizontalPadding)
+            .padding(.vertical, StatusToastLayout.inset)
+    }
+}
+
 struct ToastActionButton: View {
     let title: String
     let action: () -> Void
@@ -205,7 +222,7 @@ struct ToastActionButton: View {
                 .background(SettingsToastFrameProbe(identifier: "settings-toast-action-text"))
                 #endif
                 .padding(.horizontal, 12)
-                .frame(minHeight: 28, maxHeight: .infinity)
+                .frame(minHeight: StatusToastLayout.contentHeight, maxHeight: .infinity)
                 .background(ink.opacity(fill), in: shape)
                 .overlay(shape.strokeBorder(ink.opacity(dark ? 0.14 : 0.08), lineWidth: 0.5))
                 .contentShape(Rectangle())
@@ -249,6 +266,8 @@ struct ClipboardStatusToast: View {
         // The host reserves a rounding point for glyphs. Keep it inside the message gap.
         var fitted = self
         fitted.fillsPanel = hasAction
+        // During a width morph the host can still be narrower than the final single-line message.
+        if size.height == StatusToastLayout.singleLineHeight { fitted.lineLimit = 1 }
         return (fitted, size)
     }
 
@@ -263,7 +282,6 @@ struct ClipboardStatusToast: View {
     private var content: some View {
         let accent = kind.accent.color(for: scheme)
         let edge = ThemeColor.kIcon.color(for: scheme)
-        let inset: CGFloat = 5
         let hasAction = self.hasAction
         return HStack(spacing: 10) {
             Group {
@@ -305,9 +323,7 @@ struct ClipboardStatusToast: View {
         }
         // Measure at the message’s intrinsic height, then fill the rounded panel height.
         .fixedSize(horizontal: false, vertical: hasAction && !fillsPanel)
-        .padding(.leading, 22)
-        .padding(.trailing, hasAction ? inset : 22)
-        .padding(.vertical, hasAction ? inset : 15)
+        .statusToastLayout(hasAction: hasAction)
         .background {
             let nativeGlass = inPanel
                 ? WindowSurface.usesNativeGlass
