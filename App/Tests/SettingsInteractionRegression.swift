@@ -647,7 +647,8 @@ enum SettingsInteractionRegression {
         try await clickZoom(expecting: initial)
     }
 
-    static func checkHeader(_ id: String, _ root: NSView, trailingInset: CGFloat = 18) async throws {
+    @discardableResult
+    static func checkHeader(_ id: String, _ root: NSView) async throws -> CGRect {
         try await wait(id) { element(id, root) != nil }
         guard let control = element(id, root), let window = root.window else { throw Failure("Missing " + id) }
         let target: AnyObject = control
@@ -658,8 +659,9 @@ enum SettingsInteractionRegression {
         if id.hasSuffix("-refresh") || id.hasSuffix("-search-open") {
             guard rect.size == CGSize(width: 32, height: 32) else { throw Failure("Header icon button \(id) \(rect)") }
         }
-        guard abs(rect.maxX - window.frame.width + trailingInset) <= 0.5,
+        guard abs(rect.maxX - window.frame.width + 18) <= 0.5,
               abs(window.frame.height - rect.midY - 28) <= 0.5 else { throw Failure("Header alignment " + id) }
+        return rect
     }
 
     static func pages(_ app: AppModel, _ root: NSView) async throws {
@@ -1047,6 +1049,7 @@ enum SettingsInteractionRegression {
         try await click("system-actions-menubar-customize-button", root)
         try await closeDialog(root)
         try await tab(.permissions, app, root)
+        let permissionsRefresh = try await checkHeader("permissions-refresh", root)
         try await click("permissions-refresh", root)
         try await tab(.agent, app, root)
         app.settings.agentCustomInstructions = "Original"
@@ -1080,17 +1083,10 @@ enum SettingsInteractionRegression {
         ]
         try await click("settings-notes-folders", root)
         try await checkSubpageHeader(root)
-        try await checkHeader("notes-folders-refresh", root, trailingInset: 18 + 32 + 8)
-        try await checkHeader("notes-folders-search-open", root)
-        try await click("notes-folders-search-open", root)
-        for (term, count) in [("Deleted", 1), ("iCloud", 2)] {
-            try await type(term, placeholder: L10n.text("搜索…"), in: root)
-            try await wait("Notes folders matching " + term) {
-                views(NSSwitch.self, root).filter { isDisplayed($0) }.count == count
-            }
-        }
-        try await click("notes-folders-search-clear", root)
-        try await wait("All Notes folders restored") {
+        let notesRefresh = try await checkHeader("notes-folders-refresh", root)
+        guard notesRefresh == permissionsRefresh, element("notes-folders-search-open", root) == nil
+        else { throw Failure("Notes header must show only refresh at the permissions button position") }
+        try await wait("All Notes folders visible") {
             views(NSSwitch.self, root).filter { isDisplayed($0) }.count == 3
         }
         try await click("settings-subpage-back", root)

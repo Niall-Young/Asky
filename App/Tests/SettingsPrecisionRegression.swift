@@ -15,7 +15,6 @@ extension SettingsInteractionRegression {
         var body: some View {
             VStack(spacing: 0) {
                 SettingsPageScaffold(
-                    search: .init(query: .constant(""), prompt: L10n.text("搜索…"), identifier: "notes-folders-search"),
                     iconAction: DataAndMCPSettingsView.foldersRefreshButton(loading: false) {}
                 ) {
                     SettingsSubpageHeader(title: L10n.text("授权的备忘录文件夹"), onBack: {})
@@ -197,7 +196,7 @@ extension SettingsInteractionRegression {
         let center = base + 472
         let arrow = try ink(CGRect(x: center - 12, y: 304, width: 24, height: 32))
         let trash = try ink(CGRect(x: center - 12, y: 360, width: 24, height: 32))
-        let notes = try ink(CGRect(x: base + 436, y: 18, width: 20, height: 20))
+        let notes = try ink(CGRect(x: base + 476, y: 18, width: 20, height: 20))
         let tools = try ink(CGRect(x: center - 12, y: 157, width: 24, height: 26))
         let name = try ink(CGRect(x: alias.minX, y: shortcut.midY - 10, width: alias.width, height: 20))
         let hotkey = try ink(shortcut.insetBy(dx: 2, dy: 6))
@@ -211,7 +210,7 @@ extension SettingsInteractionRegression {
         let colors = (strongestRed(name), strongestRed(hotkey))
         print("INK arrow=\(arrow) trash=\(trash) divider=\(divider) notes=\(notes) tools=\(tools) alias=\(name) hotkey=\(hotkey) red=\(colors)")
         guard abs(divider.maxX - center - 8) <= 0.5, abs(colors.0 - colors.1) <= 0.05,
-              abs(notes.midX - base - 446) <= 0.5, abs(notes.midY - 28) <= 0.5,
+              abs(notes.midX - base - 486) <= 0.5, abs(notes.midY - 28) <= 0.5,
               [arrow, trash, tools].allSatisfy({ abs($0.midX - center) <= 0.5 }),
               abs(arrow.midX - trash.midX) <= 0.5, abs(name.midY - hotkey.midY) <= 0.5,
               abs(name.height - hotkey.height) <= 1 else { throw Failure("Trailing icons or placeholder ink") }

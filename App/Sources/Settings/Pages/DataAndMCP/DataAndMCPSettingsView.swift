@@ -26,7 +26,6 @@ func mcpServerSummary(enabled: Bool, status: ExternalMCPServerStatus, authorizin
 struct DataAndMCPSettingsView: View {
     @Bindable var app: AppModel
     @State private var availableFolders: [NotesFolder] = []
-    @State private var folderQuery = ""
     @State private var loadingFolders = false
     @State private var foldersLoaded = false
 
@@ -244,10 +243,7 @@ struct DataAndMCPSettingsView: View {
     }
 
     private var displayedFolders: [NotesFolder] {
-        let folders = availableFolders + app.settings.notesFolders.filter { !availableFolders.contains($0) }
-        let term = folderQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !term.isEmpty else { return folders }
-        return folders.filter { $0.account.localizedStandardContains(term) || $0.folder.localizedStandardContains(term) }
+        availableFolders + app.settings.notesFolders.filter { !availableFolders.contains($0) }
     }
 
     private func connectNotes(enableSource: Bool = true, userInitiated: Bool = false) async {
@@ -301,11 +297,7 @@ struct DataAndMCPSettingsView: View {
         let refresh = Self.foldersRefreshButton(loading: loadingFolders) {
             Task { await connectNotes(userInitiated: true) }
         }
-        return SettingsPageScaffold(
-            search: isNotesConnected ? .init(query: $folderQuery, prompt: L10n.text("搜索…"),
-                                              identifier: "notes-folders-search") : nil,
-            iconAction: isNotesConnected ? refresh : nil
-        ) {
+        return SettingsPageScaffold(iconAction: isNotesConnected ? refresh : nil) {
             SettingsSubpageHeader(title: title, onBack: back)
         } content: {
             SettingsForm {
@@ -354,7 +346,6 @@ struct DataAndMCPSettingsView: View {
                 }
             }
         }
-        .onDisappear { folderQuery = "" }
         .task {
             if !foldersLoaded && !app.settings.notesFolders.isEmpty && app.settings.enabledSources.contains(.notes) {
                 await connectNotes(enableSource: false)
