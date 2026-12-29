@@ -250,6 +250,7 @@ struct SearchResultsScrollView<Content: View>: View {
             content()
                 .onGeometryChange(for: ScrollViewportMetrics.self) { ScrollViewportMetrics($0, compact: true) } action: { metrics = $0 }
                 .background(ScrollIndicatorProbe(target: indicatorTarget, boundsVerticalScroll: boundsVerticalScroll))
+                .background(LauncherMenuScrollProbe())
         }
         .scrollIndicators(.never)
         .scrollEdgeFade(metrics.fade)
@@ -267,5 +268,19 @@ struct SearchResultsScrollView<Content: View>: View {
         }
         // Cover the entire viewport, including empty space above underlying text fields.
         .actionArrowCursor()
+    }
+}
+
+/// Search result lists in a LauncherPanel belong to floating menus, above the page.
+private struct LauncherMenuScrollProbe: NSViewRepresentable {
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ view: Probe, context: Context) {}
+
+    final class Probe: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            (window as? LauncherPanel)?.menuDocumentProbe = self
+        }
     }
 }

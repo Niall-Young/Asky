@@ -12,6 +12,7 @@ enum MoreActionsScrollRegression {
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
         precondition(app.keychain.isIsolated)
+        try await checkPanelWheel(app)
         try await checkOtherMenus(app)
         for count in [6, 14, 5, 8, 15, 20] {
             try await check(app, count)
@@ -21,14 +22,163 @@ enum MoreActionsScrollRegression {
         print("PASS More actions scroll, system Keychain operations=0")
     }
 
+    static func scrollViews(in view: NSView) -> [NSScrollView] {
+        if let scroll = view as? NSScrollView { return [scroll] }
+        return view.subviews.flatMap { scrollViews(in: $0) }
+    }
+
     static func scrollView(in view: NSView) -> NSScrollView? {
-        if let scroll = view as? NSScrollView { return scroll }
-        return view.subviews.lazy.compactMap { scrollView(in: $0) }.first
+        scrollViews(in: view).first
     }
 
     static func trackingViews(_ view: NSView) -> [MoreActionPointer.TrackingView] {
         if let row = view as? MoreActionPointer.TrackingView { return [row] }
         return view.subviews.flatMap { trackingViews($0) }
+    }
+
+    /// Exercise the panel's routing before AppKit delivers the event to any scroll view.
+    static func checkPanelWheel(_ app: AppModel) async throws {
+        let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
+        let windows = Set(NSApp.windows)
+        let controller = LauncherController(model: model)
+        guard let panel = NSApp.windows.first(where: { $0 is LauncherPanel && !windows.contains($0) }) as? LauncherPanel
+        else { fatalError("Missing launcher panel") }
+        defer { panel.contentView = nil; panel.close(); precondition(!controller.isVisible) }
+        let form = ScriptForm(app: app, direct: false)
+        form.draft.script = String(repeating: "echo ok\n", count: 100)
+        model.activeForm = .script(form)
+        let presentation = LauncherPresentationState()
+        presentation.isPresented = true
+        let host = NSHostingView(rootView: LauncherView(model: model, presentation: presentation))
+        host.sizingOptions = []
+        panel.contentView = host
+        func settle(_ milliseconds: Int = 600) async throws {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(milliseconds))
+            host.layoutSubtreeIfNeeded()
+            precondition(!panel.isVisible && !NSApp.isActive)
+        }
+        func wheel(_ units: CGScrollEventUnit, at point: NSPoint, down: Bool, toEdge: Bool = false) async throws {
+            let step: Int32 = toEdge ? 1200 : (units == .pixel ? 48 : 3)
+            let cg = CGEvent(scrollWheelEvent2Source: nil, units: units, wheelCount: 1,
+                             wheel1: down ? -step : step, wheel2: 0, wheel3: 0)!
+            // Unposted CGEvents have no window. Encode the panel-local point directly.
+            cg.location = CGPoint(x: point.x, y: NSScreen.screens[0].frame.maxY - point.y)
+            let event = NSEvent(cgEvent: cg)!
+            precondition(event.locationInWindow == point && event.hasPreciseScrollingDeltas == (units == .pixel))
+            panel.sendEvent(event)
+            try await settle(160)
+        }
+        func checkMenu(_ name: String, _ menu: NSScrollView, at point: NSPoint, over underlying: [NSScrollView]) async throws {
+            precondition(menu.convert(menu.bounds, to: nil).contains(point))
+            func blur(in view: NSView) -> ScrollEdgeBlurOverlay.EdgeBlurHostView? {
+                if let edge = view as? ScrollEdgeBlurOverlay.EdgeBlurHostView,
+                   edge.convert(edge.bounds, to: nil).contains(point),
+                   abs(edge.bounds.height - menu.contentSize.height) < 1 { return edge }
+                return view.subviews.lazy.compactMap { blur(in: $0) }.first
+            }
+            let background = underlying.map { Trace($0.contentView) }
+            defer { background.forEach { NotificationCenter.default.removeObserver($0) } }
+            for units: CGScrollEventUnit in [.line, .pixel] {
+                var offsets = [menu.contentView.bounds.minY]
+                for down in [true, false] {
+                    let before = menu.contentView.bounds.minY
+                    try await wheel(units, at: point, down: down)
+                    let after = menu.contentView.bounds.minY
+                    offsets.append(after)
+                    precondition((after - before) * (down ? 1 : -1) > 1, "\(name) stuck: \(offsets)")
+                }
+                print("\(name) wheel \(units == .line ? "line" : "pixel") \(offsets)")
+            }
+            for down in [true, false] {
+                try await wheel(.pixel, at: point, down: down, toEdge: true)
+                let limit = menu.documentView!.frame.height - menu.contentSize.height
+                guard let spec = blur(in: host)?.spec else { fatalError("Missing menu blur") }
+                precondition(abs(menu.contentView.bounds.minY - (down ? limit : 0)) <= 1)
+                precondition(spec.isTopActive == down && spec.isBottomActive != down, "Menu edge blur: \(spec)")
+                try await wheel(.line, at: point, down: down)
+            }
+            background.forEach { $0.changed() }
+            precondition(background.allSatisfy { $0.origins.count == 1 }, "Wheel leaked: \(background.map(\.origins))")
+            print("PASS \(name) line/pixel up/down, edge blur, background changes=0")
+        }
+        try await settle()
+        guard panel.editingForm, let page = panel.editorDocumentProbe?.enclosingScrollView,
+              let editor = form.editor?.enclosingScrollView else { fatalError("Missing pinned editor") }
+        for scroll in [page, editor] {
+            precondition(scroll.documentView!.frame.height > scroll.contentSize.height)
+            scroll.contentView.scroll(to: .zero)
+        }
+        model.isAppMenuPresented = true
+        try await settle()
+        guard let menu = trackingViews(host).first?.enclosingScrollView else { fatalError("Missing app menu") }
+        let point = NSPoint(x: model.appMenuFrame.midX, y: model.appMenuFrame.midY)
+        precondition(editor.convert(editor.bounds, to: nil).contains(point))
+        try await checkMenu("script app menu", menu, at: point, over: [page, editor])
+        let footer = NSPoint(x: point.x, y: model.appMenuFrame.minY + 16)
+        let origins = [page, editor].map { $0.contentView.bounds.origin }
+        try await wheel(.line, at: footer, down: true)
+        precondition([page, editor].map { $0.contentView.bounds.origin } == origins, "Search footer leaked wheel")
+        precondition(menu.contentView.bounds.minY > 1, "Footer wheel stuck at \(menu.contentView.bounds.minY)")
+        model.closeAppMenu()
+        try await settle()
+        try await wheel(.line, at: point, down: true)
+        precondition(editor.contentView.bounds.minY > 0 && page.contentView.bounds.minY == 0)
+        let offset = editor.contentView.bounds.minY
+        try await wheel(.pixel, at: NSPoint(x: host.bounds.width - 4, y: point.y), down: true)
+        precondition(page.contentView.bounds.minY > 0 && editor.contentView.bounds.minY == offset)
+        print("PASS search footer, editor and page restored after close")
+
+        func firstAnchor(_ view: NSView) -> SettingsChoiceAnchorView? {
+            if let anchor = view as? SettingsChoiceAnchorView, anchor.canFocus { return anchor }
+            return view.subviews.lazy.compactMap { firstAnchor($0) }.first
+        }
+        let picker = SettingsChoicePresenter.shared
+        guard let anchor = firstAnchor(host) else { fatalError("Missing script picker") }
+        for searchable in [true, false] {
+            picker.present(from: anchor, options: (0..<24).map { SettingsChoiceOption(id: $0, title: "Option \($0)") },
+                           selectedIndex: 0, searchable: searchable, onSelect: { _ in }, onOpenChanged: { _ in })
+            try await settle()
+            guard let overlay = picker.activeOverlay, let list = scrollView(in: overlay) else { fatalError("Missing select list") }
+            let rect = list.convert(list.bounds, to: nil)
+            try await checkMenu("select searchable=\(searchable)", list, at: NSPoint(x: rect.midX, y: rect.midY), over: [page, editor])
+            picker.dismiss(animated: false)
+        }
+
+        for preset in [QuickAction.Preset.summarize, .translate] {
+            let action = QuickActionForm(app.preferences.quickActions.actions.first { $0.preset == preset }!)
+            action.draft.prompt = form.draft.script
+            model.activeForm = .quickAction(action)
+            try await settle()
+            let underlying = scrollViews(in: host)
+            precondition(!underlying.isEmpty)
+            model.isAppMenuPresented = true
+            try await settle()
+            guard let menu = trackingViews(host).first?.enclosingScrollView else { fatalError("Missing AI action menu") }
+            try await checkMenu("AI \(preset)", menu, at: point, over: underlying)
+            model.closeAppMenu()
+        }
+
+        model.activeForm = nil
+        model.inputState.replaceRawQuery("test", keywords: app.keywords)
+        model.results = (0..<20).map { index in
+            SearchResult(source: .keyword, target: TargetRef(kind: "test", identifier: "\(index)"),
+                         title: "test \(index)", actions: [.open] + (0..<12).map { .copy("\($0)") }, score: 1)
+        }
+        presentation.hasExpanded = true
+        try await settle()
+        guard let results = scrollView(in: host) else { fatalError("Missing results") }
+        precondition(model.toggleActionsMenu())
+        try await settle()
+        guard let more = trackingViews(host).first?.enclosingScrollView else { fatalError("Missing More menu") }
+        try await checkMenu("More", more, at: NSPoint(x: model.actionsMenuFrame.midX, y: model.actionsMenuFrame.midY), over: [results])
+        model.actionSearchQuery = "no-such-operation"
+        try await settle()
+        precondition(model.filteredSecondaryActions.isEmpty)
+        let before = results.contentView.bounds.origin
+        try await wheel(.line, at: NSPoint(x: model.actionsMenuFrame.midX, y: model.actionsMenuFrame.midY), down: true)
+        precondition(results.contentView.bounds.origin == before)
+        model.closeActionsMenu()
     }
 
     static func key(_ panel: NSWindow, down: Bool, repeated: Bool = false) -> NSEvent {

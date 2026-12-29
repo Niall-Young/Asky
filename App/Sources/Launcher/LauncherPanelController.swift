@@ -12,6 +12,7 @@ import ToolService
 final class LauncherPanel: NSPanel {
     var editingForm = false
     weak var editorDocumentProbe: NSView?
+    weak var menuDocumentProbe: NSView?
     private(set) var selectingPath = false
 
     /// Cover the gap before AppKit attaches a file sheet and while it detaches.
@@ -30,7 +31,8 @@ final class LauncherPanel: NSPanel {
     var onActionKey: (NSEvent) -> Bool = { _ in false }
     var onClipboardMouseDown: (NSEvent) -> Void = { _ in }
     var typeMenuPresented: () -> Bool = { false }
-    var usesNativeScrolling: (NSPoint) -> Bool = { _ in false }
+    var actionMenuContains: (NSPoint) -> Bool = { _ in false }
+    var pluginFormPresented: () -> Bool = { false }
     var actionPreferences: () -> SettingsPreferences = { SettingsPreferences() }
 
     init() {
@@ -61,6 +63,7 @@ final class LauncherPanel: NSPanel {
 
     override func sendEvent(_ event: NSEvent) {
         endFormFocusOnMouseDown(event)
+        if event.type == .scrollWheel, routeMenuWheel(event, at: event.locationInWindow) { return }
         if editingForm {
             if event.type == .scrollWheel, routeEditorWheel(event, at: event.locationInWindow) { return }
             if FormKeyLoop.handle(event, in: self) { return }
@@ -88,9 +91,29 @@ final class LauncherPanel: NSPanel {
         if openSettingsIfMatched(event) { return }
         if actionPreferences().shortcut(.launcherEscape).matches(event),
            (firstResponder as? NSTextView)?.hasMarkedText() != true { onEscape(); return }
-        if event.type == .scrollWheel, !usesNativeScrolling(event.locationInWindow),
+        if event.type == .scrollWheel, !pluginFormPresented(),
            routeScrollWheel(event, at: event.locationInWindow) { return }
         super.sendEvent(event)
+    }
+
+    /// The pinned text view can win hit testing through a SwiftUI overlay. Resolve the
+    /// foreground list before either page router, preserving wheel phases and momentum.
+    private func routeMenuWheel(_ event: NSEvent, at point: NSPoint) -> Bool {
+        if let choice = SettingsChoicePresenter.shared.activeOverlay, choice.window === self,
+           choice.containsWindowPoint(point) {
+            Self.scrollView(in: choice)?.scrollWheel(with: event)
+            return true
+        }
+        let inActions = actionMenuContains(point)
+        guard inActions || typeMenuPresented() || FormPickerOverlayController.active?.panelView?.window === self
+        else { return false }
+        if let probe = menuDocumentProbe, probe.window === self, !probe.isHiddenOrHasHiddenAncestor,
+           let menu = probe.enclosingScrollView, inActions || menu.convert(menu.bounds, to: nil).contains(point) {
+            menu.scrollWheel(with: event)
+            return true
+        }
+        // A filtered menu may fit entirely and have no scroll view at all.
+        return inActions
     }
 
     /// The pinned editor is a sibling of the page, so AppKit cannot chain its wheel events
@@ -256,6 +279,7 @@ final class LauncherController {
             guard let self else { return false }
             if self.presentation.isClipboard { return self.clipboard.typeMenu.isPresented }
             return self.model.typeMenu.isPresented || self.model.tagMenu.isPresented
+                || self.model.calendarBrowser?.filter.isPresented == true
         }
         panel.onActionKey = { [weak self] event in
             guard let self else { return false }
@@ -296,10 +320,9 @@ final class LauncherController {
                 ContentPreviewWindow.quick.releaseShortcut(in: self.panel)
             }
         }
-        panel.usesNativeScrolling = { [weak self] point in
+        panel.pluginFormPresented = { [weak model] in model?.pluginUI?.page?.type == "form" }
+        panel.actionMenuContains = { [weak self] point in
             guard let self else { return false }
-            // Form editors and picker wheels own their scroll gestures, just like native forms above.
-            if self.model.pluginUI?.page?.type == "form" { return true }
             if self.presentation.isClipboard {
                 return (self.clipboard.isActionsMenuPresented && self.clipboard.actionsMenuFrame.contains(point))
                     || (self.clipboard.isAppMenuPresented && self.clipboard.appMenuFrame.contains(point))
