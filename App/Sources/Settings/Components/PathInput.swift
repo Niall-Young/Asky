@@ -98,14 +98,16 @@ struct PathInput: View {
 
     var body: some View {
         let action = mode.isFile ? L10n.text("选择文件…") : L10n.text("选择文件夹…")
-        HStack(spacing: 8) {
+        HStack(spacing: 0) {
             TextField(title, text: $text, prompt: Text(title).foregroundStyle(ThemeColor.kTextSubtlest))
                 .labelsHidden().textFieldStyle(.plain).font(.system(size: 14))
                 .singleLineInputOpticalCenter()
                 .focused(focus, equals: index).accessibilityLabel(title)
+                .padding(.leading, SettingsMetrics.inputHorizontalPadding)
+                .padding(.trailing, 8)
             Rectangle().fill(ThemeColor.kBorder).frame(width: 1, height: 18)
             Button(action: choose) {
-                LauncherEditorAccessoryLabel {
+                LauncherEditorAccessoryLabel(width: SettingsMetrics.rowActionSize) {
                     Image(mingCute: "folder.open", size: 16).foregroundStyle(ThemeColor.kIconSubtle)
                 }
             }
@@ -113,9 +115,9 @@ struct PathInput: View {
             .background(FormButtonAnchor(action: choose))
             .accessibilityIdentifier(buttonID)
             .accessibilityLabel(action).help(action)
+            .frame(width: SettingsMetrics.controlHeight)
         }
-        .padding(.leading, 4)
-        .settingsInputSurface(scheme: scheme, focused: focus.wrappedValue == index, horizontalPadding: 8)
+        .settingsInputSurface(scheme: scheme, focused: focus.wrappedValue == index, horizontalPadding: 0)
         .background(AppDialogViewReader(box: anchor).allowsHitTesting(false))
     }
 

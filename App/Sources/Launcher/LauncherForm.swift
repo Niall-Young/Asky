@@ -328,11 +328,12 @@ struct LauncherEditorField<Field: Hashable>: View {
 
 
 struct LauncherEditorAccessoryLabel<Content: View>: View {
+    var width: CGFloat = 44
     @ViewBuilder let content: Content
 
     var body: some View {
         content
-            .frame(width: 44, height: 28)
+            .frame(width: width, height: 28)
             .contentShape(RoundedRectangle(cornerRadius: 8))
             .glassHoverFeedback(in: RoundedRectangle(cornerRadius: 8))
     }

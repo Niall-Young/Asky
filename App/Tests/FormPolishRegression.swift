@@ -1568,7 +1568,9 @@ extension ScriptCommandsRegression {
             let rects = buttons.map { $0.convert($0.bounds, to: root) }
             for (i, rect) in rects.enumerated() {
                 let text = fields[i].convert(fields[i].bounds, to: root)
-                precondition(rect.height == 28 && rect.maxX == rects[0].maxX && abs(text.midY - rect.midY) <= 1)
+                let inputRight = root.bounds.width - 16 - SettingsMetrics.rowHorizontalPadding
+                precondition(rect.width == 28 && rect.height == 28 && inputRight - rect.midX == 16)
+                precondition(abs(text.midY - rect.midY) <= 1)
                 if i > 0 { precondition(abs(rect.midY - rects[i - 1].midY) == 56.5) }
             }
             guard scheme == .dark else { continue }
