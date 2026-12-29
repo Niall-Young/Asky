@@ -79,6 +79,10 @@ enum SettingsChoiceTriggerSize: Equatable, Sendable {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var choiceMenuRows: MenuRowMetrics = .settings
+}
+
 /// Liquid Glass select button that morphs in place into an AI-chat-styled floating menu.
 struct SettingsChoice<Value: Hashable>: View {
     private enum Destination {
@@ -93,7 +97,8 @@ struct SettingsChoice<Value: Hashable>: View {
     let options: [(Value, String)]
     var images: [Value: NSImage] = [:]
     var searchable: Bool = false
-    private var menuRows: MenuRowMetrics = .settings
+    private var menuRows: MenuRowMetrics?
+    @Environment(\.choiceMenuRows) private var defaultMenuRows
     var searchPlaceholder: String = NSLocalizedString("搜索…", comment: "")
     var searchKeywords: [Value: String] = [:]
     @State private var anchorBox: SettingsChoiceAnchorBox
@@ -112,7 +117,7 @@ struct SettingsChoice<Value: Hashable>: View {
          searchable: Bool = false, searchPlaceholder: String = NSLocalizedString("搜索…", comment: ""),
          searchKeywords: [Value: String] = [:], triggerLabel: AnyView? = nil,
          triggerSize: SettingsChoiceTriggerSize = .regular,
-         menuRows: MenuRowMetrics = .settings, onOpenChanged: ((Bool) -> Void)? = nil) {
+         menuRows: MenuRowMetrics? = nil, onOpenChanged: ((Bool) -> Void)? = nil) {
         destination = .selection(selection)
         self.triggerLabel = triggerLabel
         self.triggerSize = triggerSize
@@ -239,7 +244,7 @@ struct SettingsChoice<Value: Hashable>: View {
             onExpansionChanged: { isExpanded = $0 },
             triggerSize: triggerSize,
             searchable: searchable,
-            menuRows: menuRows,
+            menuRows: menuRows ?? defaultMenuRows,
             preferUpward: preferUpward,
             searchPlaceholder: searchPlaceholder,
             onSelect: { index in
@@ -299,6 +304,15 @@ struct SettingsChoiceMenuPlacement: Equatable {
     let isScrollable: Bool
     let collapsedTriggerWidth: CGFloat
 
+    static func contentHeight(optionCount: Int, searchable: Bool, menuRows: MenuRowMetrics) -> CGFloat {
+        let count = max(1, optionCount)
+        let rowsHeight = CGFloat(count) * menuRows.height
+            + CGFloat(max(0, count - 1)) * SettingsChoiceLayout.rowSpacing
+        return searchable
+            ? SettingsChoiceLayout.searchHeaderTotalHeight + 4 + rowsHeight + SettingsChoiceLayout.menuPadding
+            : rowsHeight + SettingsChoiceLayout.menuPadding * 2
+    }
+
     static func compute(
         triggerRect: CGRect,
         containerSize: CGSize,
@@ -328,17 +342,12 @@ struct SettingsChoiceMenuPlacement: Equatable {
             + SettingsChoiceLayout.checkmarkSize
             + 8
 
-        let effectiveMinWidth = max(menuRows.minimumWidth, SettingsChoiceLayout.minMenuWidth,
+        let effectiveMinWidth = max(menuRows.minimumWidth, SettingsChoiceLayout.compactMinMenuWidth,
                                     searchable ? SettingsChoiceLayout.searchableMinMenuWidth : 0)
         let maxAllowedWidth = max(effectiveMinWidth, min(SettingsChoiceLayout.maxMenuWidth, containerSize.width - margin * 2))
         let menuWidth = min(maxAllowedWidth, max(triggerRect.width, max(effectiveMinWidth, idealWidth)))
 
-        let count = max(1, options.count)
-        let rowsHeight = CGFloat(count) * menuRows.height
-            + CGFloat(max(0, count - 1)) * SettingsChoiceLayout.rowSpacing
-        let naturalHeight = searchable
-            ? SettingsChoiceLayout.searchHeaderTotalHeight + 4 + rowsHeight + SettingsChoiceLayout.menuPadding
-            : rowsHeight + SettingsChoiceLayout.menuPadding * 2
+        let naturalHeight = contentHeight(optionCount: options.count, searchable: searchable, menuRows: menuRows)
 
         let geometry = SettingsMenuGeometry.resolve(
             triggerRect: triggerRect,
@@ -791,7 +800,7 @@ final class SettingsChoiceOverlayModel {
     }
 }
 
-private struct SettingsChoiceRowView: View {
+struct SettingsChoiceRowView: View {
     let option: SettingsChoiceOption
     let menuRows: MenuRowMetrics
     let hasAnyImage: Bool
@@ -799,6 +808,7 @@ private struct SettingsChoiceRowView: View {
     let isKeyboardHighlighted: Bool
     let onSelect: (Int) -> Void
     let onHover: (Int) -> Void
+    var truncation: Text.TruncationMode = .tail
 
     var body: some View {
         Button {
@@ -823,7 +833,7 @@ private struct SettingsChoiceRowView: View {
                 Text(option.title)
                     .font(menuRows.font)
                     .lineLimit(1)
-                    .truncationMode(.tail)
+                    .truncationMode(truncation)
                     .layoutPriority(1)
                 Spacer(minLength: 16)
                 Image(mingCute: "checkmark", size: SettingsChoiceLayout.checkmarkSize)

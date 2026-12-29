@@ -41,7 +41,7 @@ struct WindowRoomsSubpage: View {
                 Section {
                     if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         SettingsListAddRow(L10n.text("从当前窗口创建", table: .windowManagement),
-                                           identifier: "window-rooms-capture-button") {
+                                           symbol: "macwindow.on.rectangle", identifier: "window-rooms-capture-button") {
                             query = ""
                             app.onOpenLauncherForm?(.capture(WindowRoomCaptureForm(app: app)))
                         }

@@ -577,7 +577,7 @@ private enum ScreenshotAnnotationRegression {
             }
             let model = overlay.model
             precondition(!window.isVisible && !panel.isVisible && window !== panel)
-            precondition(model.motion == .quick && model.isExpanded && model.menuRows == .settings)
+            precondition(model.motion == .quick && model.isExpanded && model.menuRows == .compact)
             precondition(model.triggerRect.size == CGSize(width: 36, height: 36))
             precondition(window.level > panel.level)
             let toolbar = CGRect(x: origin.maxX - 120, y: origin.minY, width: 120, height: 36)
@@ -595,7 +595,7 @@ private enum ScreenshotAnnotationRegression {
                          "Width \(width) got \(model.entries.filter(\.isSelectable).compactMap(\.title))")
             precondition(model.entries.filter(\.isSelectable).allSatisfy { $0.resolvedActionIcon != nil })
             let root = model.placement.menuRect
-            precondition(root.size == SettingsMoreMenuPlacement.contentSize(entries: model.entries))
+            precondition(root.size == SettingsMoreMenuPlacement.contentSize(entries: model.entries, menuRows: model.menuRows))
             let opacity = model.entries.first { $0.title == L10n.text("透明度") }!
             let zoom = model.entries.first { $0.title == L10n.text("缩放比例") }!
             precondition(opacity.value == "100%" && zoom.value == "100%")

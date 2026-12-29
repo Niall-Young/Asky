@@ -161,6 +161,10 @@ extension SettingsInteractionRegression {
             func select(_ index: Int) async throws {
                 guard let overlay = menu.activeOverlay else { throw Failure("Menu did not open") }
                 let rect = overlay.model.placement.menuRect
+                guard overlay.model.menuRows == AgentMenuLayout.rows,
+                      rect.size == CGSize(width: AgentMenuLayout.width, height: 124) else {
+                    throw Failure("Appearance menu must match the three-row chat menu, got \(rect)")
+                }
                 let y = rect.minY + SettingsChoiceLayout.menuPadding + SettingsChoiceLayout.rowHeight / 2
                     + CGFloat(index) * (SettingsChoiceLayout.rowHeight + SettingsChoiceLayout.rowSpacing)
                 let local = NSPoint(x: rect.midX, y: overlay.isFlipped ? y : overlay.bounds.height - y)
@@ -261,7 +265,12 @@ extension SettingsInteractionRegression {
                 throw Failure("Missing purple swatch")
             }
             let next = window.convertFromScreen(purple)
-            try await click(NSPoint(x: next.midX, y: next.midY), button: "brand-color-purple")
+            // The wider menu covers the center of the first swatch. Click its exposed left edge.
+            let outside = NSPoint(x: next.minX + 3, y: next.midY)
+            guard menu.activeOverlay?.containsWindowPoint(outside) == false else {
+                throw Failure("Expected a visible swatch outside the menu at \(outside)")
+            }
+            try await click(outside, button: "brand-color-purple")
             try await check(false, "outside dismissal")
             guard before == .blue && app.brandColor == .purple else { throw Failure("Dismissal swallowed swatch click") }
 

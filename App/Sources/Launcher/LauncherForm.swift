@@ -248,6 +248,7 @@ struct LauncherEditorColumns<Editor: View, Details: View>: View {
         .toggleStyle(LauncherCheckboxStyle(usesTranslucentBorder: true))
         .font(.system(size: 13))
         .environment(\.settingsInputStyle, .translucent)
+        .environment(\.choiceMenuRows, .compact)
         .padding(.vertical, LauncherLayout.editorVerticalInset)
     }
 }

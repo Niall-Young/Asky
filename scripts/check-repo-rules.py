@@ -3044,7 +3044,13 @@ def check_more_actions_scroll(root: Path) -> list[str]:
                 writes = re.findall(r'\b' + current + r'\s*=(?!=)', body)
                 if len(requests) != 1 or len(writes) != 1 or not re.search(gate, compact):
                     fail(start, 'Reveal only a changed, clamped keyboard selection, never an edge repeat.')
-        if name not in _MORE_KEYS and requests:
+            elif name == 'Settings/Components/SettingsMoreMenu.swift':
+                # Settings skips disabled rows and dividers, so reveal the stable ID at the clamped position.
+                gate = ('highlightedID=ids[nextPosition]ifplacement.isScrollable,nextPosition!=currentPos{'
+                        'navigation.revealFromKeyboard(ids[nextPosition])}')
+                if len(requests) != 1 or gate not in compact:
+                    fail(start, 'Settings may reveal only a changed, clamped keyboard target.')
+        if name not in _MORE_KEYS and name != 'Settings/Components/SettingsMoreMenu.swift' and requests:
             fail(requests[0].start(), 'Do not turn pointer or selection updates into keyboard requests.')
 
         for kind in _MORE_TYPES.get(name, ()):

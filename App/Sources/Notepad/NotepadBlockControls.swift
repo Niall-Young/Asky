@@ -168,6 +168,7 @@ final class NotepadBlockControls {
                 options: custom ? [(label, label)] + Self.options : Self.options,
                 searchable: true,
                 triggerSize: .compact,
+                menuRows: .compact,
                 onOpenChanged: { open in
                     guard !open, let editor, let window = editor.window, window.isKeyWindow,
                           window.firstResponder == nil || window.firstResponder === window else { return }

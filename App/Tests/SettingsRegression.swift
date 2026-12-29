@@ -3860,7 +3860,11 @@ enum SettingsRegression {
         let searchPoint = search.convert(CGPoint(x: search.bounds.midX, y: search.bounds.midY), to: nil)
         precondition(ActionArrowCursor.CursorView.cursor(at: searchPoint, in: window) == .iBeam)
         let rect = overlay.rootView.geometry.menuRect
-        let rowY = rect.minY + SettingsChoiceLayout.searchHeaderTotalHeight + SettingsChoiceLayout.rowHeight / 2
+        let expectedHeight = SettingsChoiceMenuPlacement.contentHeight(
+            optionCount: menu.results.count, searchable: true, menuRows: AgentMenuLayout.rows
+        )
+        precondition(rect.height == ceil(expectedHeight) && rect.width == anchor.bounds.width)
+        let rowY = rect.minY + SettingsChoiceLayout.searchHeaderTotalHeight + 4 + SettingsChoiceLayout.rowHeight / 2
         let rowPoint = overlay.convert(CGPoint(x: rect.midX, y: rowY), to: nil)
         let blankPoint = overlay.convert(CGPoint(x: rect.midX, y: rect.maxY - 12), to: nil)
         precondition(ActionArrowCursor.CursorView.cursor(at: rowPoint, in: window) == .arrow)

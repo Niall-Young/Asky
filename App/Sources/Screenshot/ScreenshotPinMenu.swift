@@ -25,7 +25,7 @@ struct ScreenshotPinMenuLayout {
         // Reserve the child surfaces up front so opening a submenu never moves the parent.
         var childSizes: [Int: CGSize] = [:]
         for entry in entries where !entry.children.isEmpty {
-            childSizes[entry.id] = SettingsMoreMenuPlacement.contentSize(entries: entry.children)
+            childSizes[entry.id] = SettingsMoreMenuPlacement.contentSize(entries: entry.children, menuRows: .compact)
         }
         let sideGap: CGFloat = 4
         let needed = (childSizes.values.map(\.width).max() ?? 0) + sideGap
@@ -44,7 +44,7 @@ struct ScreenshotPinMenuLayout {
                 let y = max(safe.minY, top - child.height)
                 children[entry.id] = CGRect(origin: CGPoint(x: x, y: y), size: child)
             }
-            top -= (entry.title == nil ? SettingsMoreMenuLayout.dividerRowHeight : MenuRowMetrics.settings.height)
+            top -= (entry.title == nil ? SettingsMoreMenuLayout.dividerRowHeight : MenuRowMetrics.compact.height)
                 + SettingsChoiceLayout.rowSpacing
         }
         let panel = children.values.reduce(menu.union(anchor)) { $0.union($1) }
@@ -119,7 +119,7 @@ final class ScreenshotPinMenu {
         ScreenshotTooltipPresenter.shared.hide()
         let entries = entries(for: items)
         let layout = ScreenshotPinMenuLayout(anchor: rect, visibleFrame: screen.visibleFrame,
-                                             size: SettingsMoreMenuPlacement.contentSize(entries: entries), entries: entries)
+                                             size: SettingsMoreMenuPlacement.contentSize(entries: entries, menuRows: .compact), entries: entries)
         let panel = NSPanel(contentRect: layout.frame, styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: true)
         panel.isOpaque = false
@@ -134,7 +134,7 @@ final class ScreenshotPinMenu {
         let presenter = SettingsMoreMenuPresenter.shared
         let model = SettingsMoreMenuOverlayModel(
             id: id, entries: entries, triggerRect: layout.trigger, containerSize: layout.frame.size,
-            topInset: 0, motion: .quick, aboveTriggerGap: 0,
+            topInset: 0, menuRows: .compact, motion: .quick, aboveTriggerGap: 0,
             placement: layout.placement, submenuRects: layout.submenuRects,
             onInvoke: { presenter.invoke(entryID: $0, sessionID: id) },
             onRequestClose: { presenter.dismiss(sessionID: id, animated: true) }

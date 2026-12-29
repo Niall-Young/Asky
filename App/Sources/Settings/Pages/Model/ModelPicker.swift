@@ -38,17 +38,16 @@ struct ModelPicker: View {
         if isOpen { sessions.teardownImmediately() }
         let window = placement.window
         let menu = ModelPickerMenu(selected: names, preset: preset, apply: { names = $0 })
-        let geometry = SettingsMenuGeometry.resolve(
-            triggerRect: placement.rect, containerSize: placement.contentView.bounds.size, topInset: placement.topInset,
-            menuWidth: placement.rect.width, naturalHeight: 258
-        )
-        let overlay = ModelPickerHost(rootView: ModelPickerOverlay(menu: menu, geometry: geometry, load: load))
+        let overlay = ModelPickerHost(rootView: ModelPickerOverlay(
+            menu: menu, triggerRect: placement.rect, containerSize: placement.contentView.bounds.size,
+            topInset: placement.topInset, load: load
+        ))
         overlay.safeAreaRegions = []
         let session = SettingsMenuSessionController<NSHostingView<ModelPickerOverlay>>.Session(
             id: UUID(), window: window, overlay: overlay,
             isClosing: { menu.closing }, setClosing: { menu.closing = $0 },
             setExpanded: { menu.expanded = $0; isExpanded = $0 },
-            containsWindowPoint: { overlay.containsSettingsMenuWindowPoint($0, menuRect: geometry.menuRect) },
+            containsWindowPoint: { overlay.containsSettingsMenuWindowPoint($0, menuRect: overlay.rootView.geometry.menuRect) },
             isScrollable: { true },
             shouldIgnoreKeyDown: { [weak window] in (window?.firstResponder as? NSTextView)?.hasMarkedText() == true },
             onMoveHighlight: { menu.move($0) },
@@ -172,15 +171,28 @@ final class ModelPickerMenu {
 
 struct ModelPickerOverlay: View {
     @Bindable var menu: ModelPickerMenu
-    let geometry: SettingsMenuGeometry
+    let triggerRect: CGRect
+    let containerSize: CGSize
+    let topInset: CGFloat
     let load: @MainActor () async throws -> [String]
-    @State private var hovered: String?
+
+    // Grow when discovery completes, but keep the search field fixed while filtering.
+    var geometry: SettingsMenuGeometry {
+        let height = SettingsChoiceMenuPlacement.contentHeight(
+            optionCount: menu.selection.options.count, searchable: true, menuRows: AgentMenuLayout.rows
+        )
+        return SettingsMenuGeometry.resolve(
+            triggerRect: triggerRect, containerSize: containerSize, topInset: topInset,
+            menuWidth: max(triggerRect.width, AgentMenuLayout.width), naturalHeight: height
+        )
+    }
 
     var body: some View {
-        let rect = geometry.menuRect
+        let placement = geometry
+        let rect = placement.menuRect
         SettingsChoiceSurface(isExpanded: menu.expanded,
-                              triggerSize: CGSize(width: rect.width, height: SettingsMetrics.controlHeight),
-                              menuSize: rect.size, alignment: geometry.alignment) {
+                              triggerSize: triggerRect.size,
+                              menuSize: rect.size, alignment: placement.alignment) {
             VStack(spacing: 0) {
                 SettingsChoiceSearchHeader(query: $menu.query, placeholder: L10n.text("搜索…")) {
                     menu.expanded && !menu.closing
@@ -208,8 +220,9 @@ struct ModelPickerOverlay: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .frame(height: SettingsChoiceLayout.rowHeight)
                     }
-                    ForEach(names, id: \.self) { name in
-                        row(name)
+                    ForEach(Array(names.enumerated()), id: \.element) { index, name in
+                        row(name, index: index)
+                            .id(name)
                     }
                 }
                 .padding(.horizontal, SettingsChoiceLayout.menuPadding)
@@ -223,7 +236,7 @@ struct ModelPickerOverlay: View {
     }
 
     @ViewBuilder
-    private func row(_ name: String) -> some View {
+    private func row(_ name: String, index: Int) -> some View {
         if !menu.selection.options.contains(name) {
             Button { menu.choose(name) } label: {
                 HStack {
@@ -231,27 +244,22 @@ struct ModelPickerOverlay: View {
                     Text(name).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, SettingsChoiceLayout.rowHorizontalPadding)
-                .frame(height: SettingsChoiceLayout.rowHeight)
+                .font(AgentMenuLayout.rowFont)
+                .foregroundStyle(ThemeColor.kText)
+                .padding(.horizontal, AgentMenuLayout.rowHorizontalPadding)
+                .frame(height: AgentMenuLayout.rowHeight)
             }
             .buttonStyle(SettingsChoiceRowButtonStyle(keyboardHighlighted: menu.highlighted == name))
         } else {
-            Toggle(isOn: Binding(get: { menu.selection.selected.contains(name) }, set: { _ in menu.choose(name) })) {
-                Text(name).lineLimit(1).truncationMode(.middle)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .toggleStyle(SettingsCheckboxStyle(showsLabel: true))
-            .padding(.horizontal, SettingsChoiceLayout.rowHorizontalPadding)
-            .background {
-                if (menu.highlighted ?? hovered) == name {
-                    RoundedRectangle(cornerRadius: SettingsChoiceLayout.rowCornerRadius)
-                        .fill(ThemeColor.kInteractionHover)
-                }
-            }
-            .onHover { inside in
-                if inside { hovered = name; menu.highlighted = nil }
-                else if hovered == name { hovered = nil }
-            }
+            SettingsChoiceRowView(
+                option: SettingsChoiceOption(id: index, title: name),
+                menuRows: AgentMenuLayout.rows, hasAnyImage: false,
+                isSelected: menu.selection.selected.contains(name),
+                isKeyboardHighlighted: menu.highlighted == name,
+                onSelect: { _ in menu.choose(name) },
+                onHover: { _ in menu.highlighted = nil },
+                truncation: .middle
+            )
             .help(name)
         }
     }

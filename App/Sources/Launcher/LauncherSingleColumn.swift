@@ -21,6 +21,7 @@ struct LauncherSingleColumn<Content: View>: View {
         .contentShape(Rectangle())
         .font(.system(size: 13))
         .environment(\.settingsInputStyle, .translucent)
+        .environment(\.choiceMenuRows, .compact)
         .environment(\.settingsInputHeight, 34)
         .environment(\.settingsInputCornerRadius, 13)
         .toggleStyle(LauncherCheckboxStyle())

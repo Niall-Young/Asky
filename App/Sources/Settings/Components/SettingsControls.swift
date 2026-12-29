@@ -232,6 +232,7 @@ struct SettingsButton: View {
 }
 
 struct SettingsListAddRow: View {
+    private let symbol: String
     private let title: String
     private let identifier: String?
     private let accessibilityLabel: String?
@@ -239,11 +240,13 @@ struct SettingsListAddRow: View {
     private let action: () -> Void
 
     init(_ title: String = NSLocalizedString("添加", comment: ""),
+         symbol: String = "add-square",
          identifier: String? = nil,
          accessibilityLabel: String? = nil,
          isDisabled: Bool = false,
          action: @escaping () -> Void) {
         self.title = title
+        self.symbol = symbol
         self.identifier = identifier
         self.accessibilityLabel = accessibilityLabel
         self.isDisabled = isDisabled
@@ -252,7 +255,7 @@ struct SettingsListAddRow: View {
 
     var body: some View {
         SettingsNavigationRow(title, action: action) {
-            SettingsListGlyph(symbol: "add-square")
+            SettingsListGlyph(symbol: symbol)
         }
         .modifier(SettingsListAddAccessibility(identifier: identifier, label: accessibilityLabel))
         .disabled(isDisabled)

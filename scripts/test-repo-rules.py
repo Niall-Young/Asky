@@ -409,6 +409,12 @@ class MoreActionsScrollTests(unittest.TestCase):
                         'actionNavigation.revealFromKeyboard(next); actionNavigation.revealFromKeyboard(next)')
         self.reject('Launcher/LauncherTypeMenu.swift', 'next != highlighted', 'true')
 
+    def test_settings_more_scroll_only_after_keyboard_move(self):
+        name = 'Settings/Components/SettingsMoreMenu.swift'
+        self.reject(name, 'placement.isScrollable, nextPosition != currentPos', 'placement.isScrollable')
+        self.reject(name, 'hoveredID = id', 'hoveredID = id; navigation.revealFromKeyboard(id)')
+        self.reject(name, 'highlightedID = ids[nextPosition]', 'highlightedID = ids.first')
+
     def test_random_identity(self):
         for bad in ('let id = UUID()', 'var id: UUID { UUID.init() }'):
             self.reject('LauncherActions.swift', 'var id: Kind { kind }', bad)

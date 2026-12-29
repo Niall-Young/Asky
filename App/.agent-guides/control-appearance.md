@@ -62,7 +62,7 @@ In Launcher browser results and Quicklink lists, show the title and keep URLs in
 
 Keep rounded input borders visible at rest except for inline command aliases and shortcut recorders. Show their background and border only during editing or validation. Align the first bound keycap with the start of the empty recorder prompt.
 
-Put each list's creation actions first, above its items or empty state. Use one `SettingsListAddRow` per action with the MingCute `add-square` icon, a left-aligned title and a trailing chevron. Keep the existing creation flow. Keep list add actions out of page and section headers. Dialogs and buttons that submit an inline input keep their own placement.
+Put each list's creation actions first, above its items or empty state. Use one `SettingsListAddRow` per action with a left-aligned title and a trailing chevron. Keep `add-square` for creation. Distinguish adjacent actions by meaning, using `arrow.down.to.line` for imports and `macwindow.on.rectangle` for capturing current windows. Keep the existing creation flow. Keep list add actions out of page and section headers. Dialogs and buttons that submit an inline input keep their own placement.
 
 Match labeled buttons to the surface behind them. Use Liquid Glass buttons only on glass windows or glass dialogs. On solid surfaces such as Settings and AI chat, use solid rounded rectangles like the Settings buttons, with height suited to the layout. Avoid capsules there.
 

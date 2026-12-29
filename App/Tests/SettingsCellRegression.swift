@@ -341,8 +341,22 @@ enum SettingsCellRegression {
             let directory = SettingsFolderLabel(title: String(repeating: "Long folder name / ", count: 20))
             let directoryImage = try await snapshot(nil, scheme, directory.settingsCardRow().frame(width: 260))
             precondition(directoryImage.pixelsHigh == 112, "Folder paths must stay on a single 56 pt row")
-            try await capture("now-playing", title: L10n.text("正在播放小组件", table: .systemActions),
-                SystemActionsNowPlayingToggle(isOn: .constant(true)))
+            // A plain setting starts at the card inset, with no reserved artwork column.
+            let playing = try await snapshot("now-playing", scheme, SystemActionsNowPlayingToggle(isOn: .constant(true))
+                .toggleStyle(.settingsSwitch).settingsCardRow().settingsCardSurface()
+                .frame(width: width).padding(12))
+            let start = Int((12 + SettingsMetrics.rowHorizontalPadding) * 2)
+            let background = playing.colorAt(x: start - 8, y: playing.pixelsHigh / 2)!
+            for half in [32..<(playing.pixelsHigh / 2), (playing.pixelsHigh / 2)..<(playing.pixelsHigh - 32)] {
+                let leading = (start..<(start + 60)).first { x in
+                    half.contains { y in
+                        let pixel = playing.colorAt(x: x, y: y)!
+                        return abs(pixel.greenComponent - background.greenComponent) > 0.2
+                            && abs(pixel.blueComponent - pixel.redComponent) < 0.08
+                    }
+                }
+                precondition((leading ?? Int.max) <= start + 5, "Now Playing label must align to the card inset")
+            }
             try await capture("backup", title: BackupSection.commands.title,
                 BackupToggle(section: .commands, selection: .constant([.commands]),
                     detail: L10n.format("自定义指令 %d 项\n别名 %d 项", 12, 3)))

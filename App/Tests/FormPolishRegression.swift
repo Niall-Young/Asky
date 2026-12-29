@@ -73,6 +73,8 @@ extension ScriptCommandsRegression {
                 let pad = SettingsChoiceLayout.menuPadding
                 precondition(pad == 6 && SettingsChoiceLayout.menuCornerRadius == SettingsChoiceLayout.rowCornerRadius + pad)
                 let rows = titles.map { frames["row-" + $0]! }
+                precondition(menu.menuRows == AgentMenuLayout.rows && rect.width == AgentMenuLayout.width)
+                precondition(rows.allSatisfy { $0.height == AgentMenuLayout.rowHeight })
                 let icons = titles.map { frames["icon-" + $0]! }
                 let texts = titles.map { frames["text-" + $0]! }
                 precondition(rows.allSatisfy { $0.minX == pad && rect.width - $0.maxX == pad })
@@ -102,7 +104,7 @@ extension ScriptCommandsRegression {
     /// Caption each 2x crop in the comparison sheet without adding labels to the app.
     private static func menuTile(_ image: NSBitmapImageRep, tab: SettingsTab,
                                  scheme: ColorScheme, hover: Bool) -> NSBitmapImageRep {
-        let tile = bitmap(CGSize(width: 180, height: 144))
+        let tile = bitmap(CGSize(width: AgentMenuLayout.width + 32, height: 144))
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: tile)

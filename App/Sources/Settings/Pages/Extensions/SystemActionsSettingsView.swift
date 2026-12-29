@@ -137,15 +137,11 @@ struct SystemActionsNowPlayingToggle: View {
 
     var body: some View {
         Toggle(isOn: $isOn) {
-            SettingsIconLabel {
-                LauncherFunctionIcon(kind: .nowPlaying)
-                    .settingsListIcon()
-                SettingsRowLabel(
-                    title: L10n.text("正在播放小组件", table: .systemActions),
-                    subtitle: L10n.text("在系统动作面板与媒体搜索顶部显示当前播放曲目及控制按钮", table: .systemActions),
-                    subtitleColor: .kTextSubtle
-                )
-            }
+            SettingsRowLabel(
+                title: L10n.text("正在播放小组件", table: .systemActions),
+                subtitle: L10n.text("在系统动作面板与媒体搜索顶部显示当前播放曲目及控制按钮", table: .systemActions),
+                subtitleColor: .kTextSubtle
+            )
         }
     }
 }
