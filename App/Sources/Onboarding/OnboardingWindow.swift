@@ -214,6 +214,7 @@ struct OnboardingView: View {
                     OnboardingPermissionRow(permission: .fullDiskAccess,
                         detail: L10n.text("索引桌面、文稿和下载文件夹，方便本地搜索", table: .onboarding), toast: app.settingsToast, onRequest: onPermissionRequest)
                 }
+                .padding(.horizontal, 20)
                 .onboardingCard()
             }
         case .ai: OnboardingAIView(app: app)
@@ -278,7 +279,8 @@ struct OnboardingView: View {
             } else {
                 Button { navigate(.back) } label: {
                     Image(mingCute: "chevron.left", size: 16)
-                        .frame(width: 32, height: 32)
+                        .frame(width: 38, height: 38)
+                        .background { OnboardingGlass(shape: Circle()) }
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.pressScale)
@@ -311,21 +313,28 @@ struct OnboardingView: View {
     }
 
     private var shortcut: some View {
-        VStack(spacing: 0) {
+        let status = app.shortcutCoordinator.status(for: .launcher)
+        return VStack(spacing: 0) {
             OnboardingTitle(title: L10n.text("设置呼出快捷键", table: .onboarding), detail: L10n.text("保留默认组合，或点击按键录制新快捷键", table: .onboarding))
             VStack(spacing: 20) {
                 OnboardingShortcutRecorder(app: app)
-                    .help(app.hotKeyStatus)
-                Text(L10n.text("如要使用 ⌘ Space，请先在系统设置中停用 Spotlight 快捷键", table: .onboarding))
-                    .foregroundStyle(SolidWindowPalette.onboardingDetail(scheme, contrast: contrast))
-                    .font(.system(size: 12))
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
+                VStack(spacing: 4) {
+                    if !status.isEmpty, status != L10n.text("已注册") {
+                        Text(status).foregroundStyle(ThemeColor.kTextNegative)
+                    }
+                    Text(L10n.text("如要使用 ⌘ Space，请先在系统设置中停用 Spotlight 快捷键", table: .onboarding))
+                        .foregroundStyle(SolidWindowPalette.onboardingDetail(scheme, contrast: contrast))
+                }
+                .font(.system(size: 12))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxHeight: 182)
             LaunchAtLoginRow(app: app)
                 .font(.system(size: 14, weight: .medium))
-                .settingsCardRow()
+                .padding(.horizontal, 18)
+                .padding(.vertical, 10)
+                .frame(minHeight: 54)
                 .onboardingCard(radius: 17)
         }
     }
@@ -383,7 +392,9 @@ private struct OnboardingPages<Content: View>: View, Animatable {
 }
 
 private struct OnboardingPermissionRow: View {
-    static let textInset = SettingsMetrics.rowHorizontalPadding + SettingsMetrics.listTextInset
+    private static let iconSize: CGFloat = 26
+    private static let iconSpacing: CGFloat = 12
+    static let textInset = iconSize + iconSpacing
 
     let permission: SystemPermission
     let detail: String
@@ -394,9 +405,11 @@ private struct OnboardingPermissionRow: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            SettingsIconLabel(spacing: SettingsMetrics.listIconSpacing) {
+            SettingsIconLabel(spacing: Self.iconSpacing) {
                 LauncherSystemArtwork.permission(permission)
-                    .settingsListIcon()
+                    .environment(\.launcherCommandIconScale, Self.iconSize / LauncherIconTile.size)
+                    .frame(width: Self.iconSize, height: Self.iconSize)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(permission.title).font(.system(size: 15, weight: .semibold))
                         .settingsRowTitle()
@@ -426,7 +439,7 @@ private struct OnboardingPermissionRow: View {
                 SettingsActivityIndicator()
             }
         }
-        .settingsCardRow()
+        .padding(.vertical, 16)
         .onPermissionRefresh(poll: permission != .fullDiskAccess) {
             if onRequest != nil { model.states[permission] = .denied }
             else { await model.refresh([permission]) }
@@ -439,21 +452,23 @@ private struct OnboardingAIView: View {
     @State private var editing = false
 
     var body: some View {
-        VStack(spacing: 28) {
+        VStack(spacing: 18) {
             OnboardingTitle(title: L10n.text("连接 AI", table: .onboarding), detail: L10n.text("无需连接 AI，也能使用本地搜索和剪贴板", table: .onboarding))
             AskyScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 2), spacing: 12) {
                     ForEach(LocalAIProvider.allCases, id: \.self) { provider in
                         LocalAIProviderRow(app: app, provider: provider,
                                            result: $app.localCatalogs[provider], onboarding: true)
-                            .settingsCardRow()
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .frame(minHeight: 82)
                             .onboardingCard()
                     }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 14)
             }
-            .frame(width: 656, height: 160)
+            .frame(width: 656, height: 204)
             Button { editing = true } label: {
                 HStack(spacing: 6) {
                     Image(mingCute: "plus", size: 15)
@@ -511,7 +526,7 @@ struct OnboardingButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let light = prominent == (scheme == .dark)
-        let shape = Capsule()
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         return configuration.label
             .foregroundStyle(light ? Color.black : .white)
             .background {

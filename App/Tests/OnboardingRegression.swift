@@ -45,6 +45,9 @@ extension SettingsInteractionRegression {
                         guard let control = element(id, root) as AnyObject?,
                               let frame = control.accessibilityFrame?(), !frame.isEmpty,
                               root.bounds.contains(window.convertFromScreen(frame)) else { throw Failure("Clipped " + id) }
+                        if id == "onboarding-back", frame.size != CGSize(width: 38, height: 38) {
+                            throw Failure("Expected 38 pt onboarding back button, got \(frame.size)")
+                        }
                     }
                     try await onboardingCapture(root, name + "-\(step.rawValue + 1)")
                 }

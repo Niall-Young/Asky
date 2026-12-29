@@ -830,7 +830,7 @@ enum SolidWindowPalette {
     static func onboardingPanel(_ scheme: ColorScheme) -> LinearGradient {
         let colors: [Color] = scheme == .dark
             ? [.white.opacity(0.09), .white.opacity(0.06), .white.opacity(0.08)]
-            : [.white.opacity(0.62), .white.opacity(0.52), .white.opacity(0.58)]
+            : [.white.opacity(0.36), .white.opacity(0.22), .white.opacity(0.30)]
         return LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
