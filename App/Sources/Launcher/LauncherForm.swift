@@ -161,7 +161,7 @@ struct LauncherFormLayout<Content: View>: View {
                     }
                     Button(action: submit) {
                         LauncherActionLabel(title: isPrompt ? "确定" : submitTitle, shortcut: isPrompt ? "↵" : "⌘ ↵",
-                                            tableName: "Localizable")
+                                            tableName: "Localizable", isPrimary: true)
                     }
                     .accessibilityIdentifier("launcher-form-submit")
                     .disabled(!canSubmit)
