@@ -205,6 +205,23 @@ extension LauncherModel {
         return true
     }
 
+    /// Clear search text in place. Arguments, folders and plugin pages own their navigation.
+    private var clearsQueryOnEscape: Bool {
+        if !hasScope || isTabScope || isBookmarkScope || isBrowserHistoryScope { return true }
+        guard filter != .all, scriptScope == nil, folderScope == nil else { return false }
+        return filter == .scriptHistory || isDirectFilterSession || isWindowSearch
+    }
+
+    func handleEscape() {
+        if !inputText.isEmpty && clearsQueryOnEscape {
+            inputText = ""
+        } else if hasScope {
+            leaveCommand()
+        } else {
+            onHide()
+        }
+    }
+
     func leaveCommand() {
         if let pluginUI, (pluginUI.page?.depth ?? 0) > 0 {
             pluginUI.send("back")
@@ -216,8 +233,9 @@ extension LauncherModel {
                 setFilter(.scriptSearch, query: previous.query)
                 selection = min(previous.selection, max(0, results.count - 1))
                 filterOpenedDirectly = previous.direct
-            } else if filterOpenedDirectly { onHide() }
-            else { setFilter(.all, query: "") }
+            } else {
+                setFilter(.all, query: "")
+            }
             return
         }
         if isBrowserHistoryScope {
@@ -286,9 +304,9 @@ extension LauncherModel {
             folderText = folderStack.isEmpty ? "" : previous.previousText
             update()
         } else if filter != .all {
-            setFilter(.all)
+            setFilter(.all, query: clearsQueryOnEscape ? "" : nil)
         } else {
-            inputState.leaveCommand()
+            inputState.replaceRawQuery("", keywords: app.keywords)
             update()
         }
         if let mainField = typeMenu.mainField, let window = mainField.window {

@@ -6,7 +6,7 @@ import SwiftUI
 import Theme
 import ToolService
 
-/// Uses the Debug app's real views, never orders a window or registers a system shortcut.
+/// Uses the Debug app's real views offscreen without activating the app or registering shortcuts.
 @main @MainActor
 enum ScriptCommandsRegression {
     static func main() async throws {
@@ -654,9 +654,110 @@ extension ScriptCommandsRegression {
         let target = URL(filePath: ProcessInfo.processInfo.environment["ASKY_SCRIPT_IMAGES"] ?? "build")
         try save(captures, to: target.appending(path: "script-hud-states-light-dark@2x.png"))
         try await linkedHistoryChecks(app, target: target)
+        try await historyEscapeChecks(app)
         try app.scriptStore.replaceAll(saved)
         app.reloadScriptCommands()
         print("PASS desktop script HUD, ownership, retention, history, Keychain", Keychain.systemOperationCount)
+    }
+
+    private static func historyEscapeChecks(_ app: AppModel) async throws {
+        let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false,
+                                  clipboardTextProvider: { "" })
+        let existing = Set(NSApp.windows)
+        let controller = LauncherController(model: model)
+        controller.suppressAutoDismiss = true
+        guard let panel = NSApp.windows.first(where: { $0 is LauncherPanel && !existing.contains($0) }) as? LauncherPanel
+        else { throw CocoaError(.coderValueNotFound) }
+        // Keep real NSWindow visibility and orderOut semantics without taking focus or showing pixels.
+        precondition(NSApp.activationPolicy() == .prohibited && !NSApp.isActive)
+        panel.alphaValue = 0
+        panel.ignoresMouseEvents = true
+        panel.level = .normal
+        let state = LauncherPresentationState()
+        state.isPresented = true
+        state.hasExpanded = true
+        let host = NSHostingView(rootView: LauncherView(model: model, presentation: state))
+        panel.contentView = host
+        let hud = WindowRoomHUD.shared
+        app.onOpenScriptHistory = { id in
+            guard let id else { preconditionFailure() }
+            precondition(hud.current == nil)
+            panel.setFrame(NSRect(x: -100_000, y: -100_000, width: LauncherLayout.toolbarWidth,
+                                  height: LauncherLayout.expandedHeight), display: false)
+            panel.orderBack(nil)
+            model.isPresented = true
+            controller.openScriptRunHistory(selecting: id)
+        }
+        defer {
+            app.onOpenScriptHistory = nil
+            controller.hide()
+            panel.close()
+        }
+        func escape() {
+            panel.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: panel.windowNumber, context: nil, characters: "\u{1b}",
+                charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!)
+            host.layoutSubtreeIfNeeded()
+        }
+        let history = app.store.scriptRunHistory
+        let failure = ScriptCommand(title: "Failure", script: "exit 2", interpreter: .sh)
+        enum Exit { case escape, filtered, back }
+        for route in [Exit.escape, .filtered, .back] {
+            precondition(app.runScript(failure))
+            for _ in 0..<500 where !app.desktopScripts.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            let record = try await history.records()[0]
+            precondition(record.scriptID == failure.id && record.exitCode == 2)
+            try await history.append(ScriptRunRecord(command: ScriptCommand(title: "Newer", script: "true"),
+                argument: nil, exitCode: 0, errorMessage: nil, durationMs: 1, startedAt: Date(), output: "done"))
+            try await click("settings-toast-action", in: hud.toastWindow.contentView!)
+            for _ in 0..<250 where model.selectedRun != record { try await Task.sleep(for: .milliseconds(10)) }
+            precondition(controller.isVisible && panel.isVisible && !panel.isKeyWindow && !NSApp.isActive)
+            precondition(model.filter == .scriptHistory && model.inputText.isEmpty && model.selectedRun == record)
+            guard let field = model.typeMenu.mainField, panel.makeFirstResponder(field),
+                  let editor = field.currentEditor() as? NSTextView else { throw CocoaError(.coderValueNotFound) }
+            if route == .filtered {
+                editor.insertText("Failure", replacementRange: NSRange(location: 0, length: 0))
+                precondition(model.inputText == "Failure")
+                escape()
+                precondition(controller.isVisible && model.filter == .scriptHistory && model.inputText.isEmpty)
+            }
+            if route == .back {
+                guard let back = element("launcher-back", in: host) else { throw CocoaError(.coderValueNotFound) }
+                _ = back.perform(#selector(NSAccessibilityProtocol.accessibilityPerformPress))
+            } else {
+                escape()
+            }
+            host.layoutSubtreeIfNeeded()
+            precondition(controller.isVisible && panel.isVisible && model.isPresented && !model.hasScope)
+            precondition(model.filter == .all && model.inputText.isEmpty && model.scriptHistoryTarget == nil)
+            guard let root = model.typeMenu.mainField?.currentEditor() as? NSTextView,
+                  panel.firstResponder === root, root.string.isEmpty else { throw CocoaError(.coderValueNotFound) }
+            if route == .filtered {
+                root.insertText("ready", replacementRange: NSRange(location: 0, length: 0))
+                precondition(model.inputText == "ready")
+                escape()
+                precondition(controller.isVisible && model.inputText.isEmpty)
+                // A fresh link into an already open ⌘H page must discard its old script-list parent.
+                model.enterLauncherFilter(.scriptSearch, directly: true, query: "saved")
+                model.performScriptOperation(.history)
+                precondition(model.scriptHistoryReturn?.query == "saved")
+                for _ in 0..<250 where model.scriptHistoryRecords.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+                precondition(model.scriptHistoryRecords.contains(record))
+                let dispatcher = CommandLinkDispatcher(app: app, model: model, launcher: controller,
+                                                       performWindowCommand: { _ in preconditionFailure() })
+                guard let link = await dispatcher.resolve(.init(.command, "script-history", query: "Failure"))
+                else { throw CocoaError(.coderValueNotFound) }
+                link.run()
+                precondition(model.filter == .scriptHistory && model.inputText == "Failure" && model.selectedRun == record)
+                escape()
+                precondition(model.filter == .scriptHistory && model.inputText.isEmpty)
+                escape()
+                precondition(controller.isVisible && !model.hasScope && model.inputText.isEmpty)
+            }
+            escape()
+            precondition(!controller.isVisible && !panel.isVisible && !NSApp.isActive)
+            print("PASS HUD → scrh", record.id, route, "→ focused empty Launcher → Escape hides")
+        }
     }
 
     /// Capture the real offscreen panel content at 2×, then place it on a neutral desktop backdrop.

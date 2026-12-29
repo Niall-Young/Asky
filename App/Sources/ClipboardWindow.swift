@@ -334,6 +334,7 @@ final class ClipboardController {
         if isAppMenuPresented { isAppMenuPresented = false }
         else if typeMenu.isPresented { typeMenu.close() }
         else if isActionsMenuPresented { isActionsMenuPresented = false }
+        else if hostCallbacks != nil && !query.isEmpty { query = "" }
         else if scope != .all { selectType(.all) }
         else { returnToLauncher() }
     }
