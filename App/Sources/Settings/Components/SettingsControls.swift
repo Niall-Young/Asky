@@ -184,7 +184,7 @@ struct SettingsButton: View {
                             .foregroundStyle(ThemeColor.kIcon)
                     }
                 }
-                .font(.system(size: 13))
+                .font(.system(size: 14))
                 .lineLimit(1)
                 .padding(.horizontal, iconOnly ? 0 : horizontalPadding)
                 .frame(minWidth: iconOnly ? SettingsMetrics.controlHeight : minimumWidth)

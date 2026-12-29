@@ -3203,7 +3203,7 @@ enum SettingsRegression {
                 }
                 let natural = render(SettingsButton(title, systemImage: icon) {})
                 precondition(idle.pixelsWide == natural.pixelsWide, "Loading must not reserve extra width")
-                if title == "连接" { precondition(idle.pixelsWide == 100) }
+                if title == "连接" { precondition(idle.pixelsWide == 104) }
                 // The spinner replaces the label in its existing frame.
                 let background = busy.colorAt(x: 8, y: 32)!.usingColorSpace(.deviceRGB)!.brightnessComponent
                 func hasInk(_ range: Range<Int>) -> Bool {

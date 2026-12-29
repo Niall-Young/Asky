@@ -332,7 +332,7 @@ enum SettingsCellRegression {
             for title in ["清空", "连接", "去授权"] {
                 let button = SettingsButton(L10n.text(title), isLoading: false, loadingTitle: L10n.text("检查中…")) {}
                 let size = NSHostingView(rootView: button.environment(\.colorScheme, scheme)).fittingSize
-                let expected = NSHostingView(rootView: Text(L10n.text(title)).font(.system(size: 13))).fittingSize
+                let expected = NSHostingView(rootView: Text(L10n.text(title)).font(.system(size: 14))).fittingSize
                 precondition(size.width == expected.width + 24 && size.height == 32, "\(title): \(size)")
                 print("\(scheme) \(title) \(size)")
             }
