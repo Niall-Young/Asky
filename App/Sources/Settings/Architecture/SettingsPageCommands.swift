@@ -8,7 +8,7 @@ enum SettingsPageCommands {
     static let resultKind = "settings-page"
 
     /// Sidebar order, so the Settings list and Launcher results read the same way as the Settings window.
-    /// The "Asky 设置" page itself is the list, not an entry in it.
+    /// The command list itself is available separately by its full name.
     static var allTabs: [SettingsTab] {
         SettingsSidebarGroup.allCases.flatMap(\.tabs).filter { $0 != .settingsPages }
     }
@@ -16,7 +16,7 @@ enum SettingsPageCommands {
     static var groupTitle: String { L10n.text("Asky 设置") }
 
     /// Generic words that list every Settings page in the Launcher.
-    static let groupTriggers = ["设置", "偏好设置", "settings", "preferences", "asky settings", "asky 设置"]
+    static let groupTriggers = ["设置", "偏好设置", "settings", "preferences"]
 
     @MainActor
     static func open(_ tab: SettingsTab, in app: AppModel) {
@@ -85,10 +85,12 @@ struct SettingsPagesLauncherDomain: LauncherDomainHandler {
             return PinyinMatcher.matchesCommandName(queryBytes: pinyinQuery, in: candidate)
         }
         let group = SettingsPageCommands.groupTitle
-        let showAll = SettingsPageCommands.groupTriggers.contains { $0.caseInsensitiveCompare(query) == .orderedSame }
+        let matchesGroup = [group, "asky settings", "asky 设置"].contains { $0.caseInsensitiveCompare(query) == .orderedSame }
+        let showAll = matchesGroup || SettingsPageCommands.groupTriggers.contains { $0.caseInsensitiveCompare(query) == .orderedSame }
             || (query.count >= 2 && group.localizedCaseInsensitiveContains(query))
-        // An old alias can coexist with a separate Browser Search alias. Keep both bindings.
         var tabs = SettingsPageCommands.allTabs
+        if matchesGroup { tabs.insert(.settingsPages, at: 0) }
+        // An old alias can coexist with a separate Browser Search alias. Keep both bindings.
         let legacy = app.preferences.settingsPageAlias(.builtIn)
         if !showAll && (SettingsTab.builtIn.title.localizedStandardContains(query)
             || (!legacy.isEmpty && legacy.localizedStandardContains(query))) {

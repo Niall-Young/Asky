@@ -5076,6 +5076,15 @@ enum SettingsRegression {
             precondition(!tab.moduleDescription.isEmpty && tab.moduleDescription != tab.title)
             assertModuleHeader(tab)
         }
+        let launcher = LauncherModel(app: model, searchProviders: [])
+        let pages = SettingsPagesLauncherDomain()
+        let generic = pages.rootSearchResults(for: "settings", pinyinQuery: nil, in: launcher)
+        precondition(!generic.contains { $0.target.identifier == SettingsTab.settingsPages.rawValue })
+        for query in [SettingsPageCommands.groupTitle, "Asky Settings", "Asky 设置"] {
+            let results = pages.rootSearchResults(for: query, pinyinQuery: nil, in: launcher)
+            precondition(results.first?.target.identifier == SettingsTab.settingsPages.rawValue)
+            precondition(results.dropFirst().map(\.target) == generic.map(\.target))
+        }
         let registeredExtensionIDs = SettingsExtensionRegistry.all.map(\.id)
         precondition(registeredExtensionIDs.count == SettingsExtensionID.allCases.count
                      && Set(registeredExtensionIDs) == Set(SettingsExtensionID.allCases),

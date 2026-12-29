@@ -262,6 +262,7 @@ enum LauncherCommandArtworkRegression {
         precondition(SettingsTab.contacts.iconAsset == "SettingsSidebar-contacts" && !SettingsTab.contacts.iconNeedsDarkSurfaceRim)
         precondition(SettingsTab.screenshot.iconAsset == "SettingsSidebar-screenshot" && SettingsTab.screenshot.iconNeedsDarkSurfaceRim)
         precondition(SettingsTab.scriptCommands.iconAsset == "SettingsSidebar-scriptCommands")
+        precondition(SettingsTab.settingsPages.iconAsset == "SettingsSidebar-settingsPages")
         precondition(NSImage(named: SettingsTab.scriptCommands.headerIconAsset)?.size == NSSize(width: 48, height: 48))
         precondition(SettingsTab.voiceInput.iconAsset == "SettingsSidebar-VoiceInput")
         let voiceHeader = NSImage(named: SettingsTab.voiceInput.headerIconAsset)
@@ -311,7 +312,7 @@ enum LauncherCommandArtworkRegression {
     private static func verifySettingsPageArtwork() throws {
         let unknown = Kind.settingsPage("missing-page")
         precondition(unknown.assetName == nil && unknown.symbol == "gearshape")
-        let tabs = SettingsPageCommands.allTabs
+        let tabs = [SettingsTab.settingsPages] + SettingsPageCommands.allTabs
         precondition(!tabs.isEmpty)
         var rowIcons = Set<Data>()
         for tab in tabs {
