@@ -29,7 +29,7 @@ enum ToastActionRegression {
         root.layoutSubtreeIfNeeded()
         root.displayIfNeeded()
         func redraw(_ layer: CALayer) {
-            if layer.bounds.width > 36 && layer.contentsScale != 2 {
+            if layer.contentsScale != 2 {
                 layer.contentsScale = 2
                 layer.setNeedsDisplay()
                 layer.displayIfNeeded()
@@ -59,8 +59,11 @@ enum ToastActionRegression {
     /// Sample just the button, without the window glass underneath its translucent fill.
     static func checkFill(_ scheme: ColorScheme) async throws {
         let pointer = ToastActionPointer()
-        let button = ToastActionButton(title: L10n.text("查看详情"), action: {}, pointer: pointer)
-        let host = NSHostingView(rootView: button.frame(width: 76, height: 28).environment(\.colorScheme, scheme))
+        func button(_ kind: StatusToastKind) -> some View {
+            ToastActionButton(title: L10n.text("查看详情"), kind: kind, inPanel: true, action: {}, pointer: pointer)
+                .frame(width: 76, height: 28).environment(\.colorScheme, scheme)
+        }
+        let host = NSHostingView(rootView: button(.neutral))
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 76, height: 28),
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -68,19 +71,37 @@ enum ToastActionRegression {
         window.isOpaque = false
         window.contentView = host
         defer { window.close() }
-        for hover in [false, true] {
-            pointer.inside = hover
-            try await Task.sleep(for: .milliseconds(180))
-            let image = bitmap(host)
-            let alpha = image.colorAt(x: 12, y: 28)!.alphaComponent
-            let expected: CGFloat
-            if scheme == .light { expected = hover ? 0.11 : 0.06 }
-            else if WindowSurface.usesNativeGlass { expected = hover ? 0.19 : 0.12 }
-            else { expected = hover ? 0.13 : 0.08 }
-            precondition(abs(alpha - expected) < 0.015 && image.colorAt(x: 1, y: 1)!.alphaComponent < 0.01,
-                         "Capsule fill \(scheme) hover=\(hover) alpha=\(alpha)")
-            print("Capsule fill \(scheme) hover=\(hover) alpha=\(alpha)")
+        for kind in [StatusToastKind.neutral, .loading, .error, .warning, .success] {
+            host.rootView = button(kind)
+            for hover in [false, true] {
+                pointer.inside = hover
+                try await Task.sleep(for: .milliseconds(180))
+                let image = bitmap(host)
+                let sample = image.colorAt(x: 12, y: 28)!.usingColorSpace(.sRGB)!
+                let white: CGFloat = scheme == .light ? (hover ? 0.88 : 0.66) : (hover ? 0.115 : 0.065)
+                let wash: CGFloat = scheme == .light ? (hover ? 0.095 : 0.055) : (hover ? 0.16 : 0.10)
+                let tint = kind == .neutral || kind == .loading ? 0 : wash
+                let accent = kind.accent.nsColor(for: scheme)
+                let metrics = "Capsule fill \(scheme) \(kind) hover=\(hover) sample=\(sample)"
+                // Check premultiplied channels so even nearly transparent glass tolerates 8-bit rounding.
+                let base = white * (1 - tint)
+                let backing: CGFloat = scheme == .dark && !WindowSurface.usesNativeGlass ? 0.30 * (1 - white) * (1 - tint) : 0
+                let background = ThemeColor.kBackground.nsColor(for: scheme, opaque: true)
+                precondition(abs(sample.alphaComponent - (backing + base + tint)) < 0.01, metrics)
+                for channel in [\NSColor.redComponent, \.greenComponent, \.blueComponent] {
+                    let expected = backing * background[keyPath: channel] + base + tint * accent[keyPath: channel]
+                    precondition(abs(sample[keyPath: channel] * sample.alphaComponent - expected) < 0.015, metrics)
+                }
+                precondition(image.colorAt(x: 1, y: 1)!.alphaComponent < 0.01, metrics)
+                print(metrics)
+            }
         }
+        let pressed = ToastActionGlass(kind: .neutral, hovered: true, pressed: true, inPanel: false)
+            .frame(width: 76, height: 28).environment(\.colorScheme, scheme)
+        let pressedHost = NSHostingView(rootView: pressed)
+        window.contentView = pressedHost
+        let alpha = bitmap(pressedHost).colorAt(x: 12, y: 28)!.alphaComponent
+        precondition(abs(alpha - (scheme == .light ? 0.52 : 0.045)) < 0.01, "Pressed glass \(scheme) \(alpha)")
     }
 
     @discardableResult
