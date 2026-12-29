@@ -1848,3 +1848,17 @@
 "状态" = "Estado";
 "耗时" = "Duración";
 "退出码 %d" = "Código de salida %d";
+
+"从 Raycast 导入" = "Importar de Raycast";
+"导出密码" = "Contraseña de exportación";
+"解锁" = "Desbloquear";
+"密码至少需要 8 个字符" = "Introduce al menos 8 caracteres";
+"密码错误或文件已损坏" = "Contraseña incorrecta o archivo dañado";
+"Raycast 文件过大" = "El archivo de Raycast es demasiado grande";
+"无法读取 Raycast 配置" = "No se puede leer la configuración de Raycast";
+"没有可导入的项目" = "No hay elementos para importar";
+"别名与快捷键" = "Alias y atajos";
+"剪贴板文本" = "Texto del portapapeles";
+"%@ %d 项" = "%@ (%d)";
+"跳过 %d 项冲突" = "Se omitieron %d conflictos";
+"已从 Raycast 导入 %@" = "Se importó de Raycast (%@)";

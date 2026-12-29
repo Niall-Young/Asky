@@ -94,6 +94,10 @@ Search, clipboard, and AI in one native macOS launcher.
 
 JSON 备份支持 14 类配置，包括快捷脚本、网页搜索指定的浏览器和自定义 MCP 应用的名称、路径及标识。恢复后，新增的 MCP 应用默认停用，需要重新授权。
 
+在「设置 → 备份 → 从 Raycast 导入」中选择 Raycast 2.x 的 `.rayconfig`，输入导出密码即可在本机解锁。单独导出的文本片段或快速链接 JSON 可直接预览。
+
+勾选要导入的文本片段、快速链接、应用和内置指令的别名与快捷键。剪贴板文本默认不勾选。默认合并会保留本机已占用的别名和快捷键，也可以改为覆盖所选项目。
+
 「设置 → 使用情况」和分享图中的统计数字达到 10,000 后，所有语言都统一使用 K、M、B、T 缩写。在设置中，将指针悬停在 `123M` 这样的数字上可查看精确值，悬停在 20 周热力图的日期格上可查看当天的启动器呼出次数和 AI 提问次数。
 
 Asky 使用 SwiftUI 和 AppKit 构建，支持 8 种界面语言与 macOS 26+ 液态玻璃。搜索和剪贴板历史离线可用，API Key 仅保存在本机钥匙串。Asky 不向作者服务器上传用户数据，AI 请求可能发往你配置的服务。详见[隐私政策](PRIVACY.md)。
@@ -299,6 +303,10 @@ Connect a local CLI such as Codex, Claude Code, Cursor, or OpenCode 2, or use an
 Opt in to incremental, two-way sync over CloudKit or iCloud Drive for notes and images, snippets, AI memory and persona, and shared settings. Conflicting notes get separate copies.
 
 JSON backups cover 14 categories, including scripts, the browser selected for web searches, and names, paths and identifiers for custom MCP apps. Newly restored MCP apps start disabled and require fresh authorization.
+
+In **Settings → Backup → Import from Raycast**, select a Raycast 2.x `.rayconfig` file and enter its export password to unlock it locally. Standalone snippet and quicklink JSON exports open directly in the preview.
+
+Choose snippets, quicklinks, and aliases and hotkeys for apps and built-in commands. Clipboard text is unchecked by default. The default merge keeps existing aliases and hotkeys when they conflict, or you can choose to replace selected items.
 
 Settings → Usage and shared images use K, M, B, and T for counts of 10,000 or more in every language. In Settings, hover over a count such as `123M` to see the exact number. Hover over a day on the 20-week heatmap to see how often you opened the launcher and how many questions you asked AI that day.
 

@@ -41,6 +41,9 @@ test_source = ("SettingsInteractionRegression.swift" if "--settings-interactions
                "PluginSettingsRegression.swift" if "--plugin-tabs" in sys.argv else
                "LocalShortcutsRegression.swift" if "--local-shortcuts" in sys.argv or "--shortcut-conflicts" in sys.argv else "SettingsRegression.swift")
 test_files = [root / "App/Tests" / test_source]
+if "--settings-interactions" in sys.argv:
+    test_files += [root / "App/Tests/RaycastImportRegression.swift",
+                   root / "Packages/KulaCore/Tests/DirectActionsTests/RaycastFixture.swift"]
 if "--script-commands" in sys.argv:
     test_files += [root / "App/Tests/ScriptInteractionRegression.swift", root / "App/Tests/FormPolishRegression.swift",
                    root / "App/Tests/LauncherVisualRegression.swift"]

@@ -38,6 +38,13 @@ enum SettingsInteractionRegression {
         guard Keychain().isIsolated else { throw Failure("Requires isolated credentials") }
         NSApp.finishLaunching()
         AXUIElementSetAttributeValue(AXUIElementCreateApplication(getpid()), "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+        let group = ProcessInfo.processInfo.environment["ASKY_INTERACTION_GROUP"]
+        if group == nil || group == "raycast" {
+            try await raycastImport(home)
+            guard Keychain.systemOperationCount == 0 else { throw Failure("Live credentials") }
+            print("PASS Raycast system credential operations = 0")
+            if group == "raycast" { return }
+        }
         let store = try LocalStore(root: home.appending(path: "store"))
         if ProcessInfo.processInfo.environment["ASKY_INTERACTION_GROUP"] == "permissions" {
             try await permissions(store)

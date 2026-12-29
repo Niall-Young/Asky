@@ -98,6 +98,16 @@ enum SettingsCellRegression {
         print("\(scheme) switch, feature, status, grant, panel, command, picker + button: \(heights) px")
         precondition(heights.allSatisfy { $0 == Int(SettingsMetrics.singleLineRowHeight * 2) }, "Unexpected row heights: \(heights)")
 
+        let raycast = try await snapshot("raycast-row", scheme, SettingsForm {
+            Section { RaycastImportRow(app: app) }
+        }.frame(width: SettingsMetrics.detailMinimumWidth, height: 130))
+        let base = raycast.colorAt(x: 0, y: 10)!.redComponent
+        let pixels = (0..<raycast.pixelsHigh).filter {
+            abs(raycast.colorAt(x: inset, y: $0)!.redComponent - base) > 0.015
+        }
+        precondition(pixels.count == 112, "Raycast row must be 56 pt at 2x")
+        print("Raycast \(scheme) row height \(pixels.count) px at 2x")
+
         let shortcuts = SettingsForm {
             ShortcutsSettingsView(app: app).agentSection
         }

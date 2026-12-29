@@ -1848,3 +1848,17 @@
 "状态" = "Status";
 "耗时" = "Duration";
 "退出码 %d" = "Exit code %d";
+
+"从 Raycast 导入" = "Import from Raycast";
+"导出密码" = "Export password";
+"解锁" = "Unlock";
+"密码至少需要 8 个字符" = "Enter at least 8 characters";
+"密码错误或文件已损坏" = "Incorrect password or damaged file";
+"Raycast 文件过大" = "Raycast file is too large";
+"无法读取 Raycast 配置" = "Can’t read Raycast settings";
+"没有可导入的项目" = "No items to import";
+"别名与快捷键" = "Aliases and hotkeys";
+"剪贴板文本" = "Clipboard text";
+"%@ %d 项" = "%1$@ (%2$d)";
+"跳过 %d 项冲突" = "Skipped %d conflicts";
+"已从 Raycast 导入 %@" = "Imported from Raycast — %@";

@@ -1,3 +1,4 @@
+import Contracts
 import Foundation
 import MCPGateway
 import ToolService
@@ -9,6 +10,73 @@ extension ConfigurationBackupCodec {
     static func validateCollectionCount(_ count: Int, field: String) throws {
         guard count <= maxCollectionCount else {
             throw ConfigurationBackupError.invalidValue(field)
+        }
+    }
+
+    static func validateQuicklinks(_ links: [Quicklink]) throws {
+        let quicklinkProbe = QuicklinkContext(
+            query: "query",
+            clipboard: "clipboard",
+            date: Date(timeIntervalSince1970: 1_700_000_000),
+            timeZone: TimeZone(secondsFromGMT: 0) ?? .current,
+            homeDirectory: "/Users/asky"
+        )
+        try validateCollectionCount(links.count, field: "preferences.quicklinks")
+        for quicklink in links {
+            try validateShortString(quicklink.name, field: "preferences.quicklinks.name", allowEmpty: false)
+            try validateBoundedSingleLine(quicklink.template, field: "preferences.quicklinks.template", maxLength: maxPathLength, allowEmpty: false)
+            guard case .success(let resolution) = Quicklink.resolve(template: quicklink.template, context: quicklinkProbe) else {
+                throw ConfigurationBackupError.invalidValue("preferences.quicklinks.template")
+            }
+            if let components = URLComponents(url: resolution.url, resolvingAgainstBaseURL: false),
+               components.user != nil || components.password != nil {
+                throw ConfigurationBackupError.invalidValue("preferences.quicklinks.template")
+            }
+            if let keyword = quicklink.keyword {
+                try validateShortString(keyword, field: "preferences.quicklinks.keyword", allowEmpty: false)
+                guard !keyword.contains(where: \.isWhitespace) else {
+                    throw ConfigurationBackupError.invalidValue("preferences.quicklinks.keyword")
+                }
+            }
+            if let tag = quicklink.tag {
+                try validateShortString(tag, field: "preferences.quicklinks.tag", allowEmpty: false)
+            }
+            if let symbol = quicklink.iconSymbol, !QuicklinkIconCatalog.symbols.contains(symbol) {
+                throw ConfigurationBackupError.invalidValue("preferences.quicklinks.iconSymbol")
+            }
+            if let appPath = quicklink.applicationPath {
+                try validateSafePath(appPath, field: "preferences.quicklinks.applicationPath")
+            }
+        }
+    }
+
+    static func validateSnippets(_ snippets: [Snippet]) throws {
+        try validateCollectionCount(snippets.count, field: "snippets")
+        var seenIDs: Set<String> = []
+        var seenKeywords: Set<String> = []
+        for snippet in snippets {
+            try validateShortString(snippet.id, field: "snippets.id", allowEmpty: false)
+            guard seenIDs.insert(snippet.id).inserted else {
+                throw ConfigurationBackupError.invalidValue("snippets.id")
+            }
+            try validateShortString(snippet.name, field: "snippets.name", allowEmpty: false)
+            try validateContentString(snippet.content, field: "snippets.content")
+            for (key, value) in snippet.attributes ?? [:] {
+                guard key.hasPrefix("extra."), key.count <= 128 else {
+                    throw ConfigurationBackupError.invalidValue("snippets.attributes")
+                }
+                try validateContentString(value, field: "snippets.attributes")
+            }
+            let normalizedKeyword = snippet.normalizedKeyword
+            if !normalizedKeyword.isEmpty {
+                guard !normalizedKeyword.contains(where: \.isWhitespace),
+                      normalizedKeyword.count <= SnippetKeywordBuffer.maxAllowedLength else {
+                    throw ConfigurationBackupError.invalidValue("snippets.keyword")
+                }
+                guard seenKeywords.insert(normalizedKeyword).inserted else {
+                    throw ConfigurationBackupError.invalidValue("snippets.keyword")
+                }
+            }
         }
     }
 

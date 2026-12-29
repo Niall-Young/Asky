@@ -920,6 +920,25 @@ public struct ClipboardStore: Sendable {
         }
     }
 
+    /// Import only text. Replacement leaves file and image records and their owned assets intact.
+    public func importText(_ items: [ClipboardItem], replacing: Bool) throws -> Int {
+        try db.transaction {
+            if replacing {
+                let rows = try db.query("SELECT id FROM clipboard WHERE kind = ?", [ClipboardKind.text.rawValue])
+                try delete(ids: rows.compactMap { $0.string("id") })
+            }
+            var count = 0
+            for item in items where item.kind == .text {
+                if !replacing, try db.scalarInt("SELECT COUNT(*) FROM clipboard WHERE content_hash = ?", [item.contentHash]) > 0 {
+                    continue
+                }
+                try insert(item)
+                count += 1
+            }
+            return count
+        }
+    }
+
     /// Inserts, or bumps the existing row with the same content hash to the top.
     /// Reports which row survived so callers can release owned files the database did not adopt.
     @discardableResult
