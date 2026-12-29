@@ -300,26 +300,31 @@ private enum LauncherFormRegression {
             try await key(kVK_Tab)
             try await key(kVK_Tab)
             let interpreter = panel.firstResponder as! SettingsChoiceAnchorView
-            precondition(active.focus == .interpreter)
+            precondition(active.focus == .interpreter && interpreter.showsKeyboardFocusRing)
             try await key(kVK_Space)
             precondition(picker.activeOverlay?.model.selectedIndex == 0)
             try await key(kVK_DownArrow)
             try await key(kVK_Return)
             try await Task.sleep(for: .milliseconds(320))
-            precondition(active.draft.interpreter == .bash && panel.firstResponder === interpreter)
+            precondition(active.draft.interpreter == .bash && panel.firstResponder === interpreter && interpreter.showsKeyboardFocusRing)
             try await key(kVK_Tab)
             let output = panel.firstResponder as! SettingsChoiceAnchorView
-            precondition(active.focus == .output && output !== interpreter)
+            precondition(active.focus == .output && output !== interpreter && !interpreter.showsKeyboardFocusRing)
             try await key(kVK_Return)
             precondition(picker.activeOverlay != nil)
             try await key(kVK_Escape)
             try await Task.sleep(for: .milliseconds(320))
-            precondition(panel.firstResponder === output && picker.activeOverlay == nil)
+            precondition(panel.firstResponder === output && output.showsKeyboardFocusRing && picker.activeOverlay == nil)
             try await key(kVK_DownArrow)
             try await key(kVK_DownArrow)
             try await key(kVK_Space)
             try await Task.sleep(for: .milliseconds(320))
             precondition(active.draft.outputMode == .previewPanel && panel.firstResponder === output)
+            let outside = NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 10, y: 100), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil,
+                eventNumber: 1, clickCount: 1, pressure: 1)!
+            panel.sendEvent(outside)
+            precondition(panel.firstResponder !== output && !output.showsKeyboardFocusRing)
             let scriptSubmit = footerFrame("launcher-form-submit")
             precondition(scriptSubmit.maxX == snippetSubmit.maxX)
             precondition(press(kVK_Escape) && model.activeForm == nil)
@@ -451,18 +456,36 @@ private enum LauncherFormRegression {
             try await key(kVK_Tab)
             try await key(kVK_Tab)
             let application = panel.firstResponder as! SettingsChoiceAnchorView
+            // The catalog is loaded asynchronously. Navigate only after there is
+            // an installed app below the system default, even on a cold build.
+            for _ in 0..<200 where application.itemTitles.count < 2 {
+                try await Task.sleep(for: .milliseconds(50))
+                view.layoutSubtreeIfNeeded()
+            }
+            precondition(application.itemTitles.count > 1 && application.showsKeyboardFocusRing)
             try await key(kVK_Space)
             precondition(FormPickerOverlayController.active?.isOpen("quicklink-application") == true)
+            // Exercise the return from the actual search editor, not just the opening transition.
+            for _ in 0..<80 where !(panel.firstResponder is NSTextView) {
+                try await Task.sleep(for: .milliseconds(25))
+                view.layoutSubtreeIfNeeded()
+            }
+            precondition(panel.firstResponder is NSTextView && !application.showsKeyboardFocusRing)
             try await key(kVK_DownArrow)
             try await key(kVK_Return)
             precondition(FormPickerOverlayController.active == nil, "App menu stayed open after Return")
             precondition(panel.firstResponder === application, "After Return: \(String(describing: panel.firstResponder)) vs \(application)")
-            if application.itemTitles.count > 1 { precondition(!link.applicationPath.isEmpty) }
+            precondition(!link.applicationPath.isEmpty, "Return did not select the next application")
             try await key(kVK_UpArrow)
             precondition(FormPickerOverlayController.active?.isOpen("quicklink-application") == true)
             try await key(kVK_Escape)
             precondition(FormPickerOverlayController.active == nil, "App menu stayed open after Escape")
             precondition(panel.firstResponder === application, "After Escape: \(String(describing: panel.firstResponder)) vs \(application)")
+            precondition(application.showsKeyboardFocusRing)
+            try await key(kVK_Space)
+            guard let appMenu = FormPickerOverlayController.active else { preconditionFailure("Missing app menu") }
+            precondition(!appMenu.handleLocalEvent(outside), "Swallowed outside click")
+            precondition(!appMenu.isPresented && panel.firstResponder !== application && !application.showsKeyboardFocusRing)
             link.applicationPath = ""
             panel.makeFirstResponder(linkEditor)
             try await Task.sleep(for: .milliseconds(100))

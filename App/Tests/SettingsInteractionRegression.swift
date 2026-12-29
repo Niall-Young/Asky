@@ -92,6 +92,12 @@ enum SettingsInteractionRegression {
                                    LauncherAlias(alias: "qasc", kind: "shortcut", target: "QA Shortcut")]
         app.preferences.quicklinks = [Quicklink(name: "QA Quicklink", template: "https://example.com")]
         let only = ProcessInfo.processInfo.environment["ASKY_INTERACTION_GROUP"]
+        if only == nil || only == "select" {
+            try await selectFocus(app)
+            guard Keychain.systemOperationCount == 0 else { throw Failure("Live credentials") }
+            print("PASS Select focus, system credential operations = 0")
+            if only == "select" { return }
+        }
         if only == nil || only == "feedback" { try await feedback(app) }
         if only == "feedback" {
             guard Keychain.systemOperationCount == 0 else { throw Failure("Regression accessed live credentials") }
@@ -515,7 +521,7 @@ enum SettingsInteractionRegression {
         return result
     }
 
-    static func element(_ id: String, _ root: NSView) -> NSObject? {
+    static func element(_ id: String, _ root: NSView, at screenPoint: NSPoint? = nil) -> NSObject? {
         var seen = Set<ObjectIdentifier>()
         func find(_ node: NSObject) -> NSObject? {
             guard seen.insert(ObjectIdentifier(node)).inserted else { return nil }
@@ -523,7 +529,11 @@ enum SettingsInteractionRegression {
                 guard node.responds(to: selector) else { return nil }
                 return node.perform(selector)?.takeUnretainedValue()
             }
-            if read(#selector(NSAccessibilityProtocol.accessibilityIdentifier)) as? String == id { return node }
+            if read(#selector(NSAccessibilityProtocol.accessibilityIdentifier)) as? String == id {
+                guard let screenPoint else { return node }
+                if let rect = (node.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue,
+                   rect.contains(screenPoint) { return node }
+            }
             let children = read(#selector(NSAccessibilityProtocol.accessibilityChildren)) as? [NSObject] ?? []
             for child in children { if let result = find(child) { return result } }
             if let view = node as? NSView {

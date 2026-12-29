@@ -40,7 +40,7 @@ struct ModelPicker: View {
             triggerRect: placement.rect, containerSize: placement.contentView.bounds.size, topInset: placement.topInset,
             menuWidth: placement.rect.width, naturalHeight: 258
         )
-        let overlay = NSHostingView(rootView: ModelPickerOverlay(menu: menu, geometry: geometry, load: load))
+        let overlay = ModelPickerHost(rootView: ModelPickerOverlay(menu: menu, geometry: geometry, load: load))
         overlay.safeAreaRegions = []
         let session = SettingsMenuSessionController<NSHostingView<ModelPickerOverlay>>.Session(
             id: UUID(), window: window, overlay: overlay,
@@ -58,8 +58,15 @@ struct ModelPicker: View {
             onDismissed: { isOpen = false }
         )
         session.returnFocus = anchor.view
-        if let view = anchor.view { window.makeFirstResponder(view) }
         sessions.mount(session: session, in: placement.contentView) { isOpen = $0 }
+    }
+}
+
+private final class ModelPickerHost: NSHostingView<ModelPickerOverlay> {
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard !rootView.menu.closing,
+              containsSettingsMenuSuperviewPoint(point, menuRect: rootView.geometry.menuRect) else { return nil }
+        return super.hitTest(point)
     }
 }
 

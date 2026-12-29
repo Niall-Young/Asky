@@ -78,7 +78,11 @@ enum FormKeyLoop {
         let index = current.map { ($0 + (backwards ? -1 : 1) + controls.count) % controls.count }
             ?? (backwards ? controls.count - 1 : 0)
         let next = controls[index]
-        guard window.makeFirstResponder(next) else { return false }
+        if let choice = next as? SettingsChoiceAnchorView {
+            guard choice.focusFromKeyboard() else { return false }
+        } else {
+            guard window.makeFirstResponder(next) else { return false }
+        }
         guard !(next is NSTextView) else { return true }
         if let panel = window as? LauncherPanel, panel.editingForm,
            let scroll = next.enclosingScrollView, let document = scroll.documentView {

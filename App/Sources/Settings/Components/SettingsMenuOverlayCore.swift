@@ -234,7 +234,7 @@ final class SettingsMenuSessionController<Overlay: NSView> {
     final class Session {
         let id: UUID
         weak var window: NSWindow?
-        weak var returnFocus: NSView?
+        weak var returnFocus: SettingsChoiceAnchorView?
         let overlay: Overlay
         let motion: SettingsMenuMotion
         let backdropCursor = ActionArrowCursor.CursorView()
@@ -325,7 +325,7 @@ final class SettingsMenuSessionController<Overlay: NSView> {
         }
     }
 
-    func dismiss(sessionID: UUID? = nil, animated: Bool) {
+    func dismiss(sessionID: UUID? = nil, animated: Bool, restoringKeyboardFocus: Bool = false) {
         guard let session = activeSession else { return }
         if let sessionID, session.id != sessionID { return }
         if session.isClosing() {
@@ -334,9 +334,8 @@ final class SettingsMenuSessionController<Overlay: NSView> {
         }
 
         removeMonitors(for: session)
-        if let anchor = session.returnFocus, let window = session.window, anchor.window === window,
-           anchor.acceptsFirstResponder {
-            window.makeFirstResponder(anchor)
+        if let anchor = session.returnFocus, anchor.window === session.window {
+            anchor.finishMenu(restoringKeyboardFocus: restoringKeyboardFocus)
         }
         let shouldAnimate = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if !shouldAnimate {
@@ -400,8 +399,10 @@ final class SettingsMenuSessionController<Overlay: NSView> {
                 switch event.type {
                 case .leftMouseDown, .rightMouseDown:
                     if inOverlayWindow && current.containsWindowPoint(event.locationInWindow) { return false }
+                    // A Select closes before dispatch so the original click can operate the next control.
+                    let consume = current.returnFocus == nil && (sameWindow || inOverlayWindow)
                     self.dismiss(sessionID: sessionID, animated: true)
-                    return sameWindow || inOverlayWindow
+                    return consume
 
                 case .scrollWheel:
                     if inOverlayWindow && current.containsWindowPoint(event.locationInWindow) {
@@ -416,7 +417,7 @@ final class SettingsMenuSessionController<Overlay: NSView> {
                     if current.onSubmenuKey?(event.keyCode) == true { return true }
                     switch event.keyCode {
                     case 53, 48: // Escape, Tab
-                        self.dismiss(sessionID: sessionID, animated: true)
+                        self.dismiss(sessionID: sessionID, animated: true, restoringKeyboardFocus: true)
                         return true
                     case 126: // Up arrow
                         current.onMoveHighlight(-1)
