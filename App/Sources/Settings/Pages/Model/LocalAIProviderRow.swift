@@ -93,7 +93,8 @@ struct LocalAIProviderRow: View {
                     if let result, !saved.isEmpty, error == nil {
                         let title = NSLocalizedString("已连接", comment: "")
                         let status = [title, result.plan].compactMap { $0 }.joined(separator: "\n")
-                        SettingsStatusBadge(title: title, tone: .positive)
+                        SettingsStatusBadge(title: title, tone: .positive, placement: .inline)
+                            .fixedSize()
                             .accessibilityLabel(status)
                             .help(status)
                     }
@@ -101,7 +102,7 @@ struct LocalAIProviderRow: View {
             }
             Spacer()
             if !installed {
-                Text(NSLocalizedString("未安装", comment: "")).foregroundStyle(ThemeColor.kTextSubtle)
+                SettingsStatusBadge(title: NSLocalizedString("未安装", comment: ""))
             } else if saved.isEmpty {
                 SettingsButton(NSLocalizedString("连接", comment: ""), isLoading: busy,
                                loadingTitle: NSLocalizedString("检查中…", comment: "")) {

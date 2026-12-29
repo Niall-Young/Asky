@@ -26,7 +26,7 @@ Use icon-only refresh actions in Settings. Use `SettingsPageIconAction` in page 
 
 In memory management, including archived records, never use red for Delete. Match the neutral Show in Finder icon and keep the deletion confirmation free of destructive tint.
 
-Use `SettingsStatusBadge` for Settings status pills. Use the same neutral gray `LauncherCommandTag` for all external MCP tool permissions. Distinguish permissions by text alone.
+E45 keeps Settings tags rectangular with continuous corners. Use `SettingsStatusBadge` at the row edge (26 pt high, 8 pt radius) and its `.inline` placement beside titles or inside fields (20 pt high, 6 pt radius). Use `SettingsTag` for source labels and external MCP tool permissions. It reuses the neutral gray `LauncherCommandTag` (18 pt high, 6 pt radius). Distinguish tool permissions by text alone.
 
 Use the same 56 pt `settingsCardRow()` height and vertical padding for all single-line Settings cells, including command rows with shortcuts and checkboxes. Let multiline rows grow with the same insets. In `SettingsIconLabel`, mark the title with `.settingsRowTitle()` so the artwork centers on its first line. Keep trailing controls centered in the row. Verify with `python3 App/Tests/run-settings-regression.py --cell-layout`.
 

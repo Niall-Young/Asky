@@ -101,21 +101,12 @@ private struct ModelTags: View {
     private func tags(_ count: Int) -> some View {
         HStack(spacing: 4) {
             ForEach(names.prefix(count), id: \.self) { name in
-                tag(name)
+                SettingsStatusBadge(title: name, placement: .inline)
             }
             if names.count > count {
-                tag("+\(names.count - count)").fixedSize()
+                SettingsStatusBadge(title: "+\(names.count - count)", placement: .inline).fixedSize()
             }
         }
-    }
-
-    private func tag(_ value: String) -> some View {
-        Text(value)
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(ThemeColor.kText)
-            .lineLimit(1).truncationMode(.middle)
-            .padding(.horizontal, 6).frame(height: 22)
-            .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 5))
     }
 }
 

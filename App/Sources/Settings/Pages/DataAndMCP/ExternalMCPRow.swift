@@ -70,6 +70,11 @@ extension MCPServerState {
                   supportsOAuth: supportsOAuth, hasCredential: hasCredential, authorizing: authorizing)
     }
 
+    var authorizationTone: SettingsStatusBadge.Tone {
+        if authorizing || status.authorizationDetail != nil { return .warning }
+        return hasCredential ? .positive : .neutral
+    }
+
     var authorizationSummary: String {
         if authorizing { return L10n.text("授权中") }
         if status.authorizationDetail != nil { return L10n.text("需授权") }
@@ -81,27 +86,21 @@ struct ExternalMCPStatusLabel: View {
     let status: ExternalMCPServerStatus
     var authorizing = false
 
-    var presentation: (title: String, color: ThemeColor) {
-        if authorizing { return (L10n.text("授权中"), .kWarning) }
+    var presentation: (title: String, tone: SettingsStatusBadge.Tone) {
+        if authorizing { return (L10n.text("授权中"), .warning) }
         return switch status {
-        case .needsAuthorization: (L10n.text("需授权"), .kWarning)
-        case .disabled: (L10n.text("已停用"), .kTextDisabled)
-        case .disconnected: (L10n.text("未连接"), .kTextSubtlest)
-        case .connecting: (L10n.text("连接中"), .kWarning)
-        case .failed: (L10n.text("连接失败"), .kTextNegative)
-        case .connected: (L10n.text("已连接"), .kTextPositive)
+        case .needsAuthorization: (L10n.text("需授权"), .warning)
+        case .disabled: (L10n.text("已停用"), .neutral)
+        case .disconnected: (L10n.text("未连接"), .neutral)
+        case .connecting: (L10n.text("连接中"), .warning)
+        case .failed: (L10n.text("连接失败"), .negative)
+        case .connected: (L10n.text("已连接"), .positive)
         }
     }
 
     var body: some View {
         let label = presentation
-        HStack(spacing: 5) {
-            Circle().fill(label.color).frame(width: 6, height: 6).accessibilityHidden(true)
-            Text(label.title)
-                .font(.system(size: SettingsMetrics.rowSubtitleSize, weight: .medium))
-                .foregroundStyle(ThemeColor.kTextSubtle)
-        }
-        .fixedSize()
+        SettingsStatusBadge(title: label.title, tone: label.tone)
     }
 }
 
@@ -137,7 +136,8 @@ struct ExternalMCPRow: View {
     @Environment(\.mcpApplicationPaths) private var paths
 
     var body: some View {
-        SettingsNavigationRow(server.name, value: summary ?? mcpEnabledSummary(server.enabled), action: action) {
+        SettingsNavigationRow(server.name, value: summary ?? mcpEnabledSummary(server.enabled),
+                              statusTone: .neutral, action: action) {
             if let path = server.applicationPath(in: paths) {
                 MCPClientIcon(name: server.name, appPath: path)
             } else {

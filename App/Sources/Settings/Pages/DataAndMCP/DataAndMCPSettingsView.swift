@@ -120,7 +120,8 @@ struct DataAndMCPSettingsView: View {
                         }
                     }
                     Section {
-                        SettingsNavigationRow(L10n.text("Asky MCP"), value: mcpEnabledSummary(mcpEnabledBinding().wrappedValue)) {
+                        SettingsNavigationRow(L10n.text("Asky MCP"), value: mcpEnabledSummary(mcpEnabledBinding().wrappedValue),
+                                              statusTone: .neutral) {
                             app.settingsRouter.dataAndMCPPath.append(.askyMCP)
                         } leading: {
                             Image("AskyLogo").renderingMode(.original).resizable().scaledToFit()
@@ -336,9 +337,9 @@ struct DataAndMCPSettingsView: View {
                                     HStack {
                                         SettingsListLabel(symbol: "folder", title: folder.folder)
                                         if foldersLoaded && !availableFolders.contains(folder) {
-                                            Text(NSLocalizedString("未找到", comment: ""))
-                                                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                                                .foregroundStyle(ThemeColor.kTextSubtlest)
+                                            SettingsStatusBadge(title: NSLocalizedString("未找到", comment: ""),
+                                                                tone: .warning, placement: .inline)
+                                                .fixedSize()
                                         }
                                     }
                                     if !account.isEmpty {
@@ -490,7 +491,7 @@ struct DataAndMCPSettingsView: View {
                     Text(NSLocalizedString("启用 Asky MCP", comment: ""))
                     SettingsStatusBadge(
                         title: app.isMCPListening ? NSLocalizedString("监听中", comment: "") : NSLocalizedString("未监听", comment: ""),
-                        tone: app.isMCPListening ? .positive : .neutral
+                        tone: app.isMCPListening ? .positive : .neutral, placement: .inline
                     )
                 }
             }
@@ -739,7 +740,7 @@ struct MCPConnectedAppRow: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             if instance.readOnly {
-                SettingsStatusBadge(title: NSLocalizedString("只读", comment: ""), tone: .neutral)
+                SettingsTag(title: NSLocalizedString("只读", comment: ""))
             }
             Spacer(minLength: 0)
             SettingsRowActions(items: menuItems, rowTitle: instance.name, alwaysUseMenu: true)
