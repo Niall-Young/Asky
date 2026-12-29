@@ -56,9 +56,42 @@ private enum LauncherFormRegression {
         }
     }
 
+    static func checkPluginPaths() async throws {
+        let panel = LauncherPanel()
+        panel.setContentSize(NSSize(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight))
+        let directory = FileManager.default.temporaryDirectory.standardizedFileURL
+        let selected = directory.appending(path: "sample.txt")
+        var values = ["source": selected.path, "destination": directory.path]
+        var focused: String?
+        let fields = PluginFields(nodes: [.init("source", "file", "Source"), .init("destination", "folder", "Destination")],
+            focused: Binding(get: { focused }, set: { focused = $0 }),
+            binding: { field in Binding(get: { values[field.id]! }, set: { values[field.id] = $0 }) }, submit: {})
+        let host = NSHostingView(rootView: fields)
+        panel.contentView = host
+        host.layoutSubtreeIfNeeded()
+        defer { SettingsFileSelectionFixture.pathSelection = nil }
+        try await Task.sleep(for: .milliseconds(150))
+        let buttons = FormKeyLoop.controls(in: host).compactMap { $0 as? FormButtonAnchor.Anchor }
+        precondition(buttons.count == 2)
+        var modes = [Bool]()
+        SettingsFileSelectionFixture.pathSelection = { initial, isFile in
+            precondition(panel.selectingPath && initial.path == directory.path)
+            modes.append(isFile)
+            return isFile ? directory.appending(path: "next.txt") : nil
+        }
+        for (index, id) in ["source", "destination"].enumerated() {
+            buttons[index].action?()
+            try await Task.sleep(for: .milliseconds(180))
+            precondition(!panel.selectingPath && focused == id && !panel.isVisible && !NSApp.isActive)
+        }
+        precondition(modes == [true, false] && values["source"] == directory.appending(path: "next.txt").path)
+        precondition(values["destination"] == directory.path)
+    }
+
     static func check() async throws {
         AXUIElementSetAttributeValue(AXUIElementCreateApplication(getpid()), "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
         try await checkLabelAlignment()
+        try await checkPluginPaths()
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)

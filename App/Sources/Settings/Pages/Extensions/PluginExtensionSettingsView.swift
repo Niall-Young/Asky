@@ -52,6 +52,7 @@ struct PluginExtensionSettingsView: View {
     @State private var adding = false
     @State private var addSource = AddSource.github
     @State private var repository = ""
+    @FocusState private var localFocus: String?
     @State private var localDirectory = ""
     @State private var pendingInstall: PendingInstall?
     @State private var confirmInstall = false
@@ -355,19 +356,6 @@ struct PluginExtensionSettingsView: View {
         localDirectory = ""
         adding = true
     }
-    private func chooseLocalDirectory() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.canCreateDirectories = false
-        if !trimmedLocalDirectory.isEmpty {
-            panel.directoryURL = URL(filePath: trimmedLocalDirectory).deletingLastPathComponent()
-        }
-        panel.beginSettingsSelection { url in
-            localDirectory = url.path
-        }
-    }
     private func installFromDialog() {
         do {
             let pending: PendingInstall
@@ -422,14 +410,10 @@ struct PluginExtensionSettingsView: View {
                     .accessibilityIdentifier("plugin-repository")
                 } else {
                     LabeledContent(pluginLabel("插件目录")) {
-                        SettingsFilePicker(
-                            value: trimmedLocalDirectory.isEmpty ? nil : URL(filePath: trimmedLocalDirectory).lastPathComponent,
-                            helpText: trimmedLocalDirectory.isEmpty ? nil : trimmedLocalDirectory,
-                            emptyButtonTitle: pluginLabel("选择文件夹…"),
-                            changeButtonTitle: label("更换…"),
-                            buttonIdentifier: "plugin-choose-local-directory",
-                            onChoose: chooseLocalDirectory
-                        )
+                        PathInput(title: pluginLabel("插件目录"), text: $localDirectory,
+                                  mode: .pluginDirectory, focus: $localFocus, index: "plugin",
+                                  onSelection: { localDirectory = PathInputMode.display($0) })
+                            .frame(width: SettingsMetrics.standardInputWidth)
                     }
                     .settingsCardRow()
                     .settingsCardSurface()

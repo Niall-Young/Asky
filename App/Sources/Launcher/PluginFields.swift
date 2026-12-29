@@ -191,20 +191,8 @@ struct PluginFields: View {
                 choice(option, field: field, value: value)
             }
         case "file", "folder":
-            let picker = HStack {
-                Text(verbatim: value.wrappedValue).fileNameLineLimit(1)
-                Button(L10n.text(field.type == "file" ? "选择文件…" : "选择文件夹…")) {
-                    guard let window = NSApp.keyWindow else { return }
-                    let panel = NSOpenPanel()
-                    panel.canChooseDirectories = field.type == "folder"
-                    panel.canChooseFiles = field.type == "file"
-                    panel.canCreateDirectories = false
-                    panel.allowsMultipleSelection = false
-                    panel.beginSheetModal(for: window) { result in
-                        if result == .OK, let path = panel.url?.path { value.wrappedValue = path }
-                    }
-                }.buttonStyle(.pressless)
-            }
+            let picker = PathInput(title: field.label, text: value, mode: field.type == "file" ? .file : .folder,
+                                   focus: $focus, index: field.id)
             if singleColumn { picker }
             else { LabeledContent(field.label) { picker } }
         case "password" where !singleColumn:

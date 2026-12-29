@@ -142,12 +142,12 @@ struct AgentSettingsView: View {
 
                 LabeledContent(NSLocalizedString("生成文件目录", comment: "")) {
                     SettingsOutputDirectoryPicker(
+                        title: L10n.text("生成文件目录"),
                         directory: app.settings.resolvedGeneratedFilesDirectory,
-                        canReset: app.settings.hasCustomGeneratedFilesDirectory,
-                        onChoose: chooseGeneratedFilesDirectory
-                    ) {
-                        app.settings.generatedFilesDirectory = nil
-                        app.settingsToast.showSuccess(NSLocalizedString("已恢复默认", comment: ""))
+                        defaultDirectory: FileCreateTool.defaultOutputDirectory
+                    ) { path in
+                        app.settings.generatedFilesDirectory = path
+                        app.settingsToast.showSuccess(path == nil ? L10n.text("已恢复默认") : L10n.text("已保存"))
                     }
                 }
             }
@@ -192,17 +192,6 @@ struct AgentSettingsView: View {
         cardDateFormatter.string(from: date)
     }
 
-    private func chooseGeneratedFilesDirectory(initial folderURL: URL) {
-        Task { @MainActor in
-            guard let chosen = await GeneratedFileService.chooseOutputDirectory(initial: folderURL) else { return }
-            let next: String? = chosen.standardizedFileURL.path == FileCreateTool.defaultOutputDirectory.standardizedFileURL.path
-                ? nil : chosen.path
-            if app.settings.generatedFilesDirectory != next {
-                app.settings.generatedFilesDirectory = next
-                app.settingsToast.showSuccess(NSLocalizedString("已保存", comment: ""))
-            }
-        }
-    }
 }
 
 private struct AgentMemoryHealthActions: View {

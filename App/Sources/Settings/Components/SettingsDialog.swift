@@ -5,6 +5,7 @@ import Theme
 #if DEBUG
 @MainActor enum SettingsFileSelectionFixture {
     static var url: URL?
+    static var pathSelection: ((URL, Bool) -> URL?)?
 }
 #endif
 

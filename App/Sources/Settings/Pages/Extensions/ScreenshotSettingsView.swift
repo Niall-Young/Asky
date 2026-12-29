@@ -107,14 +107,13 @@ struct ScreenshotSettingsView: View {
                     }
 
                     LabeledContent(L10n.text("保存位置")) {
-                        let directory = app.preferences.resolvedScreenshotSaveDirectory
                         SettingsOutputDirectoryPicker(
-                            directory: directory,
-                            canReset: directory.path != URL.downloadsDirectory.path,
-                            onChoose: chooseSaveDirectory
-                        ) {
-                            app.preferences.screenshotSaveDirectoryPath = nil
-                            app.settingsToast.showSuccess(L10n.text("已恢复默认"))
+                            title: L10n.text("保存位置"),
+                            directory: app.preferences.resolvedScreenshotSaveDirectory,
+                            defaultDirectory: .downloadsDirectory
+                        ) { path in
+                            app.preferences.screenshotSaveDirectoryPath = path
+                            app.settingsToast.showSuccess(path == nil ? L10n.text("已恢复默认") : L10n.text("已保存"))
                         }
                     }
                     .settingsHighlightTarget("screenshot-folder", router: app.settingsRouter)
@@ -154,21 +153,6 @@ struct ScreenshotSettingsView: View {
         }
     }
 
-    private func chooseSaveDirectory(initial directory: URL) {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.canCreateDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.prompt = L10n.text("选择")
-        panel.directoryURL = directory
-        panel.beginSettingsSelection { url in
-            let chosen = url.standardizedFileURL
-            guard chosen.path != directory.path else { return }
-            app.preferences.screenshotSaveDirectoryPath = chosen.path == URL.downloadsDirectory.path ? nil : chosen.path
-            app.settingsToast.showSuccess(L10n.text("已保存"))
-        }
-    }
 }
 
 private struct ScreenshotPreviewPositionSetting: View {

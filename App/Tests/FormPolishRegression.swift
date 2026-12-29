@@ -849,6 +849,7 @@ extension ScriptCommandsRegression {
         let language = env["ASKY_LAYOUT_LANGUAGE"]!
         precondition(Bundle.main.preferredLocalizations.first == language, "\(Bundle.main.preferredLocalizations)")
         let target = URL(filePath: env["ASKY_SCRIPT_IMAGES"]!)
+        if language == "zh-Hans" { try await pathChecks(app, target: target) }
         let script = ScriptCommand(title: "提取网址信息", script: """
             from urllib.parse import urlsplit
             import sys
@@ -1383,5 +1384,120 @@ extension ScriptCommandsRegression {
             }
         }
         try save(captures, to: target.appending(path: "script-error-selected-history-light-dark@2x.png"))
+    }
+}
+
+private struct PathRows: View {
+    @Bindable var app: AppModel
+    @FocusState private var focus: String?
+    @State private var terminal = "~/Projects"
+    @State private var plugin = "~/Projects/Studio"
+
+    var body: some View {
+        VStack(spacing: 0) {
+            LabeledContent(L10n.text("保存位置")) {
+                SettingsOutputDirectoryPicker(title: L10n.text("保存位置"),
+                    directory: app.preferences.resolvedScreenshotSaveDirectory,
+                    defaultDirectory: .downloadsDirectory) { app.preferences.screenshotSaveDirectoryPath = $0 }
+            }.settingsCardRow()
+            SettingsCardDivider()
+            LabeledContent(L10n.text("生成文件目录")) {
+                SettingsOutputDirectoryPicker(title: L10n.text("生成文件目录"),
+                    directory: app.settings.resolvedGeneratedFilesDirectory,
+                    defaultDirectory: FileCreateTool.defaultOutputDirectory) { app.settings.generatedFilesDirectory = $0 }
+            }.settingsCardRow()
+            SettingsCardDivider()
+            LabeledContent(L10n.text("工作目录")) {
+                PathInput(title: L10n.text("工作目录"), text: $terminal, mode: .workingDirectory,
+                          focus: $focus, index: "workingDirectory").frame(width: SettingsMetrics.standardInputWidth)
+            }.settingsCardRow()
+            SettingsCardDivider()
+            LabeledContent(L10n.text("插件目录")) {
+                PathInput(title: L10n.text("插件目录"), text: $plugin, mode: .pluginDirectory,
+                          focus: $focus, index: "plugin").frame(width: SettingsMetrics.standardInputWidth)
+            }.settingsCardRow()
+        }
+        .labeledContentStyle(SettingsLabelStyle())
+        .settingsCardSurface()
+        .padding(16)
+    }
+}
+
+extension ScriptCommandsRegression {
+    private static func pathChecks(_ app: AppModel, target: URL) async throws {
+        let base = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.removeItem(at: base)
+            SettingsFileSelectionFixture.pathSelection = nil
+            app.preferences.screenshotSaveDirectoryPath = nil
+        }
+        let file = base.appending(path: "file.txt")
+        try Data().write(to: file)
+        let initial = await PathInputMode.file.initialDirectory(file.path)
+        let missing = await PathInputMode.folder.initialDirectory(base.path + "/new/nested")
+        precondition(initial.path == base.path && missing.path == base.path)
+        let invalid = await PathInputMode.validatedOutput(file.path + "/child", defaultDirectory: base)
+        precondition(invalid == nil && PathInputMode.absolute("~/Projects") == NSHomeDirectory() + "/Projects")
+        var images = [NSBitmapImageRep]()
+        for scheme in [ColorScheme.light, .dark] {
+            let window = mount(PathRows(app: app), scheme, width: 520, height: 258)
+            defer { window.close() }
+            let root = window.contentView!
+            let image = try await snapshot(window)
+            images.append(image)
+            let buttons = descendants(FormButtonAnchor.Anchor.self, in: root)
+            let fields = descendants(NSTextField.self, in: root).filter(\.isEditable)
+            precondition(buttons.count == 4 && fields.count == 4)
+            let rects = buttons.map { $0.convert($0.bounds, to: root) }
+            for (i, rect) in rects.enumerated() {
+                let text = fields[i].convert(fields[i].bounds, to: root)
+                precondition(rect.height == 28 && rect.maxX == rects[0].maxX && abs(text.midY - rect.midY) <= 1)
+                if i > 0 { precondition(abs(rect.midY - rects[i - 1].midY) == 56.5) }
+            }
+            guard scheme == .dark else { continue }
+            let field = fields[0]
+            let pasteboard = NSPasteboard.withUniqueName()
+            defer { pasteboard.releaseGlobally() }
+            precondition(pasteboard.setString("~/My Projects", forType: .string))
+            precondition(window.makeFirstResponder(field))
+            guard let pasteEditor = field.currentEditor() as? NSTextView else { throw CocoaError(.coderValueNotFound) }
+            pasteEditor.selectAll(nil)
+            precondition(pasteEditor.readSelection(from: pasteboard, type: .string))
+            try await Task.sleep(for: .milliseconds(100))
+            window.makeFirstResponder(fields[1])
+            _ = try await waitFor("pasted home path") {
+                app.preferences.screenshotSaveDirectoryPath == NSHomeDirectory() + "/My Projects" ? true : nil
+            }
+            let path = base.path + "/new folder"
+            let editor = try type(path, into: field)
+            try await Task.sleep(for: .milliseconds(100))
+            editor.insertNewline(nil)
+            try await Task.sleep(for: .milliseconds(180))
+            _ = try await waitFor("typed output") { app.preferences.screenshotSaveDirectoryPath == path ? true : nil }
+            _ = try type("relative", into: field)
+            try await Task.sleep(for: .milliseconds(100))
+            window.makeFirstResponder(fields[1])
+            try await Task.sleep(for: .milliseconds(150))
+            precondition(app.preferences.screenshotSaveDirectoryPath == path && field.stringValue != "relative")
+            var selections = 0
+            SettingsFileSelectionFixture.pathSelection = { directory, isFile in
+                precondition(!isFile && directory.path == base.path)
+                selections += 1
+                return selections == 1 ? nil : base
+            }
+            _ = try type(base.path + "/unfinished", into: field)
+            try await Task.sleep(for: .milliseconds(100))
+            buttons[0].action?()
+            try await Task.sleep(for: .milliseconds(150))
+            precondition(selections == 1 && app.preferences.screenshotSaveDirectoryPath == path)
+            buttons[0].action?()
+            _ = try await waitFor("directory selection") { app.preferences.screenshotSaveDirectoryPath == base.path ? true : nil }
+            let clear = try type("", into: field)
+            try await Task.sleep(for: .milliseconds(100))
+            clear.insertNewline(nil)
+            _ = try await waitFor("default directory") { app.preferences.screenshotSaveDirectoryPath == nil ? true : nil }
+        }
+        try save([images], to: target.appending(path: "path-inputs-closeup-1to1@2x.png"))
     }
 }

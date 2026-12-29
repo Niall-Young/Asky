@@ -51,10 +51,13 @@ struct TerminalExtensionSettingsView: View {
                             }))
                     }
                     .settingsHighlightTarget("terminal-settings", router: app.settingsRouter)
-                    SettingsTextField(NSLocalizedString("工作目录", comment: ""), text: $workingDirectoryDraft)
-                        .focused($focus, equals: "workingDirectory")
-                        .onSubmit { commitWorkingDirectory() }
-                        .settingsHighlightTarget("terminal-directory", router: app.settingsRouter)
+                    LabeledContent(L10n.text("工作目录")) {
+                        PathInput(title: L10n.text("工作目录"), text: $workingDirectoryDraft,
+                                  mode: .workingDirectory, focus: $focus, index: "workingDirectory")
+                            .frame(width: SettingsMetrics.standardInputWidth)
+                            .onSubmit { commitWorkingDirectory() }
+                    }
+                    .settingsHighlightTarget("terminal-directory", router: app.settingsRouter)
                 }
             }
         }

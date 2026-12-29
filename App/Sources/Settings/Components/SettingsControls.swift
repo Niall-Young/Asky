@@ -351,37 +351,54 @@ extension SettingsFilePicker where Leading == EmptyView {
 }
 
 struct SettingsOutputDirectoryPicker: View {
+    let title: String
     let directory: URL
-    let canReset: Bool
-    let onChoose: (URL) -> Void
-    let onReset: () -> Void
+    let defaultDirectory: URL
+    let save: (String?) -> Void
+    @State private var draft = ""
+    @State private var choosing = false
+    @State private var validation: Task<Void, Never>?
+    @FocusState private var focus: String?
 
     var body: some View {
-        SettingsFilePicker(
-            value: (directory.path as NSString).abbreviatingWithTildeInPath,
-            helpText: directory.path,
-            valueColor: .kTextSubtle,
-            emptyButtonTitle: NSLocalizedString("更换…", comment: ""),
-            showsChooseButton: false,
-            moreMenuItems: menuItems,
-            onChoose: { onChoose(directory) }
-        )
+        PathInput(title: title, text: $draft, mode: .output(defaultDirectory),
+                  focus: $focus, index: "output", initialPath: directory.path,
+                  onChoosing: { active in
+                      choosing = active
+                      if active { resetDraft() }
+                  }, onSelection: apply)
+            .frame(width: SettingsMetrics.standardInputWidth)
+            .onSubmit { commit() }
+            .onChange(of: focus) { _, next in
+                if next == nil { commit() }
+            }
+            .onChange(of: directory, initial: true) { _, _ in resetDraft() }
     }
 
-    private var menuItems: [SettingsMoreMenuItem] {
-        var items: [SettingsMoreMenuItem] = [
-            .action(NSLocalizedString("更换…", comment: ""), icon: "folder.open") {
-                onChoose(directory)
-            },
-            .action(NSLocalizedString("在访达中打开目录", comment: ""),
-                    actionIcon: .application(bundleID: "com.apple.finder")) {
-                GeneratedFileService.openOutputDirectory(directory)
-            }
-        ]
-        if canReset {
-            items.append(.action(NSLocalizedString("恢复默认", comment: ""), icon: "arrow.counterclockwise", onReset))
+    private func resetDraft() {
+        validation?.cancel()
+        draft = PathInputMode.display(directory)
+    }
+
+    private func commit() {
+        guard !choosing else { return }
+        validation?.cancel()
+        let input = draft
+        guard input != PathInputMode.display(directory) else { return }
+        validation = Task {
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            let url = await PathInputMode.validatedOutput(input, defaultDirectory: defaultDirectory)
+            guard !Task.isCancelled, draft == input else { return }
+            if let url { apply(url) } else { resetDraft() }
         }
-        return items
+    }
+
+    private func apply(_ url: URL) {
+        draft = PathInputMode.display(url)
+        let path = url.standardizedFileURL.path
+        guard path != directory.path else { return }
+        save(path == defaultDirectory.standardizedFileURL.path ? nil : path)
     }
 }
 
