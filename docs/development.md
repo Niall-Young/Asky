@@ -7,14 +7,41 @@
 
 ### 回归检查
 
-以下命令均从仓库根目录运行。先构建 MCP Bridge，再运行核心包测试：
+以下命令均从仓库根目录运行。日常变更可先执行一键检查脚本：
+
+```sh
+./scripts/check.sh                                        # 规则、代码健康、变更审查、MCPBridge 构建与 KulaCore 测试
+./scripts/check.sh --app                                  # 追加签名 Debug 构建、本地化及核心离屏回归
+ASKY_BUILD_JOBS=3 ASKY_SERIAL_TESTS=1 ./scripts/check.sh --app  # 资源紧张时限流并串行运行测试
+```
+
+如需单独构建 MCP Bridge 并运行核心包测试：
 
 ```sh
 (cd MCPBridge && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift build)
 (cd Packages/KulaCore && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test)
 ```
 
-完成[README](../README.md) 中的 Debug 构建后，可运行原生回归检查。部分交互检查需要系统输入事件权限：
+完成[README](../README.md) 中的 Debug 构建后，可运行以下专项离屏回归、压测与视觉对照脚本：
+
+```sh
+# 压测与性能（详见 App/Tests/Stress/README.md）
+./scripts/run-stress.sh --tier quick --suite all
+./scripts/run-stress.sh --suite ui --app-configuration Release  # 需先在同一 DerivedData 构建 Release，测量截图美化、设置切页、开关和滚动
+
+# 设置、菜单栏与配置备份离屏回归（使用隔离的内存凭据）
+python3 App/Tests/run-settings-regression.py --status-menu          # 菜单栏项、快捷键、勾选状态与构建耗时
+python3 App/Tests/run-settings-regression.py --form-polish          # 九种语言表单布局、渐进模糊与 2× 浅深色对照图
+python3 App/Tests/run-settings-regression.py --settings-interactions # 设置侧栏、搜索结果、二级页与欢迎引导
+python3 App/Tests/run-configuration-backup-regression.py            # 全部与部分配置恢复
+
+# AI 对话输入框、分享预览与卡片图鉴离屏回归
+python3 App/Tests/run-agent-reply-regression.py --composer-model    # 八种语言思考强度按钮与输入框展开收回（设 ASKY_COMPOSER_EXPORT 导出 2× 对照图）
+python3 App/Tests/run-agent-reply-regression.py --share-preview     # 分享回复对齐/高度、滚动、主题切换及 PNG 比对（输出至 build/share-preview/）
+python3 App/Tests/run-agent-reply-regression.py --card-catalog      # 生成 build/ 下的浅深色卡片图鉴、特写与模板总图
+```
+
+其余原生回归检查（部分交互检查需要系统输入事件权限）：
 
 ```sh
 python3 App/Tests/run-launcher-window-regression.py
@@ -175,14 +202,41 @@ Debug 版本可用 `open -n build/DerivedData/Build/Products/Debug/Asky.app --ar
 
 ### Regression Checks
 
-Run these commands from the repository root. Build the MCP Bridge before running core package tests:
+Run these commands from the repository root. For routine verification, start with the unified check script:
+
+```sh
+./scripts/check.sh                                        # repo rules, code health, diff review, MCPBridge build, KulaCore tests
+./scripts/check.sh --app                                  # also builds signed Debug app and runs localization + core offscreen regressions
+ASKY_BUILD_JOBS=3 ASKY_SERIAL_TESTS=1 ./scripts/check.sh --app  # limit build concurrency and run KulaCore tests serially
+```
+
+To build MCP Bridge and run core package tests directly:
 
 ```sh
 (cd MCPBridge && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift build)
 (cd Packages/KulaCore && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test)
 ```
 
-After the Debug build in [README](../README.md), run native regression checks. Some interaction checks require system input event permissions:
+After the Debug build in [README](../README.md), run targeted offscreen regressions, stress suites, and visual catalogs:
+
+```sh
+# Stress tests & UI performance (see App/Tests/Stress/README.md)
+./scripts/run-stress.sh --tier quick --suite all
+./scripts/run-stress.sh --suite ui --app-configuration Release  # requires a Release build in the same DerivedData; measures capture polish, Settings navigation, toggles, and scrolling
+
+# Offscreen Settings, menu bar, and backup regressions (isolated in-memory credentials)
+python3 App/Tests/run-settings-regression.py --status-menu          # menu bar items, shortcuts, checkmarks, and layout timing
+python3 App/Tests/run-settings-regression.py --form-polish          # nine-language form layout, progressive scroll blur, and 2× light/dark Metal renders
+python3 App/Tests/run-settings-regression.py --settings-interactions # Settings sidebar, search results, subpages, and onboarding
+python3 App/Tests/run-configuration-backup-regression.py            # full and selective configuration restores
+
+# Offscreen AI composer, share preview, and card catalog regressions
+python3 App/Tests/run-agent-reply-regression.py --composer-model    # eight-language reasoning button fit & composer sizing (set ASKY_COMPOSER_EXPORT for 2× comparisons)
+python3 App/Tests/run-agent-reply-regression.py --share-preview     # share reply alignment/height, scrolling, theme switching, and PNG parity (writes build/share-preview/)
+python3 App/Tests/run-agent-reply-regression.py --card-catalog      # renders light/dark AI card catalogs, close-ups, and system spec sheet under build/
+```
+
+Additional native regression checks (some interaction checks require system input event permissions):
 
 ```sh
 python3 App/Tests/run-launcher-window-regression.py
