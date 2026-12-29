@@ -119,7 +119,7 @@ class ScrollEdgeFadeTests(unittest.TestCase):
     def test_variable_blur_and_fade_cannot_be_separated(self):
         name = 'ScrollEdgeBlur.swift'
         self.reject(name, 'ScrollEdgeBlurOverlay(spec: fade.blurSpec)', 'Color.clear')
-        self.reject(name, 'fade.stops(height: geometry.size.height, clearTop: clearTop)', '[]')
+        self.reject(name, 'fade.stops(height: geometry.size.height)', '[]')
         self.reject(name, 'layer.filters = [filter]', 'layer.filters = []')
         self.reject(name, '.allowsHitTesting(false)', '.allowsHitTesting(true)')
         self.reject('AppKitScrollIndicator.swift', 'host.spec = fade.blurSpec', 'host.spec = ScrollEdgeBlurSpec()')
@@ -130,8 +130,22 @@ class ScrollEdgeFadeTests(unittest.TestCase):
         self.reject(name, 'footerHeight: LauncherLayout.actionBarHeight,', 'footerHeight: 0,')
         self.reject('Settings/Components/SettingsSearchField.swift', 'compact: true', 'compact: false')
         self.reject('Settings/Chrome/SettingsSidebar.swift',
-                    '.scrollEdgeFade(fade, clearTop: Self.searchBottom)', '')
+                    '.scrollEdgeFade(fade)', '')
         self.reject('Agent/TranscriptView.swift', '.scrollEdgeFade(fade)', '')
+
+    def test_settings_only_fade_under_header(self):
+        settings = 'Settings/Components/SettingsForm.swift'
+        self.reject(settings, 'header: header, fadesBottom: header == 0)', 'header: header)')
+        self.reject(settings, 'fadesBottom: header == 0', 'fadesBottom: false')
+        self.reject(settings, 'installAskyFadingViewport(header: header, fadesBottom: header == 0)',
+                    'installAskyFadingViewport(header: header)')
+        self.reject('Settings/Chrome/SettingsSidebar.swift', '.scrollEdgeFade(fade)',
+                    '.scrollEdgeFade(fade, clearTop: Self.searchBottom)')
+        self.reject('ScrollEdgeBlur.swift', 'compact: compact, fadesBottom: fadesBottom)',
+                    'compact: compact, fadesBottom: false)')
+        self.reject('ScrollEdgeBlur.swift', 'fadesBottom && bottomProgress', 'bottomProgress')
+        self.reject('ScrollEdgeBlur.swift', 'fadesBottom: Bool = true', 'fadesBottom: Bool = false')
+        self.reject('ScrollEdgeBlur.swift', 'clearEnd: min(end, blurSpec.topFadeEnd * 0.06)', 'clearEnd: 88')
 
     def test_nested_or_adjacent_viewports_cannot_borrow_a_mask(self):
         (self.app / 'Launcher/Detail.swift').write_text("""

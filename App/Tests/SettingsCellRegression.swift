@@ -99,6 +99,10 @@ enum SettingsCellRegression {
         let row = Int(SettingsMetrics.singleLineRowHeight * 2)
         precondition(heights.allSatisfy { $0 == row }, "Unexpected row heights: \(heights)")
 
+        let export = try await snapshot("backup-export", scheme, BackupExportHeader(
+            selection: .constant(BackupSection.all), export: {})
+            .settingsCardRow().frame(width: SettingsMetrics.detailMinimumWidth))
+        precondition(export.pixelsHigh == row, "Export must remain a single-line row")
         let imports = try await snapshot("backup-imports", scheme, SettingsForm {
             Section {
                 BackupImportRow(app: app, raycastOnly: false)
@@ -115,6 +119,21 @@ enum SettingsCellRegression {
         precondition(abs(imports.colorAt(x: gap, y: middle)!.redComponent
                          - imports.colorAt(x: inset, y: middle)!.redComponent) > 0.02,
                      "Asky and Raycast import rows must be equally tall")
+        precondition(SettingsMetrics.listIconSize == 16 && SettingsMetrics.listIconSpacing == 8)
+        for top in [pixels[0], middle + 1] {
+            let left = Int((SettingsMetrics.contentHorizontalPadding + SettingsMetrics.rowHorizontalPadding) * 2)
+            let center = top + row / 2
+            let background = imports.colorAt(x: gap, y: center)!
+            let ink = ((left - 4)..<gap).filter { x in
+                ((center - 8)...(center + 8)).contains { y in
+                    let color = imports.colorAt(x: x, y: y)!
+                    return abs(color.redComponent - background.redComponent) > 0.05
+                        || abs(color.greenComponent - background.greenComponent) > 0.05
+                        || abs(color.blueComponent - background.blueComponent) > 0.05
+                }
+            }
+            precondition(ink.first == left && ink.last == left + 31, "Expected 32 px logo at \(left), got \(ink)")
+        }
         print("\(scheme) Asky and Raycast imports: two \(row) px rows at 2x")
 
         let shortcuts = SettingsForm {
@@ -273,7 +292,7 @@ enum SettingsCellRegression {
                 SystemActionsNowPlayingToggle(isOn: .constant(true)))
             try await capture("backup", title: BackupSection.commands.title,
                 BackupToggle(section: .commands, selection: .constant([.commands]),
-                    detail: L10n.format("自定义指令 %d 项\n别名 %d 项", 12, 3)), iconSize: 20)
+                    detail: L10n.format("自定义指令 %d 项\n别名 %d 项", 12, 3)))
             try await capture("window-room", title: room.name, WindowRoomSettingsRow(app: app, room: room, enabled: true,
                 shortcutWidth: 0, onRestore: {}, onEdit: {}, onDelete: {}))
             let singleTitle = L10n.text("多窗口场景")

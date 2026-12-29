@@ -98,7 +98,7 @@ struct ScrollEdgeFade: Equatable, Sendable {
 
     init(offset: CGFloat = 0, viewport: CGFloat = 0, total: CGFloat = 0,
          header: CGFloat = 0, footer: CGFloat = 0, fadeEnd: CGFloat = footerClearFraction,
-         compact: Bool = false) {
+         compact: Bool = false, fadesBottom: Bool = true) {
         guard ScrollIndicatorStyle.isScrollable(viewport: viewport, total: total) else { return }
         let travel = max(0, offset)
         let remaining = total - viewport - travel
@@ -112,7 +112,7 @@ struct ScrollEdgeFade: Equatable, Sendable {
             blurSpec.topFadeEnd = upper
             blurSpec.topMaxRadius = min(2.6, upper * 0.041) * (header > 0 ? topProgress : 1)
         }
-        if bottomProgress > 0 {
+        if fadesBottom && bottomProgress > 0 {
             bottom = lower + min(10, lower * 0.18) * bottomProgress
             clearFraction = fadeEnd
             blurSpec.bottomFadeHeight = lower
@@ -121,17 +121,17 @@ struct ScrollEdgeFade: Equatable, Sendable {
     }
 
     init(frame: CGRect, viewport: CGFloat, header: CGFloat = 0, footer: CGFloat = 0,
-         fadeEnd: CGFloat = footerClearFraction, compact: Bool = false) {
+         fadeEnd: CGFloat = footerClearFraction, compact: Bool = false, fadesBottom: Bool = true) {
         self.init(offset: -frame.minY, viewport: viewport, total: frame.height,
-                  header: header, footer: footer, fadeEnd: fadeEnd, compact: compact)
+                  header: header, footer: footer, fadeEnd: fadeEnd, compact: compact, fadesBottom: fadesBottom)
     }
 
-    func stops(height: CGFloat, clearTop: CGFloat = 0) -> [Gradient.Stop] {
+    func stops(height: CGFloat) -> [Gradient.Stop] {
         let height = max(1, height)
         let start = max(0, height - bottom)
         let end = min(start, top)
         var stops: [Gradient.Stop] = end > 0 ? ScrollEdgeFadeCurve.topHeaderStops(
-            height: height, clearEnd: min(end, max(clearTop, blurSpec.topFadeEnd * 0.06)), fadeEnd: end
+            height: height, clearEnd: min(end, blurSpec.topFadeEnd * 0.06), fadeEnd: end
         ) : [.init(color: .black, location: 0)]
         if bottom > 0 {
             stops += ScrollEdgeFadeCurve.bottomFooterStops(
@@ -146,10 +146,10 @@ struct ScrollEdgeFade: Equatable, Sendable {
 }
 
 extension View {
-    func scrollEdgeFade(_ fade: ScrollEdgeFade, clearTop: CGFloat = 0, leadingInset: CGFloat = 0) -> some View {
+    func scrollEdgeFade(_ fade: ScrollEdgeFade, leadingInset: CGFloat = 0) -> some View {
         mask {
             GeometryReader { geometry in
-                LinearGradient(stops: fade.stops(height: geometry.size.height, clearTop: clearTop),
+                LinearGradient(stops: fade.stops(height: geometry.size.height),
                                startPoint: .top, endPoint: .bottom)
                     .padding(.leading, leadingInset)
             }

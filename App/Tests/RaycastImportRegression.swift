@@ -47,7 +47,10 @@ extension SettingsInteractionRegression {
             try await pause(450)
             SettingsFileSelectionFixture.url = archive
             try await click(style == "light" ? "backup-import-raycast" : "general-import-configuration", root)
-            try await wait("Secure input") { !views(NSSecureTextField.self, root).isEmpty }
+            // SettingsDialog assigns the first responder on the next main queue turn.
+            try await wait("Password autofocus") {
+                views(NSSecureTextField.self, root).first?.currentEditor() != nil
+            }
             guard let overlay = views(SettingsDialogOverlay.self, root).first,
                   let field = views(NSSecureTextField.self, overlay).first, field.currentEditor() != nil else {
                 throw Failure("Password autofocus")

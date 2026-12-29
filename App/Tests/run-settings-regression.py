@@ -11,7 +11,7 @@ import shutil
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
-if ("--form-polish" in sys.argv or "--launcher-visuals" in sys.argv) and "--script-commands" not in sys.argv:
+if any(mode in sys.argv for mode in ("--form-polish", "--launcher-visuals", "--settings-scroll-samples")) and "--script-commands" not in sys.argv:
     sys.argv.append("--script-commands")
 derived_data = Path(os.environ.get("ASKY_DERIVED_DATA", os.environ.get("KULAHERE_DERIVED_DATA", root / "build/DerivedData")))
 products = derived_data / "Build/Products/Debug"
@@ -54,6 +54,8 @@ if "--status-menu" in sys.argv:
 _, link_args = built_app_link_args(root, derived_data, products, sources, test_files)
 command += link_args
 output = root / "build/FormPolish" if "--form-polish" in sys.argv else root / "build"
+if "--settings-scroll-samples" in sys.argv:
+    output = root / "build/SettingsScroll"
 output.mkdir(parents=True, exist_ok=True)
 binary = output / "settings-regression"
 command += ["-lsqlite3", "-lcurl", "-lxml2", "-o", str(binary)]

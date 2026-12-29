@@ -303,6 +303,7 @@ extension ScriptCommandsRegression {
         let fixtures: [(AnyView, CGFloat, Bool)] = [
             (AnyView(AskyScrollView { Color.white.frame(height: 600) }), 0, false),
             (AnyView(SearchResultsScrollView { Color.white.frame(height: 600) }), 0, true),
+            (AnyView(SettingsScrollView { Color.white.frame(height: 600) }), 0, false),
             (AnyView(SettingsScrollView(topInset: header) { Color.white.frame(height: 600) }), header, false),
             (AnyView(sidebar), SettingsSidebar.headerInset, false)
         ]
@@ -316,10 +317,30 @@ extension ScriptCommandsRegression {
             scroll.reflectScrolledClipView(scroll.contentView)
             _ = try await snapshot(window)
             let fade = ScrollEdgeFade(offset: 40, viewport: 240, total: scroll.documentView!.bounds.height,
-                                      header: overlap, compact: compact)
-            precondition(fade.blurSpec.isTopActive && fade.blurSpec.isBottomActive)
+                                      header: overlap, compact: compact, fadesBottom: overlap == 0)
+            precondition(fade.blurSpec.isTopActive && fade.blurSpec.isBottomActive == (overlap == 0))
             checkBlur(scroll, in: root, expected: fade)
+            if overlap > 0 { try checkSettingsMask(fade, height: scroll.bounds.height) }
         }
+    }
+
+    /// Sample the same mask used by the two Settings viewports. The live layer check
+    /// above independently verifies that no filtered strip covers the lower pixels.
+    private static func checkSettingsMask(_ fade: ScrollEdgeFade, height: CGFloat) throws {
+        precondition(fade.bottom == 0 && fade.blurSpec.bottomFadeHeight == 0 && fade.blurSpec.bottomMaxRadius == 0)
+        let renderer = ImageRenderer(content: LinearGradient(stops: fade.stops(height: height),
+            startPoint: .top, endPoint: .bottom).frame(width: 2, height: height))
+        renderer.scale = 2
+        guard let image = renderer.cgImage else { throw CocoaError(.fileReadUnknown) }
+        let mask = NSBitmapImageRep(cgImage: image)
+        func alpha(_ y: Int) -> CGFloat { mask.colorAt(x: 1, y: y)!.alphaComponent }
+        for y in (mask.pixelsHigh - 100)..<mask.pixelsHigh { precondition(alpha(y) == 1) }
+        let middle = Int(fade.blurSpec.topFadeEnd)
+        precondition(alpha(0) == 0 && alpha(middle) > 0 && alpha(middle) < 1)
+        if fade.blurSpec.topFadeEnd == SettingsSidebar.headerInset {
+            precondition(alpha(56) > 0 && alpha(144) > alpha(56) && alpha(144) < 1)
+        }
+        print("SETTINGS MASK", fade.blurSpec.topFadeEnd, "bottom 100 px alpha=1, blur=0")
     }
 
     private static func checkNativeFade(_ scheme: ColorScheme) async throws {
@@ -422,7 +443,7 @@ extension ScriptCommandsRegression {
 
     /// cacheDisplay captures the opacity mask but skips the backdrop filter.
     /// Drive the actual layer tree on a 2x Metal target without ordering the window.
-    private static func compositedSnapshot(_ window: NSWindow) throws -> NSBitmapImageRep {
+    private static func compositedSnapshot(_ window: NSWindow, includeChrome: Bool = false) throws -> NSBitmapImageRep {
         precondition(!window.isVisible && !NSApp.isActive)
         let root = window.contentView!
         root.displayIfNeeded()
@@ -468,7 +489,93 @@ extension ScriptCommandsRegression {
         texture.getBytes(context.data!, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
         let image = NSBitmapImageRep(cgImage: context.makeImage()!)
         image.size = root.bounds.size
+        if includeChrome {
+            precondition(image.colorAt(x: width - 60, y: height / 2)!.alphaComponent > 0.99, "Empty Settings render")
+            // The titlebar is a sibling of the full-size content view.
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
+            for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+                let button = window.standardWindowButton(type)!
+                let icon = bitmap(button.bounds.size)
+                button.cacheDisplay(in: button.bounds, to: icon)
+                NSGraphicsContext.current!.cgContext.draw(icon.cgImage!, in: button.convert(button.bounds, to: nil))
+            }
+        }
         return image
+    }
+
+    static func settingsScrollSamples(_ app: AppModel, target: URL) async throws {
+        var backup = [NSBitmapImageRep](), scrolled = [NSBitmapImageRep]()
+        app.settingsRouter.selectTab(.backup)
+        for scheme in [ColorScheme.light, .dark] {
+            NSApp.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            app.preferences.appearance = scheme == .dark ? "dark" : "light"
+            let window = SettingsWindow.make(app: app)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            let root = window.contentView!
+            window.setContentSize(NSSize(width: SettingsMetrics.windowWidth, height: 790))
+            root.layoutSubtreeIfNeeded()
+            _ = try await snapshot(window)
+            backup.append(try compositedSnapshot(window, includeChrome: true))
+            window.setContentSize(SettingsWindow.initialSize)
+            _ = try await snapshot(window)
+            guard let split = window.contentViewController?.children.first as? NSSplitViewController else {
+                fatalError("Missing settings split")
+            }
+            let panes = split.splitViewItems.map { item in
+                let candidates = descendants(NSScrollView.self, in: item.viewController.view)
+                guard let pane = candidates.filter({ !$0.isHiddenOrHasHiddenAncestor && !$0.visibleRect.isEmpty })
+                    .max(by: { $0.bounds.height < $1.bounds.height }), pane.bounds.height > 500 else {
+                    fatalError("Missing scroll view: \(candidates.map { $0.bounds })")
+                }
+                return pane
+            }
+            precondition(panes.count == 2, "Expected sidebar and detail")
+            let offsets: [CGFloat] = [166, 142]
+            for (pane, offset) in zip(panes, offsets) {
+                pane.contentView.scroll(to: CGPoint(x: 0, y: offset))
+                pane.reflectScrolledClipView(pane.contentView)
+            }
+            _ = try await snapshot(window)
+            for (index, pane) in panes.enumerated() {
+                let offset = pane.contentView.bounds.minY
+                let total = pane.documentView!.bounds.height
+                precondition(offset == offsets[index] && offset + pane.bounds.height < total)
+                let fade = ScrollEdgeFade(offset: offset, viewport: pane.bounds.height, total: total,
+                    header: index == 0 ? SettingsSidebar.headerInset : SettingsPageLayout.headerHeight, fadesBottom: false)
+                checkBlur(pane, in: root, expected: fade)
+                try checkSettingsMask(fade, height: pane.bounds.height)
+            }
+            let sample = try compositedSnapshot(window, includeChrome: true)
+            scrolled.append(sample)
+
+            // Move the same icons into the clear interior and compare opaque ink.
+            // Ignore the sidebar's stationary background glow and the scroll thumbs.
+            for (pane, offset) in zip(panes, offsets) {
+                pane.contentView.scroll(to: CGPoint(x: 0, y: offset + 80))
+                pane.reflectScrolledClipView(pane.contentView)
+            }
+            _ = try await snapshot(window)
+            let reference = try compositedSnapshot(window)
+            for left in [SettingsMetrics.sidebarContentInset, SettingsMetrics.sidebarWidth + 1 +
+                         SettingsMetrics.contentHorizontalPadding + SettingsMetrics.rowHorizontalPadding] {
+                let x0 = Int(2 * left)
+                var matches = 0
+                for y in (sample.pixelsHigh - 64)..<sample.pixelsHigh {
+                    for x in (x0 + 3)..<(x0 + 29) {
+                        let pixel = reference.colorAt(x: x, y: y - 160)!
+                        guard pixel.blueComponent - pixel.redComponent > 0.2 else { continue }
+                        if sample.colorAt(x: x, y: y) == pixel { matches += 1 }
+                    }
+                }
+                precondition(matches > 100, "Bottom artwork lost contrast at x=\(left): \(matches) matching pixels")
+                print("SETTINGS INK", scheme, left, matches, "identical pixels")
+            }
+        }
+        try save([backup], to: target.appending(path: "backup-page-16pt-logos-light-dark@2x.png"))
+        try save([scrolled], to: target.appending(path: "settings-scroll-top-bleed-no-bottom-fade-light-dark@2x.png"))
     }
 
     private static func launcherSample(_ app: AppModel, scheme: ColorScheme) async throws -> NSBitmapImageRep {
@@ -784,21 +891,10 @@ extension ScriptCommandsRegression {
                 let page = mount(SettingsView(app: app).environment(\.previewRecordActions, true),
                                  scheme, width: 608, height: [780, 896, 630][index])
                 defer { page.close() }
-                let image = try await snapshot(page)
+                _ = try await snapshot(page)
                 if tab == .scriptCommands {
-                    let glyph = ScriptCommandsSettingsView.historyGlyph
-                    precondition(glyph != "add-square" && MingCute.hasSymbol(glyph))
-                    let history = frame("script-history", page)
-                    // Measure the rendered cell between the divider and the card edge, outside the glyph.
-                    let x = Int((history.minX + SettingsMetrics.listIconSize + SettingsMetrics.listIconSpacing / 2) * 2)
-                    let y = Int(history.midY * 2)
-                    let fill = image.colorAt(x: x, y: y)!
-                    var top = y, bottom = y
-                    while top > 0 && image.colorAt(x: x, y: top - 1) == fill { top -= 1 }
-                    while bottom < image.pixelsHigh && image.colorAt(x: x, y: bottom) == fill { bottom += 1 }
-                    precondition(bottom - top == 112, "History row: \(bottom - top) px")
-                    print("HISTORY", scheme, glyph, bottom - top, "px")
-                    try await checkHover("settings-script-history", history, in: page)
+                    precondition(frames(page, id: "script-history").isEmpty)
+                    try await checkHover("settings-script-import", frame("script-import", page), in: page)
                 }
                 let root = page.contentView!
                 let fields = descendants(NSTextField.self, in: root).filter(\.isEditable)

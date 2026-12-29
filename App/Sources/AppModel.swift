@@ -256,7 +256,6 @@ final class AppModel {
     @ObservationIgnored var onApplicationHotKeysSync: (() -> Void)?
     @ObservationIgnored var onLocalShortcutChange: (() -> Void)?
     #endif
-    @ObservationIgnored var onOpenScriptHistory: (() -> Void)?
     @ObservationIgnored var onOpenLauncherForm: ((LauncherForm) -> Void)?
     @ObservationIgnored var onLauncherPopToRootBehaviorChange: (() -> Void)?
     @ObservationIgnored let quickActionRunner = QuickActionRunner()

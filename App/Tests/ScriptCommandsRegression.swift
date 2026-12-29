@@ -15,6 +15,14 @@ enum ScriptCommandsRegression {
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
         precondition(app.keychain.isIsolated)
+        if CommandLine.arguments.contains("--settings-scroll-samples") {
+            NSApp.finishLaunching()
+            let target = URL(filePath: ProcessInfo.processInfo.environment["ASKY_SCRIPT_IMAGES"]!)
+            try await settingsScrollSamples(app, target: target)
+            precondition(Keychain.systemOperationCount == 0 && !NSApp.isActive)
+            print("PASS settings scroll samples, system Keychain operations=0")
+            return
+        }
         if CommandLine.arguments.contains("--launcher-visuals") {
             try await launcherVisuals(app)
             precondition(Keychain.systemOperationCount == 0)

@@ -15,6 +15,7 @@ final class AppKitScrollIndicatorView: NSView {
     private var edgeMask: CAGradientLayer?
     private var edgeBlur: ScrollEdgeBlurOverlay.EdgeBlurHostView?
     private var pinnedHeader: CGFloat = 0
+    private var fadesBottom = true
     private var insets: NSEdgeInsets { scrollView?.contentInsets ?? NSEdgeInsets() }
     private var trackTop: CGFloat { max(pinnedHeader, insets.top) }
     private var previousFade: ScrollEdgeFade?
@@ -221,9 +222,10 @@ final class AppKitScrollIndicatorView: NSView {
     }
 
     /// Keep the native thumb and the outer frame outside the document clip mask.
-    fileprivate func enableEdgeFade(header: CGFloat) {
+    fileprivate func enableEdgeFade(header: CGFloat, fadesBottom: Bool) {
         guard let clip = scrollView?.contentView else { return }
         pinnedHeader = header
+        self.fadesBottom = fadesBottom
         clip.wantsLayer = true
         if edgeMask == nil { edgeMask = CAGradientLayer() }
         refreshMetricsAndReveal()
@@ -232,7 +234,7 @@ final class AppKitScrollIndicatorView: NSView {
     private func updateEdgeFade(_ current: AxisMetrics) {
         guard let mask = edgeMask, let clip = observedClip, let layer = clip.layer else { return }
         let fade = ScrollEdgeFade(offset: current.offset, viewport: current.viewport, total: current.total,
-                                  header: trackTop, footer: insets.bottom)
+                                  header: trackTop, footer: insets.bottom, fadesBottom: fadesBottom)
         if fade.blurSpec.isActive, edgeBlur == nil, let scrollView {
             let host = ScrollEdgeBlurOverlay.EdgeBlurHostView()
             scrollView.addSubview(host, positioned: .below, relativeTo: self)
@@ -525,8 +527,8 @@ final class AppKitScrollIndicatorView: NSView {
 }
 
 extension NSScrollView {
-    func installAskyFadingViewport(axes: Axis.Set = .vertical, header: CGFloat = 0) {
-        installAskyScrollIndicator(axes: axes).enableEdgeFade(header: header)
+    func installAskyFadingViewport(axes: Axis.Set = .vertical, header: CGFloat = 0, fadesBottom: Bool = true) {
+        installAskyScrollIndicator(axes: axes).enableEdgeFade(header: header, fadesBottom: fadesBottom)
     }
 
     @discardableResult
