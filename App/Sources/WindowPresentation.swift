@@ -62,6 +62,7 @@ final class WindowPresentation: NSObject {
     private static let reopenYieldTimeout: Duration = .milliseconds(150)
 
     private weak var pendingWindow: NSWindow?
+    private weak var lastKeyReopenWindow: NSWindow?
     private var pendingAlpha: CGFloat?
     private var pendingReveal: ((NSWindow, CGFloat) -> Void)?
     private var pendingBackgroundAnchors: [BackgroundWindowAnchor] = []
@@ -210,6 +211,14 @@ final class WindowPresentation: NSObject {
             presentedFromExternalAppWindow = nil
             previousExternalApp = nil
         }
+        // A Dock click brings the app's windows forward together. Unlike a hotkey,
+        // it should not push the other open documents back behind an external app.
+        if consumingExternalActivationForReopen {
+            pendingBackgroundAnchors.removeAll { entry in
+                guard let other = entry.window else { return true }
+                return Self.isReopenWindow(other)
+            }
+        }
         let now = ProcessInfo.processInfo.systemUptime
         let afterPolicyDowngrade = now < policyDowngradeDeadline
         if afterPolicyDowngrade {
@@ -262,6 +271,27 @@ final class WindowPresentation: NSObject {
         }
     }
 
+    /// A pin, HUD, menu host or Launcher can make AppKit report visible windows.
+    /// Only independent user windows participate, including the activating Notepad panel.
+    private static func isReopenWindow(_ window: NSWindow) -> Bool {
+        guard window.parent == nil, !window.isSheet else { return false }
+        if window is NotepadPanel { return true }
+        guard !(window is NSPanel) else { return false } // Includes transient quick previews.
+        return window is AgentWindow || window is SettingsEditingWindow // Settings and onboarding
+            || window is ScreenshotEditorWindow
+            || window.windowController is ContentPreviewWindow
+            || window.windowController is ChatShareWindowController
+    }
+
+    /// orderedWindows is front to back but can omit panels and minimized windows.
+    /// Keep the last key window when a non-activating panel temporarily takes focus.
+    func reopenTarget(in app: NSApplication) -> NSWindow? {
+        let preferred = [app.keyWindow, lastKeyReopenWindow].compactMap { $0 }
+        let candidates = preferred + app.orderedWindows + app.windows
+        return candidates.first { $0.isVisible && !$0.isMiniaturized && Self.isReopenWindow($0) }
+            ?? candidates.first { $0.isMiniaturized && Self.isReopenWindow($0) }
+    }
+
     /// Marks an explicit window presentation triggered by `applicationShouldHandleReopen` so
     /// unrelated background windows raised by the Dock activation return below external windows.
     func reopenWindow(_ present: () -> Void) {
@@ -273,7 +303,7 @@ final class WindowPresentation: NSObject {
 
     /// Handles `applicationShouldHandleReopen` when opening a non-activating floating surface
     /// such as Launcher. If the Dock click just activated Asky from an external app, tucked
-    /// normal windows (like AI chat) are returned below their covering external windows and
+    /// normal windows are returned below their covering external windows and
     /// activation yields back to the previous app before presenting the floating panel.
     func reopenNonActivatingSurface(open: @escaping @MainActor () -> Void) {
         cancelPendingReopen()
@@ -453,8 +483,9 @@ final class WindowPresentation: NSObject {
     }
 
     @objc private func windowDidBecomeKey(_ notification: Notification) {
+        guard let keyWindow = notification.object as? NSWindow else { return }
+        if Self.isReopenWindow(keyWindow) { lastKeyReopenWindow = keyWindow }
         guard pendingWindow == nil,
-              let keyWindow = notification.object as? NSWindow,
               managedWindows.contains(keyWindow),
               keyWindow !== presentedFromExternalAppWindow,
               keyWindow.level == .normal,

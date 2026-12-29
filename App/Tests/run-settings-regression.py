@@ -54,10 +54,11 @@ if "--settings-interactions" in sys.argv:
 if "--script-commands" in sys.argv:
     test_files += [root / "App/Tests/ScriptInteractionRegression.swift", root / "App/Tests/FormPolishRegression.swift",
                    root / "App/Tests/LauncherVisualRegression.swift"]
-if "--status-menu" in sys.argv:
+if "--status-menu" in sys.argv or "--dock-reopen" in sys.argv:
     # The standard regression linker omits the app entry point. Include its real delegate.
     command += ["-D", "ASKY_STATUS_MENU_TEST"]
-    test_files = [root / "App/Sources/AskyApp.swift", root / "App/Tests/StatusMenuRegression.swift"]
+    regression = "DockReopenRegression.swift" if "--dock-reopen" in sys.argv else "StatusMenuRegression.swift"
+    test_files = [root / "App/Sources/AskyApp.swift", root / "App/Tests" / regression]
 _, link_args = built_app_link_args(root, derived_data, products, sources, test_files)
 command += link_args
 output = root / "build/FormPolish" if "--form-polish" in sys.argv else root / "build"
@@ -97,7 +98,7 @@ if "--form-polish" in sys.argv and not (root / "App/Resources/de.lproj").is_dir(
                        "模型": "Modell", "思考强度": "Denkaufwand"}, strings)
 # Refresh the bundle signature after replacing its executable and resources.
 subprocess.run(["codesign", "--force", "--sign", "-", str(bundle.parent)], check=True)
-if "--settings-interactions" in sys.argv or "--status-menu" in sys.argv:
+if "--settings-interactions" in sys.argv or "--status-menu" in sys.argv or "--dock-reopen" in sys.argv:
     with tempfile.TemporaryDirectory(prefix="asky-settings-ui-") as home:
         environment.update(HOME=home, ASKY_ISOLATED_CREDENTIALS="1", CFFIXED_USER_HOME=home, TMPDIR=home + "/", XDG_CACHE_HOME=home,
                            SWIFT_BACKTRACE="enable=no")

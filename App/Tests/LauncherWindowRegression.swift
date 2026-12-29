@@ -735,6 +735,7 @@ enum LauncherWindowRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-lifecycle-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
+        try require(app.keychain.isIsolated, "Lifecycle checks require isolated credentials")
         let model = LauncherModel(app: app, searchProviders: [])
         model.results = [SearchResult(source: .file, target: TargetRef(kind: "file", identifier: root.path),
                                       title: "Fixture", actions: [.open, .revealInFinder], score: 1)]
@@ -785,6 +786,7 @@ enum LauncherWindowRegression {
         LauncherActionAppIconCache.purge()
         try require(LauncherActionAppIconCache.rasterized(icon) !== cached, "purge must release bitmaps")
         try require(!panel.isVisible && !NSApp.isActive, "lifecycle checks must stay offscreen")
+        try require(Keychain.systemOperationCount == 0, "Lifecycle checks must not reach the system Keychain")
     }
 
     private static func checkShortcutKeyCaps() throws {

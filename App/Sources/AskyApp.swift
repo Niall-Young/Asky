@@ -610,27 +610,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         handleExternalURLs(readyURLs)
     }
 
+    #if ASKY_STATUS_MENU_TEST
+    func configureReopenTest(model: AppModel, launcher: LauncherController, settings: SettingsWindowController) {
+        self.model = model
+        self.launcher = launcher
+        settingsWindow = settings
+    }
+    var onReopenRequest: ((NSWindow?) -> Void)?
+    #endif
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         guard model != nil else { return true }
-        WindowDiagnostics.shared.record("app-reopen", window: settingsWindow?.window, extra: [
+        if sender.isHidden { _ = WindowPresentation.prepareForPresentation() }
+        let target = windowPresentation.reopenTarget(in: sender)
+        WindowDiagnostics.shared.record("app-reopen", window: target, extra: [
             ("hasVisible", flag ? "1" : "0"),
             ("settingsVisible", settingsWindow?.isVisible == true ? "1" : "0"),
             ("agentVisible", agentWindow?.isVisible == true ? "1" : "0"),
         ])
-        if let onboardingWindow, onboardingWindow.isOpen {
+        if let target {
             windowPresentation.reopenWindow {
-                onboardingWindow.show(presentation: windowPresentation)
+                launcher.hide(preservingState: true)
+                if let onboardingWindow, target.delegate === onboardingWindow {
+                    onboardingWindow.show(presentation: windowPresentation)
+                } else if target === settingsWindow?.window {
+                    settingsWindow.show(presentation: windowPresentation)
+                } else {
+                    windowPresentation.show(target, level: target.level)
+                }
+                #if ASKY_STATUS_MENU_TEST
+                onReopenRequest?(target)
+                #endif
             }
             return false
         }
-        if let settingsWindow, settingsWindow.isOpen {
-            windowPresentation.reopenWindow {
-                settingsWindow.show(presentation: windowPresentation)
-            }
-        } else {
-            windowPresentation.reopenNonActivatingSurface { [weak self] in
-                self?.openLauncher()
-            }
+        windowPresentation.reopenNonActivatingSurface { [weak self] in
+            self?.openLauncher()
         }
         return false
     }
@@ -1229,6 +1244,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openLauncher() {
+        #if ASKY_STATUS_MENU_TEST
+        onReopenRequest?(nil)
+        #endif
         launcher.showSearch()
     }
     @objc private func openWindowSearch() { launcher.showWindowSearch() }
