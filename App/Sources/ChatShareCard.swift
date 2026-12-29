@@ -664,23 +664,26 @@ final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
 
         let key = NSApp.keyWindow
         let source = sourceWindow ?? (key is AgentWindow || key is LauncherPanel ? key : nil)
-        show(subject: .reply(text, fullTurn: normalizedFullTurn), colorScheme: colorScheme, from: source)
+        let visibleSource = source.flatMap { $0.isVisible && !$0.isMiniaturized && $0.screen != nil ? $0 : nil }
+        present(subject: .reply(text, fullTurn: normalizedFullTurn), colorScheme: colorScheme, from: visibleSource)
     }
 
     func show(usage: UsageSnapshot, colorScheme: ColorScheme) {
-        show(subject: .usage(usage), colorScheme: colorScheme, from: nil)
+        present(subject: .usage(usage), colorScheme: colorScheme, from: nil)
     }
 
-    private func show(subject: ShareSubject, colorScheme: ColorScheme, from sourceWindow: NSWindow?) {
-        let source = sourceWindow.flatMap { $0.isVisible && !$0.isMiniaturized && $0.screen != nil ? $0 : nil }
+    func present(subject: ShareSubject, colorScheme: ColorScheme, from source: NSWindow?) {
         let wasVisible = window?.isVisible == true
         let screen: NSScreen?
         let anchor: NSRect?
+        let layout: ChatShareLayout
         switch subject {
         case .reply:
             screen = source?.screen ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
             anchor = source?.frame
+            layout = (source as? AgentWindow).map { .reply(maxHeight: $0.frame.height) } ?? .reply()
         case .usage:
+            layout = .usage
             screen = (wasVisible ? window?.screen : NSApp.keyWindow?.screen) ?? NSScreen.main
             anchor = wasVisible ? window?.frame : nil
         }
@@ -692,11 +695,11 @@ final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
         entranceAnimator.stop()
 
         let appearance = ShareCardAppearance(colorScheme: colorScheme)
-        let window = self.window ?? makeWindow(frame: ChatShareLayout.frame(visible: visible))
+        let window = self.window ?? makeWindow(frame: layout.frame(visible: visible, centeredOn: anchor))
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let entrance = ChatSharePreviewState(
             isPresented: wasVisible || reduceMotion || NSApp.activationPolicy() == .prohibited,
-            anchor: anchor ?? visible
+            anchor: anchor ?? visible, layout: layout
         )
         previewState = nil
         window.title = subject.title
@@ -739,7 +742,7 @@ final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
             // Resolve Markdown block margins in the actual viewport before revealing the window.
             surface.layoutSubtreeIfNeeded()
         }
-        let frame = ChatShareLayout.frame(contentHeight: entrance.contentHeight, visible: visible, centeredOn: entrance.anchor)
+        let frame = layout.frame(contentHeight: entrance.contentHeight, visible: visible, centeredOn: entrance.anchor)
         window.setFrame(frame, display: false)
         previewState = entrance
         window.alphaValue = 1
@@ -765,8 +768,8 @@ final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
 
     private func fitPreview() {
         guard !isApplyingFrame, let window, let visible = window.screen?.visibleFrame, let previewState else { return }
-        let frame = ChatShareLayout.frame(contentHeight: previewState.contentHeight,
-                                          visible: visible, centeredOn: previewState.anchor)
+        let frame = previewState.layout.frame(contentHeight: previewState.contentHeight,
+                                               visible: visible, centeredOn: previewState.anchor)
         guard frame != window.frame else { return }
         isApplyingFrame = true
         defer { isApplyingFrame = false }

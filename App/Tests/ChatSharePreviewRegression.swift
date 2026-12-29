@@ -47,24 +47,37 @@ enum ChatSharePreviewRegression {
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
         let destination = FileManager.default.temporaryDirectory.appending(path: "saved.png")
-        let small = NSRect(x: -1280, y: 20, width: 1280, height: 720)
-        let constrained = ChatShareLayout.frame(contentHeight: 3000, visible: small)
-        precondition(constrained.height == 640 && small.contains(constrained))
+        let small = NSRect(x: -1280, y: 20, width: 1280, height: 640)
+        let constrained = ChatShareLayout.reply().frame(contentHeight: 3000, visible: small)
+        precondition(constrained.height == 624 && small.contains(constrained))
         let large = NSRect(x: 0, y: 0, width: 1920, height: 1200)
-        precondition(ChatShareLayout.frame(contentHeight: 3000, visible: large).height == 860)
+        precondition(ChatShareLayout.reply().frame(contentHeight: 3000, visible: large).height == 680)
+        precondition(ChatShareLayout.usage.frame(visible: large).height == 860)
+        let main = NSRect(x: 0, y: 109, width: 1470, height: 814)
+        let agent = NSRect(x: 455, y: 209, width: 560, height: 680)
+        for origin in [agent.origin, NSPoint(x: main.minX, y: main.maxY - 690),
+                       NSPoint(x: main.maxX - agent.width, y: main.minY)] {
+            let source = NSRect(origin: origin, size: agent.size)
+            let reply = ChatShareLayout.reply(maxHeight: source.height)
+            precondition(reply.frame(contentHeight: 470, visible: main, centeredOn: source) == source)
+            precondition(reply.frame(visible: main, centeredOn: source) == source)
+            let short = reply.frame(contentHeight: 84, visible: main, centeredOn: source)
+            precondition(short.height == 294 && short.midX == source.midX && short.midY == source.midY)
+        }
+        precondition(ChatShareLayout.reply(maxHeight: 900).frame(visible: main).height == 798)
         let oddScreen = NSRect(x: -1365, y: 31, width: 1365, height: 961)
-        checkPlacement(ChatShareLayout.frame(visible: oddScreen), source: oddScreen, visible: oddScreen)
+        checkPlacement(ChatShareLayout.reply().frame(visible: oddScreen), source: oddScreen, visible: oddScreen)
         for x in [small.minX, small.maxX - 100] {
             for y in [small.minY, small.maxY - 100] {
                 let corner = NSRect(x: x, y: y, width: 100, height: 100)
-                checkPlacement(ChatShareLayout.frame(visible: small, centeredOn: corner), source: corner, visible: small)
+                checkPlacement(ChatShareLayout.reply().frame(visible: small, centeredOn: corner), source: corner, visible: small)
             }
         }
-        let odd = ChatShareLayout.frame(contentHeight: 447, visible: large)
-        let even = ChatShareLayout.frame(contentHeight: 84, visible: large, centeredOn: odd)
-        precondition(ChatShareLayout.frame(contentHeight: 447, visible: large, centeredOn: even) == odd)
+        let odd = ChatShareLayout.reply().frame(contentHeight: 447, visible: large)
+        let even = ChatShareLayout.reply().frame(contentHeight: 84, visible: large, centeredOn: odd)
+        precondition(ChatShareLayout.reply().frame(contentHeight: 447, visible: large, centeredOn: even) == odd)
         let visible = (NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main!).visibleFrame
-        let limit = min(860, floor(visible.height - 80))
+        let limit = min(680, visible.height - 16)
         print("visible=\(visible) limit=\(limit) small=\(constrained)")
         for (name, text) in samples {
             let controller = ChatShareWindowController(imageActions: .init(copy: { data in
@@ -91,7 +104,7 @@ enum ChatSharePreviewRegression {
             precondition(abs(frame.height - min(limit, total + ChatShareLayout.chromeHeight)) <= 1)
             if name == "short" { precondition(frame.height < 400 && travel <= 1) }
             if name == "medium" { precondition(frame.height >= min(limit, 620) && (travel <= 1 || abs(frame.height - limit) <= 1)) }
-            if name == "long" { precondition(abs(frame.height - limit) <= 1 && travel > 1000) }
+            if name == "long" { precondition(frame.height == limit && travel > 1000) }
             try capture(root, folder, name)
             if travel > 1 {
                 checkBlur(root, top: false, bottom: true)
@@ -159,11 +172,10 @@ enum ChatSharePreviewRegression {
     }
 
     static func checkPlacement(_ frame: NSRect, source: NSRect, visible: NSRect) {
-        let safe = visible.insetBy(dx: 16, dy: 24)
         let expectedWidth = WindowMetrics.agentWidth + (source.midX.rounded() == source.midX ? 0 : 1)
-        precondition(frame.width == expectedWidth && safe.contains(frame))
-        let x = min(max(source.midX, safe.minX + frame.width / 2), safe.maxX - frame.width / 2)
-        let y = min(max(source.midY, safe.minY + frame.height / 2), safe.maxY - frame.height / 2)
+        precondition(frame.width == expectedWidth && visible.contains(frame))
+        let x = min(max(source.midX, visible.minX + frame.width / 2), visible.maxX - frame.width / 2)
+        let y = min(max(source.midY, visible.minY + frame.height / 2), visible.maxY - frame.height / 2)
         precondition(abs(frame.midX - x) <= 0.5 && abs(frame.midY - y) <= 0.5, "Misaligned \(frame) vs \(source)")
         if x == source.midX && y == source.midY {
             precondition(abs((source.minX - frame.minX) - (frame.maxX - source.maxX)) <= 0.5)
@@ -173,6 +185,37 @@ enum ChatSharePreviewRegression {
 
     static func checkSourceWindows() async throws {
         let size = WindowMetrics.agentInitialSize
+        let agent = AgentWindow(contentRect: NSRect(x: 0, y: 0, width: size.width, height: size.height),
+                                styleMask: [.borderless, .fullSizeContentView], backing: .buffered, defer: false)
+        agent.center()
+        let screen = agent.screen!.visibleFrame
+        let preview = ChatShareWindowController()
+        // Use the resolved presenter directly so the real AgentWindow can stay offscreen.
+        for height in [680, 560, 740, 701] as [CGFloat] where height <= screen.height - 16 {
+            if height != 680 {
+                agent.setFrame(NSRect(x: screen.minX, y: screen.maxY - height - 10,
+                                      width: size.width, height: height), display: false)
+            }
+            preview.present(subject: .reply(samples[0].1, fullTurn: samples[2].1), colorScheme: .light, from: agent)
+            let window = preview.window!
+            let first = window.frame
+            let root = window.contentView!
+            try await settle(root)
+            precondition(!agent.isVisible && !window.isVisible && first == window.frame)
+            precondition(window.frame == agent.frame, "Expected exact overlap: \(window.frame) vs \(agent.frame)")
+            print("agent source=\(agent.frame) first=\(first) settled=\(window.frame)")
+            try await press("share-scope-singleBubble", root)
+            checkPlacement(window.frame, source: agent.frame, visible: screen)
+            if height == 680 { precondition(window.frame.height == 294) }
+            print("agent short=\(window.frame)")
+            try await press("share-scope-fullTurn", root)
+            precondition(window.frame == agent.frame)
+            preview.dismiss()
+        }
+        preview.show(text: samples[2].1, colorScheme: .light, from: agent)
+        precondition(preview.window!.frame.height == min(680, preview.window!.screen!.visibleFrame.height - 16))
+        preview.dismiss()
+
         let source = SourceWindow(contentRect: NSRect(x: 0, y: 0, width: size.width, height: size.height),
                                   styleMask: [.borderless, .miniaturizable, .fullSizeContentView],
                                   backing: .buffered, defer: false)
@@ -195,7 +238,7 @@ enum ChatSharePreviewRegression {
                 precondition(first == window.frame && !window.isVisible && !NSApp.isActive)
                 checkPlacement(window.frame, source: source.frame, visible: visible)
                 let total = views(NSScrollView.self, window.contentView!).first!.documentView!.bounds.height
-                let expected = min(860, floor(visible.height - 80), total + ChatShareLayout.chromeHeight)
+                let expected = min(680, visible.height - 16, total + ChatShareLayout.chromeHeight)
                 precondition(abs(first.height - expected) <= 1)
                 print("\(position) \(name) source=\(source.frame) first=\(first) settled=\(window.frame)")
                 controller.dismiss()
@@ -210,7 +253,7 @@ enum ChatSharePreviewRegression {
             let window = controller.window!
             let first = window.frame
             try await settle(window.contentView!)
-            precondition(first == window.frame && abs(first.height - min(860, other.height - 80)) <= 1)
+            precondition(first == window.frame && first.height == min(680, other.height - 16))
             checkPlacement(first, source: source.frame, visible: other)
             print("secondary screen=\(other) source=\(source.frame) long=\(first)")
             controller.dismiss()

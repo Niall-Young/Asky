@@ -7041,7 +7041,28 @@ enum AgentReplyRegression {
             precondition(!window.isVisible && popover.transcriptAnchor.view?.window === window)
             window.contentView = nil
         }
-        print("Share source passed: offscreen agent and launcher transcript hosts")
+        agent.center()
+        let visible = agent.screen!.visibleFrame
+        let preview = ChatShareWindowController()
+        let long = String(repeating: "Long reply paragraph.\n\n", count: 45)
+        for height in [680, 580, 750] as [CGFloat] where height <= visible.height - 16 {
+            if height != 680 {
+                agent.setFrame(NSRect(x: visible.minX, y: visible.maxY - height - 10,
+                                      width: size.width, height: height), display: false)
+            }
+            preview.present(subject: .reply(long, fullTurn: nil), colorScheme: .light, from: agent)
+            let frame = preview.window!.frame
+            precondition(frame == agent.frame && frame.midX == agent.frame.midX && frame.midY == agent.frame.midY)
+            precondition(frame.minY == agent.frame.minY && frame.maxY == agent.frame.maxY)
+            preview.dismiss()
+        }
+        launcher.setFrame(NSRect(x: visible.minX, y: visible.minY, width: WindowMetrics.launcherWidth, height: 220),
+                          display: false)
+        preview.present(subject: .reply(long, fullTurn: nil), colorScheme: .light, from: launcher)
+        precondition(preview.window!.frame.height == min(680, visible.height - 16))
+        precondition(preview.window!.frame.minY == visible.minY)
+        preview.dismiss()
+        print("Share source passed: offscreen agent and launcher transcript hosts, edge alignment and height limits")
     }
 
     private static func shareRecoveryRegression() async throws {
@@ -8062,11 +8083,11 @@ enum AgentReplyRegression {
                 precondition(abs(shareWindow.alphaValue - 1) < 0.01,
                              "Expected share window entrance to settle at alpha 1, got \(shareWindow.alphaValue)")
                 let visible = shareWindow.screen!.visibleFrame
-                let limit = min(860, floor(visible.height - 80))
+                let limit = min(680, visible.height - 16)
                 precondition(abs(shareWindow.frame.width - WindowMetrics.agentWidth) <= 1 && visible.contains(shareWindow.frame))
                 precondition(shareWindow.frame.height <= limit)
                 if name == "long" {
-                    precondition(abs(shareWindow.frame.height - limit) <= 1)
+                    precondition(shareWindow.frame.height == limit)
                 } else {
                     settledOrigin = shareWindow.frame.origin
                 }
