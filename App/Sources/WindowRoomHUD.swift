@@ -14,9 +14,9 @@ final class WindowRoomHUD {
     private let panel = SurfacePanel()
     private let resize = SurfaceSpring()
     private var loadingToken: UUID?
-    private var actionID: UUID? {
-        didSet { panel.ignoresMouseEvents = actionID == nil }
-    }
+    private var pointer: ToastActionPointer?
+    private var localMovement: Any?
+    private var globalMovement: Any?
     #if DEBUG
     private(set) var loadingCount = 0
     #endif
@@ -27,6 +27,43 @@ final class WindowRoomHUD {
     var isVisible: Bool { panel.isVisible }
 
     private init() {
+        panel.ignoresMouseEvents = true
+    }
+
+    // hitTest(nil) passes through to sibling views, but only ignoresMouseEvents
+    // lets another application's window receive clicks through the HUD.
+    func updateActionPointer(at windowPoint: CGPoint) {
+        guard let pointer else { return }
+        let inside = toastHost?.actionRectInWindow?.contains(windowPoint) == true
+        if pointer.inside != inside { pointer.inside = inside }
+        if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
+    }
+
+    private func refreshPointer() {
+        updateActionPointer(at: panel.mouseLocationOutsideOfEventStream)
+    }
+
+    private func trackAction() {
+        guard pointer != nil, panel.isVisible else { return }
+        panel.acceptsMouseMovedEvents = true
+        panel.contentView?.layoutSubtreeIfNeeded()
+        refreshPointer()
+        localMovement = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
+            MainActor.assumeIsolated { self?.refreshPointer() }
+            return event
+        }
+        globalMovement = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshPointer() }
+        }
+    }
+
+    private func clearAction() {
+        if let localMovement { NSEvent.removeMonitor(localMovement) }
+        if let globalMovement { NSEvent.removeMonitor(globalMovement) }
+        localMovement = nil
+        globalMovement = nil
+        pointer = nil
+        panel.acceptsMouseMovedEvents = false
         panel.ignoresMouseEvents = true
     }
 
@@ -95,19 +132,19 @@ final class WindowRoomHUD {
             return
         }
 
+        clearAction()
         let title = actionTitle?.trimmingCharacters(in: .whitespacesAndNewlines)
         var view = ClipboardStatusToast(message: trimmed, kind: kind, lineLimit: lineLimit, inPanel: true)
         if let title, !title.isEmpty, let action {
-            let id = UUID()
-            actionID = id
+            let region = ToastActionPointer()
+            pointer = region
+            view.pointer = region
             view.actionTitle = title
             view.action = { [weak self] in
-                guard let self, actionID == id else { return }
+                guard let self, pointer === region else { return }
                 dismiss()
                 action()
             }
-        } else {
-            actionID = nil
         }
         let replacingLoading = current?.kind == .loading && kind != .loading
         current = StatusToast(message: trimmed, kind: kind, actionTitle: view.actionTitle)
@@ -124,12 +161,13 @@ final class WindowRoomHUD {
             if NSApp?.activationPolicy() != .prohibited { panel.orderFrontRegardless() }
         }
 
+        trackAction()
         #if DEBUG
         if kind == .loading { loadingCount += 1 }
         #endif
         // The script runner times out after 30 s. Keep a separate last-resort bound on the UI.
         let timeout: Duration = switch kind {
-        case _ where actionID != nil: SettingsToastModel.errorDuration
+        case _ where pointer != nil: SettingsToastModel.errorDuration
         case .loading: .seconds(45)
         case .error, .warning: Self.alertDuration
         default: Self.defaultDuration
@@ -141,16 +179,17 @@ final class WindowRoomHUD {
         }
     }
 
+    private var toastHost: ToastActionHostingView<ClipboardStatusToast>? {
+        if #available(macOS 26, *), let glass = panel.contentView as? GlassSurfaceView {
+            return glass.hostedContent as? ToastActionHostingView<ClipboardStatusToast>
+        }
+        return (panel.contentView as? LegacySurfaceContainerView)?.hostedContent as? ToastActionHostingView<ClipboardStatusToast>
+    }
+
     /// Keep the glass, hosting view and bottom-centre anchor even if the pointer changed displays.
     private func morph(to view: ClipboardStatusToast, maxWidth: CGFloat) -> Bool {
-        let content: NSView?
-        if #available(macOS 26, *), let glass = panel.contentView as? GlassSurfaceView {
-            content = glass.hostedContent
-        } else {
-            content = (panel.contentView as? LegacySurfaceContainerView)?.hostedContent
-        }
-        guard let host = content as? ToastActionHostingView<ClipboardStatusToast> else { return false }
-        let target = SurfacePanel.fittingSize(of: view, maxWidth: maxWidth)
+        guard let host = toastHost else { return false }
+        let (view, target) = view.fittedToPanel(maxWidth: maxWidth)
         let from = panel.frame
         let animate = panel.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if animate {
@@ -160,13 +199,14 @@ final class WindowRoomHUD {
             host.layer?.add(transition, forKey: "toast")
         }
         host.rootView = view
-        resize.onStep = { [weak panel] progress in
+        resize.onStep = { [weak self, weak panel] progress in
             guard let panel, let surface = panel.contentView else { return }
             let width = (from.width + (target.width - from.width) * progress).rounded()
             let height = (from.height + (target.height - from.height) * progress).rounded()
             panel.setFrame(NSRect(x: (from.midX - width / 2).rounded(), y: from.minY,
                                   width: width, height: height), display: true)
             WindowSurface.updateCorners(of: surface, radius: min(width, height) / 2, circular: true)
+            if panel.isVisible { self?.refreshPointer() }
         }
         if animate {
             resize.set(0)
@@ -180,7 +220,7 @@ final class WindowRoomHUD {
     private func fadeOut() {
         guard panel.isVisible else { dismiss(); return }
         dismissTask?.cancel()
-        actionID = nil
+        clearAction()
         current = nil
         loadingToken = nil
         dismissTask = Task { @MainActor [weak self] in
@@ -200,7 +240,7 @@ final class WindowRoomHUD {
         dismissTask = nil
         resize.stop()
         loadingToken = nil
-        actionID = nil
+        clearAction()
         current = nil
         panel.remove()
     }

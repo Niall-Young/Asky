@@ -58,9 +58,9 @@ Search, clipboard, and AI in one native macOS launcher.
 
 从主搜索或 `scr` 运行脚本后，启动器立即收起。在「自动返回首页」设定的时间内（默认 5 分钟）重新打开，可回到刚才的列表。
 
-脚本运行超过 180 毫秒时，屏幕底部会显示运行进度，不影响点击或输入。通过全局快捷键或 `asky://` 运行也一样。完成或出错时，提示会原地更新。静默成功时提示消失，选择输出面板时则打开面板。
+脚本运行超过 180 毫秒时，屏幕底部会显示运行进度，不影响点击或输入。通过全局快捷键或 `asky://` 运行也一样。完成或出错时，提示会原地更新，单行提示只改变宽度。静默成功时提示消失，选择输出面板时则打开面板。
 
-脚本出错时，点提示中的「查看详情」即可打开运行历史并选中这次运行，在右栏查看参数、退出码和运行日志。
+脚本出错时，点击「查看详情」按钮即可打开运行历史并选中这次运行，在右栏查看参数、退出码和运行日志。提示中只有这个按钮会响应点击，其余区域的点击会传给下方窗口。
 
 从「查看详情」进入后，按 Esc 或点左上角的返回箭头回到启动器首页。若历史页有搜索词，第一次按 Esc 会先清空搜索词。在空白首页再按 Esc 才收起启动器。
 
@@ -284,9 +284,9 @@ If you set a placeholder, the launcher asks for text and passes it as a single a
 
 Running a script from the main search or `scr` closes the launcher immediately. Reopen it within the configured reset interval (five minutes by default) to return to the list.
 
-If a script runs for more than 180 ms, a status message appears at the bottom of the screen without taking keyboard focus or intercepting clicks. Global hotkeys and `asky://` links work the same way. The message updates in place with the result or error. On success, silent mode clears the message and preview mode opens the output panel.
+If a script runs for more than 180 ms, a status message appears at the bottom of the screen without taking keyboard focus or intercepting clicks. Global hotkeys and `asky://` links work the same way. The message updates in place with the result or error. Single-line messages keep the same height as the width adjusts. On success, silent mode clears the message and preview mode opens the output panel.
 
-If a script fails, click **View Details** in the error message to open run history with that run selected. The right pane shows its argument, exit code, and logged output.
+If a script fails, click the **View Details** button to open run history with that run selected. The right pane shows its argument, exit code, and logged output. Clicks elsewhere on the message pass through to the window underneath.
 
 From **View Details**, press Esc or click the back arrow to return to the main search. If you’ve filtered the history, the first Esc clears the filter. Press Esc again in the empty main search to close the launcher.
 

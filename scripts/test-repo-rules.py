@@ -23,6 +23,40 @@ spec.loader.exec_module(rules)
 
 
 class SettingsCellFeedbackTests(unittest.TestCase):
+    def test_status_toasts_share_height_and_action_inset(self):
+        changes = [
+            ('ClipboardStatusToast.swift', 'singleLineHeight: CGFloat = 40', 'singleLineHeight: CGFloat = 48'),
+            ('ClipboardStatusToast.swift', 'inset: CGFloat = 6', 'inset: CGFloat = 5'),
+            ('ClipboardStatusToast.swift', '.statusToastLayout(hasAction: hasAction)', '.padding(.vertical, 15)'),
+            ('ClipboardStatusToast.swift', 'StatusToastLayout.contentHeight, maxHeight:', '28, maxHeight:'),
+            ('Screenshot/ScreenshotPinWindow.swift', '.statusToastLayout()', '.padding(.vertical, 6)'),
+        ]
+        for name, before, after in changes:
+            with self.subTest(name=name, before=before), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                path = root / 'App/Sources' / name
+                path.parent.mkdir(parents=True)
+                source = (SCRIPTS_DIR.parent / 'App/Sources' / name).read_text(encoding='utf-8')
+                path.write_text(source)
+                self.assertEqual(rules.check_toast_actions(root), [])
+                path.write_text(source.replace(before, after) + '\n// ' + before)
+                self.assertTrue(any('[E43]' in e for e in rules.check_toast_actions(root)))
+
+    def test_hud_and_toast_actions_do_not_underline(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / 'App/Sources/Feedback.swift'
+            path.parent.mkdir(parents=True)
+            path.write_text("""
+                struct ClipboardStatusToast: View { var body: some View { Text(title).underline(isAction) } }
+                struct PinHUD: View { var body: some View { Button(title) {}.underline() } }
+                struct ToastActionButton: View { var body: some View { Text(title) } } // .underline()
+                struct AboutPage: View { var body: some View { Text(title).underline() } }
+            """)
+            errors = rules.check_toast_actions(root)
+            self.assertEqual(len(errors), 2, errors)
+            self.assertTrue(all('[E43]' in item and 'Feedback.swift:' in item for item in errors))
+
     def scan(self, source, directory='Settings/Pages'):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

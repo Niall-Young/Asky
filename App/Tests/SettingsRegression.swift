@@ -5657,14 +5657,63 @@ enum SettingsRegression {
         let hud = WindowRoomHUD.shared
         let panel = hud.toastWindow
         let original = SurfaceCompatibility.state.liquidGlassEnabled
+        let appearance = panel.appearance
         defer {
+            panel.appearance = appearance
             hud.dismiss()
             SurfaceCompatibility.state.liquidGlassEnabled = original
         }
         let title = L10n.text("查看详情")
         precondition(title == "查看详情" && TextStyle.resultPrimary.size == 14)
         let message = L10n.format("脚本退出码 %d", 2) + ": 连接超时"
+        // A hidden panel skips the display link. Sample the same fitted content at intermediate widths.
+        let loading = ClipboardStatusToast(message: L10n.text("安装插件"), kind: .loading, inPanel: true)
+        let start = loading.fittedToPanel(maxWidth: 460).1
+        for actionTitle in [nil, title] {
+            let result = ClipboardStatusToast(message: message, kind: .error, lineLimit: 2, inPanel: true,
+                                              actionTitle: actionTitle, action: {})
+            let (fitted, target) = result.fittedToPanel(maxWidth: 460)
+            precondition(fitted.lineLimit == 1 && start.height == target.height)
+            let host = NSHostingController(rootView: fitted)
+            for width in stride(from: start.width, through: target.width, by: 1) {
+                // The button expands to the height proposed by the panel, including for wrapped errors.
+                let size = host.sizeThatFits(in: CGSize(width: width, height: start.height))
+                precondition(size.height == start.height && size.height == 40, "HUD reflow at width \(width): \(size)")
+            }
+            print("HUD width sweep", start, target)
+        }
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        for scheme in [ColorScheme.light, .dark] {
+            panel.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            for glass in [false, true] {
+                SurfaceCompatibility.state.liquidGlassEnabled = glass
+                try await ToastActionRegression.checkFill(scheme)
+                let name = "\(scheme)-\(glass ? "glass" : "legacy")"
+                ToastActionRegression.checkInWindowFeedback(scheme: scheme, context: name)
+                for (kind, text) in [(StatusToastKind.loading, L10n.text("安装插件")),
+                                     (.success, L10n.text("插件已安装")), (.error, message),
+                                     (.warning, message), (.neutral, message)] {
+                    hud.show(text, kind: kind)
+                    try await Task.sleep(for: .milliseconds(100))
+                    precondition(panel.ignoresMouseEvents && hud.current?.actionTitle == nil)
+                    ToastActionRegression.checkSingleLine(panel.contentView!.bounds.size, context: "\(name)-\(kind)")
+                    let sample = kind == .error ? "error-no-action" : String(describing: kind)
+                    try ToastActionRegression.capture(panel.contentView!, "\(name)-\(sample)")
+                    hud.dismiss()
+                }
+                hud.show(message, kind: .error, actionTitle: title) { preconditionFailure() }
+                try await Task.sleep(for: .milliseconds(100))
+                let surface = panel.contentView!
+                let area = ToastActionRegression.check(surface, title: title, context: name, desktop: true)
+                precondition(panel.frame.height == 40 && area.height == 28)
+                try ToastActionRegression.capture(surface, "\(name)-error")
+                hud.updateActionPointer(at: CGPoint(x: area.midX, y: area.midY))
+                try await Task.sleep(for: .milliseconds(200))
+                precondition(!panel.ignoresMouseEvents)
+                try ToastActionRegression.capture(surface, "\(name)-hover")
+                hud.dismiss()
+            }
+        }
         for glass in [false, true] {
             SurfaceCompatibility.state.liquidGlassEnabled = glass
             var calls = 0
@@ -5672,13 +5721,13 @@ enum SettingsRegression {
             precondition(panel.ignoresMouseEvents && hud.current?.actionTitle == nil)
             hud.show(message, kind: .error) { calls += 1 }
             precondition(panel.ignoresMouseEvents && hud.current?.actionTitle == nil)
-            hud.show(message, kind: .error, actionTitle: title) {
+            hud.show(message + "\n" + message, kind: .error, actionTitle: title) {
                 precondition(hud.current == nil && panel.ignoresMouseEvents)
                 calls += 1
             }
             try await Task.sleep(for: .milliseconds(80))
             precondition(!NSApp.isActive && !panel.isVisible && !panel.isKeyWindow && !panel.canBecomeKey)
-            precondition(panel.styleMask.contains(.nonactivatingPanel) && !panel.ignoresMouseEvents)
+            precondition(panel.styleMask.contains(.nonactivatingPanel) && panel.ignoresMouseEvents)
             let surface = panel.contentView!
             surface.layoutSubtreeIfNeeded()
             let views = descendants(surface)
@@ -5689,22 +5738,9 @@ enum SettingsRegression {
                 precondition(surface is LegacySurfaceContainerView)
                 precondition(views.contains { ($0 as? NSVisualEffectView)?.blendingMode == .behindWindow })
             }
-            func rect(_ id: String) -> CGRect {
-                let view = views.first { $0.accessibilityIdentifier() == id }!
-                return view.convert(view.bounds, to: host.superview)
-            }
-            let body = rect("settings-toast-message-text"), link = rect("settings-toast-link-text")
-            let area = rect("settings-toast-action-frame")
-            let delta = abs(body.midY - link.midY)
-            for (value, frame) in [(message, body), (title, link)] {
-                let reference = NSHostingView(rootView: Text(value).textStyle(.resultPrimary).fixedSize()).fittingSize
-                precondition(abs(frame.height - reference.height) <= 0.5 && abs(frame.width - reference.width) <= 1)
-            }
-            precondition(delta <= 0.5 && body.maxX < link.minX && area.contains(link))
-            precondition(host.hitTest(CGPoint(x: link.midX, y: link.midY)) != nil)
-            precondition(host.hitTest(CGPoint(x: body.midX, y: body.midY)) == nil)
-            precondition(host.hitTest(CGPoint(x: area.maxX + 1, y: area.midY)) == nil && host.hitTest(.zero) == nil)
-            print("Desktop HUD glass", glass, "14 pt body", body, "link", link, "center delta", delta)
+            let area = ToastActionRegression.check(surface, title: title, context: "multiline glass=\(glass)", desktop: true, multiline: true)
+            precondition(area.height > 28)
+            hud.updateActionPointer(at: CGPoint(x: area.midX, y: area.midY))
             if glass {
                 action()
                 action()
@@ -5718,6 +5754,8 @@ enum SettingsRegression {
         }
         hud.show(message, kind: .error, actionTitle: title) { preconditionFailure() }
         try await Task.sleep(for: .milliseconds(3850))
+        let button = ToastActionRegression.check(panel.contentView!, title: title, context: "expiry", desktop: true)
+        hud.updateActionPointer(at: CGPoint(x: button.midX, y: button.midY))
         precondition(hud.current?.actionTitle == title && !panel.ignoresMouseEvents)
         try await Task.sleep(for: .milliseconds(550))
         precondition(hud.current == nil && panel.ignoresMouseEvents)
@@ -5781,6 +5819,7 @@ enum SettingsRegression {
                 preconditionFailure("Toast surface probe missing for \(context)")
             }
             let toastRect = probe.convert(probe.bounds, to: content)
+            ToastActionRegression.checkSingleLine(probe.bounds.size, context: "Settings \(context)")
             precondition(!toastRect.isEmpty, "Toast rect must be non-empty for \(context)")
             let expectedMidX = content.bounds.midX
             let centerDrift = abs(toastRect.midX - expectedMidX)
@@ -5822,6 +5861,25 @@ enum SettingsRegression {
         window.setContentSize(NSSize(width: 1100, height: 740))
         try await Task.sleep(for: .milliseconds(150))
         assertToastCenteredInWindow(context: "error-light-resized")
+
+        for style in ["light", "dark"] {
+            app.preferences.appearance = style
+            window.appearance = NSAppearance(named: style == "dark" ? .darkAqua : .aqua)
+            for glass in [false, true] {
+                SurfaceCompatibility.state.liquidGlassEnabled = glass
+                // A hidden window may retain the previous toast's transition transform.
+                // Mount each sample on a fresh overlay to measure the settled capsule.
+                app.settingsToast.dismiss()
+                try await Task.sleep(for: .milliseconds(420))
+                let name = "\(style)-\(glass ? "glass" : "legacy")-settings"
+                let title = L10n.text("打开登录项设置")
+                app.settingsToast.show(L10n.text("请在系统设置中允许 Asky 登录时启动。"),
+                                       kind: .warning, actionTitle: title, action: {})
+                try await Task.sleep(for: .milliseconds(450))
+                ToastActionRegression.check(window.contentView!, title: title, context: name, desktop: false)
+                try ToastActionRegression.capture(window.contentView!.subviews.last!, name)
+            }
+        }
 
         app.settingsToast.dismiss()
         try await Task.sleep(for: .milliseconds(500))

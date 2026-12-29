@@ -481,7 +481,7 @@ extension ScriptCommandsRegression {
                                 actionTitle: L10n.text("查看详情"))
         var captures: [[NSBitmapImageRep]] = []
         func checkPanel() {
-            precondition(panel.ignoresMouseEvents == (hud.current?.actionTitle == nil))
+            precondition(panel.ignoresMouseEvents, "Unordered HUD must pass through until the pointer enters the action")
             precondition(panel.styleMask.contains(.nonactivatingPanel))
             precondition(!panel.canBecomeKey && !panel.canBecomeMain && !panel.isKeyWindow && !panel.isVisible)
             precondition(!NSApp.isActive && NSApp.activationPolicy() == .prohibited)
@@ -555,12 +555,15 @@ extension ScriptCommandsRegression {
             precondition(app.desktopScripts.count == 1 && hud.current == nil && !model.scriptActivity.running)
             var loading: Double?
             var surface: NSView?
+            var loadingFrame: CGRect?
             if !fast {
                 try await wait { hud.current == running }
                 loading = ms()
                 precondition(loading! > 180 && !app.desktopScripts.isEmpty)
                 checkPanel()
                 surface = panel.contentView!
+                loadingFrame = panel.frame
+                ToastActionRegression.checkSingleLine(panel.frame.size, context: "Script loading")
                 if !WindowSurface.usesNativeGlass {
                     precondition(surface is LegacySurfaceContainerView)
                     precondition(descendants(NSVisualEffectView.self, in: surface!).contains { $0.blendingMode == .behindWindow })
@@ -576,7 +579,14 @@ extension ScriptCommandsRegression {
             checkPanel()
             let expected = fails ? error : mode == .clipboard ? copied : mode == .silentToast ? success : nil
             precondition(hud.loadingCount - count == (fast ? 0 : 1) && hud.current == expected)
-            if !fast && expected != nil { precondition(panel === hud.toastWindow && panel.contentView === surface) }
+            if let expected {
+                ToastActionRegression.checkSingleLine(panel.frame.size, context: "Script \(expected.kind)")
+                if let loadingFrame {
+                    precondition(panel === hud.toastWindow && panel.contentView === surface)
+                    precondition(panel.frame.height == loadingFrame.height && panel.frame.minY == loadingFrame.minY,
+                                 "Script HUD jumped from \(loadingFrame) to \(panel.frame)")
+                }
+            }
             if mode == .clipboard && !fails { precondition(board.string(forType: .string) == success.message) }
             if mode == .previewPanel && !fails { precondition(preview == .preview(title: title, text: success.message)) }
             if let capture {

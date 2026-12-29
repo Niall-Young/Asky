@@ -140,6 +140,11 @@ final class ToastActionHostingView<Content: View>: NSHostingView<Content> {
         return super.hitTest(point)
     }
 
+    var actionRectInWindow: CGRect? {
+        guard let action = actionFrame(in: self) else { return nil }
+        return action.convert(action.bounds, to: nil)
+    }
+
     private func actionFrame(in view: NSView) -> NSView? {
         for child in view.subviews {
             if child.accessibilityIdentifier() == "settings-toast-action-frame" { return child }
@@ -158,11 +163,92 @@ extension SurfacePanel {
     }
 
     func setToast(_ view: ClipboardStatusToast, maxWidth: CGFloat) -> NSSize {
-        let size = Self.fittingSize(of: view, maxWidth: maxWidth)
+        let (view, size) = view.fittedToPanel(maxWidth: maxWidth)
         let radius = min(size.width, size.height) / 2
         self.setSurface(view, size: size, cornerRadius: radius, circular: true) { ToastActionHostingView(rootView: $0) }
         locksKeyAppearance = true
         return size
+    }
+}
+
+@MainActor @Observable
+final class ToastActionPointer {
+    var inside = false
+}
+
+enum StatusToastLayout {
+    static let singleLineHeight: CGFloat = 40
+    static let inset: CGFloat = 6
+    static let horizontalPadding: CGFloat = 16
+    static let contentHeight = singleLineHeight - 2 * inset
+}
+
+extension View {
+    /// Keep one-line feedback stable as actions appear. Wrapped text can grow the capsule.
+    func statusToastLayout(hasAction: Bool = false) -> some View {
+        frame(minHeight: StatusToastLayout.contentHeight)
+            .padding(.leading, StatusToastLayout.horizontalPadding)
+            .padding(.trailing, hasAction ? StatusToastLayout.inset : StatusToastLayout.horizontalPadding)
+            .padding(.vertical, StatusToastLayout.inset)
+    }
+}
+
+/// A single translucent fill lets the host supply both refraction and contrast.
+private struct ToastActionGlass: View {
+    let kind: StatusToastKind
+    let hovered: Bool
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let shape = Capsule(style: .circular)
+        let dark = scheme == .dark
+        let tinted = kind != .neutral && kind != .loading
+        let tint = (tinted ? kind.accent : ThemeColor.kText).color(for: scheme)
+        let opacity: (fill: Double, edge: Double) = switch (tinted, dark) {
+        case (true, false): hovered ? (0.17, 0.32) : (0.11, 0.22)
+        case (true, true): hovered ? (0.155, 0.44) : (0.12, 0.32)
+        case (false, false): hovered ? (0.08, 0.16) : (0.05, 0.11)
+        case (false, true): hovered ? (0.065, 0.16) : (0.045, 0.11)
+        }
+
+        // Follow the toast's top glow without stacking an extra white highlight.
+        shape.fill(LinearGradient(colors: [tint.opacity(opacity.fill), tint.opacity(opacity.fill * 0.7)],
+                                  startPoint: .top, endPoint: .bottom))
+            .overlay { shape.strokeBorder(tint.opacity(opacity.edge), lineWidth: 0.5) }
+    }
+}
+
+struct ToastActionButton: View {
+    let title: String
+    let kind: StatusToastKind
+    let action: () -> Void
+    let pointer: ToastActionPointer?
+    @State private var hovered = false
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let active = pointer?.inside ?? hovered
+        return Button(action: action) {
+            Text(title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(ThemeColor.kText.color(for: scheme, opaque: scheme == .dark))
+                .lineLimit(1)
+                .fixedSize()
+                #if DEBUG
+                .background(SettingsToastFrameProbe(identifier: "settings-toast-action-text"))
+                #endif
+                .padding(.horizontal, 12)
+                .frame(minHeight: StatusToastLayout.contentHeight, maxHeight: .infinity)
+                .background(ToastActionGlass(kind: kind, hovered: active))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressScale)
+        .accessibilityIdentifier("settings-toast-action")
+        .background(SettingsToastFrameProbe(identifier: "settings-toast-action-frame"))
+        .pointingHandCursor()
+        .onHover { hovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: active)
     }
 }
 
@@ -173,6 +259,8 @@ struct ClipboardStatusToast: View {
     var inPanel = false
     var actionTitle: String?
     var action: (() -> Void)?
+    var pointer: ToastActionPointer?
+    private(set) var fillsPanel = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -187,32 +275,30 @@ struct ClipboardStatusToast: View {
     }
 
     private let shape = Capsule(style: .circular)
+    private var hasAction: Bool { actionTitle != nil && action != nil }
+
+    func fittedToPanel(maxWidth: CGFloat) -> (ClipboardStatusToast, NSSize) {
+        let size = SurfacePanel.fittingSize(of: self, maxWidth: maxWidth)
+        // The host reserves a rounding point for glyphs. Keep it inside the message gap.
+        var fitted = self
+        fitted.fillsPanel = hasAction
+        // During a width morph the host can still be narrower than the final single-line message.
+        if size.height == StatusToastLayout.singleLineHeight { fitted.lineLimit = 1 }
+        return (fitted, size)
+    }
 
     var body: some View {
         if inPanel {
             content.windowSurfaceBackground(in: shape)
         } else {
-            content.nativeGlassBackground(in: shape)
+            content.nativeGlassBackground(in: shape, followsLiquidGlassSetting: hasAction)
         }
-    }
-
-    private func toastText(_ title: String, isAction: Bool = false) -> some View {
-        Text(title)
-            .underline(isAction)
-            .textStyle(.resultPrimary)
-            .foregroundStyle(ThemeColor.kText)
-            #if DEBUG
-            .background {
-                if actionTitle != nil {
-                    SettingsToastFrameProbe(identifier: isAction ? "settings-toast-link-text" : "settings-toast-message-text")
-                }
-            }
-            #endif
     }
 
     private var content: some View {
         let accent = kind.accent.color(for: scheme)
         let edge = ThemeColor.kIcon.color(for: scheme)
+        let hasAction = self.hasAction
         return HStack(spacing: 10) {
             Group {
                 if let symbol = kind.symbol {
@@ -231,33 +317,34 @@ struct ClipboardStatusToast: View {
                     .frame(width: 54, height: 54)
             }
             .accessibilityHidden(true)
-            toastText(Self.displayMessage(message, locale: locale))
+            Text(Self.displayMessage(message, locale: locale))
+                .textStyle(.resultPrimary)
+                .foregroundStyle(ThemeColor.kText)
+                #if DEBUG
+                .background {
+                    if hasAction { SettingsToastFrameProbe(identifier: "settings-toast-message-text") }
+                }
+                #endif
                 .lineLimit(lineLimit)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: fillsPanel ? .infinity : nil, alignment: .leading)
                 .alignmentGuide(VerticalAlignment.center) { text in
                     // Subtract the extra lines without changing single-line alignment.
-                    text[VerticalAlignment.center] - (text[.lastTextBaseline] - text[.firstTextBaseline]) / 2
+                    text[VerticalAlignment.center] - (hasAction ? 0 : (text[.lastTextBaseline] - text[.firstTextBaseline]) / 2)
                 }
             if let actionTitle, let action {
-                Button(action: action) {
-                    toastText(actionTitle, isAction: true)
-                        .lineLimit(1)
-                        .fixedSize()
-                        .padding(.vertical, 4)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.pressless)
-                .accessibilityIdentifier("settings-toast-action")
-                .background(SettingsToastFrameProbe(identifier: "settings-toast-action-frame"))
+                ToastActionButton(title: actionTitle, kind: kind, action: action, pointer: pointer)
             }
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 15)
+        // Measure at the message’s intrinsic height, then fill the rounded panel height.
+        .fixedSize(horizontal: false, vertical: hasAction && !fillsPanel)
+        .statusToastLayout(hasAction: hasAction)
         .background {
             let nativeGlass = inPanel
                 ? WindowSurface.usesNativeGlass
-                : (SurfaceCompatibility.supportsLiquidGlass && !reduceTransparency && contrast != .increased)
+                : SurfaceCompatibility.usesNativeGlassControl(followsLiquidGlassSetting: hasAction,
+                    reduceTransparency: reduceTransparency, contrast: contrast)
             if !nativeGlass {
                 edge.opacity(scheme == .dark ? 0.065 : 0.02)
             }

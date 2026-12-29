@@ -104,6 +104,7 @@ struct ScreenshotPinBorderStyle {
 struct ScreenshotPinHUDLayout: Equatable {
     static let minimumInternalSize = CGSize(width: 170, height: 84)
     static let closeButtonSize = CGSize(width: 32, height: 32)
+    static let minimumToolbarHeight: CGFloat = 40
     static let toolbarGap: CGFloat = 6
     static let closeGap: CGFloat = 6
     static let statusGap: CGFloat = 8
@@ -116,6 +117,14 @@ struct ScreenshotPinHUDLayout: Equatable {
 
     static func shouldUseExternalHUD(pinSize: CGSize) -> Bool {
         return pinSize.width < minimumInternalSize.width || pinSize.height < minimumInternalSize.height
+    }
+
+    static func shouldUseExternalStatus(pinSize: CGSize, badgeSize: CGSize) -> Bool {
+        // Reserve the close button on the right and the action strip below the badge.
+        let side = statusGap + closeButtonSize.width + statusGap
+        return shouldUseExternalHUD(pinSize: pinSize)
+            || pinSize.width < badgeSize.width + 2 * side
+            || pinSize.height < badgeSize.height + minimumToolbarHeight + 3 * statusGap
     }
 
     init(
@@ -299,6 +308,11 @@ private final class ScreenshotPinState {
     var zoomScale: CGFloat = 1.0
     var opacityValue: CGFloat = 1.0
     var statusBadgeText: String?
+    var statusBadgeSize: CGSize = .zero
+
+    func externalStatus(for pinSize: CGSize) -> Bool {
+        statusBadgeText != nil && ScreenshotPinHUDLayout.shouldUseExternalStatus(pinSize: pinSize, badgeSize: statusBadgeSize)
+    }
 
     var zoomPercent: Int { Int((zoomScale * 100).rounded()) }
     var opacityPercent: Int { Int((opacityValue * 100).rounded()) }
@@ -632,7 +646,7 @@ final class ScreenshotPinWindowController {
     private func syncExternalHUD() {
         let external = usesExternalHUD
         let showControls = external && (state.isHovered || state.isMenuOpen)
-        let showStatus = external && state.statusBadgeText != nil
+        let showStatus = state.externalStatus(for: panel.frame.size)
 
         if !showControls {
             hideExternalPanel(externalToolbarPanel)
@@ -671,12 +685,7 @@ final class ScreenshotPinWindowController {
             if showStatus {
                 ensureExternalStatusPanel()
                 if let statusPanel = externalStatusPanel, let statusHost = externalStatusHost {
-                    let fit = SurfacePanel.fittingSize(
-                        of: makeStatusBadgeHUD(showsLegacyShadow: false),
-                        maxWidth: max(100, visible.width - 32)
-                    )
-                    let statusSize = CGSize(width: max(100, ceil(fit.width) + 8), height: max(32, ceil(fit.height) + 6))
-                    let statusFrame = layout.statusFrame(for: statusSize, pinFrame: panel.frame, visibleFrame: visible)
+                    let statusFrame = layout.statusFrame(for: state.statusBadgeSize, pinFrame: panel.frame, visibleFrame: visible)
                     presentExternalPanel(statusPanel, frame: statusFrame)
                     statusPanel.contentView?.layoutSubtreeIfNeeded()
                     statusHost.layoutSubtreeIfNeeded()
@@ -694,7 +703,7 @@ final class ScreenshotPinWindowController {
             of: makeBottomPillHUD(showsLegacyShadow: false),
             maxWidth: maxWidth
         )
-        return CGSize(width: ceil(fit.width) + 8, height: max(40, ceil(fit.height) + 6))
+        return CGSize(width: ceil(fit.width) + 8, height: max(ScreenshotPinHUDLayout.minimumToolbarHeight, ceil(fit.height) + 6))
     }
 
     private func presentExternalPanel(_ child: NSPanel, frame: CGRect) {
@@ -727,7 +736,8 @@ final class ScreenshotPinWindowController {
     }
 
     private func repositionExternalHUD() {
-        guard usesExternalHUD, (state.isHovered || state.isMenuOpen || state.statusBadgeText != nil) else { return }
+        guard (usesExternalHUD && (state.isHovered || state.isMenuOpen))
+                || state.externalStatus(for: panel.frame.size) else { return }
         syncExternalHUD()
     }
 
@@ -819,6 +829,7 @@ final class ScreenshotPinWindowController {
     }
 
     private func showStatusBadge(_ text: String) {
+        state.statusBadgeSize = SurfacePanel.fittingSize(of: PinStatusLabel(text: text), maxWidth: targetVisibleFrame().width - 16)
         state.statusBadgeText = text
         canvasView.needsLayout = true
         syncExternalHUD()
@@ -1107,13 +1118,11 @@ private final class ScreenshotPinCanvasView: NSView {
         }
 
         if let statusHost {
-            let hasBadge = !externalHUD && state.statusBadgeText != nil
+            let hasBadge = state.statusBadgeText != nil && !state.externalStatus(for: bounds.size)
             statusHost.isHidden = !hasBadge
             if hasBadge {
-                statusHost.layoutSubtreeIfNeeded()
-                let fit = statusHost.fittingSize
-                let width = min(max(0, bounds.width - 20), max(100, fit.width + 8))
-                let height = max(32, fit.height + 6)
+                let width = state.statusBadgeSize.width
+                let height = state.statusBadgeSize.height
                 statusHost.frame = CGRect(
                     x: ((bounds.width - width) / 2).rounded(),
                     y: max(8, bounds.maxY - 8 - height),
@@ -1129,7 +1138,7 @@ private final class ScreenshotPinCanvasView: NSView {
                 bottomPillHost.layoutSubtreeIfNeeded()
                 let fit = bottomPillHost.fittingSize
                 let width = min(bounds.width - 16, ceil(fit.width) + 8)
-                let height = max(40, fit.height + 6)
+                let height = max(ScreenshotPinHUDLayout.minimumToolbarHeight, fit.height + 6)
                 bottomPillHost.frame = CGRect(
                     x: ((bounds.width - width) / 2).rounded(),
                     y: 8,
@@ -1338,19 +1347,23 @@ private struct PinStatusBadgeHUD: View {
 
     var body: some View {
         if let badge = state.statusBadgeText {
-            Text(badge)
-                .font(.system(size: 12.5, weight: .medium, design: .rounded))
-                .foregroundStyle(ThemeColor.kText)
-                .fixedSize()
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .nativeGlassBackground(
-                    in: Capsule(),
-                    followsLiquidGlassSetting: true,
-                    matchesActiveAppearance: true
-                )
+            PinStatusLabel(text: badge)
                 .modifier(ConditionalLegacyFloatingShadow(enabled: showsLegacyShadow, radius: 10, y: 3))
         }
+    }
+}
+
+struct PinStatusLabel: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .textStyle(.resultPrimary)
+            .foregroundStyle(ThemeColor.kText)
+            .fixedSize()
+            .statusToastLayout()
+            .nativeGlassBackground(in: Capsule(style: .circular), followsLiquidGlassSetting: true,
+                                   matchesActiveAppearance: true)
     }
 }
 
