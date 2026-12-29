@@ -1,3 +1,4 @@
+import Adapters
 import AppKit
 import CloudSync
 import Contracts
@@ -987,6 +988,23 @@ enum SettingsInteractionRegression {
         print("PASS \(items.count) search results, \(mounted.count) mounted highlights")
     }
 
+    static func checkSubpageHeader(_ root: NSView) async throws {
+        try await pause(320)
+        guard let window = root.window else { throw Failure("Detached detail pane") }
+        func frame(_ id: String) throws -> CGRect {
+            guard let item = element(id, root) as AnyObject?, let rect = item.accessibilityFrame?()
+            else { throw Failure("Missing " + id) }
+            return window.convertFromScreen(rect)
+        }
+        let back = try frame("settings-subpage-back")
+        let title = try frame("settings-subpage-title")
+        let midY = window.frame.height - back.midY
+        print("BACK \(back) title=\(title) midY=\(midY) delta=\(title.midY - back.midY)")
+        guard back.size == CGSize(width: 32, height: 32), back.minX == 257, midY == 28,
+              title.minX - back.maxX == 10, title.midY == back.midY
+        else { throw Failure("Subpage header alignment") }
+    }
+
     static func subpages(_ app: AppModel, _ root: NSView) async throws {
         let router = app.settingsRouter
         let routes: [(SettingsTab, String, SettingsExtensionRoute)] = [
@@ -1005,8 +1023,8 @@ enum SettingsInteractionRegression {
             try await tab(page, app, root)
             try await click(id, root)
             try await wait(id) { router.extensionPath == [route] }
+            try await checkSubpageHeader(root)
             if let id = controls[route] {
-                try await pause(300)
                 try await checkHeader(id, root)
             }
             if route == .builtInWebSearch {
@@ -1052,14 +1070,30 @@ enum SettingsInteractionRegression {
             print("EDITOR \(id) autosaved")
         }
         try await tab(.dataAndMCP, app, root)
+        let savedFolders = app.settings.notesFolders
+        let sources = app.settings.enabledSources
+        app.settings.enabledSources.remove(.notes)
+        app.settings.notesFolders = [
+            NotesFolder(account: "iCloud", folder: "Notes"),
+            NotesFolder(account: "iCloud", folder: "Recently Deleted"),
+            NotesFolder(account: "On My Mac", folder: "Notes")
+        ]
         try await click("settings-notes-folders", root)
+        try await checkSubpageHeader(root)
+        guard DataAndMCPSettingsView.isRecentlyDeleted("Recently Deleted"),
+              DataAndMCPSettingsView.isRecentlyDeleted("最近删除"),
+              !DataAndMCPSettingsView.isRecentlyDeleted("Work / Recently Deleted"),
+              !DataAndMCPSettingsView.isRecentlyDeleted("Notes")
+        else { throw Failure("Notes folder glyphs") }
         try await click("settings-subpage-back", root)
+        app.settings.notesFolders = savedFolders
+        app.settings.enabledSources = sources
         try await tab(.mcp, app, root)
         try await click("add-external-mcp", root)
         try await click("settings-subpage-back", root)
         try await click("edit-external-mcp-offline", root)
         try await wait("edit external MCP") { router.dataAndMCPPath == [.editExternalMCP(id: "offline")] }
-        try await pause(300)
+        try await checkSubpageHeader(root)
         try await checkHeader("external-mcp-delete", root)
         try await click("settings-subpage-back", root)
         try await click("settings-asky-mcp", root)

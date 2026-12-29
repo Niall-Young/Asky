@@ -118,6 +118,7 @@ struct SettingsPageSearch: View {
 
     private var useNativeLiquidGlass: Bool {
         SurfaceCompatibility.usesNativeGlassControl(
+            followsLiquidGlassSetting: true,
             reduceTransparency: reduceTransparency,
             contrast: contrast
         )
@@ -160,16 +161,16 @@ struct SettingsPageSearch: View {
                         .clipShape(surfaceShape)
                         .glassEffect(expanded ? .regular : .regular.interactive(), in: surfaceShape)
                         .contentShape(.interaction, surfaceShape)
-                        .glassHoverFeedback(in: surfaceShape, illumination: !expanded, legacyOnly: true)
+                        .glassHoverFeedback(in: surfaceShape, illumination: !expanded, legacyOnly: true, followsLiquidGlassSetting: true)
                         .buttonPressScale(isTriggerPressed && !expanded)
                 }
             } else {
                 surfaceContent(size: size)
                     .frame(width: expanded ? fieldWidth : size, height: size, alignment: .leading)
                     .clipShape(surfaceShape)
-                    .nativeGlassBackground(in: surfaceShape)
+                    .nativeGlassBackground(in: surfaceShape, followsLiquidGlassSetting: true, fallbackBorderWidth: 0.75)
                     .contentShape(.interaction, surfaceShape)
-                    .glassHoverFeedback(in: surfaceShape, illumination: !expanded, legacyOnly: true)
+                    .glassHoverFeedback(in: surfaceShape, illumination: !expanded, legacyOnly: true, followsLiquidGlassSetting: true)
                     .buttonPressScale(isTriggerPressed && !expanded)
             }
         }

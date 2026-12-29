@@ -45,7 +45,7 @@ struct AICapabilitiesSettingsView: View {
     @ViewBuilder
     private var directoriesSection: some View {
         Section {
-            SettingsListAddRow(accessibilityLabel: NSLocalizedString("添加技能目录", comment: "")) { chooseDirectory() }
+            SettingsListAddRow(accessibilityLabel: NSLocalizedString("添加技能目录", comment: ""), folderList: true) { chooseDirectory() }
                 .settingsHighlightTarget("skill-directories", router: app.settingsRouter)
             if settings.skillDirectories.isEmpty && loaded {
                 Text(NSLocalizedString("没有技能目录", comment: ""))
@@ -53,8 +53,7 @@ struct AICapabilitiesSettingsView: View {
             }
             ForEach(settings.skillDirectories, id: \.self) { directory in
                 HStack(spacing: 12) {
-                    SettingsListLabel(symbol: "folder", title: directory)
-                        .fileNameLineLimit(1)
+                    SettingsFolderLabel(title: directory)
                         .help(directory)
                     Spacer(minLength: 12)
                     SettingsIconButton(systemImage: "trash") {

@@ -267,7 +267,7 @@ struct SearchExtensionDescriptor: SettingsExtensionDescriptor {
             return AnyView(SettingsEditableListSubpage(
                 title: L10n.text("包含的文件夹"),
                 emptyText: L10n.text("尚未添加搜索目录"),
-                systemImage: "folder",
+                folderList: true,
                 items: $app.settings.fileScopes,
                 onBack: onBack
             ) {

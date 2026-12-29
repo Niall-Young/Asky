@@ -23,17 +23,19 @@ func mcpServerSummary(enabled: Bool, status: ExternalMCPServerStatus, authorizin
 }
 
 struct NotesFoldersHeader: View {
+    var account = ""
+    var showsAction = true
     let connected: Bool
     let loading: Bool
     let action: () -> Void
 
     var body: some View {
-        SettingsListHeader(title: L10n.text("授权的备忘录文件夹")) {
-            if connected {
+        SettingsListHeader(title: account.isEmpty ? L10n.text("授权的备忘录文件夹") : account) {
+            if showsAction && connected {
                 SettingsRefreshButton(isLoading: loading, action: action)
                     .accessibilityLabel(L10n.text("刷新文件夹"))
                     .settingsTrailingIcon()
-            } else {
+            } else if showsAction {
                 SettingsButton(L10n.text("连接"), systemImage: "link", isLoading: loading, action: action)
                     .accessibilityLabel(L10n.text("连接备忘录"))
             }
@@ -318,14 +320,19 @@ struct DataAndMCPSettingsView: View {
             )
         } content: {
             SettingsForm {
-                Section {
-                    if displayedFolders.isEmpty {
+                let groups = Dictionary(grouping: displayedFolders, by: \.account)
+                let accounts = groups.keys.sorted()
+                if accounts.isEmpty {
+                    Section {
                         Text(NSLocalizedString(foldersLoaded ? "未找到文件夹" : "尚未连接备忘录", comment: ""))
                             .foregroundStyle(ThemeColor.kTextSubtle)
+                    } header: {
+                        notesHeader(account: "", showsAction: true)
                     }
-                    let accounts = Array(Set(displayedFolders.map(\.account))).sorted()
-                    ForEach(accounts, id: \.self) { account in
-                        ForEach(displayedFolders.filter { $0.account == account }, id: \.self) { folder in
+                }
+                ForEach(accounts, id: \.self) { account in
+                    Section {
+                        ForEach(groups[account] ?? [], id: \.self) { folder in
                             Toggle(isOn: Binding(
                                 get: { app.settings.notesFolders.contains(folder) },
                                 set: { selected in
@@ -333,29 +340,21 @@ struct DataAndMCPSettingsView: View {
                                     if selected { app.settings.notesFolders.append(folder) }
                                 }
                             )) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack {
-                                        SettingsListLabel(symbol: "folder", title: folder.folder)
-                                        if foldersLoaded && !availableFolders.contains(folder) {
-                                            SettingsStatusBadge(title: NSLocalizedString("未找到", comment: ""),
-                                                                tone: .warning, placement: .inline)
-                                                .fixedSize()
-                                        }
-                                    }
-                                    if !account.isEmpty {
-                                        Text(account)
-                                            .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                                            .foregroundStyle(ThemeColor.kTextSubtlest)
+                                HStack(spacing: 8) {
+                                    SettingsFolderLabel(title: folder.folder, deleted: Self.isRecentlyDeleted(folder.folder))
+                                    if foldersLoaded && !availableFolders.contains(folder) {
+                                        SettingsStatusBadge(title: NSLocalizedString("未找到", comment: ""),
+                                                            tone: .warning, placement: .inline)
+                                            .fixedSize()
                                     }
                                 }
                             }
                             .toggleStyle(.settingsSwitch)
                             .controlSize(.small)
+                            .accessibilityLabel([account, folder.folder].filter { !$0.isEmpty }.joined(separator: " › "))
                         }
-                    }
-                } header: {
-                    NotesFoldersHeader(connected: isNotesConnected, loading: loadingFolders) {
-                        Task { await connectNotes(userInitiated: true) }
+                    } header: {
+                        notesHeader(account: account, showsAction: account == accounts.first)
                     }
                 }
             }
@@ -365,6 +364,19 @@ struct DataAndMCPSettingsView: View {
                 await connectNotes(enableSource: false)
             }
         }
+    }
+
+    // Notes exposes the full folder path but no trash role. Match only root names.
+    static func isRecentlyDeleted(_ name: String) -> Bool {
+        ["recently deleted", "最近删除", "最近刪除", "最近削除した項目", "최근 삭제된 항목",
+         "suppressions récentes", "eliminado recientemente", "apagadas recentemente"].contains(name.lowercased())
+    }
+
+    private func notesHeader(account: String, showsAction: Bool) -> some View {
+        NotesFoldersHeader(account: account, showsAction: showsAction, connected: isNotesConnected, loading: loadingFolders) {
+            Task { await connectNotes(userInitiated: true) }
+        }
+        .lineLimit(1)
     }
 
     static func sourceIcon(_ source: DataSourceID) -> some View {

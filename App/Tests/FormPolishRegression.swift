@@ -1021,7 +1021,7 @@ extension ScriptCommandsRegression {
             dialogs.append(try await snapshot(dialog))
             try await checkHover("cancel-control", cancel, in: launcher, positive: true)
             try await checkHover("form", frame("launcher-back", launcher), in: launcher)
-            try await checkHover("settings", frame("settings-subpage-back", dialog), in: dialog)
+            try await checkHover("settings", frame("settings-subpage-back", dialog), in: dialog, positive: true)
             model.activeForm = nil
             model.setFilter(.scriptSearch, query: "")
             _ = try await snapshot(launcher)

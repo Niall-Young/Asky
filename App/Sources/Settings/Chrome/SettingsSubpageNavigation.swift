@@ -358,9 +358,9 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
                         .foregroundStyle(ThemeColor.kIconSubtle)
                 }
             }
-            .frame(width: SettingsMetrics.controlHeight, height: SettingsMetrics.controlHeight)
+            .settingsHeaderCircle()
         }
-        .buttonStyle(GlassCircleButtonStyle())
+        .buttonStyle(.pressScale)
     }
 
     @ViewBuilder private var headerSlot: some View {
@@ -408,6 +408,16 @@ private struct SettingsCompactModuleTitle: View {
     }
 }
 
+extension View {
+    func settingsHeaderCircle() -> some View {
+        frame(width: SettingsMetrics.controlHeight, height: SettingsMetrics.controlHeight)
+            .nativeGlassBackground(in: Circle(), interactive: true, clear: false,
+                                   followsLiquidGlassSetting: true, fallbackBorderWidth: 0.75)
+            .contentShape(Circle())
+            .glassHoverFeedback(in: Circle(), legacyOnly: true, followsLiquidGlassSetting: true)
+    }
+}
+
 /// Drill-down titles and navigation actions stay pinned as the subpage slides in.
 struct SettingsSubpageHeader: View {
     let title: String
@@ -437,10 +447,9 @@ struct SettingsSubpageHeader: View {
 
             HStack(spacing: 10) {
                 Button(action: onBack) {
-                    Image(nsImage: MingCute.image("chevron.left", size: 12))
+                    Image(mingCute: "chevron.left", size: 18)
                         .foregroundStyle(ThemeColor.kText)
-                        .frame(width: 26, height: 26)
-                        .contentShape(Rectangle())
+                        .settingsHeaderCircle()
                 }
                 .buttonStyle(.pressScale)
                 .help(NSLocalizedString("返回", comment: ""))
@@ -451,6 +460,7 @@ struct SettingsSubpageHeader: View {
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(ThemeColor.kText)
                     .lineLimit(1)
+                    .accessibilityIdentifier("settings-subpage-title")
 
                 Spacer(minLength: 12)
 
@@ -459,7 +469,7 @@ struct SettingsSubpageHeader: View {
                         .disabled(trailingAction.isDisabled)
                 }
             }
-            .padding(.leading, 16)
+            .padding(.leading, SettingsMetrics.contentHorizontalPadding)
         }
         .onAppear { chrome?.pushTitle(id: titleEntryID, title: title, depth: subpageDepth) }
         .onChange(of: title) { _, newTitle in chrome?.updateTitle(id: titleEntryID, title: newTitle, depth: subpageDepth) }

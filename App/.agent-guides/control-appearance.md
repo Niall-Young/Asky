@@ -2,7 +2,7 @@
 description: Use when styling back buttons, date and time pickers, Settings headers, rows and inputs, status HUDs and toasts, shortcut keycaps, Launcher answer cards, search bars, browser empty states, scrolling viewports, three-part headers and footers, two-column detail panes, link results, form layouts and checkboxes, labeled buttons, AI chat cards and composer slots, the chat avatar badge, or the user-selected brand color.
 ---
 
-Back chevrons keep their rectangular hit area and accessibility label. Hover must leave every pixel unchanged. Keep hover feedback on ordinary actions such as Cancel and Save.
+Keep the compact Launcher back chevron unbacked with a rectangular hit area and no hover change. Settings subpage headers use the 32 pt circular Liquid Glass control with local hover and a 0.75 pt fallback rim. Keep onboarding’s 38 pt circular glass back button. Preserve accessibility labels on all three (E14). Keep hover feedback on ordinary actions such as Cancel and Save.
 
 When a Launcher search bar has a back button, keep it as the only leading control. Omit the command icon and its space so search text aligns with result titles.
 
@@ -44,7 +44,9 @@ Keep ordinary Settings toggles and configuration labels text-only. Preserve icon
 
 Keep the Settings window top edge fixed when restoring its standard height with the green button.
 
-In Settings lists, use `SettingsListGlyph` for leading monochrome icons, including add actions. Apply `.settingsListIcon()` to command artwork. Use `SettingsMetrics.listIconSpacing` between the icon and title so add rows and items share the same alignment.
+Group Notes folders by account in section headers. Use `SettingsFolderLabel` for Notes, file search and skill directories, with a 28 pt tile and a 10 pt gap on a single 56 pt row. Align add actions with directory titles.
+
+In Settings lists, use `SettingsListGlyph` for leading monochrome icons, including add actions. Apply `.settingsListIcon()` to command artwork. Outside folder lists, use `SettingsMetrics.listIconSpacing` between the icon and title so add rows and items share the same alignment.
 
 Align the trailing edge of each 16 pt icon slot with the card divider. Center chevrons in that slot and apply `.settingsTrailingIcon()` to the last action so its 28 pt hit area leaves the slot centered. Keep alias and shortcut prompts on the same baseline with `SettingsCommandPrompt`. Verify both alignments with `ASKY_INTERACTION_GROUP=precision python3 App/Tests/run-settings-regression.py --settings-interactions`.
 

@@ -222,6 +222,63 @@ struct SettingsListLabel: View {
     }
 }
 
+/// Directory records share a larger artwork slot than ordinary list actions.
+struct SettingsFolderLabel: View {
+    let title: String
+    var deleted = false
+    static let size: CGFloat = 28
+    static let spacing: CGFloat = 10
+
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        SettingsIconLabel(spacing: Self.spacing) {
+            let tile = RoundedRectangle(cornerRadius: 8, style: .continuous)
+            let ink = ThemeColor.kIcon.color(for: scheme)
+            ZStack {
+                tile.fill(ink.opacity(scheme == .dark ? 0.075 : 0.045))
+                tile.strokeBorder(ink.opacity(0.09), lineWidth: 0.5)
+                if deleted {
+                    Image(systemName: "trash.fill")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(ThemeColor.kIconSubtle.color(for: scheme).gradient)
+                } else {
+                    folder
+                }
+            }
+            .frame(width: Self.size, height: Self.size)
+            .accessibilityHidden(true)
+            Text(title)
+                .fileNameLineLimit(1)
+                .settingsRowTitle()
+        }
+    }
+
+    /// A recessed tab and paper edge behind the curved front cover.
+    private var folder: some View {
+        let tint = ToolIconPalette.cyan
+        return ZStack(alignment: .bottom) {
+            RoundedRectangle(cornerRadius: 1.5)
+                .fill(tint)
+                .frame(width: 8, height: 6)
+                .frame(width: 16, height: 13, alignment: .topLeading)
+            RoundedRectangle(cornerRadius: 2)
+                .fill(tint)
+                .frame(width: 16, height: 11)
+            RoundedRectangle(cornerRadius: 1)
+                .fill(.white.opacity(0.9))
+                .frame(width: 14, height: 10)
+            RoundedRectangle(cornerRadius: 2)
+                .fill(tint.gradient)
+                .frame(width: 16, height: 9)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(.linearGradient(colors: [.white.opacity(0.36), .clear], startPoint: .top, endPoint: .bottom))
+                }
+        }
+    }
+}
+
 /// Standard title + optional wrapped subtitle used consistently across toggles, pickers, and navigation rows.
 struct SettingsRowLabel: View {
     let title: String

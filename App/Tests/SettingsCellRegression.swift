@@ -242,7 +242,8 @@ enum SettingsCellRegression {
             try await assertHeights(app, scheme)
             try await assertFeedbackLayout(app, scheme)
             func capture(_ name: String, title label: String, _ row: some View,
-                         iconSize: CGFloat = SettingsMetrics.listIconSize, rowWidth: CGFloat = width) async throws {
+                         iconSize: CGFloat = SettingsMetrics.listIconSize, spacing: CGFloat = SettingsMetrics.listIconSpacing,
+                         rowWidth: CGFloat = width) async throws {
                 let bitmap = try await snapshot("icon-\(name)", scheme, row
                     .font(.system(size: SettingsMetrics.rowTitleSize))
                     .foregroundStyle(ThemeColor.kText)
@@ -260,7 +261,7 @@ enum SettingsCellRegression {
                     .frame(width: 120, height: 60, alignment: .leading)
                     .padding(.horizontal, 12))
                 let start = Int((12 + SettingsMetrics.rowHorizontalPadding) * 2)
-                let title = start + Int((iconSize + SettingsMetrics.listIconSpacing) * 2)
+                let title = start + Int((iconSize + spacing) * 2)
                 func inkRows(_ bitmap: NSBitmapImageRep, _ range: Range<Int>) -> [Int] {
                     let background = bitmap.colorAt(x: range.lowerBound - 8, y: bitmap.pixelsHigh / 2)!
                     return (32..<(bitmap.pixelsHigh - 32)).filter { y in
@@ -288,6 +289,14 @@ enum SettingsCellRegression {
                     precondition(text.last! - first > referenceBottom - referenceTop + 20, "Title must wrap")
                 }
             }
+            for name in ["Notes", "Recently Deleted"] {
+                let deleted = DataAndMCPSettingsView.isRecentlyDeleted(name)
+                let row = Toggle(isOn: .constant(true)) { SettingsFolderLabel(title: name, deleted: deleted) }
+                try await capture(deleted ? "deleted" : "folder", title: name, row, iconSize: 28, spacing: 10)
+            }
+            let directory = SettingsFolderLabel(title: String(repeating: "Long folder name / ", count: 20))
+            let directoryImage = try await snapshot(nil, scheme, directory.settingsCardRow().frame(width: 260))
+            precondition(directoryImage.pixelsHigh == 112, "Folder paths must stay on a single 56 pt row")
             try await capture("now-playing", title: L10n.text("正在播放小组件", table: .systemActions),
                 SystemActionsNowPlayingToggle(isOn: .constant(true)))
             try await capture("backup", title: BackupSection.commands.title,
