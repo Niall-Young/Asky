@@ -179,7 +179,7 @@ struct SettingsSidebar: View {
             searchFocused = false
             select()
         } label: {
-            SettingsIconLabel(spacing: 9) {
+            SettingsIconLabel(spacing: SettingsMetrics.sidebarIconSpacing) {
                 SettingsSidebarIcon(tab: icon)
                 Text(title)
                     .settingsRowTitle()
