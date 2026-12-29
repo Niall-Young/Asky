@@ -221,7 +221,7 @@ private enum PluginSettingsRegression {
                         "Page redirect")
         }
         let links = CommandLinkDispatcher(app: app, model: model, launcher: LauncherController(model: model),
-                                          performWindowCommand: { _ in })
+                                          performWindowCommand: { _ in .pending })
         for id in ["", "fixture", "missing", "removed-during-open"] {
             app.webSearchBrowserID = id
             for command in KeywordCommand.builtIn {
@@ -389,7 +389,7 @@ private enum PluginSettingsRegression {
         ], chromeBookmarkAccessAllowed: true)
         app.onChromeConfigurationChange = { [weak launcher] in launcher?.chromeConfigurationChanged() }
         let links = CommandLinkDispatcher(app: app, model: launcher, launcher: LauncherController(model: launcher),
-                                          performWindowCommand: { _ in })
+                                          performWindowCommand: { _ in .pending })
         let instance = MCPInstance(name: "Fixture", enabled: true, readOnly: false, sources: [.chrome])
         try MCPInstanceStore(app.store).save(instance, credentialHash: "fixture")
         await app.tools.register(ChromeListTabsTool())

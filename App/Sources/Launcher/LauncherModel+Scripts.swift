@@ -71,7 +71,8 @@ extension AppModel {
 
     /// Desktop executions outlive the launcher. History and preview reruns have their own inline activities.
     @discardableResult
-    func runScript(_ command: ScriptCommand, argument: String? = nil, completion: (() -> Void)? = nil) -> Bool {
+    func runScript(_ command: ScriptCommand, argument: String? = nil, completion: (() -> Void)? = nil,
+                   onResult: ((OpenRouteOutcome) -> Void)? = nil) -> Bool {
         let key = ScriptInvocation(id: command.id, argument: argument)
         guard desktopScripts[key] == nil else { return false }
         let activity = ScriptActivity()
@@ -84,6 +85,7 @@ extension AppModel {
             defer {
                 WindowRoomHUD.shared.dismissLoading(token: token)
                 completion?()
+                onResult?(run.record.succeeded ? .completed : .failed(run.panelText))
             }
             let presentation: ScriptPresentation
             switch run.result {
@@ -214,8 +216,10 @@ extension LauncherModel {
         }
     }
 
-    func runDesktopScript(_ item: ScriptCommand, argument: String? = nil) {
-        guard app.runScript(item, argument: argument), isPresented else { return }
+    func runDesktopScript(_ item: ScriptCommand, argument: String? = nil,
+                          onResult: ((OpenRouteOutcome) -> Void)? = nil) {
+        guard app.runScript(item, argument: argument, onResult: onResult) else { onResult?(.busy); return }
+        guard isPresented else { return }
         (onHidePreservingState ?? onHide)()
         if filter == .scriptSearch, scriptScope == item { leaveCommand() }
     }

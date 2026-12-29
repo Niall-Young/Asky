@@ -21,6 +21,14 @@ public enum ScriptTool: String, Sendable {
 public struct AdapterOutput: Sendable, Hashable {
     public var output: JSONValue
     public var targets: [TargetRef]
+    package var routeOutcome: OpenRouteOutcome?
+    package init(route outcome: OpenRouteOutcome, url: String?, enabled: AskyFeature? = nil) {
+        routeOutcome = outcome
+        output = outcome.receipt(url: url, inChat: ToolAccess.inChat, enabled: enabled)
+        if let url, outcome.succeeded { targets = [TargetRef(kind: "asky-route", identifier: url)] }
+        else { targets = [] }
+    }
+
     public init(output: JSONValue, targets: [TargetRef] = []) {
         self.output = output
         self.targets = targets
@@ -88,12 +96,45 @@ public enum ApprovalMode: String, Sendable, Codable, CaseIterable {
 public struct PolicySnapshot: Sendable {
     public var enabledSources: Set<DataSourceID>
     public var mcpInstances: [String: MCPInstance]
+    public var disabledFeatures: Set<AskyFeature>
     public var approvalMode: ApprovalMode
     public init(enabledSources: Set<DataSourceID>, mcpInstances: [String: MCPInstance] = [:],
-                approvalMode: ApprovalMode = .autoReview) {
-        self.enabledSources = enabledSources
+                approvalMode: ApprovalMode = .autoReview, disabledFeatures: Set<AskyFeature> = []) {
+        self.disabledFeatures = disabledFeatures
+        self.enabledSources = enabledSources.subtracting(disabledFeatures.compactMap(\.source))
         self.mcpInstances = mcpInstances
         self.approvalMode = approvalMode
+    }
+}
+
+/// Multi-source adapters must check the current policy for each read, including after suspension.
+public enum ToolAccess {
+    @TaskLocal package static var policy: (@Sendable () -> PolicySnapshot)?
+    @TaskLocal package static var origin: CallerOrigin?
+    @TaskLocal package static var approvedFeatureRequest: ActionRequest?
+    @TaskLocal package static var approvedDestination: String?
+
+    public static var confirmedFeatureURL: String? {
+        guard inChat, approvedFeatureRequest != nil else { return nil }
+        return approvedDestination
+    }
+
+    public static var inChat: Bool {
+        if case .agent = origin { return true }
+        return false
+    }
+
+    public static func denial(for source: DataSourceID?, feature: AskyFeature? = nil) -> OpenRouteOutcome? {
+        guard let snapshot = policy?() else { return nil }
+        if let feature, snapshot.disabledFeatures.contains(feature) { return .featureDisabled(feature) }
+        guard let source else { return nil }
+        if !snapshot.enabledSources.contains(source) { return .sourceDisabled(source) }
+        if case .mcp(let id) = origin {
+            guard let instance = snapshot.mcpInstances[id], instance.enabled, instance.sources.contains(source) else {
+                return .sourceDisabled(source)
+            }
+        }
+        return nil
     }
 }
 
@@ -172,6 +213,13 @@ public actor ToolService {
             .sorted { $0.name < $1.name }
     }
 
+    package func resourceSnapshot(for origin: CallerOrigin,
+                                  read: @Sendable () async -> JSONValue) async -> JSONValue {
+        await ToolAccess.$policy.withValue(policy) {
+            await ToolAccess.$origin.withValue(origin) { await read() }
+        }
+    }
+
     /// Evaluates whether an external MCP caller may read a resource belonging to `source`.
     public func isSourceAllowed(_ source: DataSourceID, for origin: CallerOrigin) -> Bool {
         let p = policy()
@@ -206,7 +254,9 @@ public actor ToolService {
             if let result = prior.result, prior.status != .awaitingConfirmation { return result }
         }
         let task = Task {
-            let result = await self.process(request)
+            let result = await ToolAccess.$policy.withValue(policy) {
+                await ToolAccess.$origin.withValue(request.origin) { await self.process(request) }
+            }
             ToolExecutionProgress.current?.finished(result)
             return result
         }
@@ -299,13 +349,14 @@ public actor ToolService {
         let alreadyApprovedForSession = sessionKey.map { sessionApprovedTools.contains($0) } ?? false
 
         let confirmScript = ScriptTool.requiresApproval(def.name)
+        let freshApproval = confirmScript || def.name == AskyFeature.enableTool
         let requiresMemoryRequest = def.source == .memory && def.effect == .write
-        if !confirmScript && def.confirmation != .never && request.intent == .aiSuggested &&
+        if !freshApproval && def.confirmation != .never && request.intent == .aiSuggested &&
             (requiresMemoryRequest || (!fullAccess && !alreadyApprovedForSession)) {
             return ExecutionResult(requestID: request.requestID, status: .suggestion, confirmation: confirmation)
         }
 
-        if confirmScript || (!fullAccess && !alreadyApprovedForSession && needsConfirmation(def, request)) {
+        if freshApproval || (!fullAccess && !alreadyApprovedForSession && needsConfirmation(def, request)) {
             if Task.isCancelled { return failure(request, CancellationError()) }
             persist(request, status: .awaitingConfirmation, result: nil)
             let decision = await requestConfirmation(confirmation, sessionKey: sessionKey)
@@ -327,6 +378,11 @@ public actor ToolService {
                                                        confirmation: confirmation))
             }
         }
+        if def.name == AskyFeature.enableTool {
+            return await ToolAccess.$approvedFeatureRequest.withValue(request) {
+                await runWrite(adapter, request)
+            }
+        }
         if confirmScript {
             return await ScriptTool.$approvedPreview.withValue(preview) {
                 await runWrite(adapter, request)
@@ -337,7 +393,7 @@ public actor ToolService {
 
     private nonisolated static func sessionApprovalKey(for def: ToolDefinition, origin: CallerOrigin) -> SessionApprovalKey? {
         guard case .agent(let sessionID) = origin,
-              !ScriptTool.requiresApproval(def.name), def.writeKind != .delete, def.name != AICapabilityManager.skillRunToolName else { return nil }
+              def.name != AskyFeature.enableTool, !ScriptTool.requiresApproval(def.name), def.writeKind != .delete, def.name != AICapabilityManager.skillRunToolName else { return nil }
         return SessionApprovalKey(sessionID: sessionID, toolName: def.name)
     }
 
@@ -505,7 +561,7 @@ public actor ToolService {
                 }
             }
             let readback = await adapter.readback(request.arguments, output: out, requestID: request.requestID)
-            let status: ExecutionStatus = readback == nil ? .pendingVerification : .completed
+            let status = out.routeOutcome?.executionStatus ?? (readback == nil ? ExecutionStatus.pendingVerification : .completed)
             return record(request, ExecutionResult(requestID: request.requestID, status: status, targets: out.targets,
                                                    output: out.output, readback: readback))
         } catch let e as ToolError where e.code == .timeout {
@@ -537,7 +593,7 @@ public actor ToolService {
             if case .agent = origin { return nil }
             return ToolError(.notExposed, CoreLocalization.text("该工具不向 AI 以外的调用方开放"))
         }
-        if ScriptTool(rawValue: def.name) != nil {
+        if def.name == AskyFeature.enableTool || ScriptTool(rawValue: def.name) != nil {
             guard case .agent = origin else {
                 return ToolError(.notExposed, CoreLocalization.text("该工具不向 AI 以外的调用方开放"))
             }
@@ -559,6 +615,10 @@ public actor ToolService {
             if case .launcher = origin {
                 return ToolError(.notExposed, CoreLocalization.text("该工具不向 AI 以外的调用方开放"))
             }
+        }
+        if let feature = p.disabledFeatures.first(where: { $0.source == def.source }) {
+            let inChat = if case .agent = origin { true } else { false }
+            return ToolError(.sourceDisabled, feature.disabledMessage(inChat: inChat))
         }
         guard p.enabledSources.contains(def.source) else {
             return ToolError(.sourceDisabled, CoreLocalization.format("数据源未启用：%@", String(describing: def.source.rawValue)))

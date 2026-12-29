@@ -38,6 +38,7 @@ private enum LauncherDeepLinkRegression {
         store.setCodableSetting("plugins.installed", [plugin])
         let app = try AppModel(root: root)
         precondition(app.keychain.isIsolated)
+        try await featureGate(app)
         for feature in BuiltInSearchFeature.allCases { app.preferences[keyPath: feature.enabledKey] = true }
         app.preferences.contactsEnabled = true
         app.preferences.disabledSearchCommands = []
@@ -108,6 +109,125 @@ private enum LauncherDeepLinkRegression {
         return find(root)
     }
 
+    static func featureGate(_ app: AppModel) async throws {
+        await app.native.register(into: app.tools, memory: nil)
+        let model = LauncherModel(app: app, searchProviders: [])
+        let controller = LauncherController(model: model)
+        let window = NotepadWindowController(app: app)
+        var presented = 0
+        window.offscreenPresentation = { panel in
+            guard NSApp.activationPolicy() == .prohibited, !NSApp.isActive, panel.contentView != nil else { return false }
+            panel.alphaValue = 0
+            panel.ignoresMouseEvents = true
+            panel.level = .normal
+            panel.setFrameOrigin(NSPoint(x: -100_000, y: -100_000))
+            panel.contentView?.layoutSubtreeIfNeeded()
+            panel.orderBack(nil)
+            presented += 1
+            return panel.isVisible && !panel.isKeyWindow && !NSApp.isActive
+        }
+        let dispatcher = CommandLinkDispatcher(app: app, model: model, launcher: controller,
+            openNotepad: { command in await window.openFromRoute(create: command == .create) },
+            performWindowCommand: { _ in preconditionFailure() })
+        app.onOpenRouteFromTool = { raw in
+            let route = try? AskyURLRoute.parse(raw).get()
+            guard let route else { return .notFound }
+            if let block = dispatcher.denial(route) { return block }
+            if case .note(let id) = route { return await window.openFromRoute(id: id) }
+            guard let link = route.commandLink else { return .notFound }
+            return await dispatcher.open(link)
+        }
+        defer { app.onOpenRouteFromTool = nil }
+        let origin = CallerOrigin.agent(sessionID: "offscreen")
+        func call(_ name: String, _ args: JSONValue) async -> ExecutionResult {
+            await app.tools.submit(.init(tool: name, arguments: args, origin: origin, intent: .explicitRequest))
+        }
+        let note = try app.notepadModel.store.createNote(content: "private-marker")
+        let url = "asky://note/" + note.id
+        app.preferences.notepadEnabled = false
+        app.preferences.contactsEnabled = false
+        let disabled: [JSONValue] = [["target": "notepad"], ["url": "asky://command/notepad"], ["url": .string(url)]]
+        for args in disabled {
+            let response = await call("asky_open", args)
+            try check(response.output?["status"] == "featureDisabled" && response.output?["opened"] == false, "disabled open")
+        }
+        for tool in ["notepad_list", "notepad_read", "notepad_create", "notepad_append", "notepad_update", "notepad_delete", "contacts_search"] {
+            let response = await call(tool, ["id": .string(note.id), "content": "mutated"])
+            try check(response.error?.code == .sourceDisabled, tool)
+        }
+        try check(await call("asky_search", ["query": "private-marker"]).output?["results"] == .array([]), "filtered default")
+        try check(await call("asky_search", ["query": "private-marker", "scopes": ["notepad"]]).error?.code == .sourceDisabled, "explicit scope")
+        let approval: JSONValue = ["feature": "notepad", "thenOpenTarget": "notepad"]
+        for decision in [ConfirmationDecision.rejected, .approved] {
+            let task = Task { await call(AskyFeature.enableTool, approval) }
+            defer { task.cancel() }
+            for _ in 0..<200 where app.confirmations.queue.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            guard let pending = app.confirmations.queue.first else { throw CocoaError(.coderValueNotFound) }
+            try check(!app.preferences.notepadEnabled && presented == 0, "no mutation before consent")
+            try check(!ConfirmationCenter.allowsSessionApproval(for: pending.request), "one-shot approval")
+            try check(pending.request.changes == ["asky://command/notepad"], "approval target")
+            app.confirmations.resolve(pending.id, decision: decision)
+            let result = await task.value
+            let saved = app.store.codableSetting(SettingsPreferences.key, as: SettingsPreferences.self)
+            try check(saved?.notepadEnabled == (decision == .approved), "persistence")
+            if decision == .approved {
+                try check(result.output?["opened"] == true && presented == 1 && window.isVisible, "offscreen notepad")
+            } else {
+                try check(result.error?.code == .userRejected && presented == 0, "rejection")
+            }
+        }
+        try check(await call("asky_open", ["url": .string(url)]).output?["opened"] == true, "open exact note")
+        try check(window.model.selectedNoteID == note.id && presented == 2, "selected note")
+        window.preparePanelForTesting().orderOut(nil)
+        window.offscreenPresentation = nil
+        try check(await call("asky_open", ["target": "notepad"]).output?["opened"] == false, "blocked presentation")
+        app.settings.enabledSources.insert(.clipboard)
+        app.preferences.disabledSearchCommands = ["notepad", "windows", "clipboard"]
+        for args: JSONValue in [["target": "notepad"], ["url": .string(url)], ["target": "windows"], ["target": "clipboard"]] {
+            try check(await call("asky_open", args).output?["status"] == "commandDisabled", "individual command")
+        }
+        app.preferences.systemActionsEnabled = true
+        app.preferences.disabledSystemActions = Set(SystemActionCatalog.all.map { $0.id.rawValue })
+        for item in SystemActionCatalog.all {
+            let link = AskyCommandLink(.systemAction, item.id.rawValue)
+            try check(dispatcher.denial(.command(link)) == .commandDisabled(link.id, settingsTab: "systemActions"), link.id)
+        }
+        app.preferences.disabledSystemActions = []
+        app.preferences.systemSettingsEnabled = true
+        app.preferences.disabledSystemSettings = Set(SystemSettingCatalog.all.map { $0.id.rawValue })
+        for item in SystemSettingCatalog.all {
+            let link = AskyCommandLink(.systemSetting, item.id.rawValue)
+            try check(dispatcher.denial(.command(link)) == .commandDisabled(link.id, settingsTab: "systemSettings"), link.id)
+        }
+        app.preferences.disabledSystemSettings = []
+        app.preferences.windowManagementEnabled = true
+        app.preferences.disabledWindowCommands = Set(WindowTilingCatalog.all.map { $0.id.rawValue })
+        for item in WindowTilingCatalog.all {
+            let link = AskyCommandLink(.windowCommand, item.id.rawValue)
+            try check(dispatcher.denial(.command(link)) == .commandDisabled(link.id, settingsTab: "windows"), link.id)
+        }
+        for feature in AskyFeature.allCases { app.preferences[keyPath: feature.enabledKey] = true }
+        app.preferences.disabledSearchCommands = Set(AppModel.searchCommands.map { $0.0 })
+        for (id, _, _) in AppModel.searchCommands {
+            guard case .commandDisabled(let command, _) = dispatcher.denial(.command(.init(.command, id))) else {
+                throw NSError(domain: "Disabled command " + id, code: 1)
+            }
+            try check(command == id, id)
+        }
+        for command in KeywordCommand.builtIn {
+            app.preferences.disabledBuiltInCommands.insert(command.keyword)
+            let link = AskyCommandLink(.command, command.keyword)
+            try check(dispatcher.denial(.command(link)) == .commandDisabled(command.keyword, settingsTab: "builtIn"), link.id)
+        }
+        for id in ["quit-asky", "terminal-entry"] {
+            let command = await dispatcher.resolve(.init(.command, id))
+            try check(command != nil, id)
+            try check(await dispatcher.resolve(.init(.command, id, query: "ignored")) == nil, id)
+        }
+        try check(presented == 2 && !window.isVisible && Keychain.systemOperationCount == 0, "isolation")
+        print("PASS feature gates, inline approval, persistence, offscreen presentation and zero system Keychain operations")
+    }
+
     static func catalog(_ app: AppModel) async throws {
         var opened = [URL]()
         let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: true,
@@ -130,7 +250,7 @@ private enum LauncherDeepLinkRegression {
                                           title: "Alex", actions: [.open], score: 1)
                 result.contact = .init(phones: [], emails: [], thumbnailImageData: nil)
                 return result
-            }, shortcutNames: { ["Morning", "A/B + 中文"] }, performWindowCommand: { delivered = $0.rawValue })
+            }, shortcutNames: { ["Morning", "A/B + 中文"] }, performWindowCommand: { delivered = $0.rawValue; return .completed })
         let panel = LauncherPanel()
         panel.setContentSize(NSSize(width: 350, height: 560))
         panel.onActionKey = { model.handleActionKey($0) }
@@ -208,7 +328,7 @@ private enum LauncherDeepLinkRegression {
                 )) {
                     delivered = nil
                     let approved = try await dispatcher.authorizedCommand(link, grants: grants) { _, _, _ in .alertSecondButtonReturn }
-                    approved?.run()
+                    await approved?.run()
                     try check(delivered == link.id, "delivery \(label)")
                     executed += 1
                 }
@@ -314,13 +434,13 @@ private enum LauncherDeepLinkRegression {
         let create = AskyCommandLink(.command, "script-create")
         app.onOpenLauncherForm = { model.activeForm = $0 }
         guard let resolved = await dispatcher.resolve(create) else { throw CocoaError(.coderInvalidValue) }
-        resolved.run()
+        await resolved.run()
         guard case .script(let form) = model.activeForm else { throw CocoaError(.coderValueNotFound) }
         try check(form.direct && form.original == nil, "direct script creation")
         model.closeForm()
         app.preferences.disabledSearchCommands.insert(create.id)
         try check(await dispatcher.resolve(create) == nil, "disabled script creation")
-        resolved.run()
+        await resolved.run()
         try check(model.activeForm == nil, "stale create route")
         app.preferences.disabledSearchCommands.remove(create.id)
         try check(await dispatcher.resolve(.init(.command, "script-create", query: "echo ignored")) == nil, "create query")
@@ -401,7 +521,7 @@ private enum LauncherDeepLinkRegression {
         let denied = try await dispatcher.authorizedCommand(appLink, grants: grants) { _, _, _ in .alertFirstButtonReturn }
         try check(denied == nil && opened.isEmpty, "cancelled app")
         let allowed = try await dispatcher.authorizedCommand(appLink, grants: grants) { _, _, _ in .alertSecondButtonReturn }
-        allowed?.run()
+        await allowed?.run()
         for _ in 0..<50 where opened.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         try check(opened.first?.path == "/System/Applications/Calculator.app" && grants.labels.isEmpty, "once-only app")
         do {

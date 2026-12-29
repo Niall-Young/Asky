@@ -30,22 +30,23 @@ final class ScreenshotPinManager {
         self.makeCallbacks = makeCallbacks
     }
 
+    @discardableResult
     func pin(image: CGImage, initialScreenRect: CGRect? = nil, label: String? = nil,
-             artwork: ScreenshotArtwork? = nil, scaleFactor: CGFloat = 1) {
-        guard image.width > 0, image.height > 0 else { return }
-        Task { [weak self, generation] in
-            guard self?.generation == generation else { return }
+             artwork: ScreenshotArtwork? = nil, scaleFactor: CGFloat = 1) -> Task<Bool, Never>? {
+        guard image.width > 0, image.height > 0 else { return nil }
+        return Task { [weak self, generation] in
+            guard self?.generation == generation else { return false }
             let trimmed = artwork == nil ? await Task.detached(priority: .userInitiated) {
                 ScreenshotImageEncoder.trimmingTransparentPadding(image)
             }.value : image
-            guard self?.generation == generation else { return }
-            self?.show(trimmed, initialScreenRect: initialScreenRect, label: label,
-                       artwork: artwork, scaleFactor: scaleFactor)
+            guard self?.generation == generation else { return false }
+            return self?.show(trimmed, initialScreenRect: initialScreenRect, label: label,
+                       artwork: artwork, scaleFactor: scaleFactor) ?? false
         }
     }
 
     private func show(_ trimmed: CGImage, initialScreenRect: CGRect?, label: String?,
-                      artwork: ScreenshotArtwork?, scaleFactor: CGFloat) {
+                      artwork: ScreenshotArtwork?, scaleFactor: CGFloat) -> Bool {
         let id = UUID()
         let controller = ScreenshotPinWindowController(
             id: id,
@@ -65,6 +66,7 @@ final class ScreenshotPinManager {
         )
         controllers[id] = controller
         controller.show()
+        return controller.isVisible
     }
 
     func closeAll() {
@@ -387,6 +389,7 @@ final class ScreenshotPinWindowController {
     private weak var opacityMenu: NSMenu?
     var opacity: CGFloat { state.opacityValue }
     var zoomPercent: Int { state.zoomPercent }
+    var isVisible: Bool { panel.isVisible }
     private let panel: ScreenshotPinPanel
     private let canvasView: ScreenshotPinCanvasView
     private(set) var externalToolbarPanel: NSPanel?

@@ -568,6 +568,15 @@ private struct Fixture {
         }
         #expect(deniedMem != nil)
 
+        let status = try await f.gateway.readResource(credential: cred, uri: "asky://status").get()
+        #expect(status.text.contains("notepadNotes"))
+        #expect(!status.text.contains("snippets"))
+        inst.sources.removeAll { $0 == .notepad }
+        try MCPInstanceStore(f.store).update(inst)
+        let limited = try await f.gateway.readResource(credential: cred, uri: "asky://status").get()
+        #expect(!limited.text.contains("notepadNotes"))
+        inst.sources.append(.notepad)
+
         // Enabling memory exposes the memory index resource immediately.
         inst.sources.append(.memory)
         try MCPInstanceStore(f.store).update(inst)

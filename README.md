@@ -40,6 +40,7 @@ Search, clipboard, and AI in one native macOS launcher.
 连接本机 CLI（Codex、Claude Code、Cursor、OpenCode 2）或兼容 OpenAI 的模型服务，拖入截图、PDF 或关联当前应用窗口即可结合上下文对话。
 
 - **单窗并行与调研**：同一窗口最多并行 3 路独立流式对话，支持随时补充转向、内联表单接续，以及免额外密钥的并行联网调研（最多 4 路只读子任务）。
+- 记事本等功能尚未启用时，你可以**在对话内确认开启**，让内置助手随即打开它。每次开启都需要确认。外部 MCP 客户端无法开启功能，macOS 权限仍需单独授权。
 - **记忆与人设**：在「设置 › 智能体」编辑 `SOUL.md`（人设）和 `MEMORY.md`（记忆），支持跨语言检索长期记忆、本机月志与允许引用的过往对话。
 - **结构化结果与跨应用联动**：原生矢量 Mermaid 图表（支持缩放与导出 PNG）、表格导出 CSV、改动逐行对比，回复可保存为 Skill 或移交编程助手；支持全局「快速操作」划词处理，并可联动 Apple 日历、提醒事项、备忘录、通讯录、地图与信息。
 
@@ -181,6 +182,7 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 Connect local CLIs (Codex, Claude Code, Cursor, OpenCode 2) or any OpenAI-compatible provider. Drop in screenshots or PDFs, or link the active window so the assistant answers with full context.
 
 - **Parallel tasks & web research**: Stream up to three independent tasks in one window with mid-run steering and inline forms, plus keyless parallel web research (up to four read-only sub-tasks).
+- You can **enable features in chat** and have the built-in assistant open them immediately. Each activation requires your approval. External MCP clients cannot enable features. macOS permissions require separate consent.
 - **Memory & persona**: Edit `SOUL.md` (Persona) and `MEMORY.md` (Memory) under **Settings › Agent**, with cross-language recall across long-term memory, local monthly journals, and opted-in chats.
 - **Reusable outputs & cross-app actions**: Zoom native vector Mermaid diagrams and export PNGs, copy or export CSV tables, inspect line diffs, and save replies as Skills or hand them off to a coding assistant. Use global Quick Actions on selected text and integrate with Apple Calendar, Reminders, Notes, Contacts, Maps, and Messages.
 

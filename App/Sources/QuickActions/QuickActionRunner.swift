@@ -123,6 +123,15 @@ final class QuickActionRunner {
         }
     }
 
+    func presentationOutcome() async -> OpenRouteOutcome {
+        guard let starting = task else { return .notFound }
+        await starting.value
+        guard !starting.isCancelled else { return .cancelled }
+        if recovery == .permissions { return .permissionDenied("accessibility") }
+        if !message.isEmpty { return .failed(message) }
+        return panel?.isVisible == true ? .opened : .pending
+    }
+
     func generate(replace: Bool = false) {
         guard !running, let app, let selection else { return }
         let settings = app.preferences.quickActions

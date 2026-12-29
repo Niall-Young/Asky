@@ -163,7 +163,7 @@ extension ScriptCommandsRegression {
                                                performWindowCommand: { _ in preconditionFailure() })
         model.onHide = { hides += 1 }
         let command = await dispatcher.resolve(.init(.command, panelCommand.id))
-        command?.run()
+        await command?.run()
         guard case .script(let direct) = model.activeForm, direct.direct else { fatalError("Hotkey create") }
         key(53)
         precondition(hides == 1 && model.activeForm == nil)

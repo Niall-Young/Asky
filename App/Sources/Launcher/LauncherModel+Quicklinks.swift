@@ -253,6 +253,33 @@ extension LauncherModel {
         }
     }
 
+    func openQuicklinkFromRoute(_ quicklink: Quicklink, query: String) async -> OpenRouteOutcome {
+        let context = QuicklinkContext(query: query, clipboard: clipboardTextProvider())
+        switch quicklink.resolve(with: context) {
+        case .failure(let error):
+            return .failed(CommandCoordinator.quicklinkErrorMessage(error))
+        case .success(let resolution):
+            let url = resolution.url
+            let browser = app.webSearchBrowserID
+            if let path = quicklink.normalizedApplicationPath {
+                do { try await quicklinkTargetOpener(url, URL(fileURLWithPath: path)) }
+                catch { return .failed(error.localizedDescription) }
+            } else if !browser.isEmpty, ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+                      let application = await resolveWebBrowser(browser) {
+                guard !Task.isCancelled else { return .cancelled }
+                if let block = ToolAccess.denial(for: .quicklinks) { return block }
+                do { try await quicklinkTargetOpener(url, application) }
+                catch { guard urlOpener(url) else { return .failed(error.localizedDescription) } }
+            } else if !urlOpener(url) {
+                return .failed(L10n.text("无法打开快速链接，请检查目标地址或应用是否可用"))
+            }
+            recordQuicklinkUsage(quicklink)
+            try? ActivityStore(app.store).append(kind: "launcher", sourceID: "launcher", text: quicklink.name)
+            onHide()
+            return .opened
+        }
+    }
+
     func openQuicklink(_ quicklink: Quicklink, query: String) {
         let context = QuicklinkContext(query: query, clipboard: clipboardTextProvider())
         switch quicklink.resolve(with: context) {

@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import Contracts
 import Foundation
 import ScreenshotCore
 import SwiftUI
@@ -31,7 +32,7 @@ final class ScreenshotCoordinator {
     private var activeOverlay: ScreenshotSelectionOverlaySession?
     private var activeScrollSession: ScreenshotScrollSession?
     private weak var overlayEditor: ScreenshotEditorWindow?
-    private var pendingCommandTask: Task<Void, Never>?
+    private var pendingCommandTask: Task<OpenRouteOutcome, Never>?
     private var pendingLaunchCommand: ScreenshotCommand?
     private var overlayLaunchGeneration: UInt64 = 0
     private var previewTray: ScreenshotPreviewTrayController!
@@ -45,7 +46,7 @@ final class ScreenshotCoordinator {
     private let makeOverlayPanel: @MainActor (CGRect) -> ScreenshotOverlayPanel
 
     private var previewGeneration: UInt64 = 0
-    private var outputTask: Task<Void, Never>?
+    private var outputTask: Task<OpenRouteOutcome, Never>?
 
     /// Most recent linked-window metadata (updated first when screenshot lands, then enriched once
     /// background `WindowAccessibilitySnapshot` finishes).
@@ -176,6 +177,17 @@ final class ScreenshotCoordinator {
 
     // MARK: - Command Dispatch
 
+    func executeFromRoute(_ command: ScreenshotCommand) async -> OpenRouteOutcome {
+        guard pendingCommandTask == nil else { return .busy }
+        if command == .pin, let image = readImageFromPasteboard() {
+            let visible = await pinManager.pin(image: image.image, scaleFactor: image.scale)?.value
+            return visible == true ? .opened : .cancelled
+        }
+        execute(command, afterHidingLauncher: false)
+        guard let task = pendingCommandTask else { return .cancelled }
+        return await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+    }
+
     func execute(_ command: ScreenshotCommand, afterHidingLauncher: Bool, preferredExternalPID: pid_t? = nil) {
         guard app.preferences.screenshotEnabled,
               app.isSearchCommandEnabled(command.rawValue) else { return }
@@ -196,7 +208,7 @@ final class ScreenshotCoordinator {
         let generation = overlayLaunchGeneration
         pendingLaunchCommand = command
         pendingCommandTask = Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self else { return .cancelled }
             defer {
                 if self.overlayLaunchGeneration == generation {
                     self.pendingCommandTask = nil
@@ -206,10 +218,14 @@ final class ScreenshotCoordinator {
             if afterHidingLauncher {
                 try? await Task.sleep(for: .milliseconds(160))
             }
-            guard !Task.isCancelled, self.overlayLaunchGeneration == generation else { return }
-            guard await self.ensureScreenRecordingPermission() else { return }
-            guard !Task.isCancelled, self.overlayLaunchGeneration == generation else { return }
+            guard !Task.isCancelled, self.overlayLaunchGeneration == generation else { return .cancelled }
+            guard await self.ensureScreenRecordingPermission() else { return .permissionDenied("screenRecording") }
+            guard !Task.isCancelled, self.overlayLaunchGeneration == generation else { return .cancelled }
 
+            guard self.app.preferences.screenshotEnabled else { return .featureDisabled(.screenshot) }
+            guard self.app.isSearchCommandEnabled(command.rawValue) else {
+                return .commandDisabled(command.rawValue, settingsTab: "screenshot")
+            }
             switch command {
             case .area:
                 await self.startSelectionOverlay(mode: .standard, generation: generation)
@@ -218,17 +234,20 @@ final class ScreenshotCoordinator {
             case .pin:
                 await self.startSelectionOverlay(mode: .pinOnly, generation: generation)
             case .fullScreen:
-                await self.captureCurrentFullScreen(generation: generation)
+                return await self.captureCurrentFullScreen(generation: generation)
             case .scroll:
                 await self.startSelectionOverlay(mode: .scrollOnly, generation: generation)
             case .askAI:
                 let targetApp = capturedTargetApp ?? self.resolveTargetExternalApp?(preferredExternalPID)
                 guard let targetApp else {
                     WindowRoomHUD.shared.show(ScreenshotCaptureError.windowNotFound.localizedDescription, kind: .warning)
-                    return
+                    return .notFound
                 }
-                await self.captureAndAttachExternalWindow(targetApp, presentAgent: true, generation: generation)
+                return await self.captureAndAttachExternalWindow(targetApp, presentAgent: true, generation: generation)
             }
+            guard !Task.isCancelled, self.overlayLaunchGeneration == generation else { return .cancelled }
+            return self.activeOverlay != nil && ScreenshotSelectionOverlaySession.isOverlayVisible
+                ? .opened : .failed(ScreenshotCaptureError.captureFailed.localizedDescription)
         }
     }
 
@@ -245,11 +264,12 @@ final class ScreenshotCoordinator {
         }
     }
 
+    @discardableResult
     private func captureAndAttachExternalWindow(
         _ application: NSRunningApplication,
         presentAgent: Bool,
         generation: UInt64?
-    ) async {
+    ) async -> OpenRouteOutcome {
         let pid = application.processIdentifier
         let bundleIdentifier = application.bundleIdentifier
         let appName = application.localizedName ?? L10n.text("应用窗口")
@@ -276,7 +296,7 @@ final class ScreenshotCoordinator {
             }
             if let generation, Task.isCancelled || self.overlayLaunchGeneration != generation {
                 axCaptureTask.cancel()
-                return
+                return .cancelled
             }
             guard snapshot.image.width > 0, snapshot.image.height > 0 else {
                 throw ScreenshotCaptureError.captureFailed
@@ -288,11 +308,11 @@ final class ScreenshotCoordinator {
                 let text = await ScreenshotOutputStore.shared.recognizeText(at: stagedURL)
                 guard self.agentWindow.model.appendScreenshotOCRText(text) else {
                     WindowRoomHUD.shared.show(L10n.text("未识别到文字"), kind: .warning)
-                    return
+                    return .failed(L10n.text("未识别到文字"))
                 }
                 self.presentAgentWindowForCapture()
                 WindowRoomHUD.shared.show(L10n.text("当前模型暂不支持识图，已自动提取文字填入对话"), kind: .warning)
-                return
+                return self.agentWindow.isVisible ? .opened : .pending
             }
 
             let stagedFileName = stagedURL.lastPathComponent
@@ -324,9 +344,11 @@ final class ScreenshotCoordinator {
                 )
                 self.publishLinkedWindowMetadata(enriched)
             }
+            return !presentAgent || self.agentWindow.isVisible ? .completed : .pending
         } catch {
             axCaptureTask.cancel()
             WindowRoomHUD.shared.show(error.localizedDescription, kind: .warning)
+            return .failed(error.localizedDescription)
         }
     }
 
@@ -459,11 +481,11 @@ final class ScreenshotCoordinator {
         }
     }
 
-    private func captureCurrentFullScreen(generation: UInt64) async {
+    private func captureCurrentFullScreen(generation: UInt64) async -> OpenRouteOutcome {
         let pointer = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(pointer) }) ?? NSScreen.main ?? NSScreen.screens.first else {
             WindowRoomHUD.shared.show(L10n.text("未检测到可用显示器"), kind: .error)
-            return
+            return .notFound
         }
         let excludedWindowIDs = screenshotInternalWindowIDs()
         do {
@@ -472,11 +494,13 @@ final class ScreenshotCoordinator {
                 includeCursor: app.preferences.screenshotIncludeCursor,
                 excludingWindowIDs: excludedWindowIDs
             )
-            guard !Task.isCancelled, overlayLaunchGeneration == generation else { return }
+            guard !Task.isCancelled, overlayLaunchGeneration == generation else { return .cancelled }
             output(frame.image, label: L10n.text("全屏"), scaleFactor: frame.scaleFactor)
+            return await outputTask?.value ?? .cancelled
         } catch {
-            guard !Task.isCancelled, overlayLaunchGeneration == generation else { return }
+            guard !Task.isCancelled, overlayLaunchGeneration == generation else { return .cancelled }
             WindowRoomHUD.shared.show(error.localizedDescription, kind: .error)
+            return .failed(error.localizedDescription)
         }
     }
 
@@ -573,12 +597,12 @@ final class ScreenshotCoordinator {
         let needsPreview = preview && app.preferences.screenshotPreviewPosition.isEnabled
         let generation = previewGeneration
         outputTask = Task { [weak self, previous = outputTask] in
-            await previous?.value
+            _ = await previous?.value
             let result = await ScreenshotOutputStore.shared.prepare(
                 image, label: label, dpi: Double(scale) * 72, copy: action != .saveOnly,
                 format: format, directory: directory, preview: needsPreview
             )
-            guard let self else { return }
+            guard let self else { return .cancelled }
             let copied = result.pngData.map { self.copyImageToPasteboard($0) } ?? false
             if action != .saveOnly && !copied {
                 WindowRoomHUD.shared.show(L10n.text("复制截图失败"), kind: .error)
@@ -590,11 +614,14 @@ final class ScreenshotCoordinator {
                                                 format: format, existingURL: result.savedURL, label: label,
                                                 artwork: artwork?.editableSource)
             }
+            if action != .saveOnly && !copied { return .failed(L10n.text("复制截图失败")) }
+            if action != .copyOnly && result.savedURL == nil { return .failed(L10n.text("保存截图失败")) }
+            return .completed
         }
     }
 
     func waitForPendingOutput() async {
-        await outputTask?.value
+        _ = await outputTask?.value
     }
 
     private func presentPreviewTrayIfEnabled(image: CGImage, thumbnail: CGImage, scaleFactor: CGFloat,

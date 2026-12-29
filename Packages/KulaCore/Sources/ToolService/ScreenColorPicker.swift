@@ -1,7 +1,7 @@
 import AppKit
 
 extension ToolService {
-    @MainActor private static var isSamplingScreenColor = false
+    @MainActor public private(set) static var isSamplingScreenColor = false
 
     /// Uses the system sampling UI; cancellation leaves the pasteboard untouched.
     @MainActor
