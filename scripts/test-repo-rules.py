@@ -1482,6 +1482,7 @@ class RepoRulesTests(unittest.TestCase):
             sw.parent.mkdir(parents=True)
             valid = (
                 'window.isOpaque = false\nwindow.backgroundColor = .clear\n'
+                'WindowSurface.clipFrame(frameView, radius: LauncherLayout.shellCornerRadius, circular: true)\n'
                 'class SettingsDetailBackgroundView: NSView {\n'
                 '    layer?.isOpaque = true\n    layer?.backgroundColor = color\n}\n'
                 'class SettingsSplitView: NSSplitView {\n'
@@ -1492,6 +1493,8 @@ class RepoRulesTests(unittest.TestCase):
             self.assertEqual(rules.check_window_and_dialog_invariants(root), [])
             for broken in (valid.replace('.clear', '.white'), valid.replace('isOpaque = true', 'isOpaque = false'),
                            valid.replace('override var dividerColor', 'var otherColor'),
+                           valid.replace('LauncherLayout.shellCornerRadius', '12'),
+                           valid.replace('WindowSurface.clipFrame', 'clipContent'),
                            valid + 'view.layer?.cornerRadius = LauncherLayout.shellCornerRadius'):
                 sw.write_text(broken, encoding='utf-8')
                 self.assertEqual(len(rules.check_window_and_dialog_invariants(root)), 1)

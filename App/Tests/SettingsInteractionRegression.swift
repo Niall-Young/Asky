@@ -604,6 +604,11 @@ enum SettingsInteractionRegression {
         else { throw Failure("Settings window constraints") }
         func checkButtons() throws {
             frameView.layoutSubtreeIfNeeded()
+            guard window.hasShadow, !window.isOpaque, window.isMovable,
+                  let frame = frameView.layer, frame.masksToBounds,
+                  frame.cornerRadius == LauncherLayout.shellCornerRadius, frame.cornerCurve == .circular,
+                  frame.borderWidth * window.backingScaleFactor == 1, frame.borderColor != nil
+            else { throw Failure("Settings frame must match the Launcher shell after resizing") }
             var frames: [CGRect] = []
             for type: NSWindow.ButtonType in [.closeButton, .miniaturizeButton, .zoomButton] {
                 guard let button = window.standardWindowButton(type), !button.isHiddenOrHasHiddenAncestor,
@@ -618,7 +623,7 @@ enum SettingsInteractionRegression {
             let gap = search.minY - (window.frame.height - frames[0].minY)
             let top = window.frame.height - frames[0].maxY
             guard abs(frames[0].minX - 20) <= 0.5, abs(top - 21) <= 0.5, abs(gap - top) <= 0.5,
-                  abs(search.minX - 12) <= 0.5, abs(SettingsMetrics.sidebarWidth - search.maxX - 12) <= 0.5,
+                  search.minX == frames[0].minX, SettingsMetrics.sidebarWidth - search.maxX == search.minX,
                   abs(search.minY - 56) <= 0.5, abs(search.maxY - SettingsSidebar.searchBottom) <= 0.5,
                   abs(SettingsSidebar.headerInset - search.maxY - 16) <= 0.5,
                   frameView.hitTest(CGPoint(x: 150, y: window.frame.height - 28)) is WindowSnapDragArea.DragView

@@ -1151,11 +1151,17 @@ def check_window_and_dialog_invariants(root: Path) -> list[str]:
     if settings_window.exists():
         src = strip_swift_line_comments(settings_window.read_text(encoding='utf-8'))
         if (not re.search(r'window\.isOpaque\s*=\s*false\b', src)
-                or not re.search(r'window\.backgroundColor\s*=\s*\.clear\b', src)
-                or 'LauncherLayout.shellCornerRadius' in src):
+                or not re.search(r'window\.backgroundColor\s*=\s*\.clear\b', src)):
             errors.append(
                 'App/Sources/Settings/Chrome/SettingsWindow.swift: [E18] Settings needs a clear window '
-                'for the sidebar backdrop and native window corners'
+                'for the sidebar backdrop'
+            )
+        if ('LauncherLayout.shellCornerRadius' not in src
+                or 'WindowSurface.clipFrame(' not in src
+                or re.search(r'\.cornerRadius\s*=(?!=)', src)):
+            errors.append(
+                'App/Sources/Settings/Chrome/SettingsWindow.swift: [E18] Clip the shared window frame '
+                'to the Launcher radius and leave the individual panes unrounded'
             )
         detail_views = _find_type_body(src, re.compile(r'\bclass\s+SettingsDetailBackgroundView\s*:[^{]*\{'))
         if not any('layer?.isOpaque = true' in body and 'layer?.backgroundColor' in body for _, body, _ in detail_views):

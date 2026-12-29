@@ -48,9 +48,10 @@ enum SettingsWindow {
             app?.settingsRouter.focusGlobalSearch()
         }
         window.animationBehavior = .none
-        // Leave the sidebar open to the backdrop and let the titled window clip both panes.
+        // Leave the sidebar open to the backdrop. The frame clips both panes and dialogs.
         window.isOpaque = false
         window.backgroundColor = .clear
+        window.hasShadow = true
         window.contentViewController = controller
         window.delegate = controller
         window.contentMinSize = minimumSize
@@ -104,10 +105,29 @@ private final class SettingsMainWindow: SettingsEditingWindow {
     // AppKit may lay out the titlebar again after a resize or appearance change.
     override func update() {
         super.update()
-        alignWindowButtons()
+        updateChrome()
     }
 
-    func alignWindowButtons() {
+    func updateChrome() {
+        alignWindowButtons()
+        guard let frameView = contentView?.superview else { return }
+        // Match LauncherPanel's final circular clip, including its native titlebar siblings.
+        let radius = LauncherLayout.shellCornerRadius
+        if frameView.layer?.cornerRadius != radius || frameView.layer?.cornerCurve != .circular
+            || frameView.layer?.masksToBounds != true {
+            WindowSurface.clipFrame(frameView, radius: radius, circular: true)
+            invalidateShadow()
+        }
+        guard let layer = frameView.layer else { return }
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let contrast: ColorSchemeContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? .increased : .standard
+        let border = NSColor(SolidWindowPalette.frostedWindowBorder(dark ? .dark : .light, contrast: contrast)).cgColor
+        if layer.borderColor != border { layer.borderColor = border }
+        let width = 1 / backingScaleFactor
+        if layer.borderWidth != width { layer.borderWidth = width }
+    }
+
+    private func alignWindowButtons() {
         guard let close = standardWindowButton(.closeButton) else { return }
         close.superview?.layoutSubtreeIfNeeded()
         let red = close.convert(close.bounds, to: nil)
@@ -235,7 +255,7 @@ final class SettingsWindowController {
 @MainActor
 private final class SettingsContainerController: NSViewController, NSWindowDelegate {
     func windowDidResize(_ notification: Notification) {
-        (notification.object as? SettingsMainWindow)?.alignWindowButtons()
+        (notification.object as? SettingsMainWindow)?.updateChrome()
     }
 
     func windowDidChangeScreen(_ notification: Notification) {
@@ -385,7 +405,7 @@ private final class SettingsSplitViewController: NSSplitViewController {
         if window.appearance != desiredAppearance {
             window.appearance = desiredAppearance
         }
-        (window as? SettingsMainWindow)?.alignWindowButtons()
+        (window as? SettingsMainWindow)?.updateChrome()
     }
 }
 

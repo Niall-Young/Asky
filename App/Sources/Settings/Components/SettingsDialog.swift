@@ -290,7 +290,7 @@ private struct SettingsDialogSurface: ViewModifier {
             .font(.system(size: 14))
             .foregroundStyle(ThemeColor.kText)
             .tint(SolidWindowPalette.actionFill(scheme))
-            .modifier(SettingsDialogBackground(cornerRadius: 24))
+            .modifier(SettingsDialogBackground(cornerRadius: LauncherLayout.shellCornerRadius))
     }
 }
 

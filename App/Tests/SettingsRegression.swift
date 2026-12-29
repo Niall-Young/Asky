@@ -5638,7 +5638,10 @@ enum SettingsRegression {
         root.displayIfNeeded()
         precondition(!window.isOpaque && window.backgroundColor.alphaComponent == 0)
         precondition(!root.isOpaque && (root.layer?.backgroundColor?.alpha ?? 0) == 0)
-        precondition(root.layer?.cornerRadius == 0, "Only the system window should round Settings corners")
+        precondition(root.layer?.cornerRadius == 0, "A second content clip would double the antialiased edge")
+        guard let frameLayer = root.superview?.layer else { preconditionFailure("Missing Settings window frame") }
+        precondition(frameLayer.masksToBounds && frameLayer.cornerRadius == LauncherLayout.shellCornerRadius
+                     && frameLayer.cornerCurve == .circular && window.hasShadow)
         precondition(detail.isOpaque && detail.layer?.isOpaque == true && detail.layer?.backgroundColor?.alpha == 1,
                      "Animating Settings controls need an opaque detail backing")
         precondition(split.splitView.dividerColor.alphaComponent == 1,
