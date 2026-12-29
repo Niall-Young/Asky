@@ -242,12 +242,9 @@ private final class SettingsContainerController: NSViewController, NSWindowDeleg
         (notification.object as? SettingsMainWindow)?.refreshSizeLimits()
     }
 
-    private static let toastDetachDelay: Duration = .milliseconds(350)
-
     private let app: AppModel
     let panes: SettingsSplitViewController
-    private var toastOverlay: ToastActionHostingView<SettingsToastOverlay>?
-    private var toastDetachTask: Task<Void, Never>?
+    private var toastPresenter: SettingsToastPresenter?
 
     init(app: AppModel) {
         self.app = app
@@ -268,51 +265,7 @@ private final class SettingsContainerController: NSViewController, NSWindowDeleg
             panes.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             panes.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
         ])
-        observeToastState()
-    }
-
-    private func observeToastState() {
-        let hasToast = withObservationTracking {
-            app.settingsToast.current != nil
-        } onChange: { [weak self] in
-            Task { @MainActor [weak self] in
-                self?.observeToastState()
-            }
-        }
-        syncToastOverlay(hasToast: hasToast)
-    }
-
-    private func syncToastOverlay(hasToast: Bool) {
-        if hasToast {
-            toastDetachTask?.cancel()
-            toastDetachTask = nil
-            if toastOverlay == nil {
-                let overlay = ToastActionHostingView(rootView: SettingsToastOverlay(model: app.settingsToast))
-                overlay.sizingOptions = [.intrinsicContentSize]
-                overlay.safeAreaRegions = []
-                overlay.translatesAutoresizingMaskIntoConstraints = false
-                view.addSubview(overlay)
-                NSLayoutConstraint.activate([
-                    overlay.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-                    overlay.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-                    overlay.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-                    overlay.topAnchor.constraint(greaterThanOrEqualTo: view.topAnchor),
-                ])
-                toastOverlay = overlay
-            } else if let overlay = toastOverlay, view.subviews.last !== overlay {
-                // A dialog may have mounted while a previous toast was fading out.
-                view.addSubview(overlay, positioned: .above, relativeTo: nil)
-            }
-        } else if toastOverlay != nil {
-            toastDetachTask?.cancel()
-            toastDetachTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(for: Self.toastDetachDelay)
-                guard !Task.isCancelled, let self, self.app.settingsToast.current == nil else { return }
-                self.toastOverlay?.removeFromSuperview()
-                self.toastOverlay = nil
-                self.toastDetachTask = nil
-            }
-        }
+        toastPresenter = SettingsToastPresenter(model: app.settingsToast, in: view)
     }
 }
 

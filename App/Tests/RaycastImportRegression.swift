@@ -30,7 +30,7 @@ extension SettingsInteractionRegression {
             root.layoutSubtreeIfNeeded()
             try await pause(350)
             let sidebar = SettingsMetrics.sidebarWidth + 1
-            pages.append(try captureRaycast(root, in: root.bounds.divided(atDistance: sidebar, from: .minXEdge).remainder))
+            pages.append(try captureOffscreen(root, in: root.bounds.divided(atDistance: sidebar, from: .minXEdge).remainder))
             window.setContentSize(SettingsMetrics.windowInitialSize)
             router.selectTab(.general)
             try await pause(100)
@@ -64,7 +64,7 @@ extension SettingsInteractionRegression {
             func captureSheet(preview: Bool = false) throws -> NSBitmapImageRep {
                 root.layoutSubtreeIfNeeded()
                 let rect = overlay.card.frame.integral.insetBy(dx: -26, dy: -26)
-                let bitmap = try captureRaycast(overlay, in: rect)
+                let bitmap = try captureOffscreen(overlay, in: rect)
                 guard let close = views(NSButton.self, overlay).first(where: {
                     $0.accessibilityIdentifier() == "settings-dialog-close"
                 }) else { throw Failure("Missing dialog close button") }
@@ -212,7 +212,7 @@ extension SettingsInteractionRegression {
         print("PASS Raycast plain JSON, rollback, conflicts, overwrite, built-ins and rejected gestures")
     }
 
-    private static func captureRaycast(_ root: NSView, in rect: CGRect) throws -> NSBitmapImageRep {
+    static func captureOffscreen(_ root: NSView, in rect: CGRect) throws -> NSBitmapImageRep {
         root.layoutSubtreeIfNeeded()
         guard root.window?.isVisible == false, !NSApp.isActive, root.bounds.contains(rect),
               let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(rect.width * 2),

@@ -109,14 +109,13 @@ struct OnboardingReadyReveal: ViewModifier, Animatable {
             .opacity(opacity)
             .background(alignment: .top) {
                 if light > 0 {
-                    LinearGradient(colors: [Color.orange, .pink.opacity(0.75), .purple],
-                                   startPoint: .leading, endPoint: .trailing)
+                    SolidWindowPalette.onboardingGlow
                         .overlay(EllipticalGradient(colors: [.white, .clear], endRadiusFraction: 0.36))
                         .mask(EllipticalGradient(colors: [.black, .black.opacity(0.54), .clear],
                                                  endRadiusFraction: 0.5))
                         .frame(width: 1060, height: 310)
                         .scaleEffect(0.08 + 0.92 * spread)
-                        .opacity(light * (scheme == .dark ? 0.58 : 0.46))
+                        .opacity(light * (scheme == .dark ? 0.18 : 0.38))
                         .offset(y: -100)
                         .accessibilityHidden(true)
                 }

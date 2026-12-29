@@ -119,7 +119,10 @@ enum SettingsInteractionRegression {
         if only == nil || only == "subpages" { try await subpages(app, root) }
         if only == nil || only == "search" { try await search(app, root) }
         router.selectTab(.general)
-        if only == nil || only == "onboarding" { try await onboarding(app) }
+        if only == nil || only == "onboarding" {
+            try await onboarding(app)
+            try await onboardingMatrix(home)
+        }
         let controller = SettingsWindowController(app: app)
         controller.prewarmIfNeeded()
         guard let close = controller.window?.standardWindowButton(.closeButton) else { throw Failure("Close button") }
@@ -1114,7 +1117,7 @@ enum SettingsInteractionRegression {
         let controller = OnboardingWindowController(app: app, launcher: launcher)
         var requests: [SystemPermission] = []
         var finished = 0
-        controller.onPermissionRequest = { requests.append($0) }
+        controller.onPermissionRequest = { requests.append($0); return .authorized }
         controller.onFinish = { window in finished += 1; window.close() }
         let windows = NSHashTable<NSWindow>.weakObjects()
         for index in 0..<10 {

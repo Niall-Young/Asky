@@ -38,7 +38,7 @@ struct OnboardingShortcutRecorder: View {
         let face = SolidWindowPalette.keycapFace(scheme)
         return Text(token)
             .font(.system(size: 21, weight: .semibold))
-            .foregroundStyle(ThemeColor.kText)
+            .foregroundStyle(dark ? Color.white : .black.opacity(0.86))
             .padding(.horizontal, 11)
             .frame(minWidth: token == "Space" ? 164 : 66, minHeight: 58)
             .background {
@@ -50,8 +50,8 @@ struct OnboardingShortcutRecorder: View {
             .background {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(SolidWindowPalette.keycapSide(scheme))
-                    .shadow(color: .black.opacity(dark ? 0.55 : 0.19), radius: 1, y: 1)
-                    .shadow(color: .black.opacity(dark ? 0.35 : 0.12), radius: 5, y: 5)
+                    .shadow(color: .black.opacity(dark ? 0.08 : 0.025), radius: 1, y: 1)
+                    .shadow(color: .black.opacity(dark ? 0.05 : 0.02), radius: 3, y: 2)
             }
     }
 }

@@ -1023,7 +1023,12 @@ enum ConfigurationBackupService {
         sourceFileName: String,
         currentApp app: AppModel
     ) throws -> ConfigurationImportPreview {
-        let backup = try ConfigurationBackupCodec.decodeAndValidate(data)
+        try previewImport(backup: ConfigurationBackupCodec.decodeAndValidate(data),
+                          sourceFileName: sourceFileName, currentApp: app)
+    }
+
+    static func previewImport(backup: AskyConfigurationBackup, sourceFileName: String,
+                              currentApp app: AppModel) -> ConfigurationImportPreview {
         let summary = buildSummary(for: backup)
         return ConfigurationImportPreview(
             sourceFileName: sourceFileName,

@@ -58,6 +58,8 @@ Search, clipboard, and AI in one native macOS launcher.
 - **备份与 Raycast 导入**：JSON 备份覆盖 14 类配置；支持在本机解密导入 Raycast 2.x `.rayconfig` 及独立的片段 / 快速链接 JSON，可选合并或覆盖。
 - **原生与隐私**：基于 SwiftUI 与 AppKit 构建，支持 8 种界面语言与 macOS 26+ 液态玻璃。搜索与剪贴板历史离线可用，API Key 仅存本机钥匙串，不向作者服务器上传数据，详见[隐私政策](PRIVACY.md)。
 
+「导入备份」也能识别 Asky 备份和上述 Raycast 文件。在 Debug 版中，打开菜单栏的「预览欢迎引导」，点击首屏左下角的「从备份导入」，即可在引导窗口中解锁并勾选要恢复的项目。
+
 ### 插件、Skills 与双向 MCP
 
 - **插件系统**：支持从本地或 GitHub Release 安装与更新（SHA-256 校验）。[API v4](docs/plugin-ui.md) 将 TSX 渲染为原生界面，[API v2](docs/plugins.md) 支持原生可执行插件。查看[全部示例](examples/plugins/)（含[静态列表](examples/plugins/symbols/symbols.json)、[交互表单](examples/plugins/studio/src/index.tsx)与 [Swift 插件](examples/plugins/native-echo/asky-plugin.json)）。
@@ -196,6 +198,8 @@ Connect local CLIs (Codex, Claude Code, Cursor, OpenCode 2) or any OpenAI-compat
 - **iCloud sync**: Incremental two-way sync via CloudKit or iCloud Drive for notes and images, snippets, AI memory, persona, and shared settings, keeping separate copies on note conflicts.
 - **Backups & Raycast import**: JSON backups cover 14 categories; locally decrypt and selectively import Raycast 2.x `.rayconfig` archives as well as standalone snippet and quicklink JSON exports.
 - **Native & private**: Built with SwiftUI and AppKit in 8 interface languages with Liquid Glass on macOS 26+. Local search and clipboard work offline, API keys stay in the macOS Keychain, and no user data is sent to the developer's servers—see [PRIVACY.md](PRIVACY.md).
+
+**Import Backup** accepts both Asky backups and these Raycast files. In a Debug build, choose **Preview Welcome Tour** from the menu bar and click **Import from Backup** at the bottom left of the first screen to unlock the file and select what to restore.
 
 ### Plugins, Skills & MCP
 

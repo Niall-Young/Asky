@@ -85,6 +85,8 @@ struct SettingsActivityIndicator: View {
 struct SettingsIconButton: View {
     let systemImage: String
     var isLoading = false
+    var iconColor: Color? = nil
+    @Environment(\.colorScheme) private var scheme
     let action: () -> Void
     @State private var hovered = false
     @Environment(\.isEnabled) private var enabled
@@ -99,7 +101,7 @@ struct SettingsIconButton: View {
                 }
             }
             .frame(width: SettingsMetrics.rowActionSize, height: SettingsMetrics.rowActionSize)
-            .foregroundStyle(ThemeColor.kIconSubtle)
+            .foregroundStyle(iconColor ?? ThemeColor.kIconSubtle.color(for: scheme))
             .settingsRowHoverFill(hovered && enabled && !isLoading)
             .contentShape(Capsule())
         }

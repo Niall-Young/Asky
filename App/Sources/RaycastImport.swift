@@ -5,26 +5,43 @@ import DirectActions
 import LocalStore
 import ToolService
 
-/// Only supported assets survive into the preview. No password or decrypted archive is retained.
-struct RaycastImport: Sendable {
-    enum ReadResult: Sendable {
-        case locked(RaycastArchive)
-        case assets(RaycastImport)
-    }
+/// Both entry points read a bounded file once, off the main actor.
+enum BackupImportFile: Sendable {
+    case native(AskyConfigurationBackup)
+    case locked(RaycastArchive)
+    case assets(RaycastImport)
 
-    static func read(_ url: URL) throws -> ReadResult {
+    static func read(_ url: URL, raycastOnly: Bool) throws -> Self {
         let values = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
         guard values.isRegularFile == true, let size = values.fileSize else { throw RaycastArchive.Failure.malformed }
         let encrypted = url.pathExtension.lowercased() == "rayconfig"
         let maximum = encrypted ? RaycastArchive.maximumSize : AskyConfigurationBackup.maxImportFileBytes
-        guard size <= maximum else { throw RaycastArchive.Failure.tooLarge }
+        guard size <= maximum else {
+            if encrypted || raycastOnly { throw RaycastArchive.Failure.tooLarge }
+            throw ConfigurationBackupError.fileTooLarge(maxMegabytes: maximum / (1024 * 1024))
+        }
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
-        guard let data = try handle.read(upToCount: size + 1), data.count == size else { throw RaycastArchive.Failure.malformed }
+        let data = try handle.read(upToCount: size + 1) ?? Data()
+        guard data.count == size else { throw RaycastArchive.Failure.malformed }
         if encrypted { return .locked(try RaycastArchive(data)) }
+        if !raycastOnly {
+            // Never reinterpret a damaged or newer Asky backup as a standalone export.
+            let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            let native = ["schemaVersion", "appSettings", "preferences", "sections"]
+            if !native.contains(where: { root?[$0] != nil }),
+               let payload = try? RaycastPayload(json: data, standalone: true),
+               !payload.snippets.isEmpty || !payload.links.isEmpty {
+                return .assets(try RaycastImport(payload))
+            }
+            return .native(try ConfigurationBackupCodec.decodeAndValidate(data))
+        }
         return .assets(try RaycastImport(RaycastPayload(json: data, standalone: true)))
     }
+}
 
+/// Only supported assets survive into the preview. No password or decrypted archive is retained.
+struct RaycastImport: Sendable {
     struct Command: Sendable {
         let target: ShortcutBindingID
         var alias: String?

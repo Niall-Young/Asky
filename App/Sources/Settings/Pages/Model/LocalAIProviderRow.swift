@@ -115,13 +115,13 @@ struct LocalAIProviderRow: View {
                 }
             }
             if !installed || !saved.isEmpty {
-                refreshButton.settingsTrailingIcon()
+                refreshButton().settingsTrailingIcon()
             }
         }
     }
 
-    private var refreshButton: some View {
-        SettingsIconButton(systemImage: "arrow.clockwise", isLoading: busy) {
+    private func refreshButton(color: Color? = nil) -> some View {
+        SettingsIconButton(systemImage: "arrow.clockwise", isLoading: busy, iconColor: color) {
             perform(.refresh)
         }
         .accessibilityLabel(NSLocalizedString(busy ? "检查中…" : "刷新", comment: ""))
@@ -130,36 +130,37 @@ struct LocalAIProviderRow: View {
     #if DEBUG
     @ViewBuilder private var onboardingContent: some View {
         HStack(spacing: 9) {
-            ModelProviderIcon(image: provider.providerIcon, size: 26)
-                .foregroundStyle(provider == .claude ? BrandColor.orange.color(for: scheme) : ThemeColor.kText.color(for: scheme))
-                .onboardingIcon(accent: provider == .claude ? .orange : nil)
+            Image(nsImage: provider.providerIcon)
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 26, height: 26)
+                .foregroundStyle(scheme == .dark ? Color.white : .black.opacity(0.87))
+                .onboardingIcon()
+                .accessibilityHidden(true)
             Text(provider.title)
                 .font(.system(size: 14, weight: .medium))
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
+                .accessibilityIdentifier("onboarding-provider-\(provider.rawValue)")
                 .frame(maxWidth: .infinity, alignment: .leading)
             if installed && saved.isEmpty {
-                OnboardingAction(title: L10n.text("连接"), busy: busy) { perform(.connect) }
-                    .fixedSize()
+                OnboardingCapsule(.connect, busy: busy) { perform(.connect) }
+                    .accessibilityIdentifier("onboarding-action-\(provider.rawValue)")
             } else {
                 HStack(spacing: 4) {
                     if !installed {
-                        onboardingStatus(connected: false)
+                        OnboardingCapsule(.unavailable)
                     } else if let result, error == nil {
-                        onboardingStatus(connected: true)
+                        OnboardingCapsule(.connected)
                             .help(result.plan ?? L10n.text("已连接"))
                     }
-                    refreshButton.help(L10n.text("刷新"))
+                    refreshButton(color: (scheme == .dark ? Color.white : .black).opacity(0.6))
+                        .accessibilityIdentifier("onboarding-action-\(provider.rawValue)")
+                        .help(L10n.text("刷新"))
                 }
             }
         }
-    }
-
-    private func onboardingStatus(connected: Bool) -> some View {
-        SettingsStatusBadge(
-            title: connected ? L10n.text("已连接") : L10n.text("未安装"),
-            tone: connected ? .positive : .neutral
-        )
     }
     #endif
 }

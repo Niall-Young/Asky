@@ -45,6 +45,7 @@ if test_source in ("SettingsRegression.swift", "SettingsInteractionRegression.sw
     test_files.append(root / "App/Tests/ToastActionRegression.swift")
 if "--settings-interactions" in sys.argv:
     test_files += [root / "App/Tests/RaycastImportRegression.swift",
+                   root / "App/Tests/OnboardingRegression.swift",
                    root / "Packages/KulaCore/Tests/DirectActionsTests/RaycastFixture.swift"]
 if "--script-commands" in sys.argv:
     test_files += [root / "App/Tests/ScriptInteractionRegression.swift", root / "App/Tests/FormPolishRegression.swift",
