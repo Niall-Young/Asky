@@ -861,7 +861,7 @@ struct PreviewActionBar: View {
                     let actions = state.filteredMenuActions
                     let listHeight = MoreActionsLayout.flatListHeight(count: actions.count)
                     // Standalone chat menus use 8 pt bottom padding instead of the 6 pt above a search footer.
-                    let height = searchable ? MoreActionsLayout.height(listHeight: listHeight) : min(LauncherLayout.searchableActionsMenuMaxHeight, listHeight + 2)
+                    let height = searchable ? MoreActionsLayout.height(listHeight: listHeight) : min(LauncherLayout.searchableActionsMenuMaxHeight, listHeight)
                     let shortcut = state.shortcut(.previewMore).label
                     LauncherActionLabel(title: "更多", shortcut: shortcut)
                         .fixedSize()
@@ -972,25 +972,18 @@ struct PreviewActionBar: View {
     }
 
     private var menu: some View {
-        VStack(spacing: 4) {
+        ActionMenuRows(spacing: 4) {
             if state.filteredMenuActions.isEmpty { MoreActionsEmptyRow() }
             ForEach(Array(state.filteredMenuActions.enumerated()), id: \.element) { index, action in
-                Button { perform(action) } label: {
-                    MoreActionRowLabel(icon: actionIcon(for: action), title: state.label(for: action),
-                                       shortcut: state.shortcut(action).label)
-                }
-                .buttonStyle(.pressless)
-                .focusable(false)
-                .background(state.selection == index ? ThemeColor.kInteractionHover.color(for: scheme) : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 10))
+                ActionMenuButton(title: state.label(for: action), icon: actionIcon(for: action),
+                                 highlighted: state.selection == index, tracksHover: false,
+                                 shortcut: state.shortcut(action).label, minimumGap: 8) { perform(action) }
                 .background(MoreActionPointer(index: index, selection: $state.selection))
                 .accessibilityAddTraits(state.selection == index ? .isSelected : [])
                 .id(MoreActionsRowID(index))
                 .accessibilityIdentifier("content-preview-\(action.rawValue)")
             }
         }
-        .padding([.top, .horizontal], 8)
-        .padding(.bottom, state.origin == .launcher ? 6 : 8)
         .foregroundStyle(ThemeColor.kText)
         .accessibilityIdentifier("content-preview-actions-menu")
     }

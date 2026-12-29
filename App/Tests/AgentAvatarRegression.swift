@@ -62,11 +62,11 @@ enum AgentAvatarRegression {
         defer { try? FileManager.default.removeItem(at: root) }
         let model = AgentModel(app: try AppModel(root: root))
         precondition(!model.isGenerating)
-        model.beginResponse(taskID: "test")
+        let lane = model.beginResponse(taskID: "test")
         precondition(model.isGenerating)
         for state: AgentTaskState in [.running, .compacting, .awaitingConfirmation, .running, .awaitingInput,
                                       .completed, .cancelled, .failed, .pendingVerification] {
-            model.handle(.taskState(taskID: "test", state), conversationID: "test")
+            model.handle(.taskState(taskID: lane.taskID, state), conversationID: lane.conversationID)
             precondition(model.isGenerating == (state == .running || state == .compacting))
         }
         let bottom = AgentLayout.avatarTopInset + AgentLayout.avatarDiameter

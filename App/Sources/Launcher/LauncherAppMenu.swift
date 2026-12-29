@@ -160,7 +160,7 @@ enum LauncherAppMenuCatalog {
     }
 
     static func listHeight(for items: [LauncherAppMenuItem]) -> CGFloat {
-        let verticalPadding: CGFloat = 14 // top 8 + bottom 6
+        let verticalPadding = SettingsChoiceLayout.menuPadding * 2
         guard !items.isEmpty else { return verticalPadding + MoreActionsLayout.emptyRowHeight }
         var total = verticalPadding + CGFloat(items.count) * 36
         for idx in 1..<items.count {
@@ -259,7 +259,7 @@ struct LauncherMorphingAppMenu: View {
     @Environment(\.colorScheme) private var scheme
 
     static let triggerSize: CGFloat = LauncherAppMenuTriggerPlaceholder.size
-    static let cornerRadius: CGFloat = 18
+    static let cornerRadius = SettingsChoiceLayout.menuCornerRadius
 
     private var menuPivot: UnitPoint {
         UnitPoint(
@@ -426,7 +426,7 @@ struct LauncherMorphingAppMenu: View {
     }
 
     private var menuRows: some View {
-        VStack(spacing: 0) {
+        ActionMenuRows(spacing: 0) {
             if items.isEmpty {
                 MoreActionsEmptyRow()
                     .accessibilityIdentifier("launcher-app-menu-empty")
@@ -441,21 +441,9 @@ struct LauncherMorphingAppMenu: View {
                             Color.clear.frame(height: 4)
                         }
                     }
-                    Button { activate(item) } label: {
-                        MoreActionRowLabel(
-                            icon: item.icon,
-                            title: item.title,
-                            shortcut: item.shortcut?.isEmpty == true ? nil : item.shortcut,
-                            minimumGap: 0
-                        )
-                        .foregroundStyle(ThemeColor.kText)
-                    }
-                    .buttonStyle(.pressless)
-                    .focusable(false)
-                    .background(
-                        focus.selectedIndex == index ? ThemeColor.kInteractionHover.color(for: scheme) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 10)
-                    )
+                    ActionMenuButton(title: item.title, icon: item.icon,
+                                     highlighted: focus.selectedIndex == index, tracksHover: false,
+                                     shortcut: item.shortcut, minimumGap: 0) { activate(item) }
                     .background(MoreActionPointer(index: index, selection: $focus.selectedIndex))
                     .accessibilityAddTraits(focus.selectedIndex == index ? .isSelected : [])
                     .id(MoreActionsRowID(index))
@@ -463,9 +451,6 @@ struct LauncherMorphingAppMenu: View {
                 }
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.top, 8)
-        .padding(.bottom, 6)
         .frame(width: menuWidth, alignment: .top)
         .foregroundStyle(ThemeColor.kText)
     }

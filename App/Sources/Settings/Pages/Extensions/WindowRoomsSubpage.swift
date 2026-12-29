@@ -121,7 +121,6 @@ struct WindowRoomsSubpage: View {
         alert.messageText = String(format: NSLocalizedString("删除场景「%@」？", comment: ""), room.name)
         alert.informativeText = NSLocalizedString("删除后无法恢复", comment: "")
         let confirm = alert.addButton(withTitle: NSLocalizedString("删除", comment: ""))
-        confirm.hasDestructiveAction = true
         confirm.keyEquivalent = "\r"
         alert.addButton(withTitle: NSLocalizedString("取消", comment: "")).keyEquivalent = "\u{1b}"
         guard await AppDialog.present(alert) == .alertFirstButtonReturn else { return }

@@ -11,6 +11,7 @@ import UniformTypeIdentifiers
 enum LauncherActionIcon: Equatable {
     /// The operation's monochrome MingCute symbol.
     case glyph(String)
+    case capability(MessageCapabilityTag)
     /// Bundled Asky command artwork, shared with the result row for the same command.
     case command(LauncherFunctionIcon.Kind)
     /// Asky's own logo, for operations Asky performs on its own behalf.
@@ -106,6 +107,8 @@ struct LauncherActionIconView: View {
         switch icon {
         case .glyph(let symbol):
             Image(mingCute: symbol, size: size)
+        case .capability(let tag):
+            CapabilityLogo(tag: tag, size: size)
         case .command(let kind):
             LauncherFunctionIcon(kind: kind)
         case .asky:
@@ -453,42 +456,135 @@ struct LauncherCommandTag: View {
     }
 }
 
+/// Action lists share their insets and row rendering. Searchable lists have a
+/// separate footer and own their pointer tracking while scrolling.
+struct ActionMenuRows<Content: View>: View {
+    var spacing = SettingsChoiceLayout.rowSpacing
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: spacing, content: content)
+            .padding(SettingsChoiceLayout.menuPadding)
+            .coordinateSpace(name: "action-menu")
+            .actionArrowCursor()
+    }
+}
+
+#if DEBUG
+/// Offscreen tests measure the actual laid-out slots independently of glyph ink bounds.
+@MainActor
+enum ActionMenuMeasurement {
+    static var record: ((String, CGRect) -> Void)?
+}
+#endif
+
+private extension View {
+    @ViewBuilder func measureActionMenu(_ part: String) -> some View {
+        #if DEBUG
+        if let record = ActionMenuMeasurement.record {
+            onGeometryChange(for: CGRect.self) { $0.frame(in: .named("action-menu")) } action: {
+                record(part, $0)
+            }
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+}
+
 struct MoreActionRowLabel: View {
-    let icon: LauncherActionIcon
+    let icon: LauncherActionIcon?
     let title: String
     let shortcut: String?
     var minimumGap: CGFloat = 8
-    var glyphColor: ThemeColor?
+    var metrics = AgentMenuLayout.rows
+    var value: String?
+    var trailingIcon: String?
+    var reserveIcon = false
 
     var body: some View {
-        HStack(spacing: 8) {
-            let leadingIcon = LauncherActionIconView(icon: icon, size: 18)
-            if case .glyph = icon, let glyphColor {
-                leadingIcon.foregroundStyle(glyphColor)
-            } else {
-                leadingIcon
+        HStack(spacing: 0) {
+            if icon != nil || reserveIcon {
+                ZStack {
+                    if let icon {
+                        let artwork = LauncherActionIconView(icon: icon, size: SettingsChoiceLayout.iconSize)
+                        if case .glyph = icon {
+                            // Apply ink once, after resampling the template's alpha mask.
+                            Rectangle().fill(ThemeColor.kText).mask { artwork.foregroundStyle(.white) }
+                        } else {
+                            artwork
+                        }
+                    }
+                }
+                .frame(width: SettingsChoiceLayout.iconSize, height: SettingsChoiceLayout.iconSize)
+                .measureActionMenu("icon-" + title)
+                .padding(.trailing, metrics.iconSpacing)
             }
             Text(title).lineLimit(1)
+                .measureActionMenu("text-" + title)
             Spacer(minLength: minimumGap)
-            if let shortcut { LauncherActionKeyCap(value: shortcut, size: .compact).fixedSize() }
+            if let value {
+                Text(value)
+                    .font(metrics.font.monospacedDigit())
+                    .foregroundStyle(ThemeColor.kTextSubtle)
+                    .padding(.trailing, SettingsChoiceLayout.iconSpacing)
+            }
+            if let trailingIcon {
+                Image(mingCute: trailingIcon, size: SettingsChoiceLayout.checkmarkSize)
+                    .foregroundStyle(ThemeColor.kIconSubtle)
+            } else if let shortcut, !shortcut.isEmpty {
+                LauncherActionKeyCap(value: shortcut, size: .compact).fixedSize()
+            }
         }
-        .font(LauncherTypography.menuRowTitle)
-        .padding(.horizontal, 10)
-        .frame(height: 36)
+        .font(metrics.font)
+        .foregroundStyle(ThemeColor.kText)
+        .padding(.horizontal, SettingsChoiceLayout.rowHorizontalPadding)
+        .frame(height: metrics.height)
+        .measureActionMenu("row-" + title)
         .contentShape(Rectangle())
+    }
+}
+
+struct ActionMenuButton: View {
+    let title: String
+    let icon: LauncherActionIcon?
+    var disabled = false
+    var highlighted = false
+    var tracksHover = true
+    var metrics = AgentMenuLayout.rows
+    var shortcut: String?
+    var value: String?
+    var trailingIcon: String?
+    var reserveIcon = false
+    var minimumGap: CGFloat?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            MoreActionRowLabel(icon: icon, title: title, shortcut: shortcut,
+                               minimumGap: minimumGap ?? (shortcut == nil ? 0 : 12), metrics: metrics,
+                               value: value, trailingIcon: trailingIcon, reserveIcon: reserveIcon)
+        }
+        .buttonStyle(SettingsChoiceRowButtonStyle(keyboardHighlighted: highlighted, tracksHover: tracksHover))
+        .focusable(false)
+        .disabled(disabled)
+        .opacity(disabled ? 0.45 : 1)
+        .accessibilityLabel(title)
+        .accessibilityValue(value ?? "")
     }
 }
 
 /// Grouped actions list with bottom-pinned search footer.
 struct LauncherActionsMenu: View {
     @Bindable var model: LauncherModel
-    @Environment(\.colorScheme) private var colorScheme
 
     static func icon(for action: LauncherAction) -> LauncherActionIcon {
         switch action.actionIcon {
         case .appImage, .application, .applicationBundle, .defaultAppForFile, .defaultAppForURL:
             action.actionIcon
-        case .glyph, .command, .asky, .asset:
+        case .glyph, .capability, .command, .asky, .asset:
             .glyph(action.icon == "plus" ? "add-circle-dash" : action.icon)
         }
     }
@@ -517,7 +613,7 @@ struct LauncherActionsMenu: View {
 
     var body: some View {
         let actions = model.isActionsMenuPresented ? (menuActions ?? model.filteredSecondaryActions) : []
-        VStack(spacing: 0) {
+        ActionMenuRows(spacing: 0) {
             if actions.isEmpty {
                 MoreActionsEmptyRow()
                     .accessibilityIdentifier("launcher-actions-empty")
@@ -534,17 +630,12 @@ struct LauncherActionsMenu: View {
                             Color.clear.frame(height: 4)
                         }
                     }
-                    Button { model.performLauncherAction(action) } label: {
-                        MoreActionRowLabel(icon: Self.icon(for: action), title: action.localizedTitle,
-                                           shortcut: action.shortcut, minimumGap: 0,
-                                           glyphColor: .kIcon)
-                            .truncationMode(action.titleArgument == nil ? .tail : .middle)
-                            .foregroundStyle(ThemeColor.kText)
+                    ActionMenuButton(title: action.localizedTitle, icon: Self.icon(for: action),
+                                     highlighted: model.actionSelection == index, tracksHover: false,
+                                     shortcut: action.shortcut, minimumGap: 0) {
+                        model.performLauncherAction(action)
                     }
-                    .buttonStyle(.pressless)
-                    .focusable(false)
-                    .background(model.actionSelection == index ? ThemeColor.kInteractionHover.color(for: colorScheme) : Color.clear,
-                                in: RoundedRectangle(cornerRadius: 10))
+                    .truncationMode(action.titleArgument == nil ? .tail : .middle)
                     .background(MoreActionPointer(index: index, selection: $model.actionSelection))
                     .accessibilityAddTraits(model.actionSelection == index ? .isSelected : [])
                     .id(MoreActionsRowID(index))
@@ -552,9 +643,6 @@ struct LauncherActionsMenu: View {
                 }
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.top, 8)
-        .padding(.bottom, 6)
         .frame(idealWidth: LauncherLayout.searchableActionsMenuWidth, maxWidth: .infinity)
         .foregroundStyle(ThemeColor.kText)
         .accessibilityIdentifier("launcher-actions-menu")
@@ -588,8 +676,8 @@ enum MoreActionsLayout {
     static let emptyRowHeight: CGFloat = 72
 
     static func flatListHeight(count: Int) -> CGFloat {
-        guard count > 0 else { return emptyRowHeight + 14 }
-        return CGFloat(count * 36 + (count - 1) * 4 + 14)
+        guard count > 0 else { return emptyRowHeight + SettingsChoiceLayout.menuPadding * 2 }
+        return CGFloat(count * 36 + (count - 1) * 4) + SettingsChoiceLayout.menuPadding * 2
     }
 
     static func height(listHeight: CGFloat, available: CGFloat = .infinity) -> CGFloat {
@@ -703,9 +791,9 @@ struct MorphingActionsContainer<MenuContent: View>: View {
     }
 
     var body: some View {
-        let menuShape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        let menuShape = RoundedRectangle(cornerRadius: SettingsChoiceLayout.menuCornerRadius, style: .continuous)
         let surfaceShape = RoundedRectangle(
-            cornerRadius: isPresented ? 18 : max(14, buttonSize.height / 2),
+            cornerRadius: isPresented ? SettingsChoiceLayout.menuCornerRadius : max(14, buttonSize.height / 2),
             style: .continuous
         )
         Group {
@@ -791,7 +879,7 @@ struct LauncherMorphingActions: View {
     let menuHeight: CGFloat
 
     static func listHeight(for actions: [LauncherAction]) -> CGFloat {
-        let verticalPadding: CGFloat = 14 // top 8 + bottom 6
+        let verticalPadding = SettingsChoiceLayout.menuPadding * 2
         guard !actions.isEmpty else { return verticalPadding + MoreActionsLayout.emptyRowHeight }
         var total = verticalPadding + CGFloat(actions.count) * 36
         for idx in 1..<actions.count {

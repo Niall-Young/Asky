@@ -174,7 +174,7 @@ enum MoreActionsScrollRegression {
         let viewport = clip.bounds.height
         let total = document.frame.height
         let limit = total - viewport
-        precondition(limit > 0 && (count != 6 || abs(limit - 23) <= 1))
+        precondition(limit > 0 && (count != 6 || abs(limit - 21) <= 1), "Unexpected scroll range: \(limit)")
         precondition(scroll.verticalScrollElasticity == .none)
         let trace = Trace(clip)
         defer { NotificationCenter.default.removeObserver(trace) }

@@ -714,7 +714,7 @@ struct MCPConnectedAppRow: View {
         }
         items.append(.action(NSLocalizedString("重新生成配置", comment: ""), icon: "arrow.clockwise", onReissue))
         items.append(.divider)
-        items.append(.action(NSLocalizedString("断开连接", comment: ""), icon: "trash", destructive: true, onDisconnect))
+        items.append(.action(NSLocalizedString("断开连接", comment: ""), icon: "trash", onDisconnect))
         return items
     }
 

@@ -142,7 +142,8 @@ enum SettingsRegression {
                 if CommandLine.arguments.contains("--model-check-only") {
                     try await assertModelProfileRows()
                     try await assertModelPicker()
-                    print("Model capability, profile catalog and offscreen row checks passed")
+                    precondition(Keychain().isIsolated && Keychain.systemOperationCount == 0)
+                    print("Model capability, profile catalog and offscreen row checks passed, system Keychain operations=0")
                     exit(0)
                 }
                 if CommandLine.arguments.contains("--toast") {
@@ -2381,7 +2382,7 @@ enum SettingsRegression {
     private static func assertRowActions() async throws {
         let clear = SettingsMoreMenuItem.action("Clear", icon: "xmark", disabled: true) {}
         let edit = SettingsMoreMenuItem.action("Edit", icon: "edit-3") {}
-        let delete = SettingsMoreMenuItem.action("Delete", icon: "trash", destructive: true) {}
+        let delete = SettingsMoreMenuItem.action("Delete", icon: "trash") {}
         let host = NSHostingView(rootView: SettingsRowActions(items: []))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 80, height: 40),
                               styleMask: .borderless, backing: .buffered, defer: false)
@@ -3418,8 +3419,8 @@ enum SettingsRegression {
         func dismiss(_ alert: NSAlert) {}
     }
 
-    private static func checkDestructiveAlert(_ confirm: NSButton, _ cancel: NSButton) {
-        precondition(confirm.hasDestructiveAction && !cancel.hasDestructiveAction)
+    private static func checkNeutralAlert(_ confirm: NSButton, _ cancel: NSButton) {
+        precondition(!confirm.hasDestructiveAction && !cancel.hasDestructiveAction)
         precondition(cancel.keyEquivalent == "\u{1b}")
         precondition(confirm.tag == NSApplication.ModalResponse.alertFirstButtonReturn.rawValue)
         precondition(cancel.tag == NSApplication.ModalResponse.alertSecondButtonReturn.rawValue)
@@ -3724,7 +3725,7 @@ enum SettingsRegression {
             alert.window.appearance = window.appearance
             alert.layout()
             precondition(!alert.window.isVisible && alert.buttons.count == 2)
-            checkDestructiveAlert(alert.buttons[0], alert.buttons[1])
+            checkNeutralAlert(alert.buttons[0], alert.buttons[1])
             let view = alert.window.contentView!
             view.layoutSubtreeIfNeeded()
             let image = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
@@ -3735,7 +3736,7 @@ enum SettingsRegression {
         print("Offscreen settings and chat buttons, editor and native history alerts passed in light and dark")
     }
 
-    private static func waitForDestructiveSheet(in window: NSWindow) async throws -> (confirm: NSButton, cancel: NSButton) {
+    private static func waitForConfirmationSheet(in window: NSWindow) async throws -> (confirm: NSButton, cancel: NSButton) {
         func buttons(in view: NSView) -> [NSButton] {
             if let button = view as? NSButton { return [button] }
             return view.subviews.flatMap { buttons(in: $0) }
@@ -3743,10 +3744,10 @@ enum SettingsRegression {
         for _ in 0..<50 {
             if let sheet = window.attachedSheet, let content = sheet.contentView {
                 let actions = buttons(in: content)
-                if let confirm = actions.first(where: { $0.hasDestructiveAction }),
+                if let confirm = actions.first(where: { $0.tag == NSApplication.ModalResponse.alertFirstButtonReturn.rawValue }),
                    let cancel = actions.first(where: { $0.keyEquivalent == "\u{1b}" }) {
                     precondition(AppDialogPresenter.shared.activeOverlay(in: window) == nil)
-                    checkDestructiveAlert(confirm, cancel)
+                    checkNeutralAlert(confirm, cancel)
                     return (confirm, cancel)
                 }
             }
@@ -3781,7 +3782,7 @@ enum SettingsRegression {
 
         // Open dialog, verify geometry & appearance in both light and dark modes, then cancel.
         let cancelTask = Task { await model.clearConversationHistory() }
-        let sheet = try await waitForDestructiveSheet(in: window)
+        let sheet = try await waitForConfirmationSheet(in: window)
         for (name, appearance) in [("light", "light"), ("dark", "dark")] {
             model.preferences.appearance = appearance
             window.appearance = NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua)
@@ -3799,7 +3800,7 @@ enum SettingsRegression {
 
         // Re-open and confirm clears conversation history.
         let confirmTask = Task { await model.clearConversationHistory() }
-        let secondSheet = try await waitForDestructiveSheet(in: window)
+        let secondSheet = try await waitForConfirmationSheet(in: window)
         try await Task.sleep(for: .milliseconds(250))
         secondSheet.confirm.performClick(nil)
         let confirmOutcome = await confirmTask.value
@@ -3813,10 +3814,9 @@ enum SettingsRegression {
         anchor.openMenu()
         guard let menu = SettingsMoreMenuPresenter.shared.activeOverlay?.model,
               let entry = menu.entries.first(where: { $0.title == title && $0.isSelectable }),
-              case .action(_, _, let destructive, _) = entry.kind else {
+              case .action = entry.kind else {
             fatalError("Missing model profile action: \(title)")
         }
-        precondition(destructive == (title == L10n.text("删除")))
         menu.onInvoke(entry.id)
     }
 
@@ -4018,7 +4018,7 @@ enum SettingsRegression {
 
         // 1. Clicking Cancel keeps both profiles.
         requestDelete()
-        let cancelSheet = try await waitForDestructiveSheet(in: window)
+        let cancelSheet = try await waitForConfirmationSheet(in: window)
         cancelSheet.cancel.performClick(nil)
         try await Task.sleep(for: .milliseconds(250))
         precondition(model.modelProfileCatalog.profiles.count == 2,
@@ -4026,7 +4026,7 @@ enum SettingsRegression {
 
         // 2. Clicking Delete removes the targeted profile via appDialog's derived Binding.
         requestDelete()
-        let confirmSheet = try await waitForDestructiveSheet(in: window)
+        let confirmSheet = try await waitForConfirmationSheet(in: window)
         confirmSheet.confirm.performClick(nil)
         for _ in 0..<50 where model.modelProfileCatalog.profiles.count != 1 {
             try await Task.sleep(for: .milliseconds(30))

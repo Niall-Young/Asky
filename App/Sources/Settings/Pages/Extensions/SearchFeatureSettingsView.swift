@@ -108,7 +108,7 @@ struct SearchFeatureSettingsView: View {
                         .settingsHighlightTarget("color-format", router: app.settingsRouter)
                         .disabled(!active)
                         LabeledContent(L10n.text("取色历史")) {
-                            SettingsButton(L10n.text("清空历史"), role: .destructive) {
+                            SettingsButton(L10n.text("清空历史")) {
                                 Task { await confirmClearHistory() }
                             }
                             .disabled(app.colorHistory.entries.isEmpty)
@@ -156,7 +156,7 @@ struct SearchFeatureSettingsView: View {
     private func confirmClearHistory() async {
         let alert = AppDialog.make()
         alert.messageText = L10n.text("清空取色历史？")
-        alert.addButton(withTitle: L10n.text("清空")).hasDestructiveAction = true
+        alert.addButton(withTitle: L10n.text("清空"))
         alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
         guard await AppDialog.present(alert) == .alertFirstButtonReturn else { return }
         do {

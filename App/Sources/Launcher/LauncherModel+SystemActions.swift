@@ -329,7 +329,6 @@ extension LauncherModel {
                 alert.informativeText = L10n.text(action.confirmMessageKey ?? action.detailKey, table: .systemActions)
                 let confirmTitle = action.confirmActionKey.map { L10n.text($0, table: .systemActions) } ?? L10n.text("确定")
                 let confirm = alert.addButton(withTitle: confirmTitle)
-                confirm.hasDestructiveAction = action.isDestructiveConfirmation
                 confirm.keyEquivalent = "\r"
                 alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
                 guard await AppDialog.present(alert) == .alertFirstButtonReturn else { return }

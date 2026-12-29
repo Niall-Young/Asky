@@ -68,8 +68,7 @@ struct ModelSettingsView: View {
                         buttons: [
                             NSLocalizedString("删除", comment: ""),
                             NSLocalizedString("取消", comment: ""),
-                        ],
-                        destructive: true
+                        ]
                     ) { response in
                         let target = pendingDelete
                         pendingDelete = nil
@@ -226,7 +225,8 @@ struct ModelProfileRow: View {
             items.append(.action(NSLocalizedString("编辑", comment: ""), icon: "edit-3", onEdit))
         }
         items.append(.action(L10n.text("检查模型能力"), icon: "arrow.clockwise", disabled: checking, onCheck))
-        items.append(.action(NSLocalizedString("删除", comment: ""), icon: "trash", destructive: true, onDelete))
+        items.append(.divider)
+        items.append(.action(NSLocalizedString("删除", comment: ""), icon: "trash", onDelete))
         return items
     }
 

@@ -345,12 +345,9 @@ struct SolidActionButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @State private var hovered = false
 
-    private func foreground(_ role: ButtonRole?) -> Color {
+    private var foreground: Color {
         if prominent {
             return SolidWindowPalette.actionForeground(scheme).opacity(enabled ? 1 : 0.65)
-        }
-        if role == .destructive {
-            return ThemeColor.kTextNegative.color(for: scheme).opacity(enabled ? 1 : 0.4)
         }
         return enabled ? ThemeColor.kText.color(for: scheme) : ThemeColor.kTextSubtlest.color(for: scheme)
     }
@@ -361,7 +358,7 @@ struct SolidActionButtonStyle: ButtonStyle {
         configuration.label
             .padding(.horizontal, horizontalPadding)
             .frame(minHeight: minHeight)
-            .foregroundStyle(foreground(configuration.role))
+            .foregroundStyle(foreground)
             .background {
                 if prominent {
                     shape.fill(SolidWindowPalette.actionFill(scheme).opacity(enabled ? (showHover ? 0.90 : 1) : 0.45))
@@ -408,7 +405,6 @@ final class LegacyCompatibleButton: NSButton {
         case none
         case neutral
         case prominent
-        case destructive
         case closeCircle
     }
 
@@ -512,12 +508,6 @@ final class LegacyCompatibleButton: NSButton {
             fillColor = base.withAlphaComponent(alpha)
             borderColor = nil
             titleColor = foreground.withAlphaComponent(isEnabled ? 1 : 0.65)
-        case .destructive:
-            let base = ThemeColor.kBackgroundNegative.nsColor(for: legacyScheme)
-            let alpha: CGFloat = !isEnabled ? 0.35 : hovered ? 0.92 : 1.0
-            fillColor = base.withAlphaComponent(alpha)
-            borderColor = nil
-            titleColor = NSColor.white.withAlphaComponent(isEnabled ? 1 : 0.65)
         case .neutral:
             let showHover = hovered && isEnabled
             fillColor = NSColor(SolidWindowPalette.settingsButtonBackground(legacyScheme, hovered: showHover))

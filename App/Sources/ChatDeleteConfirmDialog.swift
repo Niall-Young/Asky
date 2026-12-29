@@ -59,7 +59,7 @@ struct ChatDeleteConfirmPresentation: ViewModifier {
                                 AppDialogButtonSpec(
                                     id: 0,
                                     title: NSLocalizedString("删除", comment: ""),
-                                    role: .destructive,
+                                    role: .neutral,
                                     keyEquivalent: "\r",
                                     isDisabled: confirmDisabled,
                                     accessibilityID: "chat-delete-confirm-delete",

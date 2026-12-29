@@ -8,11 +8,11 @@ extension EnvironmentValues {
 }
 
 enum SettingsMoreMenuItem {
-    case action(String, icon: String? = nil, actionIcon: LauncherActionIcon? = nil, shortcut: String? = nil, disabled: Bool = false, destructive: Bool = false, () -> Void)
+    case action(String, icon: String? = nil, actionIcon: LauncherActionIcon? = nil, shortcut: String? = nil, disabled: Bool = false, () -> Void)
     case divider
 
     var isAvailableAction: Bool {
-        if case .action(_, _, _, _, false, _, _) = self { return true }
+        if case .action(_, _, _, _, false, _) = self { return true }
         return false
     }
 }
@@ -27,7 +27,7 @@ enum SettingsMoreMenuLayout {
 
 struct SettingsMoreMenuEntry: Identifiable {
     enum Kind {
-        case action(title: String, disabled: Bool, destructive: Bool, handler: () -> Void)
+        case action(title: String, disabled: Bool, handler: () -> Void)
         case submenu(title: String, value: String, entries: [SettingsMoreMenuEntry])
         case divider
     }
@@ -55,7 +55,7 @@ struct SettingsMoreMenuEntry: Identifiable {
 
     var isSelectable: Bool {
         switch kind {
-        case .action(_, let disabled, _, _): !disabled
+        case .action(_, let disabled, _): !disabled
         case .submenu: true
         case .divider: false
         }
@@ -63,7 +63,7 @@ struct SettingsMoreMenuEntry: Identifiable {
 
     var title: String? {
         switch kind {
-        case .action(let title, _, _, _), .submenu(let title, _, _): title
+        case .action(let title, _, _), .submenu(let title, _, _): title
         case .divider: nil
         }
     }
@@ -96,7 +96,6 @@ struct SettingsMoreMenuPlacement: Equatable {
             + SettingsChoiceLayout.rowHorizontalPadding * 2
             + (entries.contains { $0.resolvedActionIcon != nil } ? menuRows.iconSlotWidth + menuRows.iconSpacing : 0)
             + widestRow
-            + 8
 
         let minimumWidth = max(SettingsMoreMenuLayout.minMenuWidth, menuRows.minimumWidth)
         let itemHeights: CGFloat = entries.reduce(0) { partial, entry in
@@ -235,14 +234,14 @@ private struct SettingsRowActionButton: View {
     @Environment(\.isEnabled) private var enabled
 
     var body: some View {
-        if case .action(let title, let icon, let actionIcon, _, false, let destructive, let handler) = item {
+        if case .action(let title, let icon, let actionIcon, _, false, let handler) = item {
             Button(action: handler) {
                 LauncherActionIconView(
                     icon: actionIcon ?? icon.map { .glyph($0) } ?? .glyph("ellipsis.vertical"),
                     size: SettingsMetrics.rowActionGlyphSize
                 )
                 .frame(width: SettingsMetrics.rowActionSize, height: SettingsMetrics.rowActionSize)
-                .foregroundStyle(destructive ? ThemeColor.kTextNegative : ThemeColor.kIconSubtle)
+                .foregroundStyle(ThemeColor.kIconSubtle)
                 .settingsRowHoverFill(hovered && enabled)
                 .contentShape(Capsule())
             }
@@ -273,7 +272,7 @@ struct SettingsMoreMenu: View {
 
     private var actionTitles: [String] {
         items.compactMap { item in
-            if case .action(let title, _, _, _, _, _, _) = item { return title }
+            if case .action(let title, _, _, _, _, _) = item { return title }
             return nil
         }
     }
@@ -367,6 +366,7 @@ final class SettingsMoreMenuOverlayModel {
     let submenuRects: [Int: CGRect]
     private(set) var submenuID: Int?
     @ObservationIgnored private var hoverTask: Task<Void, Never>?
+    var hoveredID: Int?
     var highlightedID: Int?
     var keyboardNavigationActive: Bool = false
     var isExpanded: Bool = false
@@ -434,6 +434,7 @@ final class SettingsMoreMenuOverlayModel {
     }
 
     func hover(_ id: Int, inSubmenu: Bool) {
+        hoveredID = id
         lastHoveredID = id
         keyboardNavigationActive = false
         guard !submenuRects.isEmpty else { return }
@@ -496,77 +497,6 @@ final class SettingsMoreMenuOverlayModel {
     }
 }
 
-private struct SettingsMoreMenuRowView: View {
-    let id: Int
-    let title: String
-    let shortcut: String?
-    let value: String?
-    let trailingIcon: String?
-    let actionIcon: LauncherActionIcon?
-    let menuRows: MenuRowMetrics
-    let disabled: Bool
-    let destructive: Bool
-    let isKeyboardHighlighted: Bool
-    let onInvoke: (Int) -> Void
-    let onHover: (Int) -> Void
-
-    private var foregroundStyle: ThemeColor {
-        if destructive {
-            return ThemeColor.kTextNegative
-        }
-        return disabled ? ThemeColor.kTextSubtlest : ThemeColor.kText
-    }
-
-    var body: some View {
-        Button {
-            onInvoke(id)
-        } label: {
-            HStack(spacing: 0) {
-                if let actionIcon {
-                    LauncherActionIconView(icon: actionIcon, size: SettingsChoiceLayout.iconSize)
-                        .frame(width: menuRows.iconSlotWidth)
-                        .padding(.trailing, menuRows.iconSpacing)
-                        .foregroundStyle(actionIcon == .glyph("trash") ? ThemeColor.kIconSubtle : foregroundStyle)
-                        .opacity(disabled ? 0.45 : 1)
-                }
-                Text(title)
-                    .font(menuRows.font)
-                    .foregroundStyle(foregroundStyle)
-                    .opacity(destructive && disabled ? 0.45 : 1)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: shortcut == nil ? 0 : 12)
-                if let value {
-                    Text(value)
-                        .font(menuRows.font.monospacedDigit())
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                        .padding(.trailing, SettingsChoiceLayout.iconSpacing)
-                }
-                if let trailingIcon {
-                    Image(mingCute: trailingIcon, size: SettingsChoiceLayout.checkmarkSize)
-                        .foregroundStyle(ThemeColor.kIconSubtle)
-                } else if let shortcut, !shortcut.isEmpty {
-                    LauncherActionKeyCap(value: shortcut, size: .compact)
-                        .fixedSize()
-                        .opacity(disabled ? 0.45 : 1)
-                }
-            }
-            .padding(.horizontal, SettingsChoiceLayout.rowHorizontalPadding)
-            .frame(height: menuRows.height)
-        }
-        .buttonStyle(SettingsChoiceRowButtonStyle(keyboardHighlighted: isKeyboardHighlighted))
-        .disabled(disabled)
-        .onHover { hovering in
-            if hovering && !disabled {
-                onHover(id)
-            }
-        }
-        .accessibilityLabel(title)
-        .accessibilityValue(value ?? "")
-        .accessibilityIdentifier("settings-more-menu-item-\(id)")
-    }
-}
-
 private struct SettingsMoreMenuOverlayView: View {
     @Bindable var model: SettingsMoreMenuOverlayModel
     let triggerIcon: Image
@@ -622,7 +552,7 @@ private struct SettingsMoreMenuOverlayView: View {
     }
 
     private func menuContainer(entries: [SettingsMoreMenuEntry], rect: CGRect, isSubmenu: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: SettingsChoiceLayout.rowSpacing) {
+        ActionMenuRows {
             ForEach(entries) { entry in
                 switch entry.kind {
                 case .divider:
@@ -632,30 +562,37 @@ private struct SettingsMoreMenuOverlayView: View {
                         .padding(.horizontal, SettingsMoreMenuLayout.dividerHorizontalInset)
                         .frame(height: SettingsMoreMenuLayout.dividerRowHeight)
                         .accessibilityHidden(true)
-                case .action(let title, let disabled, let destructive, _):
-                    row(entry, title: title, disabled: disabled, destructive: destructive, isSubmenu: isSubmenu)
+                case .action(let title, let disabled, _):
+                    row(entry, title: title, disabled: disabled, isSubmenu: isSubmenu)
                 case .submenu(let title, _, _):
-                    row(entry, title: title, disabled: false, destructive: false, isSubmenu: false)
+                    row(entry, title: title, disabled: false, isSubmenu: false)
                 }
             }
         }
-        .padding(SettingsChoiceLayout.menuPadding)
-        .actionArrowCursor()
         .frame(width: rect.width, height: rect.height)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(isSubmenu ? "settings-more-submenu" : "settings-more-menu")
     }
 
-    private func row(_ entry: SettingsMoreMenuEntry, title: String, disabled: Bool, destructive: Bool,
+    private func row(_ entry: SettingsMoreMenuEntry, title: String, disabled: Bool,
                      isSubmenu: Bool) -> some View {
-        SettingsMoreMenuRowView(
-            id: entry.id, title: title, shortcut: entry.shortcut, value: entry.value,
-            trailingIcon: entry.trailingIcon, actionIcon: entry.resolvedActionIcon,
-            menuRows: model.menuRows, disabled: disabled, destructive: destructive,
-            isKeyboardHighlighted: model.submenuID == entry.id || (model.keyboardNavigationActive && model.highlightedID == entry.id),
-            onInvoke: model.onInvoke,
-            onHover: { model.hover($0, inSubmenu: isSubmenu) }
-        )
+        let entries = isSubmenu ? model.submenuEntries : model.entries
+        let highlighted = model.keyboardNavigationActive ? model.highlightedID : model.hoveredID
+        return ActionMenuButton(
+            title: title, icon: entry.resolvedActionIcon, disabled: disabled,
+            highlighted: model.submenuID == entry.id || highlighted == entry.id,
+            tracksHover: false, metrics: model.menuRows, shortcut: entry.shortcut, value: entry.value,
+            trailingIcon: entry.trailingIcon, reserveIcon: entries.contains { $0.resolvedActionIcon != nil }
+        ) { model.onInvoke(entry.id) }
+        .onHover { inside in
+            guard !disabled else { return }
+            if inside {
+                model.hover(entry.id, inSubmenu: isSubmenu)
+            } else if model.hoveredID == entry.id {
+                model.hoveredID = nil
+            }
+        }
+        .accessibilityIdentifier("settings-more-menu-item-\(entry.id)")
     }
 }
 
@@ -719,10 +656,10 @@ final class SettingsMoreMenuPresenter {
             switch item {
             case .divider:
                 return SettingsMoreMenuEntry(id: index, kind: .divider)
-            case .action(let title, let icon, let actionIcon, let shortcut, let disabled, let destructive, let handler):
+            case .action(let title, let icon, let actionIcon, let shortcut, let disabled, let handler):
                 return SettingsMoreMenuEntry(
                     id: index,
-                    kind: .action(title: title, disabled: disabled, destructive: destructive, handler: handler),
+                    kind: .action(title: title, disabled: disabled, handler: handler),
                     icon: icon,
                     actionIcon: actionIcon,
                     shortcut: shortcut
@@ -804,7 +741,7 @@ final class SettingsMoreMenuPresenter {
         switch entry.kind {
         case .submenu:
             overlay.model.openSubmenu(entryID)
-        case .action(_, _, _, let handler):
+        case .action(_, _, let handler):
             dismiss(sessionID: sessionID, animated: true)
             handler()
         case .divider: break

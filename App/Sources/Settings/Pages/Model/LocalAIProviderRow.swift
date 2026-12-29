@@ -36,6 +36,9 @@ struct LocalAIProviderRow: View {
 
     var body: some View {
         row.task(id: refresh) {
+            #if DEBUG
+            if app.keychain.isIsolated, ModelProfileEditorDialog.offlineFixture != nil { return }
+            #endif
             let action = pendingAction
             pendingAction = nil
             let feedback = action == nil ? nil : SettingsRefreshFeedback()

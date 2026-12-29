@@ -337,9 +337,6 @@ final class ConfirmationCenter {
         alert.informativeText = Self.message(for: request, remaining: externalRemaining)
         let confirm = alert.addButton(withTitle: NSLocalizedString("确认执行", comment: ""))
         confirm.keyEquivalent = "\r"
-        if Self.isDeleteTool(request.tool) {
-            confirm.hasDestructiveAction = true
-        }
         alert.addButton(withTitle: NSLocalizedString("不执行", comment: "")).keyEquivalent = "\u{1b}"
         self.alert = alert
         self.activeAlertRequestID = pending.id

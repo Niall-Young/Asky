@@ -304,7 +304,6 @@ struct AgentView: View {
                 model.openMemorySettings()
             },
             AgentHeaderMenuItem(id: "clear-history", title: NSLocalizedString("清空历史对话", comment: ""), icon: "trash",
-                                destructive: true,
                                 disabled: model.isRunning || !model.canClearConversationHistory) {
                 model.clearConversationHistory()
             }

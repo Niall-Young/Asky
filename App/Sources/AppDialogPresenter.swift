@@ -27,7 +27,6 @@ struct AppDialogButtonSpec: Identifiable {
     enum Role {
         case neutral
         case prominent
-        case destructive
     }
 
     let id: Int
@@ -297,8 +296,6 @@ private struct AppDialogNativeGlassActionButton: NSViewRepresentable {
         let prominence: NSTintProminence = role != .neutral ? .primary : .none
         if button.tintProminence != prominence { button.tintProminence = prominence }
         switch role {
-        case .destructive:
-            button.bezelColor = NSColor(ThemeColor.kBackgroundNegative.color(for: scheme))
         case .prominent:
             button.bezelColor = NSColor(SolidWindowPalette.actionFill(scheme))
         case .neutral:
@@ -371,7 +368,6 @@ private struct AppDialogSolidActionButton: NSViewRepresentable {
         button.legacyScheme = scheme
         button.legacyContrast = contrast
         switch role {
-        case .destructive: button.legacyRole = .destructive
         case .prominent: button.legacyRole = .prominent
         case .neutral: button.legacyRole = .neutral
         }
@@ -645,7 +641,7 @@ final class AppDialogPresenter: AppDialogPresenting {
             }
 
             // Settings is a regular document window. Let AppKit manage its alerts,
-            // including layout, destructive buttons, keyboard handling and focus.
+            // including layout, keyboard handling and focus.
             if let parent = parent as? SettingsEditingWindow {
                 alert.icon = NSApp.applicationIconImage
                 session.sheet = alert.window
@@ -1002,14 +998,7 @@ final class AppDialogPresenter: AppDialogPresenting {
         }
 
         return rawButtons.enumerated().map { index, button in
-            let role: AppDialogButtonSpec.Role
-            if button.hasDestructiveAction {
-                role = .destructive
-            } else if index == 0 {
-                role = .prominent
-            } else {
-                role = .neutral
-            }
+            let role: AppDialogButtonSpec.Role = index == 0 ? .prominent : .neutral
             let keyEquivalent: String
             if !button.keyEquivalent.isEmpty {
                 keyEquivalent = button.keyEquivalent

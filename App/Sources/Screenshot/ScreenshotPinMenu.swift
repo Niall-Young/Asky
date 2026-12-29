@@ -163,14 +163,13 @@ final class ScreenshotPinMenu {
             case .divider:
                 return SettingsMoreMenuEntry(id: index, kind: .divider)
             case .action(let title, let icon, let handler):
-                return SettingsMoreMenuEntry(id: index, kind: .action(title: title, disabled: false,
-                                                                     destructive: false, handler: handler), icon: icon)
+                return SettingsMoreMenuEntry(id: index, kind: .action(title: title, disabled: false, handler: handler), icon: icon)
             case .presets(let preset, let current, let apply):
                 let checked = preset.checkedLevel(for: current)
                 let levels = preset.levels.map { percent in
                     defer { nextID += 1 }
                     return SettingsMoreMenuEntry(
-                        id: nextID, kind: .action(title: "\(percent)%", disabled: false, destructive: false) {
+                        id: nextID, kind: .action(title: "\(percent)%", disabled: false) {
                             apply(CGFloat(percent) / 100)
                         }, trailingIcon: checked == percent ? "checkmark" : nil
                     )

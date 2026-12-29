@@ -22,6 +22,58 @@ rules = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rules)
 
 
+class NeutralActionMenuTests(unittest.TestCase):
+    def errors(self, source):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / 'App/Sources/Settings/Pages/Example.swift'
+            path.parent.mkdir(parents=True)
+            path.write_text(source)
+            return rules.check_neutral_action_menus(root)
+
+    def test_control_and_dialog_colors(self):
+        for snippet in (
+            'Button("删除", role: .destructive) {}', 'SettingsButton(title, role:\n ButtonRole.destructive) {}',
+            'alert.addButton(withTitle: title).hasDestructiveAction = shouldDelete',
+            '.action(title, icon: "trash", destructive: true) {}',
+            'Button { remove() } label: { Image(mingCute: "trash").foregroundStyle(ThemeColor.kTextNegative) }',
+            'SettingsButton(L10n.text("清空")) {}\n.tint(Color.red)',
+            'Button(action: unbind) { Label("移除", systemImage: "minus") }.foregroundColor(.red)',
+            'Button { deleteAvatar() } label: { Circle().fill(ThemeColor.kBackgroundNegative) }',
+            'Image("trash").foregroundStyle(.red)',
+            'Button(action: run) { Text(title) }.tint(.red).help("删除")',
+            'MenuRow(title: "清空", color: .red)',
+            'struct MoreActionRowLabel: View { Image(icon).foregroundStyle(isTrash ? .kIconSubtle : .kText) }',
+        ):
+            with self.subTest(snippet=snippet):
+                self.assertTrue(any('[E44]' in e for e in self.errors(snippet)))
+
+    def test_unshared_menu_rows(self):
+        for snippet in (
+            'struct CustomMenuRow: View { var body: some View { Button(title) {} } }',
+            'ActionMenuRows { Button("Clear") { run() } }',
+            'struct ActionsPopoverRow: View { HStack { Text(title) }.onTapGesture { run() } }',
+            'var moreMenu: some View { VStack { Button { run() } label: { HStack { Text(title) } } } }',
+            'func menuItem(_ title: String) -> some View { Button(title) {}.padding(8) }',
+            'content.popover(isPresented: $show) { VStack { Button("删除") {} }.padding() }',
+        ):
+            with self.subTest(snippet=snippet):
+                self.assertTrue(self.errors(snippet))
+
+    def test_neutral_controls_and_independent_errors(self):
+        self.assertEqual(self.errors("""
+            // Button(role: .destructive) {}
+            let sample = "role: .destructive"
+            Button("删除") {}.foregroundStyle(ThemeColor.kText)
+            Text(error).foregroundStyle(ThemeColor.kTextNegative)
+            let permission: MCPToolPermission = .destructive
+            alert.hasDestructiveAction = false
+            var moreMenu: some View { ActionMenuRows { ActionMenuButton(title: title, icon: .glyph("trash")) {} } }
+            content.popover(isPresented: $show) { Text(detail) }
+            content.contextMenu { Button("移除") {} }
+        """), [])
+
+
 class SettingsCellFeedbackTests(unittest.TestCase):
     def test_status_toasts_share_height_and_action_inset(self):
         changes = [

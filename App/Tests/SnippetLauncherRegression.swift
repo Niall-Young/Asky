@@ -28,7 +28,7 @@ private enum SnippetLauncherRegression {
         var response = NSApplication.ModalResponse.alertSecondButtonReturn
         var count = 0
         func present(_ alert: NSAlert, for owner: NSWindow?) async -> NSApplication.ModalResponse {
-            precondition(alert.buttons.count == 2 && alert.buttons[0].hasDestructiveAction)
+            precondition(alert.buttons.count == 2 && !alert.buttons[0].hasDestructiveAction)
             count += 1
             return response
         }

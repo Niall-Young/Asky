@@ -136,7 +136,6 @@ extension View {
 struct SettingsButton: View {
     let title: String
     let action: () -> Void
-    let role: ButtonRole?
     var systemImage: String?
     var assetImage: String?
     // nil means this button never loads and needs no extra space.
@@ -145,10 +144,10 @@ struct SettingsButton: View {
     var isProminent: Bool
     var minimumWidth: CGFloat?
 
-    init(_ title: String, role: ButtonRole? = nil, systemImage: String? = nil, assetImage: String? = nil,
+    init(_ title: String, systemImage: String? = nil, assetImage: String? = nil,
          isLoading: Bool? = nil, loadingTitle: String? = nil,
          isProminent: Bool = false, minimumWidth: CGFloat? = nil, action: @escaping () -> Void) {
-        self.title = title; self.role = role; self.systemImage = systemImage; self.assetImage = assetImage; self.action = action
+        self.title = title; self.systemImage = systemImage; self.assetImage = assetImage; self.action = action
         self.isLoading = isLoading; self.loadingTitle = loadingTitle
         self.isProminent = isProminent
         self.minimumWidth = minimumWidth
@@ -158,7 +157,7 @@ struct SettingsButton: View {
         let loading = isLoading == true
         let iconOnly = title.isEmpty
 
-        Button(role: role, action: action) {
+        Button(action: action) {
             ZStack {
                 // Measure both titles without running a hidden animation or moving adjacent controls.
                 if isLoading != nil && !iconOnly {

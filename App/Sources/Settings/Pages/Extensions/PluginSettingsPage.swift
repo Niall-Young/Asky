@@ -131,7 +131,7 @@ struct PluginSettingsPage: View {
                 let alert = AppDialog.make()
                 alert.messageText = L10n.text("删除这一项？")
                 alert.informativeText = item.title
-                alert.addButton(withTitle: L10n.text("删除")).hasDestructiveAction = true
+                alert.addButton(withTitle: L10n.text("删除"))
                 alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
                 guard await AppDialog.present(alert, for: window) == .alertFirstButtonReturn else { return }
                 try await app.tools.plugins.updateSettingsItem(for: plugin, original: original, values: nil)

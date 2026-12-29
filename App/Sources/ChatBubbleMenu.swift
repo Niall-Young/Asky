@@ -138,16 +138,6 @@ struct ChatBubblePopoverPresentation: ViewModifier {
     @State private var isMorphClosing = false
     @State private var morphSessionID = UUID()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    private var useNativeLiquidGlass: Bool {
-        if #available(macOS 26, *) {
-            return SurfaceCompatibility.supportsLiquidGlass && !reduceTransparency && contrast != .increased
-        }
-        return false
-    }
-
     private var morphAnimation: Animation? {
         guard !reduceMotion else { return nil }
         return isMorphExpanded ? SettingsChoiceLayout.openAnimation : SettingsChoiceLayout.closeAnimation
@@ -321,51 +311,11 @@ struct ChatBubblePopoverPresentation: ViewModifier {
             trigger: trigger,
             containerSize: containerSize
         )
-        let targetWidth = isMorphExpanded ? placement.menuRect.width : trigger.width
-        let targetHeight = isMorphExpanded ? placement.menuRect.height : trigger.height
-        let shape = RoundedRectangle(cornerRadius: SettingsChoiceLayout.menuCornerRadius, style: .continuous)
-
-        Group {
-            if #available(macOS 26, *), useNativeLiquidGlass {
-                GlassEffectContainer {
-                    // Keep a single live Liquid Glass surface whose bounds morph smoothly
-                    // between the circular trigger and the rounded menu.
-                    shape
-                        .fill(.clear)
-                        .frame(width: targetWidth, height: targetHeight)
-                        .glassEffect(.regular, in: shape)
-                        .overlay(alignment: placement.alignment) {
-                            ZStack(alignment: placement.alignment) {
-                                if isMorphExpanded {
-                                    morphMoreMenuContent(for: target, payload: payload, size: placement.menuRect.size)
-                                        .transition(.opacity)
-                                } else {
-                                    collapsedMoreTrigger(size: trigger.size)
-                                        .transition(.opacity)
-                                }
-                            }
-                            .frame(width: targetWidth, height: targetHeight, alignment: placement.alignment)
-                            .clipShape(shape)
-                        }
-                        .glassEffect(.identity)
-                }
-                .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
-            } else {
-                ZStack(alignment: placement.alignment) {
-                    if isMorphExpanded {
-                        morphMoreMenuContent(for: target, payload: payload, size: placement.menuRect.size)
-                            .transition(.opacity)
-                    } else {
-                        collapsedMoreTrigger(size: trigger.size)
-                            .transition(.opacity)
-                    }
-                }
-                .frame(width: targetWidth, height: targetHeight, alignment: placement.alignment)
-                .clipShape(shape)
-                .nativeGlassBackground(in: shape)
-                .legacyFloatingShadow()
-                .frame(width: placement.menuRect.width, height: placement.menuRect.height, alignment: placement.alignment)
-            }
+        SettingsChoiceSurface(isExpanded: isMorphExpanded, triggerSize: trigger.size,
+                              menuSize: placement.menuRect.size, alignment: placement.alignment) {
+            collapsedMoreTrigger(size: trigger.size)
+        } menu: {
+            morphMoreMenuContent(for: target, payload: payload, size: placement.menuRect.size)
         }
         .background(AppDialogViewReader(box: menuView).allowsHitTesting(false))
         .position(x: placement.menuRect.midX, y: placement.menuRect.midY)
@@ -399,52 +349,40 @@ struct ChatBubblePopoverPresentation: ViewModifier {
             let messageID = target.messageID
             let showsWorkflowActions = extraAssistantRowCount(for: target) > 0
             ChatBubbleMoreMenuView(timestamp: timestamp) {
-                ChatBubbleMoreRow(title: NSLocalizedString("复制", comment: "")) {
+                ActionMenuButton(title: NSLocalizedString("复制", comment: ""), icon: .glyph("copy")) {
                     dismissMorphMenu(animated: true)
                     onCopy()
-                } icon: {
-                    Image("ChatCopy").resizable().scaledToFit()
-                        .frame(width: AgentMenuLayout.iconSize, height: AgentMenuLayout.iconSize)
                 }
                 .accessibilityIdentifier("bubble-more-copy")
 
                 if let onCopyFullTurn {
-                    ChatBubbleMoreRow(title: NSLocalizedString("复制整轮回复", comment: "")) {
+                    ActionMenuButton(title: NSLocalizedString("复制整轮回复", comment: ""), icon: .glyph("copy")) {
                         dismissMorphMenu(animated: true)
                         onCopyFullTurn()
-                    } icon: {
-                        Image(mingCute: "copy", size: AgentMenuLayout.iconSize)
                     }
                     .accessibilityIdentifier("bubble-more-copy-turn")
                 }
 
-                ChatBubbleMoreRow(title: NSLocalizedString("分享", comment: "")) {
+                ActionMenuButton(title: NSLocalizedString("分享", comment: ""), icon: .glyph("share_forward")) {
                     dismissMorphMenu(animated: true)
                     onShare()
-                } icon: {
-                    Image("ChatShare").resizable().scaledToFit()
-                        .frame(width: AgentMenuLayout.iconSize, height: AgentMenuLayout.iconSize)
                 }
                 .accessibilityIdentifier("bubble-more-share")
 
                 if showsWorkflowActions, let model {
-                    ChatBubbleMoreRow(title: NSLocalizedString("保存为技能", comment: "")) {
+                    ActionMenuButton(title: NSLocalizedString("保存为技能", comment: ""), icon: .glyph("book")) {
                         dismissMorphMenu(animated: true)
                         DispatchQueue.main.async {
                             AgentWorkflowActions.saveAsSkill(messageID: messageID, in: model)
                         }
-                    } icon: {
-                        Image(mingCute: "book", size: AgentMenuLayout.iconSize)
                     }
                     .accessibilityIdentifier("bubble-more-save-skill")
 
-                    ChatBubbleMoreRow(title: NSLocalizedString("移交编程助手", comment: "")) {
+                    ActionMenuButton(title: NSLocalizedString("移交编程助手", comment: ""), icon: .glyph("terminal")) {
                         dismissMorphMenu(animated: true)
                         DispatchQueue.main.async {
                             AgentWorkflowActions.handoffToCodingAssistant(messageID: messageID, in: model)
                         }
-                    } icon: {
-                        Image(mingCute: "terminal", size: AgentMenuLayout.iconSize)
                     }
                     .accessibilityIdentifier("bubble-more-handoff-coding")
                 }
@@ -452,19 +390,15 @@ struct ChatBubblePopoverPresentation: ViewModifier {
             .frame(width: size.width, height: size.height)
         case .userMore(let timestamp, let canDelete, let onReply, let onDelete):
             ChatBubbleMoreMenuView(timestamp: timestamp) {
-                ChatBubbleMoreRow(title: NSLocalizedString("回复", comment: "")) {
+                ActionMenuButton(title: NSLocalizedString("回复", comment: ""), icon: .glyph("share_forward")) {
                     dismissMorphMenu(animated: true)
                     onReply()
-                } icon: {
-                    Image(mingCute: "share_forward", size: AgentMenuLayout.iconSize)
                 }
                 .accessibilityIdentifier("bubble-more-reply")
 
-                ChatBubbleMoreRow(title: NSLocalizedString("删除", comment: ""), destructive: true, disabled: !canDelete) {
+                ActionMenuButton(title: NSLocalizedString("删除", comment: ""), icon: .glyph("trash"), disabled: !canDelete) {
                     dismissMorphMenu(animated: true)
                     onDelete()
-                } icon: {
-                    Image(mingCute: "trash", size: AgentMenuLayout.iconSize)
                 }
                 .accessibilityIdentifier("bubble-more-delete")
             }
@@ -1066,7 +1000,7 @@ private struct ChatBubbleMoreMenuView<Actions: View>: View {
     @ViewBuilder let actions: () -> Actions
 
     var body: some View {
-        VStack(alignment: .leading, spacing: AgentMenuLayout.rowSpacing) {
+        ActionMenuRows {
             if let timestamp {
                 TimelineView(BubbleTimestampSchedule(timestamp: timestamp)) { context in
                     Text(ChatCompletionTime.label(timestamp, now: context.date))
@@ -1094,40 +1028,8 @@ private struct ChatBubbleMoreMenuView<Actions: View>: View {
             }
             actions()
         }
-        .padding(AgentMenuLayout.padding)
         .frame(width: AgentMenuLayout.width)
-        .actionArrowCursor()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("bubble-more-menu")
-    }
-}
-
-private struct ChatBubbleMoreRow<Icon: View>: View {
-    let title: String
-    var destructive = false
-    var disabled = false
-    let action: () -> Void
-    @ViewBuilder let icon: () -> Icon
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: AgentMenuLayout.iconSpacing) {
-                icon()
-                    .frame(width: AgentMenuLayout.iconSlotWidth, height: AgentMenuLayout.iconSize)
-                Text(title)
-                    .font(AgentMenuLayout.rowFont)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-            }
-            .foregroundStyle(destructive ? ThemeColor.kTextNegative : ThemeColor.kText)
-            .padding(.horizontal, AgentMenuLayout.rowHorizontalPadding)
-            .frame(height: AgentMenuLayout.rowHeight)
-        }
-        .buttonStyle(SettingsChoiceRowButtonStyle(
-            keyboardHighlighted: false,
-            cornerRadius: SettingsChoiceLayout.rowCornerRadius
-        ))
-        .disabled(disabled)
-        .opacity(disabled ? 0.3 : 1)
     }
 }

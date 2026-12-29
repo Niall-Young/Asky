@@ -1235,8 +1235,8 @@ enum LauncherWindowRegression {
         try await checkCompactMenu(attachmentHost)
 
         let entries = [
-            SettingsMoreMenuEntry(id: 0, kind: .action(title: "恢复默认指令", disabled: false, destructive: false, handler: {}), icon: "arrow.counterclockwise"),
-            SettingsMoreMenuEntry(id: 1, kind: .action(title: "清除快捷键", disabled: true, destructive: false, handler: {}), icon: "xmark")
+            SettingsMoreMenuEntry(id: 0, kind: .action(title: "恢复默认指令", disabled: false, handler: {}), icon: "arrow.counterclockwise"),
+            SettingsMoreMenuEntry(id: 1, kind: .action(title: "清除快捷键", disabled: true, handler: {}), icon: "xmark")
         ]
         let settings = SettingsMoreMenuOverlayModel(entries: entries,
             triggerRect: CGRect(x: 490, y: 410, width: 24, height: 24), containerSize: CGSize(width: 540, height: 460),

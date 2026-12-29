@@ -31,8 +31,7 @@ struct QuickActionsSettingsView: View {
                     }
                     .appDialog(L10n.text("删除快速操作？", table: .quickActions), isPresented: Binding(
                         get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }
-                    ), message: pendingDelete?.title ?? "", buttons: [L10n.text("删除"), L10n.text("取消")],
-                    destructive: true) { response in
+                    ), message: pendingDelete?.title ?? "", buttons: [L10n.text("删除"), L10n.text("取消")]) { response in
                         if response == 0, let id = pendingDelete?.id {
                             app.preferences.quickActions.actions.removeAll { $0.id == id && $0.preset == nil }
                         }

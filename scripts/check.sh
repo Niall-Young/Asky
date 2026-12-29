@@ -37,6 +37,7 @@ if [[ "${1:-}" == "--app" ]]; then
   python3 "$ROOT/App/Tests/run-launcher-window-regression.py" --forms
   python3 "$ROOT/App/Tests/run-settings-regression.py" --script-commands
   python3 "$ROOT/App/Tests/run-settings-regression.py" --form-polish
+  python3 "$ROOT/App/Tests/run-settings-regression.py" --action-menus --preview-legacy-material
   python3 "$ROOT/App/Tests/run-launcher-window-regression.py" --menu-scroll
   python3 "$ROOT/App/Tests/run-agent-reply-regression.py" --protocol-tags
   # Runtime E36 contracts need the signed app's modules and asset catalog. Never open a window.
