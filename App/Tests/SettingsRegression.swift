@@ -4425,7 +4425,7 @@ enum SettingsRegression {
         p.pluginHotKeys["missing/main"] = key
         p.snippetHotKeys["missing"] = key
         p.quickActions.actions[0].shortcut = key
-        p.quickActions.actions[0].enabled = false
+        p.quickActions.enabled = false
         p.hiddenApplicationPaths.insert(path)
         p.applicationHotKeys[path] = key
         p.systemSettingHotKeys[pane] = key

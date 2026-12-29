@@ -514,7 +514,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         hiddenShortcutNames = try c.decodeIfPresent(Set<String>.self, forKey: .hiddenShortcutNames) ?? []
         hiddenApplicationPaths = try c.decodeIfPresent(Set<String>.self, forKey: .hiddenApplicationPaths) ?? []
         quickActions = try c.decodeIfPresent(QuickActionSettings.self, forKey: .quickActions) ?? QuickActionSettings()
-        for index in quickActions.actions.indices where quickActions.actions[index].preset == nil {
+        for index in quickActions.actions.indices {
             quickActions.actions[index].enabled = true
         }
         quicklinks = try c.decodeIfPresent([Quicklink].self, forKey: .quicklinks) ?? d.quicklinks

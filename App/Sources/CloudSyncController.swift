@@ -8,6 +8,30 @@ import Observation
 import os
 import ToolService
 
+private extension QuickActionSettings {
+    static func syncableID(_ id: String) -> Bool {
+        QuickAction.Preset(rawValue: id) != nil || UUID(uuidString: id) != nil
+    }
+
+    var syncStates: [String: SyncedQuickActionState] {
+        var states = [String: SyncedQuickActionState]()
+        for item in actions where Self.syncableID(item.id) {
+            states[item.id] = item.replacesSelection ? .replace : .preview
+        }
+        for id in deletedIDs ?? [] where Self.syncableID(id) { states[id] = .deleted }
+        return states
+    }
+
+    mutating func applySyncStates(_ states: [String: SyncedQuickActionState]) {
+        applyDeletions(Set(states.compactMap { $1 == .deleted && Self.syncableID($0) ? $0 : nil }))
+        for index in actions.indices {
+            let id = actions[index].id
+            guard Self.syncableID(id), let state = states[id] else { continue }
+            actions[index].replace = state == .replace && actions[index].preset != .summarize
+        }
+    }
+}
+
 /// Bridges AppModel's in-memory settings/preferences/model catalog with CloudSync's strict whitelist.
 /// Never reads or writes Keychain secrets, machine-local paths, or local CLI providers.
 @MainActor
@@ -76,6 +100,7 @@ final class AppSettingsSyncBridge: CloudSyncSettingsBridge {
             approvalModeRaw: settings.approvalMode?.rawValue,
             agentPromptStyleID: settings.agentPromptStyleID,
             agentCustomInstructions: settings.agentCustomInstructions,
+            quickActionStates: prefs.quickActions.syncStates,
             conversationRetentionDays: settings.conversationRetentionDays,
             calculatorHistoryRetentionDays: settings.calculatorHistoryRetentionDays,
             clipboardRetentionHours: settings.clipboardRetentionHours,
@@ -128,6 +153,7 @@ final class AppSettingsSyncBridge: CloudSyncSettingsBridge {
             if let v = sanitized.browserSearchEnabled { prefs.browserSearchEnabled = v }
             if let v = sanitized.colorPickerEnabled { prefs.colorPickerEnabled = v }
             if let v = sanitized.contactsEnabled { prefs.contactsEnabled = v }
+            if let states = sanitized.quickActionStates { prefs.quickActions.applySyncStates(states) }
             if let v = sanitized.snippetsEnabled { prefs.snippetsEnabled = v }
             if let v = sanitized.snippetAutoExpandEnabled { prefs.snippetAutoExpandEnabled = v }
             if let v = sanitized.snippetLayoutSettings { prefs.snippetLayoutSettings = v }

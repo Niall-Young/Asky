@@ -26,6 +26,8 @@ sources = [path for path in sorted((root / "App/Sources").rglob("*.swift"))
            if path.stem != "AskyApp"]
 command = ["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6",
            "-sdk", sdk, "-target", platform.machine() + "-apple-macos14.0", "-I", str(products)]
+if "ASKY_BUILD_JOBS" in os.environ:
+    command += ["-j", os.environ["ASKY_BUILD_JOBS"]]
 if "--status-menu" not in sys.argv or "--release-menu" not in sys.argv:
     command += ["-D", "DEBUG"]
 command += ["-external-plugin-path", "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins#/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/bin/swift-plugin-server"]

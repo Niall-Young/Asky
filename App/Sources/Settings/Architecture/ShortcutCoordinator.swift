@@ -434,7 +434,7 @@ struct ShortcutCoordinator {
             key.code <= 127 && !key.modifierFlags.isEmpty
         }
         result.quickActions.actions = result.quickActions.enabled ? result.quickActions.actions.filter {
-            $0.enabled && $0.isValid && $0.shortcut.map(valid) == true
+            $0.isValid && $0.shortcut.map(valid) == true
         } : []
         result.applicationHotKeys = result.applicationHotKeys.filter {
             valid($0.value) && !app.preferences.isApplicationHidden(path: $0.key)

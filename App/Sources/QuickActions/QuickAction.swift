@@ -30,6 +30,7 @@ struct QuickAction: Codable, Equatable, Identifiable, Sendable {
     var prompt = ""
     var alias = ""
     var shortcut: LauncherActionShortcut?
+    // Kept in the serialized record for older clients. Only the feature switch gates execution.
     var enabled = true
     var replace = false
     var profileID = ""
@@ -53,6 +54,7 @@ struct QuickActionSettings: Codable, Equatable, Sendable {
     var actions = QuickAction.Preset.allCases.map {
         QuickAction(id: $0.rawValue, preset: $0, replace: $0 == .grammar)
     }
+    private(set) var deletedIDs: Set<String>?
     var profileID = ""
     var modelName: String?
     var modelChoice: ModelChoiceID {
@@ -68,7 +70,25 @@ struct QuickActionSettings: Codable, Equatable, Sendable {
 
     func active(_ id: String) -> QuickAction? {
         guard enabled else { return nil }
-        return actions.first { $0.id == id && $0.enabled && $0.isValid }
+        return actions.first { $0.id == id && $0.isValid }
+    }
+
+    mutating func update(_ id: String, _ change: (inout QuickAction) -> Void) {
+        guard let index = actions.firstIndex(where: { $0.id == id }) else { return }
+        change(&actions[index])
+    }
+
+    mutating func delete(_ id: String) {
+        guard actions.contains(where: { $0.id == id }) else { return }
+        applyDeletions([id])
+    }
+
+    /// Deletion wins over older copies during a merge. A full restore replaces the whole snapshot.
+    mutating func applyDeletions(_ ids: Set<String>) {
+        let removed = (deletedIDs ?? []).union(ids)
+        guard !removed.isEmpty else { return }
+        deletedIDs = removed
+        actions.removeAll { removed.contains($0.id) }
     }
 
     func modelChoice(for action: QuickAction) -> ModelChoiceID {

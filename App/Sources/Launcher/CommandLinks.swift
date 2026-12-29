@@ -190,7 +190,9 @@ extension LauncherModel {
             return .init(.systemAction, id, query: volume.map(String.init))
         case .systemSetting: return .init(.systemSetting, id)
         case .snippet: return .init(.snippet, id)
-        case .quickAction: return .init(.quickAction, id)
+        case .quickAction:
+            guard app.preferences.quickActions.active(id) != nil else { return nil }
+            return .init(.quickAction, id)
         case .quit: return .init(.command, "quit-asky")
         case .terminalEntry: return .init(.command, "terminal-entry")
         case .settings, .note: return nil // dedicated routes in commandLinkURL

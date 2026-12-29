@@ -133,6 +133,7 @@ struct SettingsCloudSyncTests {
             webSearchEnabled: true,
             approvalModeRaw: "balanced",
             agentCustomInstructions: "Prefer concise Swift 6 examples.",
+            quickActionStates: ["grammar": .deleted, "rewrite": .replace, "summarize": .preview],
             conversationRetentionDays: 30,
             clipboardEnabled: true,
             clipboardExcludedApps: ["com.1password.1password", "com.apple.Passwords"],
@@ -172,6 +173,7 @@ struct SettingsCloudSyncTests {
         #expect(snapshotB.whitelisted.languageRaw == "en")
         #expect(snapshotB.whitelisted.webSearchEnabled == true)
         #expect(snapshotB.whitelisted.agentCustomInstructions == "Prefer concise Swift 6 examples.")
+        #expect(snapshotB.whitelisted.quickActionStates == updatedA.quickActionStates)
         #expect(snapshotB.whitelisted.clipboardExcludedApps == ["com.1password.1password", "com.apple.Passwords"])
         #expect(snapshotB.whitelisted.activeModelProviderID == "prov-openai")
         #expect(snapshotB.whitelisted.modelProviders.count == 2)
