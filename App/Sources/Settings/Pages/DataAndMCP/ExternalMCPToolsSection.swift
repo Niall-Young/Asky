@@ -105,25 +105,26 @@ struct ExternalMCPAuthorizationDialog: View {
 }
 
 struct ExternalMCPToolsHeader: View {
+    @State private var refreshing = false
     let app: AppModel
     let state: MCPServerState
     let id: String
 
     var body: some View {
-        HStack(spacing: 6) {
-            Text(L10n.text("工具"))
-            Spacer(minLength: 4)
-            SettingsIconButton(systemImage: "arrow.clockwise", isLoading: state.status == .connecting) {
+        SettingsListHeader(title: L10n.text("工具")) {
+            SettingsRefreshButton(title: L10n.text("刷新连接"), isLoading: refreshing || state.status == .connecting) {
+                refreshing = true
                 Task {
+                    let feedback = SettingsRefreshFeedback()
                     await app.tools.externalMCP.reconnect(id: id)
                     await MCPServerState.reportFailure(app, id: id)
+                    await feedback.waitIfNeeded()
+                    refreshing = false
                 }
             }
             .disabled(state.status == .disabled || state.authorizing)
-            .accessibilityLabel(L10n.text("刷新连接"))
-            .help(L10n.text("刷新连接"))
+            .settingsTrailingIcon()
         }
-        .padding(.trailing, SettingsMetrics.rowHorizontalPadding - 6)
     }
 }
 

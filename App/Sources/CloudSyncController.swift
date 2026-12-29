@@ -251,6 +251,7 @@ final class CloudSyncController {
     @ObservationIgnored private var enableCheck: Task<Void, Never>?
     private(set) var preferences: CloudSyncPreferences
     private(set) var status: CloudSyncStatusSnapshot
+    private var recheckingAvailability = false
 
     init(app: AppModel) {
         self.app = app
@@ -315,7 +316,8 @@ final class CloudSyncController {
             backendKind: status.backendKind,
             canEnable: canEnable,
             lastSyncedAt: status.lastSyncedAt,
-            pendingCount: status.pendingUploadCount
+            pendingCount: status.pendingUploadCount,
+            recheckingAvailability: recheckingAvailability
         )
     }
 
@@ -418,8 +420,12 @@ final class CloudSyncController {
     }
 
     func recheckAvailabilityAndSync() {
+        guard !recheckingAvailability else { return }
+        recheckingAvailability = true
         Task { @MainActor [weak self, coordinator] in
             guard let self else { return }
+            let feedback = SettingsRefreshFeedback()
+            defer { recheckingAvailability = false }
             let checked = await coordinator.refreshAvailability(probeAccess: true)
             self.preferences = await coordinator.loadPreferences()
             self.status = await coordinator.currentStatus()
@@ -429,6 +435,7 @@ final class CloudSyncController {
                 self.status = await coordinator.currentStatus()
             }
             self.reportSettingsFailure()
+            await feedback.waitIfNeeded()
         }
     }
 

@@ -253,10 +253,11 @@ struct PluginExtensionSettingsView: View {
         HStack(spacing: 8) {
             sectionHeader(pluginLabel("插件列表"))
             if plugins.contains(where: { !$0.isLocal }) {
-                SettingsButton(label("检查更新"), isLoading: checkingUpdates) {
+                SettingsRefreshButton(title: label("检查更新"), isLoading: checkingUpdates) {
                     startUpdateCheck(manual: true)
                 }
-                .accessibilityLabel(label("检查更新"))
+                .settingsTrailingIcon()
+                .padding(.trailing, SettingsMetrics.rowHorizontalPadding)
                 .accessibilityIdentifier("plugin-check-updates")
                 .disabled(busy || checkingUpdates)
             }
@@ -344,12 +345,10 @@ struct PluginExtensionSettingsView: View {
     private func updateButton(_ plugin: InstalledPlugin, release: PluginRelease?) -> some View {
         let title = release.map { String(format: pluginLabel("更新到 v%@"), $0.version) } ?? label("更新")
         let loading = operationInProgress == .update(plugin.id)
-        return SettingsIconButton(systemImage: "arrow.clockwise", isLoading: loading) {
+        return SettingsRefreshButton(title: title, isLoading: loading) {
             updatePlugin(plugin, targetRelease: release)
         }
-        .accessibilityLabel(title)
         .accessibilityIdentifier("plugin-update-" + plugin.id)
-        .help(title)
         .disabled(busy)
         #if DEBUG
         .onChange(of: title, initial: true) { _, title in Self.onUpdateButton?(plugin.id, title) }
@@ -520,7 +519,9 @@ struct PluginExtensionSettingsView: View {
         let nonce = updateCheckNonce
         if manual { checkingUpdates = true }
         updateCheckTask = Task {
+            let feedback = manual ? SettingsRefreshFeedback() : nil
             let report = await manager.checkForUpdates()
+            await feedback?.waitIfNeeded()
             guard nonce == updateCheckNonce, !Task.isCancelled else { return }
             let installedIDs = Set(plugins.map(\.id))
             availableUpdates = report.available.filter { installedIDs.contains($0.key) }

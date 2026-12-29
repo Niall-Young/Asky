@@ -22,6 +22,25 @@ func mcpServerSummary(enabled: Bool, status: ExternalMCPServerStatus, authorizin
     }
 }
 
+struct NotesFoldersHeader: View {
+    let connected: Bool
+    let loading: Bool
+    let action: () -> Void
+
+    var body: some View {
+        SettingsListHeader(title: L10n.text("授权的备忘录文件夹")) {
+            if connected {
+                SettingsRefreshButton(isLoading: loading, action: action)
+                    .accessibilityLabel(L10n.text("刷新文件夹"))
+                    .settingsTrailingIcon()
+            } else {
+                SettingsButton(L10n.text("连接"), systemImage: "link", isLoading: loading, action: action)
+                    .accessibilityLabel(L10n.text("连接备忘录"))
+            }
+        }
+    }
+}
+
 /// Data sources and MCP share the connection editors.
 struct DataAndMCPSettingsView: View {
     @Bindable var app: AppModel
@@ -334,13 +353,8 @@ struct DataAndMCPSettingsView: View {
                         }
                     }
                 } header: {
-                    SettingsListHeader(title: NSLocalizedString("授权的备忘录文件夹", comment: "")) {
-                        SettingsButton(NSLocalizedString(isNotesConnected ? "刷新" : "连接", comment: ""),
-                                       systemImage: isNotesConnected ? "arrow.clockwise" : "link",
-                                       isLoading: loadingFolders) {
-                            Task { await connectNotes(userInitiated: true) }
-                        }
-                        .accessibilityLabel(NSLocalizedString(isNotesConnected ? "刷新文件夹" : "连接备忘录", comment: ""))
+                    NotesFoldersHeader(connected: isNotesConnected, loading: loadingFolders) {
+                        Task { await connectNotes(userInitiated: true) }
                     }
                 }
             }

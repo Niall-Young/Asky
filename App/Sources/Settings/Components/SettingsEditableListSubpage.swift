@@ -9,7 +9,7 @@ struct SettingsListHeader<Trailing: View>: View {
         HStack(alignment: .center, spacing: 12) {
             Text(title)
             Spacer()
-            trailing
+            trailing.padding(.trailing, SettingsMetrics.rowHorizontalPadding)
         }
     }
 }

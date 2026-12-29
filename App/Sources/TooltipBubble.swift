@@ -24,20 +24,60 @@ struct TooltipBubble: View {
         return !shortcut.isEmpty
     }
 
+    @Environment(\.colorScheme) private var scheme
+    var isBreakdown: Bool { !metrics.isEmpty && !text.isEmpty }
+
     var body: some View {
+        if isBreakdown {
+            breakdown
+        } else {
+            compact
+        }
+    }
+
+    private var breakdown: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(verbatim: text)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(ThemeColor.kText)
+            VStack(spacing: 8) {
+                ForEach(metrics, id: \.label) { metric in
+                    HStack(spacing: 0) {
+                        Text(verbatim: metric.label)
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                        Spacer(minLength: 36)
+                        Text(verbatim: metric.value)
+                            .fontWeight(.semibold)
+                            .monospacedDigit()
+                            .foregroundStyle(ThemeColor.kText)
+                    }
+                    .frame(minWidth: 152)
+                }
+            }
+            .font(.system(size: 13))
+        }
+        .fixedSize()
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 12, style: .continuous),
+                               followsLiquidGlassSetting: true)
+        // Dense heatmap colors must not compete with the numbers under translucent material.
+        .background(SolidWindowPalette.settingsWindowBackground(scheme).opacity(0.94),
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .shadow(color: .black.opacity(scheme == .dark ? 0.32 : 0.12), radius: 8, y: 3)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var compact: some View {
         let cornerRadius = hasShortcut ? Self.cornerRadiusWithShortcut : Self.cornerRadiusWithoutShortcut
-        HStack(spacing: 6) {
+        return HStack(spacing: 6) {
             if metrics.isEmpty {
                 Text(verbatim: text)
                     .font(.system(size: 12))
                     .foregroundStyle(ThemeColor.kText)
             } else {
                 VStack(alignment: .leading, spacing: 4) {
-                    if !text.isEmpty {
-                        Text(verbatim: text)
-                            .fontWeight(.medium)
-                            .foregroundStyle(ThemeColor.kText)
-                    }
                     ForEach(metrics, id: \.label) { metric in
                         HStack(spacing: 0) {
                             Text(verbatim: metric.label).foregroundStyle(ThemeColor.kTextSubtle)

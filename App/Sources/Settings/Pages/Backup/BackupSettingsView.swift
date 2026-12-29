@@ -491,6 +491,7 @@ private struct BackupExclusion: View {
             BackupInfoButton(title: L10n.text(title), detail: L10n.text(detail),
                              identifier: "backup-exclusion-info-" + asset,
                              pinnedTitle: $pinnedTitle)
+                .settingsTrailingIcon()
         }
     }
 }

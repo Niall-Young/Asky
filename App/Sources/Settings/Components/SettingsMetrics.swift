@@ -34,7 +34,7 @@ enum SettingsMetrics {
     static let listIconSpacing: CGFloat = 8
     static let listTextInset = listIconSize + listIconSpacing
     static let rowActionSize: CGFloat = 28
-    static let rowActionGlyphSize: CGFloat = 15
+    static let rowActionGlyphSize: CGFloat = 16
     static let subtitleSpacing: CGFloat = 3
 
     // MARK: Controls
@@ -42,11 +42,12 @@ enum SettingsMetrics {
     static let inputHorizontalPadding: CGFloat = 12
     static let standardInputWidth: CGFloat = 260
     static let aliasInputWidth: CGFloat = 84
+    static var commandFieldFont: NSFont { .systemFont(ofSize: 13, weight: .regular) }
     static let hotkeyHorizontalPadding: CGFloat = 5
     // Only rows with a following checkbox or action need a shared leading edge.
     static var hotkeyColumnMinWidth: CGFloat {
         let prompt = L10n.text("录制快捷键") as NSString
-        return max(114, ceil(prompt.size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width) + 2 * hotkeyHorizontalPadding)
+        return max(114, ceil(prompt.size(withAttributes: [.font: commandFieldFont]).width) + 2 * hotkeyHorizontalPadding)
     }
     static let searchFieldWidth: CGFloat = 220
     static let dialogWidthCompact: CGFloat = 480
@@ -350,8 +351,9 @@ struct SettingsCardDivider: View {
 
 extension View {
     /// Align the trailing glyph with the card inset while keeping its full hover and hit area.
-    func settingsTrailingIcon() -> some View {
-        padding(.trailing, -(SettingsMetrics.rowActionSize - SettingsMetrics.rowActionGlyphSize) / 2)
+    func settingsTrailingIcon(hasLeadingLabel: Bool = false) -> some View {
+        padding(hasLeadingLabel ? .trailing : .horizontal,
+                -(SettingsMetrics.rowActionSize - SettingsMetrics.rowActionGlyphSize) / 2)
     }
 }
 
@@ -397,21 +399,35 @@ extension View {
     }
 }
 
-private struct SettingsTooltip: View {
+struct SettingsTooltip: View {
     let bubble: TooltipBubble
     let target: CGRect
     let size: CGSize
 
+    // Measure the localized bubble before selecting a side. Leave room for its shadow.
+    nonisolated static func origin(for hint: CGSize, target: CGRect, size: CGSize, breakdown: Bool) -> CGPoint {
+        let edge: CGFloat = breakdown ? 12 : 0
+        let gap: CGFloat = breakdown ? 8 : 3
+        let left = max(edge, min(target.midX - hint.width / 2, size.width - hint.width - edge))
+        let above = target.minY - gap - hint.height
+        let top = SettingsPageLayout.headerHeight + edge
+        let bottom = size.height - hint.height - edge
+        let y = above >= top ? above : min(target.maxY + gap, bottom)
+        return CGPoint(x: left, y: max(top, y))
+    }
+
     var body: some View {
+        let breakdown = bubble.isBreakdown
         Color.clear.frame(maxWidth: 320).overlay(alignment: .topLeading) {
             bubble
                 .lineSpacing(bubble.text.contains("\n") ? 4 : 0)
-                .alignmentGuide(.leading) { hint in
-                    -max(0, min(target.midX - hint.width / 2, size.width - hint.width))
+                .alignmentGuide(.leading) { [target, size] hint in
+                    -Self.origin(for: CGSize(width: hint.width, height: hint.height),
+                                 target: target, size: size, breakdown: breakdown).x
                 }
-                .alignmentGuide(.top) { hint in
-                    let above = target.minY - hint.height - 3
-                    return above >= SettingsPageLayout.headerHeight ? -above : -(target.maxY + 3)
+                .alignmentGuide(.top) { [target, size] hint in
+                    -Self.origin(for: CGSize(width: hint.width, height: hint.height),
+                                 target: target, size: size, breakdown: breakdown).y
                 }
         }
     }
@@ -419,7 +435,15 @@ private struct SettingsTooltip: View {
 
 // MARK: - Unified Inline Keyword / Alias Editor
 
-/// Shared monospaced alias editor used uniformly across Search Commands, Built-in Commands,
+enum SettingsCommandPrompt {
+    static func text(_ label: String) -> Text {
+        Text(verbatim: label)
+            .font(Font(SettingsMetrics.commandFieldFont))
+            .foregroundStyle(ThemeColor.kTextSubtle)
+    }
+}
+
+/// Shared inline alias editor used uniformly across Search Commands, Built-in Commands,
 /// and Window Command Aliases.
 struct SettingsAliasField<FocusID: Hashable>: View {
     let placeholder: String
@@ -453,9 +477,11 @@ struct SettingsAliasField<FocusID: Hashable>: View {
     @ViewBuilder
     private var field: some View {
         let padding: CGFloat = 6
-        let font = NSFont.monospacedSystemFont(ofSize: 13.5, weight: .regular)
+        let font = SettingsMetrics.commandFieldFont
         let overflow = focused && (draft as NSString).size(withAttributes: [.font: font]).width > width - 2 * padding
-        let base = TextField(placeholder, text: $draft)
+        // Keep the native placeholder for accessibility. Render its ink through the same
+        // SwiftUI Text as the recorder, bypassing AppKit's independent placeholder tint.
+        let base = TextField(placeholder, text: $draft, prompt: Text(verbatim: placeholder).foregroundColor(.clear))
             .labelsHidden()
             .accessibilityLabel(accessibilityLabel)
             .textFieldStyle(.plain)
@@ -463,6 +489,13 @@ struct SettingsAliasField<FocusID: Hashable>: View {
             .lineLimit(1)
             .truncationMode(.tail)
             .focused(focus, equals: focusValue)
+            .overlay(alignment: .leading) {
+                if draft.isEmpty {
+                    SettingsCommandPrompt.text(placeholder)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
             .settingsInputSurface(scheme: scheme, focused: focused, horizontalPadding: padding)
             .environment(\.settingsInputStyle, .inline)
             .frame(width: width)

@@ -71,9 +71,7 @@ struct HotKeyRecorder: View {
         let tokens = HotKeyRecorderField.keyCaps(for: label)
         HStack(spacing: KeycapBadge.Size.compact.spacing) {
             if tokens.isEmpty {
-                Text(L10n.text("录制快捷键"))
-                    .font(.system(size: 13))
-                    .foregroundStyle(ThemeColor.kTextSubtlest)
+                SettingsCommandPrompt.text(L10n.text("录制快捷键"))
             } else {
                 ForEach(Array(tokens.enumerated()), id: \.offset) { _, token in
                     KeycapBadge(key: token, size: .compact)
@@ -225,7 +223,7 @@ private struct HotKeyRecorderPopoverView: View {
             .padding(.horizontal, 14)
 
             Text(promptText)
-                .font(.system(size: 13.5, weight: isError ? .medium : .regular))
+                .font(Font(SettingsMetrics.commandFieldFont))
                 .foregroundStyle(isError ? ThemeColor.kTextNegative.color(for: scheme) : ThemeColor.kTextSubtle.color(for: scheme))
                 .multilineTextAlignment(.center)
                 .lineLimit(2)

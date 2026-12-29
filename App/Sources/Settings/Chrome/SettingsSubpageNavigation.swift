@@ -79,9 +79,8 @@ struct SettingsNavigationRow<Leading: View>: View {
                                     .padding(.trailing, 0.5) // Align the ink with the author name.
                                     .foregroundStyle(linkColor(arrow: true))
                             } else {
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 11.5, weight: .semibold))
-                                    .padding(.trailing, 4)
+                                Image(mingCute: "chevron.right", size: SettingsMetrics.rowActionGlyphSize)
+                                    .frame(width: SettingsMetrics.rowActionGlyphSize, height: SettingsMetrics.rowActionGlyphSize)
                             }
                         }
                         .foregroundStyle(ThemeColor.kTextSubtlest)
@@ -262,7 +261,6 @@ struct SettingsPageIconAction {
     let image: Image
     let title: String
     let identifier: String
-    var showsTitle = false
     var isLoading = false
     var isDisabled = false
     let action: () -> Void
@@ -341,31 +339,20 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
             }
     }
 
-    @ViewBuilder private func headerButton(_ item: SettingsPageIconAction) -> some View {
-        let image = item.image.resizable().scaledToFit().frame(width: 16, height: 16)
-        if item.showsTitle {
-            Button(action: item.action) {
-                HStack(spacing: 6) {
-                    if item.isLoading {
-                        SettingsActivityIndicator(refresh: true, size: 16)
-                    } else {
-                        image
-                    }
-                    Text(item.title).font(.system(size: 13, weight: .medium))
+    private func headerButton(_ item: SettingsPageIconAction) -> some View {
+        Button(action: item.action) {
+            Group {
+                if item.isLoading {
+                    SettingsActivityIndicator(refresh: true, size: SettingsMetrics.rowActionGlyphSize)
+                } else {
+                    item.image.resizable().scaledToFit()
+                        .frame(width: SettingsMetrics.rowActionGlyphSize, height: SettingsMetrics.rowActionGlyphSize)
+                        .foregroundStyle(ThemeColor.kIconSubtle)
                 }
-                .foregroundStyle(ThemeColor.kText)
-                .padding(.horizontal, 12)
-                .frame(height: SettingsMetrics.controlHeight)
-                .fixedSize()
             }
-            .buttonStyle(InteractiveGlassButtonStyle(shape: Capsule(), followsLiquidGlassSetting: true))
-        } else {
-            Button(action: item.action) {
-                image.foregroundStyle(ThemeColor.kIconSubtle)
-                    .frame(width: SettingsMetrics.controlHeight, height: SettingsMetrics.controlHeight)
-            }
-            .buttonStyle(GlassCircleButtonStyle())
+            .frame(width: SettingsMetrics.controlHeight, height: SettingsMetrics.controlHeight)
         }
+        .buttonStyle(GlassCircleButtonStyle())
     }
 
     @ViewBuilder private var headerSlot: some View {

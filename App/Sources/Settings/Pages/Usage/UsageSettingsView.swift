@@ -254,15 +254,36 @@ struct UsageGrid: View {
     }
 }
 
+extension UsageDay {
+    var usageTooltip: TooltipBubble {
+        TooltipBubble(text: date.formatted(date: .long, time: .omitted), metrics: usageMetrics)
+    }
+}
+
+#if DEBUG
+extension EnvironmentValues {
+    @Entry var previewUsageDay: Date? = nil
+}
+#endif
+
 private struct UsageDayTooltip: ViewModifier {
     let day: UsageDay
     @State private var hovering = false
+    #if DEBUG
+    @Environment(\.previewUsageDay) private var previewUsageDay
+    #endif
+
+    private var showTooltip: Bool {
+        #if DEBUG
+        if day.date == previewUsageDay { return true }
+        #endif
+        return hovering
+    }
 
     func body(content: Content) -> some View {
         content
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
-            .settingsTooltipBubble(hovering ? TooltipBubble(text: day.date.formatted(date: .long, time: .omitted),
-                                                           metrics: day.usageMetrics) : nil)
+            .settingsTooltipBubble(showTooltip ? day.usageTooltip : nil)
     }
 }

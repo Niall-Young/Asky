@@ -98,8 +98,9 @@ enum SettingsInteractionRegression {
             print("PASS Select focus, system credential operations = 0")
             if only == "select" { return }
         }
+        if only == nil || only == "precision" { try await precision(app) }
         if only == nil || only == "feedback" { try await feedback(app) }
-        if only == "feedback" {
+        if only == "feedback" || only == "precision" {
             guard Keychain.systemOperationCount == 0 else { throw Failure("Regression accessed live credentials") }
             print("PASS system credential operations = 0")
             return
@@ -562,7 +563,10 @@ enum SettingsInteractionRegression {
     static func type(_ text: String, placeholder: String, in root: NSView) async throws {
         var input: NSTextField?
         try await wait(placeholder) {
-            input = views(NSTextField.self, root).first { $0.isEditable && $0.placeholderString == placeholder && !$0.isHiddenOrHasHiddenAncestor }
+            input = views(NSTextField.self, root).first {
+                $0.isEditable && ($0.placeholderAttributedString?.string ?? $0.placeholderString) == placeholder
+                    && !$0.isHiddenOrHasHiddenAncestor
+            }
             return input != nil
         }
         guard let input, input.window?.makeFirstResponder(input) == true,
@@ -650,6 +654,9 @@ enum SettingsInteractionRegression {
         else { throw Failure("Disabled " + id) }
         let rect = window.convertFromScreen(frame)
         print("HEADER \(id) \(rect)")
+        if id == "permissions-refresh" || id.hasSuffix("-search-open") {
+            guard rect.size == CGSize(width: 32, height: 32) else { throw Failure("Header icon button \(id) \(rect)") }
+        }
         guard abs(rect.maxX - window.frame.width + 18) <= 0.5,
               abs(window.frame.height - rect.midY - 28) <= 0.5 else { throw Failure("Header alignment " + id) }
     }
@@ -766,7 +773,7 @@ enum SettingsInteractionRegression {
         }
         func aliases() -> [String] {
             rows(NSTextField.self).filter {
-                $0.isEditable && $0.placeholderString == L10n.text("别名")
+                $0.isEditable && ($0.placeholderAttributedString?.string ?? $0.placeholderString) == L10n.text("别名")
             }.map(\.stringValue)
         }
         func empty() -> Bool { element("settings-command-search-empty", root) != nil && recorders().isEmpty }
