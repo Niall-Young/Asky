@@ -253,7 +253,9 @@ enum SettingsRegression {
                 }
                 if CommandLine.arguments.contains("--architecture") {
                     defer { try? FileManager.default.removeItem(at: root) }
+                    precondition(model.keychain.isIsolated)
                     try await assertSettingsArchitecture(model)
+                    precondition(Keychain.systemOperationCount == 0)
                     exit(0)
                 }
                 if CommandLine.arguments.contains("--module-title-collapse") {
@@ -5333,6 +5335,7 @@ enum SettingsRegression {
         }
 
         // 6. Exercise the fixed-width native window at its default and minimum heights.
+        precondition(SettingsPageLayout.headerHeight == 56 && SettingsMetrics.headerEdgeInset == 18)
         var searchButton: (id: String, frame: CGRect, expand: () -> Void)?
         SettingsPageSearch.onSearchButton = { searchButton = ($0, $1, $2) }
         defer { SettingsPageSearch.onSearchButton = nil }
@@ -5472,6 +5475,12 @@ enum SettingsRegression {
                     precondition(window.title.hasPrefix(tab.title),
                                  "Window title '\(window.title)' must match active tab '\(tab.title)'")
                     if tab == .general {
+                        guard let close = window.standardWindowButton(.closeButton) else {
+                            preconditionFailure("Missing Settings close button")
+                        }
+                        let red = close.convert(close.bounds, to: nil)
+                        precondition(abs(red.minX - 20) <= 0.5 && abs(size.height - red.midY - 28) <= 0.5,
+                                     "Unexpected close button frame \(red) in \(size)")
                         assertSettingsSurfaces(window)
                     }
                     if let (id, prompt) = searches[tab] {

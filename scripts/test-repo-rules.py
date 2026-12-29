@@ -127,7 +127,7 @@ class ScrollEdgeFadeTests(unittest.TestCase):
         self.reject(name, 'footerHeight: LauncherLayout.actionBarHeight) {', 'footerHeight: 0) {')
         self.reject('Settings/Components/SettingsSearchField.swift', 'compact: true', 'compact: false')
         self.reject('Settings/Chrome/SettingsSidebar.swift',
-                    '.scrollEdgeFade(fade, clearTop: Self.headerInset - Self.searchBottomPadding)', '')
+                    '.scrollEdgeFade(fade, clearTop: Self.searchBottom)', '')
         self.reject('Agent/TranscriptView.swift', '.scrollEdgeFade(fade)', '')
 
     def test_nested_or_adjacent_viewports_cannot_borrow_a_mask(self):

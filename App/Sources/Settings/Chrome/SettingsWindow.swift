@@ -28,7 +28,7 @@ enum SettingsWindow {
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.collectionBehavior = [.moveToActiveSpace, .primary, .fullScreenNone, .fullScreenDisallowsTiling]
-        // Give the native buttons enough titlebar height for the full 52 pt header.
+        // Give the native buttons enough titlebar height to center them in the header.
         window.toolbarStyle = .unified
         window.toolbar = NSToolbar(identifier: "Settings")
         window.titlebarSeparatorStyle = .none
@@ -86,7 +86,7 @@ private final class SettingsMainWindow: SettingsEditingWindow {
         guard let close = standardWindowButton(.closeButton) else { return }
         close.superview?.layoutSubtreeIfNeeded()
         let red = close.convert(close.bounds, to: nil)
-        let dx = SettingsMetrics.headerEdgeInset - red.minX
+        let dx = SettingsMetrics.sidebarContentInset - red.minX
         let dy = frame.height - SettingsMetrics.headerHeight / 2 - red.midY
         guard dx != 0 || dy != 0 else { return }
         // Move the group together, preserving the system's spacing and hover tracking.

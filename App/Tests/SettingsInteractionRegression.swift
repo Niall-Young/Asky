@@ -599,13 +599,17 @@ enum SettingsInteractionRegression {
                 let rect = button.convert(button.bounds, to: nil)
                 let point = CGPoint(x: rect.midX, y: rect.midY)
                 guard frameView.hitTest(point) === button,
-                      abs(window.frame.height - rect.midY - 26) <= 0.5,
+                      abs(window.frame.height - rect.midY - 28) <= 0.5,
                       rect.minX > (frames.last?.maxX ?? 0) else { throw Failure("Window button \(type) \(rect)") }
                 frames.append(rect)
             }
             let gap = search.minY - (window.frame.height - frames[0].minY)
-            guard abs(search.minX - 12) <= 0.5, abs(frames[0].minX - search.minX) <= 0.5,
-                  gap >= 16, frameView.hitTest(CGPoint(x: 150, y: window.frame.height - 26)) is WindowSnapDragArea.DragView
+            let top = window.frame.height - frames[0].maxY
+            guard abs(frames[0].minX - 20) <= 0.5, abs(top - 21) <= 0.5, abs(gap - top) <= 0.5,
+                  abs(search.minX - 12) <= 0.5, abs(SettingsMetrics.sidebarWidth - search.maxX - 12) <= 0.5,
+                  abs(search.minY - 56) <= 0.5, abs(search.maxY - SettingsSidebar.searchBottom) <= 0.5,
+                  abs(SettingsSidebar.headerInset - search.maxY - 16) <= 0.5,
+                  frameView.hitTest(CGPoint(x: 150, y: window.frame.height - 28)) is WindowSnapDragArea.DragView
             else { throw Failure("Sidebar alignment or drag region \(frames) \(search)") }
             print("LIGHTS \(window.frame) \(frames) search=\(search) gap=\(gap)")
         }
@@ -634,8 +638,8 @@ enum SettingsInteractionRegression {
         else { throw Failure("Disabled " + id) }
         let rect = window.convertFromScreen(frame)
         print("HEADER \(id) \(rect)")
-        guard abs(rect.maxX - window.frame.width + 12) <= 0.5,
-              abs(window.frame.height - rect.midY - 26) <= 0.5 else { throw Failure("Header alignment " + id) }
+        guard abs(rect.maxX - window.frame.width + 18) <= 0.5,
+              abs(window.frame.height - rect.midY - 28) <= 0.5 else { throw Failure("Header alignment " + id) }
     }
 
     static func pages(_ app: AppModel, _ root: NSView) async throws {
@@ -663,7 +667,7 @@ enum SettingsInteractionRegression {
             if let id = actions[page] {
                 try await checkHeader(id, root)
             } else {
-                let topRight = CGPoint(x: root.bounds.width - 28, y: root.bounds.height - 26)
+                let topRight = CGPoint(x: root.bounds.width - 34, y: root.bounds.height - 28)
                 guard root.superview?.hitTest(topRight) is WindowSnapDragArea.DragView
                 else { throw Failure("Unexpected trailing control on " + page.id) }
             }
