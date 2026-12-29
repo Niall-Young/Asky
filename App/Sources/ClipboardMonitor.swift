@@ -284,7 +284,7 @@ final class ClipboardMonitor {
         }
     }
 
-    nonisolated private static func textItem(_ text: String?, sourceApp: String?, sourceBundleID: String?,
+    nonisolated static func textItem(_ text: String?, sourceApp: String?, sourceBundleID: String?,
                                              createdAt: Date = Date()) -> ClipboardItem? {
         guard let text, text.utf8.count <= maxTextBytes,
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }

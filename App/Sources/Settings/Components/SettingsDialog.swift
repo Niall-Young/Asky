@@ -161,6 +161,7 @@ private struct SettingsDialogCloseButton: View {
 @available(macOS 26, *)
 private struct SettingsDialogNativeGlassCloseButton: NSViewRepresentable {
     let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
 
     func makeCoordinator() -> Coordinator { Coordinator(action: action) }
 
@@ -175,7 +176,15 @@ private struct SettingsDialogNativeGlassCloseButton: NSViewRepresentable {
 
     func updateNSView(_ button: NSButton, context: Context) {
         context.coordinator.action = action
-        button.image = MingCute.image("xmark", size: 12.5)
+        // The glass bezel can override template tint with white even on a light dialog.
+        let icon = MingCute.image("xmark", size: 12.5)
+        let tint = ThemeColor.kIconSubtle.nsColor(for: scheme)
+        button.image = NSImage(size: icon.size, flipped: false) { rect in
+            icon.draw(in: rect)
+            tint.setFill()
+            rect.fill(using: .sourceAtop)
+            return true
+        }
         button.setAccessibilityLabel(NSLocalizedString("关闭", comment: ""))
         button.bezelStyle = .glass
         button.borderShape = .circle

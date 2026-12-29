@@ -96,7 +96,26 @@ enum SettingsCellRegression {
                        divider[0] - commands.lowerBound,
                        commands.upperBound - divider[0] - 1, cards[5].count]
         print("\(scheme) switch, feature, status, grant, panel, command, picker + button: \(heights) px")
-        precondition(heights.allSatisfy { $0 == Int(SettingsMetrics.singleLineRowHeight * 2) }, "Unexpected row heights: \(heights)")
+        let row = Int(SettingsMetrics.singleLineRowHeight * 2)
+        precondition(heights.allSatisfy { $0 == row }, "Unexpected row heights: \(heights)")
+
+        let imports = try await snapshot("backup-imports", scheme, SettingsForm {
+            Section {
+                BackupImportRow(app: app, raycastOnly: false)
+                BackupImportRow(app: app, raycastOnly: true)
+            }
+        }.frame(width: SettingsMetrics.detailMinimumWidth, height: 180))
+        let base = imports.colorAt(x: 0, y: 10)!.redComponent
+        let pixels = (0..<imports.pixelsHigh).filter {
+            abs(imports.colorAt(x: inset, y: $0)!.redComponent - base) > 0.015
+        }
+        precondition(pixels.count == 2 * row + 1,
+                     "Expected two single-line import rows and one divider: \(pixels.count) px")
+        let middle = pixels[row]
+        precondition(abs(imports.colorAt(x: gap, y: middle)!.redComponent
+                         - imports.colorAt(x: inset, y: middle)!.redComponent) > 0.02,
+                     "Asky and Raycast import rows must be equally tall")
+        print("\(scheme) Asky and Raycast imports: two \(row) px rows at 2x")
 
         let shortcuts = SettingsForm {
             ShortcutsSettingsView(app: app).agentSection
@@ -108,7 +127,6 @@ enum SettingsCellRegression {
         let card = (0..<chat.pixelsHigh).filter {
             abs(chat.colorAt(x: inset, y: $0)!.redComponent - background) > 0.015
         }
-        let row = Int(SettingsMetrics.singleLineRowHeight * 2)
         precondition(card.count == 3 * row + 2, "Unexpected chat shortcuts height: \(card.count) px")
         for offset in [row, 2 * row + 1] {
             let y = card[offset]

@@ -1122,7 +1122,6 @@
 "导入备份" = "Importer une sauvegarde";
 "将所选项目保存到一个 JSON 文件" = "Enregistrer la sélection dans un seul fichier JSON";
 "导出…" = "Exporter";
-"选择 Asky 备份文件，预览并选择要恢复的项目" = "Afficher une sauvegarde Asky et choisir les éléments à restaurer";
 "选择文件…" = "Choisir un fichier";
 "不包含" = "Éléments exclus";
 "对话历史与记忆" = "Historique et mémoire des discussions";
@@ -1848,3 +1847,17 @@
 "状态" = "État";
 "耗时" = "Durée";
 "退出码 %d" = "Code de sortie %d";
+
+"从 Raycast 导入" = "Importer depuis Raycast";
+"导出密码" = "Mot de passe d’exportation";
+"解锁" = "Déverrouiller";
+"密码至少需要 8 个字符" = "Saisissez au moins 8 caractères";
+"密码错误或文件已损坏" = "Mot de passe incorrect ou fichier endommagé";
+"Raycast 文件过大" = "Le fichier Raycast est trop volumineux";
+"无法读取 Raycast 配置" = "Lecture des réglages Raycast impossible";
+"没有可导入的项目" = "Aucun élément à importer";
+"别名与快捷键" = "Alias et raccourcis";
+"剪贴板文本" = "Texte du presse-papiers";
+"%@ %d 项" = "%@ (%d)";
+"跳过 %d 项冲突" = "%d conflits ignorés";
+"已从 Raycast 导入 %@" = "Import depuis Raycast (%@)";

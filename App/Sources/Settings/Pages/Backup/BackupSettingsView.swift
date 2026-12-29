@@ -1,4 +1,5 @@
 import AppKit
+import DirectActions
 import SwiftUI
 import Theme
 import UniformTypeIdentifiers
@@ -29,14 +30,9 @@ struct BackupSettingsView: View {
                 }
 
                 Section(L10n.text("导入")) {
-                    HStack {
-                        SettingsRowLabel(title: L10n.text("导入备份"), subtitle: L10n.text("选择 Asky 备份文件，预览并选择要恢复的项目"))
-                        Spacer()
-                        BackupImportButton(app: app) { beginImport in
-                            SettingsButton(L10n.text("选择文件…"), action: beginImport)
-                        }
-                        .accessibilityIdentifier("general-import-configuration")
-                    }
+                    BackupImportRow(app: app, raycastOnly: false)
+                    BackupImportRow(app: app, raycastOnly: true)
+                        .settingsHighlightTarget("backup-raycast", router: app.settingsRouter)
                 }
 
                 Section(L10n.text("不包含")) {
@@ -87,9 +83,48 @@ struct BackupSettingsView: View {
 
 }
 
+struct BackupImportRow: View {
+    let app: AppModel
+    let raycastOnly: Bool
+
+    var body: some View {
+        HStack {
+            SettingsRowLabel(title: raycastOnly ? L10n.text("从 Raycast 导入") : L10n.text("导入备份"))
+            Spacer()
+            BackupImportButton(app: app, raycastOnly: raycastOnly) { begin in
+                SettingsButton(L10n.text("选择文件…"), action: begin)
+            }
+            .accessibilityIdentifier(raycastOnly ? "backup-import-raycast" : "general-import-configuration")
+        }
+    }
+}
+
+struct RaycastPasswordDialog: View {
+    let busy: Bool
+    let unlock: (String) -> Void
+    let close: () -> Void
+    @State private var password = ""
+
+    var body: some View {
+        SettingsDialogScaffold(
+            title: L10n.text("从 Raycast 导入"), width: SettingsMetrics.dialogWidthCompact,
+            primaryTitle: L10n.text("解锁"), primaryDisabled: busy,
+            primaryAction: { unlock(password) }, cancelTitle: L10n.text("取消"), close: close
+        ) {
+            SettingsSecureField(L10n.text("导出密码"), text: $password, prompt: Text(""))
+                .onSubmit { if !busy { unlock(password) } }
+        }
+    }
+}
+
 struct BackupImportButton<Label: View>: View {
     let app: AppModel
     var listMaxHeight: CGFloat = ConfigurationImportConfirmDialog.defaultListMaxHeight
+    var raycastOnly = false
+    @State private var fileName = ""
+    @State private var locked: RaycastArchive?
+    @State private var raycast: RaycastImport?
+    @State private var operation: Task<Void, Never>?
     @ViewBuilder let label: (@escaping () -> Void) -> Label
     @State private var importSections = Set<BackupSection>()
     @State private var pendingImportPreview: ConfigurationImportPreview?
@@ -97,8 +132,27 @@ struct BackupImportButton<Label: View>: View {
 
     var body: some View {
         label(beginImportConfiguration)
-            .settingsDialog(isPresented: pendingImportPreview != nil) {
-                if let preview = pendingImportPreview {
+            .disabled(operation != nil && locked == nil)
+            .onDisappear(perform: cancelRaycast)
+            .settingsDialog(isPresented: pendingImportPreview != nil || locked != nil || raycast != nil) {
+                if let locked {
+                    RaycastPasswordDialog(busy: operation != nil, unlock: { password in
+                        process {
+                            let bytes = try locked.unlock(password: password)
+                            return .assets(try RaycastImport(RaycastPayload(json: bytes)))
+                        }
+                    }, close: cancelRaycast)
+                } else if let raycast {
+                    let rows = BackupSection.allCases.compactMap { section -> ConfigurationBackupSummaryItem? in
+                        guard let count = raycast.counts[section] else { return nil }
+                        return .init(id: section, detail: L10n.format("%d 项", count))
+                    }
+                    let height = listMaxHeight == ConfigurationImportConfirmDialog.defaultListMaxHeight
+                        ? CGFloat(rows.count * 60) : listMaxHeight
+                    BackupReviewDialog(fileName: fileName, items: rows, raycast: true,
+                        mode: $importMode, selection: $importSections, listMaxHeight: height,
+                        onConfirm: { confirmRaycast(raycast) }, close: cancelRaycast)
+                } else if let preview = pendingImportPreview {
                     ConfigurationImportConfirmDialog(
                         preview: preview,
                         mode: $importMode,
@@ -113,13 +167,19 @@ struct BackupImportButton<Label: View>: View {
 
     private func beginImportConfiguration() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.json]
+        panel.allowedContentTypes = [UTType.json, UTType(filenameExtension: "rayconfig")].compactMap { $0 }
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.title = NSLocalizedString("导入配置", comment: "")
+        panel.title = raycastOnly ? L10n.text("从 Raycast 导入") : L10n.text("导入配置")
 
         panel.beginSettingsSelection { url in
+            let encrypted = url.pathExtension.lowercased() == "rayconfig"
+            if encrypted || raycastOnly {
+                fileName = url.lastPathComponent
+                process { try RaycastImport.read(url) }
+                return
+            }
             do {
                 let preview = try ConfigurationBackupService.previewImport(
                     fromFileAt: url,
@@ -131,6 +191,57 @@ struct BackupImportButton<Label: View>: View {
             } catch {
                 app.settingsToast.showError(NSLocalizedString("无法导入配置", comment: "") + " " + error.localizedDescription)
             }
+        }
+    }
+
+    private func cancelRaycast() {
+        operation?.cancel()
+        operation = nil
+        locked = nil
+        raycast = nil
+    }
+
+    private func process(_ read: @escaping @Sendable () throws -> RaycastImport.ReadResult) {
+        guard operation == nil else { return }
+        operation = Task { @MainActor in
+            defer { if !Task.isCancelled { operation = nil } }
+            do {
+                let result = try await Task.detached(priority: .userInitiated, operation: read).value
+                guard !Task.isCancelled else { return }
+                app.settingsToast.dismissNonLoading()
+                switch result {
+                case .locked(let archive): locked = archive
+                case .assets(let assets):
+                    locked = nil
+                    guard !assets.counts.isEmpty else {
+                        app.settingsToast.showError(L10n.text("没有可导入的项目"))
+                        return
+                    }
+                    importMode = .merge
+                    importSections = Set(assets.counts.keys).subtracting([.clipboard])
+                    raycast = assets
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                let message = switch error as? RaycastArchive.Failure {
+                case .shortPassword: L10n.text("密码至少需要 8 个字符")
+                case .authentication: L10n.text("密码错误或文件已损坏")
+                case .tooLarge: L10n.text("Raycast 文件过大")
+                default: L10n.text("无法读取 Raycast 配置")
+                }
+                app.settingsToast.showError(message)
+            }
+        }
+    }
+
+    private func confirmRaycast(_ assets: RaycastImport) {
+        do {
+            let result = try ConfigurationBackupService.applyRaycast(assets, mode: importMode,
+                                                                      into: app, selection: importSections)
+            cancelRaycast()
+            app.settingsToast.showSuccess(result.message, duration: .seconds(5))
+        } catch {
+            app.settingsToast.showError(L10n.text("导入配置失败") + " " + error.localizedDescription)
         }
     }
 
@@ -166,6 +277,28 @@ struct ConfigurationImportConfirmDialog: View {
     let onConfirm: () -> Void
     let close: () -> Void
 
+    var body: some View {
+        BackupReviewDialog(fileName: preview.sourceFileName, items: preview.summaryItems,
+                           exportedAt: preview.backup.exportedAt, appVersion: preview.backup.appVersion,
+                           languageWillChange: preview.languageWillChange,
+                           mode: $mode, selection: $selection, listMaxHeight: listMaxHeight,
+                           onConfirm: onConfirm, close: close)
+    }
+}
+
+private struct BackupReviewDialog: View {
+    let fileName: String
+    let items: [ConfigurationBackupSummaryItem]
+    var exportedAt = Date(timeIntervalSince1970: 0)
+    var appVersion = ""
+    var languageWillChange = false
+    var raycast = false
+    @Binding var mode: ConfigurationImportMode
+    @Binding var selection: Set<BackupSection>
+    let listMaxHeight: CGFloat
+    let onConfirm: () -> Void
+    let close: () -> Void
+
     private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
@@ -175,30 +308,30 @@ struct ConfigurationImportConfirmDialog: View {
 
     var body: some View {
         SettingsDialogScaffold(
-            title: NSLocalizedString("确认导入配置", comment: ""),
-            width: 480,
+            title: raycast ? L10n.text("从 Raycast 导入") : L10n.text("确认导入配置"),
+            width: SettingsMetrics.dialogWidthCompact,
             primaryTitle: NSLocalizedString("确认导入", comment: ""),
             primaryDisabled: selection.isEmpty,
             primaryAction: onConfirm,
             cancelTitle: NSLocalizedString("取消", comment: ""),
             close: close,
-            leadingLink: .backupSelectAll(selection: $selection, available: preview.backup.availableSections)
+            leadingLink: .backupSelectAll(selection: $selection, available: Set(items.map(\.id)))
         ) {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(preview.sourceFileName)
+                    Text(fileName)
                         .font(.system(size: SettingsMetrics.rowTitleSize, weight: .medium))
                         .foregroundStyle(ThemeColor.kText)
                         .fileNameLineLimit(1)
-                    if preview.backup.exportedAt.timeIntervalSince1970 > 0 || !preview.backup.appVersion.isEmpty {
+                    if exportedAt.timeIntervalSince1970 > 0 || !appVersion.isEmpty {
                         HStack(spacing: 12) {
-                            if preview.backup.exportedAt.timeIntervalSince1970 > 0 {
-                                Text(Self.dateFormatter.string(from: preview.backup.exportedAt))
+                            if exportedAt.timeIntervalSince1970 > 0 {
+                                Text(Self.dateFormatter.string(from: exportedAt))
                                     .foregroundStyle(ThemeColor.kTextSubtle)
                                 Spacer(minLength: 0)
                             }
-                            if !preview.backup.appVersion.isEmpty {
-                                Text("Asky \(preview.backup.appVersion)").foregroundStyle(ThemeColor.kText)
+                            if !appVersion.isEmpty {
+                                Text("Asky \(appVersion)").foregroundStyle(ThemeColor.kText)
                             }
                         }
                         .font(.system(size: SettingsMetrics.rowSubtitleSize))
@@ -212,15 +345,18 @@ struct ConfigurationImportConfirmDialog: View {
                     SettingsChoice(selection: $mode, options: [
                         (ConfigurationImportMode.replace, L10n.text("覆盖所选项目")),
                         (ConfigurationImportMode.merge, NSLocalizedString("合并保留本机现有项", comment: "")),
-                    ]).fixedSize()
+                    ])
+                    .fixedSize()
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 }
 
                 SettingsDialogCard {
                     SettingsScrollView {
                         VStack(spacing: 0) {
-                            ForEach(Array(preview.summaryItems.enumerated()), id: \.element.id) { index, item in
+                            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                                 if index > 0 { SettingsCardDivider() }
-                                BackupToggle(section: item.id, selection: $selection, detail: item.detail)
+                                BackupToggle(section: item.id, selection: $selection, detail: item.detail,
+                                             title: raycast ? RaycastImport.title(item.id) : nil)
                                     .settingsCardRow()
                             }
                         }
@@ -234,7 +370,7 @@ struct ConfigurationImportConfirmDialog: View {
                         .foregroundStyle(ThemeColor.kTextSubtlest)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    if preview.languageWillChange {
+                    if languageWillChange {
                         Text(NSLocalizedString("导入后需重启 Asky 使语言生效", comment: ""))
                             .font(.system(size: SettingsMetrics.rowSubtitleSize))
                             .foregroundStyle(ThemeColor.kTextSubtle)
@@ -252,6 +388,7 @@ struct BackupToggle: View {
     let section: BackupSection
     @Binding var selection: Set<BackupSection>
     var detail: String?
+    var title: String?
 
     var body: some View {
         let selected = Binding(
@@ -262,13 +399,17 @@ struct BackupToggle: View {
         )
         Toggle(isOn: selected) {
             SettingsIconLabel {
-                BackupTile(asset: section.tab.iconAsset)
-                SettingsRowLabel(title: section.title, subtitle: detail)
+                if section == .scriptCommands {
+                    SettingsSidebarIcon(tab: section.tab, size: 20)
+                } else {
+                    BackupTile(asset: section.tab.iconAsset)
+                }
+                SettingsRowLabel(title: title ?? section.title, subtitle: detail)
                 Spacer(minLength: 0)
             }
         }
         .toggleStyle(SettingsCheckboxStyle(showsLabel: true))
-        .accessibilityLabel(section.title)
+        .accessibilityLabel(title ?? section.title)
         .accessibilityHint(Text(detail ?? ""))
         .accessibilityIdentifier("backup-section-" + section.rawValue)
     }

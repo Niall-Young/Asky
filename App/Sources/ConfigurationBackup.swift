@@ -463,7 +463,7 @@ enum ConfigurationBackupError: LocalizedError, Equatable, Sendable {
 
 enum ConfigurationBackupCodec {
     private static let maxShortStringLength = 512
-    private static let maxPathLength = 2_048
+    static let maxPathLength = 2_048
     private static let maxContentLength = 65_536
     private static let allowedAppearances: Set<String> = ["system", "light", "dark"]
 
@@ -705,7 +705,7 @@ enum ConfigurationBackupCodec {
         }
     }
 
-    private static func validatePreferences(_ preferences: SettingsPreferences) throws {
+    static func validatePreferences(_ preferences: SettingsPreferences) throws {
         guard allowedAppearances.contains(preferences.appearance) else {
             throw ConfigurationBackupError.invalidValue("preferences.appearance")
         }
@@ -757,40 +757,7 @@ enum ConfigurationBackupCodec {
             try validateSafePath(path, field: "preferences.hiddenApplicationPaths")
         }
 
-        let quicklinkProbe = QuicklinkContext(
-            query: "query",
-            clipboard: "clipboard",
-            date: Date(timeIntervalSince1970: 1_700_000_000),
-            timeZone: TimeZone(secondsFromGMT: 0) ?? .current,
-            homeDirectory: "/Users/asky"
-        )
-        try validateCollectionCount(preferences.quicklinks.count, field: "preferences.quicklinks")
-        for quicklink in preferences.quicklinks {
-            try validateShortString(quicklink.name, field: "preferences.quicklinks.name", allowEmpty: false)
-            try validateBoundedSingleLine(quicklink.template, field: "preferences.quicklinks.template", maxLength: maxPathLength, allowEmpty: false)
-            guard case .success(let resolution) = Quicklink.resolve(template: quicklink.template, context: quicklinkProbe) else {
-                throw ConfigurationBackupError.invalidValue("preferences.quicklinks.template")
-            }
-            if let components = URLComponents(url: resolution.url, resolvingAgainstBaseURL: false),
-               components.user != nil || components.password != nil {
-                throw ConfigurationBackupError.invalidValue("preferences.quicklinks.template")
-            }
-            if let keyword = quicklink.keyword {
-                try validateShortString(keyword, field: "preferences.quicklinks.keyword", allowEmpty: false)
-                guard !keyword.contains(where: \.isWhitespace) else {
-                    throw ConfigurationBackupError.invalidValue("preferences.quicklinks.keyword")
-                }
-            }
-            if let tag = quicklink.tag {
-                try validateShortString(tag, field: "preferences.quicklinks.tag", allowEmpty: false)
-            }
-            if let symbol = quicklink.iconSymbol, !QuicklinkIconCatalog.symbols.contains(symbol) {
-                throw ConfigurationBackupError.invalidValue("preferences.quicklinks.iconSymbol")
-            }
-            if let appPath = quicklink.applicationPath {
-                try validateSafePath(appPath, field: "preferences.quicklinks.applicationPath")
-            }
-        }
+        try validateQuicklinks(preferences.quicklinks)
 
         try validateStringMap(preferences.commandKeywords, field: "preferences.commandKeywords")
         try validateStringMap(preferences.windowCommandAliases, field: "preferences.windowCommandAliases")
@@ -883,36 +850,6 @@ enum ConfigurationBackupCodec {
         }
     }
 
-    private static func validateSnippets(_ snippets: [Snippet]) throws {
-        try validateCollectionCount(snippets.count, field: "snippets")
-        var seenIDs: Set<String> = []
-        var seenKeywords: Set<String> = []
-        for snippet in snippets {
-            try validateShortString(snippet.id, field: "snippets.id", allowEmpty: false)
-            guard seenIDs.insert(snippet.id).inserted else {
-                throw ConfigurationBackupError.invalidValue("snippets.id")
-            }
-            try validateShortString(snippet.name, field: "snippets.name", allowEmpty: false)
-            try validateContentString(snippet.content, field: "snippets.content")
-            for (key, value) in snippet.attributes ?? [:] {
-                guard key.hasPrefix("extra."), key.count <= 128 else {
-                    throw ConfigurationBackupError.invalidValue("snippets.attributes")
-                }
-                try validateContentString(value, field: "snippets.attributes")
-            }
-            let normalizedKeyword = snippet.normalizedKeyword
-            if !normalizedKeyword.isEmpty {
-                guard !normalizedKeyword.contains(where: \.isWhitespace),
-                      normalizedKeyword.count <= SnippetKeywordBuffer.maxAllowedLength else {
-                    throw ConfigurationBackupError.invalidValue("snippets.keyword")
-                }
-                guard seenKeywords.insert(normalizedKeyword).inserted else {
-                    throw ConfigurationBackupError.invalidValue("snippets.keyword")
-                }
-            }
-        }
-    }
-
     private static func validateModelProfiles(_ catalog: BackupModelProfileCatalog) throws {
         try validateCollectionCount(catalog.profiles.count, field: "modelProfiles.profiles")
         var seenIDs: Set<String> = []
@@ -965,7 +902,7 @@ enum ConfigurationBackupCodec {
         try validateBoundedSingleLine(value, field: field, maxLength: maxShortStringLength, allowEmpty: allowEmpty)
     }
 
-    private static func validateBoundedSingleLine(_ value: String, field: String, maxLength: Int, allowEmpty: Bool) throws {
+    static func validateBoundedSingleLine(_ value: String, field: String, maxLength: Int, allowEmpty: Bool) throws {
         if !allowEmpty && value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             throw ConfigurationBackupError.invalidValue(field)
         }
@@ -985,7 +922,7 @@ enum ConfigurationBackupCodec {
         }
     }
 
-    private static func validateContentString(_ value: String, field: String) throws {
+    static func validateContentString(_ value: String, field: String) throws {
         guard value.count <= maxContentLength else {
             throw ConfigurationBackupError.invalidValue(field)
         }
@@ -1478,7 +1415,7 @@ enum ConfigurationBackupService {
         return merged
     }
 
-    private static func writeRollbackSnapshotIfPossible(from app: AppModel) -> URL? {
+    static func writeRollbackSnapshotIfPossible(from app: AppModel) -> URL? {
         let root = app.store.root
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: root.path, isDirectory: &isDirectory),
