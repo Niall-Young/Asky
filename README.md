@@ -75,7 +75,7 @@ Search, clipboard, and AI in one native macOS launcher.
 #### 剪贴板、快速预览与计算取色
 
 - **剪贴板历史**在本机保存文本、图片和文件。离线 OCR 让你凭截图里的一句话找回原图，再以 PNG 或 TIFF 格式粘贴。
-- **快速预览**贯穿启动器、剪贴板、记事本和 AI 对话。按 `⌘Y` 查看文件、链接、片段或笔记。在对话中放大表格或图表后，按同一快捷键即可收起。
+- **快速预览**　在启动器、剪贴板历史或记事本中，按 `⌘Y` 预览选中项。在 AI 对话中，点击图片或文件卡即可预览，点击展开按钮可放大表格和图表。按 `⌘Y` 可收起预览。
 - **计算与取色**直接在搜索框里完成。输入算式，或试试单位换算 `2 km to m`、汇率换算 `1 USD in JPY` 和时区换算 `UTC 8 in Tokyo`。屏幕取色器保留最近 200 种颜色，支持 HEX、RGB 和 HSL 等格式。
 - **Unix 时间戳**　输入 10 位秒数或 13 位毫秒数（如 `1798444800000`）查看本地时间，或按 `YYYY-MM-DD HH:mm:ss` 输入本地时间换算成秒数。仅识别 2000 至 2100 年元旦之间的时间，按回车复制结果。
 
@@ -83,7 +83,7 @@ Search, clipboard, and AI in one native macOS launcher.
 
 连接本机的 Codex、Claude Code、Cursor、OpenCode 2 或兼容 OpenAI 的服务。拖入截图、PDF，或链接当前应用窗口，让 AI 结合画面和窗口内容回答。
 
-- **发送前看图**　点击缩略图，或按 `⌘Y` 预览鼠标悬停的图片。没有悬停时从最后添加的图片开始。用 `←` / `→` 翻看，按 `⌘Y` 或 `Esc` 回到草稿原来的光标或选区。要移除图片、文件或大段粘贴文本，将鼠标悬停在对应卡片上，再点右上角的 ×。
+- **发送前看图**　点击缩略图预览图片，用 `←` / `→` 翻看，按 `⌘Y` 或 `Esc` 回到草稿原来的光标或选区。要移除图片、文件或大段粘贴文本，将鼠标悬停在对应卡片上，再点右上角的 ×。
 - **单窗并行**　最多 3 个任务在同一窗口独立流式回复，可随时对其中一路补充指令或叫停。内联表单等待填写时释放运行资源，上滚填完即可继续，其他任务照常进行。
 - **并行调研**　联网检索无需额外搜索密钥。一次调研可同时查证最多 4 个问题，子任务只读且不会再派生任务。
 - **记忆与人设**　在「设置 › 智能体」中，点「人设」编辑 `SOUL.md`，点「记忆」编辑 `MEMORY.md`。你也可以在对话里要求调整人设。Asky 保留你的原话，支持跨语言检索长期记忆、本机月志和你允许使用的过往对话。
@@ -151,7 +151,7 @@ brew install --cask niall-young/asky/asky
 | 对话思考强度 | `⌃⇧↑` 提升一档，`⌃⇧↓` 降低一档。仅限支持调节的模型。到达上限或下限后再按，档位文字会轻轻回弹（开启「减少动态效果」时除外） |
 | 记事本 | `⌥N` 或 `note` 打开，`nc` 新建，`ns` 搜索 |
 | 菜单与搜索结果 | 按 `↑`、`↓` 移动，长按也会停在首项或末项 |
-| 快速预览 | `⌘Y` 预览，`⌘K` 更多操作 |
+| 快速预览 | `⌘Y` 预览选中项，`⌘K` 更多操作 |
 | 截图 | `cap` 后单击高亮窗口选中整窗，或拖动自由框选。用 `capl` 截长图，`capf` 截全屏 |
 | 截图取色 | 放大镜读数和选区尺寸会随背景明暗自动切换深浅底色。放大镜显示时按 `C` 复制中心像素的色值并退出截图，桌面会显示已复制的色值 |
 | 截图处理 | `capo` 取字，`capp` 贴图，`capa` 截图问 AI |
@@ -303,7 +303,7 @@ Scripts run with your account’s permissions. Review the source before running 
 #### Clipboard, Quick Preview, and calculations
 
 - **Clipboard history** keeps text, images, and files on your Mac. Find a screenshot by a phrase inside it with offline OCR, then paste it as PNG or TIFF.
-- **Quick Preview** works across the launcher, clipboard, Notepad, and AI chat. Press `⌘Y` to preview files, links, snippets, or notes. The same shortcut closes expanded tables and diagrams in chat.
+- **Quick Preview.** Press `⌘Y` to preview the selected item in the launcher, clipboard history, or Notepad. In AI chat, click an image or file card to preview it, or use the expand button on a table or diagram. Press `⌘Y` to close the preview.
 - **Calculator and color picker** work from the search field. Enter an expression or convert units, currencies, and time zones with `2 km to m`, `1 USD in JPY`, or `UTC 8 in Tokyo`. Pick a screen color in HEX, RGB, or HSL and revisit your last 200 colors.
 - **Unix timestamps** work in both directions from January 1, 2000 through January 1, 2100. Enter 10 digits for seconds or 13 for milliseconds (for example, `1798444800000`) to see local time. Enter local time as `YYYY-MM-DD HH:mm:ss` to get Unix seconds. Press Return to copy the result.
 
@@ -311,7 +311,7 @@ Scripts run with your account’s permissions. Review the source before running 
 
 Connect a local CLI such as Codex, Claude Code, Cursor, or OpenCode 2, or use an OpenAI-compatible service. Drop in a screenshot or PDF, or link the active app to share its window and context.
 
-- **Check images before sending.** Click a thumbnail or press `⌘Y` to preview the image under the pointer. With no thumbnail under the pointer, the newest image opens first. Browse with `←` / `→`, then press `⌘Y` or `Esc` to return to your draft with the cursor or selection intact. To remove an image, a file, or a block of pasted text, hover over its card and click the × in the upper-right corner.
+- **Check images before sending.** Click a thumbnail to preview it. Browse with `←` / `→`, then press `⌘Y` or `Esc` to return to your draft with the cursor or selection intact. To remove an image, a file, or a block of pasted text, hover over its card and click the × in the upper-right corner.
 - **Run up to three tasks in one window.** Each reply streams independently. Steer or stop one task without interrupting the others. An unanswered form frees up its task slot. Scroll back and fill it in to resume.
 - **Research in parallel.** Web search works without a separate API key. The assistant can investigate up to four questions at once with read-only tasks that cannot spawn further tasks.
 - **Memory and persona.** In Settings › Agent, open Persona to edit `SOUL.md` or Memory to edit `MEMORY.md`. You can also ask Asky to adjust its persona in chat. Asky keeps your original wording and can search across languages in memory, local monthly journals and past conversations you allow it to use.
@@ -379,7 +379,7 @@ If macOS asks for approval when you turn on **Launch at login** in Settings › 
 | Chat reasoning effort | On supported models, `⌃⇧↑` raises the level and `⌃⇧↓` lowers it. At either limit, pressing again makes the label bounce slightly unless Reduce Motion is on |
 | Notepad | `⌥N` or `note` open, `nc` create, `ns` search |
 | Menus and search results | Use `↑` and `↓` to move. Holding either key stops at the first or last item. |
-| Quick Preview | `⌘Y` preview, `⌘K` more actions |
+| Quick Preview | `⌘Y` preview selected item, `⌘K` more actions |
 | Screenshots | With `cap`, click a highlighted window to select it or drag to select a region. Use `capl` for scrolling captures and `capf` for the full screen. |
 | Pick a color during capture | The loupe readout and selection dimensions switch between light and dark backgrounds for contrast. With the loupe visible, press `C` to copy the center pixel’s color and exit capture. A desktop confirmation shows the copied value. |
 | Screenshot tools | `capo` OCR, `capp` pin, `capa` ask AI |

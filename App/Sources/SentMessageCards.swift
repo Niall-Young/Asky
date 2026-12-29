@@ -363,7 +363,7 @@ private struct SentGridImageTile: View {
         .clipShape(shape)
         .overlay(shape.strokeBorder(colorScheme == .dark ? .white.opacity(0.12) : .black.opacity(0.08), lineWidth: 0.75))
         .contentShape(shape)
-        .onTapGesture(perform: onTap)
+        .onAttachmentPreview(attachment, perform: onTap)
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel(
             overflowCount > 0
@@ -410,7 +410,7 @@ private struct SentHeroImageCard: View {
         .clipShape(shape)
         .overlay(shape.strokeBorder(colorScheme == .dark ? .white.opacity(0.12) : .black.opacity(0.08), lineWidth: 0.75))
         .contentShape(shape)
-        .onTapGesture {
+        .onAttachmentPreview(attachment) {
             AttachmentPreviewOpener.openImage(attachment, fallbackImage: loadedImage)
         }
         .task(id: "\(attachment.path)#\(displayScale)") {
@@ -504,7 +504,7 @@ private struct SentTactileFileCard: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hovering)
         .contentShape(shape)
         .onHover { hovering = $0 }
-        .onTapGesture {
+        .onAttachmentPreview(attachment) {
             AttachmentPreviewOpener.openFile(attachment)
         }
         .help("\(fileName) (\(fileSize))")

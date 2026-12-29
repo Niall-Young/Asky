@@ -263,6 +263,11 @@ extension ComposerModelRegression {
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: target.windowNumber,
                     context: nil, characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code)!
             }
+            func checkNoPreviewShortcut() {
+                precondition(!window.performKeyEquivalent(with: key(16, in: window)))
+                window.sendEvent(key(16, in: window))
+                precondition(!preview.isShowing(from: window) && ContentPreviewWindow.shared.window == nil)
+            }
             func close(_ code: UInt16) async throws {
                 let panel = preview.window!
                 // Force genuine restoration even though an unordered window never takes key status.
@@ -318,6 +323,7 @@ extension ComposerModelRegression {
             composers.append(composer)
             let badge = buttonFrame(removeLabel)
             checkBadges(removeLabel)
+            checkNoPreviewShortcut()
             precondition(buttonFrame(L10n.text("图片预览")).size == CGSize(
                 width: ComposerCardMetrics.mediaCardWidth, height: ComposerCardMetrics.mediaCardHeight))
             // Sample the neutral disc away from the white X on the white screenshot.
@@ -330,28 +336,37 @@ extension ComposerModelRegression {
             model.attachmentHover.update(imageID, inside: false)
             try await settle(host)
             checkBadges(fileLabel)
+            checkNoPreviewShortcut()
             composers.append(snapshot(host))
             model.attachmentHover.update(textID, inside: true)
             model.attachmentHover.update(fileID, inside: false)
             try await settle(host)
             checkBadges(textLabel)
+            checkNoPreviewShortcut()
             composers.append(snapshot(host))
             model.attachmentHover.update(textID, inside: false)
             try await settle(host)
             checkBadges()
+            precondition(window.makeFirstResponder(editor))
             editor.setSelectedRange(selection)
-            precondition(window.performKeyEquivalent(with: key(16, in: window)))
+            checkNoPreviewShortcut()
+            func click(_ label: String) {
+                guard let target = composerButton(in: host, label: label) else { fatalError("Missing \(label)") }
+                precondition(window.makeFirstResponder(nil))
+                precondition((target as AnyObject).accessibilityPerformPress?() == true, "Press failed \(target)")
+            }
+            click(L10n.text("图片预览"))
             let panel = preview.window!
             panel.appearance = window.appearance
-            precondition(preview.isShowing(from: window) && panel.title == launcher.lastPathComponent)
+            precondition(preview.isShowing(from: window) && panel.title == white.lastPathComponent)
             precondition((panel.contentView as? LegacySurfaceContainerView)?.effectView.blendingMode == .behindWindow)
             try await settle(panel.contentView!)
             PreviewZoomRegression.check(panel, "composer gallery \(scheme)")
             galleries.append(snapshot(panel.contentView!))
-            panel.sendEvent(key(123, in: panel))
-            precondition(panel.title == white.lastPathComponent)
             panel.sendEvent(key(124, in: panel))
             precondition(panel.title == launcher.lastPathComponent)
+            panel.sendEvent(key(123, in: panel))
+            precondition(panel.title == white.lastPathComponent)
             try await close(16)
 
             let other = NSTextView(frame: .zero)
@@ -360,11 +375,11 @@ extension ComposerModelRegression {
             host.addSubview(other)
             precondition(window.makeFirstResponder(other))
             other.setSelectedRange(NSRange(location: 0, length: 2))
-            precondition(!window.performKeyEquivalent(with: key(16, in: window)))
-            precondition(!preview.isShowing(from: window))
             SurfaceCompatibility.state.liquidGlassEnabled = true
             model.attachmentHover.update(imageID, inside: true)
-            window.sendEvent(key(16, in: window))
+            try await settle(host)
+            checkNoPreviewShortcut()
+            click(L10n.text("图片预览"))
             precondition(preview.isShowing(from: window) && preview.window?.title == white.lastPathComponent)
             model.attachmentHover.update(imageID, inside: false)
             try await settle(preview.window!.contentView!)
@@ -372,15 +387,6 @@ extension ComposerModelRegression {
             try await close(53)
             other.removeFromSuperview()
 
-            func click(_ label: String) {
-                guard let target = composerButton(in: host, label: label) else { fatalError("Missing \(label)") }
-                precondition(window.makeFirstResponder(nil))
-                precondition((target as AnyObject).accessibilityPerformPress?() == true, "Press failed \(target)")
-            }
-            click(L10n.text("图片预览"))
-            try await settle(host)
-            precondition(preview.isShowing(from: window) && preview.window?.title == white.lastPathComponent)
-            try await close(53)
             model.attachmentHover.update(imageID, inside: true)
             try await settle(host)
             click(removeLabel)
@@ -408,7 +414,7 @@ extension ComposerModelRegression {
         try export(composers, name: "ai-composer-attachments-and-effort-light-dark@2x.png")
         try export(galleries, name: "ai-attachment-quick-preview-light-dark@2x.png")
         precondition(Keychain.systemOperationCount == 0)
-        print("Offscreen composer previews passed in both themes with hover, arrows, buttons, IME and selection restoration")
+        print("Offscreen composer previews passed in both themes: click to open, no Command-Y on hover, arrows, removal, IME and selection restoration")
     }
 
     private static func snapshot(_ view: NSView) -> NSBitmapImageRep {
