@@ -241,8 +241,9 @@ enum SettingsCellRegression {
         for scheme in [ColorScheme.light, .dark] {
             try await assertHeights(app, scheme)
             try await assertFeedbackLayout(app, scheme)
+            var folderPixels: [NSColor]?
             func capture(_ name: String, title label: String, _ row: some View,
-                         iconSize: CGFloat = SettingsMetrics.listIconSize, rowWidth: CGFloat = width) async throws {
+                         rowWidth: CGFloat = width) async throws {
                 let bitmap = try await snapshot("icon-\(name)", scheme, row
                     .font(.system(size: SettingsMetrics.rowTitleSize))
                     .foregroundStyle(ThemeColor.kText)
@@ -260,9 +261,10 @@ enum SettingsCellRegression {
                     .frame(width: 120, height: 60, alignment: .leading)
                     .padding(.horizontal, 12))
                 let start = Int((12 + SettingsMetrics.rowHorizontalPadding) * 2)
-                let title = start + Int((iconSize + SettingsMetrics.listIconSpacing) * 2)
+                let iconEnd = start + Int(SettingsMetrics.listIconSize * 2)
+                let title = start + Int(SettingsMetrics.listTextInset * 2)
                 func inkRows(_ bitmap: NSBitmapImageRep, _ range: Range<Int>) -> [Int] {
-                    let background = bitmap.colorAt(x: range.lowerBound - 8, y: bitmap.pixelsHigh / 2)!
+                    let background = bitmap.colorAt(x: bitmap === reference ? 16 : start - 8, y: bitmap.pixelsHigh / 2)!
                     return (32..<(bitmap.pixelsHigh - 32)).filter { y in
                         range.contains { x in
                             let pixel = bitmap.colorAt(x: x, y: y)!
@@ -272,7 +274,20 @@ enum SettingsCellRegression {
                         }
                     }
                 }
-                let icon = inkRows(bitmap, start..<(start + Int(iconSize * 2)))
+                let icon = inkRows(bitmap, start..<iconEnd)
+                if ["add", "folder", "deleted"].contains(name) {
+                    precondition(bitmap.pixelsHigh == Int((SettingsMetrics.singleLineRowHeight + 24) * 2))
+                    precondition(!inkRows(bitmap, start..<(start + 8)).isEmpty, "Icon inset changed")
+                    precondition(inkRows(bitmap, iconEnd..<title).isEmpty, "Icon extends into the title gap")
+                    precondition(!inkRows(bitmap, title..<(title + 8)).isEmpty, "Title inset changed")
+                }
+                if name == "folder" || name == "deleted" {
+                    let pixels = (0..<bitmap.pixelsHigh).flatMap { y in
+                        (start..<iconEnd).map { x in bitmap.colorAt(x: x, y: y)! }
+                    }
+                    if name == "folder" { folderPixels = pixels }
+                    else { precondition(pixels == folderPixels, "Notes folders must share one glyph") }
+                }
                 let text = inkRows(bitmap, title..<(title + 120))
                 let referenceInk = inkRows(reference, 24..<144)
                 guard let top = icon.first, let bottom = icon.last, let first = text.first,
@@ -288,6 +303,15 @@ enum SettingsCellRegression {
                     precondition(text.last! - first > referenceBottom - referenceTop + 20, "Title must wrap")
                 }
             }
+            let add = L10n.text("添加")
+            try await capture("add", title: add, SettingsListAddRow(add) {})
+            for (kind, name) in [("folder", "Notes"), ("deleted", "Recently Deleted"), ("deleted", "最近删除")] {
+                let row = Toggle(isOn: .constant(true)) { SettingsFolderLabel(title: name) }
+                try await capture(kind, title: name, row)
+            }
+            let directory = SettingsFolderLabel(title: String(repeating: "Long folder name / ", count: 20))
+            let directoryImage = try await snapshot(nil, scheme, directory.settingsCardRow().frame(width: 260))
+            precondition(directoryImage.pixelsHigh == 112, "Folder paths must stay on a single 56 pt row")
             try await capture("now-playing", title: L10n.text("正在播放小组件", table: .systemActions),
                 SystemActionsNowPlayingToggle(isOn: .constant(true)))
             try await capture("backup", title: BackupSection.commands.title,

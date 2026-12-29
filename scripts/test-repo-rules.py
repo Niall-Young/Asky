@@ -1001,6 +1001,26 @@ class RepoRulesTests(unittest.TestCase):
             release_version.validate_release_version('0.4.0', '0.3.17')
         release_version.validate_release_version('0.4.0', '0.3.17', allow_version_jump=True)
 
+    def test_e14_back_surfaces_are_scoped(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for file, token in (
+                ('LauncherView.swift', '.contentShape(Rectangle())'),
+                ('Settings/Chrome/SettingsSubpageNavigation.swift', '.settingsHeaderCircle()'),
+                ('Settings/Chrome/SettingsSubpageNavigation.swift', '.nativeGlassBackground(in: Circle()'),
+                ('Onboarding/OnboardingWindow.swift', 'OnboardingGlass(shape: Circle())'),
+                ('Onboarding/OnboardingWindow.swift', '.nativeGlassBackground(in: shape'),
+            ):
+                with self.subTest(file=file, token=token):
+                    path = root / 'App/Sources' / file
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    source = (SCRIPTS_DIR.parent / 'App/Sources' / file).read_text()
+                    path.write_text(source)
+                    self.assertEqual(rules.check_back_button_surfaces(root), [])
+                    path.write_text(source.replace(token, '.background(Color.clear)'))
+                    self.assertTrue(rules.check_back_button_surfaces(root))
+                    path.unlink()
+
     def test_e9_press_feedback_is_forbidden(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

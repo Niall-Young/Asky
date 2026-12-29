@@ -1,3 +1,4 @@
+import Adapters
 import AppKit
 import CloudSync
 import Contracts
@@ -646,7 +647,8 @@ enum SettingsInteractionRegression {
         try await clickZoom(expecting: initial)
     }
 
-    static func checkHeader(_ id: String, _ root: NSView) async throws {
+    @discardableResult
+    static func checkHeader(_ id: String, _ root: NSView) async throws -> CGRect {
         try await wait(id) { element(id, root) != nil }
         guard let control = element(id, root), let window = root.window else { throw Failure("Missing " + id) }
         let target: AnyObject = control
@@ -654,11 +656,12 @@ enum SettingsInteractionRegression {
         else { throw Failure("Disabled " + id) }
         let rect = window.convertFromScreen(frame)
         print("HEADER \(id) \(rect)")
-        if id == "permissions-refresh" || id.hasSuffix("-search-open") {
+        if id.hasSuffix("-refresh") || id.hasSuffix("-search-open") {
             guard rect.size == CGSize(width: 32, height: 32) else { throw Failure("Header icon button \(id) \(rect)") }
         }
         guard abs(rect.maxX - window.frame.width + 18) <= 0.5,
               abs(window.frame.height - rect.midY - 28) <= 0.5 else { throw Failure("Header alignment " + id) }
+        return rect
     }
 
     static func pages(_ app: AppModel, _ root: NSView) async throws {
@@ -987,6 +990,23 @@ enum SettingsInteractionRegression {
         print("PASS \(items.count) search results, \(mounted.count) mounted highlights")
     }
 
+    static func checkSubpageHeader(_ root: NSView) async throws {
+        try await pause(320)
+        guard let window = root.window else { throw Failure("Detached detail pane") }
+        func frame(_ id: String) throws -> CGRect {
+            guard let item = element(id, root) as AnyObject?, let rect = item.accessibilityFrame?()
+            else { throw Failure("Missing " + id) }
+            return window.convertFromScreen(rect)
+        }
+        let back = try frame("settings-subpage-back")
+        let title = try frame("settings-subpage-title")
+        let midY = window.frame.height - back.midY
+        print("BACK \(back) title=\(title) midY=\(midY) delta=\(title.midY - back.midY)")
+        guard back.size == CGSize(width: 32, height: 32), back.minX == 257, midY == 28,
+              title.minX - back.maxX == 10, title.midY == back.midY
+        else { throw Failure("Subpage header alignment") }
+    }
+
     static func subpages(_ app: AppModel, _ root: NSView) async throws {
         let router = app.settingsRouter
         let routes: [(SettingsTab, String, SettingsExtensionRoute)] = [
@@ -1005,8 +1025,8 @@ enum SettingsInteractionRegression {
             try await tab(page, app, root)
             try await click(id, root)
             try await wait(id) { router.extensionPath == [route] }
+            try await checkSubpageHeader(root)
             if let id = controls[route] {
-                try await pause(300)
                 try await checkHeader(id, root)
             }
             if route == .builtInWebSearch {
@@ -1029,6 +1049,7 @@ enum SettingsInteractionRegression {
         try await click("system-actions-menubar-customize-button", root)
         try await closeDialog(root)
         try await tab(.permissions, app, root)
+        let permissionsRefresh = try await checkHeader("permissions-refresh", root)
         try await click("permissions-refresh", root)
         try await tab(.agent, app, root)
         app.settings.agentCustomInstructions = "Original"
@@ -1052,14 +1073,31 @@ enum SettingsInteractionRegression {
             print("EDITOR \(id) autosaved")
         }
         try await tab(.dataAndMCP, app, root)
+        let savedFolders = app.settings.notesFolders
+        let sources = app.settings.enabledSources
+        app.settings.enabledSources.remove(.notes)
+        app.settings.notesFolders = [
+            NotesFolder(account: "iCloud", folder: "Notes"),
+            NotesFolder(account: "iCloud", folder: "Recently Deleted"),
+            NotesFolder(account: "On My Mac", folder: "Notes")
+        ]
         try await click("settings-notes-folders", root)
+        try await checkSubpageHeader(root)
+        let notesRefresh = try await checkHeader("notes-folders-refresh", root)
+        guard notesRefresh == permissionsRefresh, element("notes-folders-search-open", root) == nil
+        else { throw Failure("Notes header must show only refresh at the permissions button position") }
+        try await wait("All Notes folders visible") {
+            views(NSSwitch.self, root).filter { isDisplayed($0) }.count == 3
+        }
         try await click("settings-subpage-back", root)
+        app.settings.notesFolders = savedFolders
+        app.settings.enabledSources = sources
         try await tab(.mcp, app, root)
         try await click("add-external-mcp", root)
         try await click("settings-subpage-back", root)
         try await click("edit-external-mcp-offline", root)
         try await wait("edit external MCP") { router.dataAndMCPPath == [.editExternalMCP(id: "offline")] }
-        try await pause(300)
+        try await checkSubpageHeader(root)
         try await checkHeader("external-mcp-delete", root)
         try await click("settings-subpage-back", root)
         try await click("settings-asky-mcp", root)

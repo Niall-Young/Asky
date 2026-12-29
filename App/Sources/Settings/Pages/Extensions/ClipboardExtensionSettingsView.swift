@@ -87,7 +87,6 @@ struct ClipboardExtensionDescriptor: SettingsExtensionDescriptor {
         return AnyView(SettingsEditableListSubpage(
             title: L10n.text("排除的应用"),
             emptyText: L10n.text("暂无排除项"),
-            systemImage: nil,
             items: $app.settings.clipboardExcludedApps,
             onBack: onBack
         ) {

@@ -18,7 +18,7 @@ struct SettingsListHeader<Trailing: View>: View {
 struct SettingsEditableListSubpage: View {
     let title: String
     let emptyText: String
-    var systemImage: String? = nil
+    var folderList = false
     @Binding var items: [String]
     let onBack: () -> Void
     let choose: @MainActor () async -> String?
@@ -46,8 +46,8 @@ struct SettingsEditableListSubpage: View {
                         ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                             HStack(spacing: 12) {
                                 Group {
-                                    if let systemImage {
-                                        SettingsListLabel(symbol: systemImage, title: item)
+                                    if folderList {
+                                        SettingsFolderLabel(title: item)
                                     } else {
                                         Text(item)
                                     }

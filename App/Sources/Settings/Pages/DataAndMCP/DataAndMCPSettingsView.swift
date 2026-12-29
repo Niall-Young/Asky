@@ -22,25 +22,6 @@ func mcpServerSummary(enabled: Bool, status: ExternalMCPServerStatus, authorizin
     }
 }
 
-struct NotesFoldersHeader: View {
-    let connected: Bool
-    let loading: Bool
-    let action: () -> Void
-
-    var body: some View {
-        SettingsListHeader(title: L10n.text("授权的备忘录文件夹")) {
-            if connected {
-                SettingsRefreshButton(isLoading: loading, action: action)
-                    .accessibilityLabel(L10n.text("刷新文件夹"))
-                    .settingsTrailingIcon()
-            } else {
-                SettingsButton(L10n.text("连接"), systemImage: "link", isLoading: loading, action: action)
-                    .accessibilityLabel(L10n.text("连接备忘录"))
-            }
-        }
-    }
-}
-
 /// Data sources and MCP share the connection editors.
 struct DataAndMCPSettingsView: View {
     @Bindable var app: AppModel
@@ -306,26 +287,39 @@ struct DataAndMCPSettingsView: View {
         }
     }
 
+    static func foldersRefreshButton(loading: Bool, action: @escaping () -> Void) -> SettingsPageIconAction {
+        SettingsPageIconAction(image: Image(mingCute: "arrow.clockwise"), title: L10n.text("刷新文件夹"),
+                               identifier: "notes-folders-refresh", isLoading: loading, action: action)
+    }
+
     private var notesFoldersSubpage: some View {
-        SettingsPageScaffold {
-            SettingsSubpageHeader(
-                title: NSLocalizedString("授权的备忘录文件夹", comment: ""),
-                onBack: {
-                    if !app.settingsRouter.dataAndMCPPath.isEmpty {
-                        app.settingsRouter.dataAndMCPPath.removeLast()
-                    }
-                }
-            )
+        let title = L10n.text("授权的备忘录文件夹")
+        let refresh = Self.foldersRefreshButton(loading: loadingFolders) {
+            Task { await connectNotes(userInitiated: true) }
+        }
+        return SettingsPageScaffold(iconAction: isNotesConnected ? refresh : nil) {
+            SettingsSubpageHeader(title: title, onBack: back)
         } content: {
             SettingsForm {
-                Section {
-                    if displayedFolders.isEmpty {
-                        Text(NSLocalizedString(foldersLoaded ? "未找到文件夹" : "尚未连接备忘录", comment: ""))
+                let groups = Dictionary(grouping: displayedFolders, by: \.account)
+                let accounts = groups.keys.sorted()
+                if accounts.isEmpty {
+                    Section {
+                        Text(isNotesConnected ? L10n.text("未找到文件夹") : L10n.text("尚未连接备忘录"))
                             .foregroundStyle(ThemeColor.kTextSubtle)
+                    } header: {
+                        SettingsListHeader(title: title) {
+                            if !isNotesConnected {
+                                SettingsButton(L10n.text("连接"), systemImage: "link", isLoading: loadingFolders,
+                                               action: refresh.action)
+                                    .accessibilityLabel(L10n.text("连接备忘录"))
+                            }
+                        }
                     }
-                    let accounts = Array(Set(displayedFolders.map(\.account))).sorted()
-                    ForEach(accounts, id: \.self) { account in
-                        ForEach(displayedFolders.filter { $0.account == account }, id: \.self) { folder in
+                }
+                ForEach(accounts, id: \.self) { account in
+                    Section {
+                        ForEach(groups[account] ?? [], id: \.self) { folder in
                             Toggle(isOn: Binding(
                                 get: { app.settings.notesFolders.contains(folder) },
                                 set: { selected in
@@ -333,29 +327,21 @@ struct DataAndMCPSettingsView: View {
                                     if selected { app.settings.notesFolders.append(folder) }
                                 }
                             )) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack {
-                                        SettingsListLabel(symbol: "folder", title: folder.folder)
-                                        if foldersLoaded && !availableFolders.contains(folder) {
-                                            SettingsStatusBadge(title: NSLocalizedString("未找到", comment: ""),
-                                                                tone: .warning, placement: .inline)
-                                                .fixedSize()
-                                        }
-                                    }
-                                    if !account.isEmpty {
-                                        Text(account)
-                                            .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                                            .foregroundStyle(ThemeColor.kTextSubtlest)
+                                HStack(spacing: 8) {
+                                    SettingsFolderLabel(title: folder.folder)
+                                    if foldersLoaded && !availableFolders.contains(folder) {
+                                        SettingsStatusBadge(title: NSLocalizedString("未找到", comment: ""),
+                                                            tone: .warning, placement: .inline)
+                                            .fixedSize()
                                     }
                                 }
                             }
                             .toggleStyle(.settingsSwitch)
                             .controlSize(.small)
+                            .accessibilityLabel([account, folder.folder].filter { !$0.isEmpty }.joined(separator: " › "))
                         }
-                    }
-                } header: {
-                    NotesFoldersHeader(connected: isNotesConnected, loading: loadingFolders) {
-                        Task { await connectNotes(userInitiated: true) }
+                    } header: {
+                        Text(account.isEmpty ? title : account).lineLimit(1)
                     }
                 }
             }

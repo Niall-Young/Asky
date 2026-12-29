@@ -142,6 +142,7 @@ private struct NativeGlassBackground<S: InsettableShape>: ViewModifier {
     var windowBackdrop: Bool
     var followsLiquidGlassSetting: Bool
     var matchesActiveAppearance: Bool
+    var fallbackBorderWidth: CGFloat
     @Environment(\.matchesActiveGlassAppearance) private var inheritedMatchesActiveAppearance
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -179,7 +180,7 @@ private struct NativeGlassBackground<S: InsettableShape>: ViewModifier {
                 .glassEffect(opaque || glassOpacity < 1 ? .identity : interactive ? glass.interactive() : glass, in: shape)
                 .overlay {
                     if opaque {
-                        shape.strokeBorder(ThemeColor.kText.color(for: scheme).opacity(0.55), lineWidth: 1)
+                        shape.strokeBorder(ThemeColor.kText.color(for: scheme).opacity(0.55), lineWidth: fallbackBorderWidth)
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
                     } else if activeCompensation {
@@ -224,7 +225,7 @@ private struct NativeGlassBackground<S: InsettableShape>: ViewModifier {
                     shape.strokeBorder(
                         SolidWindowPalette.frostedWindowBorder(scheme, contrast: opaque ? .increased : contrast)
                             .opacity(opaque ? 1 : (clear ? 0.85 : 1)),
-                        lineWidth: 1
+                        lineWidth: fallbackBorderWidth
                     )
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -266,12 +267,14 @@ extension View {
                                                    clear: Bool = false, glassOpacity: Double = 1,
                                                    forceOpaque: Bool = false, windowBackdrop: Bool = false,
                                                    followsLiquidGlassSetting: Bool = false,
-                                                   matchesActiveAppearance: Bool = false) -> some View {
+                                                   matchesActiveAppearance: Bool = false,
+                                                   fallbackBorderWidth: CGFloat = 1) -> some View {
         modifier(NativeGlassBackground(shape: shape, interactive: interactive, clear: clear,
                                        glassOpacity: glassOpacity, forceOpaque: forceOpaque,
                                        windowBackdrop: windowBackdrop,
                                        followsLiquidGlassSetting: followsLiquidGlassSetting,
-                                       matchesActiveAppearance: matchesActiveAppearance))
+                                       matchesActiveAppearance: matchesActiveAppearance,
+                                       fallbackBorderWidth: fallbackBorderWidth))
     }
 
     func legacyFloatingShadow(radius: CGFloat = 16, y: CGFloat = 6) -> some View {

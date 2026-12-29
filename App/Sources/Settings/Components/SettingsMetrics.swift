@@ -222,6 +222,15 @@ struct SettingsListLabel: View {
     }
 }
 
+struct SettingsFolderLabel: View {
+    let title: String
+
+    var body: some View {
+        SettingsListLabel(symbol: "folder", title: title)
+            .fileNameLineLimit(1)
+    }
+}
+
 /// Standard title + optional wrapped subtitle used consistently across toggles, pickers, and navigation rows.
 struct SettingsRowLabel: View {
     let title: String

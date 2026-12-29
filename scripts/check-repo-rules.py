@@ -838,6 +838,33 @@ def check_textview_cursor_guard(root: Path) -> list[str]:
     return errors
 
 
+def check_back_button_surfaces(root: Path) -> list[str]:
+    """E14: protect the three different back surfaces independently."""
+    errors: list[str] = []
+    for file, declaration, required, forbidden in (
+        ('LauncherView.swift', 'struct LauncherBackButton', ('.contentShape(Rectangle())',),
+         ('.background', '.overlay', '.glass', 'Glass', '.onHover')),
+        ('Settings/Chrome/SettingsSubpageNavigation.swift', 'struct SettingsSubpageHeader',
+         ('.settingsHeaderCircle()',), ()),
+        ('Settings/Chrome/SettingsSubpageNavigation.swift', 'func settingsHeaderCircle',
+         ('.nativeGlassBackground(in:Circle()', 'followsLiquidGlassSetting:true', 'fallbackBorderWidth:0.75'), ()),
+        ('Onboarding/OnboardingWindow.swift', 'private var footer',
+         ('OnboardingGlass(shape:Circle())',), ()),
+        ('Onboarding/OnboardingWindow.swift', 'struct OnboardingGlass',
+         ('.nativeGlassBackground(in:shape', 'followsLiquidGlassSetting:true'), ()),
+    ):
+        path = root / 'App/Sources' / file
+        if not path.exists():
+            continue
+        source = _swift_code(path.read_text(encoding='utf-8'))
+        bodies = _find_type_body(source, re.compile(r'\b' + declaration + r'\b[^{]*\{'))
+        body = ''.join(''.join(block.split()) for _, block, _ in bodies)
+        if any(token not in body for token in required) or any(token in body for token in forbidden):
+            errors.append(f'{path.relative_to(root)}:1: [E14] {declaration} must preserve circular glass '
+                          'in Settings and onboarding and the bare Launcher chevron.')
+    return errors
+
+
 def check_liquid_glass_morphing_invariants(root: Path) -> list[str]:
     """Rule E14: Liquid Glass popovers use single-surface morphing, and non-key SurfacePanel subclasses keep active glass appearance.
 
@@ -3436,7 +3463,9 @@ _RULE_TARGETS = {
     'E7': 'AGENTS.md README.md docs/development.md',
     'E8': 'Packages/KulaCore/Sources/Contracts/Resources',
     'E12': 'App/Resources',
-    'E14': 'App/Sources/QuickActions/QuickActionBubble.swift App/Sources/ChatSourcePreview.swift App/Sources/ChatTextSelection.swift',
+    'E14': ('App/Sources/QuickActions/QuickActionBubble.swift App/Sources/ChatSourcePreview.swift '
+            'App/Sources/ChatTextSelection.swift App/Sources/LauncherView.swift '
+            'App/Sources/Settings/Chrome/SettingsSubpageNavigation.swift App/Sources/Onboarding/OnboardingWindow.swift'),
     'E16': ('App/Sources/LauncherActions.swift App/Sources/ClipboardWindow.swift App/Sources/Launcher/LauncherForm.swift '
             'App/Sources/Settings/Components/SettingsMoreMenu.swift App/Sources/ContentPreviewWindow.swift'),
     'E17': 'App/Sources/Settings/Architecture/ShortcutCoordinator.swift',
@@ -3484,6 +3513,7 @@ def run_all_checks(root: Path) -> list[str]:
         check_filename_middle_truncation,
         check_app_localization_parity,
         check_textview_cursor_guard,
+        check_back_button_surfaces,
         check_liquid_glass_morphing_invariants,
         check_sent_card_invariants,
         check_more_actions_menu_invariants,
