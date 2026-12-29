@@ -89,11 +89,7 @@ struct BackupImportRow: View {
 
     var body: some View {
         HStack {
-            SettingsRowLabel(
-                title: raycastOnly ? L10n.text("从 Raycast 导入") : L10n.text("导入备份"),
-                subtitle: raycastOnly ? L10n.text("支持 .rayconfig 备份包与片段、快速链接 JSON")
-                    : L10n.text("选择 Asky 备份文件，预览并选择要恢复的项目")
-            )
+            SettingsRowLabel(title: raycastOnly ? L10n.text("从 Raycast 导入") : L10n.text("导入备份"))
             Spacer()
             BackupImportButton(app: app, raycastOnly: raycastOnly) { begin in
                 SettingsButton(L10n.text("选择文件…"), action: begin)
