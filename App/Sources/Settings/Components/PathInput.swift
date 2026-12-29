@@ -101,6 +101,7 @@ struct PathInput: View {
         HStack(spacing: 8) {
             TextField(title, text: $text, prompt: Text(title).foregroundStyle(ThemeColor.kTextSubtlest))
                 .labelsHidden().textFieldStyle(.plain).font(.system(size: 14))
+                .singleLineInputOpticalCenter()
                 .focused(focus, equals: index).accessibilityLabel(title)
             Rectangle().fill(ThemeColor.kBorder).frame(width: 1, height: 18)
             Button(action: choose) {

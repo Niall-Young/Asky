@@ -51,6 +51,14 @@ extension ScriptCommandsRegression {
         }
     }
 
+    private struct PathInputSampleView: View {
+        @State var text: String
+        @FocusState var focus: String?
+        var body: some View {
+            PathInput(title: "保存位置", text: $text, mode: .folder, focus: $focus, index: "folder")
+        }
+    }
+
     private struct SettingsAliasSampleView: View {
         @FocusState var focus: String?
         let initialValue: String
@@ -312,6 +320,20 @@ extension ScriptCommandsRegression {
                 if state == "unfocused-cjk" { inputUnfocMid = text.midY }
                 if state == "focused-cjk" { precondition(abs(text.midY - inputUnfocMid) <= 0.25) }
                 print("INPUT SettingsInput[32] \(tag) \(state) cMid=16.00 text=\(text.midY)")
+            }
+
+            for (state, value, focus) in [("placeholder", "", false), ("unfocused", "目录", false), ("focused", "目录", true)] {
+                let size = CGSize(width: SettingsMetrics.standardInputWidth, height: SettingsMetrics.controlHeight)
+                let (image, hasEditor) = try await captureInputSample(
+                    name: "path-input-\(tag)-\(state)", size: size, scheme: scheme, focusField: focus, exportDir: exportDir
+                ) {
+                    PathInputSampleView(text: value)
+                }
+                let ink = measureInputInk(image, roi: CGRect(x: 10, y: 3, width: 80, height: 26),
+                                          bgPoint: CGPoint(x: 180, y: 16))!
+                precondition(!focus || hasEditor)
+                precondition(abs(ink.midY - size.height / 2) <= 0.5, "Path input \(tag) \(state) midY=\(ink.midY)")
+                print("INPUT PathInput \(tag) \(state) midY=\(ink.midY)")
             }
 
             // 3. SettingsAliasField (32pt, 13pt font)

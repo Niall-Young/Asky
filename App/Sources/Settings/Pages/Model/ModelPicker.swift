@@ -18,6 +18,9 @@ struct ModelPicker: View {
     var body: some View {
         Button(action: open) {
             ModelTags(names: names, focused: focused)
+                // Changing the fitted tag count must not hold the menu's .removed completion.
+                // The enclosing trigger still fades with the surface.
+                .transaction { $0.animation = nil }
         }
         .buttonStyle(.pressless)
         .modifier(MenuMorphOpacity(.trigger, expanded: isExpanded))

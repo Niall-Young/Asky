@@ -3850,6 +3850,19 @@ enum SettingsRegression {
             host.layoutSubtreeIfNeeded()
             precondition(!window.isVisible && !NSApp.isActive)
         }
+        func close(_ trigger: SettingsChoiceAnchorView) async throws {
+            trigger.closeMenu()
+            // The session stays mounted through the last frame of its closing animation.
+            for _ in 0..<120 {
+                host.layoutSubtreeIfNeeded()
+                if !trigger.isMenuOpen && !descendants(host).contains(where: { $0 is NSHostingView<ModelPickerOverlay> }) {
+                    precondition(!window.isVisible && !NSApp.isActive)
+                    return
+                }
+                try await Task.sleep(for: .milliseconds(12))
+            }
+            preconditionFailure("Model menu failed to unmount")
+        }
         try await settle()
         guard let anchor = descendants(host).compactMap({ $0 as? SettingsChoiceAnchorView }).first else {
             fatalError("Missing model select")
@@ -3888,15 +3901,13 @@ enum SettingsRegression {
         menu.choose("team/manual")
         precondition(menu.query.isEmpty && selected.last == "team/manual")
         menu.choose("saved")
-        anchor.closeMenu()
-        try await settle()
+        try await close(anchor)
         precondition(ActionArrowCursor.CursorView.cursor(at: blankPoint, in: window) == nil)
         precondition(!anchor.isMenuOpen && selected == ["recent-b", "recent-a", "team/manual"])
         anchor.openMenu()
         try await settle()
         precondition(calls == 2)
-        anchor.closeMenu()
-        try await settle()
+        try await close(anchor)
         for failure in [ModelDiscovery.Failure.missingKey, .http(404)] {
             let preset = ModelPickerMenu(selected: [], preset: ModelProviderPreset.find("openai"), apply: { _ in })
             await preset.refresh { throw failure }
@@ -3936,8 +3947,7 @@ enum SettingsRegression {
         precondition(dialog.cursor(at: CGPoint(x: 12, y: 12)) == .arrow)
         fallback.choose("MiniMax-M4")
         precondition(selected == [flash, "MiniMax-M4"])
-        trigger.closeMenu()
-        try await settle()
+        try await close(trigger)
         precondition(dialog.cursor(at: keyPoint) == .iBeam)
     }
 

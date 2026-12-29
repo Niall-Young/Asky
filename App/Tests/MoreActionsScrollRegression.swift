@@ -205,7 +205,7 @@ enum MoreActionsScrollRegression {
             triggerRect: CGRect(x: 490, y: 410, width: 28, height: 28), containerSize: size,
             topInset: 0, onInvoke: { _ in }, onRequestClose: {})
         menu.isExpanded = true
-        let overlay = SettingsMoreMenuOverlay(model: menu, triggerIcon: Image(mingCute: "ellipsis.vertical", size: 16))
+        let overlay = SettingsMoreMenuOverlay(model: menu)
         panel.contentView = overlay
         overlay.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(200))
