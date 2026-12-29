@@ -76,7 +76,7 @@ brew tap niall-young/asky https://github.com/Niall-Young/Asky.git
 brew install --cask niall-young/asky/asky
 ```
 
-也可从 [GitHub Releases](https://github.com/Niall-Young/Asky/releases) 下载 DMG 拖入「应用程序」。发行版经开发者签名与 Apple 公证，内置自动更新会在安装前校验 SHA-256 与签名。
+也可从 [GitHub Releases](https://github.com/Niall-Young/Asky/releases) 下载 DMG 拖入「应用程序」。发行版经开发者签名与 Apple 公证。在「设置 › 关于」中点「检查更新」，发现新版本后会直接下载，即使已关闭自动更新。Asky 校验 SHA-256 与签名后，点「重启并更新」即可安装。
 
 1. **唤起**：从菜单栏或按 `⌥Space` 打开启动器，输入应用名并回车。
 2. **授权**：在「设置 › 系统权限」按需授予辅助功能（自动粘贴、窗口管理）与屏幕录制（截图）权限。
@@ -156,7 +156,7 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 | [`examples/plugins/`](examples/plugins/) | API v4 界面与 API v2 原生插件示例 |
 | [`docs/films/pulse/`](docs/films/pulse/) | 宣传片动画、原创配乐与渲染说明 |
 
-使用统计与分享图中的数字字体采用 [DINish Bold 4.007](https://github.com/playbeing/dinish/releases/tag/v4.007)（[SIL OFL 1.1](App/Resources/ThirdParty/DINish/OFL.txt)）。
+使用统计、分享图和更新进度中的数字采用 [DINish Bold 4.007](https://github.com/playbeing/dinish/releases/tag/v4.007)（[SIL OFL 1.1](App/Resources/ThirdParty/DINish/OFL.txt)）。
 
 [使用指南](https://asky.work/docs) · [开发与发布](docs/development.md) · [参与贡献](CONTRIBUTING.md) · [MIT 许可证](LICENSE) · [English](#english) · [返回顶部 ↑](#top)
 
@@ -217,7 +217,7 @@ brew tap niall-young/asky https://github.com/Niall-Young/Asky.git
 brew install --cask niall-young/asky/asky
 ```
 
-Or download the notarized DMG from [GitHub Releases](https://github.com/Niall-Young/Asky/releases) and drag Asky into Applications. The built-in updater verifies the SHA-256 checksum and developer signature before installing updates.
+Or download the notarized DMG from [GitHub Releases](https://github.com/Niall-Young/Asky/releases) and drag Asky into Applications. In **Settings › About**, **Check for Updates** downloads any newer release even when automatic updates are off. Once Asky verifies the SHA-256 checksum and developer signature, choose **Restart and Update**.
 
 1. **Launch**: Open Asky from the menu bar or press `⌥Space`, type an app name, and press `Return`.
 2. **Permissions**: Grant Accessibility (auto-paste, window management) and Screen Recording (capture) as needed in **Settings › System Permissions**.
@@ -297,6 +297,6 @@ Core verification commands (see [`docs/development.md`](docs/development.md#engl
 | [`examples/plugins/`](examples/plugins/) | API v4 UI and API v2 native plugin examples |
 | [`docs/films/pulse/`](docs/films/pulse/) | Product film animation, original score, and rendering guide |
 
-Counts in Usage and shared images use [DINish Bold 4.007](https://github.com/playbeing/dinish/releases/tag/v4.007) ([SIL OFL 1.1](App/Resources/ThirdParty/DINish/OFL.txt)).
+Usage counts, shared images, and update percentages use [DINish Bold 4.007](https://github.com/playbeing/dinish/releases/tag/v4.007) ([SIL OFL 1.1](App/Resources/ThirdParty/DINish/OFL.txt)).
 
 [User guide](https://asky.work/docs) · [Development and releases](docs/development.md#english) · [Contributing](CONTRIBUTING.md#english) · [MIT License](LICENSE) · [中文](#中文) · [Back to top ↑](#top)

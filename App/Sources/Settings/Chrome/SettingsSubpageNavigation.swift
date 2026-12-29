@@ -51,19 +51,30 @@ struct SettingsNavigationRow<Leading: View>: View {
                     }
                 }
                 Spacer(minLength: 12)
-                if let value, !value.isEmpty {
-                    Text(value)
-                        .font(.system(size: 14))
-                        .foregroundStyle(enabled ? ThemeColor.kTextSubtle.color(for: scheme) : ThemeColor.kTextSubtlest.color(for: scheme))
-                        .lineLimit(1)
-                }
-                if enabled {
-                    (isExternalLink ? Image(mingCute: "arrow.up.right", size: 14) : Image(systemName: "chevron.right"))
-                        .font(.system(size: 11.5, weight: .semibold))
+                HStack(spacing: isExternalLink ? 4 : 12) {
+                    if let value, !value.isEmpty {
+                        Text(value)
+                            .font(.system(size: 14))
+                            .foregroundStyle(enabled ? ThemeColor.kTextSubtle.color(for: scheme) : ThemeColor.kTextSubtlest.color(for: scheme))
+                            .lineLimit(1)
+                    }
+                    if enabled {
+                        Group {
+                            if isExternalLink {
+                                // The arrow occupies 14 pt of its 24 pt MingCute artboard.
+                                Image(mingCute: "arrow.up.right", size: 24)
+                                    .frame(width: 14, height: 14)
+                                    // Match the trailing side bearing of the author's name.
+                                    .offset(x: -1)
+                            } else {
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .padding(.trailing, 4)
+                            }
+                        }
                         .foregroundStyle(ThemeColor.kTextSubtlest)
-                        // Center the narrow chevron on the same axis as trailing row actions.
-                        .padding(.trailing, 4)
                         .accessibilityHidden(true)
+                    }
                 }
             }
             .frame(minHeight: 29)

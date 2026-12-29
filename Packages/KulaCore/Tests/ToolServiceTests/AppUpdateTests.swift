@@ -115,14 +115,14 @@ import Testing
         #expect(!download.waitsForConnectivity)
     }
 
-    @Test func downloadProgressFormatsPercentagesAndUnknownTotals() {
-        let base = CoreLocalization.text("正在下载…")
-        #expect(AppUpdate.downloadProgressText(written: 0, expected: -1) == base)
-        #expect(AppUpdate.downloadProgressText(written: 42, expected: 100) == "\(base) 42%")
-        #expect(AppUpdate.downloadProgressText(written: 150, expected: 100) == "\(base) 100%")
-        let unknownTotal = AppUpdate.downloadProgressText(written: 1_500_000, expected: -1)
-        #expect(unknownTotal.hasPrefix("\(base) "))
-        #expect(unknownTotal.count > "\(base) ".count)
+    @Test func downloadProgressHandlesUnknownTotalsAndBounds() {
+        #expect(AppUpdateProgress.transfer(written: 100, expected: -1) == .transferring(percent: nil))
+        #expect(AppUpdateProgress.transfer(written: 0, expected: 0) == .transferring(percent: nil))
+        #expect(AppUpdateProgress.transfer(written: -1, expected: 100) == .transferring(percent: 0))
+        #expect(AppUpdateProgress.transfer(written: 29, expected: 100) == .transferring(percent: 29))
+        #expect(AppUpdateProgress.transfer(written: 23, expected: 30) == .transferring(percent: 76))
+        #expect(AppUpdateProgress.transfer(written: 150, expected: 100) == .transferring(percent: 100))
+        #expect(AppUpdateProgress.transfer(written: .max, expected: .max) == .transferring(percent: 100))
     }
 
     @Test func cancellationDetectionPreservesCancellationError() async {

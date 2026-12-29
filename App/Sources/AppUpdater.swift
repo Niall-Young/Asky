@@ -10,15 +10,17 @@ import ToolService
 final class AppUpdater {
     enum Status: Equatable {
         case idle, checking, upToDate
-        case available(AppRelease)
-        case downloading(AppRelease, String)
+        case downloading(String, AppUpdateProgress)
+        #if DEBUG
+        case previewReady
+        #endif
         case ready(StagedAppUpdate)
         case installing
         case failed(String)
     }
 
     typealias CheckOperation = @Sendable () async throws -> AppRelease?
-    typealias StageOperation = @Sendable (AppRelease, @escaping @Sendable (String) async -> Void) async throws -> StagedAppUpdate
+    typealias StageOperation = @Sendable (AppRelease, @escaping @Sendable (AppUpdateProgress) async -> Void) async throws -> StagedAppUpdate
 
     private(set) var status = Status.idle {
         didSet {
@@ -48,17 +50,30 @@ final class AppUpdater {
     /// …and the Mac saw no input for this long, so a hotkey press is not about to land mid-restart.
     static let inputIdleFor: TimeInterval = 2 * 60
 
-    init(checkOperation: @escaping CheckOperation = { try await ToolService.checkForAppUpdate() },
-         stageOperation: @escaping StageOperation = { release, progress in
-             try await ToolService.stageAppUpdate(release, progress: progress)
-         }) {
+    init(checkOperation: @escaping CheckOperation, stageOperation: @escaping StageOperation) {
         self.checkOperation = checkOperation
         self.stageOperation = stageOperation
     }
 
-    /// Source builds run from DerivedData and must never replace themselves.
+    convenience init() {
+        #if DEBUG
+        // Neither debug path can produce an installable bundle or contact GitHub.
+        self.init(checkOperation: { nil }, stageOperation: { _, _ in throw AppUpdateError.invalidBundle })
+        #else
+        self.init(checkOperation: { try await ToolService.checkForAppUpdate() },
+                  stageOperation: { release, progress in
+            guard await Self.isSupported else { throw AppUpdateError.translocated }
+            return try await ToolService.stageAppUpdate(release, progress: progress)
+        })
+        #endif
+    }
+
     static var isSupported: Bool {
-        (Bundle.main.object(forInfoDictionaryKey: "KHSourceRoot") as? String ?? "").isEmpty && !ToolService.appInstallationRequired
+        #if DEBUG
+        false
+        #else
+        Bundle.main.object(forInfoDictionaryKey: "KHSourceRoot") == nil && !ToolService.appInstallationRequired
+        #endif
     }
 
     var isBusy: Bool {
@@ -115,18 +130,7 @@ final class AppUpdater {
     }
 
     private func runAutomaticCheck() async {
-        guard !isBusy else { return }
-        activeIsAutomatic = true
-        let task = Task { [weak self] in
-            guard let self else { return }
-            await self.check(stage: true, silent: true)
-        }
-        activeTask = task
-        await task.value
-        if activeTask == task {
-            activeTask = nil
-            activeIsAutomatic = false
-        }
+        await startCheck(automatic: true)?.value
     }
 
     /// Any Asky window taking focus counts as use; lock, screen saver and wake re-evaluate at once.
@@ -158,136 +162,117 @@ final class AppUpdater {
         if away || unused { restartToInstall() }
     }
 
-    /// Starts a user-initiated check owned by the updater so it can be cancelled from the UI.
-    func startCheck(stage: Bool, silent: Bool = false) {
-        guard !isBusy else { return }
-        activeIsAutomatic = false
+    /// The automatic preference schedules checks. An explicit check always stages a newer release.
+    @discardableResult
+    func startCheck(automatic: Bool = false) -> Task<Void, Never>? {
+        guard !isBusy, !status.isReady || automatic else { return nil }
+        activeIsAutomatic = automatic
+        restingStatus = status.isReady ? status : .idle
+        activeOperationID &+= 1
+        let id = activeOperationID
+        status = .checking
         let task = Task { [weak self] in
             guard let self else { return }
-            await self.check(stage: stage, silent: silent)
+            await self.check(id: id, automatic: automatic)
         }
         activeTask = task
+        return task
     }
 
-    /// Starts a user-initiated download owned by the updater so it can be cancelled from the UI.
-    func startDownload(_ release: AppRelease, silent: Bool = false) {
-        guard !isBusy else { return }
-        activeIsAutomatic = false
-        let task = Task { [weak self] in
-            guard let self else { return }
-            await self.download(release, silent: silent)
-        }
-        activeTask = task
-    }
-
-    /// Cancels an in-flight check or download and restores an actionable state immediately.
     func cancel() {
         guard canCancel else { return }
         activeOperationID &+= 1
-        let task = activeTask
+        activeTask?.cancel()
         activeTask = nil
         activeIsAutomatic = false
-        task?.cancel()
-        switch status {
-        case .downloading(let release, _):
-            status = .available(release)
-            restingStatus = .available(release)
-        case .checking:
-            status = restingStatus
-        default:
-            break
-        }
+        status = restingStatus
     }
 
-    /// `stage` downloads right away; `silent` keeps transient failures out of the UI.
-    func check(stage: Bool, silent: Bool = false) async {
-        guard !isBusy else { return }
-        let previous = status.restingState
-        restingStatus = previous
-        activeOperationID &+= 1
-        let operationID = activeOperationID
-        status = .checking
+    private func check(id: UInt64, automatic: Bool) async {
         defer {
-            if operationID == activeOperationID {
+            if id == activeOperationID {
                 activeTask = nil
                 activeIsAutomatic = false
             }
         }
+        let feedback = SettingsRefreshFeedback()
         do {
-            guard let release = try await checkOperation() else {
-                guard operationID == activeOperationID else { return }
-                if case .ready(let staged) = previous { ToolService.discardStagedAppUpdate(staged) }
-                status = .upToDate
-                restingStatus = .upToDate
-                return
-            }
-            guard operationID == activeOperationID else { return }
-            if case .ready(let staged) = previous {
-                if staged.release.version == release.version {
-                    status = previous
-                    restingStatus = previous
+            let release = try await checkOperation()
+            if !automatic { await feedback.waitIfNeeded() }
+            guard id == activeOperationID else { return }
+            if case .ready(let staged) = restingStatus {
+                if staged.release.version == release?.version {
+                    status = restingStatus
                     return
                 }
                 ToolService.discardStagedAppUpdate(staged)
+                restingStatus = .idle
             }
-            status = .available(release)
-            restingStatus = .available(release)
-            if stage { await runDownload(release, silent: silent, operationID: operationID) }
-        } catch {
-            guard operationID == activeOperationID else { return }
-            if AppUpdate.isCancellation(error) {
-                status = previous
-            } else {
-                status = silent ? previous : .failed(error.localizedDescription)
+            guard let release else {
+                status = automatic ? .idle : .upToDate
+                return
             }
-        }
-    }
-
-    func download(_ release: AppRelease, silent: Bool = false) async {
-        if case .downloading = status { return }
-        guard !isBusy else { return }
-        activeOperationID &+= 1
-        let operationID = activeOperationID
-        restingStatus = .available(release)
-        defer {
-            if operationID == activeOperationID {
-                activeTask = nil
-                activeIsAutomatic = false
-            }
-        }
-        await runDownload(release, silent: silent, operationID: operationID)
-    }
-
-    private func runDownload(_ release: AppRelease, silent: Bool, operationID: UInt64) async {
-        status = .downloading(release, NSLocalizedString("正在准备…", comment: ""))
-        do {
+            status = .downloading(release.version, .transferring(percent: nil))
             let staged = try await stageOperation(release) { [weak self] step in
-                await MainActor.run {
-                    guard let self, self.activeOperationID == operationID,
-                          case .downloading = self.status else { return }
-                    self.status = .downloading(release, step)
-                }
+                await self?.advance(step, id: id)
             }
-            guard operationID == activeOperationID else {
+            guard id == activeOperationID else {
                 ToolService.discardStagedAppUpdate(staged)
                 return
             }
             status = .ready(staged)
-            restingStatus = .ready(staged)
         } catch {
-            guard operationID == activeOperationID else { return }
-            if AppUpdate.isCancellation(error) {
-                status = .available(release)
-                restingStatus = .available(release)
-            } else {
-                status = silent ? .available(release) : .failed(error.localizedDescription)
-            }
+            if !automatic { await feedback.waitIfNeeded() }
+            guard id == activeOperationID else { return }
+            status = automatic || AppUpdate.isCancellation(error) ? restingStatus : .failed(error.localizedDescription)
         }
     }
 
+    // A delegate callback already enqueued when verification starts must not rewind the display.
+    private func advance(_ step: AppUpdateProgress, id: UInt64) {
+        guard id == activeOperationID, case .downloading(let version, let current) = status else { return }
+        if case .transferring(let next) = step {
+            guard case .transferring(let previous) = current, (next ?? -1) > (previous ?? -1) else { return }
+        }
+        status = .downloading(version, step)
+    }
+
+    #if DEBUG
+    private(set) var previewing = false
+
+    @discardableResult
+    func previewDownload(wait: @escaping @MainActor (ContinuousClock.Instant) async throws -> Void = {
+        try await Task.sleep(until: $0)
+    }) -> Task<Void, Never>? {
+        guard !isBusy, !previewing else { return nil }
+        previewing = true
+        status = .checking
+        activeTask = Task {
+            defer {
+                previewing = false
+                status = .idle
+                activeTask = nil
+            }
+            let start = ContinuousClock.now
+            do {
+                try await wait(start + .milliseconds(450))
+                for percent in 0...100 {
+                    try await wait(start + .milliseconds(450 + percent * 19))
+                    status = .downloading("0.5.0", .transferring(percent: percent))
+                }
+                status = .downloading("0.5.0", .verifying)
+                try await wait(start + .milliseconds(2770))
+                status = .previewReady
+                try await wait(start + .milliseconds(3500))
+            } catch {}
+        }
+        return activeTask
+    }
+    #endif
+
     /// Swap now and reopen Asky in the background without taking focus.
     func restartToInstall() {
-        guard case .ready(let staged) = status else { return }
+        guard Self.isSupported, case .ready(let staged) = status else { return }
         do {
             try ToolService.installStagedAppUpdate(staged, relaunch: true)
             status = .installing
@@ -300,7 +285,7 @@ final class AppUpdater {
 
     /// Called while quitting: a downloaded update replaces the app after exit without reopening it.
     func installOnQuit() {
-        guard case .ready(let staged) = status else { return }
+        guard Self.isSupported, case .ready(let staged) = status else { return }
         status = .installing
         if (try? ToolService.installStagedAppUpdate(staged, relaunch: false)) == nil {
             ToolService.discardStagedAppUpdate(staged)
@@ -320,17 +305,12 @@ final class AppUpdater {
     }
 }
 
-private extension AppUpdater.Status {
+extension AppUpdater.Status {
     var isReady: Bool {
+        #if DEBUG
+        if case .previewReady = self { return true }
+        #endif
         if case .ready = self { return true }
         return false
-    }
-
-    /// Background failures fall back to the last state the user could act on.
-    var restingState: Self {
-        switch self {
-        case .checking, .downloading, .installing: .idle
-        default: self
-        }
     }
 }
