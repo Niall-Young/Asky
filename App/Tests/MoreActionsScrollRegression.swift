@@ -12,15 +12,264 @@ enum MoreActionsScrollRegression {
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
         precondition(app.keychain.isIsolated)
-        try await checkPanelWheel(app)
+        let wheelDelivery = await syntheticWheelDeliveryAvailable()
+        print("synthetic wheel delivery=\(wheelDelivery)")
+        for dark in [false, true] { try await checkFocus(app, dark: dark, wheelDelivery: wheelDelivery) }
+        try await checkLazyMenus(wheelDelivery: wheelDelivery)
+        try await checkPanelWheel(app, wheelDelivery: wheelDelivery)
         try await checkOtherMenus(app)
         try await checkSettingsMenu()
         for count in [6, 14, 5, 8, 15, 20] {
-            try await check(app, count)
+            try await check(app, count, wheelDelivery: wheelDelivery)
         }
         precondition(!NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
         precondition(Keychain.systemOperationCount == 0)
         print("PASS More actions scroll, system Keychain operations=0")
+    }
+
+    /// A locked display session stops WindowServer from delivering synthetic scrollWheel events.
+    /// Probe one control scroll view so unlocked runs still enforce every wheel assertion, while
+    /// locked runs keep validating keyboard lookahead, edge blur clearing and passive hover.
+    static func syntheticWheelDeliveryAvailable() async -> Bool {
+        let panel = LauncherPanel()
+        panel.setContentSize(CGSize(width: 160, height: 160))
+        let host = NSHostingView(rootView: ScrollView {
+            VStack(spacing: 0) {
+                ForEach(0..<60, id: \.self) { Text("row \($0)").frame(height: 24) }
+            }
+        }.frame(width: 160, height: 160))
+        host.sizingOptions = []
+        panel.contentView = host
+        defer { panel.contentView = nil; panel.close() }
+        host.layoutSubtreeIfNeeded()
+        try? await Task.sleep(for: .milliseconds(300))
+        host.layoutSubtreeIfNeeded()
+        guard let scroll = scrollView(in: host) else { return false }
+        let clip = scroll.contentView
+        let before = clip.bounds.minY
+        for phase in [1, 2, 2, 2, 4] {
+            guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                      wheel1: phase == 4 ? 0 : -48, wheel2: 0, wheel3: 0) else { return false }
+            event.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase))
+            guard let native = NSEvent(cgEvent: event) else { return false }
+            scroll.scrollWheel(with: native)
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return clip.bounds.minY != before
+    }
+
+    @Observable @MainActor final class MentionState {
+        var index = 0
+        var revision = 0
+    }
+
+    struct MentionFixture: View {
+        let options: [AgentCapabilityOption]
+        @Bindable var state: MentionState
+        var body: some View {
+            ComposerCapabilityMentionMenu(options: options, selectedIndex: $state.index,
+                                          scrollRevision: state.revision, onSelect: { _ in })
+        }
+    }
+
+    /// The unordered window renders the production controls. No events are posted to the system.
+    static func checkFocus(_ app: AppModel, dark: Bool, wheelDelivery: Bool) async throws {
+        let options = AgentCapabilityCatalog.availableOptions(
+            enabledSources: Set(AgentCapabilityCatalog.mentionOrder), webSearchEnabled: true, advisorReadsMessages: true)
+        let state = MentionState()
+        try await exercise("mention", MentionFixture(options: options, state: state), dark: dark, wheelDelivery: wheelDelivery,
+            size: CGSize(width: AgentMenuLayout.width, height: ComposerCapabilityMentionMenu.height(for: options.count)),
+            count: options.count, index: { state.index }) { delta in
+            state.index += delta
+            state.revision += 1
+        }
+        let items = options.enumerated().map { SettingsChoiceOption(id: $0.offset, title: $0.element.title) }
+        let choice = SettingsChoiceOverlayModel(options: items, selectedIndex: 0,
+            triggerRect: CGRect(x: 40, y: 30, width: 220, height: 32), containerSize: CGSize(width: 360, height: 320),
+            topInset: 0, searchable: true, onSelect: { _ in }, onRequestClose: {})
+        choice.keyboardNavigationActive = true
+        try await exercise("choice", SettingsChoiceMenuContent(model: choice), dark: dark, wheelDelivery: wheelDelivery,
+            size: choice.placement.menuRect.size, count: items.count,
+            index: { choice.keyboardNavigationActive ? choice.highlightedIndex : choice.lastHoveredID ?? -1 },
+            move: choice.moveHighlight)
+        let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
+        model.results = [SearchResult(source: .keyword, target: TargetRef(kind: "test", identifier: "test"),
+            title: "test", actions: [.open] + (0..<12).map { .copy("\($0)") }, score: 1)]
+        precondition(model.toggleActionsMenu())
+        let height = LauncherMorphingActions.menuHeight(for: model.filteredSecondaryActions, availableHeight: 460)
+        let panel = LauncherPanel()
+        defer { panel.close() }
+        try await exercise("more", LauncherMorphingActions(model: model, menuHeight: height), dark: dark, wheelDelivery: wheelDelivery,
+            size: CGSize(width: LauncherLayout.searchableActionsMenuWidth, height: height),
+            count: model.filteredSecondaryActions.count, index: { model.actionSelection }) { delta in
+            _ = model.handleActionKey(key(panel, down: delta > 0))
+        }
+    }
+
+    static func checkLazyMenus(wheelDelivery: Bool) async throws {
+        let items = (0..<42).map { SettingsChoiceOption(id: $0, title: "Item \($0)") }
+        let trigger = CGRect(x: 40, y: 30, width: 220, height: 32)
+        let size = CGSize(width: 360, height: 320)
+        for searchable in [false, true] {
+            let choice = SettingsChoiceOverlayModel(options: items, selectedIndex: 0, triggerRect: trigger,
+                containerSize: size, topInset: 0, searchable: searchable, onSelect: { _ in }, onRequestClose: {})
+            choice.keyboardNavigationActive = true
+            try await exercise("lazy-\(searchable)", SettingsChoiceMenuContent(model: choice), dark: false,
+                wheelDelivery: wheelDelivery, size: choice.placement.menuRect.size, count: items.count,
+                index: { choice.keyboardNavigationActive ? choice.highlightedIndex : choice.lastHoveredID ?? -1 },
+                move: choice.moveHighlight)
+        }
+        let names = items.map(\.title)
+        let menu = ModelPickerMenu(selected: names, preset: nil, apply: { _ in })
+        menu.expanded = true
+        menu.move(1)
+        let picker = ModelPickerOverlay(menu: menu, triggerRect: trigger, containerSize: size,
+                                        topInset: 0, load: { names })
+        try await exercise("model", picker, dark: false, wheelDelivery: wheelDelivery, size: size, count: names.count,
+                           index: { menu.highlighted.flatMap(names.firstIndex(of:)) ?? -1 }, move: menu.move)
+    }
+
+    static func exercise<V: View>(_ name: String, _ view: V, dark: Bool, wheelDelivery: Bool, size: CGSize,
+                                  count: Int, index: () -> Int, move: (Int) -> Void) async throws {
+        let panel = LauncherPanel()
+        panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        panel.setContentSize(size)
+        let host = NSHostingView(rootView: view.environment(\.displayScale, 2).environment(\.colorScheme, dark ? .dark : .light)
+            .frame(width: size.width, height: size.height)
+            .background(dark ? Color(white: 0.14) : Color(white: 0.985)))
+        host.sizingOptions = []
+        panel.contentView = host
+        defer { panel.contentView = nil; panel.close() }
+        func settle() async throws {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(50))
+            host.layoutSubtreeIfNeeded()
+            precondition(!NSApp.isActive && !panel.isVisible)
+        }
+        try await settle()
+        guard let scroll = scrollView(in: host), let doc = scroll.documentView else { fatalError("Missing menu") }
+        let clip = scroll.contentView
+        let limit = doc.bounds.height - clip.bounds.height
+        precondition(limit > 0)
+        func blur(_ view: NSView) -> ScrollEdgeBlurSpec? {
+            if let edge = view as? ScrollEdgeBlurOverlay.EdgeBlurHostView { return edge.spec }
+            return view.subviews.lazy.compactMap { blur($0) }.first
+        }
+        precondition(scroll.verticalScrollElasticity == .none)
+        func assertEdge(bottom: Bool) {
+            guard let spec = blur(host) else { fatalError("Missing opposite edge effect") }
+            precondition(abs(clip.bounds.minY - (bottom ? limit : 0)) <= 1,
+                         "\(name) edge bottom=\(bottom) y=\(clip.bounds.minY)/\(limit)")
+            precondition(bottom ? spec.bottomMaxRadius == 0 && spec.bottomFadeHeight == 0 && spec.isTopActive
+                                : spec.topMaxRadius == 0 && spec.topFadeEnd == 0 && spec.isBottomActive,
+                         "\(name) edge bottom=\(bottom) y=\(clip.bounds.minY)/\(limit) \(spec)")
+        }
+        var minimumClearance = CGFloat.infinity
+        func assertClear(_ expected: Int) {
+            guard let row = trackingViews(doc).first(where: { $0.row?.index == expected }) else {
+                fatalError("Missing \(name) row \(expected)")
+            }
+            let rect = row.convert(row.bounds, to: clip)
+            let fade = ScrollEdgeFade(offset: clip.bounds.minY, viewport: clip.bounds.height,
+                                      total: doc.bounds.height, compact: true)
+            let top = rect.minY - clip.bounds.minY
+            let bottom = clip.bounds.maxY - rect.maxY
+            precondition(top + 0.5 >= fade.top && bottom + 0.5 >= fade.bottom,
+                         "\(name) row \(expected) margins \(top)/\(bottom) fade \(fade.top)/\(fade.bottom)")
+            if fade.top > 0 { minimumClearance = min(minimumClearance, top - fade.top) }
+            if fade.bottom > 0 { minimumClearance = min(minimumClearance, bottom - fade.bottom) }
+            precondition(row.trackingAreas.contains {
+                $0.options.contains(.mouseMoved) && !$0.options.contains(.mouseEnteredAndExited)
+            })
+        }
+        func capture(_ phase: String) async throws {
+            let spec = blur(host) ?? ScrollEdgeBlurSpec()
+            print("\(name) \(phase) row=\(index()) offset=\(clip.bounds.minY)/\(limit) viewport=\(clip.bounds.height) " +
+                  "blur=\(spec.topMaxRadius)/\(spec.bottomMaxRadius) elasticity=\(scroll.verticalScrollElasticity.rawValue)")
+            guard ["mention", "choice", "more"].contains(name),
+                  let folder = ProcessInfo.processInfo.environment["ASKY_MENU_CAPTURES"] else { return }
+            try await Task.sleep(for: .milliseconds(200))
+            // Re-rasterize drawing layers at 2× even when the attached display is 1×.
+            func redraw(_ layer: CALayer) {
+                if String(describing: type(of: layer)) == "CGDrawingLayer", layer.contentsScale < 2 {
+                    layer.contentsScale = 2
+                    layer.setNeedsDisplay()
+                    layer.displayIfNeeded()
+                }
+                layer.sublayers?.forEach { redraw($0) }
+            }
+            if let layer = host.layer { redraw(layer) }
+            CATransaction.flush()
+            let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2),
+                pixelsHigh: Int(size.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            rep.size = size
+            precondition(host.bounds.size == size, "host \(host.bounds.size) vs \(size)")
+            host.cacheDisplay(in: host.bounds, to: rep)
+            precondition(CGFloat(rep.pixelsHigh) == size.height * 2 && CGFloat(rep.pixelsWide) == size.width * 2)
+            let file = "\(name)-\(dark ? "dark" : "light")-\(phase).png"
+            try rep.representation(using: .png, properties: [:])!.write(to: URL(filePath: folder).appending(path: file))
+        }
+        for delta in [1, -1] {
+            for step in 1..<count {
+                move(delta)
+                try await settle()
+                let expected = delta == 1 ? step : count - 1 - step
+                precondition(index() == expected)
+                assertClear(expected)
+                if delta == 1 && step == (name == "mention" ? 6 : 5) { try await capture("near") }
+            }
+            assertEdge(bottom: delta == 1)
+            try await capture(delta == 1 ? "bottom" : "top")
+        }
+        var samples = 0
+        let original = index()
+        if wheelDelivery {
+            for direction: Int32 in [-1, 1] {
+                let steps = Int(limit / 48) + 4
+                for step in 0...steps {
+                    let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                        wheel1: step == steps ? 0 : 48 * direction, wheel2: 0, wheel3: 0)!
+                    event.setIntegerValueField(.scrollWheelEventScrollPhase,
+                                               value: step == 0 ? 1 : step == steps ? 4 : 2)
+                    scroll.scrollWheel(with: NSEvent(cgEvent: event)!)
+                    try await Task.sleep(for: .milliseconds(10))
+                    precondition(index() == original)
+                    samples += 1
+                }
+                try await settle()
+                assertEdge(bottom: direction < 0)
+                precondition(index() == original)
+            }
+        } else {
+            // A locked display session drops synthetic wheel events. Drive the clip view
+            // directly so a resting pointer still may never steal the selection while rows
+            // move underneath it, and both document edges still clear their blur band.
+            for target in [limit, 0] {
+                for _ in 0..<8 {
+                    var destination = clip.bounds
+                    destination.origin.y = target
+                    clip.scroll(to: clip.constrainBoundsRect(destination).origin)
+                    scroll.reflectScrolledClipView(clip)
+                    try await Task.sleep(for: .milliseconds(10))
+                    precondition(index() == original)
+                    samples += 1
+                }
+                try await settle()
+                assertEdge(bottom: target == limit)
+                precondition(index() == original)
+            }
+        }
+        let offset = clip.bounds.minY
+        let second = trackingViews(doc).first { $0.row?.index == 1 }!
+        let point = second.convert(NSPoint(x: second.bounds.midX, y: second.bounds.midY), to: nil)
+        let event = NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+            context: nil, eventNumber: 1, clickCount: 0, pressure: 0)!
+        second.mouseMoved(with: event)
+        try await settle()
+        precondition(index() == 1 && clip.bounds.minY == offset)
+        print("PASS \(name) steps=\(2 * (count - 1)) clearance=\(minimumClearance) wheel=\(wheelDelivery) samples=\(samples) selectionChanges=0")
     }
 
     static func scrollViews(in view: NSView) -> [NSScrollView] {
@@ -38,7 +287,11 @@ enum MoreActionsScrollRegression {
     }
 
     /// Exercise the panel's routing before AppKit delivers the event to any scroll view.
-    static func checkPanelWheel(_ app: AppModel) async throws {
+    static func checkPanelWheel(_ app: AppModel, wheelDelivery: Bool) async throws {
+        guard wheelDelivery else {
+            print("SKIP panel wheel routing: synthetic wheel delivery unavailable")
+            return
+        }
         let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
         let windows = Set(NSApp.windows)
         let controller = LauncherController(model: model)
@@ -313,7 +566,7 @@ enum MoreActionsScrollRegression {
         print("PASS \(name) rows=\(count) scroll=\(scroll != nil) edgeKeys=10 selection/revision/originChanges=0")
     }
 
-    static func check(_ app: AppModel, _ count: Int) async throws {
+    static func check(_ app: AppModel, _ count: Int, wheelDelivery: Bool) async throws {
         let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
         if count == 6 {
             let script = ScriptCommand(title: "解析网址", script: "echo")
@@ -441,6 +694,24 @@ enum MoreActionsScrollRegression {
                          "nonmonotonic scroll: \(changes)")
             precondition(trace.states.count == states, "wheel changed selection")
         }
+        /// Locked display sessions drop synthetic wheel events, so drive the clip view directly.
+        func programmaticSwipe(down: Bool) async throws {
+            let start = trace.origins.count - 1
+            let states = trace.states.count
+            for _ in 0..<Int(limit / 8) + 10 {
+                var destination = clip.bounds
+                destination.origin.y = clip.bounds.minY + (down ? 8 : -8)
+                clip.scroll(to: clip.constrainBoundsRect(destination).origin)
+                scroll.reflectScrolledClipView(clip)
+                try await frame()
+            }
+            try await stationary(40)
+            let changes = trace.origins[start...]
+            precondition(changes.count > 1 && changes.last == (down ? limit : 0), "incomplete scroll: \(changes)")
+            precondition(zip(changes, changes.dropFirst()).allSatisfy { down ? $0 < $1 : $0 > $1 },
+                         "nonmonotonic scroll: \(changes)")
+            precondition(trace.states.count == states, "scroll changed selection")
+        }
         func arrow(down: Bool) async throws {
             let revision = model.actionNavigation.revision
             let origin = clip.bounds.minY
@@ -469,9 +740,9 @@ enum MoreActionsScrollRegression {
         try await stationary(30)
         precondition(clip.bounds.minY == 0)
         try await hoverPartialRow(5)
-        try await swipe(down: true)
+        if wheelDelivery { try await swipe(down: true) } else { try await programmaticSwipe(down: true) }
         try await hoverPartialRow(count - 6)
-        try await swipe(down: false)
+        if wheelDelivery { try await swipe(down: false) } else { try await programmaticSwipe(down: false) }
         // The wheel intentionally left the old highlight offscreen. Start the
         // single-row displacement check at the first visible row.
         model.actionSelection = 0

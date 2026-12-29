@@ -547,7 +547,8 @@ private struct SettingsMoreMenuOverlayView: View {
     private func menuContainer(entries: [SettingsMoreMenuEntry], rect: CGRect, isSubmenu: Bool = false) -> some View {
         let height = isSubmenu ? rect.height : model.placement.contentHeight ?? rect.height
         return MoreActionsList(viewport: rect.height, listHeight: height, navigation: model.navigation,
-                               lastID: entries.last?.id) {
+                               firstID: entries.first(where: \.isSelectable)?.id ?? 0,
+                               lastID: entries.last(where: \.isSelectable)?.id) {
             ActionMenuRows {
                 ForEach(entries) { entry in
                     switch entry.kind {
@@ -581,7 +582,6 @@ private struct SettingsMoreMenuOverlayView: View {
             tracksHover: false, metrics: model.menuRows, shortcut: entry.shortcut, value: entry.value,
             trailingIcon: entry.trailingIcon, reserveIcon: entries.contains { $0.resolvedActionIcon != nil }
         ) { model.onInvoke(entry.id) }
-        .id(MoreActionsRowID(entry.id))
         .background {
             if model.placement.isScrollable && !disabled {
                 MoreActionPointer(index: entry.id, selection: Binding(
@@ -598,6 +598,7 @@ private struct SettingsMoreMenuOverlayView: View {
                 model.hoveredID = nil
             }
         }
+        .menuScrollTarget(MoreActionsRowID(entry.id))
         .accessibilityIdentifier("settings-more-menu-item-\(entry.id)")
     }
 }

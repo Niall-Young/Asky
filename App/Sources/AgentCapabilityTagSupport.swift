@@ -523,7 +523,6 @@ struct ComposerCapabilityMentionMenu: View {
     /// Bumped only by keyboard navigation, so a row the pointer highlights never scrolls the list.
     let scrollRevision: Int
     let onSelect: (AgentCapabilityOption) -> Void
-    @State private var hoverGate = PointerHoverGate()
 
     private typealias Layout = AgentMenuLayout
 
@@ -536,8 +535,8 @@ struct ComposerCapabilityMentionMenu: View {
         let shape = RoundedRectangle(cornerRadius: SettingsChoiceLayout.menuCornerRadius, style: .continuous)
 
         ActionMenuRows {
-            ScrollViewReader { proxy in
-                AskyScrollView(.vertical) {
+            MenuScrollReader { proxy in
+                SearchResultsScrollView {
                     VStack(spacing: Layout.rowSpacing) {
                         ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
                             ActionMenuButton(title: option.title, icon: .capability(option.makeTag()),
@@ -546,19 +545,17 @@ struct ComposerCapabilityMentionMenu: View {
                             }
                             .accessibilityHint(option.subtitle)
                             .accessibilityAddTraits(index == selectedIndex ? .isSelected : [])
-                            .onHover { if $0, hoverGate.allowsHover() { selectedIndex = index } }
-                            .id(option.id)
+                            .background(MoreActionPointer(index: index, selection: $selectedIndex))
+                            .menuScrollTarget(option.id)
                         }
                     }
                 }
-                .scrollBounceBehavior(.basedOnSize)
                 .onChange(of: scrollRevision) { _, _ in
-                    if options.indices.contains(selectedIndex) { proxy.scrollTo(options[selectedIndex].id) }
+                    guard options.indices.contains(selectedIndex) else { return }
+                    proxy.scrollTo(options[selectedIndex].id, first: options.first?.id, last: options.last?.id)
                 }
                 .onChange(of: options.map(\.id)) { _, ids in
-                    // Rows appearing or moving under a resting pointer are not pointer movement.
-                    hoverGate.reset()
-                    if let first = ids.first { proxy.scrollTo(first, anchor: .top) }
+                    if let first = ids.first { proxy.scrollTo(first, first: first, last: nil) }
                 }
             }
         }

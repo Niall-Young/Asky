@@ -446,7 +446,7 @@ struct LauncherMorphingAppMenu: View {
                                      shortcut: item.shortcut, minimumGap: 0) { activate(item) }
                     .background(MoreActionPointer(index: index, selection: $focus.selectedIndex))
                     .accessibilityAddTraits(focus.selectedIndex == index ? .isSelected : [])
-                    .id(MoreActionsRowID(index))
+                    .menuScrollTarget(MoreActionsRowID(index))
                     .accessibilityIdentifier("launcher-app-menu-\(item.id)")
                 }
             }

@@ -665,6 +665,7 @@ final class SettingsChoiceOverlayModel {
     let triggerSize: SettingsChoiceTriggerSize
     var highlightedIndex: Int
     var keyboardNavigationActive: Bool = false
+    private(set) var scrollRevision = 0
     var isExpanded: Bool = false
     var isClosing: Bool = false
     var searchQuery: String = "" {
@@ -677,7 +678,7 @@ final class SettingsChoiceOverlayModel {
     private(set) var filteredOptions: [SettingsChoiceOption]
     private(set) var filteredListRevision: Int = 0
     @ObservationIgnored private var lastSearchTokens: [String] = []
-    @ObservationIgnored var lastHoveredID: Int?
+    var lastHoveredID: Int?
     @ObservationIgnored private let basePlacement: SettingsChoiceMenuPlacement
     @ObservationIgnored private var cachedSelectedIndexForWidth: Int
     @ObservationIgnored private var cachedCollapsedTriggerWidth: CGFloat
@@ -772,6 +773,7 @@ final class SettingsChoiceOverlayModel {
         ), nextPosition != currentPos || !keyboardNavigationActive else { return }
         keyboardNavigationActive = true
         highlightedIndex = filteredOptions[nextPosition].id
+        scrollRevision &+= 1
     }
 
     private func refreshFilteredOptions() {
@@ -794,6 +796,7 @@ final class SettingsChoiceOverlayModel {
             }
         }
         if tokens != lastSearchTokens {
+            lastHoveredID = nil
             lastSearchTokens = tokens
             filteredListRevision &+= 1
         }
@@ -845,12 +848,8 @@ struct SettingsChoiceRowView: View {
             .padding(.horizontal, SettingsChoiceLayout.rowHorizontalPadding)
             .frame(height: menuRows.height)
         }
-        .buttonStyle(SettingsChoiceRowButtonStyle(keyboardHighlighted: isKeyboardHighlighted))
-        .onHover { hovering in
-            if hovering {
-                onHover(option.id)
-            }
-        }
+        .buttonStyle(SettingsChoiceRowButtonStyle(keyboardHighlighted: isKeyboardHighlighted, tracksHover: false))
+        .onMenuPointerMove(index: option.id) { onHover(option.id) }
         .accessibilityLabel(option.title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("settings-choice-option-\(option.id)")
@@ -929,25 +928,15 @@ struct SettingsChoiceMenuContent: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("settings-choice-menu")
         } else if placement.isScrollable {
-            ScrollViewReader { proxy in
-                AskyScrollView(.vertical) {
+            MenuScrollReader { proxy in
+                SearchResultsScrollView {
                     LazyVStack(alignment: .leading, spacing: SettingsChoiceLayout.rowSpacing) {
                         optionRows(model.options)
                     }
                     .padding(SettingsChoiceLayout.menuPadding)
                 }
-                .actionArrowCursor()
                 .frame(width: placement.menuRect.width, height: placement.menuRect.height)
-                .onAppear {
-                    if model.options.indices.contains(model.selectedIndex) {
-                        proxy.scrollTo(model.selectedIndex, anchor: .center)
-                    }
-                }
-                .onChange(of: model.highlightedIndex) { _, next in
-                    if model.keyboardNavigationActive {
-                        proxy.scrollTo(next, anchor: .center)
-                    }
-                }
+                .onChange(of: model.scrollRevision, initial: true) { _, _ in revealHighlight(proxy) }
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("settings-choice-menu")
@@ -973,7 +962,7 @@ struct SettingsChoiceMenuContent: View {
                 .actionArrowCursor()
                 .accessibilityIdentifier("settings-choice-empty")
         } else {
-            ScrollViewReader { proxy in
+            MenuScrollReader { proxy in
                 SearchResultsScrollView {
                     Group {
                         if model.filteredOptions.count <= 40 {
@@ -991,20 +980,15 @@ struct SettingsChoiceMenuContent: View {
                     .padding(.bottom, SettingsChoiceLayout.menuPadding)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .onAppear {
-                    if model.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                       model.options.indices.contains(model.selectedIndex) {
-                        proxy.scrollTo(model.selectedIndex, anchor: .center)
-                    }
-                }
-                .onChange(of: model.highlightedIndex) { _, next in
-                    if model.keyboardNavigationActive {
-                        proxy.scrollTo(next, anchor: .center)
-                    }
-                }
+                .onChange(of: model.scrollRevision, initial: true) { _, _ in revealHighlight(proxy) }
             }
             .id(model.filteredListRevision)
         }
+    }
+
+    private func revealHighlight(_ proxy: MenuScrollProxy) {
+        guard let id = model.activeSelectionID else { return }
+        proxy.scrollTo(id, first: model.filteredOptions.first?.id, last: model.filteredOptions.last?.id)
     }
 
     @ViewBuilder
@@ -1015,16 +999,16 @@ struct SettingsChoiceMenuContent: View {
                 menuRows: model.menuRows,
                 hasAnyImage: model.hasAnyImage,
                 isSelected: option.id == model.selectedIndex,
-                isKeyboardHighlighted: model.keyboardNavigationActive && option.id == model.highlightedIndex,
+                isKeyboardHighlighted: option.id == (model.keyboardNavigationActive ? model.highlightedIndex : model.lastHoveredID),
                 onSelect: model.onSelect,
                 onHover: { id in
-                    model.lastHoveredID = id
+                    if model.lastHoveredID != id { model.lastHoveredID = id }
                     if model.keyboardNavigationActive {
                         model.keyboardNavigationActive = false
                     }
                 }
             )
-            .id(option.id)
+            .menuScrollTarget(option.id)
         }
     }
 }

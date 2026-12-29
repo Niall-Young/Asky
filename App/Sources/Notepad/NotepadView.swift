@@ -432,7 +432,6 @@ private struct NotepadPickerMorph: Transition {
 
 private struct NotepadPicker: View {
     @Bindable var model: NotepadModel
-    @State private var hoverGate = PointerHoverGate()
     let picker: NotepadModel.Picker
     let deleteNote: (String) -> Void
 
@@ -478,20 +477,17 @@ private struct NotepadPicker: View {
             if actions.isEmpty && notes.isEmpty {
                 emptyResults
             } else {
-                ScrollViewReader { proxy in
+                MenuScrollReader { proxy in
                     SearchResultsScrollView {
                         if picker == .notes { noteList(notes) } else { commands(actions) }
                     }
                     .onChange(of: model.listScrollRevision, initial: true) { _, _ in
-                        hoverGate.reset()
                         let index = model.listSelectionIndex
-                        // Centering an edge row clamps to the boundary, including the list inset.
-                        let count = picker == .notes ? notes.count : actions.count
-                        let anchor: UnitPoint? = index == 0 || index == count - 1 ? .center : nil
                         if picker == .notes, notes.indices.contains(index) {
-                            proxy.scrollTo(notes[index].id, anchor: anchor)
+                            proxy.scrollTo(notes[index].id, first: notes.first?.id, last: notes.last?.id)
                         } else if picker == .actions, actions.indices.contains(index) {
-                            proxy.scrollTo(index, anchor: anchor)
+                            proxy.scrollTo(index, first: actions.firstIndex(where: model.canPerform),
+                                           last: actions.lastIndex(where: model.canPerform))
                         }
                     }
                     .id(model.searchQuery)
@@ -528,11 +524,6 @@ private struct NotepadPicker: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func highlight(_ index: Int, on phase: HoverPhase) {
-        guard case .active = phase, hoverGate.allowsHover(), model.listSelectionIndex != index else { return }
-        model.listSelectionIndex = index
-    }
-
     private func noteList(_ notes: [NoteItem]) -> some View {
         LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(Array(notes.enumerated()), id: \.element.id) { index, note in
@@ -540,7 +531,8 @@ private struct NotepadPicker: View {
                                selected: index == model.listSelectionIndex,
                                onSelect: { model.selectNote(id: note.id) },
                                onPin: { model.togglePin(id: note.id) }, onDelete: { deleteNote(note.id) })
-                    .onContinuousHover { highlight(index, on: $0) }
+                    .background(MoreActionPointer(index: index, selection: $model.listSelectionIndex))
+                    .menuScrollTarget(note.id)
             }
         }
         .padding(NotepadListRow.inset)
@@ -557,8 +549,10 @@ private struct NotepadPicker: View {
                                  icon: .glyph(action.icon), disabled: !enabled,
                                  highlighted: model.listSelectionIndex == index, tracksHover: false,
                                  shortcut: action.shortcut, minimumGap: 0) { model.perform(action) }
-                .onContinuousHover { if enabled { highlight(index, on: $0) } }
-                .id(index)
+                .background {
+                    if enabled { MoreActionPointer(index: index, selection: $model.listSelectionIndex) }
+                }
+                .menuScrollTarget(index)
             }
         }
     }

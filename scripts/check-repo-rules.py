@@ -2993,7 +2993,16 @@ _MENU_MOVES = {
     'Agent/AgentComposerView.swift': ('handleMentionKeyEvent', 'next != mentionSelectionIndex'),
     'Notepad/NotepadModel.swift': ('moveListSelection', 'target != listSelectionIndex'),
 }
-_MENU_FILES = set(_MORE_TYPES) | set(_MORE_KEYS) | set(_MENU_MOVES) | {'MenuSelectionNavigation.swift'}
+_SCROLLING_MENU_ROWS = {
+    'AgentCapabilityTagSupport.swift': 'ComposerCapabilityMentionMenu',
+    'Launcher/LauncherTypeMenu.swift': 'LauncherTypeMenuOverlay',
+    'Launcher/SnippetTagMenu.swift': 'LauncherTagMenuOverlay',
+    'Launcher/QuicklinkApplicationPicker.swift': 'QuicklinkApplicationList',
+    'Settings/Components/SettingsChoiceMenu.swift': 'SettingsChoiceMenuContent',
+    'Settings/Pages/Model/ModelPicker.swift': 'ModelPickerOverlay',
+    'Notepad/NotepadView.swift': 'NotepadPicker',
+}
+_MENU_FILES = set(_SCROLLING_MENU_ROWS) | set(_MORE_TYPES) | set(_MORE_KEYS) | set(_MENU_MOVES) | {'MenuSelectionNavigation.swift'}
 
 
 def check_more_actions_scroll(root: Path) -> list[str]:
@@ -3007,6 +3016,18 @@ def check_more_actions_scroll(root: Path) -> list[str]:
 
         def fail(pos, message):
             errors.append(_runtime_error(rel, code, pos, '[E40] ' + message))
+
+        if name in _SCROLLING_MENU_ROWS:
+            kind = _SCROLLING_MENU_ROWS[name]
+            menus = _find_type_body(code, re.compile(r'\bstruct\s+' + kind + r'\b[^{]*\{'))
+            if len(menus) != 1:
+                fail(0, f'Expected one scrollable {kind}.')
+            else:
+                _, body, start = menus[0]
+                if not all(token in body for token in ('MenuScrollReader', 'SearchResultsScrollView', '.menuScrollTarget(')):
+                    fail(start, 'Use the bounded menu viewport and reserve clear space around keyboard targets.')
+                if re.search(r'\.on(?:Continuous)?Hover\b', body):
+                    fail(start, 'Scrolling can enter rows under a stationary pointer. Track mouse movement only.')
 
         requests = list(re.finditer(r'\.\s*revealFromKeyboard\s*\(', code))
         if name == 'MenuSelectionNavigation.swift':
@@ -3066,16 +3087,20 @@ def check_more_actions_scroll(root: Path) -> list[str]:
             if kind == 'LauncherAction' and not re.search(r'\bvar\s+id\s*:\s*Kind\s*\{\s*kind\s*\}', body):
                 fail(start, 'Derive LauncherAction.id from its operation and payload.')
             if kind in ('LauncherActionsMenu', 'ClipboardActionsMenu', 'PreviewActionBar', 'LauncherMorphingAppMenu'):
-                if 'MoreActionPointer(' not in body or re.search(r'\.on(?:Continuous)?Hover\b', body):
+                if '.menuScrollTarget(' not in body or 'MoreActionPointer(' not in body or re.search(r'\.on(?:Continuous)?Hover\b', body):
                     fail(start, 'Use MoreActionPointer for motion only. Row entry also fires during scrolling.')
             if kind == 'MoreActionPointer' and re.search(r'\b(?:mouseEntered|mouseEnteredAndExited|revealFromKeyboard)\b', body):
                 fail(start, 'Pointer tracking must only highlight rows on movement.')
+            if kind == 'SearchResultsScrollView' and not re.search(r'\bvar\s+boundsVerticalScroll\s*=\s*true\b', body):
+                fail(start, 'All menu viewports must default to bounded scrolling.')
             if kind == 'SearchResultsScrollView' and not re.search(r'\bboundsVerticalScroll\s*:\s*boundsVerticalScroll\b', body):
                 fail(start, 'Forward the bounded scrolling option to the native scroll view.')
             if kind == 'ScrollIndicatorProbe' and not re.search(r'\.verticalScrollElasticity\s*=\s*\.none\b', body):
                 fail(start, 'Keep vertical elasticity off for bounded menus.')
             allowed = set()
             if kind == 'MoreActionsList':
+                if 'MenuScrollReader' not in body:
+                    fail(start, 'Use the same keyboard clearances as the other scrolling menus.')
                 if not re.search(r'\bboundsVerticalScroll\s*:\s*true\b', body):
                     fail(start, 'Bound the menu to its document. Elastic overshoot reverses the wheel.')
                 if re.search(r'\.(?:onGeometryChange|onPreferenceChange|onScrollGeometryChange|id)\b', body):

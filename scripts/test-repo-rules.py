@@ -435,6 +435,13 @@ class MoreActionsScrollTests(unittest.TestCase):
         self.reject('ClipboardWindow.swift', 'controller.performSelectedAction(index)',
                     'controller.actionNavigation.revealFromKeyboard(index)')
 
+    def test_menu_targets_keep_focus_clear(self):
+        self.reject('MoreActionsList.swift', 'MenuScrollReader { proxy in', 'ScrollViewReader { proxy in')
+        self.reject('AgentCapabilityTagSupport.swift', '.menuScrollTarget(option.id)', '.id(option.id)')
+        self.reject('Launcher/LauncherTypeMenu.swift', '.onMenuPointerMove(index: index)', '.onHover')
+        self.reject('Settings/Components/SettingsSearchField.swift', 'var boundsVerticalScroll = true',
+                    'var boundsVerticalScroll = false')
+
     def test_geometry_and_elastic_overshoot(self):
         self.reject('MoreActionsList.swift', 'boundsVerticalScroll: true', 'boundsVerticalScroll: false')
         self.reject('Settings/Components/SettingsSearchField.swift', 'boundsVerticalScroll: boundsVerticalScroll',

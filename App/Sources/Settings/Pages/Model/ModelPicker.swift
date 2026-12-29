@@ -118,7 +118,8 @@ private struct ModelTags: View {
 final class ModelPickerMenu {
     var expanded = false
     var closing = false
-    var query = "" { didSet { highlighted = results.first } }
+    private(set) var scrollRevision = 0
+    var query = "" { didSet { highlighted = results.first; scrollRevision &+= 1 } }
     var highlighted: String?
     private(set) var selection: ModelSelection
     private(set) var loading = true
@@ -150,7 +151,10 @@ final class ModelPickerMenu {
         // Discovery is optional. Keep saved and preset choices when it fails.
         guard let names = try? await load(), !Task.isCancelled, !closing else { return }
         selection.replaceAvailable(names)
-        if let highlighted, !results.contains(highlighted) { self.highlighted = results.first }
+        if let highlighted, !results.contains(highlighted) {
+            self.highlighted = results.first
+            scrollRevision &+= 1
+        }
     }
 
     func move(_ delta: Int) {
@@ -158,6 +162,7 @@ final class ModelPickerMenu {
         guard let next = MenuSelectionNavigation.clampedElement(in: rows, current: highlighted, delta: delta),
               next != highlighted else { return }
         highlighted = next
+        scrollRevision &+= 1
     }
 
     func choose(_ name: String) {
@@ -212,7 +217,7 @@ struct ModelPickerOverlay: View {
 
     private var results: some View {
         let names = menu.results
-        return ScrollViewReader { reader in
+        return MenuScrollReader { reader in
             SearchResultsScrollView {
                 LazyVStack(spacing: SettingsChoiceLayout.rowSpacing) {
                     if names.isEmpty && menu.loading {
@@ -225,15 +230,16 @@ struct ModelPickerOverlay: View {
                     }
                     ForEach(Array(names.enumerated()), id: \.element) { index, name in
                         row(name, index: index)
-                            .id(name)
+                            .menuScrollTarget(name)
                     }
                 }
                 .padding(.horizontal, SettingsChoiceLayout.menuPadding)
                 .padding(.top, 4)
                 .padding(.bottom, SettingsChoiceLayout.menuPadding)
             }
-            .onChange(of: menu.highlighted) { _, name in
-                if let name { reader.scrollTo(name) }
+            .onChange(of: menu.scrollRevision) { _, _ in
+                guard let name = menu.highlighted else { return }
+                reader.scrollTo(name, first: names.first, last: names.last)
             }
         }
     }
@@ -252,7 +258,8 @@ struct ModelPickerOverlay: View {
                 .padding(.horizontal, AgentMenuLayout.rowHorizontalPadding)
                 .frame(height: AgentMenuLayout.rowHeight)
             }
-            .buttonStyle(SettingsChoiceRowButtonStyle(keyboardHighlighted: menu.highlighted == name))
+            .buttonStyle(SettingsChoiceRowButtonStyle(keyboardHighlighted: menu.highlighted == name, tracksHover: false))
+            .onMenuPointerMove(index: index) { if menu.highlighted != name { menu.highlighted = name } }
         } else {
             SettingsChoiceRowView(
                 option: SettingsChoiceOption(id: index, title: name),
@@ -260,7 +267,7 @@ struct ModelPickerOverlay: View {
                 isSelected: menu.selection.selected.contains(name),
                 isKeyboardHighlighted: menu.highlighted == name,
                 onSelect: { _ in menu.choose(name) },
-                onHover: { _ in menu.highlighted = nil },
+                onHover: { _ in if menu.highlighted != name { menu.highlighted = name } },
                 truncation: .middle
             )
             .help(name)

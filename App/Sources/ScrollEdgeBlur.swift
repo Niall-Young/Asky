@@ -90,6 +90,13 @@ enum ScrollEdgeFadeCurve {
 /// Pinned bands use the real chrome height. Exposed edges scale with the viewport
 /// and shrink back to zero as the first or last row comes to rest.
 struct ScrollEdgeFade: Equatable, Sendable {
+    /// Reserve the entire compact opacity ramp, including its extension past the blur.
+    static let menuMargin: CGFloat = {
+        let height = LauncherLayout.expandedHeight
+        let fade = ScrollEdgeFade(offset: 20, viewport: height, total: height + 40, compact: true)
+        return ceil(max(fade.top, fade.bottom)) + 1
+    }()
+
     static let footerClearFraction: CGFloat = 0.16
     private(set) var blurSpec = ScrollEdgeBlurSpec()
     private var clearFraction = footerClearFraction
@@ -103,8 +110,11 @@ struct ScrollEdgeFade: Equatable, Sendable {
         let travel = max(0, offset)
         let remaining = total - viewport - travel
         let scale = min(compact ? 0.375 : 1, viewport / LauncherLayout.expandedHeight)
-        let topProgress = min(1, travel / 20)
-        let bottomProgress = remaining <= 1 ? 0 : min(1, remaining / 20)
+        // The native clip rounds to a backing pixel, while a menu divider
+        // can leave the SwiftUI viewport another half point shorter.
+        let tolerance: CGFloat = compact ? 1 + SettingsChoiceLayout.dividerHeight : 1
+        let topProgress = compact && travel <= tolerance ? 0 : min(1, travel / 20)
+        let bottomProgress = remaining <= tolerance ? 0 : min(1, remaining / 20)
         let upper = header > 0 ? header : LauncherLayout.inputHeight * scale * topProgress
         let lower = footer > 0 ? footer : LauncherLayout.actionBarHeight * scale * bottomProgress
         if topProgress > 0 {

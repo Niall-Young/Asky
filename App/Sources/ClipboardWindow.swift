@@ -1447,7 +1447,7 @@ private struct ClipboardActionsMenu: View {
                                  shortcut: kind.shortcut.map { controller.shortcutPreferences.shortcut($0).label },
                                  minimumGap: 8) { controller.performSelectedAction(index) }
                 .background(MoreActionPointer(index: index, selection: $controller.actionSelection))
-                .id(MoreActionsRowID(index))
+                .menuScrollTarget(MoreActionsRowID(index))
                 .accessibilityIdentifier("clipboard-action-\(index)")
                 .accessibilityAddTraits(controller.actionSelection == index ? .isSelected : [])
             }

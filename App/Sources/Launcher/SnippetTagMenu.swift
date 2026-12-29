@@ -282,7 +282,6 @@ struct LauncherTagMenuOverlay: View {
     let clear: () -> Void
     var optionIdentifier = "snippet-tag-option"
     var symbol = "tag"
-    @State private var hoverGate = PointerHoverGate()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -317,7 +316,7 @@ struct LauncherTagMenuOverlay: View {
                                        accessibilityLabel: menu.filterTitle) {
                 menu.isPresented
             }
-            ScrollViewReader { proxy in
+            MenuScrollReader { proxy in
                 SearchResultsScrollView {
                     VStack(spacing: 0) {
                         if rows.isEmpty {
@@ -325,8 +324,12 @@ struct LauncherTagMenuOverlay: View {
                                 .foregroundStyle(ThemeColor.kTextSubtle)
                                 .frame(height: 36)
                         }
-                        ForEach(rows, id: \.self) { row in
-                            self.row(row).id(row)
+                        ForEach(Array(rows.enumerated()), id: \.element) { index, row in
+                            self.row(row)
+                                .onMenuPointerMove(index: index) {
+                                    if menu.highlighted != row { menu.highlighted = row }
+                                }
+                                .menuScrollTarget(row)
                             if divided && row == .all {
                                 SettingsChoiceMenuDivider().padding(.vertical, 8)
                             }
@@ -338,13 +341,9 @@ struct LauncherTagMenuOverlay: View {
                 .onChange(of: menu.scrollRevision, initial: true) { _, _ in
                     guard let row = menu.highlighted else { return }
                     let matches = menu.matches
-                    let atEdge = row == matches.first || row == matches.last
-                    proxy.scrollTo(row, anchor: atEdge ? .center : nil)
+                    proxy.scrollTo(row, first: matches.first, last: matches.last)
                 }
             }
-            // Rows appearing or moving under a resting pointer are not pointer movement.
-            .onChange(of: menu.isPresented) { _, _ in hoverGate.reset() }
-            .onChange(of: menu.query) { _, _ in hoverGate.reset() }
         }
     }
 
@@ -376,7 +375,6 @@ struct LauncherTagMenuOverlay: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressless)
-        .onHover { if $0, hoverGate.allowsHover() { menu.highlighted = row } }
         .accessibilityAddTraits(isOn ? .isSelected : [])
         .accessibilityIdentifier("\(optionIdentifier)-\(row.tag ?? "all")")
     }

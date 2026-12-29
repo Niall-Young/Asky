@@ -182,7 +182,6 @@ private struct QuicklinkApplicationList: View {
     let selected: String
     let isOpen: () -> Bool
     let choose: (String) -> Void
-    @State private var hoverGate = PointerHoverGate()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -192,11 +191,15 @@ private struct QuicklinkApplicationList: View {
                 Text(L10n.text("无匹配结果")).foregroundStyle(ThemeColor.kTextSubtlest)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollViewReader { proxy in
+                MenuScrollReader { proxy in
                     SearchResultsScrollView {
                         LazyVStack(spacing: 0) {
-                            ForEach(menu.results) { option in
-                                row(option).id(option.id)
+                            ForEach(Array(menu.results.enumerated()), id: \.element.id) { index, option in
+                                row(option)
+                                    .onMenuPointerMove(index: index) {
+                                        if menu.highlighted != option.id { menu.highlighted = option.id }
+                                    }
+                                    .menuScrollTarget(option.id)
                                 if option.isDefault && menu.results.count > 1 {
                                     SettingsChoiceMenuDivider().padding(.vertical, 8)
                                 }
@@ -205,8 +208,8 @@ private struct QuicklinkApplicationList: View {
                         .padding(SettingsChoiceLayout.dividerInset)
                     }
                     .onChange(of: menu.scrollRevision, initial: true) { _, _ in
-                        hoverGate.reset()
-                        if let id = menu.highlighted { proxy.scrollTo(id) }
+                        guard let id = menu.highlighted else { return }
+                        proxy.scrollTo(id, first: menu.results.first?.id, last: menu.results.last?.id)
                     }
                 }
             }
@@ -233,7 +236,6 @@ private struct QuicklinkApplicationList: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressless)
-        .onHover { if $0, hoverGate.allowsHover() { menu.highlighted = option.id } }
         .accessibilityAddTraits(option.id == selected ? .isSelected : [])
     }
 }

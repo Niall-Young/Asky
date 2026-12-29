@@ -770,7 +770,7 @@ struct SystemActionsMenuBarView: View {
             if actions.isEmpty {
                 emptyState
             } else {
-                AskyScrollView {
+                SearchResultsScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(actions) { action in
                             SystemActionsMenuBarRow(
@@ -928,7 +928,8 @@ private struct SystemActionsMenuBarRow: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(isHovered && !isUnavailable ? ThemeColor.kInteractionHover.color(for: scheme) : .clear)
         )
-        .onHover { isHovered = $0 }
+        .onMenuPointerMove(index: 0) { if !isHovered { isHovered = true } }
+        .onHover { if !$0 { isHovered = false } }
         .help(detail)
         .accessibilityIdentifier("system-actions-popover-row-\(action.id.rawValue)")
     }
