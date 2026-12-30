@@ -16,21 +16,31 @@ public final class TerminalRunner: Sendable {
     package static let loginDirectories = OSAllocatedUnfairLock(initialState: [String]())
 
     package static var searchPath: [String] {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let inherited = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
+        buildSearchPath(
+            home: FileManager.default.homeDirectoryForCurrentUser.path,
+            inherited: (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init),
+            loginDirectories: loginDirectories.withLock { $0 }
+        )
+    }
+
+    /// Version-managed Node bins (`nvm`, `fnm`) come before hard-coded package-manager paths.
+    /// Interactive shells prepend them during startup, and a stale global install (for example
+    /// an older Homebrew `claude` lacking current CLI flags) must not shadow the active version
+    /// when the login-shell probe is unavailable or times out.
+    static func buildSearchPath(home: String, inherited: [String], loginDirectories: [String]) -> [String] {
         let nodeBins = ["/.nvm/versions/node", "/.local/share/fnm/node-versions", "/Library/Application Support/fnm/node-versions"]
             .flatMap { root -> [String] in
                 let versions = (try? FileManager.default.contentsOfDirectory(atPath: home + root)) ?? []
                 return versions.sorted { $0.compare($1, options: .numeric) == .orderedDescending }
                     .map { home + root + "/" + $0 + (root.contains("fnm") ? "/installation/bin" : "/bin") }
             }
-        let paths = loginDirectories.withLock { $0 } + inherited + [
+        let paths = loginDirectories + nodeBins + inherited + [
             home + "/.local/bin", home + "/go/bin", home + "/.opencode/bin", home + "/.bun/bin",
             home + "/.npm-global/bin", "/opt/homebrew/bin", "/usr/local/bin",
             "/Applications/Codex.app/Contents/Resources", "/Applications/ChatGPT.app/Contents/Resources",
             home + "/.volta/bin", home + "/.cargo/bin", home + "/.local/share/uv/bin",
             "/usr/bin", "/bin"
-        ] + nodeBins
+        ]
         var seen = Set<String>()
         return paths.filter { $0.hasPrefix("/") && seen.insert($0).inserted }
     }

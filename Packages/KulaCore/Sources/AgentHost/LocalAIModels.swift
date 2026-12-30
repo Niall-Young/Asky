@@ -37,7 +37,8 @@ public struct LocalAICatalog: Sendable {
     }
 
     public static func connect(_ provider: LocalAIProvider) async throws -> Self {
-        try await LocalAIClient(provider).probe()
+        await LocalAIProcess.loadLoginPath.value
+        return try await LocalAIClient(provider).probe()
     }
 }
 
