@@ -114,16 +114,31 @@ struct HotKeyRecorderControl: NSViewRepresentable {
     let onVisualStateChange: ((Bool, Bool) -> Void)?
     let apply: (UInt32, UInt32, String) -> HotKeyApplyResult
 
+    var destination: DSHotkeyRecorderPopover.Destination?
+    var onHover: ((Bool) -> Void)?
+    var onMount: ((HotKeyRecorderField) -> Void)? = nil
+
     func makeNSView(context: Context) -> HotKeyRecorderField {
-        HotKeyRecorderField(label: label, allowsPlainKey: allowsPlainKey,
+        let field = HotKeyRecorderField(label: label, allowsPlainKey: allowsPlainKey,
                             allowsDoubleTapModifier: allowsDoubleTapModifier,
                             onClear: onClear,
                             onRecordingChange: onRecordingChange,
                             onVisualStateChange: onVisualStateChange,
                             apply: apply)
+        onMount?(field)
+        return field
+    }
+
+    static func dismantleNSView(_ view: HotKeyRecorderField, coordinator: ()) {
+        guard view.destination != nil else { return }
+        view.onVisualStateChange = nil
+        view.onHover = nil
+        view.cancelRecording()
     }
 
     func updateNSView(_ view: HotKeyRecorderField, context: Context) {
+        view.destination = destination
+        view.onHover = onHover
         view.toast = toast
         view.label = label
         view.apply = apply
@@ -276,10 +291,14 @@ final class HotKeyRecorderField: NSView {
     private(set) var recording = false
     private(set) var rejectedMessage: String?
     private(set) var presentingPopover = false
+    var destination: DSHotkeyRecorderPopover.Destination?
+    private(set) var anchoredPopover: DSHotkeyRecorderPopover?
+    var onHover: ((Bool) -> Void)?
+    private var hoverArea: NSTrackingArea?
     private var armedForRecording = false
     private var doubleTapDetector = ModifierDoubleTapDetector(maxHoldDuration: 0.45, maxInterval: 0.50)
     private var pendingTapResetWorkItem: DispatchWorkItem?
-    private let popoverState = HotKeyRecorderPopoverState()
+    private var popoverState = HotKeyRecorderPopoverState()
     private(set) var popover: NSPopover?
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
@@ -317,7 +336,45 @@ final class HotKeyRecorderField: NSView {
         }
     }
 
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverArea { removeTrackingArea(hoverArea) }
+        guard onHover != nil else { return }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        hoverArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { onHover?(true) }
+    override func mouseExited(with event: NSEvent) { onHover?(false) }
+
+    func cancelRecording() {
+        guard recording else { return }
+        if window?.firstResponder === self { window?.makeFirstResponder(nil) }
+        if recording { endRecording() }
+    }
+
+    func clearIfNeeded(at windowPoint: CGPoint) -> Bool {
+        guard destination?.hitsClear(at: convert(windowPoint, from: nil), in: bounds) == true,
+              !label.isEmpty, let onClear else { return false }
+        cancelRecording()
+        onClear()
+        return true
+    }
+
     override func mouseDown(with event: NSEvent) {
+        if clearIfNeeded(at: event.locationInWindow) { return }
+        toggleRecording()
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard window != nil else { return false }
+        toggleRecording()
+        return true
+    }
+
+    private func toggleRecording() {
         if recording {
             window?.makeFirstResponder(nil)
         } else {
@@ -420,6 +477,13 @@ final class HotKeyRecorderField: NSView {
     private func showPopover() {
         guard let window else { return }
         closePopover()
+        if let destination {
+            let panel = DSHotkeyRecorderPopover(anchor: self, window: window,
+                                                destination: destination, state: popoverState)
+            anchoredPopover = panel
+            panel.present(in: window)
+            return
+        }
         let pop = NSPopover()
         pop.behavior = .applicationDefined
         pop.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -443,6 +507,10 @@ final class HotKeyRecorderField: NSView {
     }
 
     private func closePopover() {
+        // AppKit may reenter responder teardown while detaching a child window.
+        let panel = anchoredPopover
+        anchoredPopover = nil
+        panel?.dismiss()
         popover?.close()
         popover = nil
     }
@@ -527,6 +595,12 @@ final class HotKeyRecorderField: NSView {
         switch apply(event.keyCode == 76 ? 36 : UInt32(event.keyCode), modifiers, built) {
         case .accepted:
             label = built
+            if let anchoredPopover {
+                // Leave the final chord in the fading panel, independent of the next recording.
+                self.anchoredPopover = nil
+                popoverState = HotKeyRecorderPopoverState()
+                anchoredPopover.dismiss(accepted: built)
+            }
             window?.makeFirstResponder(nil)
         case .rejected(let message):
             let fallback = NSLocalizedString("组合键已被占用，请换一个", comment: "")
@@ -539,7 +613,7 @@ final class HotKeyRecorderField: NSView {
         popoverState.rejectedTokens = tokens
         popoverState.errorMessage = message
         onVisualStateChange?(recording, true)
-        toast?.showError(message)
+        if anchoredPopover == nil { toast?.showError(message) }
     }
 
     private static func modifierSymbols(for flags: NSEvent.ModifierFlags) -> [String] {

@@ -474,6 +474,7 @@ def check_no_press_feedback(root: Path) -> list[str]:
 
 
 COLOR_RAW_ALLOWLIST_FILES = {
+    'DesignSystem/Tokens/DSColor.swift',
     'BrandColor.swift',
     'LauncherFunctionIcon.swift',
     'ClipboardColor.swift',
@@ -2853,7 +2854,7 @@ def check_launcher_deep_links(root: Path) -> list[str]:
     exhaustive(_LINK_FILES[0], generation, targets)
     exhaustive(_LINK_FILES[0], block(links, r'static func classify\('), sources)
     exhaustive(_LINK_FILES[0], block(links, r'func commandLinkURL\('), [])
-    allowed_nil = {'settings', 'note', 'terminal', 'clipboard', 'window', 'chromeTab', 'menuItem',
+    allowed_nil = {'settings', 'note', 'storybook', 'terminal', 'clipboard', 'window', 'chromeTab', 'menuItem',
                    'menuPermission', 'contactPermission', 'calc', 'unit', 'tz', 'fx', 'calculatorHistory', 'colorHistory'}
     for group in re.findall(r'\bcase\s+((?:\.\w+\s*,\s*)*\.\w+)\s*:\s*(?:return\s+)?nil\b', generation):
         for name in set(re.findall(r'\.(\w+)', group)) - allowed_nil:
@@ -3438,7 +3439,9 @@ def check_settings_cell_feedback(root: Path) -> list[str]:
     return errors
 
 
-# Allow only the shared pill shapes and specific unrelated uses.
+# Only unmigrated renderers retain the historical capsule. New shared controls use sm.
+_SETTINGS_ACTION_SHAPE = r'(?:DSRadius\.shape\(DSRadius\.sm\)|Capsule\(style:\s*\.continuous\))'
+
 _SETTINGS_CAPSULES = {
     ('Components/SettingsControls.swift', 'SettingsActionStyle'): r'let\s+shape\s*=\s*Capsule\(style:\s*\.continuous\)',
     ('Components/SettingsMetrics.swift', 'settingsBadgeSurface'):
@@ -3506,9 +3509,9 @@ def _settings_control_violations(code: str):
             if rim.search(body):
                 yield offset, 'Labeled actions must be borderless.'
             if name == 'SettingsActionStyle':
-                if (width.search(body) or not re.search(r'Capsule\(style:\s*\.continuous\)', body)
+                if (width.search(body) or not re.search(r'let\s+shape\s*=\s*' + _SETTINGS_ACTION_SHAPE, body)
                         or '.background(fill, in: shape)' not in body):
-                    yield offset, 'Use a content-sized continuous capsule for actions.'
+                    yield offset, 'Use the shared content-sized 6 pt action shape.'
             if name == 'SettingsDialogActionButton' and not re.search(r'sizing:\s*\.settings\b', body):
                 yield offset, 'Use Settings sizing for dialog actions.'
             if re.search(r'\b(?:minWidth|minimumWidth)\b', body):
@@ -3523,9 +3526,9 @@ def _settings_control_violations(code: str):
                 if 'SettingsMetrics.buttonHeight' not in label:
                     yield offset, 'Use the shared 24 pt button height.'
         if name == 'settingsBadgeSurface':
-            if not all(token in body for token in ('SettingsMetrics.badgeHeight', 'SettingsMetrics.badgeInset',
-                                                   'Capsule(style: .continuous)')):
-                yield offset, 'Use the shared 20 pt continuous capsule for tags.'
+            if (not all(token in body for token in ('SettingsMetrics.badgeHeight', 'SettingsMetrics.badgeInset'))
+                    or not re.search(r'\.background\(tone\.fill\(scheme\),\s*in:\s*' + _SETTINGS_ACTION_SHAPE, body)):
+                yield offset, 'Use the shared 20 pt tag surface with 6 pt corners.'
         if name == 'SettingsStatusBadge' and '.settingsBadgeSurface(' not in body:
             yield offset, 'Render status using the shared tag surface.'
         if name == 'SettingsMetrics':
@@ -3560,23 +3563,92 @@ def check_settings_tag_shapes(root: Path) -> list[str]:
         for use in forbidden.finditer(code):
             if use.start() not in allowed:
                 errors.append(_runtime_error(path.relative_to(root), code, use.start(),
-                    '[E45] Use SettingsStatusBadge, SettingsTag or SettingsButton for shared capsules.'))
+                    '[E45] Use SettingsStatusBadge, SettingsTag or SettingsButton for shared controls.'))
     # The editor's AppKit buttons draw their own bezels. Other legacy controls still use borders.
     native = base.parent / 'NativeGlassBackground.swift'
     if native.is_file():
         code = _swift_code(native.read_text(encoding='utf-8'))
         for _, body, offset in _find_type_body(code, re.compile(r'\bclass\s+LegacyCompatibleButton\b[^{]*\{')):
-            shape = re.search(r'if\s+settingsSurface\s*!=\s*nil\s*\{\s*let\s+shape\s*=\s*Capsule\(style:\s*\.continuous\)', body)
+            shape = re.search(r'if\s+settingsSurface\s*!=\s*nil\s*\{\s*let\s+shape\s*=\s*' + _SETTINGS_ACTION_SHAPE, body)
             neutral = re.search(r'case\s+\.neutral:\s*if\s+let\s+settingsSurface\s*\{([^{}]*)\}', body)
             if not shape or not neutral or not re.search(r'\bborderColor\s*=\s*nil\b', neutral[1]):
                 errors.append(_runtime_error(native.relative_to(root), code, offset,
-                    '[E45] Keep Settings editor actions on borderless continuous capsules.'))
+                    '[E45] Keep Settings editor actions on the shared borderless shape.'))
+    return errors
+
+
+# Add only migrated directories, relative to App/Sources. Never exempt by file name.
+_DESIGN_SYSTEM_V2_PATHS: tuple[str, ...] = ()
+_DESIGN_SYSTEM_PATHS = ('DesignSystem/Components', 'DesignSystem/Blocks', 'DesignSystem/Storybook')
+_DS_BANS = {
+    'DSColor': r'\b(?:NS)?Color\s*(?:\.\s*init\s*)?\(\s*(?:(?:red|white|hue|(?:calibrated|device)\w*|srgbRed|hex)\s*:|\.(?:sRGB|displayP3)\b)'
+               r'|\b(?:NS)?Color\s*\.\s*(?:black|white|primary|secondary|red|orange|yellow|green|blue|purple|pink|gray|accentColor)\b'
+               r'|\b(?:NS)?Color\s*\(\s*0x[\da-fA-F]+\b',
+    'DSTypography': r'\.\s*(?:font\s*\(\s*(?:Font\s*)?\.\s*system|lineSpacing|lineHeight)\s*\('
+                    r'|\b(?:NSFont\s*\.\s*(?:monospacedSystemFont|systemFont)|Font\s*\.\s*system)\s*\(',
+    'DSTypography.Token.metricValue': r'\bDINish\s*\.\s*bold\s*\(|\bDSTypography\s*\.\s*metric\b'
+                                      r'|\b(?:Font|NSFont)\s*\.\s*custom\s*\(',
+    'DSRadius': r'\bcornerRadius\s*(?::|=(?!=))(?!\s*DSRadius\s*\.)|\.\s*cornerRadius\s*\(',
+    'DSBorderWidth': r'\b(?:lineWidth|borderWidth)\s*(?::|=(?!=))(?!\s*DSBorderWidth\s*\.)',
+    'DSElevation': r'\.\s*shadow\s*\(',
+    'DSBackdropBlur': r'\.\s*blur\s*\(\s*radius\s*:',
+}
+
+
+def _ds_control_violations(code: str):
+    # Restrict exceptions to the actual switch and the glass branch of DSButton.
+    exceptions = []
+    for match, body, offset in _find_type_body(code, re.compile(r'\bstruct\s+(DSSwitch|DSButton)\b[^{]*\{')):
+        if match[1] == 'DSSwitch':
+            exceptions.append((offset, offset + len(body), 'DSRadius.pill'))
+        else:
+            for _, branch, start in _find_type_body(body, re.compile(r'\bif\s+style\s*==\s*\.liquidGlassCircle\s*\{')):
+                exceptions.append((offset + start, offset + start + len(branch), 'Circle'))
+    for use in re.finditer(r'\bDSRadius\s*\.\s*pill\b|\b(?:Capsule|Circle)\b|\.\s*capsule\b', code):
+        shape = re.sub(r'\s+', '', use[0])
+        if not any(start <= use.start() < end and shape == allowed for start, end, allowed in exceptions):
+            yield use.start(), 'Use continuous DSRadius corners. Reserve pills for DSSwitch and circles for glass navigation.'
+    for field in re.finditer(r'\b(?:TextField|SecureField)\s*\(', code):
+        end = _skip_balanced(code, field.end() - 1, '(', ')')
+        if any(name in ('.dsTextStyle', '.baselineOffset') for name, _ in _modifier_calls(code, end)):
+            yield field.start(), 'Use the control font directly on native editors.'
+
+
+def check_design_system_tokens(root: Path) -> list[str]:
+    """E46: Keep raw styling in Tokens and avoid trapping projections throughout DesignSystem."""
+    errors = []
+    projection = re.compile(
+        r'\bBinding\s*(?:<[^(){};]+>\s*)?(?:\.\s*init\s*)?\(\s*'
+        r'(?:\$|(?:\w+\s*\.\s*)*\$?\w+\s*\))'
+    )
+    for path in sorted((root / 'App/Sources/DesignSystem').rglob('*.swift')):
+        code = _swift_code(path.read_text(encoding='utf-8'))
+        for match in projection.finditer(code):
+            errors.append(_runtime_error(path.relative_to(root), code, match.start(),
+                                         '[E46] Use Binding(get:set:) with a snapshot and guarded writes '
+                                         'instead of an optional binding projection.'))
+    for directory in (*_DESIGN_SYSTEM_PATHS, *_DESIGN_SYSTEM_V2_PATHS):
+        for path in sorted((root / 'App/Sources' / directory).rglob('*.swift')):
+            source = path.read_text(encoding='utf-8')
+            code = _swift_code(source)
+            for offset, issue in _ds_control_violations(code):
+                errors.append(_runtime_error(path.relative_to(root), code, offset, '[E46] ' + issue))
+            for token, pattern in _DS_BANS.items():
+                for match in re.finditer(pattern, code):
+                    errors.append(_runtime_error(path.relative_to(root), code, match.start(),
+                                                 f'[E46] Use {token} instead of raw styling.'))
+            for match in re.finditer(r'#(?:hex\b|[a-fA-F0-9]{3,4}\b|[a-fA-F0-9]{6}(?:[a-fA-F0-9]{2})?\b)',
+                                     _swift_strip_comments(source)):
+                errors.append(_runtime_error(path.relative_to(root), source, match.start(),
+                                             '[E46] Use DSColor instead of a hex literal.'))
     return errors
 
 
 # File-specific invariants must not turn green merely because their target moved.
 # Keep partial rule fixtures independent by doing this only at the repository entry point.
 _RULE_TARGETS = {
+    'E46': ' '.join('App/Sources/' + path for path in (*_DESIGN_SYSTEM_PATHS, *_DESIGN_SYSTEM_V2_PATHS,
+                                                       'DesignSystem/Tokens')),
     'E45': ('App/Sources/NativeGlassBackground.swift App/Sources/Settings/Components/SettingsDialog.swift '
             'App/Sources/Settings App/Sources/Settings/Components/SettingsMetrics.swift '
             'App/Sources/Settings/Components/SettingsControls.swift App/Sources/Onboarding/OnboardingWindow.swift'),
@@ -3648,6 +3720,7 @@ def run_all_checks(root: Path) -> list[str]:
         check_core_localization_parity,
         check_no_press_feedback,
         check_color_token_discipline,
+        check_design_system_tokens,
         check_filename_middle_truncation,
         check_app_localization_parity,
         check_textview_cursor_guard,
@@ -3697,7 +3770,7 @@ def main() -> int:
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
-    print('PASS: all repository rule checks passed (E1-E45)')
+    print('PASS: all repository rule checks passed (E1-E46)')
     return 0
 
 

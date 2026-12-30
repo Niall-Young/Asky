@@ -10,6 +10,9 @@ enum EditMenu {
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: NSLocalizedString("退出 Asky", comment: ""), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        #if DEBUG
+        appMenu.insertItem(StorybookWindow.menuItem(), at: 0)
+        #endif
         appItem.submenu = appMenu
         main.addItem(appItem)
 

@@ -209,6 +209,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         launcherModel.onOpenNotepadNote = { [weak self] id in self?.notepadWindow.showNote(id: id) }
         launcher = LauncherController(model: launcherModel)
         launcher.onOpenSettings = { [weak self] in self?.openSettings() }
+        #if DEBUG
+        StorybookWindow.shared.onWillOpen = { [weak self] in self?.launcher.hide() }
+        StorybookWindow.shared.onOpenChange = { [weak self] open in
+            self?.dockVisibility.storybookOpen = open
+        }
+        #endif
         launcherModel.onOpenNewChat = { [weak self] in self?.openNewAgentConversation() }
         agentWindow = AgentWindowController(model: AgentModel(app: model), presentation: windowPresentation)
         clipboard = ClipboardMonitor(app: model)
@@ -479,6 +485,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Task { @MainActor in self?.handleMemoryPressure(critical: critical) }
         }
         #if DEBUG
+        StorybookWindow.shared.restore()
         if CommandLine.arguments.contains("--test-clipboard") {
             launcher.clipboard.suppressAutoDismiss = true
             launcher.showClipboard(query: ProcessInfo.processInfo.environment["ASKY_CLIPBOARD_TEST_QUERY"] ?? "")
@@ -595,6 +602,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Silent relaunch only when nothing is open, running or waiting for the user.
     private var isQuietForUpdate: Bool {
+        #if DEBUG
+        if dockVisibility.storybookOpen { return false }
+        #endif
         if onboardingWindow?.isOpen == true { return false }
         return !launcher.isVisible
             && !agentWindow.isVisible && !agentWindow.model.isRunning
@@ -1188,6 +1198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.bind(add(menu, "登录时启动", #selector(toggleLaunchAtLogin(_:))), checked: { login.isEnabled })
         #if DEBUG
+        add(menu, "Design System (设计系统画廊)", #selector(openDesignSystemStorybook))
         add(menu, "预览提醒卡片", #selector(previewReminderBanner))
         add(menu, "预览欢迎引导", #selector(previewOnboarding), table: .onboarding)
         #endif
@@ -1226,6 +1237,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleWebSearch() { model.settings.webSearchEnabled = model.settings.webSearchEnabled == false }
     @objc private func toggleProactiveReminders() { model.settings.proactiveReminders.toggle() }
     #if DEBUG
+    @objc private func openDesignSystemStorybook() { StorybookWindow.shared.openGallery() }
+
     @objc private func previewReminderBanner() { ReminderBannerCenter.shared.showPreview() }
 
     @objc private func previewOnboarding() { showOnboarding(nil) }
@@ -1293,6 +1306,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var lastValidRoute: AskyURLRoute?
         var lastRejection: AskyURLRouteError?
         for url in urls {
+            #if DEBUG
+            if StorybookWindow.handles(url) {
+                openDesignSystemStorybook()
+                continue
+            }
+            #endif
             switch AskyURLRoute.parse(url, terminalKeyword: terminalKeyword) {
             case .success(let route):
                 lastValidRoute = route

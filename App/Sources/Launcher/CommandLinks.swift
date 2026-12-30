@@ -64,6 +64,9 @@ private enum LauncherLinkTarget: String {
     case note = "notepad-note"
     case search = "search-command"
     case quit = "asky-command"
+    #if DEBUG
+    case storybook = "debug-storybook"
+    #endif
     case terminalEntry = "terminal-command"
     case keyword = "keyword-match"
     case scopedAI = "scoped-ask-ai"
@@ -113,6 +116,9 @@ extension AskyCommandLink {
 
 extension LauncherModel {
     func commandLinkURL(for result: SearchResult) -> URL? {
+        #if DEBUG
+        if result.target == StorybookWindow.launcherResult.target { return StorybookWindow.url }
+        #endif
         if result.target.kind == SettingsPageCommands.resultKind {
             guard let tab = AskyURLSettingsTab.allCases.first(where: { $0.settingsTab.rawValue == result.target.identifier })
             else { return nil }
@@ -195,6 +201,9 @@ extension LauncherModel {
             return .init(.quickAction, id)
         case .quit: return .init(.command, "quit-asky")
         case .terminalEntry: return .init(.command, "terminal-entry")
+        #if DEBUG
+        case .storybook: return nil // Debug-only dedicated route in commandLinkURL.
+        #endif
         case .settings, .note: return nil // dedicated routes in commandLinkURL
         case .terminal, .clipboard, .window, .chromeTab, .menuItem, .menuPermission, .contactPermission,
              .calc, .unit, .tz, .fx, .calculatorHistory, .colorHistory:
