@@ -1843,7 +1843,14 @@
 "密码至少需要 8 个字符" = "Introduce al menos 8 caracteres";
 "密码错误或文件已损坏" = "Contraseña incorrecta o archivo dañado";
 "Raycast 文件过大" = "El archivo de Raycast es demasiado grande";
-"无法读取 Raycast 配置" = "No se puede leer la configuración de Raycast";
+"暂不支持 Raycast 导出版本 %d" = "La versión %d de exportación de Raycast aún no es compatible";
+"Raycast 文件头无效或缺少加密信息" = "Cabecera de Raycast no válida o sin datos de cifrado";
+"无法解压 Raycast 文件头" = "No se puede descomprimir la cabecera de Raycast";
+"无法解压 Raycast 数据" = "No se pueden descomprimir los datos de Raycast";
+"Raycast 配置的 JSON 格式无效" = "JSON no válido en la exportación de Raycast";
+"无法识别 Raycast 文件格式" = "Formato de archivo de Raycast desconocido";
+"已读取 %d 条，可导入 %d 条，跳过 %d 条" = "%d leídos, %d disponibles, %d omitidos";
+"跳过 %d 条" = "%d omitidos";
 "没有可导入的项目" = "No hay elementos para importar";
 "别名与快捷键" = "Alias y atajos";
 "剪贴板文本" = "Texto del portapapeles";

@@ -13,14 +13,26 @@ extension RaycastImport {
         }
     }
 
+    func summary(_ section: BackupSection) -> String {
+        let read = readCounts[section, default: 0]
+        let available = counts[section, default: 0]
+        return L10n.format("已读取 %d 条，可导入 %d 条，跳过 %d 条", read, available, read - available)
+    }
+
     struct Result {
         var counts: [BackupSection: Int] = [:]
         var conflicts = 0
+        var skipped = 0
 
         var message: String {
             var details = BackupSection.allCases.compactMap { section -> String? in
                 guard let count = counts[section], count > 0 else { return nil }
                 return L10n.format("%@ %d 项", RaycastImport.title(section), count)
+            }
+            if skipped > 0 {
+                let summary = L10n.format("跳过 %d 条", skipped)
+                guard !details.isEmpty else { return summary }
+                details.append(summary)
             }
             if conflicts > 0 {
                 let skipped = L10n.format("跳过 %d 项冲突", conflicts)
@@ -44,6 +56,10 @@ extension ConfigurationBackupService {
         var snippets = app.snippets
         var result = RaycastImport.Result()
         let replace = mode == .replace
+        let limit = ConfigurationBackupCodec.maxCollectionCount
+        for section in selection {
+            result.skipped += incoming.readCounts[section, default: 0] - incoming.counts[section, default: 0]
+        }
         if replace, selection.contains(.snippets) {
             snippets = []
             preferences.snippetHotKeys = [:]
@@ -74,8 +90,10 @@ extension ConfigurationBackupService {
             return raw
         }
         if selection.contains(.snippets) {
+            var existing = Set(snippets.map(RaycastImport.identity))
             for var snippet in incoming.snippets {
-                if snippets.contains(where: { $0.name == snippet.name && $0.content == snippet.content && $0.keyword == snippet.keyword }) {
+                guard snippets.count < limit else { result.skipped += 1; continue }
+                if !existing.insert(RaycastImport.identity(snippet)).inserted {
                     result.conflicts += 1
                     continue
                 }
@@ -86,8 +104,10 @@ extension ConfigurationBackupService {
             try ConfigurationBackupCodec.validateSnippets(snippets)
         }
         if selection.contains(.quicklinks) {
+            var existing = Set(preferences.quicklinks.map(RaycastImport.identity))
             for var link in incoming.links {
-                if preferences.quicklinks.contains(where: { $0.name == link.name && $0.template == link.template && $0.applicationPath == link.applicationPath }) {
+                guard preferences.quicklinks.count < limit else { result.skipped += 1; continue }
+                if !existing.insert(RaycastImport.identity(link)).inserted {
                     result.conflicts += 1
                     continue
                 }
@@ -99,9 +119,20 @@ extension ConfigurationBackupService {
         if selection.contains(.commands) {
             for command in incoming.commands {
                 let current = command.values(in: preferences)
-                let alias = claim(command.alias, occupied: current.alias != nil)
+                var alias = command.alias
+                var keyToImport = command.shortcut
+                if current.alias == nil, alias != nil, !command.hasAliasCapacity(in: preferences, limit: limit) {
+                    alias = nil
+                    result.skipped += 1
+                }
+                if case .applicationHotKey = command.target, current.shortcut == nil,
+                   keyToImport != nil, preferences.applicationHotKeys.count >= limit {
+                    keyToImport = nil
+                    if alias != nil || command.alias == nil { result.skipped += 1 }
+                }
+                alias = claim(alias, occupied: current.alias != nil)
                 var shortcut: LauncherActionShortcut?
-                if let key = command.shortcut {
+                if let key = keyToImport {
                     // Include disabled features so re-enabling them cannot create a conflict later.
                     var all = preferences
                     all.windowManagementEnabled = true
@@ -140,6 +171,15 @@ extension ConfigurationBackupService {
 }
 
 private extension RaycastImport.Command {
+    func hasAliasCapacity(in prefs: SettingsPreferences, limit: Int) -> Bool {
+        switch target {
+        case .applicationHotKey: prefs.aliases.count < limit
+        case .windowCommand: prefs.windowCommandAliases.count < limit
+        case .panel, .global: prefs.commandKeywords.count < limit
+        default: false
+        }
+    }
+
     func values(in prefs: SettingsPreferences) -> (alias: String?, shortcut: LauncherActionShortcut?) {
         switch target {
         case .applicationHotKey(let path):

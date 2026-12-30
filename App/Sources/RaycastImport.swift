@@ -12,19 +12,31 @@ enum BackupImportFile: Sendable {
     case assets(RaycastImport)
 
     static func read(_ url: URL, raycastOnly: Bool) throws -> Self {
+        // A second export can replace the file at the URL returned by the picker.
+        var url = url
+        url.removeAllCachedResourceValues()
         let values = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
         guard values.isRegularFile == true, let size = values.fileSize else { throw RaycastArchive.Failure.malformed }
-        let encrypted = url.pathExtension.lowercased() == "rayconfig"
-        let maximum = encrypted ? RaycastArchive.maximumSize : AskyConfigurationBackup.maxImportFileBytes
+        let archiveFile = url.pathExtension.lowercased() == "rayconfig"
+        let maximum = archiveFile || raycastOnly ? RaycastArchive.maximumSize : AskyConfigurationBackup.maxImportFileBytes
         guard size <= maximum else {
-            if encrypted || raycastOnly { throw RaycastArchive.Failure.tooLarge }
+            if archiveFile || raycastOnly { throw RaycastArchive.Failure.tooLarge }
             throw ConfigurationBackupError.fileTooLarge(maxMegabytes: maximum / (1024 * 1024))
         }
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
-        let data = try handle.read(upToCount: size + 1) ?? Data()
+        var data = Data()
+        data.reserveCapacity(size)
+        while data.count <= size, let chunk = try handle.read(upToCount: min(1_048_576, size + 1 - data.count)),
+              !chunk.isEmpty {
+            data.append(chunk)
+        }
         guard data.count == size else { throw RaycastArchive.Failure.malformed }
-        if encrypted { return .locked(try RaycastArchive(data)) }
+        if archiveFile {
+            let archive = try RaycastArchive(data)
+            if archive.requiresPassword { return .locked(archive) }
+            return .assets(try RaycastImport(RaycastPayload(json: archive.unlock())))
+        }
         if !raycastOnly {
             // Never reinterpret a damaged or newer Asky backup as a standalone export.
             let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
@@ -37,6 +49,19 @@ enum BackupImportFile: Sendable {
             return .native(try ConfigurationBackupCodec.decodeAndValidate(data))
         }
         return .assets(try RaycastImport(RaycastPayload(json: data, standalone: true)))
+    }
+}
+
+/// Drop the archive before materializing the JSON object graph. Failed passwords can retry.
+actor PendingRaycast {
+    private var archive: RaycastArchive?
+
+    init(_ archive: RaycastArchive) { self.archive = archive }
+
+    func unlock(_ password: String) throws -> BackupImportFile {
+        guard let bytes = try archive?.unlock(password: password) else { throw RaycastArchive.Failure.malformed }
+        archive = nil
+        return .assets(try RaycastImport(RaycastPayload(json: bytes)))
     }
 }
 
@@ -58,21 +83,46 @@ struct RaycastImport: Sendable {
          .clipboard: clips.count].filter { $0.value > 0 }
     }
 
+    let readCounts: [BackupSection: Int]
+
+    static func identity(_ snippet: Snippet) -> [String] { [snippet.name, snippet.content, snippet.keyword] }
+    static func identity(_ link: Quicklink) -> [String] { [link.name, link.template, link.applicationPath ?? ""] }
+
     init(_ payload: RaycastPayload) throws {
-        for count in [payload.snippets.count, payload.links.count, payload.bindings.count] {
-            try ConfigurationBackupCodec.validateCollectionCount(count, field: "Raycast")
+        readCounts = [.snippets: payload.snippetCount, .quicklinks: payload.linkCount,
+                      .commands: payload.bindingCount, .clipboard: payload.clipCount]
+        let limit = ConfigurationBackupCodec.maxCollectionCount
+        var seen = Set<[String]>()
+        var validSnippets = [Snippet]()
+        for snippet in payload.snippets {
+            guard (try? ConfigurationBackupCodec.validateSnippets([snippet])) != nil,
+                  seen.insert(Self.identity(snippet)).inserted else { continue }
+            validSnippets.append(snippet)
+            if validSnippets.count == limit { break }
         }
-        snippets = payload.snippets.filter { (try? ConfigurationBackupCodec.validateSnippets([$0])) != nil }
-        links = payload.links.compactMap { item in
+        snippets = validSnippets
+        seen.removeAll()
+        var apps = [String: String?]()
+        func installed(_ reference: String) -> String? {
+            if let cached = apps[reference] { return cached }
+            let path = Self.installedApp(reference)
+            apps[reference] = .some(path)
+            return path
+        }
+        var validLinks = [Quicklink]()
+        for item in payload.links {
             var link = item.link
-            link.applicationPath = item.application.flatMap(Self.installedApp)
-            guard (try? ConfigurationBackupCodec.validateQuicklinks([link])) != nil else { return nil }
-            return link
+            link.applicationPath = item.application.flatMap(installed)
+            guard (try? ConfigurationBackupCodec.validateQuicklinks([link])) != nil,
+                  seen.insert(Self.identity(link)).inserted else { continue }
+            validLinks.append(link)
+            if validLinks.count == limit { break }
         }
+        links = validLinks
         var targets: [ShortcutBindingID: Command] = [:]
         var order: [ShortcutBindingID] = []
         for binding in payload.bindings {
-            guard let target = Self.resolve(binding) else { continue }
+            guard let target = Self.resolve(binding, installedApp: installed) else { continue }
             var command = targets[target] ?? Command(target: target)
             if command.alias == nil { command.alias = binding.alias }
             if command.shortcut == nil { command.shortcut = Self.shortcut(binding) }
@@ -80,19 +130,28 @@ struct RaycastImport: Sendable {
             if targets[target] == nil { order.append(target) }
             targets[target] = command
         }
-        commands = order.compactMap { targets[$0] }
+        commands = order.prefix(limit).compactMap { targets[$0] }
         let now = Date()
-        var seen = Set<String>()
-        clips = payload.clips.compactMap { clip in
+        var positions: [String: Int] = [:]
+        var items: [ClipboardItem] = []
+        for clip in payload.clips {
             guard var item = ClipboardMonitor.textItem(clip.text, sourceApp: nil, sourceBundleID: nil,
-                    createdAt: clip.pinned ? now : min(clip.created ?? now, now)),
-                  seen.insert(item.contentHash).inserted else { return nil }
+                                                       createdAt: clip.created ?? now) else { continue }
+            if let index = positions[item.contentHash] {
+                items[index].pinned = items[index].pinned || clip.pinned
+                items[index].createdAt = max(items[index].createdAt, item.createdAt)
+                continue
+            }
             item.pinned = clip.pinned
-            return item
+            positions[item.contentHash] = items.count
+            items.append(item)
         }
+        items.sort { $0.pinned != $1.pinned ? $0.pinned : $0.createdAt > $1.createdAt }
+        clips = Array(items.prefix(5_000))
     }
 
-    private static func installedApp(_ reference: String) -> String? {
+    private static func installedApp(_ input: String) -> String? {
+        let reference = input.hasPrefix("~/") ? (input as NSString).expandingTildeInPath : input
         let url: URL
         if reference.hasPrefix("/") {
             guard reference.hasSuffix(".app"), !reference.hasPrefix("/Volumes/"),
@@ -107,29 +166,49 @@ struct RaycastImport: Sendable {
         return url.path
     }
 
-    private static func resolve(_ binding: RaycastPayload.Binding) -> ShortcutBindingID? {
+    private static func resolve(_ binding: RaycastPayload.Binding, installedApp: (String) -> String?) -> ShortcutBindingID? {
+        if let delimiter = binding.id.range(of: "::=::", options: .backwards) {
+            let path = String(binding.id[delimiter.upperBound...])
+            if path.hasPrefix("/") || path.hasPrefix("~/") {
+                return installedApp(path).map(ShortcutBindingID.applicationHotKey)
+            }
+        }
         if let app = binding.application { return installedApp(app).map(ShortcutBindingID.applicationHotKey) }
         if binding.id.hasPrefix("/") || (!binding.id.contains(":") && binding.id.contains(".")) {
             return installedApp(binding.id).map(ShortcutBindingID.applicationHotKey)
         }
         let parts = binding.id.components(separatedBy: "::-::")
         guard parts.count <= 2 else { return nil }
-        let group = parts.count == 2 ? parts[0] : ""
+        var group = parts.count == 2 ? parts[0] : ""
+        if group.hasPrefix("builtin_package_") { group = String(group.dropFirst("builtin_package_".count)) }
+        if !group.isEmpty && !group.contains(":") { group = "c:r:" + group }
         guard parts.count == 2 || !binding.id.contains(":") else { return nil }
         if group == "c:r:applications", let app = parts.last?.components(separatedBy: "::=::").last {
             return installedApp(app).map(ShortcutBindingID.applicationHotKey)
         }
         let name = (parts.last ?? "").lowercased().filter(\.isLetter)
-        if group == "c:r:window-management" || group.isEmpty {
-            let corners = ["topleft": "topleftquarter", "topright": "toprightquarter",
-                           "bottomleft": "bottomleftquarter", "bottomright": "bottomrightquarter"]
+        if ["emoji", "emojis", "searchemoji", "searchemojis", "emojipicker", "searchallemojis"].contains(name),
+           ["", "c:r:emoji", "c:r:emojis", "c:r:emoji-search"].contains(group) {
+            return installedApp("/System/Library/Input Methods/CharacterPalette.app").map(ShortcutBindingID.applicationHotKey)
+        }
+        if group == "c:r:window-management" || group == "c:r:windowManagement" || group.isEmpty {
+            let equivalents = ["topleft": "topleftquarter", "topright": "toprightquarter",
+                           "bottomleft": "bottomleftquarter", "bottomright": "bottomrightquarter",
+                           "leftthird": "firstthird", "middlethird": "centerthird", "rightthird": "lastthird",
+                           "lefttwothirds": "firsttwothirds", "righttwothirds": "lasttwothirds",
+                           "leftthreefourths": "firstthreefourths", "rightthreefourths": "lastthreefourths",
+                           "fullscreen": "togglefullscreen", "movetonextdisplay": "nextdisplay",
+                           "movetopreviousdisplay": "previousdisplay"]
             if let command = WindowTilingCommandID.allCases.first(where: {
-                $0.rawValue.filter(\.isLetter) == (corners[name] ?? name)
+                $0.rawValue.filter(\.isLetter) == (equivalents[name] ?? name)
             }) { return .windowCommand(command) }
         }
         let groups: [String: (String, ShortcutBindingID)] = [
             "clipboardhistory": ("clipboard-history", .global(.clipboard)),
             "searchclipboardhistory": ("clipboard-history", .global(.clipboard)),
+            "openclipboardhistory": ("clipboard-history", .global(.clipboard)),
+            "createsnippet": ("snippets", .panel(.snippetCreate)),
+            "managesnippets": ("snippets", .panel(.snippetManage)),
             "snippets": ("snippets", .panel(.snippets)),
             "quicklinks": ("quicklinks", .panel(.quickLinks)),
             "searchsnippets": ("snippets", .panel(.snippets)),
@@ -137,11 +216,16 @@ struct RaycastImport: Sendable {
             "searchfiles": ("file-search", .panel(.files)),
             "filesearch": ("file-search", .panel(.files)),
             "calculator": ("calculator", .panel(.calculator)),
+            "notepad": ("notes", .panel(.notepad)),
+            "openraycastnotes": ("notes", .panel(.notepad)),
             "notes": ("notes", .panel(.notepad)),
             "opennotes": ("notes", .panel(.notepad)),
             "raycastnotes": ("notes", .panel(.notepad))
         ]
-        guard let (expected, target) = groups[name], group.isEmpty || group == "c:r:" + expected else { return nil }
+        guard let (expected, target) = groups[name] else { return nil }
+        let normalized = group.lowercased().replacingOccurrences(of: "-", with: "")
+        guard group.isEmpty || normalized == "c:r:" + expected.replacingOccurrences(of: "-", with: "")
+                || (expected == "notes" && normalized == "c:r:raycastnotes") else { return nil }
         return target
     }
 
