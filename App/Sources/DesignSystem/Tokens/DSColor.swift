@@ -86,6 +86,13 @@ enum DSColor {
     #endif
 
     enum Overlay {
+        static func screenshotScrim(in appearance: NSAppearance) -> CGColor {
+            let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            return CGColor(gray: 0, alpha: dark ? 0.52 : 0.36)
+        }
+        static let screenshotEdge = CGColor(gray: 1, alpha: 1)
+        static let screenshotKeyline = CGColor(gray: 0, alpha: 0.60)
+
         static let scrim = pair(0, 0, 0.16, 0.32), popover = pair(0xffffff, 0x252528, 0.88, 0.85)
         static let floatingHUD = pair(0xfcfcfc, 0x141414, 0.56, 0.48), edgeFade = neutral(0.10, 0.15)
         static let shadow = pair(0, 0, 0.10, 0.32)

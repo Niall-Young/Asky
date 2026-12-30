@@ -25,7 +25,6 @@ struct ScreenshotFrost {
     private let image: CGImage
     private let pixels: CFData
     private let opaque: Bool
-    private static let dim = ScreenshotSelectionOverlaySession.scrimOpacity
 
     init?(frame: CapturedDisplayFrame) {
         bounds = CGRect(origin: .zero, size: frame.screenFrame.size)
@@ -107,7 +106,7 @@ struct ScreenshotFrost {
         patch.translateBy(x: -pixels.minX, y: -pixels.minY)
         patch.interpolationQuality = .none
         patch.draw(image, in: extent)
-        let shade = CGColor(gray: 0, alpha: Self.dim)
+        let shade = DSColor.Overlay.screenshotScrim(in: .currentDrawing())
         let padded = pixels.insetBy(dx: -5, dy: -5)
         if !padded.intersects(selection) {
             patch.setFillColor(shade)

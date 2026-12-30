@@ -213,8 +213,13 @@ private enum ScreenshotWindowShadowRegression {
         let far = light(x - 150, y)
         let values = distances.map { far - light(x - $0, y) }
         print(label, "L(far)", far, "delta", values)
-        try require(abs(far - (dimmed ? 225 : 250)) <= 2, label + " background")
-        for (observed, alpha) in zip(values, reference) {
+        try require(abs(far - (dimmed ? 160 : 250)) <= 2, label + " background")
+        // At 2x the white stroke covers pixels 1–2 and the dark keyline covers pixel 3.
+        if dimmed {
+            try require(light(x - 1, y) >= 250 && light(x - 2, y) >= 250 && light(x - 3, y) < 80,
+                        label + " missing selection edge")
+        }
+        for (observed, alpha) in zip(values, reference).dropFirst(dimmed ? 2 : 0) {
             try require(abs(observed - (alpha * far + 127) / 255) <= 3, label + " shadow mismatch")
         }
         try require(values[2] > values[3] && values[3] > values[4] && values[4] > values[5] && values[5] > 0,
