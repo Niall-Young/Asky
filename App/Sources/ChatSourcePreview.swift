@@ -9,7 +9,7 @@ extension NSAttributedString.Key {
     static let chatSources = NSAttributedString.Key("AskySourceGroup")
 }
 
-/// Draws the source badge directly in the text view's graphics context so text and pill edges
+/// Draws the source badge directly in the text view's graphics context so text and tag edges
 /// stay aligned to physical pixels across 1x and Retina displays instead of resampling an NSImage.
 private final class ChatSourceBadgeAttachmentCell: NSTextAttachmentCell {
     private let line: CTLine
@@ -59,14 +59,15 @@ private final class ChatSourceBadgeAttachmentCell: NSTextAttachmentCell {
 
         context.saveGState()
         (selectionInk?.withAlphaComponent(background.alphaComponent) ?? background).setFill()
-        NSBezierPath(roundedRect: alignedFrame, xRadius: 12, yRadius: 12).fill()
+        context.addPath(DSRadius.shape(DSRadius.AI.citation).path(in: alignedFrame).cgPath)
+        context.fillPath()
         (selectionInk ?? foreground).setFill()
         if graphics.isFlipped {
             context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-            context.textPosition = CGPoint(x: alignedFrame.minX + 10, y: alignedFrame.maxY - alignedBaseline)
+            context.textPosition = CGPoint(x: alignedFrame.minX + DSAISizing.citationInset, y: alignedFrame.maxY - alignedBaseline)
         } else {
             context.textMatrix = .identity
-            context.textPosition = CGPoint(x: alignedFrame.minX + 10, y: alignedFrame.minY + alignedBaseline)
+            context.textPosition = CGPoint(x: alignedFrame.minX + DSAISizing.citationInset, y: alignedFrame.minY + alignedBaseline)
         }
         CTLineDraw(line, context)
         context.restoreGState()
@@ -236,13 +237,13 @@ final class ChatSourceTextView: ChatSelectableTextView, NSTextViewDelegate {
         var descent: CGFloat = 0
         let width = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
         // Share the drawn label's baseline with its inline attachment, including fallback fonts.
-        let baseline = (24 - ascent - descent) / 2 + descent
+        let baseline = (DSAISizing.citationHeight - ascent - descent) / 2 + descent
         let attachment = NSTextAttachment()
         attachment.attachmentCell = ChatSourceBadgeAttachmentCell(
             line: line,
             foreground: foreground.withAlphaComponent(0.75),
             background: background,
-            size: NSSize(width: ceil(width) + 20, height: 24),
+            size: NSSize(width: ceil(width) + 2 * DSAISizing.citationInset, height: DSAISizing.citationHeight),
             baseline: baseline
         )
         return attachment

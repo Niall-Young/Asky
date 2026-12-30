@@ -45,52 +45,63 @@ enum ComposerMorphMotion {
     }
 }
 
-// Lift the editor clear of the toolbar before widening it. On the way back
-// narrow it first, so even a long translation can move past the draft.
-private struct ComposerReflow: ViewModifier, Animatable {
-    enum Part { case shell, editor }
-    let part: Part
+private struct ComposerFrame {
+    let height: CGFloat
+    let editorHeight: CGFloat
+    let insets: EdgeInsets
+}
+
+// Use a single animated layout for the glass shell and its editor. A second
+// animation can move the editor past the shell's top clip on the first newline.
+private struct ComposerReflow<Content: View>: View, Animatable {
     let toolbarChanged: Bool
     nonisolated var progress: CGFloat
-    nonisolated var dimension: CGFloat
+    nonisolated var editorHeight: CGFloat
+    nonisolated var trailingWidth: CGFloat
+    nonisolated var cardsHeight: CGFloat
+    @ViewBuilder let content: (ComposerFrame) -> Content
+    @Environment(\.displayScale) private var displayScale
 
-    nonisolated var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(progress, dimension) }
-        set { (progress, dimension) = (newValue.first, newValue.second) }
+    nonisolated var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, CGFloat>> {
+        get { .init(.init(progress, editorHeight), .init(trailingWidth, cardsHeight)) }
+        set {
+            (progress, editorHeight) = (newValue.first.first, newValue.first.second)
+            (trailingWidth, cardsHeight) = (newValue.second.first, newValue.second.second)
+        }
     }
 
-    func body(content: Content) -> some View {
+    // Round once before AppKit tiles the scroll view. Independent rounding of
+    // its edges can cross the 200 pt overflow threshold twice.
+    private func aligned(_ value: CGFloat) -> CGFloat { (value * displayScale).rounded() / displayScale }
+
+    var body: some View {
         let inset = AgentLayout.composerToolbarInset
+        // Lift the editor clear of the toolbar before widening it.
         let liftEnd: CGFloat = 0.2
         let lift = toolbarChanged ? min(1, max(0, progress / liftEnd)) : progress
-        switch part {
-        case .shell:
-            let rise = AgentLayout.multilineComposerEditorBottomPadding + AgentLayout.multilineComposerTopPadding - 2 * inset
-            content.frame(height: dimension + (lift - progress) * rise, alignment: .bottom)
-        case .editor:
-            let spread = toolbarChanged ? min(1, max(0, (progress - liftEnd) / (1 - liftEnd))) : progress
-            let leading = inset + AgentLayout.composerButtonSize
-            let trailing = inset + dimension
-            let expanded = AgentLayout.multilineComposerHorizontalPadding
-            content
-                .padding(.leading, leading + (expanded - leading) * spread)
-                .padding(.trailing, trailing + (expanded - trailing) * spread)
-                .padding(.bottom, inset + (AgentLayout.multilineComposerEditorBottomPadding - inset) * lift)
-        }
+        let spread = toolbarChanged ? min(1, max(0, (progress - liftEnd) / (1 - liftEnd))) : progress
+        let leading = inset + AgentLayout.composerButtonSize
+        let trailing = inset + trailingWidth
+        let expanded = AgentLayout.multilineComposerHorizontalPadding
+        let top = aligned(inset + (AgentLayout.multilineComposerTopPadding - inset) * lift)
+        let bottom = aligned(inset + (AgentLayout.multilineComposerEditorBottomPadding - inset) * lift)
+        let height = aligned(editorHeight)
+        content(ComposerFrame(height: top + height + bottom + aligned(cardsHeight), editorHeight: height,
+                      insets: EdgeInsets(top: 0, leading: leading + (expanded - leading) * spread,
+                                         bottom: bottom, trailing: trailing + (expanded - trailing) * spread)))
     }
 }
 
 struct Composer: View {
     let model: any AgentWindowState
     @Binding var showingReasoningMenu: Bool
-    let spaceBelow: CGFloat
     let compactState: ComposerCompactState
     @State private var importing = false
     @State private var pendingImportTask: Task<Void, Never>?
     @State private var editorHeight: CGFloat = AgentLayout.multilineComposerMinEditorHeight
     @State private var editorFocused = false
     @State private var hasMarkedText = false
-    @State private var composerWidth: CGFloat = AgentLayout.defaultContentWidth
+    @State private var composerWidth: CGFloat = DSAISizing.composerWidth
     @State private var trailingControlsWidth: CGFloat = AgentLayout.composerButtonSize
     @State private var singleLineTextWidth: CGFloat = 0
     @State private var hasNewline = false
@@ -165,16 +176,8 @@ struct Composer: View {
         )
     }
 
-    private var targetHeight: CGFloat {
-        if isCompact { return AgentLayout.compactComposerHeight }
-        return isExpandedLayout ? baseExpandedHeight + cardsExtraHeight : AgentLayout.singleLineComposerHeight
-    }
-
     private var composerShape: RoundedRectangle {
-        RoundedRectangle(
-            cornerRadius: isCompact ? AgentLayout.compactComposerCornerRadius : AgentLayout.composerCornerRadius,
-            style: .circular
-        )
+        RoundedRectangle(cornerRadius: AgentLayout.composerCornerRadius, style: .circular)
     }
 
     @Environment(\.dsGlassOverride) private var glassOverride
@@ -183,7 +186,11 @@ struct Composer: View {
     }
 
     var body: some View {
-        glassShell
+        ComposerReflow(toolbarChanged: toolbarReflow, progress: isExpandedLayout ? 1 : 0,
+                       editorHeight: activeEditorHeight, trailingWidth: trailingControlsWidth,
+                       cardsHeight: cardsExtraHeight) { frame in
+            glassShell(frame)
+        }
             .background {
                 if let voice = model.runtime?.voice, voice.inWindow {
                     ComposerVoiceGlowOverlay(controller: voice, shape: composerShape)
@@ -203,7 +210,7 @@ struct Composer: View {
                         scrollRevision: mentionScrollRevision,
                         onSelect: selectCapabilityOption
                     )
-                    .offset(y: spaceBelow >= menuHeight + 8 ? targetHeight + 8 : -menuHeight - 8)
+                    .offset(y: -menuHeight - 8)
                     .transition(.opacity)
                 }
             }
@@ -309,36 +316,32 @@ struct Composer: View {
             }
     }
 
-    private var shellFrame: ComposerReflow {
-        ComposerReflow(part: .shell, toolbarChanged: toolbarReflow, progress: isExpandedLayout ? 1 : 0, dimension: targetHeight)
-    }
-
     @ViewBuilder
-    private var glassShell: some View {
+    private func glassShell(_ frame: ComposerFrame) -> some View {
         if #available(macOS 26, *), useNativeLiquidGlass {
             GlassEffectContainer {
                 // Keep one live Liquid Glass surface alive as its bounds morph smoothly
-                // between the collapsed capsule, single-line bar, and multi-line / card-carrying composer.
+                // between the collapsed bar, single-line bar, and multi-line / card-carrying composer.
                 composerShape
                     .fill(.clear)
-                    .modifier(shellFrame)
+                    .frame(height: frame.height, alignment: .bottom)
                     .glassEffect(.regular, in: composerShape)
                     .overlay(alignment: .bottom) {
-                        composerForeground
-                            .modifier(shellFrame)
+                        composerForeground(frame)
+                            .frame(height: frame.height, alignment: .bottom)
                             .clipShape(composerShape)
                     }
                     .glassEffect(.identity)
             }
         } else {
-            composerForeground
-                .modifier(shellFrame)
+            composerForeground(frame)
+                .frame(height: frame.height, alignment: .bottom)
                 .clipShape(composerShape)
                 .nativeGlassBackground(in: composerShape)
         }
     }
 
-    private var composerForeground: some View {
+    private func composerForeground(_ frame: ComposerFrame) -> some View {
         ZStack(alignment: .bottom) {
             if isCompact {
                 Color.clear
@@ -464,14 +467,14 @@ struct Composer: View {
                 submit: submitDraft,
                 shortcuts: model.shortcutPreferences
             )
-            .frame(height: activeEditorHeight)
-            .modifier(ComposerReflow(part: .editor, toolbarChanged: toolbarReflow,
-                                     progress: isExpandedLayout ? 1 : 0, dimension: trailingControlsWidth))
+            .frame(height: frame.editorHeight)
+            .padding(frame.insets)
 
             HStack(spacing: DSSpacing.accessoryGap) {
                 SettingsMoreMenu(items: composerAddMenuItems,
                                  triggerIcon: Image(nsImage: MingCute.image("plus", size: DSSizing.glyph, canvas: AgentLayout.composerButtonSize)),
-                                 triggerIdentifier: "composer-add-menu", menuRows: AgentMenuLayout.rows)
+                                 triggerIdentifier: "composer-add-menu", menuRows: AgentMenuLayout.rows,
+                                 roundedTrigger: (AgentLayout.composerButtonSize, AgentLayout.composerButtonRadius))
                 .actionArrowCursor()
                 .accessibilityLabel(NSLocalizedString("添加", comment: ""))
 
@@ -676,11 +679,13 @@ struct ComposerSubmitButtonStyle: ButtonStyle {
     @Environment(\.colorScheme) private var scheme
 
     func makeBody(configuration: Configuration) -> some View {
+        let shape = Circle()
         configuration.label
+            .contentShape(shape)
             .foregroundStyle(SolidWindowPalette.actionForeground(scheme).opacity(isEnabled ? 1 : 0.85))
             // Fade only the fill so the arrow keeps its contrast when disabled.
-            .background(SolidWindowPalette.actionFill(scheme).opacity(isEnabled ? 1 : DSColor.AI.disabledSend), in: .circle)
-            .glassHoverFeedback(in: Circle())
+            .background(SolidWindowPalette.actionFill(scheme).opacity(isEnabled ? 1 : DSColor.AI.disabledSend), in: shape)
+            .glassHoverFeedback(in: shape)
             .buttonPressScale(configuration.isPressed)
     }
 }

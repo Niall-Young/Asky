@@ -71,6 +71,10 @@ private struct TranscriptVisibleInsetsKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
+    #if DEBUG
+    @Entry var simulatedMoreHoverID: String?
+    #endif
+
     var transcriptVisibleInsets: EdgeInsets {
         get { self[TranscriptVisibleInsetsKey.self] }
         set { self[TranscriptVisibleInsetsKey.self] = newValue }
@@ -154,6 +158,13 @@ struct AssistantSideActionBar: View {
     @State private var moreAnchor = ChatBubbleAnchorBox()
     @FocusState private var actionFocused: Bool
 
+    #if DEBUG
+    @Environment(\.simulatedMoreHoverID) private var simulatedMoreHoverID
+    private var previewHover: Bool { simulatedMoreHoverID == messageID }
+    #else
+    private let previewHover = false
+    #endif
+
     private var emojiTarget: ChatBubblePopoverTarget { .emojiPicker(messageID: messageID) }
     private var moreTarget: ChatBubblePopoverTarget { .assistantMore(messageID: messageID) }
     private var isEmojiOpen: Bool { bubblePopover.isActive(emojiTarget) }
@@ -163,7 +174,7 @@ struct AssistantSideActionBar: View {
     var body: some View {
         ChatBubbleSideActionShell(
             width: Self.width, height: Self.height,
-            forceVisible: isEmojiOpen || isMoreOpen || isMoreOverlayMounted || actionFocused,
+            forceVisible: isEmojiOpen || isMoreOpen || isMoreOverlayMounted || actionFocused || previewHover,
             hoverState: hoverState
         ) {
             DSAISideButton(label: NSLocalizedString("贴表情", comment: ""), isActive: isEmojiOpen) {
@@ -201,6 +212,9 @@ struct AssistantSideActionBar: View {
             .background(ChatBubbleAnchorReader(box: moreAnchor).allowsHitTesting(false))
             .focused($actionFocused)
             .accessibilityIdentifier("assistant-more-trigger-" + messageID)
+            #if DEBUG
+            .environment(\.simulateGlassHover, previewHover)
+            #endif
         }
     }
 }

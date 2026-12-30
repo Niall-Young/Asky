@@ -61,6 +61,39 @@ extension NSRange {
 
 private final class ComposerScrollView: NSScrollView {
     var widthChanged: (() -> Void)?
+    private var overflowHeight: CGFloat?
+    private weak var indicator: AppKitScrollIndicatorView?
+
+    func configureDocument(_ editor: ComposerTextView) {
+        documentView = editor
+        verticalScrollElasticity = .none
+        indicator = installAskyScrollIndicator(axes: .vertical)
+        indicator?.isHidden = true
+    }
+
+    // TextKit sizes to whole points, but the SwiftUI spring passes through fractional
+    // heights. Keep the document exactly as tall as the clip until the editor caps.
+    func fitDocument(overflow: CGFloat? = nil) {
+        overflowHeight = overflow
+        guard let editor = documentView as? ComposerTextView else { return }
+        // Revealing the caret against the old clip scrolls one full line, then
+        // scrolls backwards as the remaining space opens up. Wait for the cap.
+        let capped = contentSize.height >= ComposerTextView.maxEditorHeight
+        let height = capped || editor.holdsCompositionOverflow ? overflow ?? contentSize.height : contentSize.height
+        let scrollable = capped && height > contentSize.height
+        indicator?.isHidden = !scrollable
+        if height > 0, editor.frame.height != height {
+            editor.setFrameSize(NSSize(width: editor.frame.width, height: height))
+        }
+        if height <= contentSize.height, contentView.bounds.minY != 0 {
+            contentView.scroll(to: NSPoint(x: contentView.bounds.minX, y: 0))
+        }
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard indicator?.isHidden == false else { nextResponder?.scrollWheel(with: event); return }
+        super.scrollWheel(with: event)
+    }
 
     override func flashScrollers() {
         super.flashScrollers()
@@ -76,7 +109,14 @@ private final class ComposerScrollView: NSScrollView {
     override func setFrameSize(_ newSize: NSSize) {
         let changed = frame.size != newSize
         let oldWidth = contentSize.width
+        let growing = contentSize.height < ComposerTextView.maxEditorHeight
         super.setFrameSize(newSize)
+        if changed { fitDocument(overflow: overflowHeight) }
+        if growing, contentSize.height >= ComposerTextView.maxEditorHeight,
+           overflowHeight != nil, let editor = documentView as? ComposerTextView {
+            editor.scrollRangeToVisible(editor.selectedRange())
+            flashAskyScrollIndicator()
+        }
         if contentSize.width != oldWidth { widthChanged?() }
         if changed { invalidateIMEIfComposing() }
     }
@@ -163,7 +203,18 @@ final class ComposerTextView: NSTextView {
     var onProgrammaticFocus: () -> Void = {}
     var handleMentionKey: (NSEvent) -> Bool = { _ in false }
     var isSingleLine = true
-    var isCompact = false
+    var isCompact = false {
+        didSet {
+            guard isCompact != oldValue, let textContainer else { return }
+            textContainer.maximumNumberOfLines = isCompact ? 1 : 0
+            textContainer.lineBreakMode = isCompact ? .byTruncatingTail : .byWordWrapping
+            updateInsertionPointStateAndRestartTimer(false)
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+    override var shouldDrawInsertionPoint: Bool { !isCompact && super.shouldDrawInsertionPoint }
+
     /// True while a temporary IME spelling overflows the last line without needing more height.
     var holdsCompositionOverflow = false
     var shortcuts = SettingsPreferences()
@@ -186,7 +237,7 @@ final class ComposerTextView: NSTextView {
 
     static let lineHeight: CGFloat = 22
     static let lineSpacing: CGFloat = 3
-    static let verticalInset: CGFloat = 3
+    static let verticalInset = (AgentLayout.multilineComposerMinEditorHeight - lineHeight) / 2
     static let minEditorHeight: CGFloat = lineHeight + verticalInset * 2
     static let maxEditorHeight: CGFloat = 200
     static let bodyFont = NSFont.systemFont(ofSize: 14, weight: .regular)
@@ -625,6 +676,27 @@ final class ComposerTextView: NSTextView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        // Tail truncation handles soft wraps. A hard break ends the paragraph
+        // before TextKit can truncate it, so render its first line with a suffix.
+        if isCompact, let storage = textStorage, let textContainer,
+           let end = storage.string.firstIndex(where: \.isNewline) {
+            let prefix = NSRange(storage.string.startIndex..<end, in: storage.string)
+            let preview = NSTextStorage(attributedString: storage.attributedSubstring(from: prefix))
+            preview.append(NSAttributedString(string: "…", attributes: [
+                .font: Self.bodyFont, .foregroundColor: baseTextColor, .paragraphStyle: Self.bodyParagraphStyle
+            ]))
+            let layout = ComposerLayoutManager()
+            layout.delegate = lineLayoutDelegate
+            layout.bulletColor = listMarkerColor
+            let container = NSTextContainer(size: textContainer.containerSize)
+            container.lineFragmentPadding = textContainer.lineFragmentPadding
+            container.maximumNumberOfLines = 1
+            container.lineBreakMode = .byTruncatingTail
+            preview.addLayoutManager(layout)
+            layout.addTextContainer(container)
+            layout.drawGlyphs(forGlyphRange: layout.glyphRange(for: container), at: textContainerOrigin)
+            return
+        }
         super.draw(dirtyRect)
         guard (textStorage?.length ?? 0) == 0, !hasMarkedText(), let textContainer else { return }
         let placeholderText = NSLocalizedString("输入你的任务", comment: "")
@@ -1134,7 +1206,7 @@ struct ComposerTextEditor: NSViewRepresentable {
         editor.textContainerInset = NSSize(width: 8, height: ComposerTextView.verticalInset)
         editor.minSize = NSSize(width: 0, height: ComposerTextView.minEditorHeight)
         editor.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        editor.isVerticallyResizable = true
+        editor.isVerticallyResizable = false
         editor.isHorizontallyResizable = false
         editor.autoresizingMask = [.width]
         editor.delegate = context.coordinator
@@ -1156,8 +1228,7 @@ struct ComposerTextEditor: NSViewRepresentable {
         scroll.borderType = .noBorder
         scroll.hasVerticalScroller = false
         scroll.hasHorizontalScroller = false
-        scroll.documentView = editor
-        scroll.installAskyScrollIndicator(axes: .vertical)
+        scroll.configureDocument(editor)
         context.coordinator.editor = editor
         capabilityEditor?.editor = editor
         if resetRevision == 0, !capabilityTags.isEmpty { editor.resetDraft(tags: capabilityTags) }
@@ -1355,7 +1426,7 @@ struct ComposerTextEditor: NSViewRepresentable {
         }
 
         func updateHeightIfNeeded(textChanged: Bool = false) {
-            guard let editor, let scroll = editor.enclosingScrollView else { return }
+            guard let editor, let scroll = editor.enclosingScrollView as? ComposerScrollView else { return }
             let inputs = LayoutInputs(viewport: scroll.contentSize.width, expandedWidth: parent.expandedWidth,
                                       singleLine: parent.isSingleLine, compact: parent.isCompact,
                                       resetRevision: parent.resetRevision)
@@ -1363,30 +1434,32 @@ struct ComposerTextEditor: NSViewRepresentable {
             lastLayout = inputs
             editor.holdsCompositionOverflow = false
             syncLayoutMetrics(for: editor, in: scroll)
-            if parent.isCompact {
-                pendingHeight = nil
+            if parent.isSingleLine || parent.isCompact {
                 lastNeedsScroll = false
-                editor.pinScrollToTop()
-                return
-            }
-            if parent.isSingleLine {
-                lastNeedsScroll = false
+                scroll.fitDocument()
                 if !editor.hasMarkedText() { editor.pinScrollToTop() }
-                publishHeight(ComposerTextView.minEditorHeight)
+                if parent.isCompact {
+                    pendingHeight = nil
+                } else {
+                    publishHeight(ComposerTextView.minEditorHeight)
+                }
                 return
             }
             let natural = editor.naturalContentHeight()
             // Same rule as the single-line field: while the spelling itself still fits one line,
             // keep the committed height and scroll the overflow inside the composer.
             let holdsComposition = editor.hasMarkedText() && editor.compositionFitsOneLine()
-            editor.holdsCompositionOverflow = holdsComposition
             if holdsComposition {
-                if editor.frame.height < natural {
-                    editor.setFrameSize(NSSize(width: editor.frame.width, height: natural))
-                }
-                if let marked = editor.validMarkedRange { editor.scrollRangeToVisible(marked) }
-                scroll.reflectScrolledClipView(scroll.contentView)
                 let committed = editor.committedContentHeight()
+                // A spelling on a newly inserted line is not temporary overflow.
+                // Keep following the clip while that committed line animates in.
+                editor.holdsCompositionOverflow = natural > committed
+                scroll.fitDocument(overflow: natural)
+                if natural > committed || scroll.contentSize.height >= ComposerTextView.maxEditorHeight,
+                   let marked = editor.validMarkedRange {
+                    editor.scrollRangeToVisible(marked)
+                }
+                scroll.reflectScrolledClipView(scroll.contentView)
                 let heldHeight = min(ComposerTextView.maxEditorHeight, max(ComposerTextView.minEditorHeight, committed))
                 publishHeight(heldHeight)
                 return
@@ -1394,26 +1467,17 @@ struct ComposerTextEditor: NSViewRepresentable {
             let needsScroll = natural > ComposerTextView.maxEditorHeight
             let scrollableChanged = lastNeedsScroll != needsScroll
             lastNeedsScroll = needsScroll
-            if scrollableChanged {
-                if let width = parent.expandedWidth {
-                    editor.layoutForExpandedWidth(width, in: scroll)
-                }
-            }
-            if needsScroll {
-                let grew = editor.frame.height < natural
-                if grew {
-                    editor.setFrameSize(NSSize(width: editor.frame.width, height: natural))
-                }
+            let grew = editor.frame.height < natural
+            scroll.fitDocument(overflow: needsScroll ? natural : nil)
+            if needsScroll && scroll.contentSize.height >= ComposerTextView.maxEditorHeight {
                 scroll.reflectScrolledClipView(scroll.contentView)
                 if scrollableChanged {
                     DispatchQueue.main.async { [weak scroll, weak editor] in
-                        guard let scroll else { return }
+                        guard let scroll, let editor, !editor.isSingleLine, !editor.isCompact else { return }
                         scroll.reflectScrolledClipView(scroll.contentView)
-                        if let editor {
-                            editor.scrollRangeToVisible(editor.selectedRange())
-                            if editor.hasMarkedText() {
-                                editor.inputContext?.invalidateCharacterCoordinates()
-                            }
+                        editor.scrollRangeToVisible(editor.selectedRange())
+                        if editor.hasMarkedText() {
+                            editor.inputContext?.invalidateCharacterCoordinates()
                         }
                         scroll.flashScrollers()
                     }

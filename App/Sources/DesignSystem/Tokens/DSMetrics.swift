@@ -3,7 +3,7 @@ import SwiftUI
 enum DSRadius {
     static let none: CGFloat = 0, xs: CGFloat = 4, sm: CGFloat = 6, md: CGFloat = 8
     static let lg: CGFloat = 10, xl: CGFloat = 12, xxl: CGFloat = 16
-    static let windowSettings: CGFloat = 24, windowAgent: CGFloat = 36
+    static let window: CGFloat = 24
 
     static func concentric(outer: CGFloat, inset: CGFloat, minRadius: CGFloat = xs) -> CGFloat {
         max(minRadius, outer - inset)
@@ -41,6 +41,7 @@ enum DSSpacing {
 
 enum DSSizing {
     static let cellSingleHeight: CGFloat = 46, cellCompactRowHeight: CGFloat = 34
+    static let floatingToolbarHeight: CGFloat = 36
     static let switchWidth: CGFloat = 36, switchHeight: CGFloat = 16
     static let thumbWidth: CGFloat = 21, thumbHeight: CGFloat = 13
     static let thumbInset = (switchHeight - thumbHeight) / 2

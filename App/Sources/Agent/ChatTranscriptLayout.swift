@@ -6,27 +6,19 @@ import Theme
 import ToolService
 
 enum AgentLayout {
-    // Figma UI page 22:293, new chat 43:1072, conversation 42:761.
-    // Concentric shell geometry:
-    // - Window outer radius: 36 pt
-    // - Header controls: 36 pt circle/capsule (r = 18) + 18 pt inset = 36 pt
-    // - Transcript column: shares the 18 pt horizontal inset with header controls
-    // - Expanded composer: 28 pt buttons (r = 14) + 10 pt toolbar inset = 24 pt corner radius,
-    //   with the same 18 pt edge inset as the header and transcript.
-    // - Collapsed empty-state composer: 48 pt true capsule (r = 24), matching the expanded radius
-    static let radius = DSRadius.AI.window
+    static let radius = DSRadius.window
     static let headerControlSize = DSAISizing.headerControl
-    static let headerControlInset = DSAISizing.inset
+    static let headerControlInset = DSAISizing.chromeInset
     static let avatarDiameter = DSAISizing.avatar
-    static let avatarTopInset: CGFloat = 10
+    static let avatarTopInset = DSAISizing.avatarInset
     static let avatarTagHeight = DSAISizing.nameplate
     static let avatarTagOverlap: CGFloat = 6
     static let message = TextStyle(size: DSAIType.body.rawValue, weight: 400, mode: .default)
     static let headerHeight = DSAISizing.header
     static let toastTopInset: CGFloat = headerHeight + 4
-    static let contentHorizontalPadding: CGFloat = headerControlInset
+    static let contentHorizontalPadding = DSAISizing.messagePadding
     static let contentMaxWidth: CGFloat = 600
-    static let defaultContentWidth: CGFloat = WindowMetrics.agentWidth - contentHorizontalPadding * 2
+    static let defaultContentWidth = DSAISizing.column
     static let sideActionSpacing = DSSpacing.sm
     static let assistantBubbleMaxWidth: CGFloat = defaultContentWidth - AssistantSideActionBar.width - sideActionSpacing
     static let userBubbleMaxWidth: CGFloat = defaultContentWidth - UserSideActionBar.width - sideActionSpacing
@@ -36,23 +28,18 @@ enum AgentLayout {
     /// Exact half of a single-line text bubble (19 pt optically centered text + 24 pt vertical padding = 43 pt),
     /// so single-line bubbles form a true capsule and multi-line bubbles reuse the same radius.
     static let bubbleCornerRadius = DSRadius.AI.bubble
-    /// The toolbar is concentric with its buttons. The outer inset follows the header.
-    static let composerButtonSize = DSAISizing.tool
+    static let composerButtonSize = DSAISizing.composerButton
+    static let composerButtonRadius = DSRadius.AI.composerButton
     static let composerToolbarInset = DSAISizing.toolbarInset
-    static var composerCornerRadius: CGFloat { composerToolbarInset + composerButtonSize / 2 }
-    static var composerEdgeInset: CGFloat { headerControlInset }
+    static let composerCornerRadius = DSRadius.AI.composer
+    static let composerEdgeInset = DSAISizing.chromeInset
     static var composerBottomPadding: CGFloat { composerEdgeInset }
     static let singleLineComposerHeight = DSAISizing.composer
     static var singleLineComposerOuterHeight: CGFloat { singleLineComposerHeight + composerBottomPadding }
-    /// Collapsed composer keeps full width and forms a true capsule concentric with the round buttons inside it
-    /// (24 pt capsule radius = 10 pt content inset + 14 pt button radius).
     static let compactComposerHeight: CGFloat = singleLineComposerHeight
     static let compactComposerContentInset: CGFloat = composerToolbarInset
-    static var compactComposerCornerRadius: CGFloat { compactComposerHeight / 2 }
     static var compactComposerOuterHeight: CGFloat { compactComposerHeight + composerBottomPadding }
-    static let emptyGreetingHeight = DSAISizing.greeting
-    static let emptyGreetingGap: CGFloat = 24
-    static let multilineComposerMinEditorHeight: CGFloat = 28
+    static let multilineComposerMinEditorHeight = composerButtonSize
     static let multilineComposerHorizontalPadding: CGFloat = 8
     static let multilineComposerTopPadding: CGFloat = 12
     static let multilineComposerEditorBottomPadding: CGFloat = 48

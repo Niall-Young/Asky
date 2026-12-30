@@ -64,11 +64,17 @@ final class NotepadPanel: NSPanel {
     }
 }
 
+enum NotepadLayout {
+    static let headerControlSize = DSSizing.floatingToolbarHeight
+    static let headerControlInset = headerControlSize / 2
+    static let radius = headerControlInset + headerControlSize / 2
+}
+
 /// Manages lifecycle, screen-safe placement, frame persistence, and keyboard shortcuts
 /// for the floating Notepad window.
 @MainActor
 final class NotepadWindowController: NSObject, NSWindowDelegate {
-    static let cornerRadius = AgentLayout.radius
+    static let cornerRadius = NotepadLayout.radius
     private static let minimumSize = NSSize(width: 340, height: 320)
 
     private let app: AppModel

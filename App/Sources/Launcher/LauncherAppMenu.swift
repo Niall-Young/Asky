@@ -14,7 +14,7 @@ struct LauncherAppMenuAnchorKey: PreferenceKey {
 
 /// Reserves the bottom-left 36 × 36 circular trigger slot inside any action bar.
 struct LauncherAppMenuTriggerPlaceholder: View {
-    static let size: CGFloat = 36
+    static let size = DSLauncherSizing.action
 
     var body: some View {
         Color.clear

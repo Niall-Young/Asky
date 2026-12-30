@@ -139,7 +139,7 @@ enum AgentReplyRegression {
 
         // Seed a scrollable conversation to verify adaptive single/multi-line layout + scroll-collapse + focus-expand:
         // quotes and newlines expand the composer; scrolling collapses single-line and multi-line drafts
-        // into the centered compact capsule without stealing focus; scrolling back to bottom stays collapsed;
+        // into the compact bar without stealing focus; scrolling back to bottom stays collapsed;
         // focusing expands back to the exact adaptive layout.
         let store = ConversationStore(app.store)
         let cid = try store.create(title: "Composer adaptive scroll-collapse regression")
@@ -170,7 +170,7 @@ enum AgentReplyRegression {
         precondition(abs(quoteExpandedY - expectedExpandedY) < 1.5,
                      "Expected quote-expanded composer editor bottomY ~\(expectedExpandedY), got \(quoteExpandedY)")
 
-        // Removing the quote returns the empty composer to the full-width single-line capsule.
+        // Removing the quote returns the empty composer to the full-width single-line bar.
         model.quotes.removeAll()
         try await Task.sleep(for: .milliseconds(550))
         let singleLineY = composerEditorBottomY()
@@ -197,7 +197,7 @@ enum AgentReplyRegression {
         precondition(window.firstResponder !== editor, "Scrolling transcript must not steal focus back to ComposerTextView")
 
         // Focusing and entering a multi-line draft expands the composer vertically; scrolling collapses it
-        // back to the full-width single-line capsule; scrolling back to bottom while unfocused keeps it collapsed;
+        // back to the full-width single-line bar; scrolling back to bottom while unfocused keeps it collapsed;
         // focusing expands it straight back to the multi-line layout; clearing restores single-line.
         window.makeFirstResponder(editor)
         editor.insertText("第一行内容\n第二行内容", replacementRange: editor.selectedRange())
@@ -770,6 +770,18 @@ enum AgentReplyRegression {
         print("User message Markdown regression passed: compact width=\(shortView.bounds.width), clickable bare URL, preserved newline, bold/code, and ordered/unordered lists")
     }
 
+    private static func checkComposerGeometry() {
+        precondition(AgentLayout.radius == 24 && AgentLayout.composerEdgeInset == 8
+                     && AgentLayout.composerCornerRadius == 24
+                     && AgentLayout.composerCornerRadius * 2 == AgentLayout.singleLineComposerHeight)
+        precondition(AgentLayout.composerToolbarInset == 6 && AgentLayout.composerButtonRadius == 18
+                     && AgentLayout.composerButtonRadius * 2 == AgentLayout.composerButtonSize
+                     && AgentLayout.composerCornerRadius - AgentLayout.composerToolbarInset == AgentLayout.composerButtonRadius)
+        precondition(AgentLayout.singleLineComposerHeight == 48 && AgentLayout.composerButtonSize == 36
+                     && AgentLayout.composerButtonSize + 2 * AgentLayout.composerToolbarInset == AgentLayout.singleLineComposerHeight)
+        precondition(ComposerTextView.minEditorHeight == AgentLayout.multilineComposerMinEditorHeight)
+    }
+
     static func agentConcentricCornersRegression(app: AppModel, capturePath: String?) async throws {
         let model = AgentModel(app: app)
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
@@ -780,18 +792,16 @@ enum AgentReplyRegression {
 
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
 
-        // The AI window uses a 36 pt outer radius with 18 pt inset header controls (r = 18)
-        // and a 24 pt composer radius concentric with the 28 pt round composer buttons (10 pt inset + 14 pt radius).
-        precondition(AgentLayout.headerControlInset + AgentLayout.headerControlSize / 2 == AgentLayout.radius,
-                     "Header controls must stay concentric with the AI window corner radius")
-        precondition(AgentLayout.composerCornerRadius
-                        == AgentLayout.composerToolbarInset + AgentLayout.composerButtonSize / 2,
-                     "Composer corner radius must stay concentric with the round composer buttons")
+        precondition(AgentLayout.radius == DSRadius.window && AgentLayout.radius == LauncherLayout.shellCornerRadius)
+        precondition(AgentLayout.headerControlSize == LauncherAppMenuTriggerPlaceholder.size
+                        && AgentLayout.headerControlInset == GlassWindowLayout.edgeInset,
+                     "Header controls must match the Launcher footer")
+        checkComposerGeometry()
         precondition(AgentLayout.composerEdgeInset == AgentLayout.headerControlInset
                         && AgentLayout.composerBottomPadding == AgentLayout.composerEdgeInset,
                      "Composer edge insets must align with header control inset")
-        precondition(AgentLayout.contentHorizontalPadding == AgentLayout.headerControlInset,
-                     "Transcript column horizontal padding must align with header control inset")
+        precondition(AgentLayout.contentHorizontalPadding > AgentLayout.headerControlInset,
+                     "Transcript needs a separate reading margin")
         precondition(AgentLayout.headerControlInset + AgentLayout.headerControlSize <= AgentLayout.headerHeight,
                      "Header controls must fit inside the header band")
         let avatarBadgeBottom = AgentLayout.avatarTopInset + AgentLayout.avatarDiameter + AgentLayout.avatarTagHeight - AgentLayout.avatarTagOverlap
@@ -803,14 +813,6 @@ enum AgentReplyRegression {
             precondition(NSImage(named: avatar.assetName) != nil,
                          "Bundled avatar asset missing: \(avatar.assetName)")
         }
-        precondition(AgentLayout.composerCornerRadius == AgentLayout.singleLineComposerHeight / 2,
-                     "Single-line composer must be a true capsule")
-        precondition(AgentLayout.compactComposerCornerRadius == AgentLayout.compactComposerHeight / 2,
-                     "Collapsed composer must be a true capsule")
-        precondition(AgentLayout.compactComposerCornerRadius
-                        == AgentLayout.compactComposerContentInset + AgentLayout.composerButtonSize / 2,
-                     "Collapsed capsule radius must stay concentric with the round composer buttons")
-
         let windowCornerRadius = window.contentView?.layer?.cornerRadius ?? -1
         precondition(abs(windowCornerRadius - AgentLayout.radius) < 0.5,
                      "Expected AI window cornerRadius=\(AgentLayout.radius), got \(windowCornerRadius)")
@@ -853,7 +855,7 @@ enum AgentReplyRegression {
         precondition(hitBottom == window.windowNumber,
                      "AI window bottom band must receive WindowServer mouse hits (expected \(window.windowNumber), got \(hitBottom))")
         precondition(hitCorner != window.windowNumber,
-                     "Transparent area outside AI window's 36pt rounded corner must remain click-through (got \(hitCorner))")
+                     "Transparent area outside AI window's rounded corner must remain click-through (got \(hitCorner))")
 
         let toolbarButtons = descendants(window.contentView!).compactMap { $0 as? GlassPointerButton }
         precondition(toolbarButtons.count == 2, "Expected 2 header toolbar buttons, got \(toolbarButtons.count)")
@@ -6216,6 +6218,8 @@ enum AgentReplyRegression {
         let badge = ChatSourceTextView.badgeAttachment(name: "博客", count: 2,
             foreground: ThemeColor("text").nsColor(for: scheme),
             background: ThemeColor.kBackgroundNeutral.nsColor(for: scheme))
+        precondition(badge.attachmentCell?.cellSize().height == DSAISizing.citationHeight)
+        precondition(DSRadius.AI.citation == DSRadius.sm && DSRadius.AI.citation < DSAISizing.citationHeight / 2)
         let fragment = NSMutableAttributedString(attachment: badge)
         let range = NSRange(location: 0, length: fragment.length)
         fragment.addAttribute(.link, value: URL(string: "https://example.com")!, range: range)
@@ -7175,6 +7179,7 @@ enum AgentReplyRegression {
             try await shareRecoveryRegression()
         }
         if offscreen {
+            checkComposerGeometry()
             shareSourceRegression()
             let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
             defer { try? FileManager.default.removeItem(at: root) }

@@ -913,9 +913,9 @@ struct TranscriptReturnToBottomOverlay: View {
             Button(action: action) {
                 Image(mingCute: "arrow.up", size: 20)
                     .rotationEffect(.degrees(180))
-                    .frame(width: 32, height: 32)
+                    .frame(width: DSAISizing.returnToBottom, height: DSAISizing.returnToBottom)
             }
-            .buttonStyle(AgentHeaderButtonStyle(colorScheme: colorScheme))
+            .buttonStyle(TranscriptReturnButtonStyle(colorScheme: colorScheme))
             .accessibilityLabel(NSLocalizedString("回到底部", comment: ""))
             .help(NSLocalizedString("回到底部", comment: ""))
             .padding(.bottom, visualBottomInset + 8)

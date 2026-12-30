@@ -694,7 +694,7 @@ enum VoiceInputRegression {
                     Image(decorative: inside, scale: 2)
                         .resizable().frame(width: width, height: 136)
                 }
-                Composer(model: model, showingReasoningMenu: .constant(false), spaceBelow: 0,
+                Composer(model: model, showingReasoningMenu: .constant(false),
                          compactState: ComposerCompactState())
             }
             .frame(width: width, height: 152, alignment: .bottom)

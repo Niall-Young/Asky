@@ -10,7 +10,6 @@ struct AgentView: View {
     var close: () -> Void = {}
     var setPinned: (Bool) -> Void = { _ in }
     @State private var composerHeight: CGFloat = AgentLayout.singleLineComposerOuterHeight
-    @State private var stageHeight: CGFloat = WindowMetrics.agentInitialSize.height
     @State private var composerCompact = ComposerCompactState()
     @State private var showingReasoningMenu = false
     @State private var reasoningOverlayMounted = false
@@ -28,9 +27,6 @@ struct AgentView: View {
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: AgentLayout.radius, style: .circular) }
     private var navigationAnimation: Animation { .easeInOut(duration: reduceMotion ? 0.15 : 0.24) }
-    private var composerDockAnimation: Animation {
-        reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.44, dampingFraction: 0.86)
-    }
     private var conversationTransition: AnyTransition {
         reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8))
     }
@@ -38,37 +34,16 @@ struct AgentView: View {
     private var emptyRevealID: Int {
         (model.runtime?.windowPresentationRevision ?? 0) &* 10_000 &+ (model.runtime?.newConversationRevision ?? 0)
     }
-    private var emptyComposerBottomOffset: CGFloat {
-        let composerCardHeight = max(AgentLayout.singleLineComposerHeight, composerHeight - AgentLayout.composerBottomPadding)
-        let heroHeight = AgentLayout.emptyGreetingHeight + AgentLayout.emptyGreetingGap + composerCardHeight
-        let targetBottom = stageHeight * 0.52 - heroHeight * 0.5
-        let maxOffset = max(
-            0,
-            stageHeight - AgentLayout.headerHeight - composerHeight - AgentLayout.emptyGreetingGap - AgentLayout.emptyGreetingHeight
-        )
-        return min(maxOffset, max(0, targetBottom - AgentLayout.composerBottomPadding))
-    }
-
     private var mainStage: some View {
         ZStack(alignment: .bottom) {
-            if isEmptyConversation {
-                EmptyComposerDitherBackdrop(
-                    composerHeight: composerHeight,
-                    composerBottomOffset: emptyComposerBottomOffset,
-                    revealID: emptyRevealID
-                )
-                    .transition(.opacity)
-            }
             ZStack {
                 if isEmptyConversation {
                     AgentGreeting(revealID: emptyRevealID)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipped()
                         .padding(.top, AgentLayout.headerHeight)
-                        .padding(.bottom, emptyComposerBottomOffset + composerHeight + AgentLayout.emptyGreetingGap)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                        .animation(
-                            ComposerMorphMotion.heightAnimation(reduceMotion: reduceMotion),
-                            value: composerHeight
-                        )
+                        .padding(.bottom, composerHeight)
+                        .background(EmptyComposerDitherBackdrop(composerHeight: composerHeight, revealID: emptyRevealID))
                         .background(WindowDragArea())
                         .transition(conversationTransition).zIndex(1)
                 } else {
@@ -93,7 +68,6 @@ struct AgentView: View {
             }
             Composer(model: model,
                      showingReasoningMenu: $showingReasoningMenu,
-                     spaceBelow: isEmptyConversation ? emptyComposerBottomOffset : 0,
                      compactState: composerCompact)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                     guard !composerCompact.isCompact else { return }
@@ -101,20 +75,12 @@ struct AgentView: View {
                         composerHeight = height
                     }
                 }
-                .padding(.bottom, isEmptyConversation ? emptyComposerBottomOffset : 0)
-                .animation(composerDockAnimation, value: isEmptyConversation)
                 .animation(
                     ComposerMorphMotion.heightAnimation(reduceMotion: reduceMotion),
                     value: composerHeight
                 )
         }
         .clipShape(shape)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-            if height > 0, abs(stageHeight - height) > 0.5 {
-                stageHeight = height
-            }
-        }
-        .animation(navigationAnimation, value: isEmptyConversation)
     }
 
     var body: some View {

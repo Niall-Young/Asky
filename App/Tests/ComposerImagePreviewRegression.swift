@@ -38,7 +38,7 @@ extension ComposerModelRegression {
             var showing = false
             let host = NSHostingView(rootView: Composer(model: model,
                 showingReasoningMenu: Binding(get: { showing }, set: { showing = $0 }),
-                spaceBelow: 0, compactState: ComposerCompactState())
+                compactState: ComposerCompactState())
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 .background(SolidWindowPalette.windowBackground(scheme))
                 .environment(\.colorScheme, scheme))
@@ -159,11 +159,11 @@ extension ComposerModelRegression {
     static func checkImagePreview(app: AppModel, profile: ModelProfile, root: URL) async throws {
         typealias Metrics = ComposerCardMetrics
         let radius = Metrics.mediaCardCornerRadius
-        precondition(radius == 12 && radius + Metrics.mediaTrayInset == AgentLayout.composerCornerRadius)
+        precondition(radius == DSRadius.xl)
         precondition(radius == Metrics.closeBadgeDiameter / 2 + Metrics.closeBadgeInset)
         precondition(radius == Metrics.sourceBadgeCornerRadius + Metrics.sourceBadgeInset)
         precondition(radius == Metrics.countBadgeCornerRadius + Metrics.countBadgeInset)
-        precondition(Metrics.innerCornerRadius == 16)
+        precondition(Metrics.innerCornerRadius + Metrics.outerPadding == AgentLayout.composerCornerRadius)
         precondition(Metrics.extraComposerHeight(quoteCount: 0, mediaCount: 1) == 88)
         precondition(Metrics.extraComposerHeight(quoteCount: 1, mediaCount: 1) == 154)
         precondition(Metrics.extraComposerHeight(quoteCount: 0, mediaCount: 1, queuedFollowUpCount: 1) == 154)
@@ -221,7 +221,7 @@ extension ComposerModelRegression {
             window.model = model
             window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
             let host = NSHostingView(rootView: Composer(model: model, showingReasoningMenu: .constant(false),
-                spaceBelow: 0, compactState: ComposerCompactState())
+                compactState: ComposerCompactState())
                 .frame(width: 560, height: 210, alignment: .bottom)
                 .background(SolidWindowPalette.windowBackground(scheme))
                 .environment(\.colorScheme, scheme))

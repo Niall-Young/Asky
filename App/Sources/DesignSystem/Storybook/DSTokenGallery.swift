@@ -80,7 +80,7 @@ struct DSTokenGallery: View {
     private static let widths = [DSBorderWidth.none, DSBorderWidth.hairline, DSBorderWidth.thin,
                                  DSBorderWidth.regular, DSBorderWidth.focus]
     private static let radii = [DSRadius.none, DSRadius.xs, DSRadius.sm, DSRadius.md, DSRadius.lg,
-                                DSRadius.xl, DSRadius.xxl, DSRadius.windowSettings, DSRadius.windowAgent]
+                                DSRadius.xl, DSRadius.xxl, DSRadius.window]
     @Environment(\.self) private var environment
 
     var body: some View {

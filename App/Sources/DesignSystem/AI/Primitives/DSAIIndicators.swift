@@ -12,7 +12,7 @@ struct DSAISideButton<Icon: View>: View {
             icon()
                 .frame(width: DSAISizing.tool, height: DSAISizing.tool)
         }
-        .buttonStyle(AgentIconButtonStyle())
+        .buttonStyle(AgentIconButtonStyle(isActive: isActive))
         .foregroundStyle(isActive ? ThemeColor.kText : ThemeColor("iconSubtlest"))
         .accessibilityLabel(label)
         .help(label)

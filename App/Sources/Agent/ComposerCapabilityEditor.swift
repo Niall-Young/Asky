@@ -122,6 +122,14 @@ extension ComposerTextView {
                   range.fits(in: storage.length) else { continue }
             let glyph = layoutManager.glyphIndexForCharacter(at: range.location)
             guard glyph < layoutManager.numberOfGlyphs else { continue }
+            if isCompact, let textContainer {
+                let visible = layoutManager.glyphRange(for: textContainer)
+                let truncated = layoutManager.truncatedGlyphRange(inLineFragmentForGlyphAt: 0)
+                view.isHidden = !NSLocationInRange(glyph, visible) || NSLocationInRange(glyph, truncated)
+                if view.isHidden { continue }
+            } else {
+                view.isHidden = false
+            }
             let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
             let point = layoutManager.location(forGlyphAt: glyph)
             let target = NSRect(x: round(textContainerOrigin.x + line.minX + point.x + 2),

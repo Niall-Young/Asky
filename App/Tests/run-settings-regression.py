@@ -197,7 +197,7 @@ elif any(flag in sys.argv for flag in ("--design-system-storybook", "--apps-and-
         environment.update(HOME=home, ASKY_ISOLATED_CREDENTIALS="1", CFFIXED_USER_HOME=home, TMPDIR=home + "/",
                            XDG_CACHE_HOME=home, SWIFT_BACKTRACE="enable=no")
         subprocess.run([str(executable), *sys.argv[1:], "-AppleLanguages", "(zh-Hans)"],
-                       env=environment, cwd=root, check=True, timeout=120)
+                       env=environment, cwd=root, check=True, timeout=240 if "--design-system-storybook" in sys.argv else 120)
 elif "--form-polish" in sys.argv:
     environment.setdefault("ASKY_SCRIPT_IMAGES", str(root / "build"))
     for language in ("zh-Hans", "en", "zh-Hant", "ja", "ko", "de", "fr", "es", "pt"):

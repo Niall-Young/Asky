@@ -29,7 +29,7 @@ enum DSLauncherSizing {
 }
 
 extension DSRadius {
-    static let launcherWindow: CGFloat = 24
+    static let launcherWindow = DSRadius.window
     static let launcherRow = md
 }
 
