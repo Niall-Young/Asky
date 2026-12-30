@@ -1,8 +1,14 @@
 {
   "images": [
     {
-      "filename": "icon.svg",
-      "idiom": "universal"
+      "filename": "icon.png",
+      "idiom": "mac",
+      "scale": "1x"
+    },
+    {
+      "filename": "icon@2x.png",
+      "idiom": "mac",
+      "scale": "2x"
     }
   ],
   "info": {
@@ -10,7 +16,6 @@
     "version": 1
   },
   "properties": {
-    "preserves-vector-representation": true,
     "template-rendering-intent": "original"
   }
 }

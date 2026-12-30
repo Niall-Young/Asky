@@ -58,7 +58,7 @@ struct LauncherFunctionIcon: View {
         let symbol: String
         let background: Color
         let gradientEnd: Color?
-        /// Settings header exports include the white canvas outside the tile.
+        /// Keep settings page artwork inside the command tile’s corner radius.
         let clipsAssetToTile: Bool
         let needsDarkSurfaceRim: Bool
 
@@ -225,8 +225,8 @@ struct LauncherFunctionIcon: View {
         static func quicklinkIcon(_ symbol: String?) -> Self {
             // Match the purple gradient in Launcher-quickLinks without its search badge.
             Kind(nil, QuicklinkIconCatalog.resolve(symbol),
-                 Color(.sRGB, red: 152 / 255, green: 110 / 255, blue: 1, opacity: 1),
-                 gradientEnd: Color(.sRGB, red: 105 / 255, green: 60 / 255, blue: 230 / 255, opacity: 1))
+                 Color(.sRGB, red: 153 / 255, green: 116 / 255, blue: 251 / 255, opacity: 1),
+                 gradientEnd: Color(.sRGB, red: 69 / 255, green: 46 / 255, blue: 125 / 255, opacity: 1))
         }
 
         static func windowRoom(_ symbol: String = WindowRoom.defaultIconSymbol) -> Self {
@@ -291,7 +291,10 @@ struct LauncherFunctionIcon: View {
                 ZStack {
                     let tile = LauncherIconClip(radius: LauncherIconTile.toolCornerRadius)
                     if let end = kind.gradientEnd {
-                        tile.fill(LinearGradient(colors: [kind.background, end], startPoint: .top, endPoint: .bottom))
+                        // Launcher-quickLinks has a diagonal gradient extending beyond its 48 pt canvas.
+                        tile.fill(LinearGradient(colors: [kind.background, end],
+                                                 startPoint: UnitPoint(x: 0.311083, y: -0.098229),
+                                                 endPoint: UnitPoint(x: 0.688917, y: 1.098229)))
                     } else {
                         tile.fill(kind.background)
                     }
