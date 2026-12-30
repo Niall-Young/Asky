@@ -34,7 +34,17 @@ public final class TerminalRunner: Sendable {
                 return versions.sorted { $0.compare($1, options: .numeric) == .orderedDescending }
                     .map { home + root + "/" + $0 + (root.contains("fnm") ? "/installation/bin" : "/bin") }
             }
-        let paths = loginDirectories + nodeBins + inherited + [
+        // Explicit PATH entries stay authoritative when version-managed bins are available,
+        // except for the two global package-manager directories also present in the fallback
+        // list below. Those are deliberately demoted so a stale global CLI cannot shadow the
+        // version-managed one. Without any version manager the inherited order is left intact.
+        let globalInstallDirectories: Set<String> = ["/opt/homebrew/bin", "/usr/local/bin"]
+        func normalizedDirectory(_ directory: String) -> String {
+            directory.count > 1 && directory.hasSuffix("/") ? String(directory.dropLast()) : directory
+        }
+        let inherited = nodeBins.isEmpty ? inherited
+            : inherited.filter { !globalInstallDirectories.contains(normalizedDirectory($0)) }
+        let paths = loginDirectories + inherited + nodeBins + [
             home + "/.local/bin", home + "/go/bin", home + "/.opencode/bin", home + "/.bun/bin",
             home + "/.npm-global/bin", "/opt/homebrew/bin", "/usr/local/bin",
             "/Applications/Codex.app/Contents/Resources", "/Applications/ChatGPT.app/Contents/Resources",
