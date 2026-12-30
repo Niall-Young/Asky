@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import Contracts
 import LocalStore
+import os
 @testable import ToolService
 
 @Suite struct AICapabilityTests {
@@ -150,6 +151,40 @@ import LocalStore
         let paths = await LocalAIProcess.probeLoginPath(shell: "/bin/zsh", environment: ["ZDOTDIR": root.path, "HOME": root.path])
         #expect(paths.isEmpty)
         #expect(start.duration(to: .now) < .seconds(5))
+    }
+
+    @Test func loginPathAllowsSlowStartupWithinExtendedBudget() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try "/bin/sleep 2; export PATH=\"/delayed/bin:/usr/bin:/bin\"".write(
+            to: root.appending(path: ".zshrc"), atomically: true, encoding: .utf8)
+        let env = ["HOME": root.path, "ZDOTDIR": root.path, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]
+        let start = ContinuousClock.now
+        let paths = await LocalAIProcess.probeLoginPath(shell: "/bin/zsh", environment: env)
+        let elapsed = start.duration(to: .now)
+        #expect(paths.first == "/delayed/bin")
+        #expect(paths.contains("/usr/bin"))
+        #expect(elapsed >= .seconds(2) && elapsed < .seconds(5))
+    }
+
+    @Test func explicitProcessEnvironmentPathOverridesComputedSearchPath() throws {
+        let process = try LocalAIProcess(URL(filePath: "/bin/sh"), timeout: 5,
+                                         cancelled: OSAllocatedUnfairLock(initialState: false))
+        defer { process.cleanup() }
+        let output = try process.capture(["-c", #"printf '%s' "$PATH""#],
+                                         environment: ["PATH": "/explicit/bin:/usr/bin"])
+        #expect(String(decoding: output, as: UTF8.self) == "/explicit/bin:/usr/bin")
+    }
+
+    @Test func concurrentLoginPathWaitersShareOneDeduplicatedSearchPath() async {
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<12 { group.addTask { await LocalAIProcess.loadLoginPath.value } }
+        }
+        let merged = LocalAIProcess.searchPath
+        #expect(Set(merged).count == merged.count)
+        #expect(merged.allSatisfy { $0.hasPrefix("/") })
+        #expect(merged.contains("/opt/homebrew/bin"))
     }
 
     @Test func skillRunUsesEnabledNamesAndSkillRelativeScripts() async throws {

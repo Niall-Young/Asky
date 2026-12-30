@@ -7,7 +7,7 @@ import DirectActions
 /// never reads its stdin or ignores SIGTERM. Callers opting into stderr must drain it and scrub diagnostics.
 package final class LocalAIProcess {
     // Interactive login reads .zshrc as well as the profile. Ignore banners and logout output.
-    static let loadLoginPath = Task.detached(priority: .utility) {
+    package static let loadLoginPath = Task.detached(priority: .utility) {
         let shell = ProcessInfo.processInfo.environment["SHELL"] ?? ""
         let paths = await probeLoginPath(shell: shell.hasPrefix("/") ? shell : "/bin/zsh")
         TerminalRunner.loginDirectories.withLock { $0 = paths }
@@ -17,7 +17,7 @@ package final class LocalAIProcess {
         let bash = shell.hasSuffix("/bash") ? #"if [ -r "$HOME/.bashrc" ]; then . "$HOME/.bashrc"; fi; "# : ""
         let command = bash + #"/usr/bin/printf '\0'; /usr/bin/printenv PATH; /usr/bin/printf '\0'"#
         guard let result = try? await PluginProcess.command(shell, ["-ilc", command],
-            cwd: FileManager.default.homeDirectoryForCurrentUser, seconds: 1.5, environment: environment),
+            cwd: FileManager.default.homeDirectoryForCurrentUser, seconds: 3, environment: environment),
             result.exitCode == 0 else { return [] }
         let fields = result.stdout.components(separatedBy: "\0")
         guard fields.count >= 3 else { return [] }
