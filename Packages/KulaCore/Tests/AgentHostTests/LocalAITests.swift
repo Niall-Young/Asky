@@ -115,7 +115,7 @@ struct LocalAITests {
         import os
         if 'status' in sys.argv:emit({'loggedIn':True})
         elif '--list-models' in sys.argv:print('test - Cursor')
-        elif '--version' in sys.argv:print('2.0.1')
+        elif '--version' in sys.argv:print('opencode v2.0.1')
         elif 'models' in sys.argv:print('vendor/model')
         elif 'run' in sys.argv:
             conf=json.loads(os.environ['OPENCODE_CONFIG_CONTENT'])

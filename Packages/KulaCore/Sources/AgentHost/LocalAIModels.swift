@@ -86,7 +86,8 @@ extension LocalAIClient {
             case .opencode:
                 let env = Self.openCodeEnvironment
                 let version = try cli.capture(["--version"], environment: env)
-                guard let major = Int(String(decoding: version, as: UTF8.self).prefix(while: \.isNumber)),
+                let versionText = String(decoding: version, as: UTF8.self)
+                guard let major = Int(versionText.drop(while: { !$0.isNumber }).prefix(while: \.isNumber)),
                       major >= 2 else { throw LocalAIError.unavailable }
                 let list = try cli.capture(["models"], environment: env)
                 let models = String(decoding: list, as: UTF8.self).split(whereSeparator: \.isNewline).compactMap {
