@@ -20,6 +20,7 @@ enum DSColor {
     }
 
     enum Text {
+        static let launcherLabel = pair(0x515153, 0xc0c0c1)
         static let primary = ink(0.90), secondary = ink(0.70), tertiary = ink(0.60)
         static let quaternary = ink(0.50), disabled = ink(0.30)
         static let inverse = pair(0xffffff, 0x0e0f11)
@@ -34,6 +35,8 @@ enum DSColor {
 
     enum Border {
         static let keycap = neutral(0.19, 0.23), glassRim = pair(0xffffff, 0xffffff, 0.62, 0.22)
+        // Resolve the 1 pt Launcher rim independently of the glass and scroll compositing layers.
+        static let launcherField = pair(0xc7c7c7, 0x58585a)
         static let none = Color.clear, divider = pair(0xe6e6e8, 0x38383a)
         static let subtle = neutral(0.06, 0.08), `default` = neutral(0.14, 0.18), strong = neutral(0.25, 0.30)
         static let focus = Color(nsColor: NSColor(name: nil) { appearance in
@@ -89,5 +92,19 @@ enum DSColor {
         #if DEBUG
         static let ruler = pair(0xff008c, 0xff43bf)
         #endif
+    }
+}
+
+extension DSColor {
+    enum Launcher {
+        static let selected = ink(0.10), hover = ink(0.04)
+        static let divider = ink(0.08), answer = ink(0.08)
+        static let alias = pair(0x0e0f11, 0xffffff, 0.08, 0.10)
+        static let selectedAlias = pair(0x0e0f11, 0xffffff, 0.12, 0.14)
+
+        static func row(selected: Bool, hovered: Bool, enabled: Bool) -> Color {
+            guard enabled else { return .clear }
+            return selected ? self.selected : hovered ? hover : .clear
+        }
     }
 }

@@ -90,10 +90,9 @@ struct WindowRoomCaptureView: View {
                            cancel: model.closeForm, submit: { form.submit(model) }) {
             LauncherSingleColumn {
                 if form.needsAccessibility {
-                    LauncherField(L10n.text("需要辅助功能权限")) {
-                        SettingsButton(L10n.text("去授权"), isProminent: true) {
-                            PermissionAuthorizationWindow.shared.show(.accessibility, colorScheme: scheme)
-                        }
+                    DSLauncherPermissionRow(title: L10n.text("需要辅助功能权限"),
+                                            actionTitle: L10n.text("去授权"), prominent: true) {
+                        PermissionAuthorizationWindow.shared.show(.accessibility, colorScheme: scheme)
                     }
                 } else {
                     VStack(spacing: 10) {

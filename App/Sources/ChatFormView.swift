@@ -591,6 +591,8 @@ private struct ChatFormOverlayPickerField<Icon: View, Popover: View>: View {
     let popover: (FormPickerValueBox<String>, FormPickerOverlayController?) -> Popover
 
     @State private var anchorBox = ChatBubbleAnchorBox()
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dsGlassOverride) private var glassOverride
     @Environment(\.formPickerOverlay) private var pickerOverlay
 
     private var pickerID: String { "chat-form-picker-" + field.id }
@@ -617,17 +619,22 @@ private struct ChatFormOverlayPickerField<Icon: View, Popover: View>: View {
 
     private func togglePicker() {
         guard let anchor = anchorBox.swiftUIFrameInWindow() else { return }
-        let overlay = pickerOverlay
+        guard let overlay = pickerOverlay, let view = anchorBox.view else { return }
         let write = $value
-        let box = FormPickerValueBox(initial: value) { write.wrappedValue = $0 }
-        overlay?.toggle(
-            id: pickerID,
-            anchor: anchor,
-            preferredSize: preferredSize,
-            content: {
+        let floating = overlay.shell.view != nil
+        let closesOnSelection = floating && field.type == .date
+        let box = FormPickerValueBox(initial: value) { [weak overlay] value in
+            write.wrappedValue = value
+            if closesOnSelection { overlay?.dismiss(animated: false) }
+        }
+        if floating {
+            overlay.togglePicker(id: pickerID, anchor: view, scheme: scheme, glassOverride: glassOverride,
+                                 preferredSize: preferredSize, content: popover(box, overlay))
+        } else {
+            overlay.toggle(id: pickerID, anchor: anchor, preferredSize: preferredSize) { [weak overlay, popover] in
                 AnyView(popover(box, overlay))
             }
-        )
+        }
     }
 }
 
@@ -679,7 +686,7 @@ struct ChatFormDateTimePopover: View {
     @Environment(\.formPickerOverlay) private var pickerOverlay
 
     static func preferredSize(for field: ChatForm.Field) -> CGSize {
-        CGSize(width: 248 + 12 + 1 + 12 + chatFormTimeColumnsWidth(for: field) + 28, height: 292)
+        CGSize(width: 248 + 12 + 1 + 12 + chatFormTimeColumnsWidth(for: field) + 28, height: ChatFormDatePopover.preferredSize.height)
     }
 
     private var normalizedTime: [Int] {
@@ -743,7 +750,7 @@ struct ChatFormDateTimeRangePopover: View {
     @Environment(\.formPickerOverlay) private var pickerOverlay
 
     static func preferredSize(for field: ChatForm.Field) -> CGSize {
-        CGSize(width: 248 + 12 + 1 + 12 + chatFormTimeColumnsWidth(for: field) + 28, height: 342)
+        CGSize(width: 248 + 12 + 1 + 12 + chatFormTimeColumnsWidth(for: field) + 28, height: ChatFormDatePopover.preferredSize.height + ChatFormRangeTabs.heightWithDivider)
     }
 
     private var currentRange: (startDate: Date, startTime: [Int], endDate: Date?, endTime: [Int]?) {
@@ -943,7 +950,8 @@ struct ChatFormDatePopover: View {
     @Binding var selection: Date
     @Environment(\.formPickerOverlay) private var pickerOverlay
 
-    static let preferredSize = CGSize(width: 276, height: 292)
+    // Match the intrinsic six-week grid on the very first placement, before measurement.
+    static let preferredSize = CGSize(width: 276, height: 308)
 
     var body: some View {
         let _ = pickerOverlay?.revision
@@ -983,7 +991,7 @@ struct ChatFormDateRangePopover: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.formPickerOverlay) private var pickerOverlay
 
-    static let preferredSize = CGSize(width: 276, height: 342)
+    static let preferredSize = CGSize(width: 276, height: ChatFormDatePopover.preferredSize.height + ChatFormRangeTabs.heightWithDivider)
 
     private var currentRange: (start: Date, end: Date?) {
         if let parsed = field.dateRangeComponents(value) {
@@ -1171,7 +1179,7 @@ struct ChatFormTimeRangePopover: View {
         case 2: 204
         default: 248
         }
-        return CGSize(width: width, height: 288)
+        return CGSize(width: width, height: ChatFormTemporalPopover.preferredSize(for: field).height + ChatFormRangeTabs.heightWithDivider)
     }
 
     private var currentRange: (start: [Int], end: [Int]?) {
@@ -1347,6 +1355,9 @@ private func isEndTimeUnitDisabled(
 // MARK: - Range Start / End Switcher Header
 
 private struct ChatFormRangeTabs: View {
+    // The 30 pt pills, two 12 pt gaps, and the divider precede the full picker.
+    static let heightWithDivider: CGFloat = 30 + 12 + 1 + 12
+
     let startSummary: String
     let endSummary: String?
     var endPlaceholder: String = NSLocalizedString("选择结束时间", comment: "")

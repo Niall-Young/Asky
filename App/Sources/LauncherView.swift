@@ -36,11 +36,6 @@ struct LauncherView: View {
     private var maxShellHeight: CGFloat { presentation.maxShellHeight }
     @Environment(\.colorScheme) private var colorScheme
 
-    private var shellShape: RoundedRectangle {
-        // Preserve the same circular corners before and after results expand.
-        RoundedRectangle(cornerRadius: LauncherLayout.shellCornerRadius, style: .circular)
-    }
-
     private var inputHeight: CGFloat { LauncherLayout.inputHeight }
     private var staysExpanded: Bool { model.activeForm != nil || model.launcherWindowMode == .expanded || model.isWindowSearch || model.isMenuSearch }
     private var isEmptyRoot: Bool {
@@ -91,52 +86,34 @@ struct LauncherView: View {
 
     func withActions<Content: View>(_ content: Content) -> some View {
         let sessionID = presentation.sessionID
-        return content
-            .overlayPreferenceValue(LauncherMoreAnchorKey.self) { anchor in
-                GeometryReader { geometry in
-                    if presentation.isPresented, !presentation.isClipboard, let anchor {
-                        let rect = geometry[anchor]
-                        let availableHeight = max(32, rect.maxY - 12)
-                        let width = LauncherLayout.searchableActionsMenuWidth
-                        let actions = model.isActionsMenuPresented ? model.filteredSecondaryActions : []
-                        let height = LauncherMorphingActions.menuHeight(for: actions, availableHeight: availableHeight)
-                        let hitRect = CGRect(x: rect.maxX - width, y: geometry.size.height - rect.maxY,
-                                             width: width, height: height)
-                        let surfaceWidth = model.isActionsMenuPresented ? width : rect.width
-                        let surfaceHeight = model.isActionsMenuPresented ? height : rect.height
-                        LauncherMorphingActions(model: model, menuHeight: height, menuActions: actions)
-                            .frame(width: surfaceWidth, height: surfaceHeight, alignment: .bottomTrailing)
-                            .position(x: rect.maxX - surfaceWidth / 2, y: rect.maxY - surfaceHeight / 2)
-                            .onChange(of: hitRect, initial: true) { _, frame in
-                                guard presentation.isPresented, presentation.sessionID == sessionID else { return }
-                                model.actionsMenuFrame = frame
-                            }
-                    }
+        return content.launcherMenus(enabled: presentation.isPresented && !presentation.isClipboard,
+                                     presented: model.isActionsMenuPresented,
+                                     menuActions: { model.filteredSecondaryActions },
+                                     onMenuFrameChange: { frame in
+            guard presentation.isPresented, presentation.sessionID == sessionID else { return }
+            model.actionsMenuFrame = frame
+        }) { height, actions in
+            LauncherMorphingActions(model: model, menuHeight: height, menuActions: actions)
+        } appMenu: { anchor in
+            LauncherAppMenuOverlay(
+                anchor: anchor, isPresented: $model.isAppMenuPresented,
+                actions: .standard(app: model.app, beforeOpen: { model.onHide() }),
+                onWillOpen: {
+                    model.closeActionsMenu()
+                    model.typeMenu.close()
+                    model.tagMenu.close()
+                    model.calendarBrowser?.filter.close()
+                },
+                onMenuFrameChange: { frame in
+                    guard presentation.isPresented, presentation.sessionID == sessionID else { return }
+                    model.appMenuFrame = frame
                 }
-            }
-            .overlayPreferenceValue(LauncherAppMenuAnchorKey.self) { anchor in
-                if presentation.isPresented, !presentation.isClipboard, let anchor {
-                    LauncherAppMenuOverlay(
-                        anchor: anchor,
-                        isPresented: $model.isAppMenuPresented,
-                        actions: .standard(app: model.app, beforeOpen: { model.onHide() }),
-                        onWillOpen: {
-                            model.closeActionsMenu()
-                            model.typeMenu.close()
-                            model.tagMenu.close()
-                            model.calendarBrowser?.filter.close()
-                        },
-                        onMenuFrameChange: { frame in
-                            guard presentation.isPresented, presentation.sessionID == sessionID else { return }
-                            model.appMenuFrame = frame
-                        }
-                    )
-                }
-            }
+            )
+        }
     }
 
     private var searchShell: some View {
-        Group {
+        DSLauncherShell(height: activeShellHeight) {
             if let form = model.activeForm {
                 switch form {
                 case .calendar(let form): LauncherCalendarView(model: model, form: form).id(ObjectIdentifier(form))
@@ -161,13 +138,6 @@ struct LauncherView: View {
                 searchContent
             }
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: activeShellHeight, alignment: .top)
-        .foregroundStyle(ThemeColor.kText.color(for: colorScheme))
-        .contentShape(shellShape)
-        .clipShape(shellShape)
-        .windowSurfaceBackground(in: shellShape)
-        .contentShape(shellShape)
         .onChange(of: model.status) { _, status in
             if status == nil { presentation.statusHeight = 0 }
         }
@@ -189,7 +159,7 @@ struct LauncherView: View {
 
     private var searchContent: some View {
         VStack(spacing: 0) {
-            HStack(spacing: LauncherLayout.iconSpacing) {
+            DSLauncherCommandBar {
                 if model.showsBackButton {
                     LauncherBackButton(action: model.navigateBack)
                 } else if model.showsScopeIcon {
@@ -198,8 +168,9 @@ struct LauncherView: View {
                         .allowsHitTesting(false)
                         .accessibilityLabel(scopeAccessibilityLabel)
                 } else {
-                    searchIcon
+                    DSLauncherMark()
                 }
+            } input: {
                 LauncherSearchField(
                     text: Binding(get: { model.inputText }, set: { model.inputText = $0 }),
                     fontSize: LauncherLayout.inputFontSize,
@@ -219,8 +190,7 @@ struct LauncherView: View {
                         onSearchFieldCreated(field)
                     }
                 )
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity)
+            } trailing: {
                 if model.scriptActivity.isSlow { ProgressView().controlSize(.small) }
                 if model.showsFileTypeFilter {
                     LauncherTypeButton(type: model.fileType.typeLabel, isPresented: model.typeMenu.isPresented,
@@ -231,8 +201,6 @@ struct LauncherView: View {
                         shortcut: model.actionPreferences.shortcut(.typeFilter).label, toggle: model.toggleTagMenu)
                 }
             }
-            .padding(.horizontal, GlassWindowLayout.contentInset)
-            .frame(height: inputHeight)
             .background(WindowSnapDragArea(placement: .launcher))
             .contentShape(Rectangle())
             .zIndex(1)
@@ -324,8 +292,7 @@ struct LauncherView: View {
                     }
             } else if model.isSearching, model.results.isEmpty, model.showsBackButton,
                       model.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                ProgressView().controlSize(.small)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                DSLauncherContentState.loading
             } else if presentation.hasExpanded || !model.results.isEmpty {
                 LauncherResultListView(model: model, maxHeight: maxShellHeight - inputHeight - presentation.statusHeight)
             }
@@ -342,16 +309,6 @@ struct LauncherView: View {
                     }
             }
         }
-    }
-
-    private var searchIcon: some View {
-        Image("AskyLauncherMark")
-            .resizable()
-            .frame(width: LauncherLayout.searchIconSize, height: LauncherLayout.searchIconSize)
-            .foregroundStyle(ThemeColor.kIconSubtle.color(for: colorScheme))
-            .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
     }
 
     @ViewBuilder private var commandIcon: some View {

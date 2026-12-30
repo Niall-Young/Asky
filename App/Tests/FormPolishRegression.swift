@@ -880,7 +880,7 @@ extension ScriptCommandsRegression {
         let names = [L10n.text("解释器"), L10n.text("输出模式")]
         for (title, trigger) in zip(names, triggers) {
             let label = frame("launcher-editor-label-\(title)", window)
-            precondition(label.minX == trigger.minX && abs(trigger.minY - label.maxY - 8) <= 1)
+            precondition(label.minX == trigger.minX && abs(trigger.minY - label.maxY - DSLauncherSizing.labelGap) <= 1)
         }
         let nameField = descendants(NSTextField.self, in: root).first { $0.stringValue == form.draft.title }!
         let name = fieldEdges(nameField, in: root, image: normal)
@@ -891,7 +891,7 @@ extension ScriptCommandsRegression {
         precondition(title.minY == label.minY, "\(title) vs \(label)")
         let editor = form.editor!.enclosingScrollView!
         let code = editor.convert(editor.bounds, to: root)
-        precondition(code.height == 330 && code.maxX < viewport.midX)
+        precondition(code.height == 328 && code.maxX < viewport.midX)
         var result = [NSBitmapImageRep]()
         let clear = try compositedSnapshot(window)
         for offset in [0, floor(overflow / 2), overflow] {
@@ -1109,7 +1109,7 @@ extension ScriptCommandsRegression {
             let title = frame("script-code-title", launcher)
             precondition(viewport.width == LauncherLayout.toolbarWidth && argument.enclosingScrollView === scroll)
             precondition(title.maxX < viewport.midX && code.minY > title.maxY && code.maxX < viewport.midX)
-            precondition(code.height == 330 && code.maxY == viewport.maxY - 64 && code.minY == viewport.minY + 86, "\(code) \(viewport)")
+            precondition(code.height == 328 && code.maxY == viewport.maxY - 64 && code.minY == viewport.minY + 88, "\(code) \(viewport)")
             let inputs = descendants(NSTextField.self, in: root).filter(\.isEditable)
             precondition(inputs.count == 5 && inputs.allSatisfy { $0.enclosingScrollView === scroll })
             let top = try await snapshot(launcher)

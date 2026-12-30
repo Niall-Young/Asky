@@ -182,10 +182,10 @@ struct ScrollViewportMetrics: Equatable, Sendable {
     init() {}
 
     init(_ geometry: GeometryProxy, header: CGFloat = 0, footer: CGFloat = 0,
-         fadeEnd: CGFloat = ScrollEdgeFade.footerClearFraction, compact: Bool = false) {
+         fadeEnd: CGFloat = ScrollEdgeFade.footerClearFraction, compact: Bool = false, fadesBottom: Bool = true) {
         frame = geometry.frame(in: .scrollView)
         fade = ScrollEdgeFade(frame: frame, viewport: geometry.bounds(of: .scrollView)?.height ?? 0,
-                              header: header, footer: footer, fadeEnd: fadeEnd, compact: compact)
+                              header: header, footer: footer, fadeEnd: fadeEnd, compact: compact, fadesBottom: fadesBottom)
     }
 }
 

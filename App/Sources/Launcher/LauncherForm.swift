@@ -174,7 +174,7 @@ struct LauncherFormLayout<Content: View>: View {
             .zIndex(1)
         }
         .background(ChatBubbleAnchorReader(box: picker.shell).allowsHitTesting(false))
-        .modifier(FormPickerOverlayPresentation(controller: picker, footerHeight: LauncherLayout.actionBarHeight))
+        .onDisappear { picker.dismiss(animated: false) }
         .environment(\.formPickerOverlay, picker)
     }
 }
@@ -222,37 +222,7 @@ struct LauncherEditorScrollView<Content: View>: View {
     }
 }
 
-struct LauncherEditorColumns<Editor: View, Details: View>: View {
-    @ViewBuilder let editor: Editor
-    @ViewBuilder let details: Details
-
-    var body: some View {
-        GeometryReader { geometry in
-            let width = geometry.size.width
-            let columns = min(LauncherLayout.editorColumnsWidth, max(0, width - 2 * GlassWindowLayout.contentInset))
-            let column = max(0, (columns - 24) / 2)
-            LauncherEditorScrollView(width: width) {
-                VStack(alignment: .leading, spacing: 18) { details }
-                    .alignHorizontalFormLabels()
-                    .frame(width: column, alignment: .topLeading)
-                    .frame(width: columns, alignment: .trailing)
-            }
-            // Keep AppKit text and its chrome outside the moving clip view and both edge effects.
-            .overlay(alignment: .leading) {
-                VStack(alignment: .leading, spacing: 8) { editor }
-                    .alignHorizontalFormLabels()
-                    .frame(width: column, alignment: .topLeading)
-                    .frame(maxHeight: .infinity, alignment: .topLeading)
-                    .padding(.leading, (width - columns) / 2)
-            }
-        }
-        .toggleStyle(LauncherCheckboxStyle(usesTranslucentBorder: true))
-        .font(.system(size: 13))
-        .environment(\.settingsInputStyle, .translucent)
-        .environment(\.choiceMenuRows, .compact)
-        .padding(.vertical, LauncherLayout.editorVerticalInset)
-    }
-}
+typealias LauncherEditorColumns<Editor: View, Details: View> = DSLauncherEditorColumns<Editor, Details>
 
 struct LauncherMultilineEditor: View {
     @Binding var text: String
@@ -265,13 +235,12 @@ struct LauncherMultilineEditor: View {
     var styleRuns: Binding<[SnippetTextStyleRun]?>? = nil
     var onStyleStateChange: ((SnippetTextStyle) -> Void)? = nil
     var onAttach: ((NSTextView) -> Void)?
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(spacing: 0) {
             SettingsMultilineTextEditor(
                 text: $text, isFocused: $isFocused, placeholder: placeholder, accessibilityLabel: label,
-                scrollsContent: true, monospaced: monospaced, richText: richText, styleRuns: styleRuns,
+                scrollsContent: true, launcher: true, monospaced: monospaced, richText: richText, styleRuns: styleRuns,
                 onStyleStateChange: onStyleStateChange,
                 minHeight: 0, verticalInset: 8,
                 onAttach: onAttach
@@ -286,7 +255,7 @@ struct LauncherMultilineEditor: View {
             }
         }
         .frame(maxWidth: .infinity, minHeight: 100, maxHeight: .infinity)
-        .settingsInputChrome(scheme: scheme, focused: isFocused)
+        .fieldChrome(.launcher, focused: isFocused, hovered: false)
     }
 }
 
@@ -295,14 +264,11 @@ struct LauncherSelectGroup<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let title, !title.isEmpty {
-                Text(title).font(.system(size: 13)).frame(minHeight: 18)
-                    .accessibilityIdentifier("launcher-editor-label-\(title)")
-            }
+        if let title {
+            LauncherField(title) { content }
+        } else {
             content
         }
-        .modifier(FormValueColumn())
     }
 }
 
@@ -327,13 +293,9 @@ struct LauncherSelectField<Value: Hashable>: View {
 }
 
 extension View {
-    func launcherSelectSurface(scheme: ColorScheme, focused: Bool) -> some View {
+    func launcherSelectSurface(focused: Bool) -> some View {
         frame(maxWidth: .infinity, alignment: .leading)
-            .settingsInputSurface(scheme: scheme, focused: focused)
-            .environment(\.settingsInputStyle, .translucent)
-            .environment(\.settingsInputHeight, 32)
-            .environment(\.settingsInputCornerRadius, 10)
-            .contentShape(Rectangle())
+            .launcherFieldSurface(focused: focused)
     }
 }
 
@@ -342,7 +304,6 @@ struct LauncherSelectLabel: View {
     let image: NSImage?
     let focused: Bool
     let expanded: Bool
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         HStack(spacing: 4) {
@@ -350,13 +311,12 @@ struct LauncherSelectLabel: View {
                 Image(nsImage: image).resizable().scaledToFit().frame(width: 16, height: 16)
             }
             Text(verbatim: title)
-                .font(.system(size: 14)).foregroundStyle(ThemeColor.kText)
                 .lineLimit(1).truncationMode(.middle)
-                .singleLineInputOpticalCenter()
+                .launcherEditorText()
                 .frame(maxWidth: .infinity, alignment: .leading)
             SelectChevron(expanded: expanded).foregroundStyle(ThemeColor.kIconSubtle)
         }
-        .launcherSelectSurface(scheme: scheme, focused: focused || expanded)
+        .launcherSelectSurface(focused: focused || expanded)
     }
 }
 
@@ -367,18 +327,14 @@ struct LauncherEditorField<Field: Hashable>: View {
     let focus: FocusState<Field?>.Binding
     let index: Field
     var trailingAction: AnyView?
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).frame(minHeight: 18)
-                .accessibilityIdentifier("launcher-editor-label-\(title)")
-            let input = TextField(title, text: $text, prompt: Text(prompt).foregroundStyle(ThemeColor.kTextSubtlest))
+        LauncherField(title) {
+            let input = TextField(title, text: $text, prompt: Text(prompt).foregroundStyle(DSColor.Text.quaternary))
                 .labelsHidden()
                 .textFieldStyle(.plain)
-                .font(.system(size: 14))
                 .focused(focus, equals: index)
-                .singleLineInputOpticalCenter()
+                .launcherEditorText()
                 .accessibilityLabel(title)
             if let trailingAction {
                 HStack(spacing: 8) {
@@ -386,10 +342,9 @@ struct LauncherEditorField<Field: Hashable>: View {
                     Rectangle().fill(ThemeColor.kBorder).frame(width: 1, height: 18)
                     trailingAction
                 }
-                .padding(.leading, 4)
-                .settingsInputSurface(scheme: scheme, focused: focus.wrappedValue == index, horizontalPadding: 8)
+                .launcherFieldSurface(focused: focus.wrappedValue == index)
             } else {
-                input.settingsInputSurface(scheme: scheme, focused: focus.wrappedValue == index)
+                input.launcherFieldSurface(focused: focus.wrappedValue == index)
             }
         }
         .contentShape(Rectangle())

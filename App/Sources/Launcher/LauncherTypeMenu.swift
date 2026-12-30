@@ -35,12 +35,12 @@ enum LauncherTypeLabel: String {
         }
     }
 
-    var label: some View {
+    @MainActor var label: some View {
         HStack(spacing: 8) {
             icon.frame(width: 16, height: 16).accessibilityHidden(true)
             Text(title).lineLimit(1)
         }
-        .font(.system(size: 14, weight: .medium))
+        .font(DSLauncherType.option.font)
     }
 }
 
@@ -198,9 +198,9 @@ struct LauncherTypeMenuOverlay<Option: LauncherTypeOption>: View {
             let rows = menu.matches
             let divided = rows.count > 1 && rows.first?.typeLabel == .all
             let dividerHeight = divided ? SettingsChoiceLayout.dividerHeight + 16 : 0
-            let height = CGFloat(max(1, rows.count)) * 36 + dividerHeight + 2 * SettingsChoiceLayout.dividerInset
+            let height = CGFloat(max(1, rows.count)) * DSLauncherSizing.option + dividerHeight + 2 * SettingsChoiceLayout.dividerInset
             let headerHeight = SettingsChoiceLayout.searchHeaderTotalHeight
-            let listHeight = min(height, max(36, geometry.size.height - rect.minY - headerHeight - SettingsChoiceLayout.edgeMargin))
+            let listHeight = min(height, max(DSLauncherSizing.option, geometry.size.height - rect.minY - headerHeight - SettingsChoiceLayout.edgeMargin))
             let size = CGSize(width: max(188, rect.width), height: listHeight + headerHeight)
             if menu.isPresented {
                 Color.clear.contentShape(Rectangle()).onTapGesture { menu.close() }
@@ -230,7 +230,7 @@ struct LauncherTypeMenuOverlay<Option: LauncherTypeOption>: View {
                         if rows.isEmpty {
                             Text(L10n.text("没有匹配的类型", table: .launcher))
                                 .foregroundStyle(ThemeColor.kTextSubtle)
-                                .frame(height: 36)
+                                .frame(height: DSLauncherSizing.option)
                         }
                         ForEach(Array(rows.enumerated()), id: \.element) { index, option in
                             row(option)
@@ -260,7 +260,7 @@ struct LauncherTypeMenuOverlay<Option: LauncherTypeOption>: View {
             option.typeLabel.label
                 .padding(.horizontal, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(height: 36)
+                .frame(height: DSLauncherSizing.option)
                 .background(menu.highlighted == option ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
                             in: RoundedRectangle(cornerRadius: 10))
                 .contentShape(Rectangle())

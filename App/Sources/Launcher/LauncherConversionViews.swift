@@ -4,7 +4,7 @@ import Theme
 
 /// The pair occupies one selectable result. Keep the two values equidistant from the divider.
 struct AnswerPairView: View {
-    static let valueFont = DINish.bold(36)
+    static let valueFont = DSLauncherType.answerFont
     let model: LauncherModel
     let selected: Bool
     var hovered = false
@@ -12,7 +12,6 @@ struct AnswerPairView: View {
 
     var body: some View {
         let grouping = model.useNumberGroupingSeparator
-        let shape = RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius)
         Group {
             if let timestamp = model.timestampConversion {
                 let unix = L10n.text("Unix 时间戳", table: .launcher)
@@ -42,12 +41,6 @@ struct AnswerPairView: View {
                      detail: zone.target.badgeText)
             }
         }
-        .frame(height: LauncherLayout.answerCardHeight)
-        .background {
-            shape.fill(ThemeColor.kBackgroundNeutralHover).opacity(selected ? 1 : hovered ? 0.72 : 0.5)
-        }
-        .contentShape(shape)
-        .padding(.bottom, 6)
     }
 
     private func currencyValue(_ amount: String, code: String) -> String {
@@ -64,26 +57,9 @@ struct AnswerPairView: View {
 
     private func pair(source: String, sourceLabel: String, target: String, targetLabel: String,
                       detail: String? = nil, isCalculation: Bool = false) -> some View {
-        HStack(spacing: 0) {
-            column(value: source, label: sourceLabel, isExpression: isCalculation)
-            VStack(spacing: 6) {
-                Rectangle().fill(ThemeColor.kBorder).frame(width: 1)
-                Image(mingCute: "arrow.up", size: 16)
-                    .rotationEffect(.degrees(90))
-                    .foregroundStyle(ThemeColor.kText)
-                if let detail, !detail.isEmpty {
-                    Text(detail)
-                        .font(.system(size: 11))
-                        .monospacedDigit()
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-                Rectangle().fill(ThemeColor.kBorder).frame(width: 1)
-            }
-            .frame(width: isCalculation || model.timestampConversion != nil ? 32 : 120)
-            column(value: target, label: targetLabel)
-        }
+        DSLauncherAnswerPair(source: source, sourceLabel: sourceLabel, target: target, targetLabel: targetLabel,
+                             detail: detail, expression: isCalculation ? Self.formattedExpression(source, in: colorScheme) : nil,
+                             compact: isCalculation || model.timestampConversion != nil, selected: selected, hovered: hovered)
     }
 
     /// Only the preview uses mathematical glyphs. Editing, history and copying keep the input.
@@ -102,28 +78,5 @@ struct AnswerPairView: View {
             }
         }
         return text
-    }
-
-    private func column(value: String, label: String, isExpression: Bool = false) -> some View {
-        VStack(spacing: 0) {
-            (isExpression ? Text(Self.formattedExpression(value, in: colorScheme)) : Text(value))
-                .font(Font(Self.valueFont))
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .minimumScaleFactor(0.55)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .help(value)
-            Text(label)
-                .font(.system(size: 11, weight: .medium))
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-                .padding(.horizontal, 8)
-                .frame(height: 20)
-                .background(ThemeColor.kBorder, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-        }
-        .foregroundStyle(ThemeColor.kText)
-        .padding(.horizontal, 12)
-        .padding(.bottom, 12)
-        .frame(minWidth: 0, maxWidth: .infinity)
     }
 }

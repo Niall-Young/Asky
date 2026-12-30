@@ -3156,11 +3156,14 @@ _FADE_CONTRACTS = {
     },
     'Settings/Chrome/SettingsSidebar.swift': {'SettingsSidebar': (
         '.settingsScrollContent(fade:$fade,header:Self.headerInset)', '.scrollEdgeFade(fade)')},
-    'FadingScrollIndicator.swift': {'AskyScrollView': ('ScrollViewportMetrics($0)',)},
+    'FadingScrollIndicator.swift': {'AskyScrollView': ('ScrollViewportMetrics($0,fadesBottom:fadesBottom)', 'fadesBottom:Bool=true')},
+    'DesignSystem/Storybook/Storybook.swift': {'DSStorybook': ('AskyScrollView(fadesBottom:false){pages}',)},
     'Settings/Components/SettingsSearchField.swift': {'SearchResultsScrollView': ('ScrollViewportMetrics($0,compact:true)',)},
+    'DesignSystem/Launcher/DSLauncherForms.swift': {
+        'DSLauncherEditorColumns': ('LauncherEditorScrollView(width:width){', '.frame(width:columns,alignment:.trailing)',
+                                  '.overlay(alignment:.leading){VStack(alignment:.leading,spacing:DSLauncherSizing.labelGap){editor}'),
+    },
     'Launcher/LauncherForm.swift': {
-        'LauncherEditorColumns': ('LauncherEditorScrollView(width:width){', '.frame(width:columns,alignment:.trailing)',
-                                  '.overlay(alignment:.leading){VStack(alignment:.leading,spacing:8){editor}'),
         'LauncherEditorScrollView': (
             'LauncherScrollView(headerHeight:LauncherLayout.secondaryHeaderHeight,'
             'topInset:LauncherLayout.editorVerticalInset,footerHeight:LauncherLayout.actionBarHeight,'
@@ -3231,15 +3234,21 @@ def check_scroll_edge_fades(root: Path) -> list[str]:
                 'ScrollEdgeFade(frame:geometry.frame(in:.scrollView),viewport:geometry.bounds(of:.scrollView)?.height??0,'
                 'header:header,fadesBottom:header==0)' not in re.sub(r'\s+', '', code)):
             fail(0, 'Settings sidebar and detail must fade only under the header, with no bottom mask or blur.')
-        if name != 'Settings/Components/SettingsForm.swift' and re.search(r'\bfadesBottom\s*:\s*false\b', code):
-            fail(0, 'Only Settings may disable bottom fading.')
-        if name == 'ScrollEdgeBlur.swift' and re.sub(r'\s+', '', code).count('fadesBottom:Bool=true') != 2:
+        fade_checks = code
+        if name == 'DesignSystem/Storybook/Storybook.swift':
+            fade_checks = re.sub(r'AskyScrollView\(fadesBottom:\s*false\)\s*\{\s*pages\s*\}', '', code, count=1)
+        if name != 'Settings/Components/SettingsForm.swift' and re.search(r'\bfadesBottom\s*:\s*false\b', fade_checks):
+            fail(0, 'Only Settings and the footerless Storybook viewport may disable bottom fading.')
+        if name == 'ScrollEdgeBlur.swift' and re.sub(r'\s+', '', code).count('fadesBottom:Bool=true') != 3:
             fail(0, 'Keep bottom fading enabled by default for Launcher and other scrolling surfaces.')
         if name == 'ScrollEdgeBlur.swift' and not re.search(
                 r'funcscrollEdgeFade\([^{}]*\)[^{]*\{mask\{GeometryReader\{[^{}]*fade\.stops\([^{}]*\.padding\(\.leading,leadingInset\)\}\}'
                 r'\.overlay\{iffade\.blurSpec\.isActive\{ScrollEdgeBlurOverlay\(spec:fade\.blurSpec\)'
                 r'\.allowsHitTesting\(false\)\.padding\(\.leading,leadingInset\)', re.sub(r'\s+', '', code)):
             fail(0, 'Keep the shared gradient and noninteractive variable blur together before the thumb.')
+        if name == 'Launcher/LauncherForm.swift' and not re.search(
+                r'\btypealias\s+LauncherEditorColumns\s*<[^>]+>\s*=\s*DSLauncherEditorColumns\s*<', code):
+            fail(0, 'Launcher editors must use the shared DSLauncherEditorColumns viewport.')
         if name == 'AppKitScrollIndicator.swift' and not re.search(
                 r'installAskyScrollIndicator\([^)]*\)\.enableEdgeFade\(header:\s*header,\s*fadesBottom:\s*fadesBottom\)', code):
             fail(0, 'The native viewport must install its clip mask.')
@@ -3580,7 +3589,7 @@ def check_settings_tag_shapes(root: Path) -> list[str]:
 
 # Add only migrated directories, relative to App/Sources. Never exempt by file name.
 _DESIGN_SYSTEM_V2_PATHS: tuple[str, ...] = ()
-_DESIGN_SYSTEM_PATHS = ('DesignSystem/Components', 'DesignSystem/Blocks', 'DesignSystem/AI', 'DesignSystem/Storybook')
+_DESIGN_SYSTEM_PATHS = ('DesignSystem/Components', 'DesignSystem/Blocks', 'DesignSystem/Launcher', 'DesignSystem/AI', 'DesignSystem/Storybook')
 _DS_BANS = {
     'DSColor': r'\b(?:NS)?Color\s*(?:\.\s*init\s*)?\(\s*(?:(?:red|white|hue|(?:calibrated|device)\w*|srgbRed|hex)\s*:|\.(?:sRGB|displayP3)\b)'
                r'|\b(?:NS)?Color\s*\.\s*(?:black|white|primary|secondary|red|orange|yellow|green|blue|purple|pink|gray|accentColor)\b'

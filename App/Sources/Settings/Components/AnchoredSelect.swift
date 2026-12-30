@@ -10,6 +10,10 @@ enum ChoicePresentation {
 struct SelectBounds {
     let rect: CGRect
     let scale: CGFloat
+    private init(display: CGRect, scale: CGFloat) {
+        rect = display
+        self.scale = scale
+    }
 
     init(size: CGSize, topInset: CGFloat, scale: CGFloat = 1, visible: CGRect? = nil) {
         let margin = SettingsChoiceLayout.edgeMargin
@@ -27,10 +31,15 @@ struct SelectBounds {
         var visible = CGRect(x: insets.left, y: insets.top,
                              width: size.width - insets.left - insets.right,
                              height: size.height - insets.top - insets.bottom)
-        if let shell = form?.resolveSettingsMenuWindowPlacement()?.rect {
-            let top = LauncherLayout.secondaryHeaderHeight
-            visible = visible.intersection(CGRect(x: shell.minX, y: shell.minY + top, width: shell.width,
-                                                  height: max(0, shell.height - top - LauncherLayout.actionBarHeight)))
+        if form != nil, let window = content.window {
+            // Express the display in the same downward-pointing coordinates as the trigger.
+            let frame = window.convertToScreen(content.convert(content.bounds, to: nil))
+            let center = CGPoint(x: frame.minX + trigger.midX, y: frame.maxY - trigger.midY)
+            let screen = NSScreen.screens.first { $0.frame.contains(center) } ?? window.screen ?? NSScreen.main
+            let area = screen?.visibleFrame ?? frame
+            self.init(display: CGRect(x: area.minX - frame.minX, y: frame.maxY - area.maxY,
+                                      width: area.width, height: area.height), scale: window.backingScaleFactor)
+            return
         }
         if let window = content.window, window.isVisible {
             func local(_ screen: NSScreen) -> CGRect {

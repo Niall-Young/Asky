@@ -286,7 +286,7 @@ struct LauncherResultDetailView: View {
     }
 }
 
-private struct ContactPreview: View {
+struct ContactPreview: View {
     let title: String
     let contact: SearchResult.ContactDetails
 
@@ -311,7 +311,7 @@ private struct ContactPreview: View {
 
     var body: some View {
         let rows = self.rows
-        PreviewDetailPane(showsMetadata: !rows.isEmpty) {
+        DSLauncherPreviewStage(showsMetadata: !rows.isEmpty) {
             VStack(spacing: 10) {
                 ContactAvatar(title: title, thumbnail: contact.thumbnailImageData, size: 112)
                 Text(title)
@@ -324,7 +324,7 @@ private struct ContactPreview: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, GlassWindowLayout.contentInset)
         } metadata: {
-            PreviewInformation(rows: rows, labelWidth: 100)
+            DSLauncherMetadataTable(rows: rows, labelWidth: 100)
         }
     }
 }

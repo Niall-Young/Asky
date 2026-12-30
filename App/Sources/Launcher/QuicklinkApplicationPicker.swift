@@ -78,6 +78,7 @@ struct QuicklinkApplicationPicker: View {
     let form: QuicklinkForm
     @Environment(\.formPickerOverlay) private var overlay
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dsGlassOverride) private var glassOverride
     @State private var anchor = SettingsChoiceAnchorBox()
     @State private var focused = false
     @Environment(\.isEnabled) private var enabled
@@ -97,13 +98,12 @@ struct QuicklinkApplicationPicker: View {
             Button(action: toggle) {
                 HStack(spacing: 8) {
                     if let path { AliasTargetIcon(kind: "app", target: path, size: 18) }
-                    Text(name).fileNameLineLimit(1).singleLineInputOpticalCenter()
+                    Text(name).fileNameLineLimit(1).launcherEditorText()
                         .frame(maxWidth: .infinity, alignment: .leading)
                     SelectChevron(expanded: overlay?.expanded == true && isOpen)
                         .foregroundStyle(ThemeColor.kIconSubtle)
                 }
-                .font(.system(size: 14))
-                .launcherSelectSurface(scheme: scheme, focused: focused || isOpen)
+                .launcherSelectSurface(focused: focused || isOpen)
             }
             .buttonStyle(.pressless)
             .background(SettingsChoiceAnchorReader(
@@ -159,7 +159,7 @@ struct QuicklinkApplicationPicker: View {
             overlay?.dismiss(restoringKeyboardFocus: keyboard)
         }
         let menu = menu
-        overlay.showSelect(id: pickerID, anchor: view, height: LauncherLayout.searchableActionsMenuMaxHeight,
+        overlay.showSelect(id: pickerID, scheme: scheme, glassOverride: glassOverride, anchor: view, height: LauncherLayout.searchableActionsMenuMaxHeight,
                            minimum: SettingsChoiceLayout.searchHeaderTotalHeight + 52, returnFocus: view, onKeyDown: {
             menu.handleKey($0) { choose($0, true) }
         }) { [weak overlay, pickerID] token in
@@ -222,9 +222,9 @@ private struct QuicklinkApplicationList: View {
                     Image(mingCute: "checkmark", size: 12)
                 }
             }
-            .font(.system(size: 14, weight: .medium))
+            .font(DSLauncherType.option.font)
             .padding(.horizontal, 8)
-            .frame(height: 36)
+            .frame(height: DSLauncherSizing.option)
             .background(menu.highlighted == option.id ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
                         in: RoundedRectangle(cornerRadius: 10))
             .contentShape(Rectangle())

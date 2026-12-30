@@ -39,19 +39,7 @@ struct LauncherListGlyph: View {
     }
 }
 
-struct LauncherListDetail<ListContent: View, Detail: View>: View {
-    @ViewBuilder let list: ListContent
-    @ViewBuilder let detail: Detail
-
-    var body: some View {
-        HStack(spacing: 0) {
-            list.frame(width: 272)
-            Rectangle().fill(ThemeColor.kBorder).frame(width: 1)
-                .padding(.top, 12).padding(.bottom, LauncherLayout.actionBarHeight + 12)
-            detail
-        }
-    }
-}
+typealias LauncherListDetail<ListContent: View, Detail: View> = DSLauncherListDetail<ListContent, Detail>
 
 struct PluginList<Row: PluginListRow, Menu: View>: View {
     @Binding var selection: Int
@@ -70,18 +58,10 @@ struct PluginList<Row: PluginListRow, Menu: View>: View {
     var body: some View {
         ScrollViewReader { proxy in
             LauncherScrollView(footerHeight: LauncherLayout.actionBarHeight, origin: "plugin-list-origin") {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns),
-                          spacing: LauncherLayout.rowSpacing) {
+                DSLauncherGrid(columns: columns) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, item in
                         if columns == 1, let group = item.listGroup, index == 0 || rows[index - 1].listGroup != group {
-                            Text(group)
-                                .font(LauncherTypography.sectionHeader)
-                                .foregroundStyle(ThemeColor.kTextSubtle)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
-                                .padding(.top, 6)
-                                .padding(.bottom, 4)
-                                .frame(height: LauncherLayout.sectionHeaderHeight, alignment: .bottom)
+                            DSLauncherSectionHeader(title: group)
                         }
                         row(item, at: index).id(item.id)
                     }
@@ -112,22 +92,24 @@ struct PluginList<Row: PluginListRow, Menu: View>: View {
         let stacked = columns > 1 && item.listIcon != nil
         let boxSymbol = item.listIcon == nil ? iconBox?(item) : nil
         let layout = stacked ? AnyLayout(VStackLayout(spacing: 3))
-            : AnyLayout(HStackLayout(spacing: boxSymbol == nil ? nil : LauncherLayout.iconSpacing))
+            : AnyLayout(HStackLayout(spacing: 0))
         return layout {
             if let icon = item.listIcon {
                 Image(mingCute: icon.symbol, size: 16)
                     .frame(width: 16, height: 16)
                     .foregroundStyle(ThemeColor.kIcon)
                     .accessibilityHidden(true)
+                    .padding(.trailing, stacked ? 0 : DSLauncherSizing.iconGap)
             } else if let boxSymbol {
                 LauncherListGlyph(symbol: boxSymbol, failed: failed?(item) == true)
+                    .padding(.trailing, DSLauncherSizing.iconGap)
             }
             Text(item.listTitle)
                 .font(LauncherTypography.rowTitle)
                 .foregroundStyle(ThemeColor.kText)
                 .truncationMode(.middle)
             if let subtitle = subtitle?(item) ?? item.listSubtitle {
-                if !stacked { Spacer() }
+                if !stacked { Spacer(minLength: DSLauncherSizing.accessoryInset) }
                 Text(subtitle)
                     .font(LauncherTypography.rowSubtitle)
                     .truncationMode(.middle)
@@ -137,10 +119,8 @@ struct PluginList<Row: PluginListRow, Menu: View>: View {
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: stacked ? .center : .leading)
             .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
-            .frame(height: columns > 1 ? 70 : LauncherLayout.rowHeight)
-            .background(selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) :
-                            hoveredID == item.id ? AnyShapeStyle(ThemeColor.kBackgroundHover) : AnyShapeStyle(.clear),
-                        in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
+            .frame(height: columns > 1 ? DSLauncherSizing.gridRow : LauncherLayout.rowHeight)
+            .background { DSLauncherSelectionBackground(selected: selected, hovered: hoveredID == item.id) }
             .contentShape(Rectangle())
             .onHover { inside in
                 if inside { hoveredID = item.id } else if hoveredID == item.id { hoveredID = nil }

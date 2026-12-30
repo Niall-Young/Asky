@@ -321,10 +321,12 @@ class ScrollEdgeFadeTests(unittest.TestCase):
     def test_editor_and_shared_mask_are_both_required(self):
         name = 'Launcher/LauncherForm.swift'
         self.reject(name, 'LauncherScrollView(', 'ScrollView(')
-        self.reject(name, 'LauncherEditorScrollView(width: width) {', 'Group {')
+        self.reject(name, '= DSLauncherEditorColumns<', '= UnmaskedColumns<')
+        columns = 'DesignSystem/Launcher/DSLauncherForms.swift'
+        self.reject(columns, 'LauncherEditorScrollView(width: width) {', 'Group {')
         self.reject(name, 'fadeLeadingInset: width / 2', 'fadeLeadingInset: 0')
         self.reject(name, '.frame(width: width, alignment: .center)', '.clipped()')
-        self.reject(name, '.overlay(alignment: .leading)', '.background(alignment: .leading)')
+        self.reject(columns, '.overlay(alignment: .leading)', '.background(alignment: .leading)')
         self.reject('ScrollEdgeBlur.swift', '.padding(.leading, leadingInset)', '')
         mask = '.scrollEdgeFade(axis == .vertical ? metrics.fade : ScrollEdgeFade())'
         for replacement in ('', '.clipped()', '.mask { Color.black }', '// ' + mask):
@@ -348,6 +350,12 @@ class ScrollEdgeFadeTests(unittest.TestCase):
         self.reject('Settings/Chrome/SettingsSidebar.swift',
                     '.scrollEdgeFade(fade)', '')
         self.reject('Agent/TranscriptView.swift', '.scrollEdgeFade(fade)', '')
+
+    def test_storybook_only_disables_the_outer_bottom_fade(self):
+        self.reject('DesignSystem/Storybook/Storybook.swift', 'AskyScrollView(fadesBottom: false)', 'AskyScrollView')
+        self.reject('FadingScrollIndicator.swift', 'fadesBottom: Bool = true', 'fadesBottom: Bool = false')
+        self.reject('Launcher/LauncherForm.swift', 'LauncherScrollView(headerHeight:',
+                    'LauncherScrollView(fadesBottom: false, headerHeight:')
 
     def test_settings_only_fade_under_header(self):
         settings = 'Settings/Components/SettingsForm.swift'

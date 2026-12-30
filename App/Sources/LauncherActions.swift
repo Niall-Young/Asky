@@ -277,40 +277,9 @@ struct LauncherActionBar: View {
     @Bindable var model: LauncherModel
 
     var body: some View {
-        HStack(spacing: 8) {
-            LauncherAppMenuTriggerPlaceholder()
-            Spacer(minLength: 12)
-            HStack(spacing: 8) {
-                if let primary = model.primaryLauncherAction {
-                    actionButton(primary)
-                }
-                switch model.secondaryActionPresentation {
-                case .none:
-                    EmptyView()
-                case .direct(let action):
-                    actionButton(action)
-                        .fixedSize()
-                        .accessibilityIdentifier("launcher-secondary-button")
-                case .menu:
-                    LauncherActionLabel(title: "更多", shortcut: model.actionPreferences.shortcut(.launcherMore).label)
-                        .fixedSize()
-                        .hidden()
-                        .accessibilityHidden(true)
-                        .anchorPreference(key: LauncherMoreAnchorKey.self, value: .bounds) { $0 }
-                }
-            }
-        }
-        .padding([.horizontal, .bottom], GlassWindowLayout.edgeInset)
-        .frame(height: LauncherLayout.actionBarHeight, alignment: .bottom)
-    }
-
-    private func actionButton(_ action: LauncherAction) -> some View {
-        Button { model.performLauncherAction(action) } label: {
-            LauncherActionLabel(title: action.title, shortcut: action.shortcut,
-                                tableName: action.localizationTable.rawValue,
-                                titleArgument: action.titleArgument)
-        }
-        .buttonStyle(LauncherActionButtonStyle())
+        DSLauncherFooter(primary: model.primaryLauncherAction, secondary: model.secondaryActionPresentation,
+                         shortcut: model.actionPreferences.shortcut(.launcherMore).label,
+                         perform: { model.performLauncherAction($0) })
     }
 }
 
@@ -445,18 +414,7 @@ struct LauncherCommandTag: View {
     var emphasized = false
 
     var body: some View {
-        Text(verbatim: text)
-            .font(LauncherTypography.rowTag)
-            .foregroundStyle(ThemeColor.kTextSubtle)
-            .lineLimit(1)
-            .fixedSize()
-            .padding(.horizontal, 6)
-            .frame(minWidth: Self.height)
-            .frame(height: Self.height)
-            .background(
-                emphasized ? ThemeColor.kBackgroundTagSelected : ThemeColor.kBackgroundTag,
-                in: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
-            )
+        DSLauncherAlias(text: text, emphasized: emphasized)
     }
 }
 
@@ -617,6 +575,11 @@ struct LauncherActionsMenu: View {
 
     var body: some View {
         let actions = model.isActionsMenuPresented ? (menuActions ?? model.filteredSecondaryActions) : []
+        Self.content(actions: actions, selection: $model.actionSelection) { model.performLauncherAction($0) }
+    }
+
+    static func content(actions: [LauncherAction], selection: Binding<Int>,
+                        perform: @escaping (LauncherAction) -> Void) -> some View {
         ActionMenuRows(spacing: 0) {
             if actions.isEmpty {
                 MoreActionsEmptyRow()
@@ -635,13 +598,13 @@ struct LauncherActionsMenu: View {
                         }
                     }
                     ActionMenuButton(title: action.localizedTitle, icon: Self.icon(for: action),
-                                     highlighted: model.actionSelection == index, tracksHover: false,
+                                     highlighted: selection.wrappedValue == index, tracksHover: false,
                                      shortcut: action.shortcut, minimumGap: 0) {
-                        model.performLauncherAction(action)
+                        perform(action)
                     }
                     .truncationMode(action.titleArgument == nil ? .tail : .middle)
-                    .background(MoreActionPointer(index: index, selection: $model.actionSelection))
-                    .accessibilityAddTraits(model.actionSelection == index ? .isSelected : [])
+                    .background(MoreActionPointer(index: index, selection: selection))
+                    .accessibilityAddTraits(selection.wrappedValue == index ? .isSelected : [])
                     .menuScrollTarget(MoreActionsRowID(index))
                     .accessibilityIdentifier("launcher-action-\(index)")
                 }
@@ -902,22 +865,10 @@ struct LauncherMorphingActions: View {
 
     var body: some View {
         let actions = model.isActionsMenuPresented ? (menuActions ?? model.filteredSecondaryActions) : []
-        MorphingActionsContainer(
-            isPresented: model.isActionsMenuPresented,
-            menuHeight: menuHeight,
-            shortcutLabel: model.actionPreferences.shortcut(.launcherMore).label,
-            accessibilityIdentifier: "launcher-more-button",
-            toggle: { model.toggleActionsMenu() }
-        ) {
-            SearchableActionsMenu(
-                query: $model.actionSearchQuery, isPresented: model.isActionsMenuPresented,
-                height: menuHeight, listHeight: Self.listHeight(for: actions),
-                navigation: model.actionNavigation,
-                lastID: actions.indices.last, identifier: "launcher-actions"
-            ) {
-                LauncherActionsMenu(model: model, menuActions: actions)
-            }
-            .frame(width: LauncherLayout.searchableActionsMenuWidth)
-        }
+        DSLauncherActionPanel(presented: model.isActionsMenuPresented, menuHeight: menuHeight,
+                              shortcut: model.actionPreferences.shortcut(.launcherMore).label,
+                              actions: actions, query: $model.actionSearchQuery, selection: $model.actionSelection,
+                              navigation: model.actionNavigation, toggle: { model.toggleActionsMenu() },
+                              perform: { model.performLauncherAction($0) })
     }
 }

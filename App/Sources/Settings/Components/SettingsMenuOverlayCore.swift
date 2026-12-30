@@ -60,8 +60,14 @@ struct MenuRowMetrics: Equatable {
     let iconSlotWidth: CGFloat
     let iconSpacing: CGFloat
 
-    var font: Font { .system(size: fontSize, weight: .medium) }
-    var measurementFont: NSFont { .systemFont(ofSize: fontSize, weight: .medium) }
+    var regular = false
+    var font: Font { .system(size: fontSize, weight: regular ? .regular : .medium) }
+    var measurementFont: NSFont { .systemFont(ofSize: fontSize, weight: regular ? .regular : .medium) }
+
+    static let launcher = MenuRowMetrics(
+        minimumWidth: 120, height: DSLauncherSizing.fieldOption, fontSize: DSLauncherType.fieldOption.size,
+        iconSlotWidth: SettingsChoiceLayout.iconSize, iconSpacing: SettingsChoiceLayout.iconSpacing, regular: true
+    )
 
     static let settings = AgentMenuLayout.rows
 
@@ -278,6 +284,7 @@ final class SettingsMenuSessionController<Overlay: NSView> {
     final class Session {
         let id: UUID
         weak var window: NSWindow?
+        var panel: FormPopoverPanel?
         weak var returnFocus: SettingsChoiceAnchorView?
         let overlay: Overlay
         let motion: SettingsMenuMotion
@@ -380,6 +387,7 @@ final class SettingsMenuSessionController<Overlay: NSView> {
 
         // Window close, resize and deactivation must still interrupt a contraction.
         removeEventMonitor(for: session)
+        session.panel?.ignoresMouseEvents = true
         if let anchor = session.returnFocus, anchor.window === session.window {
             anchor.finishMenu(restoringKeyboardFocus: restoringKeyboardFocus)
         }
@@ -411,6 +419,7 @@ final class SettingsMenuSessionController<Overlay: NSView> {
         if !session.isClosing() { session.setExpanded(false) }
         session.overlay.removeFromSuperview()
         session.backdropCursor.removeFromSuperview()
+        session.panel?.detach()
         session.onDismissed()
     }
 
@@ -487,6 +496,10 @@ final class SettingsMenuSessionController<Overlay: NSView> {
 
                 case .keyDown:
                     guard sameWindow || event.window == nil else { return false }
+                    if let panel = current.panel, (panel.firstResponder as? NSTextView)?.hasMarkedText() == true ||
+                        event.modifierFlags.contains(.command) {
+                        return panel.editSearch(event)
+                    }
                     if current.shouldIgnoreKeyDown() { return false }
                     if current.motion == .anchoredSelect && event.modifierFlags.contains(.command) { return false }
                     if current.onSubmenuKey?(event.keyCode) == true { return true }
@@ -505,7 +518,7 @@ final class SettingsMenuSessionController<Overlay: NSView> {
                     case 49: // Space
                         return current.onConfirm(true)
                     default:
-                        return false
+                        return current.panel?.editSearch(event) == true
                     }
 
                 default:

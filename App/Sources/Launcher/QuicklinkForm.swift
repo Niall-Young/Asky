@@ -116,15 +116,17 @@ private struct QuicklinkIconPicker: View {
     let form: QuicklinkForm
     @Environment(\.formPickerOverlay) private var overlay
     @State private var anchor = ChatBubbleAnchorBox()
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dsGlassOverride) private var glassOverride
 
     private var symbol: String { QuicklinkIconCatalog.resolve(form.iconSymbol) }
 
     var body: some View {
         Button {
-            guard let overlay, let rect = anchor.swiftUIFrameInWindow() else { return }
-            overlay.toggle(id: "quicklink-icon", anchor: rect, preferredSize: CGSize(width: 246, height: 170)) { [weak overlay] in
-                AnyView(QuicklinkIconGrid(form: form) { [weak overlay] in overlay?.dismiss() })
-            }
+            guard let overlay, let view = anchor.view else { return }
+            overlay.togglePicker(id: "quicklink-icon", anchor: view, scheme: scheme, glassOverride: glassOverride,
+                                 preferredSize: CGSize(width: 246, height: 170),
+                                 content: QuicklinkIconGrid(form: form) { [weak overlay] in overlay?.dismiss() })
         } label: {
             LauncherEditorAccessoryLabel {
                 HStack(spacing: 8) {
@@ -154,25 +156,7 @@ struct QuicklinkIconGrid: View {
 
     var body: some View {
         let symbol = QuicklinkIconCatalog.resolve(form.iconSymbol)
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(32), spacing: 6), count: 6), spacing: 6) {
-            ForEach(QuicklinkIconCatalog.symbols, id: \.self) { choice in
-                Button { select(choice) } label: {
-                    Image(mingCute: choice, size: 16)
-                        .frame(width: 32, height: 32)
-                        .background(choice == symbol ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
-                                    in: RoundedRectangle(cornerRadius: 8))
-                        .contentShape(RoundedRectangle(cornerRadius: 8))
-                        .glassHoverFeedback(in: RoundedRectangle(cornerRadius: 8))
-                }
-                .buttonStyle(.pressScale)
-                .accessibilityIdentifier("quicklink-icon-" + choice)
-                .accessibilityLabel(choice)
-                .accessibilityAddTraits(choice == symbol ? .isSelected : [])
-            }
-        }
-        .foregroundStyle(ThemeColor.kText)
-        .frame(width: 222)
-        .padding(12)
+        DSLauncherIconPicker(symbols: QuicklinkIconCatalog.symbols, selected: symbol, select: select)
     }
 }
 
@@ -228,7 +212,7 @@ struct QuicklinkEditor: View {
 
     @ViewBuilder private var templateEditor: some View {
         let title = L10n.text("链接或路径", table: .commands)
-        Text(title).frame(minHeight: 18)
+        LauncherFormLabel(title)
         LauncherMultilineEditor(text: $form.template, isFocused: $editingTemplate, label: title,
                                 placeholder: "https://example.com/?q={query}",
                                 toolbar: AnyView(toolbar), onAttach: { form.editor = $0 })

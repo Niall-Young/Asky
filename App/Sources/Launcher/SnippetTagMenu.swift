@@ -251,7 +251,7 @@ struct LauncherTagButton: View {
                         .truncationMode(.middle)
                         .frame(maxWidth: 180, alignment: .leading)
                 }
-                .font(.system(size: 14, weight: .medium))
+                .font(DSLauncherType.option.font)
                 Image(mingCute: "chevron.down", size: 14)
                     .rotationEffect(.degrees(isPresented ? 180 : 0))
             }
@@ -290,9 +290,9 @@ struct LauncherTagMenuOverlay: View {
             let rows = menu.matches
             let divided = rows.count > 1 && rows.first == .all
             let dividerHeight = divided ? SettingsChoiceLayout.dividerHeight + 16 : 0
-            let height = CGFloat(max(1, rows.count)) * 36 + dividerHeight + 2 * SettingsChoiceLayout.dividerInset
+            let height = CGFloat(max(1, rows.count)) * DSLauncherSizing.option + dividerHeight + 2 * SettingsChoiceLayout.dividerInset
             let headerHeight = SettingsChoiceLayout.searchHeaderTotalHeight
-            let listHeight = min(height, max(36, geometry.size.height - rect.minY - headerHeight - SettingsChoiceLayout.edgeMargin))
+            let listHeight = min(height, max(DSLauncherSizing.option, geometry.size.height - rect.minY - headerHeight - SettingsChoiceLayout.edgeMargin))
             let size = CGSize(width: max(188, rect.width), height: listHeight + headerHeight)
             if menu.isPresented {
                 Color.clear.contentShape(Rectangle()).onTapGesture { menu.close() }
@@ -322,7 +322,7 @@ struct LauncherTagMenuOverlay: View {
                         if rows.isEmpty {
                             Text(menu.emptyTitle)
                                 .foregroundStyle(ThemeColor.kTextSubtle)
-                                .frame(height: 36)
+                                .frame(height: DSLauncherSizing.option)
                         }
                         ForEach(Array(rows.enumerated()), id: \.element) { index, row in
                             self.row(row)
@@ -365,11 +365,11 @@ struct LauncherTagMenuOverlay: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
-            .font(.system(size: 14, weight: .medium))
+            .font(DSLauncherType.option.font)
             .foregroundStyle(ThemeColor.kText)
             .padding(.horizontal, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: 36)
+            .frame(height: DSLauncherSizing.option)
             .background(menu.highlighted == row ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
                         in: RoundedRectangle(cornerRadius: 10))
             .contentShape(Rectangle())

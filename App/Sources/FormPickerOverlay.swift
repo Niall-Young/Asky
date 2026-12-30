@@ -33,8 +33,7 @@ final class FormPickerValueBox<Value> {
     }
 }
 
-/// Coordinates in-window Liquid Glass date/time pickers anchored directly to
-/// their read-only input-styled trigger button without replacing the trigger.
+/// Coordinates Launcher child panels and the transcript’s in-window pickers.
 @MainActor @Observable
 final class FormPickerOverlayController {
     weak static var active: FormPickerOverlayController?
@@ -43,7 +42,7 @@ final class FormPickerOverlayController {
     private(set) var selectRect: CGRect?
     private(set) var expanded = false
     @ObservationIgnored private weak var selectAnchor: NSView?
-    @ObservationIgnored private var selectObservers: [NSObjectProtocol] = []
+    @ObservationIgnored private(set) weak var popover: FormPopoverPanel?
     private(set) var targetID: String?
     private(set) var sessionID: UUID?
     private(set) var anchorRect: CGRect?
@@ -61,9 +60,52 @@ final class FormPickerOverlayController {
         targetID == id
     }
 
-    /// Resolve in window coordinates like SettingsChoice, then translate to
-    /// the local form overlay exactly once. A combo can change height in place.
-    func showSelect(id: String, anchor: NSView, height: CGFloat, minimum: CGFloat,
+    private func beginPanel(id: String, anchor: NSView, scheme: ColorScheme) -> FormPopoverPanel {
+        dismiss(animated: false)
+        if let owner = anchor.window { SelectSessions.begin(in: owner) }
+        let token = UUID()
+        let panel = FormPopoverPanel(anchor: anchor, scheme: scheme) { [weak self] in
+            if self?.sessionID == token { self?.dismiss(animated: false) }
+        }
+        sessionID = token
+        targetID = id
+        popover = panel
+        selectAnchor = anchor
+        Self.active = self
+        startMonitoring()
+        return panel
+    }
+
+    func togglePicker(id: String, anchor: NSView, scheme: ColorScheme, glassOverride: Bool?,
+                      preferredSize: CGSize, content: some View) {
+        guard !isOpen(id) else { dismiss(animated: false); return }
+        let panel = beginPanel(id: id, anchor: anchor, scheme: scheme)
+        let radius = FormPickerOverlayMetrics.cornerRadius
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let host = FirstMouseHostingView(rootView: content.fixedSize()
+            .background(ChatFormControlMarker(id: "form-picker-overlay"))
+            .windowSurfaceBackground(in: shape)
+            .environment(\.formPickerOverlay, self)
+            .environment(\.colorScheme, scheme)
+            .environment(\.dsGlassOverride, glassOverride))
+        // LazyVGrid underestimates a six-week month until its rows are mounted.
+        let measured = host.fittingSize
+        let size = CGSize(width: max(measured.width, preferredSize.width), height: max(measured.height, preferredSize.height))
+        host.sizingOptions = []
+        host.frame = CGRect(origin: .zero, size: size)
+        panel.resize(to: size)
+        if glassOverride == false {
+            let fallback = LegacySurfaceContainerView(frame: host.frame)
+            fallback.install(host, cornerRadius: radius)
+            panel.contentView = fallback
+        } else {
+            panel.contentView = WindowSurface.glassContentView(host, cornerRadius: radius)
+        }
+        panelView = host
+        panel.attach()
+    }
+
+    func showSelect(id: String, scheme: ColorScheme, glassOverride: Bool?, anchor: NSView, height: CGFloat, minimum: CGFloat,
                     returnFocus: SettingsChoiceAnchorView? = nil,
                     onKeyDown: @escaping (NSEvent) -> Bool, content: @escaping (UUID) -> AnyView) {
         guard let placement = anchor.resolveSettingsMenuWindowPlacement() else { return }
@@ -71,42 +113,33 @@ final class FormPickerOverlayController {
                                   topInset: placement.topInset, form: shell.view)
         let menu = SettingsMenuGeometry.resolveSelect(trigger: placement.rect, bounds: bounds,
                                                        width: placement.rect.width, height: height)
-        guard menu.menuRect.height >= minimum else {
+        let rect = menu.menuRect
+        guard rect.height >= minimum else {
             if isOpen(id) { dismiss(animated: false) }
             return
         }
-        let origin = shell.view?.resolveSettingsMenuWindowPlacement()?.rect.origin ?? .zero
-        let rect = menu.menuRect.offsetBy(dx: -origin.x, dy: -origin.y)
         if isOpen(id) {
             selectRect = rect
+            popover?.resize(to: rect.size)
             notifyChanged()
             return
         }
-        dismiss(animated: false)
-        SelectSessions.begin(in: placement.window)
-        let token = UUID()
-        sessionID = token
-        targetID = id
-        anchorRect = placement.rect.offsetBy(dx: -origin.x, dy: -origin.y)
+        let panel = beginPanel(id: id, anchor: anchor, scheme: scheme)
+        guard let token = sessionID else { return }
+        anchorRect = placement.rect
         selectRect = rect
-        selectAnchor = anchor
         self.returnFocus = returnFocus
         self.onKeyDown = onKeyDown
         contentBuilder = { content(token) }
-        Self.active = self
-        startMonitoring()
-        let center = NotificationCenter.default
-        let names = [SelectSessions.willOpen, NSWindow.didResizeNotification, NSWindow.didMoveNotification,
-                     NSWindow.didChangeScreenNotification, NSWindow.willCloseNotification]
-        func observe(_ name: Notification.Name, _ object: AnyObject) {
-            selectObservers.append(center.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    if self?.sessionID == token { self?.dismiss(animated: false) }
-                }
-            })
-        }
-        for name in names { observe(name, placement.window) }
-        if let clip = anchor.enclosingScrollView?.contentView { observe(NSView.boundsDidChangeNotification, clip) }
+        let host = FirstMouseHostingView(rootView: FormSelectContent(controller: self)
+            .environment(\.colorScheme, scheme)
+            .environment(\.dsGlassOverride, glassOverride))
+        host.sizingOptions = []
+        panel.resize(to: rect.size)
+        panel.contentView = host
+        panelView = host
+        returnFocus?.finishMenu(restoringKeyboardFocus: false)
+        panel.attach()
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             expanded = true
         } else {
@@ -121,8 +154,6 @@ final class FormPickerOverlayController {
         id: String,
         anchor: CGRect,
         preferredSize: CGSize,
-        returnFocus: SettingsChoiceAnchorView? = nil,
-        onKeyDown: ((NSEvent) -> Bool)? = nil,
         content: @escaping () -> AnyView
     ) {
         if targetID == id {
@@ -130,15 +161,13 @@ final class FormPickerOverlayController {
             return
         }
 
-        if selectRect != nil { dismiss(animated: false) }
+        if popover != nil { dismiss(animated: false) }
         let present = {
             self.sessionID = UUID()
             self.targetID = id
             self.anchorRect = anchor
             self.preferredSize = preferredSize
             self.contentBuilder = content
-            self.returnFocus = returnFocus
-            self.onKeyDown = onKeyDown
             self.revision &+= 1
             Self.active = self
             self.startMonitoring()
@@ -157,7 +186,10 @@ final class FormPickerOverlayController {
         guard let token = sessionID else { return }
         guard isPresented || !animated else { return }
         stopMonitoring()
-        if selectRect != nil { targetID = nil }
+        if selectRect != nil {
+            targetID = nil
+            popover?.ignoresMouseEvents = true
+        }
         returnFocus?.finishMenu(restoringKeyboardFocus: restoringKeyboardFocus)
         returnFocus = nil
         let teardown = {
@@ -165,6 +197,9 @@ final class FormPickerOverlayController {
             self.sessionID = nil
             self.anchorRect = nil
             self.preferredSize = .zero
+            self.popover?.detach()
+            self.popover = nil
+            self.selectAnchor = nil
             self.contentBuilder = nil
             self.onKeyDown = nil
             if Self.active === self {
@@ -187,11 +222,8 @@ final class FormPickerOverlayController {
             }
             expanded = false
             selectRect = nil
-            selectAnchor = nil
-            selectObservers.forEach { NotificationCenter.default.removeObserver($0) }
-            selectObservers.removeAll()
             teardown()
-        } else if !animated || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        } else if popover != nil || !animated || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             teardown()
         } else {
             withAnimation(AnchoredPopoverMotion.closeAnimation) {
@@ -202,7 +234,7 @@ final class FormPickerOverlayController {
 
     private func startMonitoring() {
         guard monitor == nil else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .scrollWheel, .keyDown]) { [weak self] event in
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel, .keyDown]) { [weak self] event in
             let consumed = MainActor.assumeIsolated {
                 self?.handleLocalEvent(event) == true
             }
@@ -217,7 +249,7 @@ final class FormPickerOverlayController {
 
     isolated deinit {
         stopMonitoring()
-        selectObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        popover?.detach()
     }
 
     func notifyChanged() {
@@ -232,9 +264,12 @@ final class FormPickerOverlayController {
     /// Handles mouse, scroll, and keyboard events for an open picker overlay.
     /// Returns `true` when the event should be consumed.
     func handleLocalEvent(_ event: NSEvent) -> Bool {
+        handleLocalEvent(event, in: event.window)
+    }
+
+    func handleLocalEvent(_ event: NSEvent, in window: NSWindow?) -> Bool {
         guard isPresented, !ScreenshotSelectionOverlaySession.isOverlayVisible else { return false }
         let point = event.locationInWindow
-        let window = event.window
         if event.type == .scrollWheel {
             if !contains(point: point, in: window) {
                 dismiss(animated: true)
@@ -242,6 +277,9 @@ final class FormPickerOverlayController {
             return false
         }
         if event.type == .keyDown {
+            if let panel = popover, (panel.firstResponder as? NSTextView)?.hasMarkedText() == true {
+                return panel.editSearch(event)
+            }
             if let onKeyDown {
                 // The trigger remains attached while SwiftUI replaces the animated overlay.
                 // Nonactivating panels may also receive events without an event.window.
@@ -254,16 +292,22 @@ final class FormPickerOverlayController {
                     return restore
                 }
                 if onKeyDown(event) { return true }
+                if event.keyCode != 53 { return popover?.editSearch(event) == true }
             }
             guard event.keyCode == 53 else { return false }
             dismiss(animated: true, restoringKeyboardFocus: true)
             return true
         }
-        guard event.type == .leftMouseDown || event.type == .rightMouseDown else {
+        guard [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) else {
             return false
         }
         if contains(point: point, in: window) {
             return false
+        }
+        if let anchor = selectAnchor, selectRect == nil {
+            let clickedTrigger = window === anchor.window && anchor.bounds.contains(anchor.convert(point, from: nil))
+            dismiss(animated: false)
+            return clickedTrigger
         }
         if let anchor = selectAnchor, returnFocus == nil {
             // Keep text selection and the arrow button live in an editable combo.
@@ -281,9 +325,7 @@ final class FormPickerOverlayController {
     }
 
     private func contains(point: NSPoint, in window: NSWindow?) -> Bool {
-        if let selectRect, let host = shell.view, window === host.window {
-            return host.containsSettingsMenuWindowPoint(point, menuRect: selectRect)
-        }
+        if let popover { return window === popover }
         guard let view = panelView, window === view.window else { return false }
         return view.bounds.contains(view.convert(point, from: nil))
     }
@@ -305,7 +347,6 @@ extension EnvironmentValues {
 struct FormPickerOverlayPresentation: ViewModifier {
     var controller: FormPickerOverlayController
     var topInset: CGFloat = 12
-    var footerHeight: CGFloat = 0
     var onWillOpen: (() -> Void)? = nil
 
     @State private var measuredSize: CGSize = .zero
@@ -316,17 +357,8 @@ struct FormPickerOverlayPresentation: ViewModifier {
             .overlay {
                 GeometryReader { geometry in
                     AnchoredOverlayLayout {
-                        if let sessionID = controller.sessionID,
-                           let trigger = controller.anchorRect, let rect = controller.selectRect {
-                            AnchoredSelectSurface(id: sessionID, expanded: controller.expanded,
-                                                  trigger: trigger, rect: rect) {
-                                FormPickerOverlayContent(controller: controller)
-                            }
-                            .background(ChatFormControlMarker(id: "form-picker-overlay"))
-                            .background(FormPickerViewReader(controller: controller).allowsHitTesting(false))
-                            .anchoredOverlayOrigin(rect.origin)
-                            .id(sessionID)
-                        } else if let sessionID = controller.sessionID, let trigger = controller.anchorRect {
+                        if let sessionID = controller.sessionID, controller.selectRect == nil,
+                           let trigger = controller.anchorRect {
                             let panelSize = effectiveSize
                             let placement = layout(
                                 trigger: trigger,
@@ -351,17 +383,14 @@ struct FormPickerOverlayPresentation: ViewModifier {
                             )
 
                             FormPickerOverlayContent(controller: controller)
+                                .fixedSize()
+                                .onGeometryChange(for: CGSize.self) { $0.size } action: { newSize in
+                                    if newSize != measuredSize { measuredSize = newSize }
+                                }
                                 .nativeGlassBackground(in: shape)
                                 .legacyFloatingShadow()
                                 .background(ChatFormControlMarker(id: "form-picker-overlay"))
                                 .background(FormPickerViewReader(controller: controller).allowsHitTesting(false))
-                                .fixedSize()
-                                .onGeometryChange(for: CGSize.self) { $0.size } action: { newSize in
-                                    if abs(newSize.width - effectiveSize.width) > 1
-                                        || abs(newSize.height - effectiveSize.height) > 1 {
-                                        measuredSize = newSize
-                                    }
-                                }
                                 .anchoredOverlayOrigin(placement.origin)
                                 .transition(
                                     AnchoredPopoverMotion.transition(
@@ -413,7 +442,7 @@ struct FormPickerOverlayPresentation: ViewModifier {
         let edgeMargin = FormPickerOverlayMetrics.edgeMargin
         let gap = FormPickerOverlayMetrics.triggerGap
         let topLimit = max(edgeMargin, topInset)
-        let bottomLimit = container.height - max(edgeMargin, footerHeight)
+        let bottomLimit = container.height - edgeMargin
 
         // Left-align with the trigger's leading edge, clamping inside the window bounds.
         let maxX = max(edgeMargin, container.width - edgeMargin - panelSize.width)
@@ -423,15 +452,6 @@ struct FormPickerOverlayPresentation: ViewModifier {
         let spaceBelow = bottomLimit - (trigger.maxY + gap)
         let spaceAbove = (trigger.minY - gap) - topLimit
         let maxY = max(topLimit, bottomLimit - panelSize.height)
-        // Short launcher forms can fit a calendar beside the field without hiding the field or Save.
-        if footerHeight > 0, panelSize.height > max(spaceAbove, spaceBelow) {
-            let left = trigger.minX - gap - panelSize.width
-            let right = trigger.maxX + gap
-            if left >= edgeMargin || right <= maxX {
-                let y = min(max(topLimit, trigger.midY - panelSize.height / 2), maxY)
-                return (CGPoint(x: round(left >= edgeMargin ? left : right), y: round(y)), false)
-            }
-        }
         let placedAbove: Bool
         let rawY: CGFloat
         if panelSize.height <= spaceBelow || spaceBelow >= spaceAbove {
@@ -444,6 +464,19 @@ struct FormPickerOverlayPresentation: ViewModifier {
         let y = min(max(topLimit, rawY), maxY)
 
         return (CGPoint(x: round(x), y: round(y)), placedAbove)
+    }
+}
+
+private struct FormSelectContent: View {
+    let controller: FormPickerOverlayController
+
+    var body: some View {
+        if let id = controller.sessionID, let trigger = controller.anchorRect, let rect = controller.selectRect {
+            AnchoredSelectSurface(id: id, expanded: controller.expanded, trigger: trigger, rect: rect) {
+                FormPickerOverlayContent(controller: controller)
+            }
+            .background(ChatFormControlMarker(id: "form-picker-overlay"))
+        }
     }
 }
 
@@ -486,7 +519,17 @@ struct ChatFormPickerTriggerContent<Icon: View>: View {
 
     @Environment(\.colorScheme) private var scheme
 
+    @Environment(\.launcherFormLayout) private var layout
+
     var body: some View {
+        if layout != nil {
+            label.launcherFieldSurface(focused: highlighted && active)
+        } else {
+            label.settingsInputSurface(scheme: scheme, focused: highlighted && active)
+        }
+    }
+
+    private var label: some View {
         HStack(spacing: 6) {
             Text(text)
                 .font(.system(size: 14).monospacedDigit())
@@ -504,7 +547,6 @@ struct ChatFormPickerTriggerContent<Icon: View>: View {
             icon()
                 .foregroundStyle(ThemeColor.kIcon.color(for: scheme))
         }
-        .settingsInputSurface(scheme: scheme, focused: highlighted && active)
     }
 }
 
@@ -523,6 +565,8 @@ struct ChatFormPickerTrigger<Icon: View>: View {
     let action: () -> Void
     @ViewBuilder let icon: () -> Icon
 
+    @Environment(\.launcherFormLayout) private var layout
+
     var body: some View {
         Button(action: action) {
             ChatFormPickerTriggerContent(
@@ -537,7 +581,7 @@ struct ChatFormPickerTrigger<Icon: View>: View {
         }
         .buttonStyle(.pressless)
         .disabled(!active)
-        .frame(maxWidth: maxWidth ?? .infinity, alignment: .leading)
+        .frame(maxWidth: layout == .columns ? .infinity : maxWidth ?? .infinity, alignment: .leading)
         .background(ChatFormControlMarker(id: fieldMarkerID))
         .background(ChatFormControlMarker(id: pickerID, trigger: active ? action : nil))
         .background(ChatBubbleAnchorReader(box: anchorBox).allowsHitTesting(false))

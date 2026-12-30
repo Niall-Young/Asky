@@ -5,7 +5,7 @@ import Theme
 import ToolService
 
 // Keep hover state below the list's section building and per-row metadata lookups.
-private protocol HoverableLauncherRow: View {
+protocol HoverableLauncherRow: View {
     var hovered: Bool { get set }
 }
 
@@ -14,7 +14,7 @@ extension AnswerPairView: HoverableLauncherRow {}
 extension TimeZoneResultRow: HoverableLauncherRow {}
 extension MenuItemResultRow: HoverableLauncherRow {}
 
-private extension HoverableLauncherRow {
+extension HoverableLauncherRow {
     func trackingHover(enabled: Bool) -> some View {
         LauncherRowHover(row: self, enabled: enabled)
     }
@@ -113,16 +113,7 @@ struct LauncherResultListView: View {
     }
 
     private func sectionHeader(_ title: String) -> some View {
-        Text(title).font(LauncherTypography.sectionHeader)
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .accessibilityAddTraits(.isHeader)
-            .foregroundStyle(ThemeColor.kTextSubtle)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
-            .padding(.top, 6)
-            .padding(.bottom, 4)
-            .frame(height: LauncherLayout.sectionHeaderHeight, alignment: .bottom)
+        DSLauncherSectionHeader(title: title)
     }
 
     private var splitBody: some View {
@@ -132,10 +123,10 @@ struct LauncherResultListView: View {
             : (model.filter == .quickLinks ? L10n.text("快速链接") : nil)
         let results = visibleResults
         let startsWithInitial = results.first?.contact?.browseSection != nil
-        return HStack(spacing: 0) {
+        return DSLauncherListDetail(footerHeight: footerHeight) {
             ScrollViewReader { proxy in
                 LauncherScrollView(footerHeight: footerHeight, origin: "launcher-results-origin") {
-                    LazyVStack(spacing: LauncherLayout.rowSpacing) {
+                    DSLauncherCommandList {
                         if let header { sectionHeader(header) }
                         ForEach(Array(results.enumerated()), id: \.element.id) { i, r in
                             if let initial = r.contact?.browseSection,
@@ -204,13 +195,7 @@ struct LauncherResultListView: View {
                     else { proxy.scrollTo(model.results[s].id, anchor: .center) }
                 }
             }
-            .frame(width: 272)
-            .frame(maxWidth: 272)
-
-            Rectangle().fill(ThemeColor.kBorder).frame(width: 1)
-                .padding(.top, 12)
-                .padding(.bottom, footerHeight + 12)
-
+        } detail: {
             if let selected = model.selectedSplitResult {
                 LauncherResultDetailView(model: model, result: selected)
                     .id(selected.id)
@@ -241,7 +226,7 @@ struct LauncherResultListView: View {
             LauncherScrollView(footerHeight: footerHeight,
                                fadeEnd: model.isMenuSearch || model.hasAnswerCard ? 0.8 : ScrollEdgeFade.footerClearFraction,
                                origin: "launcher-results-origin") {
-                LazyVStack(spacing: 0) {
+                DSLauncherCommandList {
                     if isRootEmptyQuery {
                         LauncherPendingConfirmationsSection(model: model)
                     }

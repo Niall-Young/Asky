@@ -190,45 +190,44 @@ enum LauncherLayout {
     // Keep empty and populated fields aligned to the populated search layout.
     static let topInsetFraction: CGFloat = 0.13
     static let bottomClearance: CGFloat = 24
-    static let inputHeight: CGFloat = 64
-    static let inputFontSize: CGFloat = 18
+    static let inputHeight = DSLauncherSizing.search
+    static let inputFontSize = DSLauncherType.search.size
     static let secondaryHeaderHeight: CGFloat = 52
     static let toolbarWidth = WindowMetrics.launcherWidth
-    static let iconSpacing: CGFloat = 10
+    static let iconSpacing = DSLauncherSizing.iconGap
     static let searchIconSize: CGFloat = 22
-    static let shellCornerRadius: CGFloat = 24
+    static let shellCornerRadius = DSRadius.launcherWindow
     // Compact, single-line results with balanced hierarchy for title, inline metadata and command tags.
-    static let answerCardHeight: CGFloat = 124
-    static let rowHeight: CGFloat = 40
-    static let rowIconSize: CGFloat = 24
-    static let expandedHeight: CGFloat = 480
+    static let answerCardHeight = DSLauncherSizing.answer
+    static let rowHeight = DSLauncherSizing.row
+    static let rowIconSize = DSLauncherSizing.icon
+    static let expandedHeight = DSLauncherSizing.expanded
 
     static func expandedHeight(forVisibleHeight height: CGFloat) -> CGFloat {
         let available = floor(height * (1 - topInsetFraction) - bottomClearance)
         return min(expandedHeight, max(inputHeight, available))
     }
 
-    static let sectionHeaderHeight: CGFloat = 32
+    static let sectionHeaderHeight = DSLauncherSizing.section
     static let rowSpacing: CGFloat = 0
     static let listHorizontalPadding = GlassWindowLayout.edgeInset
-    static let actionBarHeight: CGFloat = 56
+    static let actionBarHeight = DSLauncherSizing.footer
     static let searchableActionsMenuWidth: CGFloat = 350
     static let searchableActionsMenuMaxHeight: CGFloat = 280
     static let listTopPadding = GlassWindowLayout.edgeInset
     static let listBottomPadding = GlassWindowLayout.edgeInset
     static let rowHorizontalPadding = GlassWindowLayout.contentInset - listHorizontalPadding
-    static let rowCornerRadius: CGFloat = 10
+    static let rowCornerRadius = DSRadius.launcherRow
 }
 
 /// Shared typography scale across Launcher results, command tags, section headers and action chrome.
 enum LauncherTypography {
-    static let rowTitleSize: CGFloat = 14.5
-    static let rowSubtitleSize: CGFloat = 13
+    static let rowTitleSize = DSLauncherType.title.size
+    static let rowSubtitleSize = DSLauncherType.subtitle.size
     static let rowTagSize = rowSubtitleSize
     static let rowAccessorySize = rowSubtitleSize
-    static let sectionHeaderSize: CGFloat = 11
+    static let sectionHeaderSize = DSLauncherType.section.size
     static let actionBarSize: CGFloat = 13
-    static let menuRowSize: CGFloat = 13.5
 
     static let rowTitle = Font.system(size: rowTitleSize)
     static let rowTitleMedium = Font.system(size: rowTitleSize, weight: .medium)
@@ -237,7 +236,6 @@ enum LauncherTypography {
     static let rowAccessory = Font.system(size: rowAccessorySize)
     static let sectionHeader = Font.system(size: sectionHeaderSize, weight: .medium)
     static let actionBarTitle = Font.system(size: actionBarSize, weight: .medium)
-    static let menuRowTitle = Font.system(size: menuRowSize)
 }
 
 /// Transient surfaces outside the single launcher shell.

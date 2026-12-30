@@ -66,7 +66,7 @@ struct QuickActionEditor: View {
             } else {
                 LauncherEditorColumns {
                     HStack {
-                        Text(L10n.text("自定义提示词"))
+                        LauncherFormLabel(L10n.text("自定义提示词"))
                         Spacer()
                         if let preset = form.draft.preset {
                             Button(L10n.text("恢复默认")) { form.draft.prompt = preset.prompt }
@@ -113,7 +113,7 @@ struct QuickActionEditor: View {
                                    launcher: true)
         }
         if form.draft.preset == .summarize {
-            LabeledContent(L10n.text("输出模式")) {
+            LauncherField(L10n.text("输出模式")) {
                 Text(L10n.text("预览")).foregroundStyle(ThemeColor.kTextSubtle)
             }
         } else {
