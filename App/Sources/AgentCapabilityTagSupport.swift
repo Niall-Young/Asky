@@ -345,12 +345,8 @@ struct CapabilityLogo: View {
     }
 
     @ViewBuilder private func commandLogo(_ kind: LauncherFunctionIcon.Kind) -> some View {
-        // These two exports have a 37 px tile centered half a pixel high on a 40 px canvas.
-        let inset = tag.source == .windowManagement || tag.source == .systemActions
-        let tile = inset ? LauncherIconTile.size * 37 / 40 : LauncherIconTile.size
         LauncherFunctionIcon(kind: kind)
-            .scaleEffect(size / tile)
-            .offset(y: inset ? size * 0.5 / 37 : 0)
+            .scaleEffect(size / LauncherIconTile.size)
     }
 
     var body: some View {

@@ -1,5 +1,6 @@
 import Contracts
 import DirectActions
+import LocalStore
 import ScreenshotCore
 import SwiftUI
 import Theme
@@ -13,6 +14,11 @@ enum LauncherCommandArtworkRegression {
 
     static func main() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
+        precondition(Keychain().isIsolated && !NSApp.isActive)
+        defer {
+            precondition(Keychain.systemOperationCount == 0 && !NSApp.isActive)
+            print("Keychain.systemOperationCount = \(Keychain.systemOperationCount), isActive = \(NSApp.isActive)")
+        }
         guard let mark = NSImage(named: "AskyLauncherMark") else { fatalError("Missing Asky launcher mark") }
         let size = LauncherLayout.searchIconSize
         precondition(mark.isTemplate && mark.size == NSSize(width: size, height: size))
@@ -27,7 +33,7 @@ enum LauncherCommandArtworkRegression {
         precondition(Kind.searchCommand("script-search").assetName == "Launcher-script-search")
         precondition(Kind.searchCommand("script-create").assetName == "Launcher-script-create")
         kinds += QuickAction.Preset.allCases.map { Kind.quickAction($0) }
-        kinds += [.quickAction(nil), .quit, .timeZone, .windowRoom(), .windowRoomCapture, .snippetAsk, .nowPlaying]
+        kinds += [.quickAction(nil), .quit, .timeZone, .windowRoom(), .windowRoomCapture, .snippetAsk, .nowPlaying, .plugin]
         kinds += SystemActionCatalog.all.map(Kind.systemAction)
         kinds += WindowTilingCatalog.all.map(Kind.windowTiling)
 
@@ -191,12 +197,18 @@ enum LauncherCommandArtworkRegression {
                 for tag in tags {
                     for size in [16, Int(AgentMenuLayout.iconSlotWidth)] {
                         let capability = CapabilityLogo(tag: tag, size: CGFloat(size))
-                        if tag.source == .snippets {
-                            let expected = LauncherFunctionIcon(kind: .snippetAsk)
+                        let expectedKind: Kind? = switch tag.source {
+                        case .snippets: .snippetAsk
+                        case .windowManagement: .windowManagement
+                        case .systemActions: .systemActions
+                        default: nil
+                        }
+                        if let expectedKind {
+                            let expected = LauncherFunctionIcon(kind: expectedKind)
                                 .scaleEffect(CGFloat(size) / LauncherIconTile.size)
                                 .frame(width: CGFloat(size), height: CGFloat(size)).clipped()
                             precondition(pixels(capability, scheme, scale) == pixels(expected, scheme, scale),
-                                         "Snippet mentions must use the Ask icon")
+                                         "Incorrect command artwork or position for \(tag.id)")
                         }
                         let logo = capability
                             .padding(2) // Include overflow outside the slot in the measurement.
@@ -217,7 +229,7 @@ enum LauncherCommandArtworkRegression {
                         }
                         if tag.id == ChromeCapability.bookmarks.rawValue {
                             let edge = pixels.colorAt(x: inset + 2 * scale, y: width / 2)!.usingColorSpace(.sRGB)!
-                            precondition(edge.redComponent > edge.blueComponent, "Expected red bookmark artwork")
+                            precondition(edge.blueComponent > edge.redComponent, "Expected blue bookmark artwork")
                         }
                     }
                 }
@@ -269,7 +281,9 @@ enum LauncherCommandArtworkRegression {
         precondition(SettingsTab.voiceInput.iconAsset == "SettingsSidebar-VoiceInput")
         let voiceHeader = NSImage(named: SettingsTab.voiceInput.headerIconAsset)
         precondition(voiceHeader?.isTemplate == false && voiceHeader?.size == NSSize(width: 48, height: 48))
-        let monochrome: Set<SettingsTab> = [.general, .shortcuts, .permissions, .systemActions, .systemSettings, .iCloudSync]
+        // The gray tiles use cool shadows. Distinguish them from the saturated accent colors.
+        let neutral: Set<SettingsTab> = [.general, .shortcuts, .permissions, .iCloudSync, .systemSettings,
+                                         .settingsPages, .scriptCommands, .about]
         for tab in SettingsTab.allCases {
             let name = tab.sidebarIconAsset
             guard let asset = NSImage(named: name) else { fatalError("Missing sidebar icon: \(name)") }
@@ -289,10 +303,10 @@ enum LauncherCommandArtworkRegression {
                     for y in 0..<edge {
                         for x in 0..<edge {
                             let color = image.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!
-                            if color.alphaComponent > 0.5 && color.saturationComponent > 0.1 { colored = true }
+                            if color.alphaComponent > 0.5 && color.saturationComponent > 0.35 { colored = true }
                         }
                     }
-                    precondition(colored == !monochrome.contains(tab), "Unexpected sidebar palette: \(name)")
+                    precondition(colored == !neutral.contains(tab), "Unexpected sidebar palette: \(name)")
                     let search = SettingsSidebarIcon.searchResult(tab.iconAsset)
                     let result = NSBitmapImageRep(data: pixels(search, scheme, scale))!
                     let expected = NSBitmapImageRep(data: pixels(SettingsSidebarIcon(tab: tab, size: 15), scheme, scale))!
@@ -545,8 +559,8 @@ enum LauncherCommandArtworkRegression {
         let command = NSBitmapImageRep(data: reference)!
         // Compare both ends of the gradient outside the glyph and search badge.
         for y in [3, 20] {
-            let pixel = tile.colorAt(x: 12 * scale, y: y * scale)!.usingColorSpace(.sRGB)!
-            let expected = command.colorAt(x: 12 * scale, y: y * scale)!.usingColorSpace(.sRGB)!
+            let pixel = tile.colorAt(x: 8 * scale, y: y * scale)!.usingColorSpace(.sRGB)!
+            let expected = command.colorAt(x: 8 * scale, y: y * scale)!.usingColorSpace(.sRGB)!
             precondition(pixel.alphaComponent == 1 && abs(pixel.redComponent - expected.redComponent) < 0.05
                          && abs(pixel.greenComponent - expected.greenComponent) < 0.05
                          && abs(pixel.blueComponent - expected.blueComponent) < 0.05, "Quicklink gradient mismatch")
@@ -613,9 +627,9 @@ enum LauncherCommandArtworkRegression {
                          "Expected an 18 pt tag with 6 pt padding on each side")
         }
         for permission in [MCPToolPermission.readOnly, .write, .destructive] {
-            let reference = LauncherCommandTag(text: permission.title)
+            let reference = SettingsStatusBadge(title: permission.title, font: LauncherTypography.rowTag)
             precondition(pixels(permission.tag, scheme, 2) == pixels(reference, scheme, 2),
-                         "All MCP permissions must use the neutral Launcher tag style")
+                         "All MCP permissions must use the neutral Settings tag style")
         }
         let normalTagPixels = pixels(LauncherCommandTag(text: "go", emphasized: false), scheme, 2)
         let tagBitmap = NSBitmapImageRep(data: normalTagPixels)!
