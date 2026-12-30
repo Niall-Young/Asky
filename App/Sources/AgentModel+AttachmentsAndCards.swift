@@ -191,7 +191,12 @@ extension AgentModel {
     }
 
     func attachCapture(_ preview: ComposerAttachmentService.Preview, session: String) -> Bool {
-        guard conversationID == session, !Task.isCancelled, isScreenshotEnabled else { return false }
+        guard isScreenshotEnabled else { return false }
+        return attachRecord(preview, session: session)
+    }
+
+    func attachRecord(_ preview: ComposerAttachmentService.Preview, session: String) -> Bool {
+        guard conversationID == session, !Task.isCancelled else { return false }
         addAttachment(preview)
         return attachments.last?.id == preview.reference.id
     }

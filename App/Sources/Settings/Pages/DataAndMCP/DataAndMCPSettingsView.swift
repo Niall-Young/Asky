@@ -6,19 +6,14 @@ import SwiftUI
 import Theme
 import ToolService
 
-func mcpEnabledSummary(_ enabled: Bool) -> String {
-    enabled ? L10n.text("已启用") : L10n.text("未启用")
-}
-
-func mcpServerSummary(enabled: Bool, status: ExternalMCPServerStatus, authorizing: Bool) -> String {
-    guard enabled else { return L10n.text("未启用") }
+func mcpServerSummary(enabled: Bool, status: ExternalMCPServerStatus, authorizing: Bool) -> String? {
+    guard enabled else { return nil }
     if authorizing { return L10n.text("授权中") }
     switch status {
     case .needsAuthorization: return L10n.text("需授权")
     case .connecting: return L10n.text("连接中")
     case .failed: return L10n.text("连接失败")
-    case .disabled: return L10n.text("未启用")
-    case .connected, .disconnected: return L10n.text("已启用")
+    case .disabled, .connected, .disconnected: return nil
     }
 }
 
@@ -101,13 +96,8 @@ struct DataAndMCPSettingsView: View {
                         }
                     }
                     Section {
-                        SettingsNavigationRow(L10n.text("Asky MCP"), value: mcpEnabledSummary(mcpEnabledBinding().wrappedValue),
-                                              statusTone: .neutral) {
+                        AskyMCPRow {
                             app.settingsRouter.dataAndMCPPath.append(.askyMCP)
-                        } leading: {
-                            Image("AskyLogo").renderingMode(.original).resizable().scaledToFit()
-                                .frame(width: SettingsMetrics.listIconSize, height: SettingsMetrics.listIconSize)
-                                .accessibilityHidden(true)
                         }
                         .accessibilityIdentifier("settings-asky-mcp")
                     }
@@ -331,7 +321,7 @@ struct DataAndMCPSettingsView: View {
                                     SettingsFolderLabel(title: folder.folder)
                                     if foldersLoaded && !availableFolders.contains(folder) {
                                         SettingsStatusBadge(title: NSLocalizedString("未找到", comment: ""),
-                                                            tone: .warning, placement: .inline)
+                                                            tone: .warning)
                                             .fixedSize()
                                     }
                                 }
@@ -477,7 +467,7 @@ struct DataAndMCPSettingsView: View {
                     Text(NSLocalizedString("启用 Asky MCP", comment: ""))
                     SettingsStatusBadge(
                         title: app.isMCPListening ? NSLocalizedString("监听中", comment: "") : NSLocalizedString("未监听", comment: ""),
-                        tone: app.isMCPListening ? .positive : .neutral, placement: .inline
+                        tone: app.isMCPListening ? .positive : .neutral
                     )
                 }
             }

@@ -58,6 +58,7 @@ final class AppModel {
         pluginLogos = current
     }
 
+    @ObservationIgnored var onWindowDragSnapChange: (() -> Void)?
     @ObservationIgnored var onLauncherFeaturesChange: (() -> Void)?
     // Tool authorization runs off the main actor. Keep the snapshot in sync with live switches.
     private let disabledModules: OSAllocatedUnfairLock<Set<AskyFeature>>
@@ -209,9 +210,7 @@ final class AppModel {
     }
 
     func editApplicationHotKey(path: String) {
-        settingsRouter.navigate(to: .commands(tab: .app))
-        settingsRouter.pendingAppHotKeyTarget = path
-        settingsRouter.pendingAppHotKeyToken = UUID()
+        settingsRouter.navigate(to: .applicationHotKey(path))
         openSettings()
     }
 
@@ -269,10 +268,12 @@ final class AppModel {
     var systemSettingHotKeyErrors: [SystemSettingID: String] = [:]
     @ObservationIgnored var onSystemSettingsEnabledChange: (() -> Void)?
     @ObservationIgnored lazy var launcherUsage = LauncherUsageStore(database: store.db)
-    @ObservationIgnored lazy var launcherApps = AppsProvider(
-        cacheURL: store.root.appendingPathComponent("Caches/app-index.json"),
-        usageStore: launcherUsage
-    )
+    @ObservationIgnored lazy var launcherApps: AppsProvider = {
+        let provider = AppsProvider(cacheURL: store.root.appendingPathComponent("Caches/app-index.json"),
+                                    usageStore: launcherUsage)
+        provider.setAddedApplications(preferences.addedApplicationPaths)
+        return provider
+    }()
     let launcherShortcuts = ShortcutsProvider()
     var applicationIndexRevision = 0
     @ObservationIgnored var onLauncherVisibilityChange: (() -> Void)?
@@ -324,6 +325,10 @@ final class AppModel {
             }
             if preferences.screenshotPreviewPosition != oldValue.screenshotPreviewPosition {
                 onScreenshotPreviewPositionChange?(preferences.screenshotPreviewPosition)
+            }
+            if preferences.addedApplicationPaths != oldValue.addedApplicationPaths {
+                launcherApps.setAddedApplications(preferences.addedApplicationPaths)
+                applicationIndexRevision &+= 1
             }
             let browserChanged = preferences.browserSearchEnabled != oldValue.browserSearchEnabled
             let featuresChanged = browserChanged || preferences.contactsEnabled != oldValue.contactsEnabled
@@ -415,6 +420,11 @@ final class AppModel {
             }
             if !isApplyingImportedConfiguration {
                 store.setCodableSetting(SettingsPreferences.key, preferences); notifyCloudSyncSettingsChanged()
+            }
+            if preferences.windowManagementEnabled != oldValue.windowManagementEnabled
+                || preferences.windowDragSnapEnabled != oldValue.windowDragSnapEnabled
+                || preferences.windowGap != oldValue.windowGap {
+                onWindowDragSnapChange?()
             }
             if featuresChanged { onLauncherFeaturesChange?() }
             if preferences.appearance != oldValue.appearance {
@@ -1334,9 +1344,13 @@ final class AppModel {
                 promptTokens: adjustment.rejectedTokens
             )
         }
+        let bridge = Self.bridgeExecutablePath
         return AgentHost(launcher: {
             NativeRuntime(
                 storage: storage,
+                agentBridge: { tools, call in
+                    try AgentSessionBridgeServer(executable: bridge, tools: tools, call: call)
+                },
                 onWatermarkAdjustment: watermarkPersist,
                 watermarkLookup: watermarkLookup
             )
@@ -1439,7 +1453,20 @@ final class AppModel {
             finished: { [weak self] in await MainActor.run { self?.onModelAuthenticationFinished?() } })
     }
 
-    var localCatalogs: [LocalAIProvider: LocalAICatalog] = [:]
+    var localCatalogs: [LocalAIProvider: LocalAICatalog] = [:] {
+        didSet {
+            guard let models = localCatalogs[.antigravity]?.models, models != oldValue[.antigravity]?.models else { return }
+            var catalog = modelProfileCatalog
+            var changed = false
+            for (index, profile) in catalog.profiles.enumerated() where profile.configuration.localProvider == .antigravity {
+                guard let model = models.first(where: { $0.id == profile.configuration.modelName }),
+                      model.efforts != profile.configuration.localEfforts else { continue }
+                catalog.profiles[index] = .local(.antigravity, model: model, existing: profile)
+                changed = true
+            }
+            if changed { modelProfileCatalog = catalog }
+        }
+    }
     @ObservationIgnored private var catalogLoads: [LocalAIProvider: Task<LocalAICatalog?, Never>] = [:]
 
     func loadLocalModels(for provider: LocalAIProvider) async {

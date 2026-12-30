@@ -143,29 +143,20 @@ struct ContactEditor: View {
             }
             ForEach(rows) { $row in
                 let id = row.id
-                LauncherField {
-                    HStack(spacing: 8) {
-                        SettingsChoice(selection: $row.label, options: options, triggerLabel: AnyView(
-                            HStack(spacing: 4) {
-                                Text(options.first { $0.0 == row.label }?.1 ?? "")
-                                    .font(.system(size: 14)).lineLimit(1)
-                                Spacer(minLength: 0)
-                                Image(mingCute: "chevron.down", size: 14).foregroundStyle(ThemeColor.kIconSubtle)
+                VStack(spacing: 8) {
+                    LauncherSelectField(title: title, selection: $row.label, options: options, showsLabel: false)
+                        .background(ChatFormControlMarker(id: "contact-label-\(id)").allowsHitTesting(false))
+                    input(title, $row.value, .entry(id))
+                        .background(ChatFormControlMarker(id: "contact-input-\(id)").allowsHitTesting(false))
+                        .overlay(alignment: .trailing) {
+                            SettingsIconButton(systemImage: "trash") {
+                                rows.wrappedValue.removeAll { $0.id == id }
                             }
-                            .modifier(LauncherInputSurface(focused: false))
-                        ))
-                        .frame(width: 108)
-                        .accessibilityLabel(title)
-                        input(title, $row.value, .entry(id))
-                    }
-                    .overlay(alignment: .trailing) {
-                        SettingsIconButton(systemImage: "trash") {
-                            rows.wrappedValue.removeAll { $0.id == id }
+                            .accessibilityLabel(L10n.text("删除"))
+                            .help(L10n.text("删除"))
+                            .alignmentGuide(.trailing) { _ in -8 }
                         }
-                        .accessibilityLabel(L10n.text("删除"))
-                        .help(L10n.text("删除"))
-                        .alignmentGuide(.trailing) { _ in -8 }
-                    }
+                        .modifier(FormValueColumn())
                 }
             }
         }

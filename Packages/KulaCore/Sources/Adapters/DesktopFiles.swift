@@ -61,17 +61,34 @@ struct DesktopFile: Sendable, Equatable {
          "mtime": .string(Args.iso(modified))]
     }
 
-    private func prefix() throws -> Data {
+    func attachmentData() throws -> Data {
+        guard !folder, size <= 50 * 1024 * 1024 else { throw staleTarget() }
+        try requireSafeOpen()
+        return try withDescriptor { fd in
+            let file = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
+            let data = try file.read(upToCount: Int(size) + 1) ?? Data()
+            guard data.count == size else { throw staleTarget() }
+            return data
+        }
+    }
+
+    private func withDescriptor<T>(_ read: (Int32) throws -> T) throws -> T {
         let fd = open(url.path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW_ANY)
         guard fd >= 0 else { throw staleTarget() }
         defer { Darwin.close(fd) }
         var info = stat()
         guard fstat(fd, &info) == 0, info.st_dev == device, info.st_ino == inode,
               info.st_mode == mode, mode & S_IFMT == S_IFREG else { throw staleTarget() }
-        var bytes = [UInt8](repeating: 0, count: 4096)
-        let count = Darwin.read(fd, &bytes, bytes.count)
-        guard count >= 0 else { throw staleTarget() }
-        return Data(bytes.prefix(count))
+        return try read(fd)
+    }
+
+    private func prefix() throws -> Data {
+        try withDescriptor { fd in
+            var bytes = [UInt8](repeating: 0, count: 4096)
+            let count = Darwin.read(fd, &bytes, bytes.count)
+            guard count >= 0 else { throw staleTarget() }
+            return Data(bytes.prefix(count))
+        }
     }
 
     func excerpt() throws -> String? {

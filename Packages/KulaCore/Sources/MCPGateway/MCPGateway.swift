@@ -702,7 +702,7 @@ public final class MCPLinkServer: Sendable {
     public static let maxConnections = 64
 
     private let path: String
-    private let gateway: MCPGateway
+    private let endpoint: LinkEndpoint
     private struct State {
         var listenFD: Int32 = -1
         var source: DispatchSourceRead?
@@ -716,7 +716,12 @@ public final class MCPLinkServer: Sendable {
 
     public init(socketPath: String = MCPLink.defaultSocketPath(), gateway: MCPGateway) {
         path = socketPath
-        self.gateway = gateway
+        endpoint = .external(gateway)
+    }
+
+    init(socketPath: String, session: AgentSessionEndpoint) {
+        path = socketPath
+        endpoint = .session(session)
     }
 
     deinit { stop() }
@@ -831,7 +836,7 @@ public final class MCPLinkServer: Sendable {
     }
 
     private func makeConnection(_ fd: Int32) -> Connection {
-        Connection(fd: fd, gateway: gateway, onActivity: { [weak self] began in
+        Connection(fd: fd, endpoint: endpoint, onActivity: { [weak self] began in
             self?.activity.withLock {
                 $0.inFlight += began ? 1 : -1
                 $0.last = Date()
@@ -842,10 +847,15 @@ public final class MCPLinkServer: Sendable {
     }
 }
 
+private enum LinkEndpoint: Sendable {
+    case external(MCPGateway)
+    case session(AgentSessionEndpoint)
+}
+
 /// One bridge connection: frames handled strictly in order on an async loop.
 private final class Connection: @unchecked Sendable {
     let fd: Int32
-    let gateway: MCPGateway
+    let endpoint: LinkEndpoint
     let onActivity: @Sendable (Bool) -> Void
     let onClose: @Sendable () -> Void
     private let writer = DispatchQueue(label: "asky.mcp.connection.write")
@@ -859,10 +869,10 @@ private final class Connection: @unchecked Sendable {
     }
     private let state = OSAllocatedUnfairLock(initialState: State())
 
-    init(fd: Int32, gateway: MCPGateway, onActivity: @escaping @Sendable (Bool) -> Void,
+    init(fd: Int32, endpoint: LinkEndpoint, onActivity: @escaping @Sendable (Bool) -> Void,
          onClose: @escaping @Sendable () -> Void) {
         self.fd = fd
-        self.gateway = gateway
+        self.endpoint = endpoint
         self.onActivity = onActivity
         self.onClose = onClose
     }
@@ -945,7 +955,28 @@ private final class Connection: @unchecked Sendable {
     /// Returns false to drop the connection.
     private func handle(_ line: Data) async -> Bool {
         guard let frame = try? JSONDecoder().decode(MCPLink.ClientFrame.self, from: line) else { return false }
+        switch endpoint {
+        case .session(let session):
+            switch frame {
+            case .hello(let version, let token):
+                guard version == MCPLink.version, session.claim(token) else {
+                    return await reply(.denied(message: CoreLocalization.text("凭据无效或实例未启用"))) && false
+                }
+                state.withLock { $0.authenticated = true }
+                return await reply(.welcome(instance: session.name))
+            case .agent(let request):
+                guard state.withLock({ $0.authenticated }) else { return false }
+                return await reply(.agent(response: await session.respond(request)))
+            default: return false
+            }
+        case .external(let gateway):
+            return await handleExternal(frame, gateway)
+        }
+    }
+
+    private func handleExternal(_ frame: MCPLink.ClientFrame, _ gateway: MCPGateway) async -> Bool {
         switch frame {
+        case .agent: return false
         case .hello(let version, let cred):
             guard credential == nil else { return false }
             guard version == MCPLink.version else { return await reply(.denied(message: CoreLocalization.text("协议版本不匹配"))) && false }

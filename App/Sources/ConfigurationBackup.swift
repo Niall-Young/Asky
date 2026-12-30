@@ -270,7 +270,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
              "clipboardHotKeyLabel", "agentHotKeyCode", "agentHotKeyModifiers", "agentHotKeyLabel", "revealInFinderHotKey",
              "voiceModel", "voiceInputEnabled", "voiceInputHotKey", "voiceGlowStyle", "copyPathHotKey", "localShortcuts", "menuSearchHotKey"]
         case .commands:
-            ["aliases", "contactsEnabled", "pluginHotKeys", "pluginsEnabled", "pluginsHotKey", "applicationHotKeys", "hiddenApplicationPaths", "hiddenShortcutNames", "commandKeywords", "searchCommandHotKeys",
+            ["aliases", "contactsEnabled", "pluginHotKeys", "pluginsEnabled", "pluginsHotKey", "applicationHotKeys", "applicationHotKeyMode", "addedApplicationPaths", "hiddenApplicationPaths", "hiddenShortcutNames", "commandKeywords", "searchCommandHotKeys",
              "disabledBuiltInCommands", "disabledSearchCommands", "screenColorFormat", "colorPickerEnabled", "browserSearchEnabled",
              "screenshotBeautifySettings", "screenshotEnabled", "screenshotExportFormat", "screenshotSaveDirectoryPath", "screenshotDefaultAction",
              "screenshotIncludeWindowShadow", "screenshotIncludeCursor", "screenshotShowPreviewOverlay",
@@ -281,7 +281,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
              "settingsPageAliases", "settingsPageHotKeys", "disabledSettingsPageCommands",
              "notepadEnabled", "showNotepadMenuBarIcon", "notepadHotKey"]
         case .windows:
-            ["windowManagementEnabled", "windowManagementShowInLauncher", "windowGap", "windowCycleMode",
+            ["windowManagementEnabled", "windowDragSnapEnabled", "windowManagementShowInLauncher", "windowGap", "windowCycleMode",
              "windowWrapsDisplays", "windowKeepsProportions", "windowCommandHotKeys", "disabledWindowCommands",
              "windowCommandAliases", "windowRooms", "windowManagementHotKey"]
         case .scriptCommands: ["scriptAliases", "scriptHotKeys"]
@@ -736,6 +736,11 @@ enum ConfigurationBackupCodec {
             }
         }
 
+        try validateCollectionCount(preferences.addedApplicationPaths.count, field: "preferences.addedApplicationPaths")
+        for path in preferences.addedApplicationPaths {
+            try validateBoundedSingleLine(path, field: "preferences.addedApplicationPaths", maxLength: maxPathLength, allowEmpty: false)
+            try validateSafePath(path, field: "preferences.addedApplicationPaths")
+        }
         try validateCollectionCount(preferences.applicationHotKeys.count, field: "preferences.applicationHotKeys")
         for (path, shortcut) in preferences.applicationHotKeys {
             try validateBoundedSingleLine(path, field: "preferences.applicationHotKeys.path", maxLength: maxPathLength, allowEmpty: false)
@@ -1278,6 +1283,7 @@ enum ConfigurationBackupService {
             targetPreferences.calculationHotKeys = currentPreferences.calculationHotKeys.merging(targetPreferences.calculationHotKeys) { _, new in new }
             targetPreferences.localShortcuts = currentPreferences.localShortcuts.merging(targetPreferences.localShortcuts) { _, new in new }
             targetPreferences.aliases = mergeByKey(currentPreferences.aliases, with: targetPreferences.aliases, key: \.id)
+            targetPreferences.addedApplicationPaths.formUnion(currentPreferences.addedApplicationPaths)
             targetPreferences.applicationHotKeys = currentPreferences.applicationHotKeys.merging(targetPreferences.applicationHotKeys) { _, new in new }
             targetPreferences.hiddenShortcutNames.formUnion(currentPreferences.hiddenShortcutNames)
             targetPreferences.hiddenApplicationPaths = currentPreferences.hiddenApplicationPaths.union(targetPreferences.hiddenApplicationPaths)

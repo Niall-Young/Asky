@@ -44,6 +44,7 @@ public enum SubagentModelRouter {
               [.max, .xhigh, .high].contains(effort) || (depth == .quick && [.medium, .on].contains(effort))
         else { return result }
         let target: ReasoningEffort = depth == .quick ? .low : .medium
+        if parent.localProvider == .antigravity { return result }
         if parent.localProvider == .codex || parent.localProvider == .claude {
             result.reasoningEffort = target
         } else {
@@ -68,7 +69,7 @@ extension NativeAgentEngine {
         }
         let available = definitions(subCatalogue, includeBuiltins: false)
         let queries = arguments["queries"]?.arrayValue?.compactMap(\.stringValue) ?? []
-        let runner = NativeSubagentRunner(client: client, config: config, depth: depth,
+        let runner = NativeSubagentRunner(client: client, antigravity: antigravity, config: config, depth: depth,
             catalogue: subCatalogue, tools: available, heartbeat: heartbeat) { name, args, number in
                 try await self.readTool(name: name, arguments: args, taskID: parentTaskID,
                     callID: "\(parentTaskID):sub\(parentOrdinal)_\(number)")
@@ -112,10 +113,13 @@ actor NativeSubagentRunner {
     private var stepsUsed = 0
     private var callCounter = 0
 
-    init(client: NativeModelClient, config: RuntimeLaunchConfig, depth: SubagentDepth,
+    private let antigravity: AntigravityChat?
+
+    init(client: NativeModelClient, antigravity: AntigravityChat? = nil, config: RuntimeLaunchConfig, depth: SubagentDepth,
          catalogue: [ToolDefinition], tools: [JSONValue], heartbeat: HeartbeatThrottle,
          read: @escaping Read) {
         self.client = client
+        self.antigravity = antigravity
         self.config = SubagentModelRouter.resolve(parent: config, depth: depth)
         self.depth = depth
         self.catalogue = catalogue
@@ -207,8 +211,12 @@ actor NativeSubagentRunner {
         }
         stepsUsed += 1
         let phase: ModelRequestPhase = final ? .finalSummary : (stepsUsed == 1 ? .initial : .continuation)
-        return try await ConcurrencyLimiter.globalLeafExecutionSlots.withCancellablePermit { [messages, client, config, tools, heartbeat] in
-            try await client.complete(config: config, messages: messages, tools: final ? [] : tools, phase: phase,
+        return try await ConcurrencyLimiter.globalLeafExecutionSlots.withCancellablePermit { [messages, client, config, tools, heartbeat, antigravity] in
+            if config.localProvider == .antigravity, let antigravity {
+                return try await antigravity.single(config: config, messages: messages, tools: final ? [] : tools,
+                    delta: { _ in }, onActivity: { heartbeat.pulse() })
+            }
+            return try await client.complete(config: config, messages: messages, tools: final ? [] : tools, phase: phase,
                 allowRecoverableCompletion: true, delta: { _ in }, onActivity: { heartbeat.pulse() })
         }
     }

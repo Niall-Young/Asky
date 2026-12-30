@@ -1139,6 +1139,28 @@ public struct ClipboardStore: Sendable {
         return rows.map(Self.decode)
     }
 
+    /// Read only the identity and revision of each row for a confirmed clear.
+    package struct ClearCandidate: Equatable, Sendable {
+        let id: String
+        let hash: String
+        let date: Date
+        let pinned: Bool
+    }
+
+    package func clearCandidates() throws -> [ClearCandidate] {
+        try db.query("SELECT id, content_hash, created_at, pinned FROM clipboard ORDER BY id").map {
+            ClearCandidate(id: $0.string("id") ?? "", hash: $0.string("content_hash") ?? "",
+                           date: $0.date("created_at") ?? .distantPast, pinned: $0.bool("pinned"))
+        }
+    }
+
+    package func deleteMatching(_ expected: [ClearCandidate]) throws -> [String]? {
+        try db.transaction {
+            guard try clearCandidates() == expected else { return nil }
+            return try delete(ids: expected.map(\.id))
+        }
+    }
+
     /// Deletes rows and returns the file paths the caller must remove from disk.
     @discardableResult
     public func delete(ids: [String]) throws -> [String] {

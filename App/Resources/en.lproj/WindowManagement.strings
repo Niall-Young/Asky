@@ -8,9 +8,8 @@
 "从当前窗口创建" = "From Open Windows";
 "手动创建" = "Create Manually";
 "启用窗口分屏" = "Enable window tiling";
+"拖拽窗口贴边自动分屏" = "Snap windows when dragged to screen edges";
 "重复触发循环" = "Repeat cycling";
-"循环 ½、⅓、⅔" = "Cycle ½, ⅓, and ⅔";
-"跨屏循环" = "Cycle across displays";
 "重复触发半屏命令时保持原位置与尺寸" = "Repeating a half-screen command keeps the same frame";
 "重复触发同一半屏时依次切换 ½、⅓、⅔" = "Repeating the same half steps through ½, ⅓, and ⅔";
 "重复触发同一半屏时沿所有屏幕依次移动" = "Repeating the same half moves across all displays";
@@ -21,8 +20,6 @@
 "套用" = "Apply";
 "套用「%@」快捷键预设？" = "Apply \"%@\" shortcut preset?";
 "将替换 %d 项已设置的分屏快捷键，其余未包含的指令保持不变" = "This will replace %d existing window shortcuts. Commands outside the preset stay unchanged";
-"已跳过 %d 项冲突的快捷键" = "Skipped %d conflicting shortcuts";
-"已套用「%@」快捷键预设" = "Applied \"%@\" shortcut preset";
 "清空全部分屏快捷键？" = "Clear all window shortcuts?";
 "清空后仍可在启动器中搜索并执行分屏指令" = "You can still run window tiling commands from the launcher";
 "已清空全部分屏快捷键" = "Cleared all window shortcuts";
@@ -72,5 +69,24 @@
 "移到下一块屏幕" = "Move to Next Display";
 "切换全屏" = "Toggle Fullscreen";
 "分屏指令与快捷键" = "Tiling Commands & Shortcuts";
-"窗口分屏已停用" = "Window Tiling Disabled";
 "未找到匹配的分屏指令" = "No matching tiling commands";
+
+"六分屏" = "Sixths";
+"四等列与四分之三" = "Quarter Columns and Three Quarters";
+"同键跨屏轮转" = "Cycle Displays on Repeat";
+"切换显示器时首尾环绕" = "Wrap Between First and Last Displays";
+"已绑定 %d 项，内部冲突 %d 项，系统或其他应用占用 %d 项" = "%d bound, %d Asky conflicts, %d in use by macOS or other apps";
+"循环 ½ → ⅔ → ⅓" = "Cycle ½ → ⅔ → ⅓";
+"循环 ½ → ⅓ → ⅔" = "Cycle ½ → ⅓ → ⅔";
+"左上六分之一" = "Top Left Sixth";
+"中上六分之一" = "Top Center Sixth";
+"右上六分之一" = "Top Right Sixth";
+"左下六分之一" = "Bottom Left Sixth";
+"中下六分之一" = "Bottom Center Sixth";
+"右下六分之一" = "Bottom Right Sixth";
+"居中四分之三" = "Center Three Quarters";
+"第一列 ¼" = "First Column ¼";
+"第二列 ¼" = "Second Column ¼";
+"第三列 ¼" = "Third Column ¼";
+"第四列 ¼" = "Fourth Column ¼";
+"快捷键已更改，请重新套用预设" = "Shortcuts changed. Apply the preset again.";

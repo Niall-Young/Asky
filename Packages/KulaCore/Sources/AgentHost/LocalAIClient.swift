@@ -22,7 +22,7 @@ struct LocalAIClient: Sendable {
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
     ) -> Bool {
         switch provider {
-        case .codex, .claude:
+        case .codex, .claude, .antigravity:
             return true
         case .cursor:
             return cursorMCPBridgeURL(homeDirectory: homeDirectory) != nil
@@ -78,7 +78,11 @@ struct LocalAIClient: Sendable {
     }
 
     static func locate(_ provider: LocalAIProvider) -> URL? {
-        let names = provider == .cursor ? ["cursor-agent", "agent"] : [provider.rawValue]
+        let names = switch provider {
+        case .cursor: ["cursor-agent", "agent"]
+        case .antigravity: ["agy"]
+        default: [provider.rawValue]
+        }
         for name in names {
             if let url = AICapabilityManager.resolve(name) { return url }
         }

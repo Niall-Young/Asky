@@ -4,6 +4,10 @@ import SwiftUI
 import Theme
 
 struct LocalAIProviderRow: View {
+    #if DEBUG
+    static var installedFixture: Set<LocalAIProvider>?
+    #endif
+
     private enum Action { case connect, refresh }
 
     let app: AppModel
@@ -35,6 +39,10 @@ struct LocalAIProviderRow: View {
     var body: some View {
         row.task(id: refresh) {
             #if DEBUG
+            if app.keychain.isIsolated, let fixture = Self.installedFixture {
+                installed = fixture.contains(provider)
+                return
+            }
             if app.keychain.isIsolated, ModelProfileEditorDialog.offlineFixture != nil { return }
             #endif
             let action = pendingAction
@@ -93,7 +101,7 @@ struct LocalAIProviderRow: View {
                     if let result, !saved.isEmpty, error == nil {
                         let title = NSLocalizedString("已连接", comment: "")
                         let status = [title, result.plan].compactMap { $0 }.joined(separator: "\n")
-                        SettingsStatusBadge(title: title, tone: .positive, placement: .inline)
+                        SettingsStatusBadge(title: title, tone: .positive)
                             .fixedSize()
                             .accessibilityLabel(status)
                             .help(status)
@@ -139,14 +147,18 @@ struct LocalAIProviderRow: View {
                 .accessibilityIdentifier("onboarding-provider-\(provider.rawValue)")
                 .frame(maxWidth: .infinity, alignment: .leading)
             if installed && saved.isEmpty {
-                OnboardingCapsule(.connect, busy: busy) { perform(.connect) }
-                    .accessibilityIdentifier("onboarding-action-\(provider.rawValue)")
+                SettingsButton(L10n.text("连接"), isLoading: busy, font: .system(size: 13, weight: .medium)) {
+                    perform(.connect)
+                }
+                .environment(\.settingsControlSurface, .card)
+                .accessibilityIdentifier("onboarding-action-\(provider.rawValue)")
             } else {
                 HStack(spacing: 4) {
                     if !installed {
-                        OnboardingCapsule(.unavailable)
+                        SettingsStatusBadge(title: L10n.text("未安装"), font: .system(size: 13, weight: .medium))
+                            .accessibilityIdentifier("onboarding-status-" + provider.rawValue)
                     } else if let result, error == nil {
-                        OnboardingCapsule(.connected)
+                        SettingsStatusBadge(title: L10n.text("已连接"), tone: .positive, font: .system(size: 13, weight: .medium))
                             .help(result.plan ?? L10n.text("已连接"))
                     }
                     refreshButton(color: (scheme == .dark ? Color.white : .black).opacity(0.6))

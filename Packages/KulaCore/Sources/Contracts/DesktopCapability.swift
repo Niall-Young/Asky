@@ -71,12 +71,17 @@ public protocol CaptureBridge: Sendable {
     func capture(request: JSONValue) async throws -> JSONValue
 }
 
+public protocol DesktopOperationsBridge: Sendable {}
+
 /// Optional bridges a host may register. Absent bridges simply keep their domains undiscoverable.
 public struct DesktopBridges: Sendable {
     public var target: (any DesktopTargetBridge)?
+    public var operations: (any DesktopOperationsBridge)?
     public var capture: (any CaptureBridge)?
 
-    public init(target: (any DesktopTargetBridge)? = nil, capture: (any CaptureBridge)? = nil) {
+    public init(target: (any DesktopTargetBridge)? = nil, capture: (any CaptureBridge)? = nil,
+                operations: (any DesktopOperationsBridge)? = nil) {
+        self.operations = operations
         self.target = target
         self.capture = capture
     }

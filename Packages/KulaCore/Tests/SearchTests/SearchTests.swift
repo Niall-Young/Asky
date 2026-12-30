@@ -539,3 +539,41 @@ final class BatchSink {
     }
 
 }
+
+@Test func failedApplicationRootRetainsOnlyItsOwnCacheAndRecovers() throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? fm.removeItem(at: root) }
+    let vendor = root.appendingPathComponent("JetBrains/Toolbox/apps")
+    let other = root.appendingPathComponent("Applications")
+    let cache = root.appendingPathComponent("cache.json")
+    try fm.createDirectory(at: vendor.appendingPathComponent("IDE/channel/build/Deep.APP/Contents/Helper.app"), withIntermediateDirectories: true)
+    try fm.createDirectory(at: other.appendingPathComponent("Old.app"), withIntermediateDirectories: true)
+    let provider = AppsProvider(roots: [vendor, other], extraApps: [], cacheURL: cache)
+    #expect(Set(provider.applicationCatalog().map(\.name)) == ["Deep", "Old"])
+    try fm.removeItem(at: vendor)
+    try Data().write(to: vendor)
+    try fm.removeItem(at: other.appendingPathComponent("Old.app"))
+    try fm.createDirectory(at: other.appendingPathComponent("New.app"), withIntermediateDirectories: true)
+    provider.invalidate()
+    #expect(Set(provider.applicationCatalog().map(\.name)) == ["Deep", "New"])
+    let cold = AppsProvider(roots: [vendor, other], extraApps: [], cacheURL: cache)
+    #expect(Set(cold.applicationCatalog().map(\.name)) == ["Deep", "New"])
+    try fm.removeItem(at: vendor)
+    try fm.createDirectory(at: vendor, withIntermediateDirectories: true)
+    let manual = root.appendingPathComponent("External.app")
+    try fm.createDirectory(at: manual, withIntermediateDirectories: true)
+    try fm.createSymbolicLink(at: other.appendingPathComponent("Linked"), withDestinationURL: manual)
+    try fm.createSymbolicLink(at: other.appendingPathComponent("Broken.app"), withDestinationURL: root.appendingPathComponent("Missing.app"))
+    cold.invalidate()
+    #expect(Set(cold.applicationCatalog().map(\.name)) == ["External", "New"])
+    try fm.removeItem(at: other.appendingPathComponent("Linked"))
+    let alias = other.appendingPathComponent("Finder Alias")
+    let bookmark = try manual.bookmarkData(options: .suitableForBookmarkFile, includingResourceValuesForKeys: nil, relativeTo: nil)
+    try URL.writeBookmarkData(bookmark, to: alias)
+    cold.invalidate()
+    #expect(Set(cold.applicationCatalog().map(\.name)) == ["External", "New"])
+    try fm.removeItem(at: alias)
+    cold.setAddedApplications([manual.path])
+    #expect(Set(cold.applicationCatalog().map(\.name)) == ["External", "New"])
+}

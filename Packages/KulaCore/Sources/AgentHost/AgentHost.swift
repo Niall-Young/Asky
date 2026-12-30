@@ -82,7 +82,7 @@ public actor AgentHost {
     private let launcher: Launcher
     private let tracksWriteStart: Bool
     private var usesCodex = false
-    private var usesClaude = false
+    private var usesToolChat = false
     private var activeModelName = ""
     private let toolHandler: ToolHandler
     private let configProvider: @Sendable () async throws -> RuntimeLaunchConfig?
@@ -201,6 +201,7 @@ public actor AgentHost {
     public func invalidateCodexThreads() {
         (process as? NativeRuntime)?.codex.forget()
         (process as? NativeRuntime)?.claude.forget()
+        (process as? NativeRuntime)?.antigravity.forget()
     }
 
     public func detachSuspendedSession(_ id: String) async -> [JSONValue] {
@@ -212,6 +213,7 @@ public actor AgentHost {
     public func forgetSessions(_ ids: Set<String>) {
         (process as? NativeRuntime)?.codex.forget(ids)
         (process as? NativeRuntime)?.claude.forget(ids)
+        (process as? NativeRuntime)?.antigravity.forget(ids)
         for id in ids where !tasks.values.contains(where: { $0.sessionID == id }) {
             if let file = sessionFiles.removeValue(forKey: id) {
                 AgentSessionStorage.cleanupToolOverflows(sessionID: id, sessionFile: file)
@@ -367,7 +369,7 @@ public actor AgentHost {
             throw AgentHostError.launchFailed(String(describing: error))
         }
         usesCodex = cfg.localProvider == .codex
-        usesClaude = cfg.localProvider == .claude
+        usesToolChat = cfg.localProvider == .claude || cfg.localProvider == .antigravity
         activeModelName = cfg.model
         launchCount += 1
         process = p
@@ -627,7 +629,7 @@ public actor AgentHost {
         idleTask?.cancel()
         let delay: Duration
         if usesCodex { delay = config.codexIdleTimeout }
-        else if usesClaude { delay = config.claudeIdleTimeout }
+        else if usesToolChat { delay = config.claudeIdleTimeout }
         else { delay = config.idleTimeout }
         idleTask = Task { [weak self] in
             try? await Task.sleep(for: delay)

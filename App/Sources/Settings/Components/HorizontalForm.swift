@@ -12,6 +12,7 @@ private struct FormLabelWidth: PreferenceKey {
 
 extension EnvironmentValues {
     @Entry var isHorizontalForm = false
+    @Entry var singleColumnLabelWidth: CGFloat? = nil
 }
 
 extension View {
@@ -30,12 +31,29 @@ private struct HorizontalFormScope: ViewModifier {
         let width = available > 0 ? min(ideal, available * 0.45) : ideal
         content
             .environment(\.isHorizontalForm, true)
+            .environment(\.singleColumnLabelWidth, singleColumn ? width : nil)
             .labeledContentStyle(AlignedLabeledContentStyle(width: width, singleColumn: singleColumn))
             .onGeometryChange(for: CGFloat.self) { max(0, $0.size.width - 2 * inset) } action: { available = $0 }
             .onPreferenceChange(FormLabelWidth.self) { ideal = $0 }
             // A nested group (in particular each editor column) owns its measurements.
             .transformPreference(FormLabelWidth.self) { $0 = 0 }
             .animation(nil, value: width)
+    }
+}
+
+/// A stacked title and input share the same edges as the neighbouring value column.
+struct FormValueColumn: ViewModifier {
+    @Environment(\.singleColumnLabelWidth) private var labelWidth
+
+    func body(content: Content) -> some View {
+        if let labelWidth {
+            content
+                .frame(minWidth: 0, maxWidth: 362, alignment: .leading)
+                .padding(.leading, labelWidth > 0 ? labelWidth + 24 : 0)
+                .frame(maxWidth: .infinity)
+        } else {
+            content
+        }
     }
 }
 

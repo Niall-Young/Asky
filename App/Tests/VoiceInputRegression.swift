@@ -4,6 +4,7 @@ import Contracts
 import CloudSync
 import LocalStore
 import Metal
+import ScreenCaptureKit
 import SwiftUI
 import Theme
 import ToolService
@@ -41,6 +42,7 @@ private final class AudioFixture: VoiceRecording, Sendable {
 enum VoiceInputRegression {
     static func main() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
+        precondition(Keychain().isIsolated)
         try await shortcuts()
         try await recognitionSettings()
         try await modelControls()
@@ -51,6 +53,7 @@ enum VoiceInputRegression {
         try await lifecycle()
         try await composerLifecycle()
         precondition(!NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
+        precondition(Keychain.systemOperationCount == 0)
         print("Voice shortcuts, envelope, dictation, authorization, teardown and offscreen rendering passed")
     }
 
@@ -177,7 +180,11 @@ enum VoiceInputRegression {
     }
 
     static func modelControls() async throws {
-        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        func descendants(_ view: NSView) -> [NSView] {
+            // The Settings host prewarms other pages under zero-opacity ancestors.
+            guard !view.isHidden, view.alphaValue > 0 else { return [] }
+            return [view] + view.subviews.flatMap(descendants)
+        }
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
@@ -262,6 +269,7 @@ enum VoiceInputRegression {
             try await waitFor { voice.phase == .recording }
             voice.release()
             precondition(voice.transcribing && ui.listening && !audio.state.withLock { $0.capturing })
+            if bridge == nil { checkLiveCaption(voice, text: L10n.text("正在转写…"), size: 16) }
             audio.emit(.audio(Data([1])))
         }
         voice.prepareTranscription = {
@@ -378,8 +386,14 @@ enum VoiceInputRegression {
         controller.release()
         try await waitFor { presentation.listening }
         let stale = audio.state.withLock { $0.receive }
+        checkLiveCaption(controller, text: L10n.text("正在聆听…"), size: 16)
+        let long = String(repeating: "明天 10:30 review 회의 来週の予定 ", count: 16)
+        audio.emit(.transcript(long, final: false))
+        try await waitFor { controller.transcript == long.trimmingCharacters(in: .whitespaces) }
+        checkLiveCaption(controller, text: String(controller.transcript.suffix(240)), size: 20, multiline: true)
         audio.emit(.transcript("帮我整理明天的日程", final: false))
-        try await waitFor { !controller.transcript.isEmpty }
+        try await waitFor { controller.transcript == "帮我整理明天的日程" }
+        checkLiveCaption(controller, text: controller.transcript, size: 20)
         try await render(controller)
         controller.finish(send: true)
         precondition(!audio.state.withLock { $0.capturing })
@@ -471,6 +485,103 @@ enum VoiceInputRegression {
         precondition(!ui.monitoring && !ui.listening && !audio.state.withLock { $0.capturing })
     }
 
+    static func checkLiveCaption(_ controller: VoiceInputController, text: String, size: CGFloat, multiline: Bool = false) {
+        let actual = ImageRenderer(content: VoiceLiveCaption(controller: controller).frame(width: 660)).cgImage!
+        let expected = ImageRenderer(content: VoiceCaptionText(text: text, ink: nil, fontSize: size)
+            .frame(maxWidth: 620).padding(.horizontal, 16).frame(width: 660)).cgImage!
+        precondition((multiline ? 60...90 : 15...32).contains(actual.height))
+        let pixels = actual.dataProvider!.data! as Data
+        let reference = expected.dataProvider!.data! as Data
+        precondition(pixels.count == reference.count && zip(pixels, reference).allSatisfy { abs(Int($0) - Int($1)) <= 1 })
+    }
+
+    static func captionContrast() {
+        let region = VoiceCaptionRegion(display: 2, window: 9, screen: CGRect(x: -1000, y: -80, width: 1000, height: 800),
+                                        caption: CGRect(x: -532, y: -16, width: 64, height: 20))!
+        let config = VoiceCaptionScreenFeed.configuration(region.rect)
+        precondition(config.sourceRect == CGRect(x: 464, y: 713, width: 72, height: 26))
+        precondition(config.width == 64 && config.height == 16 && config.minimumFrameInterval.seconds == 0.25)
+        precondition(!config.showsCursor && !config.capturesAudio && config.colorSpaceName == CGColorSpace.sRGB)
+        var contrast = VoiceCaptionContrast()
+        for (index, expected) in [VoiceCaptionInk.graphite, .snow, .snow].enumerated() {
+            var buffer: CVPixelBuffer?
+            precondition(CVPixelBufferCreate(nil, 64, 16, kCVPixelFormatType_32BGRA, nil, &buffer) == kCVReturnSuccess)
+            let frame = buffer!
+            CVPixelBufferLockBaseAddress(frame, [])
+            for y in 0..<16 {
+                let row = CVPixelBufferGetBaseAddress(frame)! + CVPixelBufferGetBytesPerRow(frame) * y
+                for x in 0..<64 {
+                    let white = index == 0 ? y != 10 : (index == 2 && x >= 32)
+                    row.storeBytes(of: white ? UInt32.max : 0xff000000, toByteOffset: x * 4, as: UInt32.self)
+                }
+            }
+            CVPixelBufferUnlockBaseAddress(frame, [])
+            let sample = VoiceCaptionLight.measure(frame)!
+            precondition(sample.p10 == (index == 0 ? 1 : 0) && sample.p90 == (index == 1 ? 0 : 1))
+            contrast.accept(sample)
+            precondition(contrast.ink == expected)
+            checkCaptionPixels(plate: index, ink: contrast.ink, scheme: .light)
+            for scheme in [ColorScheme.light, .dark] {
+                checkCaptionPixels(plate: index, ink: nil, scheme: scheme)
+            }
+        }
+        for i in 0..<20 {
+            let y = i.isMultiple(of: 2) ? 0.222 : 0.17
+            contrast.accept(.init(p10: y, p90: y))
+            precondition(contrast.ink == .snow)
+        }
+        for _ in 0..<2 { contrast.accept(.init(p10: 0.222, p90: 0.222)) }
+        precondition(contrast.ink == .graphite)
+    }
+
+    static func checkCaptionPixels(plate: Int, ink: VoiceCaptionInk?, scheme: ColorScheme) {
+        let text = "正在聆听"
+        let dark = (ink ?? (scheme == .dark ? .snow : .graphite)) == .graphite
+        let caption = VoiceCaptionText(text: text, ink: ink, fontSize: 16)
+        let ground = ZStack {
+            if plate == 0 {
+                Color.white
+                Color.black.opacity(0.4).frame(height: 1).offset(y: 4)
+            } else if plate == 1 {
+                Color.black
+            } else {
+                HStack(spacing: 0) { Color.black; Color.white }
+            }
+        }
+        func bitmap(_ content: some View) -> NSBitmapImageRep {
+            let renderer = ImageRenderer(content: content.frame(width: 116, height: 62).environment(\.colorScheme, scheme))
+            renderer.scale = 2
+            return NSBitmapImageRep(cgImage: renderer.cgImage!)
+        }
+        func luminance(_ color: NSColor) -> Double {
+            let c = color.usingColorSpace(.sRGB)!
+            return VoiceCaptionLight.luminance(UInt8((c.redComponent * 255).rounded()),
+                                               UInt8((c.greenComponent * 255).rounded()),
+                                               UInt8((c.blueComponent * 255).rounded()))
+        }
+        let transparent = bitmap(caption)
+        let composed = bitmap(ground.overlay { caption })
+        let backing = bitmap(ground.overlay { caption.underlay(for: dark ? .graphite : .snow) })
+        let expected = (dark ? VoiceCaptionInk.graphite : .snow).luminance
+        var cores = 0, shadow = 0
+        var minimum = 21.0
+        for y in 0..<124 {
+            for x in 0..<232 {
+                let layer = transparent.colorAt(x: x, y: y)!
+                if y < 4 || y >= 120 { precondition(layer.alphaComponent < 0.04) }
+                if layer.alphaComponent > 0.03 && (y < 46 || y > 79) { shadow += 1 }
+                // Compare fully covered stroke pixels against the same scene with only the ink removed.
+                guard layer.alphaComponent == 1, abs(luminance(layer) - expected) < 0.01 else { continue }
+                let value = luminance(composed.colorAt(x: x, y: y)!)
+                let bg = luminance(backing.colorAt(x: x, y: y)!)
+                minimum = min(minimum, (max(bg, value) + 0.05) / (min(bg, value) + 0.05))
+                cores += 1
+            }
+        }
+        print("Caption", plate, scheme, dark, "contrast", minimum, "cores", cores, "shadow", shadow)
+        precondition(cores > 700 && shadow > 20 && minimum >= 4.5)
+    }
+
     static func render(_ controller: VoiceInputController) async throws {
         let saved = SurfaceCompatibility.state.liquidGlassEnabled
         defer { SurfaceCompatibility.state.liquidGlassEnabled = saved }
@@ -487,7 +598,9 @@ enum VoiceInputRegression {
             panel.remove()
             precondition(panel.contentView == nil)
         }
-        var previews = Set<Data>()
+        captionContrast()
+        var previews = [ColorScheme: Set<Data>]()
+        var lightMist: Data?
         for style in VoiceGlowStyle.allCases {
             let fallback = ImageRenderer(content: VoiceGlowFallback(sample: controller.liveEnvelope, profile: style.profile)
                 .frame(width: 300, height: 120))
@@ -497,7 +610,7 @@ enum VoiceInputRegression {
                 let frame = ImageRenderer(content: preview).cgImage!
                 precondition(frame.width == 440 && frame.height == 112)
                 let pixels = frame.dataProvider!.data! as Data
-                precondition(previews.insert(pixels).inserted, "Each style and appearance needs a distinct preview")
+                precondition(previews[scheme, default: []].insert(pixels).inserted, "Preview styles must be distinct")
                 let repeated = ImageRenderer(content: preview).cgImage!.dataProvider!.data! as Data
                 // Gradient rasterization can round a color channel one level differently on redraw.
                 precondition(repeated.count == pixels.count && zip(repeated, pixels).allSatisfy {
@@ -507,14 +620,9 @@ enum VoiceInputRegression {
                 for (x, y) in [(0, 0), (20, 10), (439, 110), (220, 111)] {
                     precondition(bitmap.colorAt(x: x, y: y)!.alphaComponent < 0.05, "Preview must have no card or rim")
                 }
-                let readable = (32...48).contains { y in
-                    (150...290).contains { x in
-                        let ink = bitmap.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!
-                        return ink.alphaComponent > 0.5 && (scheme == .light ? ink.greenComponent < 0.6 : ink.greenComponent > 0.65)
-                    }
-                }
-                precondition(readable, "Caption must contrast with the page")
+                if scheme == .dark && style == .mist { precondition(lightMist != pixels) }
                 if scheme == .light && style == .mist {
+                    lightMist = pixels
                     let mist = bitmap.colorAt(x: 120, y: 96)!.usingColorSpace(.sRGB)!
                     precondition(mist.blueComponent - mist.redComponent > 0.12)
                 }
@@ -558,32 +666,10 @@ enum VoiceInputRegression {
         let quiet = try await texture(mode: .screenBottom, sample: .zero, style: .aurora)
         let width: CGFloat = 560
         func desktop(_ scheme: ColorScheme) -> some View {
-            // Render the production glyph mask at 4x for a crisp 2x close-up.
-            let caption = ImageRenderer(content: VoiceLiveCaption(controller: controller)
-                .padding(38)
-                .environment(\.colorScheme, scheme))
-            caption.scale = 4
-            let glyphs = caption.cgImage!
-            let bitmap = NSBitmapImageRep(cgImage: glyphs)
-            var translucent = 0, readable = 0
-            for y in stride(from: 0, to: glyphs.height, by: 4) {
-                for x in stride(from: 0, to: glyphs.width, by: 4) {
-                    let color = bitmap.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!
-                    if (0.55...0.80).contains(color.alphaComponent) {
-                        translucent += 1
-                        if scheme == .light ? color.redComponent < 0.65 : color.blueComponent > 0.7 { readable += 1 }
-                    }
-                    if y < 120 || y > glyphs.height - 120 { precondition(color.alphaComponent < 0.04) }
-                }
-            }
-            if !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency &&
-                !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
-                precondition(translucent > 200 && readable * 10 > translucent * 9)
-            }
             return Image(decorative: quiet, scale: 2)
                 .resizable().frame(width: width, height: 220)
                 .overlay(alignment: .bottom) {
-                    Image(decorative: glyphs, scale: 2).padding(.bottom, 8)
+                    VoiceLiveCaption(controller: controller).padding(.bottom, 64)
                 }
                 .background(scheme == .light ? Color.white : Color(red: 0.046, green: 0.056, blue: 0.11))
                 .environment(\.colorScheme, scheme)

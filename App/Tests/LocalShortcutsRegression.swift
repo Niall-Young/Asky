@@ -183,17 +183,19 @@ enum LocalShortcutsRegression {
             app.onLocalShortcutChange = nil
         }
 
+        // End the negative-only registration fixture before probing valid preset bindings.
+        app.onWindowCommandHotKeyChange = nil
         app.preferences = SettingsPreferences()
         app.preferences.windowManagementEnabled = true
         let old = LauncherActionShortcut(code: 38, modifiers: 4096, label: "⌃ J")
         app.preferences.windowCommandHotKeys[WindowTilingCommandID.center.rawValue] = old
         let spectacle = coordinator.windowPresetPlan(.spectacle)
-        precondition(spectacle.skipped == [.center] && !spectacle.overwritten.contains(.center))
+        precondition(spectacle.skipped.isEmpty && spectacle.overwritten.contains(.center))
         precondition(coordinator.applyWindowPreset(.spectacle, confirming: spectacle))
-        precondition(app.preferences.windowHotKey(for: .center) == old)
+        precondition(app.preferences.windowHotKey(for: .center)?.label == "⌃⌥ C")
         precondition(app.preferences.windowHotKey(for: .leftHalf) != nil)
         let repeatPlan = coordinator.windowPresetPlan(.spectacle)
-        precondition(repeatPlan.assignments.isEmpty && repeatPlan.skipped == [.center])
+        precondition(repeatPlan.assignments.isEmpty && repeatPlan.skipped.isEmpty)
 
         app.preferences = SettingsPreferences()
         app.preferences.windowManagementEnabled = true

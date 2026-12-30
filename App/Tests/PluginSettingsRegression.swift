@@ -986,9 +986,9 @@ private enum PluginSettingsRegression {
                         "primary dialog button must align to the trailing edge")
             try require(cancelFrame.minX > card.midX,
                         "dialog action buttons must sit compactly in the bottom-right corner rather than spanning full width")
-            try require(abs(primaryFrame.height - AppDialogLayout.cardButtonHeight) < 2 &&
-                        abs(cancelFrame.height - AppDialogLayout.cardButtonHeight) < 2,
-                        "dialog action buttons must use the compact 32pt height")
+            try require(abs(primaryFrame.height - SettingsMetrics.buttonHeight) < 2 &&
+                        abs(cancelFrame.height - SettingsMetrics.buttonHeight) < 2,
+                        "dialog action buttons must use the compact 24pt height")
         }
         try checkDialogCenter()
         try checkDialogChrome(in: overlay, in: window,

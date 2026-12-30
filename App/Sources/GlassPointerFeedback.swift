@@ -4,8 +4,7 @@ import Theme
 
 /// Unified hover surface fill shared across non-glass buttons, menus, popovers, and legacy
 /// glass fallbacks. Light mode uses neutral dark tint (`ThemeColor.kInteractionHover` = black 6%)
-/// instead of additive white. Pressing never changes color or opacity anywhere in the app;
-/// interactive push/pill/circle/icon buttons may apply only the centralized `0.97` press-down scale.
+/// instead of additive white. Only labeled Settings actions use a separate pressed fill.
 enum InteractionHighlight {
     static let lightInk = ThemeColor.kText.color(for: .light, opaque: true)
 

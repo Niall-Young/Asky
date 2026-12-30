@@ -116,15 +116,18 @@ extension View {
     }
 
     func settingsInputSurface(scheme: ColorScheme, focused: Bool,
-                              horizontalPadding: CGFloat = SettingsMetrics.inputHorizontalPadding) -> some View {
-        modifier(SettingsInputSurface(scheme: scheme, focused: focused, horizontalPadding: horizontalPadding))
+                              horizontalPadding: CGFloat = SettingsMetrics.inputHorizontalPadding,
+                              hoverEnabled: Bool = true) -> some View {
+        modifier(SettingsInputSurface(scheme: scheme, focused: focused, horizontalPadding: horizontalPadding,
+                                      hoverEnabled: hoverEnabled))
     }
 
     /// Solid or translucent field fill with a focus ring, shared by fields of any height.
     func settingsInputChrome(scheme: ColorScheme, focused: Bool, error: Bool = false,
-                             cornerRadius: CGFloat = 10, borderWidth: CGFloat = 1) -> some View {
+                             cornerRadius: CGFloat = 10, borderWidth: CGFloat = 1,
+                             hoverEnabled: Bool = true) -> some View {
         modifier(SettingsInputChrome(scheme: scheme, focused: focused, error: error,
-                                     cornerRadius: cornerRadius, borderWidth: borderWidth))
+                                     cornerRadius: cornerRadius, borderWidth: borderWidth, hoverEnabled: hoverEnabled))
     }
 }
 
@@ -132,6 +135,7 @@ private struct SettingsInputSurface: ViewModifier {
     let scheme: ColorScheme
     let focused: Bool
     let horizontalPadding: CGFloat
+    let hoverEnabled: Bool
     @Environment(\.settingsInputHeight) private var height
     @Environment(\.settingsInputCornerRadius) private var cornerRadius
     @Environment(\.displayScale) private var displayScale
@@ -150,7 +154,7 @@ private struct SettingsInputSurface: ViewModifier {
             .padding(.horizontal, horizontalPadding)
             .frame(height: height)
             .settingsInputChrome(scheme: scheme, focused: focused, cornerRadius: cornerRadius,
-                                 borderWidth: borderWidth)
+                                 borderWidth: borderWidth, hoverEnabled: hoverEnabled)
             .alignmentGuide(.settingsInput) { $0[VerticalAlignment.center] }
     }
 }
@@ -215,11 +219,28 @@ private struct SettingsInputChrome: ViewModifier {
     let error: Bool
     let cornerRadius: CGFloat
     let borderWidth: CGFloat
+    let hoverEnabled: Bool
+    @Environment(\.settingsControlSurface) private var surface
+    @State private var hovered = false
     @Environment(\.settingsInputStyle) private var style
     @Environment(\.settingsInputFill) private var fill
     @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
+        if let surface, style == .solid || style == .inline {
+            content
+                .background {
+                    SettingsControlBezel(surface: surface, role: style == .inline ? .inline : .input,
+                                         radius: cornerRadius, hovered: hovered && hoverEnabled,
+                                         focused: focused, error: error, fill: fill)
+                }
+                .onHover { hovered = $0 }
+        } else {
+            originalChrome(content)
+        }
+    }
+
+    @ViewBuilder private func originalChrome(_ content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         let activeBorder = error
             ? ThemeColor.kTextNegative.color(for: scheme)
@@ -271,6 +292,7 @@ private struct SettingsCardSurface: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: style)
         content
+            .transformEnvironment(\.settingsControlSurface) { if $0 != nil { $0 = .card } }
             .background(SolidWindowPalette.cardBackground(scheme), in: shape)
             .overlay {
                 if contrast == .increased {

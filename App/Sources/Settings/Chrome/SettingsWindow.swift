@@ -416,7 +416,9 @@ private final class SettingsDetailViewController: NSViewController {
     private let hosting: NSHostingController<AnyView>
 
     init(app: AppModel, subpageChrome: SettingsSubpageChrome) {
-        hosting = NSHostingController(rootView: AnyView(SettingsView(app: app).environment(subpageChrome)))
+        hosting = NSHostingController(rootView: AnyView(SettingsView(app: app)
+            .environment(subpageChrome)
+            .environment(\.settingsControlSurface, .page)))
         hosting.safeAreaRegions = []
         // The detail host fills its pane on all four edges, independent of the current page.
         hosting.sizingOptions = []

@@ -74,9 +74,7 @@ struct CommandsAndAliasesSettingsView: View {
 
     private var savedApplicationPaths: Set<String> {
         guard showsApplications else { return [] }
-        let preferences = app.preferences
-        return preferences.hiddenApplicationPaths.union(preferences.applicationHotKeys.keys)
-            .union(preferences.aliases.compactMap { $0.kind == "app" ? $0.target : nil })
+        return app.preferences.savedApplicationPaths
     }
 
     private func reloadApplications() async {
@@ -153,6 +151,15 @@ struct CommandsAndAliasesSettingsView: View {
                         quicklinksSection(links)
                     }
                     if !isSearching && selectedTab == .app {
+                        Section {
+                            LabeledContent(L10n.text("应用快捷键行为")) {
+                                SettingsChoice(selection: $app.preferences.applicationHotKeyMode, options: [
+                                    (.toggleVisibility, L10n.text("切换显隐")),
+                                    (.alwaysShow, L10n.text("始终唤出窗口"))
+                                ])
+                                .accessibilityIdentifier("application-hotkey-mode")
+                            }
+                        }
                         tabOwnedSearchCommandSection("applications")
                     }
                     if showsApplications { catalogSection(apps, kind: .app) }
@@ -348,12 +355,24 @@ struct CommandsAndAliasesSettingsView: View {
 
     @ViewBuilder
     private func catalogSection(_ items: [LauncherCatalogItem], kind: AliasKind) -> some View {
-        if !items.isEmpty || (!isSearching && kind == .shortcut && !loadingShortcuts) {
+        if !items.isEmpty || (!isSearching && (kind == .app || !loadingShortcuts)) {
             Section {
+                if kind == .app && !isSearching {
+                    SettingsListAddRow(L10n.text("选择其他位置应用…"), identifier: "add-application-button") {
+                        AppHotKeyEditor.pickApplication { url in
+                            let path = SettingsPreferences.normalizedApplicationPath(url.path)
+                            // Start from an empty draft. Choosing another app must never transfer an existing key.
+                            var draft = AppHotKeyDraft(target: "", shortcut: nil)
+                            draft.target = path
+                            draft.shortcut = app.preferences.applicationHotKey(forPath: path)
+                            appHotKeyEditor = draft
+                        }
+                    }
+                }
                 if kind == .shortcut && !isSearching {
                     SettingsListAddRow(identifier: "add-shortcut-button") { openShortcutEditor() }
                 }
-                if items.isEmpty { Text(L10n.text("暂无快捷指令", table: .commands)).foregroundStyle(ThemeColor.kTextSubtle) }
+                if items.isEmpty && kind == .shortcut { Text(L10n.text("暂无快捷指令", table: .commands)).foregroundStyle(ThemeColor.kTextSubtle) }
                 ForEach(items) { item in
                     catalogRow(item)
                 }

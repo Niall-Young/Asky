@@ -72,19 +72,19 @@ struct LauncherCalendarView: View {
                 LauncherField(location) {
                     LauncherFieldInput(title: location, text: $form.location, focus: $focus, index: "location")
                 }
-                LauncherField(L10n.text("目标日历")) {
-                    if let event = form.original {
-                        Text(event.calendar).foregroundStyle(ThemeColor.kTextSubtle)
-                    } else if form.loading {
-                        ProgressView().controlSize(.small)
-                    } else if form.loadError != nil {
-                        retryButton
-                    } else {
-                        let placeholder = form.calendarID.isEmpty ? [("", L10n.text("请选择日历"))] : []
-                        SettingsChoice(selection: $form.calendarID, options: placeholder + form.calendars.calendarOptions,
-                                       images: form.calendars.reduce(into: [:]) { $0[$1.id] = $1.tagImage },
-                                       searchable: form.calendars.count > 6)
-                    }
+                let target = L10n.text("目标日历")
+                if let event = form.original {
+                    LauncherField(target) { Text(event.calendar).foregroundStyle(ThemeColor.kTextSubtle) }
+                } else if form.loading {
+                    LauncherField(target) { ProgressView().controlSize(.small) }
+                } else if form.loadError != nil {
+                    LauncherField(target) { retryButton }
+                } else {
+                    let placeholder = form.calendarID.isEmpty ? [("", L10n.text("请选择日历"))] : []
+                    LauncherSelectField(title: target, selection: $form.calendarID,
+                                        options: placeholder + form.calendars.calendarOptions,
+                                        images: form.calendars.reduce(into: [:]) { $0[$1.id] = $1.tagImage },
+                                        searchable: form.calendars.count > 6)
                 }
                 LauncherField(L10n.text("备注")) {
                     LauncherMultilineEditor(text: $form.notes, isFocused: $notesFocused,

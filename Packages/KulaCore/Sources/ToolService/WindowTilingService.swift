@@ -531,3 +531,130 @@ extension ToolService {
         )
     }
 }
+
+/// Retains the exact AX element hit on mouse down. Never resolve the front
+/// window again, raise it or switch applications while handling a drag.
+public struct WindowDragTarget: Sendable {
+    fileprivate let handle: WindowAXHandle
+    fileprivate let pid: pid_t
+    public let initialFrame: CGRect
+    public let preSnapFrame: CGRect?
+    public let screens: [WindowTilingEngine.Screen]
+
+    @MainActor
+    public static func capture(at point: CGPoint) async -> Self? {
+        guard AXIsProcessTrusted() else { return nil }
+        let hit = await WindowAXHandle.run { () -> (WindowAXHandle, pid_t, CGRect)? in
+            let system = AXUIElementCreateSystemWide()
+            AXUIElementSetMessagingTimeout(system, 0.1)
+            var hit: AXUIElement?
+            guard AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &hit) == .success,
+                  let hit else { return nil }
+            var pid: pid_t = 0
+            guard AXUIElementGetPid(hit, &pid) == .success, pid > 0, pid != getpid() else { return nil }
+            AXUIElementSetMessagingTimeout(hit, 0.1)
+            guard let window = AXWindowHelper.element(hit, kAXWindowAttribute)
+                    ?? (AXWindowHelper.string(hit, kAXRoleAttribute) == kAXWindowRole ? hit : nil),
+                  AXUIElementSetMessagingTimeout(window, 0.1) == .success,
+                  let frame = snapshot(window), frame.contains(point), settable(window) else { return nil }
+            // Sheets and popovers can point at their parent via AXWindow.
+            if let top = AXWindowHelper.element(hit, kAXTopLevelUIElementAttribute), !CFEqual(top, window) {
+                return nil
+            }
+            var owner: pid_t = 0
+            guard AXUIElementGetPid(window, &owner) == .success, owner == pid else { return nil }
+            let handle = WindowAXHandle(application: AXWindowHelper.application(for: pid, timeout: 0.1), window: window)
+            return (handle, pid, frame)
+        }
+        guard !Task.isCancelled, let (handle, pid, frame) = hit,
+              let app = NSRunningApplication(processIdentifier: pid),
+              app.activationPolicy == .regular, !app.isTerminated else { return nil }
+        return WindowTilingController.shared.dragTarget(handle, pid: pid, frame: frame)
+    }
+
+    // Read position and size in one round trip, so a resize cannot be
+    // mistaken for a move between independent AX calls. Fail closed if the
+    // target changes role or enters fullscreen while the pointer is held.
+    private static func snapshot(_ window: AXUIElement) -> CGRect? {
+        let names = [kAXPositionAttribute, kAXSizeAttribute, kAXRoleAttribute, kAXSubroleAttribute,
+                     kAXModalAttribute, kAXMinimizedAttribute, "AXFullScreen"]
+        var values: CFArray?
+        guard AXUIElementCopyMultipleAttributeValues(window, names as CFArray, [], &values) == .success,
+              let fields = values as? [AnyObject], fields.count == names.count,
+              fields[2] as? String == kAXWindowRole, fields[3] as? String == kAXStandardWindowSubrole,
+              fields[4] as? Bool != true, fields[5] as? Bool != true, fields[6] as? Bool != true,
+              CFGetTypeID(fields[0]) == AXValueGetTypeID(), CFGetTypeID(fields[1]) == AXValueGetTypeID()
+        else { return nil }
+        var origin = CGPoint.zero
+        var size = CGSize.zero
+        guard AXValueGetValue(fields[0] as! AXValue, .cgPoint, &origin),
+              AXValueGetValue(fields[1] as! AXValue, .cgSize, &size),
+              size.width > 0, size.height > 0 else { return nil }
+        return CGRect(origin: origin, size: size)
+    }
+
+    private static func settable(_ window: AXUIElement) -> Bool {
+        AXWindowHelper.isSettable(kAXPositionAttribute, on: window)
+            && AXWindowHelper.isSettable(kAXSizeAttribute, on: window)
+    }
+
+    public func frame() async -> CGRect? {
+        await handle.read { Self.snapshot($0) }
+    }
+
+    @MainActor
+    public func restore(_ frame: CGRect) async -> Bool {
+        await WindowTilingController.shared.writeDrag(self, frame: frame, placement: nil,
+                                                     expected: initialFrame.size, gap: 0)
+    }
+
+    @MainActor
+    public func commit(_ placement: WindowTilingEngine.Placement, expected: CGSize, gap: CGFloat) async {
+        _ = await WindowTilingController.shared.writeDrag(self, frame: placement.frame,
+                                                         placement: placement, expected: expected, gap: gap)
+    }
+
+    fileprivate func validatedFrame(expected: CGSize) async -> CGRect? {
+        await handle.read { window in
+            guard Self.settable(window), let current = Self.snapshot(window),
+                  abs(current.width - expected.width) <= 2, abs(current.height - expected.height) <= 2 else { return nil }
+            return current
+        }
+    }
+}
+
+extension WindowTilingController {
+    fileprivate func dragTarget(_ handle: WindowAXHandle, pid: pid_t, frame: CGRect) -> WindowDragTarget? {
+        let key = WindowKey.external(ExternalKey(pid: pid, element: handle.window))
+        guard fullScreenTransitions[key] == nil, let displays = try? captureDisplays() else { return nil }
+        return WindowDragTarget(handle: handle, pid: pid, initialFrame: frame,
+                                preSnapFrame: memory.preSnapFrame(key: key, matching: frame), screens: displays.screens)
+    }
+
+    fileprivate func writeDrag(_ target: WindowDragTarget, frame: CGRect, placement: WindowTilingEngine.Placement?,
+                               expected: CGSize, gap: CGFloat) async -> Bool {
+        let key = WindowKey.external(ExternalKey(pid: target.pid, element: target.handle.window))
+        guard !Task.isCancelled, AXIsProcessTrusted(), let current = await target.validatedFrame(expected: expected),
+              !Task.isCancelled, fullScreenTransitions[key] == nil,
+              let displays = try? captureDisplays(), displays.screens == target.screens,
+              let screen = displays.screens.first(where: { $0.id == placement?.screenID })
+                ?? WindowTilingEngine.screen(containing: frame, in: displays.screens) else { return false }
+
+        let bounds = WindowTilingEngine.canvas(screen.visibleFrame,
+            gap: WindowTilingEngine.sanitizedGap(gap, in: screen.visibleFrame))
+        guard let actual = await target.handle.write(frame: frame, current: current, canResize: true, bounds: bounds,
+            anchor: placement?.anchor ?? .topLeading, voiceOver: NSWorkspace.shared.isVoiceOverEnabled) else { return false }
+
+        if let placement, let tile = placement.tile {
+            let decision = WindowActionMemory<WindowKey>.Decision(
+                step: 0, originScreenID: screen.id, restoreFrame: target.preSnapFrame ?? target.initialFrame,
+                restoresFullScreen: false, canRestore: true, lastTileCommand: nil
+            )
+            memory.commit(key: key, command: tile, tile: tile, decision: decision,
+                          appliedFrame: actual, screenID: screen.id, now: Date())
+        } else {
+            memory.forget(key: key)
+        }
+        return true
+    }
+}

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import LocalStore
 @testable import ToolService
 import os
 
@@ -16,13 +17,32 @@ private final class StressMic: VoiceRecording {
     func teardown() { sink.withLock { $0 = nil } }
 }
 
+@MainActor
+private final class StressCaptionFeed: VoiceCaptionFeed {
+    var output: (@MainActor (VoiceCaptionLight?) -> Void)?
+    var running = false
+    var resizes = 0
+    var delayStart = false
+
+    func start(_ region: VoiceCaptionRegion, report: @escaping @MainActor (VoiceCaptionLight?) -> Void) async throws {
+        output = report
+        if delayStart { await Task.yield() }
+        running = true
+        report(.init(p10: 1, p90: 1))
+    }
+
+    func resize(_ rect: CGRect) async throws { resizes += 1 }
+    func stop() { running = false }
+}
+
 @MainActor private final class StressPresentation: VoicePresentation {
+    var overlay: VoiceBottomOverlayWindow?
     var monitoring = false
     var listening = false
     func begin(_ controller: VoiceInputController) { monitoring = true }
     func showListening(_ controller: VoiceInputController) { listening = true }
-    func hide() { listening = false }
-    func teardown() { monitoring = false; listening = false }
+    func hide() { overlay?.hide(); listening = false }
+    func teardown() { overlay?.teardown(); monitoring = false; listening = false }
 }
 
 private func audioFixture(seconds: Int) -> [Float] {
@@ -77,6 +97,7 @@ extension StressRun {
                 try await self.voiceSession(source, mode: index % 4)
             }
         }
+        try await sample("caption", count: full ? 120 : 24) { i in try await self.captionSampling(i) }
         try await sample("glow", count: full ? 60 : 12) { i in try await self.glow(i) }
         try await idle()
     }
@@ -131,6 +152,60 @@ extension StressRun {
             else { throw StressFailure("Voice reset failed for \(source) mode \(mode)") }
         }
         try await waitForVoice { released == nil }
+    }
+
+    func captionSampling(_ index: Int) async throws {
+        let allowed = index % 4 != 0
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        func region(_ width: CGFloat) -> VoiceCaptionRegion {
+            VoiceCaptionRegion(display: 1, window: 42, screen: screen,
+                               caption: CGRect(x: 720 - width / 2, y: 64, width: width, height: 20))!
+        }
+        weak var released: VoiceCaptionSampler?
+        weak var releasedFeed: StressCaptionFeed?
+        do {
+            var starts = 0
+            let sampler = VoiceCaptionSampler(authorized: { allowed }, makeFeed: {
+                starts += 1
+                let feed = StressCaptionFeed()
+                feed.delayStart = index % 4 == 2
+                releasedFeed = feed
+                return feed
+            })
+            released = sampler
+            let ui = StressPresentation()
+            ui.overlay = VoiceBottomOverlayWindow(sampler: sampler)
+            let mic = StressMic()
+            let voice = VoiceInputController(presentation: ui, makeRecording: { mic }, authorize: { _ in })
+            voice.begin(.globalDirect, submit: { _ in }, showError: { _ in })
+            try await waitForVoice { ui.listening }
+            sampler.follow(region(64))
+            if !allowed {
+                guard starts == 0 && sampler.ink == nil else { throw StressFailure("Unexpected capture") }
+            } else if index % 4 == 2 {
+                await Task.yield()
+            } else {
+                try await waitForVoice { sampler.ink == .graphite && releasedFeed?.running == true }
+                for w in 65...180 { sampler.follow(region(CGFloat(w))) }
+                if index == 1 {
+                    try await waitForVoice { releasedFeed?.resizes == 1 }
+                    guard starts == 1 else { throw StressFailure("Capture restarted during dictation") }
+                }
+            }
+            let late = releasedFeed?.output
+            switch index % 3 {
+            case 0: voice.cancel()
+            case 1: voice.finish(send: true)
+            default: voice.forceTeardown() // Same entry point as willSleepNotification.
+            }
+            late?(.init(p10: 0, p90: 0))
+            guard releasedFeed?.running != true && sampler.ink == nil else {
+                throw StressFailure("Voice capture survived dismissal")
+            }
+            voice.forceTeardown()
+        }
+        try await waitForVoice { released == nil && releasedFeed == nil }
+        guard Keychain.systemOperationCount == 0 else { throw StressFailure("Voice reached Security") }
     }
 
     func glow(_ i: Int) async throws {

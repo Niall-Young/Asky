@@ -105,7 +105,7 @@ struct SettingsDialogLink: View {
         Group {
             switch style {
             case .button(let loading):
-                SettingsButton(title, isLoading: loading, minimumWidth: 76, action: action)
+                SettingsButton(title, isLoading: loading, action: action)
             case .link:
                 SettingsLinkButton(title: title, external: false, action: action)
             }
@@ -259,13 +259,7 @@ private struct SettingsDialogActionButton: View {
             role: prominent ? .prominent : .neutral,
             solid: true,
             keyEquivalent: keyEquivalent,
-            sizing: .deterministic(
-                glassPadding: 36,
-                legacyPadding: 36,
-                minWidth: 76,
-                glassHeight: AppDialogLayout.cardButtonHeight,
-                legacyHeight: AppDialogLayout.cardButtonHeight
-            ),
+            sizing: .settings,
             action: action
         )
     }
@@ -325,7 +319,12 @@ private struct SettingsDialogAnchor: NSViewRepresentable {
     func makeNSView(context: Context) -> Anchor { Anchor() }
     func updateNSView(_ view: Anchor, context: Context) {
         // The separate hosting view otherwise loses the presenter's toast model and input styling.
-        view.dialog = content.map { AnyView($0.environment(\.self, context.environment)) }
+        var environment = context.environment
+        if environment.settingsControlSurface != nil {
+            environment.settingsControlSurface = .dialog
+            environment.settingsRowsDimmed = false
+        }
+        view.dialog = content.map { AnyView($0.environment(\.self, environment)) }
         view.updateDialog()
     }
     static func dismantleNSView(_ view: Anchor, coordinator: ()) { view.removeDialog() }

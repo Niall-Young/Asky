@@ -77,6 +77,8 @@ extension SettingsInteractionRegression {
     }
 
     static func onboardingMatrix(_ home: URL) async throws {
+        LocalAIProviderRow.installedFixture = [.cursor]
+        defer { LocalAIProviderRow.installedFixture = nil }
         try await onboardingLaunch(home)
         let original = SurfaceCompatibility.state.liquidGlassEnabled
         defer {
@@ -84,6 +86,8 @@ extension SettingsInteractionRegression {
             SettingsFileSelectionFixture.url = nil
         }
         for glass in [true, false] {
+            // Exercise both the connect button and the missing-installation badge on the fifth card.
+            LocalAIProviderRow.installedFixture = glass ? [.cursor, .antigravity] : [.cursor]
             for style in ["light", "dark"] {
                 let name = style + (glass ? "-glass" : "-material")
                 let app = try AppModel(root: home.appending(path: name))
@@ -110,13 +114,17 @@ extension SettingsInteractionRegression {
                     case .shortcut: controls.append("settings-launch-at-login")
                     case .permissions:
                         try await click("onboarding-accessibility", root)
-                        try checkPermissionCapsules(root)
+                        try checkPermissionControls(root)
                         controls += ["onboarding-granted", "onboarding-full-disk"]
                     case .ai: controls.append("onboarding-add-provider")
                     default: break
                     }
                     for id in controls {
                         let frame = try onboardingFrame(id, root)
+                        if ["onboarding-import", "onboarding-next", "onboarding-add-provider"].contains(id),
+                           frame.height != 24 {
+                            throw Failure("Expected 24 pt action \(id), got \(frame.size)")
+                        }
                         if id == "onboarding-back", frame.size != CGSize(width: 38, height: 38) {
                             throw Failure("Expected 38 pt onboarding back button, got \(frame.size)")
                         }
@@ -131,7 +139,7 @@ extension SettingsInteractionRegression {
                 print("PASS onboarding \(name) five steps")
             }
         }
-        guard Keychain.systemOperationCount == 0 else { throw Failure("Onboarding accessed live credentials") }
+        guard !NSApp.isActive, Keychain.systemOperationCount == 0 else { throw Failure("Onboarding isolation") }
     }
 
     private static func onboardingFrame(_ id: String, _ root: NSView) throws -> CGRect {
@@ -141,17 +149,16 @@ extension SettingsInteractionRegression {
         return rect
     }
 
-    private static func checkPermissionCapsules(_ root: NSView) throws {
+    private static func checkPermissionControls(_ root: NSView) throws {
         let granted = try onboardingFrame("onboarding-granted", root)
         let action = try onboardingFrame("onboarding-full-disk", root)
-        guard abs(granted.width - action.width) <= 0.5, abs(granted.height - action.height) <= 0.5,
-              abs(granted.minX - action.minX) <= 0.5, abs(granted.maxX - action.maxX) <= 0.5,
-              abs(granted.maxX - 600) <= 0.5, granted.width >= 72,
+        guard abs(granted.maxX - action.maxX) <= 0.5, abs(granted.maxX - 600) <= 0.5,
+              abs(granted.width - 56) <= 0.5, abs(action.width - 63) <= 0.5,
               abs(granted.midY - 273.5) <= 0.5, abs(action.midY - 186) <= 0.5,
-              granted.height == 28, action.height == 28 else {
-            throw Failure("Permission capsules \(granted) / \(action)")
+              granted.height == 20, action.height == 24 else {
+            throw Failure("Permission controls \(granted) / \(action)")
         }
-        print("PASS permission capsules \(granted) / \(action)")
+        print("PASS permission controls \(granted) / \(action)")
     }
 
     private static func checkProviderIcons(_ image: NSBitmapImageRep, _ root: NSView) throws {
@@ -161,18 +168,32 @@ extension SettingsInteractionRegression {
         guard abs((title.maxY + add.minY) / 2 - 281) <= 1 else {
             throw Failure("AI page off centre: \(title) / \(add)")
         }
-        for (index, provider) in LocalAIProvider.allCases.enumerated() {
+        let providers = LocalAIProvider.allCases
+        guard providers.count == 5, let installed = LocalAIProviderRow.installedFixture else {
+            throw Failure("Expected five local provider cards with isolated installation states")
+        }
+        let rows = (providers.count + 1) / 2
+        for (index, provider) in providers.enumerated() {
+            let canConnect = installed.contains(provider)
             let title = try onboardingFrame("onboarding-provider-" + provider.rawValue, root)
             // The 28 pt tile ends 9 pt before the provider title, centred on the same row.
             let tile = CGRect(x: title.minX - 9 - 28, y: title.midY - 14, width: 28, height: 28)
             let action = try onboardingFrame("onboarding-action-" + provider.rawValue, root)
             // Two 309 × 60 cards per row, with 14 pt gutters and 30 pt above the add button.
-            let card = CGRect(x: 44 + CGFloat(index % 2) * 323, y: add.maxY + 30 + CGFloat(1 - index / 2) * 74,
+            let card = CGRect(x: 44 + CGFloat(index % 2) * 323, y: add.maxY + 30 + CGFloat(rows - 1 - index / 2) * 74,
                               width: 309, height: 60)
             guard abs(tile.minX - card.minX - 18) <= 0.5, abs(card.maxX - action.maxX - 18) <= 0.5,
                   abs(tile.minY - card.minY - 16) <= 0.5, abs(action.midY - card.midY) <= 0.5,
-                  action.height == 28 else {
+                  action.height == (canConnect ? 24 : 28) else {
                 throw Failure("\(provider.title) card \(card), tile \(tile), action \(action)")
+            }
+            if canConnect {
+                guard abs(action.width - 50) <= 0.5 else { throw Failure("Connect width \(action)") }
+            } else {
+                let status = try onboardingFrame("onboarding-status-" + provider.rawValue, root)
+                guard status.height == 20, abs(status.width - 56) <= 0.5,
+                      abs(status.midY - action.midY) <= 0.5 else { throw Failure("Provider status \(status)") }
+                print("PASS \(provider.title) status \(status)")
             }
             var low = 255, high = 0, chroma = 0
             for y in Int(tile.minY * 2)..<Int(tile.maxY * 2) {

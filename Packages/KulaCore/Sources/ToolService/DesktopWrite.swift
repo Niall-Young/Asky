@@ -11,6 +11,9 @@ package struct DesktopWrite: ToolAdapter {
     package let definition: ToolDefinition
     package let confirmationPreview: ConfirmationPreview
     package let fresh: Bool
+    package var executionTimeout: Duration? {
+        DesktopToolNames.operations.contains(definition.name) ? .seconds(40) : nil
+    }
     let perform: @Sendable () async throws -> AdapterOutput
 
     package init(_ definition: ToolDefinition, _ preview: ConfirmationPreview, fresh: Bool = false,

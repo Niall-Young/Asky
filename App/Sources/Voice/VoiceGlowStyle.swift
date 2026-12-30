@@ -94,11 +94,6 @@ struct VoiceGlowPreview: View {
                     .init(color: .clear, location: 1)
                 ], startPoint: .top, endPoint: .bottom)
             }
-            .overlay {
-                VoiceCaptionText(text: L10n.text("帮我整理明天的日程"), style: style, fontSize: 18)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 32)
-            }
             .accessibilityHidden(true)
     }
 }

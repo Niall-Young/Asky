@@ -65,9 +65,9 @@
 
 API Key 会提供给本机运行时并作为服务请求的认证凭据发送到配置地址。Keychain 保护其本地保存，不代表使用时不会向服务商提供凭据。请核对地址，远程服务应使用 HTTPS。
 
-选择「本机 AI」时，Asky 通过标准输入输出调用你安装的 Codex、Claude Code、Cursor 或 OpenCode。连接检查会读取登录状态和模型列表。CLI 使用自身配置的账号和模型服务，可能产生订阅用量或 API 费用。Asky 不保存 CLI 登录凭据，本机连接不会随模型备份导出。移除模型不会退出 CLI。
+选择「本机 AI」时，Asky 通过标准输入输出调用你安装的 Codex、Claude Code、Cursor、OpenCode 或 Antigravity（`agy`）。连接检查会读取登录状态和模型列表。CLI 使用自身配置的账号和模型服务，可能产生订阅用量或 API 费用。Asky 不保存 CLI 登录凭据，本机连接不会随模型备份导出。移除模型不会退出 CLI。
 
-聊天、快速操作及已启用的记忆整理和后台 AI 判断会将相应内容交给所选 CLI。各 CLI 的网络访问、日志与会话留存受其自身设置和服务条款约束。Codex 和 Claude Code 可向 Asky 请求工具调用。Cursor 使用 Ask 模式，已在 Cursor 中授权的 MCP 服务仍可能生效。请仅连接信任的命令行工具和服务。
+聊天、快速操作及已启用的记忆整理和后台 AI 判断会将相应内容交给所选 CLI。各 CLI 的网络访问、日志与会话留存受其自身设置和服务条款约束。Codex、Claude Code 和 Antigravity 可向 Asky 请求工具调用。Antigravity 聊天通过会话专用的 MCP 连接向 Asky 请求已授权的工具，沿用 Asky 的审批流程，不会修改全局 MCP 配置。快速操作和摘要不挂载此连接。Cursor 使用 Ask 模式，已在 Cursor 中授权的 MCP 服务仍可能生效。请仅连接信任的命令行工具和服务。
 
 对 API 模型点击“保存并检查”或“重新检查”会向配置地址发送少量测试文字、测试图片和工具能力探测，并使用 API Key 认证；这些探测不需要你的实际对话内容。
 

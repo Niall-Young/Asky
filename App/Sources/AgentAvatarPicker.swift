@@ -160,7 +160,8 @@ struct AgentAvatarPicker: View {
                             Button { importing = true } label: {
                                 Text(NSLocalizedString("添加伙伴", comment: "")).frame(maxWidth: .infinity)
                             }
-                            .buttonStyle(SolidActionButtonStyle(minHeight: AppDialogLayout.buttonHeight))
+                            .buttonStyle(SolidActionButtonStyle(settings: context == .configure, minHeight: AppDialogLayout.buttonHeight))
+                            .focusEffectDisabled(context == .configure)
                             .accessibilityIdentifier("agent-avatar-add")
                         }
                     }

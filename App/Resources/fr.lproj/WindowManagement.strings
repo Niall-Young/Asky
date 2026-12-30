@@ -8,9 +8,8 @@
 "从当前窗口创建" = "Depuis les fenêtres";
 "手动创建" = "Créer manuellement";
 "启用窗口分屏" = "Activer le fractionnement de fenêtres";
+"拖拽窗口贴边自动分屏" = "Ajuster les fenêtres glissées sur les bords de l’écran";
 "重复触发循环" = "Cycle lors de la répétition";
-"循环 ½、⅓、⅔" = "Alterner entre ½, ⅓ et ⅔";
-"跨屏循环" = "Parcourir les écrans";
 "重复触发半屏命令时保持原位置与尺寸" = "Répéter une commande demi-écran conserve la même taille";
 "重复触发同一半屏时依次切换 ½、⅓、⅔" = "Répéter la même moitié alterne entre ½, ⅓ et ⅔";
 "重复触发同一半屏时沿所有屏幕依次移动" = "Répéter la même moitié déplace la fenêtre sur tous les écrans";
@@ -21,8 +20,6 @@
 "套用" = "Appliquer";
 "套用「%@」快捷键预设？" = "Appliquer le préréglage de raccourcis « %@ » ?";
 "将替换 %d 项已设置的分屏快捷键，其余未包含的指令保持不变" = "%d raccourcis existants seront remplacés. Les autres restent inchangés";
-"已跳过 %d 项冲突的快捷键" = "%d raccourcis en conflit ignorés";
-"已套用「%@」快捷键预设" = "Préréglage « %@ » appliqué";
 "清空全部分屏快捷键？" = "Effacer tous les raccourcis de fenêtre ?";
 "清空后仍可在启动器中搜索并执行分屏指令" = "Vous pourrez toujours exécuter les commandes depuis le lanceur";
 "已清空全部分屏快捷键" = "Tous les raccourcis de fenêtre ont été effacés";
@@ -72,5 +69,24 @@
 "移到下一块屏幕" = "Déplacer vers l'écran suivant";
 "切换全屏" = "Basculer le plein écran";
 "分屏指令与快捷键" = "Commandes de disposition et raccourcis";
-"窗口分屏已停用" = "Disposition désactivée";
 "未找到匹配的分屏指令" = "Aucune commande de disposition correspondante";
+
+"六分屏" = "Sixièmes";
+"四等列与四分之三" = "Quatre colonnes et trois quarts";
+"同键跨屏轮转" = "Changer d’écran à chaque appui";
+"切换显示器时首尾环绕" = "Boucler entre le premier et le dernier écran";
+"已绑定 %d 项，内部冲突 %d 项，系统或其他应用占用 %d 项" = "%d attribués, %d conflits Asky, %d utilisés par macOS ou d’autres apps";
+"循环 ½ → ⅔ → ⅓" = "Cycle ½ → ⅔ → ⅓";
+"循环 ½ → ⅓ → ⅔" = "Cycle ½ → ⅓ → ⅔";
+"左上六分之一" = "Sixième supérieur gauche";
+"中上六分之一" = "Sixième supérieur central";
+"右上六分之一" = "Sixième supérieur droit";
+"左下六分之一" = "Sixième inférieur gauche";
+"中下六分之一" = "Sixième inférieur central";
+"右下六分之一" = "Sixième inférieur droit";
+"居中四分之三" = "Trois quarts centrés";
+"第一列 ¼" = "Colonne 1 ¼";
+"第二列 ¼" = "Colonne 2 ¼";
+"第三列 ¼" = "Colonne 3 ¼";
+"第四列 ¼" = "Colonne 4 ¼";
+"快捷键已更改，请重新套用预设" = "Les raccourcis ont changé. Appliquez à nouveau le préréglage.";

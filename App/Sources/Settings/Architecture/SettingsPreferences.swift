@@ -109,6 +109,8 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var copyPathHotKey = LauncherActionShortcut.copyPath
     var localShortcuts: [String: LauncherActionShortcut] = [:]
     var aliases: [LauncherAlias] = []
+    var applicationHotKeyMode: ApplicationHotKeyMode = .toggleVisibility
+    var addedApplicationPaths: Set<String> = []
     var applicationHotKeys: [String: LauncherActionShortcut] = [:]
     var hiddenApplicationPaths: Set<String> = []
     var hiddenShortcutNames: Set<String> = []
@@ -120,9 +122,10 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     /// Search commands (screen picker, tabs, categories…) stay enabled by default.
     var disabledSearchCommands: Set<String> = []
     var windowManagementEnabled = false
+    var windowDragSnapEnabled = true
     var windowManagementShowInLauncher = true
     var windowGap = 0
-    var windowCycleMode: WindowCycleMode = .off
+    var windowCycleMode: WindowCycleMode = .largerFirst
     var windowWrapsDisplays = true
     var windowKeepsProportions = true
     var windowCommandHotKeys: [String: LauncherActionShortcut] = [:]
@@ -417,10 +420,11 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         case clipboardHotKeyCode, clipboardHotKeyModifiers, clipboardHotKeyLabel
         case voiceModel, voiceInputEnabled, voiceInputHotKey, voiceGlowStyle
         case agentHotKeyCode, agentHotKeyModifiers, agentHotKeyLabel
+        case applicationHotKeyMode, addedApplicationPaths
         case revealInFinderHotKey, copyPathHotKey, localShortcuts, aliases, applicationHotKeys
         case hiddenApplicationPaths, hiddenShortcutNames, quickActions, quicklinks, commandKeywords
         case disabledBuiltInCommands, disabledSearchCommands
-        case windowManagementEnabled, windowManagementShowInLauncher, windowGap, windowCycleMode
+        case windowManagementEnabled, windowDragSnapEnabled, windowManagementShowInLauncher, windowGap, windowCycleMode
         case windowWrapsDisplays, windowKeepsProportions, windowCommandHotKeys, disabledWindowCommands
         case windowCommandAliases, pluginsEnabled, pluginHotKeys, pluginsHotKey
         case contactsEnabled, snippetsEnabled, notepadEnabled, showNotepadMenuBarIcon, notepadHotKey
@@ -508,6 +512,8 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         copyPathHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .copyPathHotKey) ?? d.copyPathHotKey
         localShortcuts = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .localShortcuts) ?? [:]
         aliases = try c.decodeIfPresent([LauncherAlias].self, forKey: .aliases) ?? d.aliases
+        applicationHotKeyMode = try c.decodeIfPresent(ApplicationHotKeyMode.self, forKey: .applicationHotKeyMode) ?? .toggleVisibility
+        addedApplicationPaths = try c.decodeIfPresent(Set<String>.self, forKey: .addedApplicationPaths) ?? []
         applicationHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .applicationHotKeys) ?? [:]
         hiddenShortcutNames = try c.decodeIfPresent(Set<String>.self, forKey: .hiddenShortcutNames) ?? []
         hiddenApplicationPaths = try c.decodeIfPresent(Set<String>.self, forKey: .hiddenApplicationPaths) ?? []
@@ -522,6 +528,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         commandKeywords.removeValue(forKey: "quickActions")
         disabledSearchCommands.remove("quickActions")
         windowManagementEnabled = try c.decodeIfPresent(Bool.self, forKey: .windowManagementEnabled) ?? d.windowManagementEnabled
+        windowDragSnapEnabled = try c.decodeIfPresent(Bool.self, forKey: .windowDragSnapEnabled) ?? d.windowDragSnapEnabled
         windowManagementShowInLauncher = try c.decodeIfPresent(Bool.self, forKey: .windowManagementShowInLauncher) ?? d.windowManagementShowInLauncher
         let savedGap = try c.decodeIfPresent(Int.self, forKey: .windowGap) ?? d.windowGap
         windowGap = min(max(savedGap, WindowTilingEngine.gapRange.lowerBound), WindowTilingEngine.gapRange.upperBound)
@@ -647,6 +654,8 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         try c.encode(copyPathHotKey, forKey: .copyPathHotKey)
         try c.encode(localShortcuts, forKey: .localShortcuts)
         try c.encode(aliases, forKey: .aliases)
+        try c.encode(applicationHotKeyMode, forKey: .applicationHotKeyMode)
+        try c.encode(addedApplicationPaths.sorted(), forKey: .addedApplicationPaths)
         try c.encode(applicationHotKeys, forKey: .applicationHotKeys)
         try c.encode(hiddenApplicationPaths, forKey: .hiddenApplicationPaths)
         try c.encode(hiddenShortcutNames, forKey: .hiddenShortcutNames)
@@ -656,6 +665,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         try c.encode(disabledBuiltInCommands, forKey: .disabledBuiltInCommands)
         try c.encode(disabledSearchCommands, forKey: .disabledSearchCommands)
         try c.encode(windowManagementEnabled, forKey: .windowManagementEnabled)
+        try c.encode(windowDragSnapEnabled, forKey: .windowDragSnapEnabled)
         try c.encode(windowManagementShowInLauncher, forKey: .windowManagementShowInLauncher)
         try c.encode(windowGap, forKey: .windowGap)
         try c.encode(windowCycleMode, forKey: .windowCycleMode)
@@ -711,6 +721,11 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         try c.encodeIfPresent(snippetManageHotKey, forKey: .snippetManageHotKey)
         try c.encodeIfPresent(windowManagementHotKey, forKey: .windowManagementHotKey)
         try c.encodeIfPresent(systemActionsHotKey, forKey: .systemActionsHotKey)
+    }
+
+    var savedApplicationPaths: Set<String> {
+        hiddenApplicationPaths.union(applicationHotKeys.keys).union(addedApplicationPaths)
+            .union(aliases.compactMap { $0.kind == "app" ? $0.target : nil })
     }
 
     static func normalizedApplicationPath(_ path: String) -> String {

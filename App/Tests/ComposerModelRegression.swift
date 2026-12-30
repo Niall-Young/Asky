@@ -1,3 +1,4 @@
+import AgentHost
 import AppKit
 import SwiftUI
 import Contracts
@@ -278,6 +279,76 @@ enum ComposerModelRegression {
         chat.prefillDraft(draft)
     }
 
+    static func checkAntigravity(_ app: AppModel) async throws {
+        let rows = ["gemini-4-neon", "gemini-helium", "gemini-4-carbon", "gemini-4-hydrogen"].flatMap { family in
+            ["low", "medium", "high", "xhigh"].compactMap { level -> String? in
+                if family == "gemini-4-carbon" && level == "xhigh" { return nil }
+                return "\(family)-\(level)\tGemini"
+            }
+        } + ["gemini-pro-orchestrator-neon\tNeon", "gemini-pro-orchestrator\tCarbon"]
+        let models = try AntigravityModels.catalog(Data(rows.joined(separator: "\n").utf8))
+        app.localCatalogs[.antigravity] = models
+        defer { app.localCatalogs[.antigravity] = nil }
+        let profile = ModelProfile.local(.antigravity, model: models.models[0])
+        let catalog = ModelProfileCatalog(profiles: [profile], activeID: profile.id)
+        app.modelProfileCatalog = catalog
+        defer { app.modelProfileCatalog = .init() }
+        let model = AgentModel(app: app)
+        let choices = model.modelChoices(in: catalog)
+        precondition(choices.map { $0.configuration.availableEfforts.count } == [4, 4, 3, 4, 0, 0])
+        precondition(choices.allSatisfy { $0.configuration.capabilities.tools == .available })
+        precondition(choices[0].menuDetails == "Gemini Neon\nAntigravity")
+        precondition(app.configuration(for: choices[4].choiceID)?.reasoningEffort == nil)
+        let defaults = models.models.map { ModelProfile.local(.antigravity, model: $0) }
+        precondition(defaults.map(\.currentEffort) == [.high, .high, .medium, .medium, nil, nil])
+        let menu = ComposerModelMenu()
+        menu.open(model: model, trigger: CGRect(x: 350, y: 360, width: 80, height: 28),
+                  containerSize: CGSize(width: 524, height: 430))
+        let list = menu.choices!
+        precondition(list.options.map(\.title) == ["Gemini Neon", "Gemini Helium", "Gemini Carbon",
+            "Gemini Hydrogen", "Orchestrator (Neon)", "Orchestrator (Carbon)"])
+        precondition(list.options.allSatisfy { $0.image === LocalAIProvider.antigravity.providerIcon })
+        let size = CGSize(width: ReasoningEffortMenu.width, height: ReasoningEffortMenu.height)
+        for scheme in [ColorScheme.light, .dark] {
+            let content = HStack(spacing: 20) {
+                SettingsChoiceSurface(isExpanded: true, triggerSize: .zero,
+                                      menuSize: list.placement.menuRect.size, alignment: .topLeading) {
+                    SettingsChoiceMenuContent(model: list)
+                }
+                VStack(spacing: 16) {
+                    ForEach([0, 2], id: \.self) { index in
+                        SettingsChoiceSurface(isExpanded: true, triggerSize: .zero, menuSize: size, alignment: .topLeading) {
+                            ReasoningEffortMenu(model: model, catalog: catalog, active: defaults[index], showModels: {})
+                        }
+                    }
+                }
+            }
+            .padding(24)
+            .background(SolidWindowPalette.windowBackground(scheme))
+            .environment(\.displayScale, 2)
+            .environment(\.colorScheme, scheme)
+            let host = NSHostingView(rootView: content)
+            let window = NSWindow(contentRect: CGRect(origin: .zero, size: host.fittingSize),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            window.contentView = host
+            try await Task.sleep(for: .milliseconds(350))
+            host.layoutSubtreeIfNeeded()
+            precondition(!NSApp.isActive && !window.isVisible && Keychain.systemOperationCount == 0)
+            if let directory = ProcessInfo.processInfo.environment["ASKY_COMPOSER_EXPORT"] {
+                let image = snapshot(host)
+                try image.representation(using: .png, properties: [:])!.write(
+                    to: URL(filePath: directory).appending(path: "antigravity-\(scheme)@2x.png"))
+            }
+            window.contentView = nil
+        }
+        await model.switchModel(to: profile.id, name: choices[5].configuration.modelName)
+        precondition(model.reasoningEffort == nil && app.modelConfiguration?.modelName == "gemini-pro-orchestrator")
+        await model.switchModel(to: profile.id, name: choices[2].configuration.modelName)
+        precondition(model.reasoningEffort == .medium)
+        print("PASS Antigravity templates, families, pinned quick action and 4/3/0 effort levels")
+    }
+
     static func main() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         NSApp.finishLaunching()
@@ -297,6 +368,7 @@ enum ComposerModelRegression {
             try await checkEffortLayout(app: app, profiles: profiles, language: CommandLine.arguments[index + 1])
             return
         }
+        try await checkAntigravity(app)
         let glm = profiles.first { $0.provider == "glm" }!
         let fixed = profiles.first { $0.provider == "openai" }!
         let deepSeek = profiles.filter { $0.provider == "deepseek" }
@@ -474,6 +546,7 @@ enum ComposerModelRegression {
         precondition(!state.mounted && !state.showing && model.reasoningEffort == nil && modelMenu.choices == nil)
         anchor(host)!.openMenu()
         try await wait()
+        precondition(presenter.activeOverlay?.model.presentation == .morph)
         checkModelMenu(presenter.activeOverlay!.model)
         presenter.activeOverlay!.model.onSelect(1)
         try await wait()

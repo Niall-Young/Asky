@@ -44,6 +44,7 @@ struct LauncherCatalogItem: Identifiable {
         var hotKeys: [String: LauncherActionShortcut] = [:]
         var hidden = preferences.hiddenShortcutNames
         if kind == .app {
+            for path in preferences.addedApplicationPaths { _ = key(for: path) }
             for (path, shortcut) in preferences.applicationHotKeys { hotKeys[key(for: path)] = shortcut }
             hidden = Set(preferences.hiddenApplicationPaths.map { key(for: $0) })
         }
@@ -60,6 +61,7 @@ struct LauncherCatalogItem: Identifiable {
                 if term.isEmpty || item.title.localizedStandardContains(term) || item.target.localizedStandardContains(term)
                     || item.alias?.alias.localizedStandardContains(term) == true
                     || item.hotKey?.label.localizedStandardContains(term) == true
+                    || item.hotKey?.label.replacingOccurrences(of: " ", with: "").localizedStandardContains(term) == true
                     || PinyinMatcher.matches(term, in: item.title)
                     || PinyinMatcher.matches(term, in: item.alias?.alias ?? "") {
                     result.append(item)

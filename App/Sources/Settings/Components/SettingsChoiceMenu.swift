@@ -83,13 +83,16 @@ extension EnvironmentValues {
     @Entry var choiceMenuRows: MenuRowMetrics = .settings
 }
 
-/// Liquid Glass select button that morphs in place into an AI-chat-styled floating menu.
+/// Selection fields stay in place. Insertion and toolbar actions use the morphing surface.
 struct SettingsChoice<Value: Hashable>: View {
     private enum Destination {
         case selection(Binding<Value>)
         case action(title: String, perform: (Value) -> Void, onDismiss: () -> Void)
     }
     private let destination: Destination
+    private let presentation: ChoicePresentation
+    private let fullWidth: Bool
+    @Environment(\.formPickerOverlay) private var formPicker
     private var triggerLabel: AnyView?
     private var triggerSize: SettingsChoiceTriggerSize = .regular
     private var preferUpward = false
@@ -117,8 +120,11 @@ struct SettingsChoice<Value: Hashable>: View {
          searchable: Bool = false, searchPlaceholder: String = NSLocalizedString("搜索…", comment: ""),
          searchKeywords: [Value: String] = [:], triggerLabel: AnyView? = nil,
          triggerSize: SettingsChoiceTriggerSize = .regular,
-         menuRows: MenuRowMetrics? = nil, onOpenChanged: ((Bool) -> Void)? = nil) {
+         menuRows: MenuRowMetrics? = nil, presentation: ChoicePresentation = .anchoredSelect,
+         fullWidth: Bool = false, onOpenChanged: ((Bool) -> Void)? = nil) {
         destination = .selection(selection)
+        self.presentation = presentation
+        self.fullWidth = fullWidth
         self.triggerLabel = triggerLabel
         self.triggerSize = triggerSize
         self.menuRows = menuRows
@@ -136,6 +142,8 @@ struct SettingsChoice<Value: Hashable>: View {
          searchKeywords: [Value: String], triggerLabel: AnyView? = nil,
          anchorBox: SettingsChoiceAnchorBox? = nil,
          preferUpward: Bool = false, onSelect: @escaping (Value) -> Void, onDismiss: @escaping () -> Void) {
+        presentation = .morph
+        fullWidth = false
         destination = .action(title: actionTitle, perform: onSelect, onDismiss: onDismiss)
         self.triggerLabel = triggerLabel
         self.preferUpward = preferUpward
@@ -153,7 +161,7 @@ struct SettingsChoice<Value: Hashable>: View {
 
     private var selectedIndex: Int {
         guard case let .selection(selection) = destination else { return -1 }
-        return options.firstIndex(where: { $0.0 == selection.wrappedValue }) ?? (options.isEmpty ? -1 : 0)
+        return options.firstIndex(where: { $0.0 == selection.wrappedValue }) ?? (fullWidth || options.isEmpty ? -1 : 0)
     }
 
     private var selectedOption: (Value, String)? {
@@ -170,15 +178,21 @@ struct SettingsChoice<Value: Hashable>: View {
 
     var body: some View {
         Button(action: openMenu) {
-            if let triggerLabel {
+            if fullWidth {
+                LauncherSelectLabel(title: selectedTitle, image: selectedImage,
+                                    focused: keyboardFocused, expanded: isExpanded)
+            } else if let triggerLabel {
                 triggerLabel
             } else {
-                SettingsChoiceTriggerLabel(title: selectedTitle, image: selectedImage, enabled: enabled, size: triggerSize)
+                SettingsChoiceTriggerLabel(title: selectedTitle, image: selectedImage, enabled: enabled,
+                                           size: triggerSize, expanded: isExpanded)
             }
         }
-        .buttonStyle(SettingsChoiceTriggerButtonStyle(cornerRadius: triggerSize.cornerRadius))
+        .buttonStyle(SettingsChoiceTriggerButtonStyle(cornerRadius: triggerSize.cornerRadius,
+                                                      expanded: presentation == .anchoredSelect && isExpanded,
+                                                      input: fullWidth))
         .overlay {
-            if keyboardFocused {
+            if keyboardFocused && !fullWidth {
                 let border = inputStyle == .translucent
                     ? TranslucentInputPalette.border(scheme, focused: true, contrast: contrast)
                     : SettingsPalette.focusBorder(scheme, contrast: contrast)
@@ -186,8 +200,7 @@ struct SettingsChoice<Value: Hashable>: View {
                     .strokeBorder(border, lineWidth: 1).allowsHitTesting(false)
             }
         }
-        .modifier(MenuMorphOpacity(.trigger, expanded: isExpanded))
-        .allowsHitTesting(!isExpanded)
+        .modifier(ChoiceTriggerPresentation(presentation: presentation, expanded: isExpanded))
         .background(
             SettingsChoiceAnchorReader(
                 box: anchorBox,
@@ -207,8 +220,14 @@ struct SettingsChoice<Value: Hashable>: View {
         )
         .accessibilityValue(selectedTitle)
         .accessibilityIdentifier("settings-choice-trigger")
-        .onChange(of: focusRequested, initial: true) { _, requested in
-            if requested { anchorBox.view?.focusFromKeyboard() }
+        .task(id: focusRequested) {
+            // Plugin pages can request their first field before AppKit has
+            // attached the representable to the host window.
+            guard focusRequested else { return }
+            await Task.yield()
+            guard !Task.isCancelled, let anchor = anchorBox.view,
+                  !anchor.isMenuOpen, anchor.window?.firstResponder !== anchor else { return }
+            anchor.focusFromKeyboard()
         }
         .onDisappear {
             if let activeSessionID {
@@ -228,6 +247,12 @@ struct SettingsChoice<Value: Hashable>: View {
 
     private func openMenu() {
         guard enabled, !options.isEmpty, let anchor = anchorBox.view else { return }
+        if presentation == .anchoredSelect, let activeSessionID,
+           let current = SettingsChoicePresenter.shared.activeOverlay?.model,
+           current.id == activeSessionID, !current.isClosing {
+            closeMenu()
+            return
+        }
         let items = options.enumerated().map { index, option in
             SettingsChoiceOption(
                 id: index,
@@ -238,6 +263,9 @@ struct SettingsChoice<Value: Hashable>: View {
         }
         activeSessionID = SettingsChoicePresenter.shared.present(
             from: anchor,
+            presentation: presentation,
+            form: fullWidth ? formPicker?.shell.view : nil,
+            fullWidth: fullWidth,
             options: items,
             selectedIndex: selectedIndex,
             actionTitle: actionTitle,
@@ -273,6 +301,20 @@ struct SettingsChoice<Value: Hashable>: View {
     private func closeMenu() {
         if let activeSessionID {
             SettingsChoicePresenter.shared.dismiss(sessionID: activeSessionID, animated: true)
+        }
+    }
+}
+
+private struct ChoiceTriggerPresentation: ViewModifier {
+    let presentation: ChoicePresentation
+    let expanded: Bool
+
+    func body(content: Content) -> some View {
+        switch presentation {
+        case .anchoredSelect: content
+        case .morph:
+            content.modifier(MenuMorphOpacity(.trigger, expanded: expanded))
+                .allowsHitTesting(!expanded)
         }
     }
 }
@@ -321,6 +363,9 @@ struct SettingsChoiceMenuPlacement: Equatable {
         selectedIndex: Int,
         originalTriggerWidth: CGFloat,
         originalSelectedIndex: Int,
+        presentation: ChoicePresentation = .anchoredSelect,
+        bounds: SelectBounds? = nil,
+        fullWidth: Bool = false,
         searchable: Bool = false,
         menuRows: MenuRowMetrics = .settings,
         triggerSize: SettingsChoiceTriggerSize = .regular,
@@ -349,6 +394,15 @@ struct SettingsChoiceMenuPlacement: Equatable {
 
         let naturalHeight = contentHeight(optionCount: options.count, searchable: searchable, menuRows: menuRows)
 
+        if presentation == .anchoredSelect {
+            let geometry = SettingsMenuGeometry.resolveSelect(
+                trigger: triggerRect, bounds: bounds ?? SelectBounds(size: containerSize, topInset: topInset),
+                width: fullWidth ? triggerRect.width : menuWidth, height: naturalHeight
+            )
+            return Self(menuRect: geometry.menuRect, alignment: geometry.alignment,
+                        expandsUpward: geometry.expandsUpward, isScrollable: geometry.isScrollable,
+                        collapsedTriggerWidth: triggerRect.width)
+        }
         let geometry = SettingsMenuGeometry.resolve(
             triggerRect: triggerRect,
             containerSize: containerSize,
@@ -422,6 +476,7 @@ struct SettingsChoiceTriggerLabel: View {
     let image: NSImage?
     let enabled: Bool
     var size: SettingsChoiceTriggerSize = .regular
+    var expanded = false
 
     private var titleColor: ThemeColor {
         guard enabled else { return .kTextSubtlest }
@@ -447,10 +502,8 @@ struct SettingsChoiceTriggerLabel: View {
                 .foregroundStyle(titleColor)
                 .lineLimit(1)
                 .truncationMode(.tail)
-            Image(mingCute: "chevron.down", size: size.chevronSize)
+            SelectChevron(expanded: expanded, size: size.chevronSize, slot: size.chevronSlot)
                 .foregroundStyle(chevronColor)
-                .frame(width: size.chevronSlot, height: size.chevronSlot)
-                .accessibilityHidden(true)
         }
         .padding(.leading, size.leadingPadding)
         .padding(.trailing, size.trailingPadding)
@@ -461,6 +514,8 @@ struct SettingsChoiceTriggerLabel: View {
 
 struct SettingsChoiceTriggerButtonStyle: ButtonStyle {
     var cornerRadius: CGFloat = SettingsChoiceLayout.triggerCornerRadius
+    var expanded = false
+    var input = false
     @State private var hovered = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.colorScheme) private var scheme
@@ -468,28 +523,32 @@ struct SettingsChoiceTriggerButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let showHover = hovered && enabled
+        if input {
+            configuration.label.opacity(enabled ? 1 : 0.55)
+        } else {
+            let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            let showHover = (hovered || expanded) && enabled
 
-        configuration.label
-            .background {
-                shape
-                    .fill(ThemeColor.kInteractionHover)
-                    .opacity(showHover ? 1 : 0)
-                    .allowsHitTesting(false)
-            }
-            .overlay {
-                if contrast == .increased && showHover {
+            configuration.label
+                .background {
                     shape
-                        .strokeBorder(SolidWindowPalette.inputBorder(scheme, contrast: contrast), lineWidth: 1)
+                        .fill(ThemeColor.kInteractionHover)
+                        .opacity(showHover ? 1 : 0)
                         .allowsHitTesting(false)
                 }
-            }
-            .contentShape(.interaction, shape)
-            .opacity(enabled ? 1 : 0.55)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: showHover)
-            .onHover { hovered = $0 }
-            .buttonPressScale(configuration.isPressed)
+                .overlay {
+                    if contrast == .increased && showHover {
+                        shape
+                            .strokeBorder(SolidWindowPalette.inputBorder(scheme, contrast: contrast), lineWidth: 1)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .contentShape(.interaction, shape)
+                .opacity(enabled ? 1 : 0.55)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: showHover)
+                .onHover { hovered = $0 }
+                .buttonPressScale(configuration.isPressed)
+        }
     }
 }
 
@@ -635,6 +694,7 @@ struct SettingsChoiceAnchorReader: NSViewRepresentable {
 
 @MainActor @Observable
 final class SettingsChoiceOverlayModel {
+    let presentation: ChoicePresentation
     let id: UUID
     let options: [SettingsChoiceOption]
     let triggerRect: CGRect
@@ -648,7 +708,7 @@ final class SettingsChoiceOverlayModel {
     let actionTitle: String?
     var selectedIndex: Int {
         didSet {
-            if selectedIndex != cachedSelectedIndexForWidth {
+            if presentation == .morph && selectedIndex != cachedSelectedIndexForWidth {
                 cachedSelectedIndexForWidth = selectedIndex
                 cachedCollapsedTriggerWidth = SettingsChoiceMenuPlacement.collapsedTriggerWidth(
                     options: options,
@@ -693,6 +753,9 @@ final class SettingsChoiceOverlayModel {
         triggerRect: CGRect,
         containerSize: CGSize,
         topInset: CGFloat,
+        presentation: ChoicePresentation = .anchoredSelect,
+        bounds: SelectBounds? = nil,
+        fullWidth: Bool = false,
         searchable: Bool = false,
         menuRows: MenuRowMetrics = .settings,
         triggerSize: SettingsChoiceTriggerSize = .regular,
@@ -702,6 +765,7 @@ final class SettingsChoiceOverlayModel {
         onRequestClose: @escaping () -> Void
     ) {
         self.id = id
+        self.presentation = presentation
         self.options = options
         self.filteredOptions = options
         self.searchable = searchable
@@ -724,6 +788,7 @@ final class SettingsChoiceOverlayModel {
             selectedIndex: selectedIndex,
             originalTriggerWidth: triggerRect.width,
             originalSelectedIndex: selectedIndex,
+            presentation: presentation, bounds: bounds, fullWidth: fullWidth,
             searchable: searchable,
             menuRows: menuRows,
             triggerSize: triggerSize,
@@ -863,13 +928,22 @@ private struct SettingsChoiceOverlayView: View {
         let placement = model.placement
         ZStack(alignment: .topLeading) {
             Color.clear
-            SettingsChoiceSurface(
-                isExpanded: model.isExpanded,
-                triggerSize: CGSize(width: placement.collapsedTriggerWidth, height: model.triggerRect.height),
-                menuSize: placement.menuRect.size,
-                alignment: placement.alignment
-            ) {
-                SettingsChoiceMenuContent(model: model)
+            Group {
+                if model.presentation == .anchoredSelect {
+                    AnchoredSelectSurface(id: model.id, expanded: model.isExpanded,
+                                          trigger: model.triggerRect, rect: placement.menuRect) {
+                        SettingsChoiceMenuContent(model: model)
+                    }
+                } else {
+                    SettingsChoiceSurface(
+                        isExpanded: model.isExpanded,
+                        triggerSize: CGSize(width: placement.collapsedTriggerWidth, height: model.triggerRect.height),
+                        menuSize: placement.menuRect.size,
+                        alignment: placement.alignment
+                    ) {
+                        SettingsChoiceMenuContent(model: model)
+                    }
+                }
             }
             .position(x: placement.menuRect.midX, y: placement.menuRect.midY)
         }
@@ -894,10 +968,12 @@ struct SettingsChoiceSearchHeader: View {
             SettingsChoiceMenuDivider()
                 .padding(.horizontal, SettingsChoiceLayout.dividerInset)
         }
-        .onAppear {
-            DispatchQueue.main.async {
-                if canFocus() { searchFocused = true }
-            }
+        .task(id: canFocus()) {
+            // AppKit may already have returned focus to the trigger on dismissal.
+            // Clearing FocusState here would also clear that new first responder.
+            guard canFocus() else { return }
+            await Task.yield()
+            if !Task.isCancelled && canFocus() { searchFocused = true }
         }
     }
 }
@@ -1013,7 +1089,7 @@ struct SettingsChoiceMenuContent: View {
     }
 }
 
-/// Topmost window overlay hosting a single morphing `SettingsChoice` menu.
+/// Topmost window overlay hosting one choice menu.
 @MainActor
 final class SettingsChoiceOverlay: NSView {
     let model: SettingsChoiceOverlayModel
@@ -1038,7 +1114,7 @@ final class SettingsChoiceOverlay: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func containsWindowPoint(_ pointInWindow: NSPoint) -> Bool {
-        containsSettingsMenuWindowPoint(pointInWindow, menuRect: model.placement.menuRect)
+        !model.isClosing && containsSettingsMenuWindowPoint(pointInWindow, menuRect: model.placement.menuRect)
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -1060,6 +1136,9 @@ final class SettingsChoicePresenter {
     @discardableResult
     func present(
         from anchor: SettingsChoiceAnchorView,
+        presentation: ChoicePresentation = .anchoredSelect,
+        form: NSView? = nil,
+        fullWidth: Bool = false,
         options: [SettingsChoiceOption],
         selectedIndex: Int,
         actionTitle: String? = nil,
@@ -1087,6 +1166,11 @@ final class SettingsChoicePresenter {
             triggerRect: resolved.rect,
             containerSize: resolved.contentView.bounds.size,
             topInset: resolved.topInset,
+            presentation: presentation,
+            bounds: presentation == .anchoredSelect
+                ? SelectBounds(content: resolved.contentView, trigger: resolved.rect, topInset: resolved.topInset, form: form)
+                : nil,
+            fullWidth: fullWidth,
             searchable: searchable,
             menuRows: menuRows,
             triggerSize: triggerSize,
@@ -1100,12 +1184,17 @@ final class SettingsChoicePresenter {
             }
         )
 
+        if presentation == .anchoredSelect {
+            let minimum = SettingsChoiceMenuPlacement.contentHeight(optionCount: 1, searchable: searchable, menuRows: menuRows)
+            guard model.placement.menuRect.height >= minimum else { return nil }
+        }
         let overlay = SettingsChoiceOverlay(model: model)
         let window = resolved.window
         let session = SettingsMenuSessionController<SettingsChoiceOverlay>.Session(
             id: sessionID,
             window: window,
             overlay: overlay,
+            motion: presentation == .anchoredSelect ? .anchoredSelect : .standard,
             isClosing: { model.isClosing },
             setClosing: { model.isClosing = $0 },
             setExpanded: { model.isExpanded = $0; onExpansionChanged($0) },
@@ -1127,14 +1216,7 @@ final class SettingsChoicePresenter {
             onDismissed: { onOpenChanged(false) }
         )
         if anchor.acceptsFirstResponder { session.returnFocus = anchor }
-        // NSGlassEffectView composites only children of its content holder.
-        let container: NSView
-        if #available(macOS 26, *), let glass = resolved.contentView as? GlassSurfaceView {
-            container = glass.overlayContainerView
-        } else {
-            container = resolved.contentView
-        }
-        sessions.mount(session: session, in: container, onOpenChanged: onOpenChanged)
+        sessions.mount(session: session, in: resolved.contentView.choiceOverlayContainer, onOpenChanged: onOpenChanged)
         return sessionID
     }
 

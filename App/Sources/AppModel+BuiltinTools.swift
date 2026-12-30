@@ -76,7 +76,18 @@ extension AppModel {
                 },
                 hidden: { loadPrefs().isApplicationHidden(path: $0) },
                 previous: { WindowPresentation.shared.previousExternalApplication }
-            ), capture: DesktopCaptureBridge { host.captureHost }),
+            ), capture: DesktopCaptureBridge { host.captureHost }, operations: DesktopOperations(
+                settings: { store.codableSetting(BrowserSearchSettings.key, as: BrowserSearchSettings.self) ?? .init() },
+                grant: { reader.load().chromeBookmarkFolderAccess },
+                terminal: { reader.load().terminalApplicationID.flatMap(LauncherTerminalApplication.init(rawValue:)) ?? .system },
+                enabled: { id in
+                    let prefs = loadPrefs()
+                    return !prefs.disabledSearchCommands.contains(id) && !prefs.disabledBuiltInCommands.contains(id)
+                },
+                clipRetention: { reader.load().clipboardRetention },
+                retention: { reader.load().calculatorHistoryRetention },
+                host: { host.operationHost }
+            )),
             snippetFormats: { SnippetRenderContext().formats },
             settingsSnapshot: {
                 let s = reader.load()
@@ -278,6 +289,7 @@ extension AppModel {
 
 final class BuiltinToolHostBox: @unchecked Sendable {
     @MainActor init() {}
+    @MainActor weak var operationHost: (any LauncherOperationHost)?
     @MainActor weak var captureHost: (any DesktopCaptureHost)?
     typealias EnableFeature = @MainActor @Sendable (AskyFeature) throws -> Void
     private var _enableFeature: EnableFeature?

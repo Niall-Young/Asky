@@ -65,9 +65,12 @@ public final class AppsProvider: SearchProvider {
     private struct Index: Codable, Equatable {
         var apps: [IndexedApp]
         var stamps: [String: Date]
+        var rootPaths: [String: [String]]
     }
     private struct PreparedIndex: Sendable {
         var index: Index
+        var retryAfter: ContinuousClock.Instant?
+        var additions: Set<String> = []
         let byPath: [String: IndexedApp]
         var prepared: [[FuzzyMatch.PreparedCandidate]]
         init(_ index: Index) {
@@ -83,7 +86,9 @@ public final class AppsProvider: SearchProvider {
         var languages: [String]
         var index: Index
     }
-    private static let cacheVersion = 2
+    private static let cacheVersion = 3
+    private let additions = OSAllocatedUnfairLock<Set<String>>(initialState: [])
+    private let invalidated = OSAllocatedUnfairLock<Bool>(initialState: false)
     private let index = OSAllocatedUnfairLock<PreparedIndex?>(initialState: nil)
     /// Serializes rebuilds so a background prewarm and a first search never parse twice.
     private let buildLock = NSLock()
@@ -116,7 +121,8 @@ public final class AppsProvider: SearchProvider {
 
     public static var defaultRoots: [URL] {
         ["/Applications", "/System/Applications", "/System/Applications/Utilities", "/Applications/Utilities",
-         "/System/Library/CoreServices/Applications", NSHomeDirectory() + "/Applications"]
+         "/System/Library/CoreServices/Applications", NSHomeDirectory() + "/Applications",
+         NSHomeDirectory() + "/Library/Application Support/JetBrains/Toolbox/apps"]
             .map { URL(fileURLWithPath: $0, isDirectory: true) }
     }
 
@@ -125,7 +131,11 @@ public final class AppsProvider: SearchProvider {
         [URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app", isDirectory: true)]
     }
 
-    public func invalidate() { index.withLock { $0 = nil } }
+    public func invalidate() { invalidated.withLock { $0 = true } }
+
+    public func setAddedApplications(_ paths: Set<String>) {
+        additions.withLock { $0 = paths }
+    }
 
     /// Builds the index off the main thread so the first launcher query does not wait for it,
     /// and keeps an `FSEvents` watcher active so newly installed or deleted apps appear immediately.
@@ -346,28 +356,46 @@ public final class AppsProvider: SearchProvider {
 
     // Safari's public .app symlink can carry Finder's hidden flag. Keep such
     // launchable applications while excluding dot-prefixed internal entries.
-    private static func visibleEntries(of directory: URL) -> [URL] {
-        ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? [])
-            .filter { !$0.lastPathComponent.hasPrefix(".") }
-    }
-
-    private static func isDirectory(_ url: URL) -> Bool {
-        var isDir: ObjCBool = false
-        return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) && isDir.boolValue
-    }
-
-    /// Modification dates of every scanned folder. Installing or removing an app changes the
-    /// date of the folder that contains it, so equal stamps mean an unchanged app list.
-    private func folderStamps(subfolders: [URL]) -> [String: Date] {
+    private static func scan(_ root: URL) throws -> (paths: [String], stamps: [String: Date], incomplete: Bool) {
+        var incomplete = false
+        let depth = root.path.hasSuffix("/JetBrains/Toolbox/apps") ? 4 : 1
+        var paths: [String] = []
         var stamps: [String: Date] = [:]
-        for folder in roots + subfolders { stamps[folder.path] = Self.modificationDate(folder.path) }
-        return stamps
+        var visited = Set<String>()
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isAliasFileKey, .isSymbolicLinkKey]
+        func walk(_ folder: URL, remaining: Int) throws {
+            guard visited.insert(normalizedLaunchPath(folder.path)).inserted else { return }
+            stamps[folder.path] = modificationDate(folder.path)
+            let entries = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))
+            for entry in entries where !entry.lastPathComponent.hasPrefix(".") {
+                guard let values = try? entry.resourceValues(forKeys: keys) else { continue }
+                let target: URL
+                if values.isSymbolicLink == true {
+                    target = entry.resolvingSymlinksInPath()
+                } else if values.isAliasFile == true {
+                    guard let resolved = try? URL(resolvingAliasFileAt: entry, options: [.withoutUI, .withoutMounting]) else { continue }
+                    target = resolved.resolvingSymlinksInPath()
+                } else {
+                    guard values.isDirectory == true else { continue }
+                    target = entry
+                }
+                guard (try? target.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { continue }
+                if target.pathExtension.lowercased() == "app" {
+                    paths.append(target.path)
+                } else if remaining > 0 && entry.pathExtension.lowercased() != "app" {
+                    // A protected vendor folder must not suppress all its accessible siblings.
+                    do { try walk(target, remaining: remaining - 1) }
+                    catch { incomplete = true }
+                }
+            }
+        }
+        try walk(root, remaining: depth)
+        return (paths, stamps, incomplete)
     }
 
-    private func subfolders() -> [URL] {
-        roots.flatMap { root in
-            Self.visibleEntries(of: root).filter { $0.pathExtension != "app" && Self.isDirectory($0) }
-        }
+    private func isCurrent(_ cached: PreparedIndex) -> Bool {
+        !invalidated.withLock { $0 } && cached.additions == additions.withLock { $0 }
+            && (cached.retryAfter.map { $0 > .now } ?? true) && stampsUnchanged(cached.index.stamps)
     }
 
     /// Fast path: verify only the cached root/subfolder mtimes without scanning directory entries.
@@ -381,28 +409,62 @@ public final class AppsProvider: SearchProvider {
     }
 
     private func loadPreparedIndex() -> PreparedIndex {
-        if let cached = index.withLock({ $0 }), stampsUnchanged(cached.index.stamps) {
+        if let cached = index.withLock({ $0 }), isCurrent(cached) {
             return cached
         }
         buildLock.lock()
         defer { buildLock.unlock() }
-        if let memory = index.withLock({ $0 }), stampsUnchanged(memory.index.stamps) {
+        if let memory = index.withLock({ $0 }), isCurrent(memory) {
             return memory
         }
-        let folders = subfolders()
-        let stamps = folderStamps(subfolders: folders)
-        let memory = index.withLock({ $0 })
-        if let memory, memory.index.stamps == stamps { return memory }
+        invalidated.withLock { $0 = false }
+        let memory = index.withLock { $0 }
+        let manual = additions.withLock { $0 }
         // A disk index never short-circuits on folder stamps: apps updated in place while
         // Asky was not running leave their folder date unchanged, so every bundle is re-checked.
         let stored = memory == nil ? readCache() : nil
         let previous = memory?.index ?? stored
         let reusable = Dictionary((previous?.apps ?? []).map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
-        var candidates = (roots + folders).flatMap { Self.visibleEntries(of: $0).filter { $0.pathExtension == "app" } }
-        candidates += extraApps.filter { FileManager.default.fileExists(atPath: $0.path) }
+        var stamps: [String: Date] = [:]
+        var rootPaths: [String: [String]] = [:]
+        var retained = Set<String>()
+        var retry = false
+        for root in roots {
+            do {
+                let scan = try Self.scan(root)
+                var paths = scan.paths
+                if scan.incomplete {
+                    // Keep only missing records from the last successful enumeration.
+                    let found = Set(paths)
+                    let missing = (previous?.rootPaths[root.path] ?? []).filter { !found.contains($0) }
+                    paths.append(contentsOf: missing)
+                    retained.formUnion(missing)
+                    retry = true
+                }
+                rootPaths[root.path] = paths
+                stamps.merge(scan.stamps) { _, new in new }
+            } catch {
+                // A deleted installation root is different from an existing but unreadable one.
+                if (error as? CocoaError)?.code == .fileReadNoSuchFile,
+                   !FileManager.default.fileExists(atPath: root.path) { continue }
+                let saved = previous?.rootPaths[root.path] ?? []
+                retained.formUnion(saved)
+                rootPaths[root.path] = saved
+                stamps[root.path] = Self.modificationDate(root.path)
+                retry = true
+            }
+        }
+        var candidates = roots.flatMap { rootPaths[$0.path] ?? [] }.map { URL(filePath: $0) }
+        candidates += (extraApps + manual.sorted().map { URL(filePath: $0) }).filter {
+            $0.pathExtension.lowercased() == "app" && (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+        }
         var out: [IndexedApp] = []
         var seen = Set<String>()
         for url in candidates where seen.insert(url.path).inserted {
+            if retained.contains(url.path), let cached = reusable[url.path] {
+                out.append(cached)
+                continue
+            }
             // Updates replace Info.plist, so its date identifies the installed version.
             let stamp = Self.modificationDate(url.appendingPathComponent("Contents/Info.plist").path)
                 ?? Self.modificationDate(url.path)
@@ -413,9 +475,11 @@ public final class AppsProvider: SearchProvider {
                 out.append(indexedApp(at: url, stamp: stamp))
             }
         }
-        let built = Index(apps: out, stamps: stamps)
-        let prepared = PreparedIndex(built)
-        index.withLock { $0 = prepared }
+        let built = Index(apps: out, stamps: stamps, rootPaths: rootPaths)
+        var prepared = PreparedIndex(built)
+        prepared.additions = manual
+        if retry { prepared.retryAfter = .now + .seconds(10) }
+        index.withLock { [prepared] in $0 = prepared }
         if built != previous { writeCache(built) }
         return prepared
     }

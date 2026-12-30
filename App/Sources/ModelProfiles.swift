@@ -39,9 +39,15 @@ struct ModelProfile: Identifiable, Hashable, Codable, Sendable {
         ).provider
     }
 
+    var modelDisplayName: String {
+        configuration.localProvider == .antigravity
+            ? AntigravityModels.displayName(for: configuration.modelName) : configuration.modelName
+    }
+
     /// Only the composer shortens model IDs. Keep routing, settings and custom names intact.
     var menuTitle: String {
         let id = configuration.modelName
+        if configuration.localProvider == .antigravity { return modelDisplayName }
         guard configuration.localProvider != nil || resolvedProviderID != "custom" else { return id }
         // OpenCode routes models as provider/model. Only shorten recognized families.
         let model = configuration.localProvider == .opencode ? String(id.split(separator: "/").last ?? "") : id
@@ -77,7 +83,7 @@ struct ModelProfile: Identifiable, Hashable, Codable, Sendable {
         return ([name] + parts.map { $0.capitalized }).joined(separator: " ")
     }
 
-    var menuDetails: String { configuration.modelName + "\n" + providerTitle }
+    var menuDetails: String { modelDisplayName + "\n" + providerTitle }
 
     var providerTitle: String {
         if configuration.localProvider == nil, resolvedProviderID == "custom",
@@ -138,6 +144,12 @@ struct ModelProfileCatalog: Hashable, Codable, Sendable {
             var seen = Set<String>()
             return (names.isEmpty ? [profile.configuration.modelName] : names).compactMap { name -> ModelProfile? in
                 guard !name.isEmpty, seen.insert(name).inserted else { return nil }
+                if profile.configuration.localProvider == .antigravity,
+                   let model = local?.models.first(where: { $0.id == name }) {
+                    var choice = ModelProfile.local(.antigravity, model: model, existing: profile)
+                    choice.configuration.capabilities.checkedAt = profile.configuration.capabilities.checkedAt
+                    return choice
+                }
                 var choice = profile
                 choice.configuration.modelName = name
                 return choice
@@ -205,7 +217,7 @@ extension ModelProfile {
     static func local(_ provider: LocalAIProvider, model: LocalAIModel, existing: ModelProfile? = nil) -> ModelProfile {
         let id = existing?.id ?? UUID().uuidString
         let capabilities = ModelCapabilities(text: .available, image: model.images ? .available : .unavailable,
-            tools: provider == .codex || provider == .claude ? .available : .unavailable, checkedAt: Date())
+            tools: provider == .codex || provider == .claude || provider == .antigravity ? .available : .unavailable, checkedAt: Date())
         var cfg = ModelConfiguration(baseURL: URL(string: "asky-local://" + provider.rawValue)!,
                                      modelName: model.id, credentialRef: "local-" + id,
                                      capabilities: capabilities, reasoningEffort: model.preferred)

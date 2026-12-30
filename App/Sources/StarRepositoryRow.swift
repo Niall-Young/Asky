@@ -22,7 +22,7 @@ struct StarRepositoryRow: View {
             }
             SettingsButton(starred ? NSLocalizedString("查看仓库", comment: "")
                                    : NSLocalizedString("去点 Star", comment: ""),
-                           assetImage: "GitHubMark", horizontalPadding: 14) {
+                           assetImage: "GitHubMark") {
                 openedPage = true
                 _ = ToolService.openLauncherURL(ToolService.appRepositoryURL)
             }

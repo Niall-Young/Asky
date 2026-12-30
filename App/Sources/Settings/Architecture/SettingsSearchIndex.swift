@@ -17,6 +17,16 @@ struct SettingsSearchItem: Identifiable, Hashable {
 /// subpages, commands, aliases, shortcuts, and settings fields (with Chinese, English, and Pinyin matching).
 @MainActor
 enum SettingsSearchIndex {
+    static var appHotKeyKeywords: [String] {
+        [L10n.text("应用启动与切换快捷键"), L10n.text("应用快捷键行为"), L10n.text("切换显隐"),
+         L10n.text("始终唤出窗口"), L10n.text("选择其他位置应用…"),
+         "应用快捷键", "应用热键", "启动应用", "切换应用", "⌘1", "App Hotkey", "App Shortcut", "Launch App", "Switch App",
+         "應用程式快捷鍵", "啟動應用程式", "切換應用程式", "アプリのショートカット", "アプリを起動", "アプリを切り替え",
+         "앱 단축키", "앱 실행", "앱 전환", "atajo de aplicación", "abrir aplicación", "cambiar de aplicación",
+         "raccourci d’application", "ouvrir une application", "changer d’application",
+         "atalho de aplicativo", "abrir aplicativo", "alternar aplicativo"]
+    }
+
     static func search(_ query: String, app: AppModel, plugins: [InstalledPlugin] = []) -> [SettingsSearchItem] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { return [] }
@@ -183,8 +193,19 @@ enum SettingsSearchIndex {
             let group = tab == .calculator || tab == .contacts ? SettingsSidebarGroup.features : .launcher
             items.append(SettingsSearchItem(
                 id: "page-" + tab.id, title: tab.title, breadcrumb: group.title,
-                iconAsset: tab.iconAsset, keywords: [tab.id, tab == .apps || tab == .shortcutAliases ? "别名 aliases" : tab.title],
+                iconAsset: tab.iconAsset, keywords: [tab.id, tab == .apps || tab == .shortcutAliases ? "别名 aliases" : tab.title]
+                    + (tab == .apps ? appHotKeyKeywords : []),
                 destination: .tab(tab)
+            ))
+        }
+
+        let aliasPaths = Set(app.preferences.aliases.filter { $0.kind == "app" }.map(\.target))
+        for (path, key) in app.preferences.applicationHotKeys where !aliasPaths.contains(path) {
+            items.append(SettingsSearchItem(
+                id: "app-hotkey-" + path, title: AliasDraft.displayName(kind: "app", target: path),
+                breadcrumb: SettingsTab.apps.title, iconAsset: SettingsTab.apps.iconAsset,
+                keywords: [path, key.label, key.label.replacingOccurrences(of: " ", with: "")],
+                destination: .applicationHotKey(path)
             ))
         }
 
@@ -287,6 +308,12 @@ enum SettingsSearchIndex {
             destination: .tab(.aiCapabilities, highlightID: "skill-directories")
         ))
         let modelCrumb = SettingsTab.model.title
+        items.append(SettingsSearchItem(
+            id: "model-local", title: loc("本机 AI"), breadcrumb: modelCrumb,
+            iconAsset: SettingsTab.model.iconAsset,
+            keywords: ["Codex", "Claude Code", "Cursor", "OpenCode", "Antigravity", "agy", "反重力"],
+            destination: .tab(.model, highlightID: "model-local")
+        ))
         items.append(SettingsSearchItem(
             id: "model-config",
             title: loc("已配置供应商"),

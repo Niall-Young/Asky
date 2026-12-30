@@ -150,6 +150,7 @@ struct QuickActionModelPicker: View {
     let app: AppModel
     @Binding var selection: ModelChoiceID
     let defaultTitle: String
+    var launcher = false
 
     var body: some View {
         let catalog = app.modelProfileCatalog
@@ -161,9 +162,16 @@ struct QuickActionModelPicker: View {
             }
             return selection
         }, set: { selection = $0 })
-        LabeledContent(L10n.text("模型")) {
-            SettingsChoice(selection: current, options: options(choices, selected: current.wrappedValue),
-                           searchable: choices.count > 8)
+        let items = options(choices, selected: current.wrappedValue)
+        Group {
+            if launcher {
+                LauncherSelectField(title: L10n.text("模型"), selection: current,
+                                    options: items, searchable: choices.count > 8)
+            } else {
+                LabeledContent(L10n.text("模型")) {
+                    SettingsChoice(selection: current, options: items, searchable: choices.count > 8)
+                }
+            }
         }
         .task(id: catalog.profiles.compactMap(\.configuration.localProvider)) {
             await app.loadConfiguredLocalModels()

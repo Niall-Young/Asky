@@ -20,6 +20,8 @@ struct ShortcutsSettingsView: View {
     private var coordinator: ShortcutCoordinator { app.shortcutCoordinator }
 
     @State private var query = ""
+    @State private var applications: [LauncherCatalogItem] = []
+    @State private var resolvedPaths: [String: String] = [:]
 
     var body: some View {
         @Bindable var router = app.settingsRouter
@@ -52,6 +54,20 @@ struct ShortcutsSettingsView: View {
         }
         .onChange(of: router.highlightNonce) { _, _ in query = "" }
         .environment(\.isShortcutsSettingsPage, true)
+        .task(id: app.applicationIndexRevision) {
+            let provider = app.launcherApps
+            let catalog = await Task.detached(priority: .utility) {
+                provider.applicationCatalog().map { LauncherCatalogItem(kind: .app, target: $0.path, title: $0.name) }
+            }.value
+            if !Task.isCancelled { applications = catalog }
+        }
+        .task(id: app.preferences.savedApplicationPaths) {
+            let paths = app.preferences.savedApplicationPaths
+            let resolved = await Task.detached(priority: .utility) {
+                Dictionary(uniqueKeysWithValues: paths.map { ($0, SettingsPreferences.normalizedApplicationPath($0)) })
+            }.value
+            if !Task.isCancelled { resolvedPaths = resolved }
+        }
     }
 
     struct LocalGroup {
@@ -91,6 +107,16 @@ struct ShortcutsSettingsView: View {
         + PanelCommand.featurePanels + PanelCommand.calendarCommands
         + PanelCommand.standalone.filter { BuiltInSearchFeature.owner(of: $0.id) != nil }
 
+    static func applicationRows(_ installed: [LauncherCatalogItem], preferences: SettingsPreferences,
+                                query: String, resolvedPaths: [String: String]) -> [LauncherCatalogItem] {
+        guard !query.isEmpty else { return [] }
+        var seen = Set<String>()
+        return LauncherCatalogItem.rows(installed, kind: .app, preferences: preferences, query: query,
+                                        resolvedPaths: resolvedPaths).filter {
+            seen.insert($0.key).inserted
+        }
+    }
+
     @ViewBuilder private func globalSections(_ search: SettingsCommandSearch) -> some View {
         let slots = GlobalHotKeySlot.allCases.filter { slot in
             if let id = slot.commandID {
@@ -109,11 +135,24 @@ struct ShortcutsSettingsView: View {
         let tiling = search.matchesTitle(tilingTitle)
         let hasCommands = !commands.isEmpty || menu || !panels.isEmpty
 
-        if standalone.isEmpty && !hasCommands && !settings && !tiling {
+        let showApps = SettingsSearchIndex.appHotKeyKeywords.contains(where: search.matchesTitle)
+        let matches = Self.applicationRows(applications, preferences: app.preferences, query: search.term, resolvedPaths: resolvedPaths)
+        if standalone.isEmpty && !hasCommands && !settings && !tiling && !showApps && matches.isEmpty {
             Section { SettingsCommandSearch.emptyMessage }
         }
         if !standalone.isEmpty {
             Section { globalRows(standalone) }
+        }
+        if !matches.isEmpty {
+            Section {
+                ForEach(matches) { item in
+                    SettingsNavigationRow(item.title, value: item.hotKey?.label,
+                                          action: { app.settingsRouter.navigate(to: .applicationHotKey(item.target)) }) {
+                        AliasTargetIcon(kind: "app", target: item.target).settingsListIcon()
+                    }
+                    .help(item.target)
+                }
+            }
         }
         if hasCommands {
             SettingsSection(L10n.text("指令与快捷键")) {
@@ -130,15 +169,21 @@ struct ShortcutsSettingsView: View {
                 }
             }
         }
-        if settings || tiling {
+        if showApps || settings || tiling {
             Section {
+                if showApps {
+                    SettingsNavigationRow(
+                        L10n.text("应用启动与切换快捷键"),
+                        value: L10n.format("已设 %d 项", app.preferences.applicationHotKeys.count)
+                    ) { app.settingsRouter.navigate(to: .tab(.apps)) }
+                    .accessibilityIdentifier("application-hotkeys-entry")
+                }
                 if settings {
                     SettingsNavigationRow(
                         SettingsTab.systemSettings.title,
                         value: app.preferences.systemSettingsEnabled
                             ? String(format: NSLocalizedString("已设 %d 项", comment: ""), app.preferences.systemSettingHotKeys.count)
-                            : L10n.text("已停用"),
-                        statusTone: app.preferences.systemSettingsEnabled ? nil : .warning
+                            : nil
                     ) { app.settingsRouter.navigate(to: .tab(.systemSettings)) }
                 }
                 if tiling {
@@ -146,8 +191,7 @@ struct ShortcutsSettingsView: View {
                         tilingTitle,
                         value: app.preferences.windowManagementEnabled
                             ? String(format: NSLocalizedString("已设 %d 项", comment: ""), app.preferences.windowCommandHotKeys.count)
-                            : L10n.text("已停用"),
-                        statusTone: app.preferences.windowManagementEnabled ? nil : .warning
+                            : nil
                     ) { app.settingsRouter.extensionPath.append(.windowTilingCommands) }
                 }
             }

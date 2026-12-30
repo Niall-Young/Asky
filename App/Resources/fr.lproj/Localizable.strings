@@ -1010,7 +1010,6 @@
 "功能插件的安装、更新与配置" = "Installer, mettre à jour et configurer les extensions utilitaires";
 "搜索设置…" = "Rechercher";
 "未找到匹配的设置" = "Aucun réglage correspondant";
-"已启用" = "Activé";
 "已停用" = "Désactivé";
 "已设 %d 项" = "%d définis";
 "未找到匹配的功能或指令" = "Aucune extension ou commande correspondante";
@@ -1683,7 +1682,6 @@
 "参数" = "Arguments";
 "远程" = "Distant";
 "值" = "Valeur";
-"未启用" = "Désactivé";
 "添加服务后，Asky 的 AI 即可使用它提供的工具" = "Ajoutez un serveur pour que l’IA d’Asky puisse utiliser ses outils";
 "未连接" = "Déconnecté";
 "连接失败" = "Échec de la connexion";
@@ -1759,7 +1757,6 @@
 "已更新助理人设" = "Personnalité de l’assistant mise à jour";
 "当前同时运行的任务已达上限，请稍候再发" = "Limite de tâches parallèles atteinte, veuillez patienter";
 
-"帮我整理明天的日程" = "Organise ma journée de demain";
 "语音光效" = "Lueur vocale";
 "极光流幕" = "Aurore";
 "液态棱镜" = "Prisme liquide";
@@ -1858,3 +1855,10 @@
 "跳过 %d 项冲突" = "%d conflits ignorés";
 "已从 Raycast 导入 %@" = "Import depuis Raycast (%@)";
 "修改 Asky 偏好" = "Modifier la préférence Asky";
+
+"应用启动与切换快捷键" = "Raccourcis de lancement et de changement d’app";
+"为常用应用绑定 ⌘1 等一键启动或切换快捷键" = "Utilisez un raccourci comme ⌘1 pour ouvrir une app ou y accéder";
+"应用快捷键行为" = "Comportement du raccourci d’app";
+"切换显隐" = "Afficher ou masquer";
+"始终唤出窗口" = "Toujours afficher";
+"选择其他位置应用…" = "Choisir une app à un autre emplacement";

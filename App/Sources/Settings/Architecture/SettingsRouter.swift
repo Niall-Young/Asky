@@ -93,6 +93,11 @@ final class SettingsRouter {
     func navigate(to destination: SettingsDestination) {
         resetNavigation()
         switch destination {
+        case .applicationHotKey(let path):
+            selectedTab = .apps
+            pendingAppHotKeyTarget = path
+            pendingAppHotKeyToken = UUID()
+
         case .pluginSettings(let id, let title, let highlightID):
             selectedTab = .extensions
             selectedPlugin = (id, title)

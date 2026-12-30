@@ -11,6 +11,12 @@ struct WindowRoomEditorDialog: View {
     let onSave: (WindowRoom) -> Void
     let close: () -> Void
 
+    private struct PercentField: Hashable {
+        let itemID: UUID
+        let axis: String
+    }
+
+    @FocusState private var focusedPercent: PercentField?
     @State private var capturing = false
     @State private var roomID: UUID
     @State private var name: String
@@ -39,6 +45,23 @@ struct WindowRoomEditorDialog: View {
         _hideOtherWindows = State(initialValue: initial?.hideOtherWindows ?? false)
         _hotKey = State(initialValue: initial?.hotKey)
         _items = State(initialValue: initial?.items ?? [])
+    }
+
+    private struct RoomIconStyle: ButtonStyle {
+        let selected: Bool
+        @State private var hovered = false
+        @Environment(\.isFocused) private var focused
+
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .background {
+                    if !selected {
+                        SettingsControlBezel(surface: .card, role: .iconButton, radius: 8, hovered: hovered, focused: focused)
+                    }
+                }
+                .onHover { hovered = $0 }
+                .buttonPressScale(configuration.isPressed)
+        }
     }
 
     private var trimmedName: String {
@@ -89,16 +112,15 @@ struct WindowRoomEditorDialog: View {
                                             .frame(width: 16, height: 16)
                                             .foregroundStyle(iconSymbol == symbol ? SolidWindowPalette.actionForeground(scheme) : ThemeColor.kIcon.color(for: scheme))
                                             .frame(width: 30, height: 30)
-                                            .background(
-                                                iconSymbol == symbol
-                                                    ? SolidWindowPalette.actionFill(scheme)
-                                                    : SolidWindowPalette.settingsButtonBackground(scheme),
-                                                in: tileShape
-                                            )
+                                            .background {
+                                                if iconSymbol == symbol {
+                                                    tileShape.fill(SolidWindowPalette.actionFill(scheme))
+                                                }
+                                            }
                                             .contentShape(tileShape)
-                                            .glassHoverFeedback(in: tileShape, illumination: iconSymbol != symbol)
                                     }
-                                    .buttonStyle(.pressScale)
+                                    .buttonStyle(RoomIconStyle(selected: iconSymbol == symbol))
+                                    .focusEffectDisabled(iconSymbol != symbol)
                                     .accessibilityLabel(symbol)
                                 }
                             }
@@ -226,16 +248,16 @@ struct WindowRoomEditorDialog: View {
                     Text(NSLocalizedString("相对比例", comment: ""))
                         .font(.system(size: 12))
                         .foregroundStyle(ThemeColor.kTextSubtlest)
-                    percentField(label: "X", value: rect.x) { next in
+                    percentField(itemID: item.id, label: "X", value: rect.x) { next in
                         updateRelativeRect(at: index) { $0.x = next }
                     }
-                    percentField(label: "Y", value: rect.y) { next in
+                    percentField(itemID: item.id, label: "Y", value: rect.y) { next in
                         updateRelativeRect(at: index) { $0.y = next }
                     }
-                    percentField(label: "W", value: rect.width) { next in
+                    percentField(itemID: item.id, label: "W", value: rect.width) { next in
                         updateRelativeRect(at: index) { $0.width = next }
                     }
-                    percentField(label: "H", value: rect.height) { next in
+                    percentField(itemID: item.id, label: "H", value: rect.height) { next in
                         updateRelativeRect(at: index) { $0.height = next }
                     }
                     Spacer(minLength: 0)
@@ -246,7 +268,8 @@ struct WindowRoomEditorDialog: View {
         .settingsCardRow()
     }
 
-    private func percentField(label: String, value: Double, onChange: @escaping (Double) -> Void) -> some View {
+    private func percentField(itemID: UUID, label: String, value: Double, onChange: @escaping (Double) -> Void) -> some View {
+        let field = PercentField(itemID: itemID, axis: label)
         let percent = Int((value * 100).rounded())
         return HStack(spacing: 4) {
             Text(label)
@@ -270,14 +293,8 @@ struct WindowRoomEditorDialog: View {
             .frame(width: 34)
             .padding(.horizontal, 5)
             .padding(.vertical, 3)
-            .background(
-                SolidWindowPalette.settingsInputBackground(scheme),
-                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(SettingsPalette.separator(scheme), lineWidth: 1)
-            )
+            .focused($focusedPercent, equals: field)
+            .settingsInputChrome(scheme: scheme, focused: focusedPercent == field, cornerRadius: 6)
             Text("%")
                 .font(.system(size: 11.5))
                 .foregroundStyle(ThemeColor.kTextSubtlest)

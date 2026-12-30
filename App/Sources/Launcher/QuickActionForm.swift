@@ -109,14 +109,16 @@ struct QuickActionEditor: View {
             QuickActionModelPicker(app: model.app, selection: $form.draft.modelChoice,
                                    defaultTitle: model.app.preferences.quickActions.profileID.isEmpty
                                        ? L10n.text("当前 AI 对话模型", table: .quickActions)
-                                       : L10n.text("默认模型", table: .quickActions))
+                                       : L10n.text("默认模型", table: .quickActions),
+                                   launcher: true)
         }
-        LabeledContent(L10n.text("输出模式")) {
-            if form.draft.preset == .summarize {
+        if form.draft.preset == .summarize {
+            LabeledContent(L10n.text("输出模式")) {
                 Text(L10n.text("预览")).foregroundStyle(ThemeColor.kTextSubtle)
-            } else {
-                SettingsChoice(selection: $form.draft.replace, options: [(false, L10n.text("预览")), (true, L10n.text("替换", table: .quickActions))])
             }
+        } else {
+            LauncherSelectField(title: L10n.text("输出模式"), selection: $form.draft.replace,
+                                options: [(false, L10n.text("预览")), (true, L10n.text("替换", table: .quickActions))])
         }
     }
 }

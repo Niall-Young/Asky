@@ -37,10 +37,14 @@ Search, clipboard, and AI in one native macOS launcher.
 
 #### 原生 AI 助手
 
-连接本机 CLI（Codex、Claude Code、Cursor、OpenCode 2）或兼容 OpenAI 的模型服务，可以拖入截图、PDF，也可以关联当前窗口。你也可以直接让内置助手截图、贴图、识别剪贴板图片中的文字或查询取色历史。每次截屏或将识别文字交给模型前都需确认。
+Asky 支持 Codex、Claude Code、Cursor、OpenCode 2 和 Antigravity（`agy`）。先在对应的命令行工具中登录，再到「设置 › 模型 › 本机 AI」连接。也可以使用兼容 OpenAI 的模型服务。
+
+可以拖入截图、PDF，也可以关联当前窗口。Antigravity 目前仅接收文本。你也可以直接让内置助手截图、贴图、识别剪贴板图片中的文字或查询取色历史。每次截屏或将识别文字交给模型前都需确认。
 
 - **单窗并行与调研**：同一窗口最多并行 3 路独立流式对话，支持随时补充转向、内联表单接续，以及免额外密钥的并行联网调研（最多 4 路只读子任务）。
 - **对话中的桌面操作**让你在启动器的搜索范围内查找并打开文件、切换应用或给指定窗口分屏。退出、强退或重启应用、批量隐藏应用和关闭窗口每次都要确认。
+- **从对话继续操作**。助手可按已授权的浏览器来源查询书签和历史、切换 Chrome 和 ego 的普通标签页，也能展开片段、复制记录、从历史结果续算，或换算时区与时间戳。夏令时切换导致本地时间重复或不存在时，助手会标出歧义。停止记录剪贴板后，仍能查看已授权的历史。
+- **逐次确认**。即使已开启完全访问，运行脚本、插件和快捷指令、修改命令配置、跨应用粘贴、清理记录、修改通讯录或向终端交付命令前仍需确认。助手只把你明确提供的命令交给偏好终端，无法确认它是否执行成功。附件只加入当前草稿，联系操作只交给相应应用，不会自动发送。
 - 记事本等功能尚未启用时，你可以**在对话内确认开启**，让内置助手随即打开它。每次开启都需要确认。外部 MCP 客户端无法开启功能，macOS 权限仍需单独授权。
 - **记忆与人设**：在「设置 › 智能体」编辑 `SOUL.md`（人设）和 `MEMORY.md`（记忆），支持跨语言检索长期记忆、本机月志与允许引用的过往对话。
 - **结构化结果与跨应用联动**：原生矢量 Mermaid 图表（支持缩放与导出 PNG）、表格导出 CSV、改动逐行对比，回复可保存为 Skill 或移交编程助手；支持全局「快速操作」划词处理，并可联动 Apple 日历、提醒事项、备忘录、通讯录、地图与信息。
@@ -84,6 +88,16 @@ brew install --cask niall-young/asky/asky
 2. **授权**：在「设置 › 系统权限」按需授予辅助功能（自动粘贴、窗口管理）与屏幕录制（截图）权限。
 3. **快捷键**：在「设置 › 快捷键」按名称、别名或按键搜索并自定义全局 / 应用内快捷键与指令别名。点击已绑定的快捷键，再点「⌫ 清除」或按退格键即可解绑。
 4. **连接 AI（可选）**：在「设置 › 智能 › 模型配置」接入本机 CLI 或模型服务。
+
+**应用快捷键**可在「设置 › 快捷键 › 全局快捷键」按应用名搜索。在「启动器 › 应用」可添加其他位置的应用，设置别名和快捷键，选择「切换显隐」或「始终唤出窗口」。有辅助功能权限时可恢复最小化窗口，无窗口或无权限时会请求应用重新打开。
+
+**窗口管理**启用后，可在分屏指令页套用 Rectangle / Magnet 或 Spectacle 预设。连按半屏或四角快捷键可按 ½ → ⅔ → ⅓ 循环，也可搜索六分屏、四等列和居中 ¾。Spectacle 用 `⌃⌥C` 居中，保留 `⌥⌘C` 复制路径。
+
+**拖拽分屏**在启用窗口分屏并授予辅助功能权限后默认生效，可在「设置 › 窗口管理」关闭「拖拽窗口贴边自动分屏」。拖动其他应用的窗口到屏幕边缘，看到预览后松手即可分屏。按 `Esc` 取消。将已分屏的窗口拖离边缘可恢复原尺寸。
+
+- 左右边缘分左右半屏，靠近角落的侧边分上下半屏。四角分屏占 ¼，顶边中央最大化。
+- 底边左、中、右三段各占 ⅓。从左段或右段沿底边滑到中段，可占对应一侧的 ⅔。
+- 跨屏时，指针在两屏接缝停留 220 毫秒才会显示预览。
 
 ### 常用快捷键与指令
 
@@ -180,10 +194,14 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 
 #### Native AI Assistant
 
-Connect local CLIs (Codex, Claude Code, Cursor, OpenCode 2) or any OpenAI-compatible provider. Drop in screenshots or PDFs, or link the active window. Ask the built-in assistant to capture the screen, pin an image, read text from a clipboard image, or search your color history. Asky asks for approval each time it captures your screen or shares recognized text with the model.
+Asky supports Codex, Claude Code, Cursor, OpenCode 2, and Antigravity (`agy`). Sign in through the CLI, then connect it in Settings › Model › Local AI. You can also use any OpenAI-compatible provider.
+
+Drop in screenshots or PDFs, or link the active window. Antigravity currently accepts text only. Ask the built-in assistant to capture the screen, pin an image, read text from a clipboard image, or search your color history. Asky asks for approval each time it captures your screen or shares recognized text with the model.
 
 - **Parallel tasks & web research**: Stream up to three independent tasks in one window with mid-run steering and inline forms, plus keyless parallel web research (up to four read-only sub-tasks).
 - **Desktop actions in chat** let you find and open files in Launcher search folders, switch apps, and tile a specific window. Quitting, force quitting, restarting, hiding multiple apps, and closing a window always require approval.
+- **Continue a task in chat.** Search authorized bookmarks and history, switch regular Chrome and ego tabs, fill in snippet variables, copy records, continue a calculation, or convert time zones and timestamps. Asky flags repeated or missing local times at daylight saving transitions. Pausing clipboard recording keeps authorized history available.
+- **Approval for each action.** Even with full access, Asky asks before running scripts, plugins or Shortcuts, changing command settings, pasting into another app, clearing records, editing contacts or handing a command to your terminal. Only commands you explicitly supply go to your preferred terminal. Asky cannot verify their exit status. Attachments stay in the current draft and contact actions open the relevant app without sending anything.
 - You can **enable features in chat** and have the built-in assistant open them immediately. Each activation requires your approval. External MCP clients cannot enable features. macOS permissions require separate consent.
 - **Memory & persona**: Edit `SOUL.md` (Persona) and `MEMORY.md` (Memory) under **Settings › Agent**, with cross-language recall across long-term memory, local monthly journals, and opted-in chats.
 - **Reusable outputs & cross-app actions**: Zoom native vector Mermaid diagrams and export PNGs, copy or export CSV tables, inspect line diffs, and save replies as Skills or hand them off to a coding assistant. Use global Quick Actions on selected text and integrate with Apple Calendar, Reminders, Notes, Contacts, Maps, and Messages.
@@ -227,6 +245,16 @@ Or download the notarized DMG from [GitHub Releases](https://github.com/Niall-Yo
 2. **Permissions**: Grant Accessibility (auto-paste, window management) and Screen Recording (capture) as needed in **Settings › System Permissions**.
 3. **Shortcuts**: Search and customize global/in-app hotkeys and command aliases in **Settings › Shortcuts**. To remove a shortcut, click its keycaps, then click **⌫ Clear** or press Delete.
 4. **AI (optional)**: Connect a signed-in local CLI or model provider in **Settings › Intelligence › Model Configuration**.
+
+**App shortcuts** are searchable by app name in **Settings › Shortcuts › Global Shortcuts**. In **Launcher › Application**, add an app from another location, assign an alias or shortcut, and choose **Toggle Visibility** or **Always Show**. Asky can restore minimized windows with Accessibility access and requests a reopen when there are no windows or no access.
+
+**Window Management** offers Rectangle / Magnet and Spectacle presets on the tiling commands page. Repeat a half-screen or corner shortcut to cycle through ½ → ⅔ → ⅓, or search for sixths, quarter columns, and centered ¾. Spectacle uses `⌃⌥C` for Center to keep `⌥⌘C` available for Copy Path.
+
+**Drag to snap** is on by default when window tiling is enabled and Asky has Accessibility access. To turn it off, go to **Settings › Window Management › Snap windows when dragged to screen edges**. Drag another app’s window to an edge and release when the preview appears. Press `Esc` to cancel. Drag a tiled window away from the edge to restore its original size.
+
+- Use the sides for left and right halves, or the sides near the corners for top and bottom halves. Corners give you quarters. The top center maximizes the window.
+- The bottom edge selects the left, middle, or right third. Slide from either outer third into the middle along the edge to take two thirds on that side.
+- Between displays, pause at the shared edge for 220 ms to see the preview.
 
 ### Shortcuts & Commands
 

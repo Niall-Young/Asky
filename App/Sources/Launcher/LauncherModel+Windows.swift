@@ -356,6 +356,7 @@ extension LauncherModel {
                 if cmd.titleKey.localizedStandardContains(trimmed)
                     || item.localizedTitle.localizedStandardContains(trimmed)
                     || cmd.englishTitle.localizedStandardContains(trimmed)
+                    || cmd.matchesLayoutGroup(trimmed)
                     || (!customAlias.isEmpty && customAlias.localizedStandardContains(trimmed))
                     || (isSplitDiscovery && WindowTilingEngine.isTileCommand(cmd.id)) {
                     matched = true
@@ -568,5 +569,22 @@ extension LauncherModel {
                 model.status = L10n.text("窗口已关闭或无法操作，请重新搜索")
             }
         }
+    }
+}
+
+extension WindowTilingCommand {
+    func matchesLayoutGroup(_ term: String) -> Bool {
+        guard group == .sixths || group == .fourths else { return false }
+        let keywords: [String]
+        switch id {
+        case .centerThreeFourths, .firstThreeFourths, .lastThreeFourths:
+            keywords = ["四分之三", "three quarters", "3/4"]
+        case .firstFourth, .secondFourth, .thirdFourth, .lastFourth:
+            keywords = ["四等列", "fourths", "quarter columns", "1/4"]
+        default:
+            keywords = ["六分屏", "sixths", "3x2", "3×2", "1/6"]
+        }
+        return keywords.contains { $0.localizedStandardContains(term) || PinyinMatcher.matches(term, in: $0) }
+            || L10n.text(group.titleKey, table: .windowManagement).localizedStandardContains(term)
     }
 }

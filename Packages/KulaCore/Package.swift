@@ -55,7 +55,7 @@ let package = Package(
         .testTarget(name: "ResourcesTests", dependencies: ["Resources"]),
         .testTarget(name: "LocalStoreTests", dependencies: ["LocalStore"]),
         .testTarget(name: "ToolServiceTests", dependencies: ["ToolService", "LocalStore", "TextRecognition", "asky-ocr"]),
-        .testTarget(name: "AgentHostTests", dependencies: ["AgentHost", "Adapters", "LocalStore", "Resources"]),
+        .testTarget(name: "AgentHostTests", dependencies: ["AgentHost", "Adapters", "LocalStore", "Resources", "MCPGateway"]),
         .testTarget(name: "MemoryTests", dependencies: ["Memory", "LocalStore"]),
         .testTarget(name: "SchedulerTests", dependencies: ["Scheduler", "LocalStore"]),
         .testTarget(name: "SearchTests", dependencies: ["Search", "LocalStore"]),

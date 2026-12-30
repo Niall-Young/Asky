@@ -1107,106 +1107,6 @@ public struct AskyInspectSettingsTool: ToolAdapter {
     }
 }
 
-public struct CalculatorEvaluateTool: ToolAdapter {
-    private let config: AskyBuiltinToolsConfig
-
-    public init(_ config: AskyBuiltinToolsConfig) {
-        self.config = config
-    }
-
-    public var definition: ToolDefinition {
-        ToolDefinition(
-            name: "calculator_evaluate",
-            summary: CoreLocalization.text("执行数学计算、单位换算、实时汇率换算或查询本机计算换算历史"),
-            inputSchema: Args.schema([
-                "expression": Args.stringProp,
-                "historyQuery": Args.stringProp,
-                "limit": Args.intProp,
-            ], required: []),
-            source: .askySettings,
-            effect: .read,
-            confirmation: .never,
-            externallyExposable: true
-        )
-    }
-
-    public func execute(_ a: JSONValue) async throws -> AdapterOutput {
-        let expression = try Args.string(a["expression"], "expression", required: false)
-        let historyQuery = try Args.string(a["historyQuery"], "historyQuery", required: false)
-        let limit = Args.int(a["limit"], default: 20, max: 100)
-
-        if let expression {
-            if let unit = UnitConverter.convert(expression) {
-                return AdapterOutput(
-                    output: [
-                        "kind": "unit",
-                        "expression": .string(expression),
-                        "result": .string("\(unit.formattedValue) \(unit.toAbbreviation ?? unit.toSymbol)"),
-                        "equation": .string(unit.display),
-                        "fromUnit": .string(unit.fromName),
-                        "toUnit": .string(unit.toName),
-                    ],
-                    targets: [TargetRef(kind: "calculation", identifier: expression)]
-                )
-            }
-            if let exchange = config.exchange, let currencyQuery = CurrencyQuery.parse(expression) {
-                let results = await ToolService.launcherCurrencyResults(currencyQuery, service: exchange)
-                let converted: [JSONValue] = results.compactMap { item in
-                    guard case .converted(let value, let rate, let rateDate, _, let q) = item else { return nil }
-                    let formatted = Calculator.format(value, fractionDigits: 2)
-                    return [
-                        "from": .string(q.from),
-                        "to": .string(q.to),
-                        "amount": .number(q.amount),
-                        "result": .string("\(formatted) \(q.to)"),
-                        "equation": .string("\(Calculator.format(q.amount)) \(q.from) = \(formatted) \(q.to)"),
-                        "rate": .number(rate),
-                        "rateDate": .string(rateDate),
-                    ]
-                }
-                if let primary = converted.first {
-                    return AdapterOutput(
-                        output: [
-                            "kind": "currency",
-                            "expression": .string(expression),
-                            "result": primary["result"] ?? .null,
-                            "equation": primary["equation"] ?? .null,
-                            "conversions": .array(converted),
-                        ],
-                        targets: [TargetRef(kind: "calculation", identifier: expression)]
-                    )
-                }
-            }
-            if let numeric = Calculator.evaluate(expression) {
-                let formatted = Calculator.format(numeric)
-                return AdapterOutput(
-                    output: [
-                        "kind": "math",
-                        "expression": .string(expression),
-                        "result": .string(formatted),
-                        "equation": .string("\(expression) = \(formatted)"),
-                    ],
-                    targets: [TargetRef(kind: "calculation", identifier: expression)]
-                )
-            }
-            throw ToolError(.invalidArguments, CoreLocalization.format("无法解析算式或换算表达式：%@", expression))
-        }
-
-        let records = ToolService.calculatorHistory(in: config.store, query: historyQuery ?? "")
-        let historyRows: [JSONValue] = records.prefix(limit).map { rec in
-            var obj: [String: JSONValue] = [
-                "id": .string(rec.id),
-                "expression": .string(rec.expression),
-                "result": .string(rec.result),
-            ]
-            if let eq = rec.equation { obj["equation"] = .string(eq) }
-            if let created = rec.createdAt { obj["createdAt"] = .string(Args.iso(created)) }
-            return .object(obj)
-        }
-        return AdapterOutput(output: ["kind": "history", "records": .array(historyRows)])
-    }
-}
-
 extension AskyBuiltinToolsConfig {
     public func adapters() -> [any ToolAdapter] {
         var result: [any ToolAdapter] = [
@@ -1254,6 +1154,9 @@ extension AskyBuiltinToolsConfig {
             result.append(DesktopFiles(bridge: bridge))
             result.append(DesktopApps(bridge: bridge, config: self))
             result.append(DesktopWindows(bridge: bridge, config: self))
+        }
+        if let operations = desktopBridges.operations as? DesktopOperations {
+            result += OperationDomain.allCases.map { OperationTool(domain: $0, config: self, host: operations) }
         }
         if let bridge = desktopBridges.capture { result.append(DesktopCaptureTool(bridge)) }
         return result

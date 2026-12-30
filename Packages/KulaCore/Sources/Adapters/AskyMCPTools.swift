@@ -615,6 +615,9 @@ public struct AskySearchTool: ToolAdapter {
     public func definition(for origin: CallerOrigin) -> ToolDefinition {
         guard case .agent = origin else { return definition }
         var def = definition
+        if config.desktopBridges.operations != nil {
+            def.summary += " " + CoreLocalization.text("用 capabilities 查找浏览器、记录、命令、终端和通讯录操作")
+        }
         def.inputSchema = Args.schema([
             "query": Args.stringProp,
             "scopes": [
@@ -678,6 +681,16 @@ public struct AskySearchTool: ToolAdapter {
             results += entries.map { entry in
                 var obj = entry.json.objectValue ?? [:]
                 obj["kind"] = .string("capability")
+                if entry.tool == DesktopToolNames.records {
+                    obj["actionsByKind"] = .object(Dictionary(uniqueKeysWithValues: RecordKind.allCases.filter(\.allowed).map {
+                        ($0.rawValue, JSONValue.array($0.actions.sorted().map(JSONValue.string)))
+                    }))
+                }
+                if entry.tool == DesktopToolNames.commands {
+                    obj["kinds"] = .array(CommandKind.allCases.filter {
+                        ToolAccess.denial(for: $0.source, feature: $0.feature) == nil
+                    }.map { .string($0.rawValue) })
+                }
                 return .object(obj)
             }
         }

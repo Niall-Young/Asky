@@ -336,12 +336,17 @@ private enum LauncherFormRegression {
             precondition(active.focus == .interpreter && interpreter.showsKeyboardFocusRing)
             try await key(kVK_Space)
             precondition(picker.activeOverlay?.model.selectedIndex == 0)
+            let openInterpreter = picker.activeOverlay!.model
+            precondition(openInterpreter.presentation == .anchoredSelect &&
+                         openInterpreter.placement.menuRect.width == interpreter.bounds.width &&
+                         openInterpreter.placement.menuRect.minY == openInterpreter.triggerRect.maxY + 6)
             try await key(kVK_DownArrow)
             try await key(kVK_Return)
             try await Task.sleep(for: .milliseconds(320))
             precondition(active.draft.interpreter == .bash && panel.firstResponder === interpreter && interpreter.showsKeyboardFocusRing)
             try await key(kVK_Tab)
             let output = panel.firstResponder as! SettingsChoiceAnchorView
+            precondition(interpreter.bounds.size == CGSize(width: 308, height: 32) && output.bounds.size == interpreter.bounds.size)
             precondition(active.focus == .output && output !== interpreter && !interpreter.showsKeyboardFocusRing)
             try await key(kVK_Return)
             precondition(picker.activeOverlay != nil)
@@ -420,6 +425,9 @@ private enum LauncherFormRegression {
                 return nil
             }
             guard let anchor = choice(in: view) else { throw CocoaError(.coderValueNotFound) }
+            precondition(anchor.bounds.size == CGSize(width: 362, height: 32))
+            anchor.scrollToVisible(anchor.bounds.insetBy(dx: 0, dy: -64))
+            try await Task.sleep(for: .milliseconds(180))
             precondition(anchor.itemTitles == ["工作", "个人"] && anchor.selectedIndex == 1)
             anchor.openMenu()
             try await Task.sleep(for: .milliseconds(250))
@@ -427,14 +435,38 @@ private enum LauncherFormRegression {
             guard let menu = SettingsChoicePresenter.shared.activeOverlay?.model else { throw CocoaError(.coderValueNotFound) }
             precondition(menu.options.allSatisfy { $0.image != nil } && menu.selectedIndex == 1)
             menu.onSelect(0)
-            precondition(calendar.calendarID == "work")
+            precondition(calendar.calendarID == "work" && menu.placement.menuRect.width == anchor.bounds.width)
             SettingsChoicePresenter.shared.dismiss(animated: false)
+            calendar.calendarID = ""
+            try await Task.sleep(for: .milliseconds(100))
+            precondition(anchor.itemTitles.first == L10n.text("请选择日历"))
+            await calendar.load(enabled: true) { request in
+                let calendars: [JSONValue] = (0..<8).map { index in
+                    ["id": .string("id-\(index)"), "name": .string("日历 \(index)"), "writable": true]
+                }
+                return .init(requestID: request.requestID, status: .completed, output: .array(calendars))
+            }
+            try await Task.sleep(for: .milliseconds(180))
+            guard let longCalendar = choice(in: view) else { fatalError("Missing calendar choices") }
+            longCalendar.openMenu()
+            try await Task.sleep(for: .milliseconds(220))
+            precondition(picker.activeOverlay?.model.searchable == true && longCalendar.itemTitles.count == 9)
+            picker.dismiss(animated: false)
             precondition(press(kVK_Escape) && model.activeForm == nil)
             app.calendarEnabled = true
             let action = QuickActionForm(nil)
             model.activeForm = .quickAction(action)
             precondition(!action.canSubmit && model.snippetForm == nil)
             try await capture("action")
+            func checkAction(_ draft: QuickActionForm) {
+                let fields = FormKeyLoop.controls(in: view).compactMap { $0 as? SettingsChoiceAnchorView }
+                let hidesModel = draft.draft.preset == .translate && app.preferences.quickActions.useAppleTranslation
+                let count = (hidesModel ? 0 : 1) + (draft.draft.preset == .summarize ? 0 : 1)
+                precondition(fields.count == count)
+                let width: CGFloat = draft.draft.preset == .translate ? 362 : 308
+                precondition(fields.allSatisfy { $0.bounds.size == CGSize(width: width, height: 32) })
+            }
+            checkAction(action)
             precondition(!press(kVK_Return))
             precondition(press(kVK_Return, .command) && model.activeForm != nil)
             precondition(press(kVK_Escape) && model.activeForm == nil)
@@ -444,6 +476,13 @@ private enum LauncherFormRegression {
                 model.activeForm = .quickAction(form)
                 precondition(form.canSubmit && form.draft.prompt == item.instructions)
                 try await capture(item.id)
+                checkAction(form)
+                if form.draft.preset == .translate {
+                    app.preferences.quickActions.useAppleTranslation.toggle()
+                    try await Task.sleep(for: .milliseconds(120))
+                    checkAction(form)
+                    app.preferences.quickActions.useAppleTranslation.toggle()
+                }
             }
             let link = QuicklinkForm()
             model.activeForm = .quicklink(link)
@@ -505,6 +544,10 @@ private enum LauncherFormRegression {
             }
             precondition(panel.firstResponder is NSTextView && !application.showsKeyboardFocusRing)
             try await Task.sleep(for: .milliseconds(300))
+            let appPicker = FormPickerOverlayController.active!
+            let appRect = appPicker.selectRect!, appAnchor = appPicker.anchorRect!
+            precondition(appRect.width == appAnchor.width && appAnchor.height == 32 && appRect.height <= 280)
+            precondition(appRect.minY == appAnchor.maxY + 6 || appRect.maxY == appAnchor.minY - 6)
             guard let apps = panel.menuDocumentProbe?.enclosingScrollView,
                   let linkPage = panel.editorDocumentProbe?.enclosingScrollView else { fatalError("Missing application list") }
             if apps.documentView!.frame.height > apps.contentSize.height {
@@ -532,8 +575,53 @@ private enum LauncherFormRegression {
             guard let appMenu = FormPickerOverlayController.active else { preconditionFailure("Missing app menu") }
             precondition(!appMenu.handleLocalEvent(outside), "Swallowed outside click")
             precondition(!appMenu.isPresented && panel.firstResponder !== application && !application.showsKeyboardFocusRing)
+            try await Task.sleep(for: .milliseconds(240))
+            precondition(appMenu.sessionID == nil && find("form-picker-overlay", in: view) == nil)
             link.applicationPath = ""
+            let savedLinks = app.preferences.quicklinks
+            app.preferences.quicklinks = (0..<40).map {
+                Quicklink(name: "Item \($0)", template: "https://example.com", tag: String(format: "分类 %02d", $0))
+            }
+            let combo = FormKeyLoop.controls(in: view).compactMap { $0 as? NSTextField }.first {
+                $0.placeholderAttributedString?.string == L10n.text("输入或选择标签", table: .snippets)
+            }!
+            precondition(panel.makeFirstResponder(combo))
+            try await Task.sleep(for: .milliseconds(350))
+            guard let suggestions = FormPickerOverlayController.active, let listRect = suggestions.selectRect,
+                  let comboRect = suggestions.anchorRect else { fatalError("Missing combo") }
+            precondition(listRect.width == comboRect.width && listRect.height <= 320 && listRect.minY >= 52 &&
+                         listRect.maxY <= size.height - 56 && comboRect.minY == listRect.maxY + 6)
+            func comboKey(_ code: Int) -> NSEvent {
+                NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                 windowNumber: panel.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
+                                 isARepeat: false, keyCode: UInt16(code))!
+            }
+            precondition(!suggestions.handleLocalEvent(comboKey(kVK_Space)))
+            let editorIME = combo.currentEditor() as! NSTextView
+            editorIME.setMarkedText("分", selectedRange: NSRange(location: 1, length: 0),
+                                    replacementRange: NSRange(location: 0, length: 0))
+            precondition(editorIME.hasMarkedText() && !suggestions.handleLocalEvent(comboKey(kVK_Return)) &&
+                         !suggestions.handleLocalEvent(comboKey(kVK_Escape)) && suggestions.isPresented)
+            editorIME.insertText("", replacementRange: editorIME.markedRange())
+            try await Task.sleep(for: .milliseconds(150))
+            precondition(!editorIME.hasMarkedText() && link.tag.isEmpty)
+            for _ in 0..<10 { try await key(kVK_DownArrow) }
+            try await key(kVK_Return)
+            try await Task.sleep(for: .milliseconds(200))
+            precondition(link.tag == "分类 10" && suggestions.sessionID == nil && combo.currentEditor() === panel.firstResponder)
+            link.tag = "新标签"
+            try await Task.sleep(for: .milliseconds(250))
+            precondition(find("plugin-combo-create", in: view) != nil)
+            try await key(kVK_Return)
+            try await Task.sleep(for: .milliseconds(200))
+            precondition(link.tag == "新标签" && suggestions.sessionID == nil)
+            link.tag = ""
+            try await Task.sleep(for: .milliseconds(200))
+            precondition(suggestions.isPresented)
+            try await key(kVK_Escape)
+            precondition(!suggestions.isPresented && model.activeForm != nil)
             panel.makeFirstResponder(linkEditor)
+            app.preferences.quicklinks = savedLinks
             try await Task.sleep(for: .milliseconds(100))
             link.pasteClipboard(" \thttps://example.com/?q=\r\n")
             link.insert("{query}")
@@ -546,6 +634,7 @@ private enum LauncherFormRegression {
             linkEditor.setSelectedRange((linkEditor.string as NSString).range(of: "key"))
             precondition(press(kVK_ANSI_P, .command))
             guard let menu = picker.activeOverlay?.model else { preconditionFailure("Missing Quicklink menu") }
+            precondition(menu.presentation == .morph)
             precondition(menu.searchable && menu.placement.expandsUpward && !menu.placement.isScrollable)
             precondition(menu.selectedIndex == -1)
             precondition(menu.options.map(\.searchKeywords) == Quicklink.supportedPlaceholders)
@@ -623,15 +712,21 @@ private enum LauncherFormRegression {
             func entryFrames() -> [CGRect] {
                 let fields = descendants(view).compactMap { $0 as? NSTextField }.filter(\.isEditable)
                     .map { $0.convert($0.bounds, to: view) }
-                let rows = choices().map { $0.convert($0.bounds, to: view) }
-                let entries = fields.filter { field in
-                    rows.contains { abs($0.midY - field.midY) < 2 }
-                }
-                // The full-width nickname field shares its trailing edge with the job title.
+                let entries = contact.input.phones + contact.input.emails
+                precondition(!entries.isEmpty && entries.count == choices().count)
                 let nickname = fields.max { $0.width < $1.width }!
-                precondition(entries.allSatisfy { abs($0.maxX - nickname.maxX) < 1 },
-                             "Row actions must not reduce the width of contact fields")
-                return entries
+                return entries.map { entry in
+                    let label = find("contact-label-\(entry.id)", in: view)!
+                    let input = find("contact-input-\(entry.id)", in: view)!
+                    let center = label.convert(label.bounds, to: view).midY
+                    let top = choices().map { $0.convert($0.bounds, to: view) }.first { abs($0.midY - center) < 1 }!
+                    let bottom = input.convert(input.bounds, to: view)
+                    precondition(top.height == 32 && top.width == 362 && bottom.minY == top.maxY + 8)
+                    precondition(top.minX == bottom.minX && top.width == bottom.width)
+                    precondition(fields.contains { abs($0.midY - bottom.midY) < 2 && abs($0.maxX - nickname.maxX) < 1 },
+                                 "Row actions must not reduce the width of contact fields")
+                    return bottom
+                }
             }
             let initial = choices()
             precondition(initial.count == 2)
@@ -672,14 +767,33 @@ private enum LauncherFormRegression {
             try await capture("contact-restored")
             precondition(entryFrames() == inputs && choices().count == 2)
             precondition(press(kVK_Escape) && model.activeForm == nil)
-            model.activeForm = .pluginItem(PluginItemForm(plugin: plugin, list: list, original: nil, direct: false))
+            let record = PluginItemForm(plugin: plugin, list: list, original: nil, direct: false)
+            model.activeForm = .pluginItem(record)
             try await capture("plugin-item")
+            precondition(choices().count == 1 && choices()[0].bounds.width == 362)
+            choices()[0].selectItem(at: 1)
+            precondition(record.values["style"]?.stringValue == choices()[0].itemTitles[1])
+            let beforeCount = record.nodes.count
+            record.values["details"] = .bool(false)
+            try await capture("plugin-item-details")
+            precondition(record.nodes.count == beforeCount - 1 && choices().count == 1)
+            record.values["details"] = .bool(true)
+            try await capture("plugin-item-restored")
+            precondition(record.nodes.count == beforeCount && choices().count == 1)
             model.reset()
             precondition(model.activeForm == nil)
 
             // Host the plugin page directly so the fixture never starts a plugin process.
-            let page = try JSONDecoder().decode(PluginPage.self, from: Data(#"{"type":"form"}"#.utf8))
+            let page = try JSONDecoder().decode(PluginPage.self, from: Data(#"""
+            {"type":"form","fields":[{"id":"columns","type":"columns","label":"","children":[
+              {"id":"body","type":"editor","label":"正文"},
+              {"id":"group","type":"group","label":"","children":[
+                {"id":"mode","type":"select","label":"选择","options":["A","A much longer name for the second option"]},
+                {"id":"kind","type":"select","label":"类别","options":["B","C"]}]}]}]}
+            """#.utf8))
             let session = PluginUISession(command, model: model)
+            session.values["mode"] = ""
+            session.focusedField = "mode"
             view = NSHostingView(rootView: PluginFormView(model: model, session: session, page: page)
                 .overlayPreferenceValue(LauncherAppMenuAnchorKey.self) { anchor in
                     if let anchor {
@@ -689,6 +803,26 @@ private enum LauncherFormRegression {
                 })
             panel.contentView = view
             try await capture("plugin-form")
+            let pluginChoices = choices().sorted { $0.itemTitles[0] < $1.itemTitles[0] }
+            precondition(pluginChoices.count == 2 && pluginChoices.allSatisfy { $0.bounds.size == CGSize(width: 308, height: 32) })
+            let mode = pluginChoices[0]
+            precondition(mode.selectedIndex == -1, "Unexpected plugin selection \(mode.selectedIndex)")
+            precondition(panel.firstResponder === mode,
+                         "Initial plugin focus \(String(describing: panel.firstResponder)) for \(String(describing: session.focusedField))")
+            mode.openMenu()
+            try await Task.sleep(for: .milliseconds(250))
+            guard let pluginMenu = picker.activeOverlay?.model else { fatalError("Missing plugin menu") }
+            precondition(pluginMenu.searchable && pluginMenu.placement.menuRect.width == 308)
+            pluginMenu.onSelect(1)
+            try await Task.sleep(for: .milliseconds(240))
+            precondition(session.values["mode"] == mode.itemTitles[1] && mode.bounds.width == 308)
+            precondition(mode.focusFromKeyboard())
+            precondition(FormKeyLoop.move(in: panel, controls: pluginChoices, backwards: false))
+            try await Task.sleep(for: .milliseconds(100))
+            precondition(panel.firstResponder === pluginChoices[1] && session.focusedField == "kind")
+            precondition(FormKeyLoop.move(in: panel, controls: pluginChoices, backwards: true))
+            try await Task.sleep(for: .milliseconds(100))
+            precondition(panel.firstResponder === mode && session.focusedField == "mode")
         }
         precondition(dismissed == 6)
         let new = QuickActionForm(nil)

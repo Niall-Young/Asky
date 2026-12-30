@@ -21,7 +21,7 @@ public struct ClipboardPasteTarget {
     public let focusState: FocusState
     public let capturedPointerLocation: NSPoint?
 
-    init(application: NSRunningApplication?, focusState: FocusState, capturedPointerLocation: NSPoint? = nil) {
+    package init(application: NSRunningApplication?, focusState: FocusState, capturedPointerLocation: NSPoint? = nil) {
         self.application = application
         self.focusState = focusState
         self.capturedPointerLocation = capturedPointerLocation

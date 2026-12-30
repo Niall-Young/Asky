@@ -36,7 +36,32 @@ final class Link: @unchecked Sendable {
     }
 }
 
+private func forwardSession(_ environment: [String: String]) throws {
+    guard let path = environment["ASKY_MCP_SOCKET"], path.hasPrefix("/"),
+          let token = environment["ASKY_MCP_CREDENTIAL"], !token.isEmpty else { exit(64) }
+    let client = try MCPLinkClient(socketPath: path, credential: token,
+                                   parentInput: STDIN_FILENO, parentOutput: STDOUT_FILENO)
+    var framer = LineFramer()
+    var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+    while true {
+        let count = read(STDIN_FILENO, &buffer, buffer.count)
+        if count < 0, errno == EINTR { continue }
+        guard count > 0 else { return }
+        for line in framer.push(Data(buffer.prefix(count)), onOversize: { exit(65) }) {
+            let request = try JSONDecoder().decode(JSONValue.self, from: line)
+            guard let id = request["id"], id != .null else { continue }
+            let response = try client.agentRequest(request)
+            guard writeAll(STDOUT_FILENO, try MCPLink.encode(response)) else { return }
+        }
+    }
+}
+
 let env = ProcessInfo.processInfo.environment
+if CommandLine.arguments.dropFirst() == ["--agent-session"] {
+    signal(SIGPIPE, SIG_IGN)
+    do { try forwardSession(env) } catch { exit(1) }
+    exit(0)
+}
 guard let credential = (env["ASKY_MCP_CREDENTIAL"] ?? env["KULAHERE_MCP_CREDENTIAL"]), !credential.isEmpty else {
     FileHandle.standardError.write(Data((CoreLocalization.text("asky-mcp：未设置 ASKY_MCP_CREDENTIAL。请在 Asky › 设置 › 智能配置中创建实例。") + "\n").utf8))
     exit(64)

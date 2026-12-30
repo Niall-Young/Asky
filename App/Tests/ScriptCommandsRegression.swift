@@ -48,6 +48,12 @@ enum ScriptCommandsRegression {
             print("PASS launcher visuals, system SecItem calls:", Keychain.systemOperationCount)
             return
         }
+        if CommandLine.arguments.contains("--select-samples") {
+            try await selectSamples(app, target: URL(filePath: ProcessInfo.processInfo.environment["ASKY_SCRIPT_IMAGES"]!))
+            precondition(Keychain.systemOperationCount == 0 && !NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
+            print("PASS offscreen select samples, system Keychain operations=0")
+            return
+        }
         if CommandLine.arguments.contains("--form-polish") {
             try await polishChecks(app)
             precondition(Keychain.systemOperationCount == 0)

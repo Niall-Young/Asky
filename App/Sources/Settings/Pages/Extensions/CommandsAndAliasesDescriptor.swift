@@ -118,13 +118,13 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
                 ? URL(filePath: alias.target).deletingPathExtension().lastPathComponent
                 : alias.target
             let tab: CommandsAndAliasesTab = alias.kind == "app" ? .app : .shortcut
+            let shortcut = alias.kind == "app" ? app.preferences.applicationHotKey(forPath: alias.target)?.label : alias.hotKey?.label
             items.append(SettingsSearchItem(
                 id: "alias-\(alias.id.uuidString)",
                 title: alias.alias.isEmpty ? display : "\(display) (\(alias.alias))",
                 breadcrumb: "\(crumb) › \(tab.title)",
                 iconAsset: tab.sidebarTab.iconAsset,
-                keywords: [display, alias.alias, alias.kind, alias.kind == "app"
-                           ? app.preferences.applicationHotKey(forPath: alias.target)?.label ?? "" : alias.hotKey?.label ?? ""],
+                keywords: [display, alias.alias, alias.kind, shortcut ?? "", shortcut?.replacingOccurrences(of: " ", with: "") ?? ""],
                 destination: .commands(tab: tab, highlightID: "alias-" + alias.id.uuidString)
             ))
         }

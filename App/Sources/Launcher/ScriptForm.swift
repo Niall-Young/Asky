@@ -257,22 +257,24 @@ struct ScriptFormView: View {
             LauncherEditorField(title: L10n.text("名称"), prompt: L10n.text("名称"),
                                 text: $form.draft.title, focus: $focus, index: .name)
                 .id(ScriptForm.Field.name)
-            LabeledContent(L10n.text("解释器")) {
+            Group {
                 if form.draft.script.hasPrefix("#!") {
-                    Text(ScriptForm.interpreterName(form.draft.effectiveInterpreter))
-                        .fileNameLineLimit(1)
-                        .help(form.draft.effectiveInterpreter)
+                    LauncherSelectGroup(title: L10n.text("解释器")) {
+                        Text(ScriptForm.interpreterName(form.draft.effectiveInterpreter))
+                            .fileNameLineLimit(1)
+                            .help(form.draft.effectiveInterpreter)
+                    }
                 } else {
-                    SettingsChoice(selection: $form.draft.interpreter, options: ScriptCommand.Interpreter.allCases.map {
-                        ($0, ScriptForm.interpreterName($0.rawValue))
-                    }).onChoiceFocus { form.focus = .interpreter }
+                    LauncherSelectField(title: L10n.text("解释器"), selection: $form.draft.interpreter,
+                                        options: ScriptCommand.Interpreter.allCases.map {
+                                            ($0, ScriptForm.interpreterName($0.rawValue))
+                                        }, onFocus: { form.focus = .interpreter })
                 }
             }.id(ScriptForm.Field.interpreter)
-            LabeledContent(L10n.text("输出模式")) {
-                SettingsChoice(selection: $form.draft.outputMode, options: ScriptCommand.OutputMode.allCases.map {
-                    ($0, $0.displayName)
-                }).onChoiceFocus { form.focus = .output }
-            }.id(ScriptForm.Field.output)
+            LauncherSelectField(title: L10n.text("输出模式"), selection: $form.draft.outputMode,
+                                options: ScriptCommand.OutputMode.allCases.map { ($0, $0.displayName) },
+                                onFocus: { form.focus = .output })
+                .id(ScriptForm.Field.output)
             LauncherEditorField(title: L10n.text("别名"), prompt: L10n.text("别名"),
                                 text: $form.alias, focus: $focus, index: .alias)
                 .id(ScriptForm.Field.alias)

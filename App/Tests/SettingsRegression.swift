@@ -31,6 +31,7 @@ enum SettingsRegression {
                 let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
                 defer { try? FileManager.default.removeItem(at: root) }
                 try assertExternalMCPTools(AppModel(root: root))
+                precondition(Keychain.systemOperationCount == 0 && !NSApp.isActive)
                 print("External MCP tool regressions passed")
                 return
             } catch {
@@ -48,7 +49,8 @@ enum SettingsRegression {
         let commandRows = CommandLine.arguments.contains("--command-rows")
         let lazyCommands = CommandLine.arguments.contains("--lazy-command-sections")
         let editorIME = CommandLine.arguments.contains("--editor-ime")
-        let offscreen = editorIME || CommandLine.arguments.contains("--usage") || lazyCommands || commandRows || CommandLine.arguments.contains("--command-reset")
+        let appsAndWindows = CommandLine.arguments.contains("--apps-and-wm")
+        let offscreen = appsAndWindows || editorIME || CommandLine.arguments.contains("--usage") || lazyCommands || commandRows || CommandLine.arguments.contains("--command-reset")
             || CommandLine.arguments.contains("--module-title-collapse")
             || keywordFocus || dialogSurfaces || mcpDialogs || buttonStates || cardInsets || permissionRows
             || CommandLine.arguments.contains("--window-mode") || CommandLine.arguments.contains("--model-check-only")
@@ -57,6 +59,12 @@ enum SettingsRegression {
         application.setActivationPolicy(offscreen ? .prohibited : (preview ? .regular : .accessory))
         Task { @MainActor in
             do {
+                if appsAndWindows {
+                    try assertApplicationAndWindowShortcuts()
+                    precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
+                    print("PASS app and window shortcuts, system Keychain operations=0")
+                    exit(0)
+                }
                 if editorIME {
                     try await assertEditorIME()
                     assertCompletionLayout()
@@ -109,7 +117,9 @@ enum SettingsRegression {
                     exit(0)
                 }
                 if dialogSurfaces {
+                    precondition(Keychain().isIsolated)
                     try await assertDialogSurfaces()
+                    precondition(Keychain.systemOperationCount == 0 && !NSApp.isActive)
                     exit(0)
                 }
                 if keywordFocus {
@@ -135,7 +145,7 @@ enum SettingsRegression {
                 try await assertModelDiscovery()
                 if buttonStates {
                     try await assertSettingsButtonStates()
-                    precondition(Keychain().isIsolated && Keychain.systemOperationCount == 0)
+                    precondition(!NSApp.isActive && Keychain().isIsolated && Keychain.systemOperationCount == 0)
                     print("Settings button state regression passed, system credential operations = 0")
                     exit(0)
                 }
@@ -338,14 +348,17 @@ enum SettingsRegression {
                         }
                         precondition(overlay.superview === window.contentView, "Overlay must mount directly on window.contentView")
                         precondition(overlay.model.isExpanded, "Overlay must transition to expanded state")
+                        let menu = overlay.model.placement.menuRect
+                        let anchor = overlay.model.triggerRect
+                        precondition(!menu.intersects(anchor) && (menu.minY == anchor.maxY + 6 || menu.maxY == anchor.minY - 6))
                         precondition(styleChoice.isMenuOpen, "In-place trigger must report open state")
                         try captureWindow("settings-choice-data-open-\(appearance)")
 
                         overlay.model.onSelect(1)
                         try await Task.sleep(for: .milliseconds(450))
                         precondition(model.settings.agentPromptStyle == .rigorous)
-                        precondition(SettingsChoicePresenter.shared.activeOverlay == nil, "Selecting an option must tear down overlay after closing morph")
-                        precondition(!styleChoice.isMenuOpen, "In-place trigger must restore after closing morph")
+                        precondition(SettingsChoicePresenter.shared.activeOverlay == nil, "Selecting an option must tear down overlay after closing animation")
+                        precondition(!styleChoice.isMenuOpen, "In-place trigger must restore after closing animation")
 
                         // Reset back to friendly via open + dismiss verification
                         styleChoice.openMenu()
@@ -508,7 +521,7 @@ enum SettingsRegression {
                         model.preferences.defaultCurrencyCode = CurrencyPresentation.defaultCode
                     }
 
-                    print("Settings choice menu: morphing glass overlay, zero NSPopUpButton, selection, close and light/dark renders passed")
+                    print("Settings choice menu: anchored glass overlay, zero NSPopUpButton, selection, close and light/dark renders passed")
                     window.close()
                     exit(0)
                 }
@@ -1726,11 +1739,8 @@ enum SettingsRegression {
         }
         for title in ["已授权", "按需授权", "未授权"] {
             let badge = SettingsStatusBadge(title: L10n.text(title))
-            let inline = SettingsStatusBadge(title: L10n.text(title), placement: .inline)
-            precondition(NSHostingView(rootView: badge).fittingSize.height == 26)
-            precondition(NSHostingView(rootView: inline).fittingSize.height == 20)
-            precondition(badge.placement.radius == SolidActionButtonStyle.cornerRadius)
-            precondition(inline.placement.radius == 6)
+            precondition(NSHostingView(rootView: badge).fittingSize.height == 20)
+            precondition(SettingsMetrics.badgeInset == 8.5)
         }
     }
 
@@ -1752,6 +1762,8 @@ enum SettingsRegression {
                     .settingsCardRow()
                     .settingsCardSurface()
                     .frame(width: SettingsMetrics.detailMinimumWidth - 2 * SettingsMetrics.contentHorizontalPadding)
+                    .environment(\.settingsControlSurface, .page)
+                    .environment(\.displayScale, 2)
                     .environment(\.colorScheme, scheme)
                 let renderer = ImageRenderer(content: row)
                 renderer.scale = 2
@@ -3170,6 +3182,94 @@ enum SettingsRegression {
         return view.subviews.lazy.compactMap { findScrollView(in: $0) }.first
     }
 
+    private static func assertControlSurfaces(_ scheme: ColorScheme) {
+        let dark = scheme == .dark
+        func red(_ color: Color) -> CGFloat { NSColor(color).usingColorSpace(.sRGB)!.redComponent }
+        func alpha(_ color: Color) -> CGFloat { NSColor(color).alphaComponent }
+        for surface in [SettingsControlSurface.card, .page, .dialog] {
+            let card = surface == .card
+            let base = surface.background(scheme)
+            let ink = red(ThemeColor.kText.color(for: scheme, opaque: true))
+            for role in [SettingsControlSurface.Role.input, .iconButton] {
+                let input = role == .input
+                func paint(_ state: SettingsControlSurface.State, scale: CGFloat = 2,
+                           contrast: ColorSchemeContrast = .standard, opaque: Bool = false) -> SettingsControlSurface.Paint {
+                    surface.paint(role, state: state, scheme: scheme, scale: scale,
+                                  contrast: contrast, reduceTransparency: opaque)
+                }
+                let idle = paint(.idle)
+                let hover = paint(.hovered)
+                let focus = paint(.focused)
+                let disabled = paint(.disabled)
+                precondition(idle.width == 0.75 && hover.width == 0.75 && focus.width == 1 && paint(.idle, scale: 1).width == 1)
+                precondition(alpha(disabled.fill) < alpha(idle.fill) && alpha(idle.fill) < alpha(hover.fill))
+                precondition(alpha(disabled.border) < alpha(idle.border) && alpha(idle.border) < alpha(hover.border))
+                precondition(alpha(focus.fill) == alpha(idle.fill) && abs(alpha(focus.border) - (dark ? 0.50 : 0.44)) < 0.001)
+                let fallback = paint(.idle, opaque: true)
+                precondition(alpha(fallback.fill) == 1 && alpha(fallback.border) == 1)
+                precondition(paint(.focused, contrast: .increased).width == 1.5)
+                precondition(alpha(paint(.hovered, contrast: .increased).fill) == 1)
+
+                let control = Group {
+                    if input {
+                        Color.clear.frame(width: 100, height: 32).settingsInputChrome(scheme: scheme, focused: false)
+                    } else {
+                        SettingsButton("", systemImage: "arrow.clockwise") {}
+                    }
+                }
+                let renderer = ImageRenderer(content: control.background(base)
+                    .environment(\.settingsControlSurface, surface)
+                    .environment(\.displayScale, 2)
+                    .environment(\.colorScheme, scheme))
+                renderer.scale = 2
+                let bitmap = NSBitmapImageRep(cgImage: renderer.cgImage!)
+                func pixel(_ x: Int) -> CGFloat { bitmap.colorAt(x: x, y: 32)!.redComponent }
+                let amount: CGFloat = input ? (card ? (dark ? 0.03 : 0.015) : (dark ? 0.035 : 0.02))
+                                            : (card ? (dark ? 0.04 : 0.02) : (dark ? 0.05 : 0.03))
+                let expected = red(base) + (ink - red(base)) * amount
+                precondition(abs(pixel(10) - expected) < 0.008 && abs(pixel(10) - red(fallback.fill)) < 0.008,
+                             "\(surface) \(role) \(scheme) center \(pixel(10)) expected \(expected)")
+                precondition(abs(pixel(0) - pixel(10)) > 0.05, "Missing inner stroke")
+            }
+            let phases: [SettingsActionPhase] = [.idle, .hovered, .pressed]
+            let amounts: [CGFloat] = dark ? [0.10, 0.145, 0.185] : [0.075, 0.115, 0.155]
+            var previous = red(base)
+            for (phase, amount) in zip(phases, amounts) {
+                let renderer = ImageRenderer(content: SettingsButton("连接") {}
+                    .environment(\.simulatedSettingsAction, phase)
+                    .environment(\.settingsControlSurface, surface)
+                    .environment(\.colorScheme, scheme)
+                    .background(base))
+                renderer.scale = 2
+                let bitmap = NSBitmapImageRep(cgImage: renderer.cgImage!)
+                precondition(bitmap.pixelsWide == 104 && bitmap.pixelsHigh == 48)
+                func pixel(_ x: Int, _ y: Int) -> CGFloat { bitmap.colorAt(x: x, y: y)!.redComponent }
+                let expected = red(base) + ((dark ? 1 : 0) - red(base)) * amount
+                let center = pixel(12, 24)
+                let opaque = phase.fill(scheme, surface: surface, opaque: true)
+                precondition(abs(center - expected) < 0.008 && abs(center - red(opaque)) < 0.008)
+                precondition(dark ? center > previous : center < previous)
+                previous = center
+                precondition(abs(pixel(3, 3) - red(base)) < 0.008)
+                for i in 0..<5 {
+                    for edge in [pixel(i, 24), pixel(103 - i, 24), pixel(52, i), pixel(52, 47 - i)] {
+                        precondition(abs(edge - center) < 0.008, "Rim on \(surface) \(scheme) \(phase): \(edge) vs \(center)")
+                    }
+                }
+            }
+            for state in [SettingsControlSurface.State.idle, .hovered, .disabled, .focused, .error] {
+                let inline = surface.paint(.inline, state: state, scheme: scheme, scale: 2,
+                                           contrast: .standard, reduceTransparency: false)
+                if state == .error || state == .focused {
+                    precondition(inline.width == 1 && alpha(inline.fill) > 0)
+                    if state == .error { precondition(inline.border == ThemeColor.kTextNegative.color(for: scheme)) }
+                } else {
+                    precondition(inline.width == 0 && alpha(inline.fill) == 0)
+                }
+            }
+        }
+    }
+
     private static func assertSettingsButtonStates() async throws {
         // SwiftUI button labels are not native NSButtons. Render the real controls without a window.
         for scheme in [ColorScheme.light, .dark] {
@@ -3178,12 +3278,13 @@ enum SettingsRegression {
                 renderer.scale = 2
                 return NSBitmapImageRep(cgImage: renderer.cgImage!)
             }
+            assertControlSurfaces(scheme)
             func check(_ title: String, icon: String? = nil, loadingTitle: String? = nil) {
                 func button(_ busy: Bool) -> some View {
                     SettingsButton(title, systemImage: icon, isLoading: busy,
                                    loadingTitle: loadingTitle) {}
-                        // The dark cell fill is translucent. Measure ink against its actual card.
-                        .background(SolidWindowPalette.cardBackground(scheme))
+                        .settingsCardSurface()
+                        .environment(\.settingsControlSurface, .page)
                 }
                 let renderer = ImageRenderer(content: button(false).environment(\.colorScheme, scheme))
                 renderer.scale = 2
@@ -3192,7 +3293,8 @@ enum SettingsRegression {
                 let busy = NSBitmapImageRep(cgImage: renderer.cgImage!)
                 renderer.content = button(false).environment(\.colorScheme, scheme)
                 let restored = NSBitmapImageRep(cgImage: renderer.cgImage!)
-                precondition(idle.pixelsHigh == 64 && busy.pixelsHigh == 64)
+                let height = title.isEmpty ? 64 : 48
+                precondition(idle.pixelsHigh == height && busy.pixelsHigh == height)
                 precondition(idle.pixelsWide == busy.pixelsWide)
                 precondition(restored.representation(using: .png, properties: [:])! ==
                              idle.representation(using: .png, properties: [:])!,
@@ -3203,12 +3305,14 @@ enum SettingsRegression {
                 }
                 let natural = render(SettingsButton(title, systemImage: icon) {})
                 precondition(idle.pixelsWide == natural.pixelsWide, "Loading must not reserve extra width")
-                if title == "连接" { precondition(idle.pixelsWide == 104) }
+                let text = render(Text(title).font(.system(size: 14)))
+                let extra = icon == nil ? 24 : 10 + 14 + 6 + 12
+                precondition(idle.pixelsWide == text.pixelsWide + extra * 2, "Unexpected button width for \(title)")
                 // The spinner replaces the label in its existing frame.
-                let background = busy.colorAt(x: 8, y: 32)!.usingColorSpace(.deviceRGB)!.brightnessComponent
+                let background = busy.colorAt(x: 8, y: height / 2)!.usingColorSpace(.deviceRGB)!.brightnessComponent
                 func hasInk(_ range: Range<Int>) -> Bool {
                     range.contains { x in
-                        (14..<50).contains { y in
+                        (6..<(height - 6)).contains { y in
                             let color = busy.colorAt(x: x, y: y)!.usingColorSpace(.deviceRGB)!
                             return abs(color.brightnessComponent - background) > 0.12
                         }
@@ -3249,7 +3353,8 @@ enum SettingsRegression {
                 }
             }
             .padding(24)
-            .background(scheme == .dark ? Color(white: 0.15) : Color(white: 0.95))
+            .settingsCardSurface()
+            .environment(\.settingsControlSurface, .page)
             let name = scheme == .dark ? "dark" : "light"
             try render(examples).representation(using: .png, properties: [:])!
                 .write(to: URL(filePath: "build/settings-button-states-\(name).png"))
@@ -3279,6 +3384,7 @@ enum SettingsRegression {
                     SettingsButton("保存", isProminent: true) {}
                         .background(ChatFormControlMarker(id: "settings-save"))
                 }
+                .environment(\.settingsControlSurface, .page)
                 ChatReplyView(text: form, values: .constant(["days": ["周一"]]), active: true)
             }
             .padding(20)
@@ -3312,13 +3418,13 @@ enum SettingsRegression {
                          abs(checked.blueComponent - surface.blueComponent) < 0.03,
                          "Checked boxes must retain their neutral background for every brand")
             let expected = NSColor(SolidWindowPalette.actionFill(scheme)).usingColorSpace(bitmap.colorSpace)!
-            for (id, height) in [("settings-save", CGFloat(32)), ("chat-form-submit", ChatCardTokens.buttonHeight)] {
+            for (id, height) in [("settings-save", CGFloat(24)), ("chat-form-submit", ChatCardTokens.buttonHeight)] {
                 guard let view = marker(id, in: host) else { fatalError("Missing \(id)") }
                 let rect = host.convert(view.bounds, from: view)
                 precondition(rect.height == height)
-                // This point is inside the short corner radius but outside a capsule.
+                // Sample the flat fill, clear of the end cap and title.
                 let y = host.isFlipped ? rect.minY + 3 : host.bounds.height - rect.maxY + 3
-                let pixel = bitmap.colorAt(x: Int((rect.minX + 5) * scale), y: Int(y * scale))!
+                let pixel = bitmap.colorAt(x: Int((rect.minX + (id == "settings-save" ? 12 : 5)) * scale), y: Int(y * scale))!
                 precondition(abs(pixel.redComponent - expected.redComponent) < 0.03 &&
                              abs(pixel.greenComponent - expected.greenComponent) < 0.03 &&
                              abs(pixel.blueComponent - expected.blueComponent) < 0.03,
@@ -3477,7 +3583,7 @@ enum SettingsRegression {
     private static func assertMCPDialogs(_ model: AppModel, in window: NSWindow) async throws {
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         func mount(_ content: some View) async throws -> NSView {
-            let host = NSHostingView(rootView: content)
+            let host = NSHostingView(rootView: content.environment(\.settingsControlSurface, .page))
             // Remove the previous fixture before resizing so its fixed height cannot constrain the next one.
             window.contentView = nil
             window.setContentSize(host.fittingSize)
@@ -3540,6 +3646,7 @@ enum SettingsRegression {
             let buttons = descendants(card).compactMap { $0 as? LegacyCompatibleButton }
             precondition(buttons.contains { $0.keyEquivalent == "\r" && $0.isEnabled })
             let cancel = buttons.first { $0.keyEquivalent == "\u{1b}" }!
+            precondition(cancel.settingsSurface == .dialog)
             _ = cancel.sendAction(cancel.action, to: cancel.target)
             precondition(closed)
         }
@@ -3689,13 +3796,13 @@ enum SettingsRegression {
             precondition(fill.alphaComponent == 1)
             if scheme == .dark {
                 let levels = [SolidWindowPalette.settingsWindowBackground(scheme),
-                              SolidWindowPalette.settingsInputBackground(scheme),
                               SolidWindowPalette.cardBackground(scheme),
                               SolidWindowPalette.settingsDialogBackground(scheme)]
                     .map { NSColor($0).usingColorSpace(.sRGB)!.redComponent }
                 precondition(zip(levels, levels.dropFirst()).allSatisfy { $0 < $1 })
             }
-            let host = NSHostingView(rootView: editor.environment(\.colorScheme, scheme))
+            let host = NSHostingView(rootView: editor.environment(\.colorScheme, scheme)
+                .environment(\.settingsControlSurface, .dialog))
             window.setContentSize(host.fittingSize)
             window.contentView = host
             try await Task.sleep(for: .milliseconds(100))
@@ -3708,7 +3815,10 @@ enum SettingsRegression {
                 return view.subviews.flatMap { actions(in: $0) }
             }
             let buttons = actions(in: host)
-            precondition(buttons.count == 2 && buttons.allSatisfy { $0.bounds.height == 32 })
+            precondition(buttons.count == 2 && buttons.allSatisfy { button in
+                let width = ceil((button.title as NSString).size(withAttributes: [.font: button.font!]).width)
+                return button.bounds.height == 24 && button.bounds.width == width + 24
+            })
             precondition(buttons.contains { $0.keyEquivalent == "\u{1b}" && $0.legacyRole == .neutral })
             precondition(buttons.contains {
                 $0.keyEquivalent == "\r" && $0.legacyRole == .prominent
@@ -3717,6 +3827,25 @@ enum SettingsRegression {
             host.cacheDisplay(in: host.bounds, to: bitmap)
             try bitmap.representation(using: .png, properties: [:])!.write(
                 to: URL(filePath: "build/settings-editor-\(scheme).png"))
+            let cancel = buttons.first { $0.legacyRole == .neutral }!
+            precondition(cancel.settingsSurface == .dialog)
+            let rect = host.convert(cancel.bounds, from: cancel)
+            let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
+            let mid = host.isFlipped ? rect.midY : host.bounds.height - rect.midY
+            func red(_ offset: CGFloat) -> CGFloat {
+                bitmap.colorAt(x: Int((rect.minX + offset) * scale), y: Int(mid * scale))!.redComponent
+            }
+            let dialogRed = fill.usingColorSpace(bitmap.colorSpace)!.redComponent
+            func checkCancel(_ amount: CGFloat) {
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                let expected = dialogRed + ((scheme == .dark ? 1 : 0) - dialogRed) * amount
+                precondition(abs(red(7) - expected) < 0.01 && abs(red(0) - red(7)) < 0.01,
+                             "Cancel \(scheme) center \(red(7)) expected \(expected), edge \(red(0))")
+            }
+            checkCancel(scheme == .dark ? 0.10 : 0.075)
+            cancel.highlight(true)
+            checkCancel(scheme == .dark ? 0.185 : 0.155)
+            cancel.highlight(false)
             // The 20pt padding contains only the dialog background.
             let x = Int(10 * CGFloat(bitmap.pixelsWide) / host.bounds.width)
             // colorAt reports calibrated RGB even for Display P3. Compare in the bitmap's own space.
@@ -3884,7 +4013,9 @@ enum SettingsRegression {
         let expectedHeight = SettingsChoiceMenuPlacement.contentHeight(
             optionCount: menu.results.count, searchable: true, menuRows: AgentMenuLayout.rows
         )
-        precondition(rect.height == ceil(expectedHeight) && rect.width == anchor.bounds.width)
+        let triggerRect = overlay.rootView.triggerRect
+        precondition(rect.minY == triggerRect.maxY + 6 && rect.width == anchor.bounds.width)
+        precondition(abs(rect.height - expectedHeight) < 1 / window.backingScaleFactor)
         let rowY = rect.minY + SettingsChoiceLayout.searchHeaderTotalHeight + 4 + SettingsChoiceLayout.rowHeight / 2
         let rowPoint = overlay.convert(CGPoint(x: rect.midX, y: rowY), to: nil)
         let blankPoint = overlay.convert(CGPoint(x: rect.midX, y: rect.maxY - 12), to: nil)
@@ -4979,8 +5110,8 @@ enum SettingsRegression {
         precondition(mcpServerSummary(enabled: true, status: required, authorizing: true) == L10n.text("授权中"))
         precondition(mcpServerSummary(enabled: true, status: .failed("err"), authorizing: false) == L10n.text("连接失败"))
         precondition(mcpServerSummary(enabled: true, status: .connecting, authorizing: false) == L10n.text("连接中"))
-        precondition(mcpServerSummary(enabled: true, status: .connected(tools: [], connectedAt: Date()), authorizing: false) == L10n.text("已启用"))
-        precondition(mcpServerSummary(enabled: false, status: required, authorizing: false) == L10n.text("未启用"))
+        precondition(mcpServerSummary(enabled: true, status: .connected(tools: [], connectedAt: Date()), authorizing: false) == nil)
+        precondition(mcpServerSummary(enabled: false, status: required, authorizing: false) == nil)
         var server = ExternalMCPServerConfig(name: "Remote", kind: .remote)
         func state(_ status: ExternalMCPServerStatus, challenged: Bool = false, credential: Bool = false,
                    authorizing: Bool = false) -> MCPServerState {
@@ -6098,5 +6229,59 @@ private struct SettingsCheckbox: View {
         }
         .toggleStyle(SettingsCheckboxStyle(showsLabel: true))
         .background(ChatFormControlMarker(id: "settings-checkbox-" + title))
+    }
+}
+
+extension SettingsRegression {
+    private static func assertApplicationAndWindowShortcuts() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        precondition(app.keychain.isIsolated && NSApp.activationPolicy() == .prohibited)
+        let path = "/Volumes/External/Editor.app"
+        let terminal = "/System/Applications/Utilities/Terminal.app"
+        let installed = [LauncherCatalogItem(kind: .app, target: terminal, title: "终端")]
+        let key = LauncherActionShortcut(code: 18, modifiers: 256, label: "⌘ 1")
+        precondition(app.preferences.applicationHotKeyMode == .toggleVisibility)
+        app.preferences.applicationHotKeyMode = .alwaysShow
+        app.preferences.setApplicationHotKey(key, forPath: path)
+        app.preferences.aliases.append(LauncherAlias(alias: "qaedit", kind: "app", target: terminal))
+        app.preferences.addedApplicationPaths.insert("/tmp/Outside.app")
+        let saved = try JSONDecoder().decode(SettingsPreferences.self, from: JSONEncoder().encode(app.preferences))
+        precondition(saved.applicationHotKeyMode == .alwaysShow && saved.addedApplicationPaths.contains("/tmp/Outside.app"))
+        func rows(_ query: String) -> [String] {
+            ShortcutsSettingsView.applicationRows(installed, preferences: saved, query: query, resolvedPaths: [:]).map(\.target)
+        }
+        precondition(rows("").isEmpty && rows("⌘1") == [path] && rows("Terminal") == [terminal])
+        precondition(rows("qaedit") == [terminal])
+        precondition(rows("Outside") == ["/tmp/Outside.app"])
+        for term in ["应用快捷键", "App Hotkey", "启动应用", "切换应用", "⌘1", "앱 단축키", "アプリを起動"] {
+            precondition(SettingsSearchIndex.search(term, app: app).contains { $0.destination == .tab(.apps) })
+        }
+        let item = SettingsSearchIndex.search("Editor", app: app).first { $0.destination == .applicationHotKey(path) }!
+        app.settingsRouter.navigate(to: item.destination)
+        precondition(app.settingsRouter.selectedTab == .apps && app.settingsRouter.pendingAppHotKeyTarget == path)
+        precondition(AppHotKeyDraft(target: "", shortcut: nil).originalTarget == nil)
+        precondition(app.preferences.windowDragSnapEnabled)
+        let legacy = try JSONDecoder().decode(SettingsPreferences.self, from: Data("{}".utf8))
+        precondition(legacy.windowDragSnapEnabled && !legacy.windowManagementEnabled)
+        app.preferences.windowDragSnapEnabled = false
+        let roundTrip = try JSONDecoder().decode(SettingsPreferences.self, from: JSONEncoder().encode(app.preferences))
+        precondition(!roundTrip.windowDragSnapEnabled)
+        for term in ["拖拽分屏", "贴边吸附", "drag snap", "拖拽窗口贴边自动分屏"] {
+            precondition(SettingsSearchIndex.search(term, app: app).contains { $0.id == "window-drag-snap" })
+        }
+        app.preferences.windowManagementEnabled = true
+        app.preferences.windowCycleMode = .off
+        let coordinator = app.shortcutCoordinator
+        let plan = coordinator.windowPresetPlan(.spectacle)
+        precondition(plan.skipped.isEmpty && coordinator.applyWindowPreset(.spectacle, confirming: plan))
+        precondition(app.preferences.windowCycleMode == .largerFirst)
+        app.preferences.windowCycleMode = .sizes
+        app.onWindowCommandHotKeyChange = { id, _, _ in id != .leftHalf }
+        let partial = coordinator.windowPresetPlan(.rectangle)
+        precondition(partial.unavailable == [.leftHalf] && coordinator.applyWindowPreset(.rectangle, confirming: partial))
+        precondition(app.preferences.windowCycleMode == .sizes)
+        precondition(app.preferences.applicationHotKey(forPath: path) == key)
     }
 }

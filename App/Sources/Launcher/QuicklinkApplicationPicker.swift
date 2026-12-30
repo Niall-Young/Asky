@@ -93,20 +93,17 @@ struct QuicklinkApplicationPicker: View {
         let path = form.applicationPath.isEmpty ? defaultPath : form.applicationPath
         let name = selected?.title ?? path.map { AliasDraft.displayName(kind: "app", target: $0) }
             ?? L10n.text("默认应用…", table: .commands)
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).frame(minHeight: 18)
+        LauncherSelectGroup(title: title) {
             Button(action: toggle) {
                 HStack(spacing: 8) {
                     if let path { AliasTargetIcon(kind: "app", target: path, size: 18) }
-                    Text(name).fileNameLineLimit(1)
-                    Spacer(minLength: 0)
-                    Image(mingCute: "chevron.down", size: 14)
+                    Text(name).fileNameLineLimit(1).singleLineInputOpticalCenter()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    SelectChevron(expanded: overlay?.expanded == true && isOpen)
                         .foregroundStyle(ThemeColor.kIconSubtle)
-                        .rotationEffect(.degrees(isOpen ? 180 : 0))
                 }
                 .font(.system(size: 14))
-                .settingsInputSurface(scheme: scheme, focused: focused)
-                .contentShape(Rectangle())
+                .launcherSelectSurface(scheme: scheme, focused: focused || isOpen)
             }
             .buttonStyle(.pressless)
             .background(SettingsChoiceAnchorReader(
@@ -120,6 +117,7 @@ struct QuicklinkApplicationPicker: View {
             .accessibilityValue(name)
             .help(form.applicationPath.isEmpty ? L10n.text("默认应用…", table: .commands) : form.applicationPath)
         }
+        .onDisappear { if isOpen { overlay?.dismiss(animated: false) } }
         .task(id: model.app.applicationIndexRevision) {
             if menu.options.isEmpty {
                 menu.update(apps: [], defaultPath: defaultPath, selected: form.applicationPath)
@@ -152,27 +150,22 @@ struct QuicklinkApplicationPicker: View {
     }
 
     private func toggle() {
-        guard let overlay, let view = anchor.view, let rect = view.resolveWindowPlacement()?.rect,
-              let height = anchor.view?.window?.contentView?.bounds.height else { return }
+        guard enabled, let overlay, let view = anchor.view else { return }
         if isOpen { overlay.dismiss(); return }
         let selected = form.applicationPath
         menu.open(selected: selected)
-        let below = height - LauncherLayout.actionBarHeight - rect.maxY
-        let above = rect.minY - FormPickerOverlayMetrics.edgeMargin
-        let room = below >= 150 ? below : max(below, above)
-        let menuHeight = min(LauncherLayout.searchableActionsMenuMaxHeight, room - FormPickerOverlayMetrics.triggerGap)
-        let size = CGSize(width: rect.width, height: max(96, menuHeight))
         let choose: (String, Bool) -> Void = { [weak overlay, form] path, keyboard in
             form.applicationPath = path
             overlay?.dismiss(restoringKeyboardFocus: keyboard)
         }
         let menu = menu
-        overlay.toggle(id: pickerID, anchor: rect, preferredSize: size, returnFocus: view, onKeyDown: {
+        overlay.showSelect(id: pickerID, anchor: view, height: LauncherLayout.searchableActionsMenuMaxHeight,
+                           minimum: SettingsChoiceLayout.searchHeaderTotalHeight + 52, returnFocus: view, onKeyDown: {
             menu.handleKey($0) { choose($0, true) }
-        }) { [weak overlay, pickerID] in
-            AnyView(QuicklinkApplicationList(menu: menu, selected: selected,
-                                             isOpen: { overlay?.isOpen(pickerID) == true }, choose: { choose($0, false) })
-                .frame(width: size.width, height: size.height, alignment: .top))
+        }) { [weak overlay, pickerID] token in
+            AnyView(QuicklinkApplicationList(menu: menu, selected: selected, isOpen: {
+                overlay?.sessionID == token && overlay?.isOpen(pickerID) == true
+            }, choose: { choose($0, false) }))
         }
     }
 }
@@ -187,6 +180,7 @@ private struct QuicklinkApplicationList: View {
         VStack(spacing: 0) {
             SettingsChoiceSearchHeader(query: $menu.query, placeholder: L10n.text("搜索…"),
                                        accessibilityLabel: L10n.text("搜索应用"), canFocus: isOpen)
+                .disabled(!isOpen())
             if menu.results.isEmpty {
                 Text(L10n.text("无匹配结果")).foregroundStyle(ThemeColor.kTextSubtlest)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -173,6 +173,7 @@ struct LauncherFormLayout<Content: View>: View {
             .frame(height: LauncherLayout.actionBarHeight, alignment: .bottom)
             .zIndex(1)
         }
+        .background(ChatBubbleAnchorReader(box: picker.shell).allowsHitTesting(false))
         .modifier(FormPickerOverlayPresentation(controller: picker, footerHeight: LauncherLayout.actionBarHeight))
         .environment(\.formPickerOverlay, picker)
     }
@@ -286,6 +287,76 @@ struct LauncherMultilineEditor: View {
         }
         .frame(maxWidth: .infinity, minHeight: 100, maxHeight: .infinity)
         .settingsInputChrome(scheme: scheme, focused: isFocused)
+    }
+}
+
+struct LauncherSelectGroup<Content: View>: View {
+    let title: String?
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let title, !title.isEmpty {
+                Text(title).font(.system(size: 13)).frame(minHeight: 18)
+                    .accessibilityIdentifier("launcher-editor-label-\(title)")
+            }
+            content
+        }
+        .modifier(FormValueColumn())
+    }
+}
+
+struct LauncherSelectField<Value: Hashable>: View {
+    let title: String
+    @Binding var selection: Value
+    let options: [(Value, String)]
+    var images: [Value: NSImage] = [:]
+    var searchable = false
+    var showsLabel = true
+    var focusRequested = false
+    var onFocus: () -> Void = {}
+
+    var body: some View {
+        LauncherSelectGroup(title: showsLabel ? title : nil) {
+            SettingsChoice(selection: $selection, options: options, images: images,
+                           searchable: searchable, fullWidth: true)
+                .onChoiceFocus(when: focusRequested, onFocus)
+                .accessibilityLabel(title)
+        }
+    }
+}
+
+extension View {
+    func launcherSelectSurface(scheme: ColorScheme, focused: Bool) -> some View {
+        frame(maxWidth: .infinity, alignment: .leading)
+            .settingsInputSurface(scheme: scheme, focused: focused)
+            .environment(\.settingsInputStyle, .translucent)
+            .environment(\.settingsInputHeight, 32)
+            .environment(\.settingsInputCornerRadius, 10)
+            .contentShape(Rectangle())
+    }
+}
+
+struct LauncherSelectLabel: View {
+    let title: String
+    let image: NSImage?
+    let focused: Bool
+    let expanded: Bool
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if let image {
+                Image(nsImage: image).resizable().scaledToFit().frame(width: 16, height: 16)
+            }
+            Text(verbatim: title)
+                .font(.system(size: 14)).foregroundStyle(ThemeColor.kText)
+                .lineLimit(1).truncationMode(.middle)
+                .singleLineInputOpticalCenter()
+                .frame(maxWidth: .infinity, alignment: .leading)
+            SelectChevron(expanded: expanded).foregroundStyle(ThemeColor.kIconSubtle)
+        }
+        .launcherSelectSurface(scheme: scheme, focused: focused || expanded)
     }
 }
 

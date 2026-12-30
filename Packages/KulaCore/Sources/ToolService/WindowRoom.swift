@@ -105,7 +105,10 @@ public enum WindowRoomPlacement: Codable, Equatable, Hashable, Sendable {
         .topLeftQuarter, .topRightQuarter, .bottomLeftQuarter, .bottomRightQuarter,
         .firstThird, .centerThird, .lastThird,
         .firstTwoThirds, .lastTwoThirds,
-        .firstThreeFourths, .lastThreeFourths,
+        .topLeftSixth, .topCenterSixth, .topRightSixth,
+        .bottomLeftSixth, .bottomCenterSixth, .bottomRightSixth,
+        .firstFourth, .secondFourth, .thirdFourth, .lastFourth,
+        .centerThreeFourths, .firstThreeFourths, .lastThreeFourths,
         .maximize, .almostMaximize, .reasonableSize,
         .center, .centerHalf, .centerTwoThirds,
     ]

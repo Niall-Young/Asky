@@ -86,7 +86,7 @@ enum MoreActionsScrollRegression {
         let items = options.enumerated().map { SettingsChoiceOption(id: $0.offset, title: $0.element.title) }
         let choice = SettingsChoiceOverlayModel(options: items, selectedIndex: 0,
             triggerRect: CGRect(x: 40, y: 30, width: 220, height: 32), containerSize: CGSize(width: 360, height: 320),
-            topInset: 0, searchable: true, onSelect: { _ in }, onRequestClose: {})
+            topInset: 0, presentation: .anchoredSelect, searchable: true, onSelect: { _ in }, onRequestClose: {})
         choice.keyboardNavigationActive = true
         try await exercise("choice", SettingsChoiceMenuContent(model: choice), dark: dark, wheelDelivery: wheelDelivery,
             size: choice.placement.menuRect.size, count: items.count,
@@ -112,7 +112,7 @@ enum MoreActionsScrollRegression {
         let size = CGSize(width: 360, height: 320)
         for searchable in [false, true] {
             let choice = SettingsChoiceOverlayModel(options: items, selectedIndex: 0, triggerRect: trigger,
-                containerSize: size, topInset: 0, searchable: searchable, onSelect: { _ in }, onRequestClose: {})
+                containerSize: size, topInset: 0, presentation: .anchoredSelect, searchable: searchable, onSelect: { _ in }, onRequestClose: {})
             choice.keyboardNavigationActive = true
             try await exercise("lazy-\(searchable)", SettingsChoiceMenuContent(model: choice), dark: false,
                 wheelDelivery: wheelDelivery, size: choice.placement.menuRect.size, count: items.count,
@@ -391,11 +391,14 @@ enum MoreActionsScrollRegression {
         guard let anchor = firstAnchor(host) else { fatalError("Missing script picker") }
         for searchable in [true, false] {
             var expanded = false
-            picker.present(from: anchor, options: (0..<24).map { SettingsChoiceOption(id: $0, title: "Option \($0)") },
+            picker.present(from: anchor, presentation: .anchoredSelect, fullWidth: true, options: (0..<24).map { SettingsChoiceOption(id: $0, title: "Option \($0)") },
                            selectedIndex: 0, onExpansionChanged: { expanded = $0 }, searchable: searchable,
                            onSelect: { _ in }, onOpenChanged: { _ in })
             try await settle()
             guard expanded, let overlay = picker.activeOverlay, let list = scrollView(in: overlay) else { fatalError("Missing select list") }
+            let placement = overlay.model.placement
+            let trigger = overlay.model.triggerRect
+            precondition(placement.menuRect.width == trigger.width && !placement.menuRect.intersects(trigger))
             let rect = list.convert(list.bounds, to: nil)
             try await checkMenu("select searchable=\(searchable)", list, at: NSPoint(x: rect.midX, y: rect.midY), over: [page, editor])
             picker.dismiss(animated: false)

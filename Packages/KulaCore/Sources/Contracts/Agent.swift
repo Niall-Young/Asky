@@ -30,13 +30,14 @@ public enum ReasoningEffort: String, Sendable, Hashable, Codable, CaseIterable {
 }
 
 public enum LocalAIError: LocalizedError, Equatable {
-    case missing, signedOut, unavailable, disconnected, timeout, tooLarge
+    case missing, signedOut, unavailable, disconnected, timeout, tooLarge, permissionDenied
 
     public var errorDescription: String? {
         switch self {
         case .timeout: CoreLocalization.text("连接或等待 AI 响应超时，请检查网络状况后重试")
         case .tooLarge: CoreLocalization.text("AI 返回的内容过大，超出了单次处理上限，请缩小问题范围后重试")
         case .missing: CoreLocalization.text("未找到本机 AI，请检查安装后重新连接")
+        case .permissionDenied: CoreLocalization.text("本机 AI 拒绝了该操作，请检查命令行工具的权限设置")
         case .signedOut: CoreLocalization.text("请先在命令行工具中登录，然后重新连接")
         case .unavailable: CoreLocalization.text("无法连接本机 AI，请检查版本和配置")
         case .disconnected: CoreLocalization.text("本机 AI 已断开，请重新连接")
@@ -45,7 +46,7 @@ public enum LocalAIError: LocalizedError, Equatable {
 }
 
 public enum LocalAIProvider: String, CaseIterable, Codable, Sendable {
-    case codex, claude, cursor, opencode
+    case codex, claude, cursor, opencode, antigravity
 
     public var title: String {
         switch self {
@@ -53,6 +54,7 @@ public enum LocalAIProvider: String, CaseIterable, Codable, Sendable {
         case .claude: "Claude Code"
         case .cursor: "Cursor"
         case .opencode: "OpenCode"
+        case .antigravity: "Antigravity"
         }
     }
 }

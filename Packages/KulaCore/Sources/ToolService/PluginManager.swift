@@ -511,6 +511,16 @@ public actor PluginManager {
         if keyword != nil || disabled != nil { save() }
     }
 
+    public func configureCommand(_ expected: InstalledPlugin, key: String, value: JSONValue) throws {
+        guard let plugin = records.first(where: { $0.id == expected.id }), projected(plugin) == expected,
+              key.hasPrefix("$keyword.") || key.hasPrefix("$disabled.") else {
+            throw ToolError(.conflict, expected.id)
+        }
+        var settings = plugin.configuration
+        settings[key] = value
+        try configure(plugin.id, values: settings)
+    }
+
     public func configure(_ id: String, values: [String: JSONValue]) throws {
         guard let index = records.firstIndex(where: { $0.id == id }) else { throw ToolError(.targetNotFound, CoreLocalization.text("插件未安装")) }
         if records[index].manifest.apiVersion == 4 {

@@ -39,6 +39,11 @@ final class FormPickerValueBox<Value> {
 final class FormPickerOverlayController {
     weak static var active: FormPickerOverlayController?
 
+    let shell = ChatBubbleAnchorBox()
+    private(set) var selectRect: CGRect?
+    private(set) var expanded = false
+    @ObservationIgnored private weak var selectAnchor: NSView?
+    @ObservationIgnored private var selectObservers: [NSObjectProtocol] = []
     private(set) var targetID: String?
     private(set) var sessionID: UUID?
     private(set) var anchorRect: CGRect?
@@ -56,6 +61,62 @@ final class FormPickerOverlayController {
         targetID == id
     }
 
+    /// Resolve in window coordinates like SettingsChoice, then translate to
+    /// the local form overlay exactly once. A combo can change height in place.
+    func showSelect(id: String, anchor: NSView, height: CGFloat, minimum: CGFloat,
+                    returnFocus: SettingsChoiceAnchorView? = nil,
+                    onKeyDown: @escaping (NSEvent) -> Bool, content: @escaping (UUID) -> AnyView) {
+        guard let placement = anchor.resolveSettingsMenuWindowPlacement() else { return }
+        let bounds = SelectBounds(content: placement.contentView, trigger: placement.rect,
+                                  topInset: placement.topInset, form: shell.view)
+        let menu = SettingsMenuGeometry.resolveSelect(trigger: placement.rect, bounds: bounds,
+                                                       width: placement.rect.width, height: height)
+        guard menu.menuRect.height >= minimum else {
+            if isOpen(id) { dismiss(animated: false) }
+            return
+        }
+        let origin = shell.view?.resolveSettingsMenuWindowPlacement()?.rect.origin ?? .zero
+        let rect = menu.menuRect.offsetBy(dx: -origin.x, dy: -origin.y)
+        if isOpen(id) {
+            selectRect = rect
+            notifyChanged()
+            return
+        }
+        dismiss(animated: false)
+        SelectSessions.begin(in: placement.window)
+        let token = UUID()
+        sessionID = token
+        targetID = id
+        anchorRect = placement.rect.offsetBy(dx: -origin.x, dy: -origin.y)
+        selectRect = rect
+        selectAnchor = anchor
+        self.returnFocus = returnFocus
+        self.onKeyDown = onKeyDown
+        contentBuilder = { content(token) }
+        Self.active = self
+        startMonitoring()
+        let center = NotificationCenter.default
+        let names = [SelectSessions.willOpen, NSWindow.didResizeNotification, NSWindow.didMoveNotification,
+                     NSWindow.didChangeScreenNotification, NSWindow.willCloseNotification]
+        func observe(_ name: Notification.Name, _ object: AnyObject) {
+            selectObservers.append(center.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    if self?.sessionID == token { self?.dismiss(animated: false) }
+                }
+            })
+        }
+        for name in names { observe(name, placement.window) }
+        if let clip = anchor.enclosingScrollView?.contentView { observe(NSView.boundsDidChangeNotification, clip) }
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            expanded = true
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.sessionID == token, self.isPresented else { return }
+                withAnimation(SettingsMenuMotion.anchoredSelect.open) { self.expanded = true }
+            }
+        }
+    }
+
     func toggle(
         id: String,
         anchor: CGRect,
@@ -69,6 +130,7 @@ final class FormPickerOverlayController {
             return
         }
 
+        if selectRect != nil { dismiss(animated: false) }
         let present = {
             self.sessionID = UUID()
             self.targetID = id
@@ -92,8 +154,10 @@ final class FormPickerOverlayController {
     }
 
     func dismiss(animated: Bool = true, restoringKeyboardFocus: Bool = false) {
-        guard sessionID != nil else { return }
+        guard let token = sessionID else { return }
+        guard isPresented || !animated else { return }
         stopMonitoring()
+        if selectRect != nil { targetID = nil }
         returnFocus?.finishMenu(restoringKeyboardFocus: restoringKeyboardFocus)
         returnFocus = nil
         let teardown = {
@@ -107,7 +171,27 @@ final class FormPickerOverlayController {
                 Self.active = nil
             }
         }
-        if !animated || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        if selectRect != nil {
+            // Release input immediately. Keep the content and material alive
+            // until this exact session's last transparent frame.
+            onKeyDown = nil
+            if Self.active === self { Self.active = nil }
+            if animated && expanded && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                withAnimation(SettingsMenuMotion.anchoredSelect.close, completionCriteria: .removed) {
+                    expanded = false
+                } completion: { [weak self] in
+                    guard let self, self.sessionID == token, !self.isPresented else { return }
+                    self.dismiss(animated: false)
+                }
+                return
+            }
+            expanded = false
+            selectRect = nil
+            selectAnchor = nil
+            selectObservers.forEach { NotificationCenter.default.removeObserver($0) }
+            selectObservers.removeAll()
+            teardown()
+        } else if !animated || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             teardown()
         } else {
             withAnimation(AnchoredPopoverMotion.closeAnimation) {
@@ -131,7 +215,10 @@ final class FormPickerOverlayController {
         monitor = nil
     }
 
-    isolated deinit { stopMonitoring() }
+    isolated deinit {
+        stopMonitoring()
+        selectObservers.forEach { NotificationCenter.default.removeObserver($0) }
+    }
 
     func notifyChanged() {
         revision &+= 1
@@ -158,9 +245,14 @@ final class FormPickerOverlayController {
             if let onKeyDown {
                 // The trigger remains attached while SwiftUI replaces the animated overlay.
                 // Nonactivating panels may also receive events without an event.window.
-                guard let owner = returnFocus?.window ?? panelView?.window,
-                      window === owner || (window == nil && returnFocus != nil),
+                guard let owner = selectAnchor?.window ?? returnFocus?.window ?? panelView?.window,
+                      window === owner || (window == nil && (returnFocus != nil || selectAnchor != nil)),
                       (owner.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
+                if selectRect != nil && event.keyCode == 48 {
+                    let restore = returnFocus != nil
+                    dismiss(restoringKeyboardFocus: restore)
+                    return restore
+                }
                 if onKeyDown(event) { return true }
             }
             guard event.keyCode == 53 else { return false }
@@ -173,6 +265,12 @@ final class FormPickerOverlayController {
         if contains(point: point, in: window) {
             return false
         }
+        if let anchor = selectAnchor, returnFocus == nil {
+            // Keep text selection and the arrow button live in an editable combo.
+            if window === anchor.window && anchor.bounds.contains(anchor.convert(point, from: nil)) { return false }
+            dismiss()
+            return false
+        }
         // Clicking the open trigger toggles it closed. Passing that click on would reopen it.
         let onTrigger = returnFocus.map { view in
             window === view.window && view.bounds.contains(view.convert(point, from: nil))
@@ -183,6 +281,9 @@ final class FormPickerOverlayController {
     }
 
     private func contains(point: NSPoint, in window: NSWindow?) -> Bool {
+        if let selectRect, let host = shell.view, window === host.window {
+            return host.containsSettingsMenuWindowPoint(point, menuRect: selectRect)
+        }
         guard let view = panelView, window === view.window else { return false }
         return view.bounds.contains(view.convert(point, from: nil))
     }
@@ -216,7 +317,16 @@ struct FormPickerOverlayPresentation: ViewModifier {
                 GeometryReader { geometry in
                     AnchoredOverlayLayout {
                         if let sessionID = controller.sessionID,
-                           let trigger = controller.anchorRect {
+                           let trigger = controller.anchorRect, let rect = controller.selectRect {
+                            AnchoredSelectSurface(id: sessionID, expanded: controller.expanded,
+                                                  trigger: trigger, rect: rect) {
+                                FormPickerOverlayContent(controller: controller)
+                            }
+                            .background(ChatFormControlMarker(id: "form-picker-overlay"))
+                            .background(FormPickerViewReader(controller: controller).allowsHitTesting(false))
+                            .anchoredOverlayOrigin(rect.origin)
+                            .id(sessionID)
+                        } else if let sessionID = controller.sessionID, let trigger = controller.anchorRect {
                             let panelSize = effectiveSize
                             let placement = layout(
                                 trigger: trigger,
@@ -276,12 +386,14 @@ struct FormPickerOverlayPresentation: ViewModifier {
             }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { event in
                 guard !ScreenshotSelectionOverlaySession.isOverlayVisible else { return }
-                if let owner = controller.panelView?.window, event.object as? NSWindow === owner {
+                if let owner = controller.shell.view?.window ?? controller.panelView?.window,
+                   event.object as? NSWindow === owner {
                     controller.dismiss(animated: false)
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { event in
-                if let owner = controller.panelView?.window, event.object as? NSWindow === owner {
+                if let owner = controller.shell.view?.window ?? controller.panelView?.window,
+                   event.object as? NSWindow === owner {
                     controller.dismiss(animated: false)
                 }
             }

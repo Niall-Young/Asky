@@ -11,9 +11,19 @@ public enum DesktopToolNames {
     public static let apps = "asky_apps"
     public static let windows = "asky_windows"
 
+    public static let browser = "asky_browser"
+    public static let records = "asky_records"
+    public static let commands = "asky_commands"
+    public static let terminal = "asky_terminal"
+    public static let contacts = "asky_contacts"
+    public static let operations: Set<String> = [browser, records, commands, terminal, contacts]
+
     /// Legacy fine-grained tools a domain tool supersedes for the in-app Agent.
     /// They stay callable and stay visible to Launcher / external MCP callers.
     public static let supersededByDomainTool: [String: String] = [
+        "chrome_list_tabs": browser, "chrome_activate_tab": browser,
+        "chrome_search_bookmarks": browser, "chrome_open_url": browser,
+        "contacts_search": contacts,
         "window_list": windows,
         "window_tile": windows,
         "window_capture_room": windows,
@@ -24,7 +34,7 @@ public enum DesktopToolNames {
     ]
 
     /// Tools that only Asky's own Agent may call at all.
-    public static let agentOnly: Set<String> = [system, preferences, files, apps, windows, capture]
+    public static let agentOnly: Set<String> = operations.union([system, preferences, files, apps, windows, capture])
 }
 
 /// Frozen snapshot of the user's real System Actions preferences.

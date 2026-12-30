@@ -129,6 +129,18 @@ extension ExternalMCPServerConfig {
     }
 }
 
+struct AskyMCPRow: View {
+    let action: () -> Void
+
+    var body: some View {
+        SettingsNavigationRow(L10n.text("Asky MCP"), action: action) {
+            Image("AskyLogo").renderingMode(.original).resizable().scaledToFit()
+                .frame(width: SettingsMetrics.listIconSize, height: SettingsMetrics.listIconSize)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
 struct ExternalMCPRow: View {
     let server: ExternalMCPServerConfig
     var summary: String?
@@ -136,7 +148,7 @@ struct ExternalMCPRow: View {
     @Environment(\.mcpApplicationPaths) private var paths
 
     var body: some View {
-        SettingsNavigationRow(server.name, value: summary ?? mcpEnabledSummary(server.enabled),
+        SettingsNavigationRow(server.name, value: summary,
                               statusTone: .neutral, action: action) {
             if let path = server.applicationPath(in: paths) {
                 MCPClientIcon(name: server.name, appPath: path)

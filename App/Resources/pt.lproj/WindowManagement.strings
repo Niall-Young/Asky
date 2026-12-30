@@ -8,9 +8,8 @@
 "从当前窗口创建" = "Usar janelas abertas";
 "手动创建" = "Criar manualmente";
 "启用窗口分屏" = "Ativar divisão de janelas";
+"拖拽窗口贴边自动分屏" = "Ajustar janelas ao arrastá-las para as bordas";
 "重复触发循环" = "Alternância ao repetir";
-"循环 ½、⅓、⅔" = "Alternar entre ½, ⅓ e ⅔";
-"跨屏循环" = "Percorrer monitores";
 "重复触发半屏命令时保持原位置与尺寸" = "Repetir um comando de meia tela mantém o mesmo tamanho";
 "重复触发同一半屏时依次切换 ½、⅓、⅔" = "Repetir a mesma metade alterna entre ½, ⅓ e ⅔";
 "重复触发同一半屏时沿所有屏幕依次移动" = "Repetir a mesma metade move a janela por todos os monitores";
@@ -21,8 +20,6 @@
 "套用" = "Aplicar";
 "套用「%@」快捷键预设？" = "Aplicar a predefinição de atalhos \"%@\"?";
 "将替换 %d 项已设置的分屏快捷键，其余未包含的指令保持不变" = "%d atalhos existentes serão substituídos. Os demais permanecem inalterados";
-"已跳过 %d 项冲突的快捷键" = "%d atalhos em conflito ignorados";
-"已套用「%@」快捷键预设" = "Predefinição \"%@\" aplicada";
 "清空全部分屏快捷键？" = "Limpar todos os atalhos de janela?";
 "清空后仍可在启动器中搜索并执行分屏指令" = "Você ainda poderá executar os comandos de divisão pelo inicializador";
 "已清空全部分屏快捷键" = "Todos os atalhos de janela foram limpos";
@@ -72,5 +69,24 @@
 "移到下一块屏幕" = "Mover para o próximo monitor";
 "切换全屏" = "Alternar tela cheia";
 "分屏指令与快捷键" = "Comandos de divisão e atalhos";
-"窗口分屏已停用" = "Divisão desativada";
 "未找到匹配的分屏指令" = "Nenhum comando de divisão correspondente";
+
+"六分屏" = "Sextos";
+"四等列与四分之三" = "Quatro colunas e três quartos";
+"同键跨屏轮转" = "Alternar telas ao repetir";
+"切换显示器时首尾环绕" = "Circular entre a primeira e a última tela";
+"已绑定 %d 项，内部冲突 %d 项，系统或其他应用占用 %d 项" = "%d atribuídos, %d conflitos no Asky, %d em uso pelo macOS ou outros apps";
+"循环 ½ → ⅔ → ⅓" = "Ciclo ½ → ⅔ → ⅓";
+"循环 ½ → ⅓ → ⅔" = "Ciclo ½ → ⅓ → ⅔";
+"左上六分之一" = "Sexto superior esquerdo";
+"中上六分之一" = "Sexto superior central";
+"右上六分之一" = "Sexto superior direito";
+"左下六分之一" = "Sexto inferior esquerdo";
+"中下六分之一" = "Sexto inferior central";
+"右下六分之一" = "Sexto inferior direito";
+"居中四分之三" = "Três quartos centrais";
+"第一列 ¼" = "Coluna 1 ¼";
+"第二列 ¼" = "Coluna 2 ¼";
+"第三列 ¼" = "Coluna 3 ¼";
+"第四列 ¼" = "Coluna 4 ¼";
+"快捷键已更改，请重新套用预设" = "Os atalhos mudaram. Aplique a predefinição novamente.";

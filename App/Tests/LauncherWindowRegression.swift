@@ -58,7 +58,8 @@ enum LauncherWindowRegression {
         let historyOnly = CommandLine.arguments.contains("--browser-history")
         let offscreenBookmarks = CommandLine.arguments.contains("--bookmarks") && CommandLine.arguments.contains("--offscreen")
         let offscreenPreview = CommandLine.arguments.contains("--file-preview") && CommandLine.arguments.contains("--offscreen")
-        let offscreen = offscreenPreview || actionsLayoutOnly || secondaryActionsOnly || unifiedClipboardOnly || searchEdgeOnly
+        let tiling = CommandLine.arguments.contains("--apps-and-wm")
+        let offscreen = tiling || offscreenPreview || actionsLayoutOnly || secondaryActionsOnly || unifiedClipboardOnly || searchEdgeOnly
             || lifecycleOnly || popToRootOnly || selectionOnly || offscreenRouting || offscreenBookmarks || historyOnly
         application.setActivationPolicy(offscreen ? .prohibited : .accessory)
         Task { @MainActor in
@@ -67,7 +68,9 @@ enum LauncherWindowRegression {
                     ? [.darkAqua] : [.aqua, .darkAqua]
                 for appearance in appearances {
                     application.appearance = NSAppearance(named: appearance)
-                    if lifecycleOnly {
+                    if tiling {
+                        try checkWindowLayouts()
+                    } else if lifecycleOnly {
                         try checkShortcutKeyCaps()
                         try await checkLifecycle()
                     } else if popToRootOnly {
@@ -4412,5 +4415,33 @@ enum LauncherWindowRegression {
         try require(model.inputText == "forever", "never mode must keep state indefinitely")
         controller.hide()
         print("PASS: Launcher pop-to-root retention, timeout expiry, calendar draft preservation, immediately/never modes")
+    }
+}
+
+extension LauncherWindowRegression {
+    private static func checkWindowLayouts() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        try require(app.keychain.isIsolated && NSApp.activationPolicy() == .prohibited, "Offscreen isolation")
+        app.preferences.windowManagementEnabled = true
+        let model = LauncherModel(app: app, searchProviders: [])
+        let window = SearchResult(source: .app, target: TargetRef(kind: "application-window", identifier: "test"),
+                                  title: "Editor", actions: [.open], score: 1)
+        let domain = WindowManagementLauncherDomain()
+        let menu = domain.secondaryActions(for: window, in: model) ?? []
+        let tiles = menu.compactMap { action -> WindowTilingCommandID? in
+            if case .tileWindow(let id) = action.kind { return id }
+            return nil
+        }
+        try require(tiles == WindowTilingCatalog.menu && tiles.contains(.almostMaximize)
+                    && tiles.contains(.centerThird) && tiles.contains(.lastTwoThirds), "Window More actions")
+        for query in ["六分屏", "liufenping", "sixths", "fourths", "四等列", "top left sixth"] {
+            let matches = model.matchWindowCommandsAndRooms(for: query, pinyinQuery: PinyinMatcher.normalizeQuery(query))
+            try require(!matches.isEmpty, "Missing tiling query " + query)
+        }
+        app.preferences.windowManagementEnabled = false
+        let disabled = domain.secondaryActions(for: window, in: model) ?? []
+        try require(!disabled.contains { if case .tileWindow = $0.kind { return true }; return false }, "Disabled window actions")
     }
 }

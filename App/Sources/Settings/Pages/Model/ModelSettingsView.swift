@@ -27,6 +27,7 @@ struct ModelSettingsView: View {
                         LocalAIProviderRow(app: app, provider: provider, result: $app.localCatalogs[provider])
                     }
                 }
+                .settingsHighlightTarget("model-local", router: app.settingsRouter)
                 SettingsSection(NSLocalizedString("已配置供应商", comment: "")) {
                     SettingsListAddRow(identifier: "model-profile-add") {
                         editor = ModelProfileEditorTarget(profileID: nil)
@@ -58,7 +59,7 @@ struct ModelSettingsView: View {
                         ),
                         message: pendingDelete.map {
                             $0.configuration.localProvider != nil
-                            ? $0.providerDisplayName + "\n" + $0.configuration.modelName
+                            ? $0.providerDisplayName + "\n" + $0.modelDisplayName
                             : String(
                                 format: NSLocalizedString("将移除「%@」（%@）及其保存在钥匙串中的 API Key", comment: ""),
                                 $0.configuration.modelName,
@@ -119,7 +120,7 @@ struct ModelSettingsView: View {
         guard catalog.profiles.contains(where: { $0.matchesModel(of: profile) }) else { return }
         guard !manual || checks[profile.id] == nil else { return }
         checks[profile.id] = token
-        let name = profile.configuration.modelName
+        let name = profile.modelDisplayName
         let loading = manual ? app.settingsToast.showLoading(name + "\n" + L10n.text("检查中…")) : nil
         defer {
             if let loading { app.settingsToast.dismiss(id: loading) }

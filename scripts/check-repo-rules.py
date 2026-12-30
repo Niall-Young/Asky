@@ -426,7 +426,7 @@ def _settings_cell_hover_errors(rel: str, code: str) -> list[str]:
 
 
 def check_no_press_feedback(root: Path) -> list[str]:
-    """Rule E9: Keep grouped cells static on hover and restrict presses to the shared 0.97 scale."""
+    """Rule E9: Keep grouped cells static on hover and allow only centralized press feedback."""
     errors: list[str] = []
     app_sources = root / 'App/Sources'
     if not app_sources.exists():
@@ -449,6 +449,11 @@ def check_no_press_feedback(root: Path) -> list[str]:
         if rel.startswith('App/Sources/Settings/'):
             errors.extend(_settings_cell_hover_errors(rel, _swift_code(raw)))
         source = strip_swift_line_comments(raw)
+        # Only the two E45 renderers may pass press state into the shared fill palette.
+        if rel == 'App/Sources/Settings/Components/SettingsControls.swift':
+            source = source.replace('SettingsActionPhase(pressed: configuration.isPressed, hovered: hovered)', '')
+        elif rel == 'App/Sources/NativeGlassBackground.swift':
+            source = source.replace('SettingsActionPhase(pressed: isHighlighted, hovered: hovered)', '')
         for pattern, label in forbidden:
             for match in pattern.finditer(source):
                 line = source.count('\n', 0, match.start()) + 1
@@ -547,6 +552,10 @@ def check_color_token_discipline(root: Path) -> list[str]:
 
         for pattern, label in unconditional_forbidden:
             for match in pattern.finditer(source):
+                # E45 pairs the neutral light label with the shared three-state capsule fill.
+                if (rel.as_posix() == 'App/Sources/Settings/Components/SettingsControlSurface.swift'
+                        and source.startswith('Color.primary.opacity(0.88)', match.start())):
+                    continue
                 line = source.count('\n', 0, match.start()) + 1
                 errors.append(f'{rel}:{line}: {label} is forbidden')
 
@@ -3429,8 +3438,11 @@ def check_settings_cell_feedback(root: Path) -> list[str]:
     return errors
 
 
-# Exceptions describe the actual non-tag use, never a whole file or control.
+# Allow only the shared pill shapes and specific unrelated uses.
 _SETTINGS_CAPSULES = {
+    ('Components/SettingsControls.swift', 'SettingsActionStyle'): r'let\s+shape\s*=\s*Capsule\(style:\s*\.continuous\)',
+    ('Components/SettingsMetrics.swift', 'settingsBadgeSurface'):
+        r'\.background\(tone\.fill\(scheme\),\s*in:\s*Capsule\(style:\s*\.continuous\)\)',
     ('Components/SettingsControls.swift', 'SettingsIconButton'): r'\.contentShape\(\s*Capsule\(\)\s*\)',
     ('Components/SettingsControls.swift', 'SettingsRowHoverFillModifier'):
         r'Capsule\(\)\s*\.fill\(ThemeColor\.kInteractionHover\)',
@@ -3445,40 +3457,129 @@ _SETTINGS_CAPSULES = {
 }
 
 
+def _settings_control_violations(code: str):
+    """Inspect the specific view's modifiers, excluding unrelated rows, fields and icon frames."""
+    width = re.compile(r'\b(?:minWidth|minimumWidth|width)\s*:')
+    rim = re.compile(r'\.(?:stroke(?:Border)?|border)\s*\(')
+    for call in re.finditer(r'\b(SettingsStatusBadge|SettingsTag|SettingsButton|SettingsDialogActionButton|Button)\s*(?=[({])', code):
+        end = call.end()
+        titled = False
+        if code[end] == '(':
+            end = _skip_balanced(code, end, '(', ')')
+            arguments = code[call.end() + 1:end - 1].strip()
+            titled = bool(arguments) and not re.match(r'(?:action|role)\s*:', arguments)
+            if width.search(arguments) and call[1] != 'Button':
+                yield call.start(), 'Remove explicit label widths.'
+        # A trailing action closure can contain unrelated controls.
+        closure = re.compile(r'\s*\{').match(code, end)
+        if closure:
+            end = _skip_balanced(code, closure.end() - 1, '{', '}')
+        if call[1] == 'Button':
+            label = re.compile(r'\s*label\s*:\s*\{').match(code, end)
+            if label:
+                end = _skip_balanced(code, label.end() - 1, '{', '}')
+            start = label.end() if label else closure.end() if closure else end
+            content = code[start:end]
+            for text in re.finditer(r'\bText\s*\(', content):
+                after = _skip_balanced(content, text.end() - 1, '(', ')')
+                if any(n == '.frame' and width.search(a) for n, a in _modifier_calls(content, after)):
+                    yield call.start(), 'Size button text to its content.'
+            if not titled and not re.search(r'\bText\s*\(', content):
+                continue
+        for name, args in _modifier_calls(code, end):
+            if name == '.frame' and width.search(args):
+                yield call.start(), 'Size labeled controls to their content.'
+            if name == '.frame' and call[1] != 'Button' and re.search(r'\bheight\s*:', args):
+                yield call.start(), 'Use the shared control height.'
+            if call[1] != 'Button' and (name == '.border' or rim.search(args)):
+                yield call.start(), 'Tags and labeled actions must have no outline.'
+
+    for match, body, offset in _find_type_body(code, re.compile(
+            r'\b(?:(?:struct|enum)\s+(\w+)|func\s+(settingsBadgeSurface)\b)[^{]*\{')):
+        name = match[1] or match[2]
+        if name.endswith(('Tag', 'Badge')) or name == 'settingsBadgeSurface':
+            if rim.search(body) or width.search(body):
+                yield offset, 'Tags must be borderless and content-sized.'
+            if name != 'SettingsStatusBadge' and name != 'settingsBadgeSurface' and 'SettingsStatusBadge(' not in body:
+                yield offset, 'Use SettingsStatusBadge for metadata and status tags.'
+        if name in ('SettingsButton', 'SettingsDialogActionButton', 'SettingsActionStyle'):
+            if rim.search(body):
+                yield offset, 'Labeled actions must be borderless.'
+            if name == 'SettingsActionStyle':
+                if (width.search(body) or not re.search(r'Capsule\(style:\s*\.continuous\)', body)
+                        or '.background(fill, in: shape)' not in body):
+                    yield offset, 'Use a content-sized continuous capsule for actions.'
+            if name == 'SettingsDialogActionButton' and not re.search(r'sizing:\s*\.settings\b', body):
+                yield offset, 'Use Settings sizing for dialog actions.'
+            if re.search(r'\b(?:minWidth|minimumWidth)\b', body):
+                yield offset, 'Remove button minimum widths.'
+            if name == 'SettingsButton':
+                label = body.partition('private var label:')[0]
+                if re.search(r'\.frame\s*\(\s*width\s*:\s*(?!\s*iconOnly\s*\?)\S', label):
+                    yield offset, 'Only icon-only buttons have a fixed frame.'
+                if not all(token in label for token in ('SettingsActionStyle(', 'SettingsMetrics.buttonInset',
+                                                        'SettingsMetrics.buttonIconInset', '.fixedSize(horizontal: true, vertical: false)')):
+                    yield offset, 'Use the shared content-sized action style and insets.'
+                if 'SettingsMetrics.buttonHeight' not in label:
+                    yield offset, 'Use the shared 24 pt button height.'
+        if name == 'settingsBadgeSurface':
+            if not all(token in body for token in ('SettingsMetrics.badgeHeight', 'SettingsMetrics.badgeInset',
+                                                   'Capsule(style: .continuous)')):
+                yield offset, 'Use the shared 20 pt continuous capsule for tags.'
+        if name == 'SettingsStatusBadge' and '.settingsBadgeSurface(' not in body:
+            yield offset, 'Render status using the shared tag surface.'
+        if name == 'SettingsMetrics':
+            for key, value in [('badgeHeight', 20), ('badgeInset', 8.5),
+                               ('buttonHeight', 24), ('buttonInset', 12), ('buttonIconInset', 10)]:
+                if not re.search(rf'\b{key}\s*:\s*CGFloat\s*=\s*{re.escape(str(value))}\s*$', body, re.M):
+                    yield offset, f'Keep {key} at {value} pt.'
+
+
 def check_settings_tag_shapes(root: Path) -> list[str]:
-    """E45: Keep Settings status and metadata tags on the shared continuous corners."""
+    """E45: Keep Settings and onboarding tags and buttons compact and content-sized."""
     base = root / 'App/Sources/Settings'
     errors = []
     forbidden = re.compile(
         r'\b(?:Capsule|GlassToolbarCapsule|OnboardingCapsule|InlineStatusPill)\b|\.\s*capsule\b|'
         r'(?:\bcornerRadius\s*[:=]|\.\s*cornerRadius\s*\()\s*'
         r'(?:\d{3,}|99\b|\.infinity\b|(?:\w+\.)*\w*[Hh]eight\s*(?:/\s*2\b|\*\s*0\.5\b))')
-    for path in sorted(base.rglob('*.swift')):
+    onboarding = base.parent / 'Onboarding'
+    for path in sorted([*base.rglob('*.swift'), *onboarding.rglob('*.swift')]):
         code = _swift_code(path.read_text(encoding='utf-8'))
+        for offset, issue in _settings_control_violations(code):
+            errors.append(_runtime_error(path.relative_to(root), code, offset, '[E45] ' + issue))
         if not forbidden.search(code):
             continue
         allowed = set()
-        relative = path.relative_to(base).as_posix()
-        for match, body, offset in _find_type_body(code, re.compile(r'\bstruct\s+(\w+)\b[^{]*\{')):
+        relative = path.relative_to(base).as_posix() if path.is_relative_to(base) else None
+        for match, body, offset in _find_type_body(code, re.compile(r'\b(?:struct|func)\s+(\w+)\b[^{]*\{')):
             pattern = _SETTINGS_CAPSULES.get((relative, match[1]))
             if pattern:
                 for use in re.finditer(pattern, body):
                     allowed.update(offset + token.start() for token in forbidden.finditer(body, *use.span()))
-        # The same provider row has an onboarding-only presentation.
-        if relative == 'Pages/Model/LocalAIProviderRow.swift':
-            for _, body, offset in _find_type_body(code, re.compile(r'\bvar\s+onboardingContent:\s*some View\s*\{')):
-                allowed.update(offset + use.start() for use in re.finditer(r'\bOnboardingCapsule\b', body))
         for use in forbidden.finditer(code):
             if use.start() not in allowed:
                 errors.append(_runtime_error(path.relative_to(root), code, use.start(),
-                    '[E45] Use SettingsStatusBadge or SettingsTag for continuous Settings tag corners.'))
+                    '[E45] Use SettingsStatusBadge, SettingsTag or SettingsButton for shared capsules.'))
+    # The editor's AppKit buttons draw their own bezels. Other legacy controls still use borders.
+    native = base.parent / 'NativeGlassBackground.swift'
+    if native.is_file():
+        code = _swift_code(native.read_text(encoding='utf-8'))
+        for _, body, offset in _find_type_body(code, re.compile(r'\bclass\s+LegacyCompatibleButton\b[^{]*\{')):
+            shape = re.search(r'if\s+settingsSurface\s*!=\s*nil\s*\{\s*let\s+shape\s*=\s*Capsule\(style:\s*\.continuous\)', body)
+            neutral = re.search(r'case\s+\.neutral:\s*if\s+let\s+settingsSurface\s*\{([^{}]*)\}', body)
+            if not shape or not neutral or not re.search(r'\bborderColor\s*=\s*nil\b', neutral[1]):
+                errors.append(_runtime_error(native.relative_to(root), code, offset,
+                    '[E45] Keep Settings editor actions on borderless continuous capsules.'))
     return errors
 
 
 # File-specific invariants must not turn green merely because their target moved.
 # Keep partial rule fixtures independent by doing this only at the repository entry point.
 _RULE_TARGETS = {
-    'E45': 'App/Sources/Settings App/Sources/Settings/Components/SettingsMetrics.swift',
+    'E45': ('App/Sources/NativeGlassBackground.swift App/Sources/Settings/Components/SettingsDialog.swift '
+            'App/Sources/Settings App/Sources/Settings/Components/SettingsMetrics.swift '
+            'App/Sources/Settings/Components/SettingsControls.swift App/Sources/Onboarding/OnboardingWindow.swift'),
     'E43': 'App/Sources/Settings App/Sources/ClipboardStatusToast.swift App/Sources/Screenshot/ScreenshotPinWindow.swift',
     'E41': 'App/Tests/FormPolishRegression.swift ' + ' '.join(
         'App/Sources/' + name for name in sorted(_FADE_WRAPPERS.keys() | _FADE_CONTRACTS.keys())),

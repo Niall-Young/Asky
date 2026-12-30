@@ -336,6 +336,12 @@ public struct NativeTools: Sendable {
             ApplicationMenuSearchTool(), ApplicationMenuClickTool(),
         ]
         if let builtin {
+            if let operations = builtin.desktopBridges.operations as? DesktopOperations {
+                let browser = OperationTool(domain: .browser, config: builtin, host: operations)
+                for index in all.indices where DesktopToolNames.supersededByDomainTool[all[index].definition.name] == DesktopToolNames.browser {
+                    all[index] = LegacyBrowserOperation(original: all[index], browser: browser)
+                }
+            }
             all += builtin.adapters()
         }
         if let memory {
