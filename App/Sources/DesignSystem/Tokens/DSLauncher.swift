@@ -13,8 +13,8 @@ enum DSLauncherSizing {
     static let sectionType = DSTypography.Token.sectionHeader
     static let sectionHalfLeading = (sectionType.lineHeight - sectionType.fontSize) / 2
     static let firstSectionTopGap: CGFloat = 6
-    static let sectionTopGap: CGFloat = 16
-    static let sectionToFirstRowGap: CGFloat = 5
+    static let sectionTopGap: CGFloat = 19
+    static let sectionToFirstRowGap: CGFloat = 3
     static let section = sectionTopGap + sectionType.fontSize + sectionToFirstRowGap
     static let aliasInset: CGFloat = 5
     static let action: CGFloat = 36, answer: CGFloat = 124, gridRow: CGFloat = 70
