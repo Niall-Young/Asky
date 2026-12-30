@@ -70,10 +70,10 @@ struct LauncherCalendarSchedule: View {
 
     private func nextUp(_ event: LauncherCalendarEvent) -> some View {
         HStack(alignment: .center, spacing: 24) {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text(event.title)
-                    .font(.system(size: 18, weight: .semibold)).lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
                 HStack(spacing: 6) {
                     if !event.calendar.isEmpty {
                         LauncherTagDot(tag: event.calendar, tint: tint(event))
@@ -89,14 +89,15 @@ struct LauncherCalendarSchedule: View {
                 .font(.system(size: 13)).foregroundStyle(ThemeColor.kTextSubtle).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            VStack(alignment: .trailing, spacing: 4) {
+            VStack(alignment: .trailing, spacing: 8) {
                 Text(event.allDay ? shortDate(event.start) : clock(event.start))
-                    .font(.system(size: 34, weight: .semibold)).monospacedDigit()
+                    .monospacedDigit()
                 Text(event.countdown(at: now))
                     .font(.system(size: 13)).foregroundStyle(ThemeColor.kTextSubtle)
             }
             .fixedSize()
         }
+        .font(.system(size: 24, weight: .semibold))
         .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
         .padding(.top, 6)
         .padding(.bottom, 14)
