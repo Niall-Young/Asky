@@ -19,7 +19,7 @@ private enum ScreenshotAnnotationRegression {
         NSApplication.shared.setActivationPolicy(.prohibited)
         precondition(Keychain().isIsolated)
         checkWindowSelection()
-        checkSmallWindowRim()
+        checkWindowOutline()
         checkPinOpacity()
         let symbols: [ScreenshotAnnotationTool: String] = [
             .pen: "screenshot-pencil", .highlighter: "mark-pen", .text: "text-2",
@@ -106,9 +106,11 @@ private enum ScreenshotAnnotationRegression {
             NSGraphicsContext.current = NSGraphicsContext(cgContext: image, flipped: false)
             canvas.draw(bounds)
             NSGraphicsContext.restoreGraphicsState()
-            // At 2x the two-pixel outline sits outside the native window rim.
+            // The scrim reaches the contact shadow with no bright border.
             let row = image.data!.assumingMemoryBound(to: UInt8.self) + 320 * image.bytesPerRow
-            precondition(row[237 * 4] == 0 && row[238 * 4] > 200 && row[239 * 4] > 200)
+            for x in 237...239 {
+                precondition(row[x * 4] == 0 && abs(Int(row[x * 4 + 3]) - 26) <= 1)
+            }
             precondition(row[240 * 4 + 3] == 0 && row[241 * 4 + 3] == 0)
             canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: start))
             canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 118, y: 150)))
@@ -148,11 +150,13 @@ private enum ScreenshotAnnotationRegression {
         print("PASS own and external windows, floating and popup highlights, 120 moves per case without enumeration, click, display clipping, drag and reversal")
     }
 
-    private static func checkSmallWindowRim() {
+    private static func checkWindowOutline() {
         let bounds = CGRect(x: 0, y: 0, width: 384, height: 236)
         let rect = CGRect(x: 82, y: 66, width: 220, height: 104)
-        let window = ScreenshotWindowCandidate(windowID: 42, ownerPID: 21, ownerName: "Asky",
-                                               title: "", frame: rect, layer: 101, alpha: 1)
+        let target = HiddenPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],
+                                 backing: .buffered, defer: false)
+        let window = ScreenshotWindowCandidate(windowID: CGWindowID(target.windowNumber),
+            ownerPID: ProcessInfo.processInfo.processIdentifier, ownerName: "Asky", title: "", frame: rect)
         func bitmap() -> CGContext {
             let ctx = CGContext(data: nil, width: 768, height: 472, bitsPerComponent: 8, bytesPerRow: 0,
                                 space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -160,89 +164,50 @@ private enum ScreenshotAnnotationRegression {
             ctx.scaleBy(x: 2, y: 2)
             return ctx
         }
-        let desktop = bitmap()
-        desktop.setFillColor(CGColor(srgbRed: 0.82, green: 0.87, blue: 0.94, alpha: 1))
-        desktop.fill(bounds)
-        let path = RoundedRectangle(cornerRadius: 14, style: .continuous).path(in: rect).cgPath
-        desktop.saveGState()
-        desktop.setShadow(offset: CGSize(width: 0, height: -10), blur: 34, color: CGColor(gray: 0, alpha: 0.48))
-        desktop.addPath(path)
-        // Both pixels of the 1 pt rim belong inside the captured window.
-        desktop.setFillColor(NSColor(srgbRed: 125 / 255, green: 125 / 255, blue: 125 / 255, alpha: 1).cgColor)
-        desktop.fillPath()
-        desktop.restoreGState()
-        let content = RoundedRectangle(cornerRadius: 13, style: .continuous)
-        desktop.addPath(content.path(in: rect.insetBy(dx: 1, dy: 1)).cgPath)
-        desktop.setFillColor(CGColor(gray: 0.98, alpha: 1))
-        desktop.fillPath()
         let frame = CapturedDisplayFrame(displayID: 12, screenFrame: bounds, scaleFactor: 2,
-                                         image: desktop.makeImage()!, windows: [window])
-        let canvas = ScreenshotOverlayCanvasView(frame: bounds, displayFrame: frame, mode: .standard, colorFormat: .hex)
+                                         image: bitmap().makeImage()!, windows: [window])
         let panel = HiddenPanel(contentRect: bounds, styleMask: [.borderless, .nonactivatingPanel],
                                 backing: .buffered, defer: true)
-        panel.contentView = canvas
-        canvas.setPreviewStateForTesting(pointer: nil, selection: nil, hoveredWindow: window)
-        for snapped in [false, true] {
-            if snapped {
-                let center = CGPoint(x: rect.midX, y: rect.midY)
-                canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: center))
-                canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: center))
-            }
-            let layer = bitmap()
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = NSGraphicsContext(cgContext: layer, flipped: false)
-            canvas.draw(bounds)
-            NSGraphicsContext.restoreGraphicsState()
-            let composite = bitmap()
-            composite.draw(frame.image, in: bounds)
-            composite.draw(layer.makeImage()!, in: bounds)
-            let result = composite.makeImage()!
-            let bytes = layer.data!.assumingMemoryBound(to: UInt8.self)
-            func alpha(_ x: Int, _ y: Int) -> Int { Int(bytes[y * layer.bytesPerRow + x * 4 + 3]) }
-            // Scan past the former 48 pt halo on all sides, away from the badge and handles.
-            let dim = snapped ? 41 : 31
-            for d in 2...110 {
-                for (x, y) in [(163 - d, 210), (604 + d, 210), (528, 131 - d), (528, 340 + d)] {
-                    precondition(abs(alpha(x, y) - dim) <= 1)
+        // This test checks geometry only. --window-shadow exercises the actual compositor.
+        for radius in [LauncherLayout.shellCornerRadius, AgentLayout.radius] {
+            WindowSurface.clipFrame(target.contentView!.superview!, radius: radius, circular: true)
+            let canvas = ScreenshotOverlayCanvasView(frame: bounds, displayFrame: frame, mode: .standard, colorFormat: .hex)
+            panel.contentView = canvas
+            canvas.setPreviewStateForTesting(pointer: nil, selection: nil, hoveredWindow: window)
+            for snapped in [false, true] {
+                if snapped {
+                    let center = CGPoint(x: rect.midX, y: rect.midY)
+                    canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: center))
+                    canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: center))
                 }
-            }
-            for d in 0...1 {
-                for (x, y) in [(163 - d, 210), (604 + d, 210), (528, 131 - d), (528, 340 + d)] {
-                    precondition(alpha(x, y) > 200)
-                }
-                for (x, y) in [(164 + d, 210), (603 - d, 210), (528, 132 + d), (528, 339 - d)] {
-                    precondition(alpha(x, y) == 0)
-                    precondition(ScreenshotImageEncoder.samplePixel(in: result, x: x, y: y)?.hexString == "#7D7D7D")
-                }
-            }
-            for (x, y) in [(158, 210), (610, 210), (322, 356)] {
-                let source = ScreenshotImageEncoder.samplePixel(in: frame.image, x: x, y: y)!
-                let actual = ScreenshotImageEncoder.samplePixel(in: result, x: x, y: y)!
-                precondition(abs(Int(actual.red) - Int(source.red) * (255 - dim) / 255) <= 2)
-            }
-            if snapped {
-                // The frame must reach every handle, including all four square corners.
-                for x in [164, 384, 604] {
-                    for y in [132, 236, 340] where x != 384 || y != 236 {
-                        precondition(alpha(x, y) == 255)
+                let layer = bitmap()
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(cgContext: layer, flipped: false)
+                canvas.draw(bounds)
+                NSGraphicsContext.restoreGraphicsState()
+                let bytes = layer.data!.assumingMemoryBound(to: UInt8.self)
+                func alpha(_ x: Int, _ y: Int) -> Int { Int(bytes[y * layer.bytesPerRow + x * 4 + 3]) }
+                for d in 0...110 {
+                    for (x, y) in [(163 - d, 210), (604 + d, 210), (528, 131 - d), (528, 340 + d)] {
+                        precondition(abs(alpha(x, y) - 26) <= 1 && bytes[y * layer.bytesPerRow + x * 4] == 0)
                     }
                 }
-                for x in 164..<604 { precondition(alpha(x, 131) > 180 && alpha(x, 340) > 180) }
-                for y in 132..<340 { precondition(alpha(163, y) > 180 && alpha(604, y) > 180) }
-            } else {
-                precondition(abs(alpha(164, 132) - dim) <= 1)
-                // Check every solid rim pixel, including the continuous corner transitions.
-                let original = desktop.data!.assumingMemoryBound(to: UInt8.self)
-                let output = composite.data!.assumingMemoryBound(to: UInt8.self)
-                for y in 132..<340 {
-                    for x in 164..<604 {
-                        let i = y * desktop.bytesPerRow + x * 4
-                        guard original[i] == 125, original[i + 1] == 125, original[i + 2] == 125 else { continue }
-                        precondition(output[i] == 125 && output[i + 1] == 125 && output[i + 2] == 125)
+                precondition(alpha(164, 210) == 0 && alpha(603, 210) == 0)
+                let inset = Int((2 * radius * (1 - sqrt(0.5))).rounded())
+                for (x, dx) in [(164, 1), (603, -1)] {
+                    for (y, dy) in [(132, 1), (339, -1)] {
+                        precondition(abs(alpha(x, y) - 26) <= 1)
+                        if snapped {
+                            precondition(alpha(x + dx * inset, y + dy * inset) == 255)
+                        } else {
+                            precondition(abs(alpha(x + dx * (inset - 2), y + dy * (inset - 2)) - 26) <= 1)
+                            precondition(alpha(x + dx * (inset + 2), y + dy * (inset + 2)) == 0)
+                        }
                     }
                 }
             }
         }
+        let canvas = panel.contentView as! ScreenshotOverlayCanvasView
         // Start just inside the 9 pt hit area. A shifted handle would move the entire crop.
         var resized: CGRect?
         canvas.onSelectionChanged = { _, selection, _, _ in resized = selection }
@@ -257,7 +222,7 @@ private enum ScreenshotAnnotationRegression {
         canvas.draw(bounds)
         NSGraphicsContext.restoreGraphicsState()
         precondition(abs(Int(manual.data!.assumingMemoryBound(to: UInt8.self)[3]) - 107) <= 1)
-        print("PASS 2x popup rim, uniform shadow scrim, flush stroke, eight attached handles and resize hit area")
+        print("PASS 2x Settings and Agent outlines, uniform shadow scrim, arc handles and resize hit area")
     }
 
     private static func checkPinOpacity() {
@@ -1016,7 +981,7 @@ private enum ScreenshotAnnotationRegression {
         let frame = CGRect(x: -204.5, y: 200.5, width: 80.5, height: 50)
         let display = ScreenshotCaptureEngine.displayConfiguration(frame: frame, scale: 2, includeCursor: true)
         precondition(display.width == 161 && display.height == 100 && display.showsCursor)
-        precondition(!display.ignoreShadowsDisplay && !display.capturesShadowsOnly)
+        precondition(!display.ignoreShadowsDisplay && !display.ignoreShadowsSingleWindow && !display.capturesShadowsOnly)
         let shadowless = ScreenshotCaptureEngine.windowConfiguration(frame: frame, scale: 2,
                                                                      includeShadow: false, includeCursor: false)
         precondition(shadowless.width == 161 && shadowless.height == 100)

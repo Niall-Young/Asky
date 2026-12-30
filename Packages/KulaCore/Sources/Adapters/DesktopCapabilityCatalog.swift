@@ -151,23 +151,23 @@ public enum DesktopCapabilityCatalog {
                 batch: "A"
             ))
         }
-        if config.desktopBridges.target != nil {
-            entries.append(DesktopCapabilityEntry(
-                domain: "desktopTargets",
-                tool: "asky_files / asky_apps / asky_windows",
-                summary: CoreLocalization.text("按引用定位文件、应用与窗口"),
-                actions: ["search", "stat", "open", "list", "tile"],
-                permissions: [.accessibility, .fullDiskAccess],
-                batch: "B"
-            ))
+        if let bridge = config.desktopBridges.target as? DesktopTargets, ToolAccess.origin == nil || ToolAccess.inChat {
+            for domain in DesktopDomain.allCases where bridge.enabled(domain.command) &&
+                ToolAccess.denial(for: domain.source, feature: domain == .windows ? .windowManagement : nil) == nil {
+                entries.append(DesktopCapabilityEntry(
+                    domain: domain.rawValue, tool: domain.name, summary: domain.summary,
+                    actions: domain.actions, permissions: domain == .windows ? [.accessibility] : [], batch: "B"
+                ))
+            }
         }
-        if config.desktopBridges.capture != nil {
+        let captureActions = CaptureAction.allCases.filter { ToolAccess.denial(for: .launcher, feature: $0.feature) == nil }
+        if config.desktopBridges.capture != nil, !captureActions.isEmpty {
             entries.append(DesktopCapabilityEntry(
                 domain: "capture",
-                tool: "asky_capture",
+                tool: DesktopToolNames.capture,
                 summary: CoreLocalization.text("屏幕捕获、取色与文字识别"),
-                actions: ["area", "window", "fullScreen", "ocr", "pickColor"],
-                permissions: [.screenRecording, .accessibility],
+                actions: captureActions.map(\.rawValue),
+                permissions: captureActions.contains(.area) ? [.screenRecording] : [],
                 interactive: true,
                 batch: "C"
             ))
@@ -184,7 +184,10 @@ public enum DesktopCapabilityCatalog {
             entry.domain.localizedStandardContains(trimmed)
                 || entry.tool.localizedStandardContains(trimmed)
                 || entry.summary.localizedStandardContains(trimmed)
-                || entry.actions.contains { $0.localizedStandardContains(trimmed) }
+                || entry.actions.contains { name in
+                    name.localizedStandardContains(trimmed) ||
+                    (entry.tool == DesktopToolNames.capture && CaptureAction(rawValue: name)?.title.localizedStandardContains(trimmed) == true)
+                }
                 || PinyinMatcher.matches(trimmed, in: entry.summary)
         }.prefix(limit))
     }

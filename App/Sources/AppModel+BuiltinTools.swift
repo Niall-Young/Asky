@@ -60,7 +60,23 @@ extension AppModel {
                 return Set(SystemSettingID.allCases.filter { !disabled.contains($0.rawValue) })
             },
             preferences: preferencesBridge,
-            desktopBridges: .none,
+            desktopBridges: DesktopBridges(target: DesktopTargets(
+                files: {
+                    let settings = reader.load()
+                    return DesktopFileSettings(scopes: settings.fileScopes.map { URL(fileURLWithPath: $0, isDirectory: true) },
+                        excluded: settings.excludedDirectories, respectGitignore: settings.respectsGitignore,
+                        allowProtected: MessagesHistoryReader().isReadable, index: host.fileIndex())
+                },
+                enabled: { id in
+                    let prefs = loadPrefs()
+                    if id == "files" && reader.load().fileScopes.isEmpty { return false }
+                    if id == "windowManagement" { return prefs.windowManagementEnabled && !prefs.disabledSearchCommands.contains(id) }
+                    if let command = WindowTilingCommandID(rawValue: id) { return prefs.isWindowCommandVisibleInLauncher(command) }
+                    return !prefs.disabledSearchCommands.contains(id)
+                },
+                hidden: { loadPrefs().isApplicationHidden(path: $0) },
+                previous: { WindowPresentation.shared.previousExternalApplication }
+            ), capture: DesktopCaptureBridge { host.captureHost }),
             snippetFormats: { SnippetRenderContext().formats },
             settingsSnapshot: {
                 let s = reader.load()
@@ -261,12 +277,17 @@ extension AppModel {
 }
 
 final class BuiltinToolHostBox: @unchecked Sendable {
+    @MainActor init() {}
+    @MainActor weak var captureHost: (any DesktopCaptureHost)?
     typealias EnableFeature = @MainActor @Sendable (AskyFeature) throws -> Void
     private var _enableFeature: EnableFeature?
     func setEnableFeature(_ f: @escaping EnableFeature) { lock.withLock { _enableFeature = f } }
     func enableFeature() -> EnableFeature? { lock.withLock { _enableFeature } }
 
     private let lock = NSLock()
+    private weak var index: LocalFileIndex?
+    func setFileIndex(_ value: LocalFileIndex) { lock.withLock { index = value } }
+    func fileIndex() -> LocalFileIndex? { lock.withLock { index } }
     private var _openRoute: (@MainActor @Sendable (String) async -> OpenRouteOutcome)?
     private var _openChat: (@MainActor @Sendable (String?, String?, Bool) -> Bool)?
     private var _searchApps: (@MainActor @Sendable (String, Int) async -> [JSONValue])?

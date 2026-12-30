@@ -115,7 +115,7 @@ struct SnapshotPinyin: Sendable {
 }
 
 /// Immutable crawl configuration determining roots, ignored directories, package leaf rules, and TCC safety.
-struct LocalFileCrawlPolicy: Sendable, Equatable {
+package struct LocalFileCrawlPolicy: Sendable, Equatable {
     /// Bundles treated as single openable leaf items rather than traversed for internal resources.
     static let packageExtensions: Set<String> = [
         "app", "framework", "xcodeproj", "xcworkspace", "playground",
@@ -129,7 +129,7 @@ struct LocalFileCrawlPolicy: Sendable, Equatable {
         "Desktop", "Documents", "Downloads", "Movies", "Music", "Pictures", "Library"
     ]
 
-    let roots: [String]
+    package let roots: [String]
     let exclusions: LauncherFileExclusions
     let allowProtectedFolders: Bool
     let respectGitignore: Bool
@@ -137,9 +137,9 @@ struct LocalFileCrawlPolicy: Sendable, Equatable {
     let homePath: String
     let protectedPaths: Set<String>
     private let ignoredEventSegments: Set<Substring>
-    let configFingerprint: UInt64
+    package let configFingerprint: UInt64
 
-    init(scopes: [URL], excluded: [String], allowProtectedFolders: Bool,
+    package init(scopes: [URL], excluded: [String], allowProtectedFolders: Bool,
          respectGitignore: Bool = true,
          homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) {
         let resolvedHome = Self.canonicalPath(homeDirectory.path) ?? homeDirectory.standardizedFileURL.path
@@ -197,7 +197,7 @@ struct LocalFileCrawlPolicy: Sendable, Equatable {
         )
     }
 
-    static func canonicalPath(_ rawPath: String) -> String? {
+    package static func canonicalPath(_ rawPath: String) -> String? {
         guard let ptr = realpath(rawPath, nil) else { return nil }
         defer { free(ptr) }
         let str = String(cString: ptr)
@@ -209,7 +209,7 @@ struct LocalFileCrawlPolicy: Sendable, Equatable {
         return path == ancestor || path.hasPrefix(ancestor + "/")
     }
 
-    func containsInScope(_ path: String) -> Bool {
+    package func containsInScope(_ path: String) -> Bool {
         roots.contains { Self.isAncestor($0, of: path) }
     }
 
@@ -262,8 +262,8 @@ struct LocalFileCrawlPolicy: Sendable, Equatable {
         return exclusions.contains(path, isDirectory: true)
     }
 
-    func isPathAllowed(_ fullPath: String) -> Bool {
-        allowedParentStack(for: fullPath) != nil
+    package func isPathAllowed(_ fullPath: String, isDirectory: Bool? = nil) -> Bool {
+        allowedParentStack(for: fullPath, isDirectory: isDirectory) != nil
     }
 
     func allowedParentStack(for fullPath: String, isDirectory: Bool? = nil,
@@ -275,7 +275,7 @@ struct LocalFileCrawlPolicy: Sendable, Equatable {
         return GitignoreStack.allowedParentStack(for: fullPath, boundaryRoot: root, isDirectory: isDirectory, batch: batch)
     }
 
-    static func isPackageName(_ name: String) -> Bool {
+    package static func isPackageName(_ name: String) -> Bool {
         guard let dot = name.lastIndex(of: "."), dot != name.startIndex else { return false }
         let ext = name[name.index(after: dot)...].lowercased()
         return packageExtensions.contains(ext)

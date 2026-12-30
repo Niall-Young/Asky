@@ -102,6 +102,7 @@ struct MarkdownTextStyle {
 @MainActor
 final class StreamingMarkdownBlocks {
     private var completed: [String] = []
+    private var singleBlock: String?
     private var prefix: Substring = ""
 
     static func matchesPrefix(_ prefix: Substring, in source: String) -> Bool {
@@ -117,7 +118,9 @@ final class StreamingMarkdownBlocks {
 
     func canReuse(for source: String) -> Bool {
         // References, HTML and adjacent image galleries need the whole document.
-        !completed.isEmpty && Self.matchesPrefix(prefix, in: source)
+        // A one-paragraph reply has no completed prefix. Keep its native host and
+        // selection when the same text becomes final, too.
+        (completed.isEmpty ? singleBlock == source : Self.matchesPrefix(prefix, in: source))
             && !source.contains("]:") && !source.contains("![") && !source.contains("<")
     }
 
@@ -129,6 +132,7 @@ final class StreamingMarkdownBlocks {
     }
 
     func split(_ source: String) -> [String] {
+        defer { singleBlock = completed.isEmpty ? source : nil }
         if !Self.matchesPrefix(prefix, in: source) {
             completed.removeAll()
             prefix = ""
@@ -1924,6 +1928,7 @@ private struct ChatInlineNativeText: NSViewRepresentable {
     @Environment(\.chatQuoteAction) private var quoteAction
     @Environment(\.chatCopyFeedbackAction) private var copyFeedbackAction
     @Environment(\.chatBubbleContextActions) private var bubbleContextActions
+    @Environment(\.chatStreamingCursor) private var streamingCursor
     @Environment(\.chatSelectionGroup) private var selectionGroup
     @Environment(\.chatMarkdownEphemeralStreaming) private var isEphemeralStreaming
     let images: ChatInlineImages
@@ -2084,6 +2089,7 @@ private final class ChatSourceTextViewPool {
     func recycle(_ view: NSTextView) {
         guard let sourceView = view as? ChatSourceTextView else { return }
         sourceView.textStorage?.setAttributedString(NSAttributedString())
+        sourceView.usesStreamingArrow = false
         sourceView.hasSourceBadges = false
         sourceView.quoteAction = nil
         sourceView.copyFeedbackAction = nil
@@ -2117,8 +2123,12 @@ private final class ChatSourceTextViewPool {
     }
 
     func updateNSView(_ view: NSTextView, context: Context) {
-        view.isSelectable = !nonInteractive
+        let shouldSelect = !nonInteractive
+        if view.isSelectable != shouldSelect { view.isSelectable = shouldSelect }
+        let wasStreaming = (view as? ChatSelectableTextView)?.usesStreamingArrow == true
         if let selectable = view as? ChatSelectableTextView {
+            // Completion can leave the attributed content and render key unchanged.
+            selectable.usesStreamingArrow = streamingCursor
             if nonInteractive {
                 selectable.quoteAction = nil
                 selectable.copyFeedbackAction = nil
@@ -2291,8 +2301,16 @@ private final class ChatSourceTextViewPool {
         if let sourceView = view as? ChatSourceTextView {
             sourceView.hasSourceBadges = entry.hasSources
         }
-        if view.textStorage?.isEqual(to: entry.attributedString) != true {
-            view.textStorage?.setAttributedString(entry.attributedString)
+        if let storage = view.textStorage, !storage.isEqual(to: entry.attributedString) {
+            // NSTextStorage replacement collapses even a selection wholly inside the unchanged
+            // prefix. Preserve it on append and completion, but never transfer it to rewritten text.
+            let range = view.selectedRange()
+            let end = NSMaxRange(range)
+            let keepSelection = (streamingCursor || wasStreaming) && shouldSelect && range.length > 0
+                && end <= storage.length && end <= entry.attributedString.length
+                && (storage.string as NSString).substring(to: end) == (entry.attributedString.string as NSString).substring(to: end)
+            storage.setAttributedString(entry.attributedString)
+            if keepSelection && view.selectedRange() != range { view.setSelectedRange(range) }
         }
         // Replacing the attributed string on a theme change clears temporary attributes.
         (view as? ChatSelectableTextView)?.applySelectionForeground()

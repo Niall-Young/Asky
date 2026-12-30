@@ -9,6 +9,7 @@ import ToolService
 
 enum ScreenshotOverlayMode: Equatable, Sendable {
     case standard
+    case captureOnly
     case ocrOnly
     case pinOnly
     case scrollOnly
@@ -183,19 +184,7 @@ final class ScreenshotSelectionOverlaySession {
                     panel?.close()
                 }
             }
-            // Layer contents of the canvas itself are redrawn for the scrim. Keep
-            // the frozen desktop in a sibling layer below that transparent view.
-            let backing = NSView(frame: canvas.frame)
-            backing.wantsLayer = true
-            let desktop = CALayer()
-            desktop.frame = backing.bounds
-            desktop.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
-            desktop.contentsGravity = .resize
-            desktop.contents = frame.image
-            backing.layer?.addSublayer(desktop)
-            canvas.autoresizingMask = [.width, .height]
-            backing.addSubview(canvas)
-            panel.contentView = backing
+            panel.installDesktop(frame, canvas: canvas)
             panel.orderFrontRegardless()
             panels.append(panel)
             canvasViews[frame.displayID] = canvas
@@ -499,6 +488,8 @@ final class ScreenshotSelectionOverlaySession {
             performAction(.pin)
         case .scrollOnly:
             performAction(.scroll)
+        case .captureOnly:
+            performAction(.copy)
         case .standard:
             presentToolbar(for: rectInScreen, onDisplayID: displayID)
         }
@@ -638,7 +629,7 @@ final class ScreenshotSelectionOverlaySession {
 
     private func confirmDefault() {
         switch mode {
-        case .standard: performAction(.copy)
+        case .standard, .captureOnly: performAction(.copy)
         case .ocrOnly: performAction(.ocr)
         case .pinOnly: performAction(.pin)
         case .scrollOnly: performAction(.scroll)
@@ -857,6 +848,22 @@ class ScreenshotOverlayPanel: NSPanel {
         setFrame(contentRect, display: false)
     }
 
+    func installDesktop(_ frame: CapturedDisplayFrame, canvas: ScreenshotOverlayCanvasView) {
+        // Layer contents of the canvas itself are redrawn for the scrim. Keep
+        // the frozen desktop in a sibling layer below that transparent view.
+        let backing = NSView(frame: canvas.frame)
+        backing.wantsLayer = true
+        let desktop = CALayer()
+        desktop.frame = backing.bounds
+        desktop.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+        desktop.contentsGravity = .resize
+        desktop.contents = frame.image
+        backing.layer?.addSublayer(desktop)
+        canvas.autoresizingMask = [.width, .height]
+        backing.addSubview(canvas)
+        contentView = backing
+    }
+
     private var requestingTextFocus = false
     override var canBecomeKey: Bool { requestingTextFocus || isKeyWindow }
 
@@ -913,10 +920,42 @@ final class ScreenshotOverlayCanvasView: NSView {
     private static let handleHitRadius: CGFloat = 9
     private static let handleVisualRadius: CGFloat = 4.5
     private static let dragThreshold: CGFloat = 4
-    private static let highlightWidth: CGFloat = 1
+    private struct Outline {
+        let radius: CGFloat
+        let circular: Bool
+
+        @MainActor
+        init(_ window: ScreenshotWindowCandidate) {
+            let limit = min(window.frame.width, window.frame.height) / 2
+            if window.ownerPID == ProcessInfo.processInfo.processIdentifier,
+               let view = NSApp.window(withWindowNumber: Int(window.windowID))?.contentView,
+               let clip = [view.superview?.layer, view.layer].compactMap({ $0 }).first(where: {
+                   $0.masksToBounds && $0.cornerRadius > 0
+               }) {
+                radius = min(clip.cornerRadius, limit)
+                circular = clip.cornerCurve == .circular
+            } else {
+                // Window lists expose bounds but no corner metadata for other processes.
+                if #available(macOS 26, *) {
+                    radius = min(18, limit)
+                } else {
+                    radius = min(10, limit)
+                }
+                circular = false
+            }
+        }
+
+        func path(in rect: CGRect) -> CGPath {
+            RoundedRectangle(cornerRadius: radius, style: circular ? .circular : .continuous).path(in: rect).cgPath
+        }
+    }
+
+    private let outlines: [CGWindowID: Outline]
 
     init(frame: CGRect, displayFrame: CapturedDisplayFrame, mode: ScreenshotOverlayMode, colorFormat: ScreenColorFormat) {
         self.displayFrame = displayFrame
+        // Freeze the clip with the desktop. Never query live windows while tracking the pointer.
+        outlines = displayFrame.windows.reduce(into: [:]) { $0[$1.windowID] = Outline($1) }
         self.mode = mode
         loupe = ScreenshotLoupe(format: colorFormat, frame: displayFrame)
         super.init(frame: frame)
@@ -1172,29 +1211,20 @@ final class ScreenshotOverlayCanvasView: NSView {
 
         let preview = previewRect
         let cutout = (selectionLocal ?? preview).flatMap { $0.width > 1 && $0.height > 1 ? $0 : nil }
-        let opacity: CGFloat = if preview != nil {
-            0.12
-        } else if selectedWindow != nil {
-            0.16
-        } else {
-            ScreenshotSelectionOverlaySession.scrimOpacity
-        }
-
-        // A uniform scrim preserves desktop shadow contrast right up to the window.
+        // The outside scrim itself marks the window. A white edge would paint
+        // over the darkest pixels of its native shadow. Clip the full outline
+        // to this canvas so a display boundary does not acquire rounded corners.
         ctx.saveGState()
-        ctx.setFillColor(CGColor(gray: 0, alpha: opacity))
         ctx.addRect(bounds)
-        if let cutout, preview != nil {
-            let radius = min(14, cutout.width / 2, cutout.height / 2)
-            ctx.addPath(RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: cutout).cgPath)
-            // Clip both passes so the stroke's antialiased inner edge cannot lighten the rim.
-            ctx.clip(using: .evenOdd)
-            ctx.fill(bounds)
-            drawSelectionFrame(ctx: ctx, rect: cutout, previewRadius: radius)
+        if let window = selectedWindow ?? hoveredWindow, let outline = outlines[window.windowID], cutout != nil {
+            ctx.addPath(outline.path(in: toLocalRect(window.frame)))
+            ctx.setFillColor(CGColor(gray: 0, alpha: 0.10))
+            ctx.fillPath(using: .evenOdd)
         } else {
             if let cutout { ctx.addRect(cutout) }
+            ctx.setFillColor(CGColor(gray: 0, alpha: ScreenshotSelectionOverlaySession.scrimOpacity))
             ctx.fillPath(using: .evenOdd)
-            if let cutout { drawSelectionFrame(ctx: ctx, rect: cutout, previewRadius: 0) }
+            if let cutout { drawSelectionFrame(ctx: ctx, rect: cutout) }
         }
         ctx.restoreGState()
 
@@ -1219,30 +1249,13 @@ final class ScreenshotOverlayCanvasView: NSView {
         }
     }
 
-    private func drawSelectionFrame(ctx: CGContext, rect: CGRect, previewRadius: CGFloat) {
-        ctx.saveGState()
-        if previewRadius > 0 || selectedWindow != nil {
-            // Keep the entire stroke outside the crop. Only hover has rounded corners.
-            let outset = Self.highlightWidth / 2
-            let outline = rect.insetBy(dx: -outset, dy: -outset)
-            ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.88))
-            ctx.setLineWidth(Self.highlightWidth)
-            if previewRadius > 0 {
-                let shape = RoundedRectangle(cornerRadius: previewRadius + outset, style: .continuous)
-                ctx.addPath(shape.path(in: outline).cgPath)
-                ctx.strokePath()
-            } else {
-                ctx.stroke(outline)
-            }
-        } else {
-            ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.95).cgColor)
-            ctx.setLineWidth(1.5)
-            ctx.stroke(rect.insetBy(dx: 0.5, dy: 0.5))
-            ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.32).cgColor)
-            ctx.setLineWidth(1)
-            ctx.stroke(rect.insetBy(dx: -0.75, dy: -0.75))
-        }
-        ctx.restoreGState()
+    private func drawSelectionFrame(ctx: CGContext, rect: CGRect) {
+        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.95).cgColor)
+        ctx.setLineWidth(1.5)
+        ctx.stroke(rect.insetBy(dx: 0.5, dy: 0.5))
+        ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.32).cgColor)
+        ctx.setLineWidth(1)
+        ctx.stroke(rect.insetBy(dx: -0.75, dy: -0.75))
     }
 
     private func drawResizeHandles(ctx: CGContext, rect: CGRect) {
@@ -1267,7 +1280,7 @@ final class ScreenshotOverlayCanvasView: NSView {
         case .ocrOnly: "OCR"
         case .pinOnly: L10n.text("贴图")
         case .scrollOnly: L10n.text("滚动截长图")
-        case .standard: nil
+        case .standard, .captureOnly: nil
         }
         let labels = [modeTag, windowName].compactMap { $0 }.filter { !$0.isEmpty }
         loupe.drawBadge(ctx, dimensions: "\(pixelW) × \(pixelH)", label: labels.joined(separator: "  "),
@@ -1322,15 +1335,22 @@ final class ScreenshotOverlayCanvasView: NSView {
     }
 
     private func handlePoint(_ handle: ScreenshotResizeHandle, in rect: CGRect) -> CGPoint {
-        switch handle {
-        case .topLeft: CGPoint(x: rect.minX, y: rect.maxY)
+        // Attach corner grips to the visible arc. Hit testing uses the same
+        // centers, while resizing remains relative to the original crop rect.
+        var inset: CGFloat = 0
+        if let selectedWindow, let outline = outlines[selectedWindow.windowID],
+           rect == toLocalRect(selectedWindow.frame) {
+            inset = outline.radius * (outline.circular ? 1 - sqrt(0.5) : 0.22)
+        }
+        return switch handle {
+        case .topLeft: CGPoint(x: rect.minX + inset, y: rect.maxY - inset)
         case .top: CGPoint(x: rect.midX, y: rect.maxY)
-        case .topRight: CGPoint(x: rect.maxX, y: rect.maxY)
+        case .topRight: CGPoint(x: rect.maxX - inset, y: rect.maxY - inset)
         case .left: CGPoint(x: rect.minX, y: rect.midY)
         case .right: CGPoint(x: rect.maxX, y: rect.midY)
-        case .bottomLeft: CGPoint(x: rect.minX, y: rect.minY)
+        case .bottomLeft: CGPoint(x: rect.minX + inset, y: rect.minY + inset)
         case .bottom: CGPoint(x: rect.midX, y: rect.minY)
-        case .bottomRight: CGPoint(x: rect.maxX, y: rect.minY)
+        case .bottomRight: CGPoint(x: rect.maxX - inset, y: rect.minY + inset)
         }
     }
 

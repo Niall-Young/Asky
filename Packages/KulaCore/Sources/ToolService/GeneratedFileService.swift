@@ -106,13 +106,13 @@ public enum GeneratedFileService {
         return provider
     }
 
-    public static let blockedAutoOpenExtensions: Set<String> = [
+    nonisolated public static let blockedAutoOpenExtensions: Set<String> = [
         "app", "terminal", "command", "tool", "workflow", "action", "pkg", "mpkg", "dmg",
         "inetloc", "webloc", "fileloc", "applescript", "scpt", "scptd", "osa", "sh", "zsh",
         "bash", "mobileconfig", "shortcut", "url", "alias"
     ]
 
-    public static func isDangerousToAutoOpen(_ url: URL) -> Bool {
+    nonisolated public static func isDangerousToAutoOpen(_ url: URL) -> Bool {
         let file = url.resolvingSymlinksInPath()
         guard !blockedAutoOpenExtensions.contains(url.pathExtension.lowercased()),
               !blockedAutoOpenExtensions.contains(file.pathExtension.lowercased()),

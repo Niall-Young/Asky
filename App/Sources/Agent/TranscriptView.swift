@@ -291,16 +291,14 @@ struct Transcript: View {
             let displayedItems = pacer.visibleItems(from: items)
             let allGroups = Self.makeGroups(from: displayedItems, model: model)
             let groupLayouts = ChatTranscriptBubbleLayout.resolve(allGroups)
-            let thinkingGroupIndex = allGroups.lastIndex(where: \.showsThinkingIndicator)
-            let thinkingGroupID = thinkingGroupIndex.map { allGroups[$0].id }
-            let _ = replyTransition.syncThinkingStateInBody(
+            let thinkingGroupID = allGroups.last(where: \.showsThinkingIndicator)?.id
+            let phase = TranscriptReplyTransition.Phase(
                 thinkingGroupID: thinkingGroupID,
-                typingGrouping: thinkingGroupIndex.map { groupLayouts[$0].typingGrouping },
-                typingTopSpacing: thinkingGroupIndex.map { groupLayouts[$0].typingTopSpacing },
-                typingStatus: thinkingGroupIndex.flatMap { allGroups[$0].longWaitStatus }
+                streamingGroupIDs: allGroups.compactMap { $0.hasStreamingReply ? $0.id : nil }
             )
+            let _ = replyTransition.syncInBody(phase)
             let pendingConfirmations = model.pendingAgentConfirmations
-            let isStreamingReply = allGroups.contains { !$0.streamingReply.isEmpty || !$0.streamingHiddenIDs.isEmpty }
+            let isStreamingReply = !phase.streamingGroupIDs.isEmpty
             let latestCompletedReplyID = allGroups.last(where: { $0.content.contains { $0.kind == .assistant } })?
                 .content.first(where: { $0.kind == .assistant })?.id
             CompatibleTranscriptScroll(
@@ -388,21 +386,16 @@ struct Transcript: View {
             .environment(\.transcriptScrollActivity, scrollActivity)
             .environment(\.transcriptViewport, viewport)
             .environment(\.transcriptLayoutStabilizer, layoutContext.stabilizer)
-            .onChange(of: thinkingGroupID) { _, newThinkingID in
+            .onChange(of: phase) { _, newPhase in
                 replyTransition.commitIfNeeded(
-                    currentThinkingGroupID: newThinkingID,
+                    currentThinkingGroupID: newPhase.thinkingGroupID,
                     groups: allGroups,
-                    layouts: groupLayouts,
                     isStagingPrepend: pacer.isStaging,
                     reduceMotion: reduceMotion
                 )
             }
             .onChange(of: model.conversationID) { _, _ in
-                replyTransition.resetForConversationSwitch(
-                    currentThinkingGroupID: thinkingGroupID,
-                    groups: allGroups,
-                    layouts: groupLayouts
-                )
+                replyTransition.resetForConversationSwitch(phase)
             }
             .onChange(of: model.replyNavigation) { _, request in
                 if request != nil {

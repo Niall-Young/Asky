@@ -46,6 +46,9 @@ if "--deep-links" in sys.argv:
 if "--screenshot-annotation" in sys.argv:
     test_source = "ScreenshotAnnotationRegression.swift"
     command += ["-j", os.environ.get("ASKY_BUILD_JOBS", "4")]
+if "--window-shadow" in sys.argv:
+    test_source = "ScreenshotWindowShadowRegression.swift"
+    command += ["-j", "2"]
 if "--window-snap" in sys.argv:
     test_source = "WindowSnapRegression.swift"
     command += ["-j", os.environ.get("ASKY_BUILD_JOBS", "2")]
@@ -117,7 +120,7 @@ if "--plugin-ui" in sys.argv:
         subprocess.run([root / "PluginSDK/bin/asky-plugin.mjs", "build", root / "examples/plugins" / example], check=True)
     shutil.copytree(products / "Asky.app/Contents/XPCServices", bundle / "XPCServices", dirs_exist_ok=True)
     subprocess.run(["codesign", "--force", "-s", "-", str(bundle.parent)], check=True)
-if ("--window-snap" in sys.argv or "--deep-links" in sys.argv or "--menu-scroll" in sys.argv
+if ("--window-shadow" in sys.argv or "--window-snap" in sys.argv or "--deep-links" in sys.argv or "--menu-scroll" in sys.argv
         or "--forms" in sys.argv or "--quick-actions" in sys.argv
         or ("--offscreen" in sys.argv and ("--file-preview" in sys.argv or "--screenshot-annotation" in sys.argv))):
     with tempfile.TemporaryDirectory(prefix="Asky-Link-") as home:

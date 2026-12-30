@@ -104,10 +104,6 @@ struct BatchADesktopFoundationTests {
         }
     }
 
-    private struct DummyTargetBridge: DesktopTargetBridge {
-        func resolve(targetRef: String) async throws -> JSONValue { ["ref": .string(targetRef)] }
-    }
-
     private struct DummyCaptureBridge: CaptureBridge {
         func capture(request: JSONValue) async throws -> JSONValue { ["captured": .bool(true)] }
     }
@@ -762,7 +758,7 @@ struct BatchADesktopFoundationTests {
         let config = AskyBuiltinToolsConfig(
             store: store,
             preferences: bridge,
-            desktopBridges: DesktopBridges(target: DummyTargetBridge(), capture: DummyCaptureBridge())
+            desktopBridges: DesktopBridges(target: DesktopTargets(runtime: DesktopRuntime()), capture: DummyCaptureBridge())
         )
         let configNoExtra = AskyBuiltinToolsConfig(store: store, preferences: bridge, desktopBridges: .none)
 
@@ -855,7 +851,7 @@ struct BatchADesktopFoundationTests {
         _ = bridges
         let wiredEntries = DesktopCapabilityCatalog.entries(config: config)
         let wiredDomains = Set(wiredEntries.map(\.domain))
-        #expect(wiredDomains.contains("desktopTargets"))
+        #expect(wiredDomains.isSuperset(of: ["files", "apps", "windows"]))
         #expect(wiredDomains.contains("capture"))
     }
 }

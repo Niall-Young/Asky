@@ -794,3 +794,33 @@
 "该系统动作不支持目标设值：%@" = "This system action does not support setting a target state: %@";
 "读取并修改 Asky 常用偏好" = "Read and update common Asky preferences";
 "读取并修改 Asky 常用偏好（仅应用内 Agent 可用）" = "Read and update common Asky preferences (in-app Agent only)";
+
+"目标已变更或引用已过期，请重新查询" = "The target changed or the reference expired. Search again.";
+"在启动器搜索范围内查找、预览和打开文件" = "Find, preview and open files in Launcher search folders";
+"查找应用并控制指定的运行实例" = "Find apps and control a specific running instance";
+"查找和管理窗口、分屏与多窗口场景" = "Find and manage windows, tiling and window rooms";
+"无法通过文件工具打开此类型，请选择普通文档" = "This file type cannot be opened here. Choose a regular document.";
+"在访达中显示" = "Show in Finder";
+"退出应用" = "Quit app";
+"强制退出应用" = "Force quit app";
+"重新启动应用" = "Restart app";
+"隐藏应用" = "Hide app";
+"打开应用" = "Open app";
+"关闭窗口" = "Close window";
+"最小化窗口" = "Minimize window";
+"切换窗口" = "Switch window";
+
+"截取选定区域" = "Capture selected area";
+"截取窗口" = "Capture window";
+"全屏截图" = "Capture full screen";
+"滚动截长图" = "Take a scrolling screenshot";
+"识别图片文字并返回给当前对话的模型" = "Extract image text and share it with this chat’s model";
+"贴图" = "Pin image";
+"将图片添加到当前对话草稿" = "Attach the image to this chat’s draft";
+"删除取色记录" = "Delete sampled color";
+"复制色值" = "Copy color value";
+"取色历史" = "Color history";
+"本次对话的截图" = "Screenshot from this chat";
+"优先使用剪贴板图片，否则截取选定区域" = "Use the clipboard image or select an area to capture if none is available";
+"剪贴板图片" = "Clipboard image";
+"剪贴板历史图片" = "Image from clipboard history";

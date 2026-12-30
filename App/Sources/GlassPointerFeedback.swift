@@ -471,22 +471,27 @@ struct ActionArrowCursor: NSViewRepresentable {
                 refreshPending = false
                 let point = NSEvent.mouseLocation
                 let number = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)
-                guard let window = NSApp.window(withWindowNumber: number),
-                      let content = window.contentView else { return }
-                let location = window.convertPoint(fromScreen: point)
-                if let cursor = cursor(at: location, in: window) {
-                    cursor.set()
-                } else {
-                    NSCursor.arrow.set()
-                    if let target = content.hitTest(location),
-                       let event = NSEvent.enterExitEvent(with: .cursorUpdate, location: location, modifierFlags: [],
-                           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: number,
-                           context: nil, eventNumber: 0, trackingNumber: 0, userData: nil) {
-                        // Restore the actual view's cursor, including text and link cursors.
-                        target.cursorUpdate(with: event)
-                    }
-                }
+                guard let window = NSApp.window(withWindowNumber: number) else { return }
+                refreshCursor(at: window.convertPoint(fromScreen: point), in: window)
             }
+        }
+
+        static func refreshCursor(at location: NSPoint, in window: NSWindow) {
+            if let cursor = cursor(at: location, in: window) {
+                cursor.set()
+                return
+            }
+            guard let target = window.contentView?.hitTest(location),
+                  let event = NSEvent.enterExitEvent(with: .cursorUpdate, location: location, modifierFlags: [],
+                      timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                      context: nil, eventNumber: 0, trackingNumber: 0, userData: nil) else {
+                NSCursor.arrow.set()
+                return
+            }
+            // Selectable text resolves its own insertion, link or streaming cursor in this event.
+            // Keep the default for passive views whose cursorUpdate does nothing.
+            if (target as? NSTextView)?.isSelectable != true { NSCursor.arrow.set() }
+            target.cursorUpdate(with: event)
         }
     }
 }

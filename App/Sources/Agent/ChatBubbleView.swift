@@ -543,6 +543,8 @@ struct ChatBubble: View {
                                 TranscriptPositionMarker(prefix: "transcript-reply-", id: item.id)
                             }
                             .chatCardReply(surface, scheme: scheme)
+                            .actionArrowCursor(enabled: item.isStreaming)
+                            .environment(\.chatStreamingCursor, item.isStreaming)
                             .overlay {
                                 ReplyRevealRippleOverlay(
                                     messageID: item.id,
@@ -653,6 +655,8 @@ struct ChatBubble: View {
                             TranscriptPositionMarker(prefix: "transcript-reply-", id: item.id)
                         }
                         .chatCardReply(surface, scheme: scheme)
+                        .actionArrowCursor(enabled: item.isStreaming)
+                        .environment(\.chatStreamingCursor, item.isStreaming)
                         .overlay {
                             ReplyRevealRippleOverlay(
                                 messageID: item.id,

@@ -845,6 +845,21 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
         }
     }
 
+    @MainActor package func validateDesktopWindow(_ id: String) async throws {
+        _ = try await validatedExternalTarget(id)
+    }
+
+    @MainActor package func desktopWindowState(_ id: String) async throws -> (focused: Bool, minimized: Bool) {
+        let (app, window) = try await validatedExternalTarget(id)
+        let handle = WindowAXHandle(application: AXWindowHelper.application(for: app.processIdentifier), window: window)
+        let active = app.isActive
+        return await WindowAXHandle.run {
+            let focused = AXWindowHelper.element(handle.application, kAXFocusedWindowAttribute)
+            return (active && focused.map { CFEqual($0, handle.window) } == true,
+                    AXWindowHelper.bool(handle.window, kAXMinimizedAttribute) == true)
+        }
+    }
+
     @MainActor func validatedExternalTarget(_ id: String) async throws -> (NSRunningApplication, AXUIElement) {
         guard AXIsProcessTrusted() else { throw WindowSearchError.accessibility }
         guard case .external(let pid, let window, _) = targets[id], let app = NSRunningApplication(processIdentifier: pid),

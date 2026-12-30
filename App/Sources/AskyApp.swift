@@ -220,6 +220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ) { [weak self] in
             self?.launcher.hide()
         }
+        model.toolHostBox.captureHost = screenshotCoordinator
         launcherModel.onExecuteScreenshot = { [weak self] command, afterHiding, preferredExternalPID in
             self?.screenshotCoordinator.execute(
                 command,
@@ -414,6 +415,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.agentWindow.showPrefilling(prompt: prompt, startNewConversation: startNew)
             return self.agentWindow.isVisible
         }
+        model.toolHostBox.setFileIndex(launcherModel.files.localIndex)
         model.onSearchAppsFromTool = { [weak self] query, limit in
             guard let self else { return [] }
             let results = await self.launcherModel.apps.search(query, limit: limit)

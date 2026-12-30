@@ -190,6 +190,12 @@ extension AgentModel {
         catch { reportAttachmentError(error) }
     }
 
+    func attachCapture(_ preview: ComposerAttachmentService.Preview, session: String) -> Bool {
+        guard conversationID == session, !Task.isCancelled, isScreenshotEnabled else { return false }
+        addAttachment(preview)
+        return attachments.last?.id == preview.reference.id
+    }
+
     private func addAttachment(_ preview: ComposerAttachmentService.Preview) {
         attachments.append(preview.reference)
         attachmentThumbnails[preview.reference.id] = preview.thumbnail

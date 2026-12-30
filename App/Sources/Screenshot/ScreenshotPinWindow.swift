@@ -35,11 +35,11 @@ final class ScreenshotPinManager {
              artwork: ScreenshotArtwork? = nil, scaleFactor: CGFloat = 1) -> Task<Bool, Never>? {
         guard image.width > 0, image.height > 0 else { return nil }
         return Task { [weak self, generation] in
-            guard self?.generation == generation else { return false }
+            guard !Task.isCancelled, self?.generation == generation else { return false }
             let trimmed = artwork == nil ? await Task.detached(priority: .userInitiated) {
                 ScreenshotImageEncoder.trimmingTransparentPadding(image)
             }.value : image
-            guard self?.generation == generation else { return false }
+            guard !Task.isCancelled, self?.generation == generation else { return false }
             return self?.show(trimmed, initialScreenRect: initialScreenRect, label: label,
                        artwork: artwork, scaleFactor: scaleFactor) ?? false
         }

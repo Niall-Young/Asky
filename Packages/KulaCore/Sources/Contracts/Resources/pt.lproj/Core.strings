@@ -794,3 +794,33 @@
 "该系统动作不支持目标设值：%@" = "Esta ação do sistema não suporta definir um estado de destino: %@";
 "读取并修改 Asky 常用偏好" = "Ler e alterar preferências comuns do Asky";
 "读取并修改 Asky 常用偏好（仅应用内 Agent 可用）" = "Ler e alterar preferências comuns do Asky (somente Agent interno)";
+
+"目标已变更或引用已过期，请重新查询" = "O destino mudou ou a referência expirou. Pesquise novamente.";
+"在启动器搜索范围内查找、预览和打开文件" = "Buscar, visualizar e abrir arquivos nas pastas do iniciador";
+"查找应用并控制指定的运行实例" = "Buscar apps e controlar uma instância em execução";
+"查找和管理窗口、分屏与多窗口场景" = "Buscar e gerenciar janelas, mosaicos e cenas";
+"无法通过文件工具打开此类型，请选择普通文档" = "Não é possível abrir esse tipo de arquivo aqui. Escolha um documento comum.";
+"在访达中显示" = "Mostrar no Finder";
+"退出应用" = "Encerrar app";
+"强制退出应用" = "Forçar encerramento do app";
+"重新启动应用" = "Reiniciar app";
+"隐藏应用" = "Ocultar app";
+"打开应用" = "Abrir app";
+"关闭窗口" = "Fechar janela";
+"最小化窗口" = "Minimizar janela";
+"切换窗口" = "Alternar janela";
+
+"截取选定区域" = "Capturar a área selecionada";
+"截取窗口" = "Capturar janela";
+"全屏截图" = "Capturar a tela inteira";
+"滚动截长图" = "Capturar com rolagem";
+"识别图片文字并返回给当前对话的模型" = "Extrair o texto da imagem e compartilhá-lo com o modelo desta conversa";
+"贴图" = "Fixar imagem";
+"将图片添加到当前对话草稿" = "Anexar a imagem ao rascunho desta conversa";
+"删除取色记录" = "Excluir a cor selecionada";
+"复制色值" = "Copiar valor da cor";
+"取色历史" = "Histórico de cores";
+"本次对话的截图" = "Captura desta conversa";
+"优先使用剪贴板图片，否则截取选定区域" = "Usar a imagem da área de transferência ou capturar uma área se não houver imagem";
+"剪贴板图片" = "Imagem da área de transferência";
+"剪贴板历史图片" = "Imagem do histórico da área de transferência";

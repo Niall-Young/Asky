@@ -82,7 +82,8 @@ struct ChatResponseGroup: Identifiable, Equatable {
         return result
     }
     var workSeconds: Int? { items.compactMap(\.workSeconds).last }
-    var showsThinkingIndicator: Bool { isRunning && !suppressThinkingIndicator && streamingReply.isEmpty && streamingHiddenIDs.isEmpty }
+    var hasStreamingReply: Bool { !streamingReply.isEmpty || !streamingHiddenIDs.isEmpty }
+    var showsThinkingIndicator: Bool { isRunning && !suppressThinkingIndicator && !hasStreamingReply }
     var activityLabel: String {
         if state == .running || state == .starting || state == nil {
             if let tool = tools.last(where: { $0.kind == .tool(nil) }) {
@@ -191,150 +192,78 @@ struct ResponseGroupView: View, Equatable {
     }
 }
 
-/// Deterministic, bounce-free frame evaluator for replacing `ChatTypingBubble` with a newly arrived reply.
-/// Slides the outgoing typing pill out to the left while keeping it strictly disjoint from the incoming
-/// reply, then pushes the real AI message out to the right into its resting alignment without altering
-/// `NSTextView` opacity or scale directly.
+/// Only instant replies need an entrance. Fade the content itself so the surrounding
+/// glass always shows through, including between and to the right of bubbles.
 struct ReplyArrivalTransitionFrame: Equatable, Sendable {
-    static let typingExitDuration: TimeInterval = 0.105
-    static let replyRevealDuration: TimeInterval = 0.220
-    static let fullDuration: TimeInterval = typingExitDuration + replyRevealDuration
-    static let reducedMotionDuration: TimeInterval = 0.120
-    static let maxTypingExitOffsetX: CGFloat = 22
-    static let maxReplyOffsetX: CGFloat = 22
-
-    let typingOpacity: Double
-    let typingScale: CGFloat
-    let typingOffsetX: CGFloat
-    let showsTypingOverlay: Bool
-    let veilOpacity: Double
+    static let fullDuration: TimeInterval = 0.15
+    static let reducedMotionDuration: TimeInterval = 0.12
+    let replyOpacity: Double
     let replyOffsetX: CGFloat
 
-    static let settled = Self(
-        typingOpacity: 0,
-        typingScale: 1,
-        typingOffsetX: 0,
-        showsTypingOverlay: false,
-        veilOpacity: 0,
-        replyOffsetX: 0
-    )
+    static let settled = Self(replyOpacity: 1, replyOffsetX: 0)
 
     static func duration(reduceMotion: Bool) -> TimeInterval {
         reduceMotion ? reducedMotionDuration : fullDuration
     }
 
     static func evaluate(elapsed: TimeInterval, reduceMotion: Bool) -> Self {
-        let t = max(0, elapsed)
-        if reduceMotion {
-            guard t < reducedMotionDuration else { return .settled }
-            let progress = t / reducedMotionDuration
-            let eased = 1 - pow(1 - progress, 2)
-            return Self(
-                typingOpacity: 0,
-                typingScale: 1,
-                typingOffsetX: 0,
-                showsTypingOverlay: false,
-                veilOpacity: max(0, 1 - eased),
-                replyOffsetX: 0
-            )
-        }
-
-        if t < typingExitDuration {
-            let p = t / typingExitDuration
-            // Immediate initial pull that smoothly accelerates leftward out of the column.
-            let eased = 0.25 * p + 0.75 * p * p
-            return Self(
-                typingOpacity: max(0, 1 - eased),
-                typingScale: 1 - CGFloat(0.08 * eased),
-                typingOffsetX: -maxTypingExitOffsetX * CGFloat(eased),
-                showsTypingOverlay: true,
-                veilOpacity: 1,
-                replyOffsetX: -maxReplyOffsetX
-            )
-        }
-
-        let replyElapsed = t - typingExitDuration
-        guard replyElapsed < replyRevealDuration else { return .settled }
-        let p = replyElapsed / replyRevealDuration
-        let moveEased = 1 - pow(1 - p, 3)
-        let veilEased = 1 - pow(1 - p, 3.5)
-        return Self(
-            typingOpacity: 0,
-            typingScale: 1,
-            typingOffsetX: 0,
-            showsTypingOverlay: false,
-            veilOpacity: max(0, 1 - veilEased),
-            replyOffsetX: -maxReplyOffsetX * CGFloat(1 - moveEased)
-        )
+        let duration = duration(reduceMotion: reduceMotion)
+        guard elapsed < duration else { return .settled }
+        let remaining = pow(1 - max(0, elapsed) / duration, 3)
+        return Self(replyOpacity: 1 - 0.6 * remaining, replyOffsetX: reduceMotion ? 0 : -3 * remaining)
     }
 }
 
-/// Tracks live thinking-to-reply completion for a single transcript without replaying on history loads,
-/// reopen, pagination, or reply navigation.
 @MainActor @Observable
 final class TranscriptReplyTransition {
     struct ActiveTransition: Equatable, Sendable {
         let groupID: String
-        let token: UUID
-        let startedAt: Date
-        let typingGrouping: ChatBubbleGrouping
-        let typingTopSpacing: CGFloat
-        var typingStatus: AgentLongWaitNarration.Status? = nil
+        var token = UUID()
+        var startedAt = Date()
+    }
+
+    struct Phase: Equatable {
+        let thinkingGroupID: String?
+        let streamingGroupIDs: [String]
     }
 
     private(set) var active: ActiveTransition?
     @ObservationIgnored private var armedGroupID: String?
-    @ObservationIgnored private var armedTypingGrouping: ChatBubbleGrouping = .solo
-    @ObservationIgnored private var armedTypingTopSpacing: CGFloat = 0
-    @ObservationIgnored private var armedTypingStatus: AgentLongWaitNarration.Status?
     @ObservationIgnored private var pending: ActiveTransition?
+    @ObservationIgnored private var streamed = Set<String>()
     @ObservationIgnored private var settleTask: Task<Void, Never>?
 
-    func syncThinkingStateInBody(
-        thinkingGroupID: String?,
-        typingGrouping: ChatBubbleGrouping?,
-        typingTopSpacing: CGFloat?,
-        typingStatus: AgentLongWaitNarration.Status? = nil
-    ) {
-        guard let thinkingGroupID else { return }
-        // Only arm or refresh while no other completed group is waiting to be committed on Frame 0.
-        if armedGroupID == nil || armedGroupID == thinkingGroupID {
-            armedGroupID = thinkingGroupID
-            if let typingGrouping { armedTypingGrouping = typingGrouping }
-            if let typingTopSpacing { armedTypingTopSpacing = typingTopSpacing }
-            armedTypingStatus = typingStatus
+    // A one-character stream can finish between body and onChange. Consume its
+    // pending/armed state synchronously, without publishing changes during layout.
+    func syncInBody(_ phase: Phase) {
+        for id in phase.streamingGroupIDs { markStreamed(id) }
+        if armedGroupID == nil, let id = phase.thinkingGroupID, !streamed.contains(id) {
+            armedGroupID = id
         }
     }
 
-    /// Resolves any active or Frame-0 pending arrival transition synchronously during `body`
-    /// so newly revealed bubbles never flash un-veiled before `.onChange` runs.
+    private func markStreamed(_ id: String) {
+        guard streamed.insert(id).inserted else { return }
+        if armedGroupID == id { armedGroupID = nil }
+        if pending?.groupID == id { pending = nil }
+    }
+
     func activeTransition(
         for group: ChatResponseGroup,
         currentThinkingGroupID: String?,
         isStagingPrepend: Bool
     ) -> ActiveTransition? {
-        if let active, active.groupID == group.id {
-            return active
-        }
-        guard !isStagingPrepend,
-              !group.showsThinkingIndicator,
-              let armedGroupID,
-              armedGroupID == group.id,
-              currentThinkingGroupID != armedGroupID,
-              Self.hasReplyContent(in: group) else {
+        if group.hasStreamingReply {
+            markStreamed(group.id)
             return nil
         }
-        if let pending, pending.groupID == group.id {
-            return pending
-        }
-        let next = ActiveTransition(
-            groupID: group.id,
-            token: UUID(),
-            startedAt: Date(),
-            typingGrouping: armedTypingGrouping,
-            typingTopSpacing: armedTypingTopSpacing,
-            typingStatus: armedTypingStatus
-        )
+        guard !streamed.contains(group.id) else { return nil }
+        if let active, active.groupID == group.id { return active }
+        guard !isStagingPrepend, !group.showsThinkingIndicator,
+              armedGroupID == group.id, currentThinkingGroupID != group.id,
+              Self.hasReplyContent(in: group) else { return nil }
+        if let pending, pending.groupID == group.id { return pending }
+        let next = ActiveTransition(groupID: group.id)
         pending = next
         return next
     }
@@ -342,74 +271,40 @@ final class TranscriptReplyTransition {
     func commitIfNeeded(
         currentThinkingGroupID: String?,
         groups: [ChatResponseGroup],
-        layouts: [ChatGroupBubbleLayout],
         isStagingPrepend: Bool,
         reduceMotion: Bool
     ) {
-        if let pending {
-            self.pending = nil
-            if armedGroupID == pending.groupID {
-                armedGroupID = nil
-            }
-            if !isStagingPrepend,
-               groups.contains(where: { $0.id == pending.groupID && !$0.showsThinkingIndicator && Self.hasReplyContent(in: $0) }) {
-                start(pending, reduceMotion: reduceMotion)
-            }
-        } else if let armedGroupID, armedGroupID != currentThinkingGroupID {
-            let savedGrouping = armedTypingGrouping
-            let savedTopSpacing = armedTypingTopSpacing
-            let savedStatus = armedTypingStatus
-            self.armedGroupID = nil
-            self.armedTypingStatus = nil
-            if !isStagingPrepend,
-               let completed = groups.first(where: { $0.id == armedGroupID && !$0.showsThinkingIndicator && Self.hasReplyContent(in: $0) }) {
-                start(
-                    ActiveTransition(
-                        groupID: completed.id,
-                        token: UUID(),
-                        startedAt: Date(),
-                        typingGrouping: savedGrouping,
-                        typingTopSpacing: savedTopSpacing,
-                        typingStatus: savedStatus
-                    ),
-                    reduceMotion: reduceMotion
-                )
-            }
-        }
+        for group in groups where group.hasStreamingReply { markStreamed(group.id) }
+        if let active, streamed.contains(active.groupID) { stopActive() }
+        streamed.formIntersection(groups.map(\.id))
 
-        if let currentThinkingGroupID,
-           let index = groups.lastIndex(where: { $0.id == currentThinkingGroupID && $0.showsThinkingIndicator }) {
-            armedGroupID = currentThinkingGroupID
-            armedTypingGrouping = layouts[index].typingGrouping
-            armedTypingTopSpacing = layouts[index].typingTopSpacing
-            armedTypingStatus = groups[index].longWaitStatus
+        if let id = armedGroupID, id != currentThinkingGroupID {
+            armedGroupID = nil
+            if !isStagingPrepend, !streamed.contains(id),
+               groups.contains(where: { $0.id == id && !$0.showsThinkingIndicator && Self.hasReplyContent(in: $0) }) {
+                start(pending ?? ActiveTransition(groupID: id), reduceMotion: reduceMotion)
+            }
+            pending = nil
         }
+        if let id = currentThinkingGroupID, !streamed.contains(id) { armedGroupID = id }
     }
 
-    func resetForConversationSwitch(
-        currentThinkingGroupID: String?,
-        groups: [ChatResponseGroup],
-        layouts: [ChatGroupBubbleLayout]
-    ) {
+    func resetForConversationSwitch(_ phase: Phase) {
         cancel()
-        if let currentThinkingGroupID,
-           let index = groups.lastIndex(where: { $0.id == currentThinkingGroupID && $0.showsThinkingIndicator }) {
-            armedGroupID = currentThinkingGroupID
-            armedTypingGrouping = layouts[index].typingGrouping
-            armedTypingTopSpacing = layouts[index].typingTopSpacing
-            armedTypingStatus = groups[index].longWaitStatus
-        }
+        streamed.removeAll()
+        syncInBody(phase)
     }
 
     func cancel() {
-        settleTask?.cancel()
-        settleTask = nil
+        stopActive()
         pending = nil
         armedGroupID = nil
-        armedTypingStatus = nil
-        if active != nil {
-            active = nil
-        }
+    }
+
+    private func stopActive() {
+        settleTask?.cancel()
+        settleTask = nil
+        active = nil
     }
 
     private func start(_ transition: ActiveTransition, reduceMotion: Bool) {
@@ -433,58 +328,8 @@ final class TranscriptReplyTransition {
     }
 }
 
-/// Layer-backed AppKit solid window-background veil that composites cleanly in front of sibling
-/// `NSViewRepresentable` text views (`ChatInlineNativeText`) both on-screen and in `cacheDisplay`,
-/// without modifying `NSTextView` alpha or transform.
-private struct ReplyTransitionVeil: NSViewRepresentable {
-    let colorScheme: ColorScheme
-    let opacity: Double
-
-    func makeNSView(context: Context) -> VeilNSView {
-        let view = VeilNSView()
-        view.apply(colorScheme: colorScheme, opacity: opacity)
-        return view
-    }
-
-    func updateNSView(_ view: VeilNSView, context: Context) {
-        view.apply(colorScheme: colorScheme, opacity: opacity)
-    }
-
-    final class VeilNSView: NSView {
-        private var resolvedColor: NSColor = .clear
-
-        override var isOpaque: Bool { false }
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-        func apply(colorScheme: ColorScheme, opacity: Double) {
-            wantsLayer = true
-            clipsToBounds = true
-            layer?.masksToBounds = true
-            let clamped = CGFloat(max(0, min(1, opacity)))
-            let color = SolidWindowPalette.windowBackgroundNSColor(isDark: colorScheme == .dark)
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            alphaValue = clamped
-            layer?.backgroundColor = color.cgColor
-            CATransaction.commit()
-            if resolvedColor != color {
-                resolvedColor = color
-                needsDisplay = true
-            }
-        }
-
-        override func draw(_ dirtyRect: NSRect) {
-            let clipped = bounds.intersection(dirtyRect)
-            guard !clipped.isEmpty else { return }
-            resolvedColor.setFill()
-            clipped.fill(using: .copy)
-        }
-    }
-}
-
 private struct ReplyArrivalTransitionModifier: ViewModifier {
     let transition: TranscriptReplyTransition.ActiveTransition?
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
@@ -499,29 +344,7 @@ private struct ReplyArrivalTransitionModifier: ViewModifier {
             }
             content
                 .offset(x: frame.replyOffsetX)
-                .overlay {
-                    if frame.veilOpacity > 0.002 {
-                        ReplyTransitionVeil(colorScheme: scheme, opacity: frame.veilOpacity)
-                            .offset(x: frame.replyOffsetX)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                }
-                .overlay(alignment: .topLeading) {
-                    if let transition, frame.showsTypingOverlay {
-                        ChatTypingBubble(
-                            grouping: transition.typingGrouping,
-                            status: transition.typingStatus,
-                            animated: false
-                        )
-                        .padding(.top, transition.typingTopSpacing)
-                        .scaleEffect(frame.typingScale, anchor: .leading)
-                        .offset(x: frame.typingOffsetX)
-                        .opacity(frame.typingOpacity)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                    }
-                }
+                .opacity(frame.replyOpacity)
         }
     }
 }
