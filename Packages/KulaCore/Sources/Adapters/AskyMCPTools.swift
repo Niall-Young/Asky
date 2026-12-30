@@ -611,11 +611,16 @@ public struct WindowCaptureRoomTool: ToolAdapter {
 // MARK: - Asky Launcher Search & Control Tools
 
 public struct AskySearchTool: ToolAdapter {
+    /// On-demand capability discovery is an internal-Agent projection only; the external schema stays frozen.
+    static let capabilitiesScope = "capabilities"
+
     private let config: AskyBuiltinToolsConfig
 
     public init(_ config: AskyBuiltinToolsConfig) {
         self.config = config
     }
+
+    private static let baseScopes = ["apps", "notepad", "snippets", "quicklinks", "systemActions", "windowRooms"]
 
     public var definition: ToolDefinition {
         ToolDefinition(
@@ -627,7 +632,7 @@ public struct AskySearchTool: ToolAdapter {
                     "type": "array",
                     "items": [
                         "type": "string",
-                        "enum": ["apps", "notepad", "snippets", "quicklinks", "systemActions", "windowRooms"],
+                        "enum": .array(Self.baseScopes.map { .string($0) }),
                     ],
                 ],
                 "limit": Args.intProp,
@@ -639,7 +644,28 @@ public struct AskySearchTool: ToolAdapter {
         )
     }
 
+    public func definition(for origin: CallerOrigin) -> ToolDefinition {
+        guard case .agent = origin else { return definition }
+        var def = definition
+        def.inputSchema = Args.schema([
+            "query": Args.stringProp,
+            "scopes": [
+                "type": "array",
+                "items": [
+                    "type": "string",
+                    "enum": .array((Self.baseScopes + [Self.capabilitiesScope]).map { .string($0) }),
+                ],
+            ],
+            "limit": Args.intProp,
+        ], required: ["query"])
+        return def
+    }
+
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
+        try await execute(a, requestID: "", origin: .launcher)
+    }
+
+    public func execute(_ a: JSONValue, requestID: String, origin: CallerOrigin) async throws -> AdapterOutput {
         let query = try Args.requiredString(a, "query").trimmingCharacters(in: .whitespacesAndNewlines)
         let limit = Args.int(a["limit"], default: 20, max: 50)
         let mapping: [String: DataSourceID] = [
@@ -648,9 +674,16 @@ public struct AskySearchTool: ToolAdapter {
         ]
         let values = a["scopes"]?.arrayValue ?? []
         let requested = values.compactMap(\.stringValue)
+        let wantsCapabilities = requested.contains(Self.capabilitiesScope)
         guard (a["scopes"] == nil || a["scopes"]?.arrayValue != nil),
-              requested.count == values.count, requested.allSatisfy({ mapping[$0] != nil }) else {
+              requested.count == values.count,
+              requested.allSatisfy({ mapping[$0] != nil || $0 == Self.capabilitiesScope }) else {
             throw ToolError(.invalidArguments, "scopes")
+        }
+        if wantsCapabilities {
+            guard case .agent = origin else {
+                throw ToolError(.notExposed, CoreLocalization.text("该工具不向 AI 以外的调用方开放"))
+            }
         }
         func denial(_ scope: String) -> OpenRouteOutcome? {
             guard let source = mapping[scope] else { return .notFound }
@@ -665,10 +698,21 @@ public struct AskySearchTool: ToolAdapter {
             }
             throw ToolError(.sourceDisabled, CoreLocalization.format("数据源未启用：%@", scope))
         }
-        for scope in requested { _ = try allowed(scope) }
+        for scope in requested where scope != Self.capabilitiesScope { _ = try allowed(scope) }
 
         var results: [JSONValue] = []
         let perScopeCap = max(4, limit)
+
+        if wantsCapabilities {
+            // Discovery only: authorized domains, action summaries and required permissions.
+            // It never searches files, history or the clipboard, and it never executes anything.
+            let entries = DesktopCapabilityCatalog.search(query: query, limit: perScopeCap, config: config)
+            results += entries.map { entry in
+                var obj = entry.json.objectValue ?? [:]
+                obj["kind"] = .string("capability")
+                return .object(obj)
+            }
+        }
 
         if try allowed("apps"), let searchApps = config.searchApps {
             results += await searchApps(query, perScopeCap)
@@ -848,9 +892,23 @@ public struct AskyOpenTool: ToolAdapter {
         return built
     }
 
+    /// A route that resolves to a high-impact system action is approved one call at a time,
+    /// so a generic "open" can never hide the real write behind it.
+    public func requiresFreshApproval(_ arguments: JSONValue) async throws -> Bool {
+        guard let url = try? resolveURL(arguments), case .success(let route) = AskyURLRoute.parse(url),
+              case .command(let link) = route, link.kind == .systemAction else { return false }
+        if ToolAccess.denial(for: route.targetSource, feature: route.feature) != nil { return false }
+        return DesktopActionPolicy.requiresFreshApproval(actionID: link.id)
+    }
+
     public func preview(_ a: JSONValue) async throws -> ConfirmationPreview {
         let url = try resolveURL(a)
-        return ConfirmationPreview(target: CoreLocalization.text("打开 Asky 界面"), changes: [url])
+        var changes = [url]
+        if case .success(.command(let link)) = AskyURLRoute.parse(url), link.kind == .systemAction,
+           let action = DesktopActionPolicy.resolveAction(link.id) {
+            changes = [CoreLocalization.text(action.titleKey), CoreLocalization.text(action.detailKey), url]
+        }
+        return ConfirmationPreview(target: CoreLocalization.text("打开 Asky 界面"), changes: changes)
     }
 
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {

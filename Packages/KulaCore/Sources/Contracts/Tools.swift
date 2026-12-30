@@ -140,9 +140,13 @@ public struct ConfirmationRequest: Sendable, Hashable, Codable, Identifiable {
     public var details: String?
     public var argumentsDigest: String
     public var origin: CallerOrigin
+    /// The resolved action is high impact: it must be approved one call at a time.
+    /// Neither full access nor a session-wide approval may stand in for this prompt.
+    public var requiresFreshApproval: Bool
 
     public init(id: String = UUID().uuidString, requestID: String, tool: String, target: String,
-                changes: [String], note: String? = nil, argumentsDigest: String, origin: CallerOrigin, title: String? = nil, details: String? = nil) {
+                changes: [String], note: String? = nil, argumentsDigest: String, origin: CallerOrigin,
+                title: String? = nil, details: String? = nil, requiresFreshApproval: Bool = false) {
         self.id = id
         self.requestID = requestID
         self.tool = tool
@@ -153,6 +157,7 @@ public struct ConfirmationRequest: Sendable, Hashable, Codable, Identifiable {
         self.details = details
         self.argumentsDigest = argumentsDigest
         self.origin = origin
+        self.requiresFreshApproval = requiresFreshApproval
     }
 }
 

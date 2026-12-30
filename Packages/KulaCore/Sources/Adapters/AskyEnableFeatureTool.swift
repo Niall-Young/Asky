@@ -33,11 +33,20 @@ public struct AskyEnableFeatureTool: ToolAdapter {
         return (feature, raw)
     }
 
+    /// Enabling a feature is always a one-by-one approval, and so is anything it chains into.
+    public func requiresFreshApproval(_ arguments: JSONValue) async throws -> Bool { true }
+
     public func preview(_ a: JSONValue) async throws -> ConfirmationPreview {
         let (feature, url) = try plan(a)
         let title = url == nil ? CoreLocalization.format("开启%@", feature.title)
             : CoreLocalization.format("开启并打开%@", feature.title)
-        return ConfirmationPreview(target: feature.title, changes: [url].compactMap { $0 }, title: title)
+        var changes = [url].compactMap { $0 }
+        // Show the real chained action, so the approval covers the final effect and not just the switch.
+        if let url, case .success(.command(let link)) = AskyURLRoute.parse(url), link.kind == .systemAction,
+           let action = DesktopActionPolicy.resolveAction(link.id) {
+            changes = [CoreLocalization.text(action.titleKey), CoreLocalization.text(action.detailKey), url]
+        }
+        return ConfirmationPreview(target: feature.title, changes: changes, title: title)
     }
 
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {

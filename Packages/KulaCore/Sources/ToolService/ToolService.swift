@@ -66,6 +66,20 @@ public protocol ToolAdapter: Sendable {
     func execute(_ arguments: JSONValue) async throws -> AdapterOutput
     /// Re-reads the target after a write (or after a timeout) to confirm the real state. nil = could not verify.
     func readback(_ arguments: JSONValue, output: AdapterOutput?) async -> JSONValue?
+    /// Projected definition exposed to a caller during tool discovery (`definitions(for:)`).
+    /// Defaults to `definition`; adapters like `asky_search` can expose internal-Agent-only scopes
+    /// without altering the frozen external MCP schema.
+    func definition(for origin: CallerOrigin) -> ToolDefinition
+    /// Definition of the concrete operation these arguments resolve to.
+    /// A domain tool that mixes reads and writes decodes its action here, so exposure, subagent
+    /// limits, preview, confirmation and audit all run against the real effect.
+    func resolvedDefinition(_ arguments: JSONValue, origin: CallerOrigin) -> ToolDefinition
+    /// True when the resolved action must be approved one call at a time: neither full access nor a
+    /// session-wide approval may stand in for the ConfirmationCenter prompt.
+    ///
+    /// Runs before exposure and authorization, so implementations must stay side-effect free and
+    /// must only consult static catalogs — never user data, sources or the host.
+    func requiresFreshApproval(_ arguments: JSONValue) async throws -> Bool
 }
 
 extension ToolAdapter {
@@ -82,6 +96,9 @@ extension ToolAdapter {
         ConfirmationPreview(target: definition.summary, changes: [])
     }
     public func readback(_ arguments: JSONValue, output: AdapterOutput?) async -> JSONValue? { output?.output }
+    public func definition(for origin: CallerOrigin) -> ToolDefinition { definition }
+    public func resolvedDefinition(_ arguments: JSONValue, origin: CallerOrigin) -> ToolDefinition { definition(for: origin) }
+    public func requiresFreshApproval(_ arguments: JSONValue) async throws -> Bool { false }
 }
 
 /// Global approval mode for Asky's own AI conversations. Launcher and external MCP callers are never affected.
@@ -207,9 +224,26 @@ public actor ToolService {
     /// Tools visible to a caller under the current policy.
     public func definitions(for origin: CallerOrigin) async -> [ToolDefinition] {
         let p = policy()
-        return (adapters.values.map(\.definition) + (await capabilities.definitions()) + (await plugins.definitions())
+        let exposed = (adapters.values.map { $0.definition(for: origin) } + (await capabilities.definitions()) + (await plugins.definitions())
                 + (await externalMCP.definitions()))
-            .filter { exposureError($0, origin: origin, policy: p) == nil }
+            .filter { def in
+                guard exposureError(def, origin: origin, policy: p) == nil else { return false }
+                if def.name == DesktopToolNames.system, case .agent = origin {
+                    let actionsAllowed = !p.disabledFeatures.contains(.systemActions) && p.enabledSources.contains(.systemActions)
+                    let settingsAllowed = !p.disabledFeatures.contains(.systemSettings) && p.enabledSources.contains(.launcher)
+                    return actionsAllowed || settingsAllowed
+                }
+                return true
+            }
+        // The Agent gets one entry per capability: when a domain tool is available, the legacy
+        // fine-grained tools it supersedes are not offered in the same turn. They stay callable.
+        guard case .agent = origin else { return exposed.sorted { $0.name < $1.name } }
+        let names = Set(exposed.map(\.name))
+        return exposed
+            .filter { def in
+                guard let domain = DesktopToolNames.supersededByDomainTool[def.name] else { return true }
+                return !names.contains(domain)
+            }
             .sorted { $0.name < $1.name }
     }
 
@@ -283,8 +317,14 @@ public actor ToolService {
         guard let adapter = candidate else {
             return .failure(request.requestID, .unknownTool, CoreLocalization.format("未知工具：%@", String(describing: request.tool)))
         }
-        let def = adapter.definition
+        let def = adapter.resolvedDefinition(request.arguments, origin: request.origin)
         let backgroundRead = request.isSubagentRequest
+        let confirmScript = ScriptTool.requiresApproval(def.name)
+        // High-impact actions are approved one call at a time, whatever route reached them.
+        let adapterFreshApproval: Bool
+        do { adapterFreshApproval = try await adapter.requiresFreshApproval(request.arguments) }
+        catch { return failure(request, error) }
+        let freshApproval = confirmScript || def.name == AskyFeature.enableTool || adapterFreshApproval
         if backgroundRead && (!def.agentExposable || def.effect != .read || def.confirmation != .never
             || def.name.hasSuffix("_subtask") || def.name.hasSuffix("_subagent")
             || needsConfirmation(def, request) || ["research_subtask", "ask_user", "tool_output_read", "soul_update",
@@ -339,17 +379,17 @@ public actor ToolService {
         let confirmation = ConfirmationRequest(requestID: request.requestID, tool: def.name, target: preview.target,
                                                changes: preview.changes, note: preview.note,
                                                argumentsDigest: request.argumentsDigest, origin: request.origin,
-                                               title: preview.title, details: preview.details)
+                                               title: preview.title, details: preview.details,
+                                               requiresFreshApproval: freshApproval)
 
         // Full access only applies to Asky's own AI conversations, never Launcher or external MCP callers.
         let fullAccess: Bool
         if case .agent = request.origin { fullAccess = p.approvalMode == .fullAccess } else { fullAccess = false }
 
-        let sessionKey = Self.sessionApprovalKey(for: def, origin: request.origin)
+        // A fresh approval may never be satisfied by a session-wide approval recorded earlier.
+        let sessionKey = freshApproval ? nil : Self.sessionApprovalKey(for: def, origin: request.origin)
         let alreadyApprovedForSession = sessionKey.map { sessionApprovedTools.contains($0) } ?? false
 
-        let confirmScript = ScriptTool.requiresApproval(def.name)
-        let freshApproval = confirmScript || def.name == AskyFeature.enableTool
         let requiresMemoryRequest = def.source == .memory && def.effect == .write
         if !freshApproval && def.confirmation != .never && request.intent == .aiSuggested &&
             (requiresMemoryRequest || (!fullAccess && !alreadyApprovedForSession)) {
@@ -380,15 +420,15 @@ public actor ToolService {
         }
         if def.name == AskyFeature.enableTool {
             return await ToolAccess.$approvedFeatureRequest.withValue(request) {
-                await runWrite(adapter, request)
+                await runWrite(adapter, request, definition: def)
             }
         }
         if confirmScript {
             return await ScriptTool.$approvedPreview.withValue(preview) {
-                await runWrite(adapter, request)
+                await runWrite(adapter, request, definition: def)
             }
         }
-        return await runWrite(adapter, request)
+        return await runWrite(adapter, request, definition: def)
     }
 
     private nonisolated static func sessionApprovalKey(for def: ToolDefinition, origin: CallerOrigin) -> SessionApprovalKey? {
@@ -467,7 +507,12 @@ public actor ToolService {
                 try await adapter.execute(request.arguments, requestID: request.requestID, origin: request.origin)
             }
             try Task.checkCancellation()
-            let result = ExecutionResult(requestID: request.requestID, status: .completed, targets: out.targets, output: out.output)
+            let result = ExecutionResult(
+                requestID: request.requestID,
+                status: out.routeOutcome?.executionStatus ?? .completed,
+                targets: out.targets,
+                output: out.output
+            )
             if request.tool == "web_search" || request.tool == "web_read_page" {
                 ChatLinkService.shared.seed(fromTool: request.tool, output: out.output)
                 if !request.isSubagentRequest, let compactOutput = Self.compactWebPreviewOutput(tool: request.tool, output: out.output) {
@@ -528,17 +573,17 @@ public actor ToolService {
         return created
     }
 
-    private func runWrite(_ adapter: any ToolAdapter, _ request: ActionRequest) async -> ExecutionResult {
-        let lock = writeLock(for: adapter.definition)
+    private func runWrite(_ adapter: any ToolAdapter, _ request: ActionRequest, definition def: ToolDefinition) async -> ExecutionResult {
+        let lock = writeLock(for: def)
         await lock.lock()
-        let result = await runWriteLocked(adapter, request)
+        let result = await runWriteLocked(adapter, request, definition: def)
         await lock.unlock()
         return result
     }
 
-    private func runWriteLocked(_ adapter: any ToolAdapter, _ request: ActionRequest) async -> ExecutionResult {
+    private func runWriteLocked(_ adapter: any ToolAdapter, _ request: ActionRequest, definition def: ToolDefinition) async -> ExecutionResult {
         if Task.isCancelled { return failure(request, CancellationError()) }
-        if let error = exposureError(adapter.definition, origin: request.origin, policy: policy()) {
+        if let error = exposureError(def, origin: request.origin, policy: policy()) {
             return record(request, .failure(request.requestID, error.code, error.message, status: .rejected))
         }
         // Only explicitly idempotent adapters may reuse a result, after confirmation and
@@ -601,6 +646,12 @@ public actor ToolService {
         if def.name == FileCreateTool.toolName {
             if case .agent = origin { return nil }
             return ToolError(.notExposed, CoreLocalization.text("生成文件仅向应用内 Agent 开放"))
+        }
+        // Desktop domain projections are internal-Agent only; external MCP keeps the approved legacy tools.
+        if DesktopToolNames.agentOnly.contains(def.name) {
+            guard case .agent = origin else {
+                return ToolError(.notExposed, CoreLocalization.text("该工具不向 AI 以外的调用方开放"))
+            }
         }
         if def.name == "history_search" || def.name == "history_read" {
             if case .agent = origin { return nil }

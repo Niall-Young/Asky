@@ -224,8 +224,122 @@ private enum LauncherDeepLinkRegression {
             try check(command != nil, id)
             try check(await dispatcher.resolve(.init(.command, id, query: "ignored")) == nil, id)
         }
+        try await verifyBatchADesktopFoundation(app, call: call)
         try check(presented == 2 && !window.isVisible && Keychain.systemOperationCount == 0, "isolation")
         print("PASS feature gates, inline approval, persistence, offscreen presentation and zero system Keychain operations")
+    }
+
+    private static func verifyBatchADesktopFoundation(
+        _ app: AppModel,
+        call: @escaping (String, JSONValue) async -> ExecutionResult
+    ) async throws {
+        // 1. All 54 System Settings panes via asky_system(action: "listSettings")
+        app.preferences.systemSettingsEnabled = true
+        app.preferences.disabledSystemSettings = []
+        let settingsList = await call(DesktopToolNames.system, ["action": "listSettings"])
+        try check(settingsList.status == .completed, "listSettings status")
+        try check(settingsList.output?["total"] == .number(54), "listSettings total")
+        try check(settingsList.output?["items"]?.arrayValue?.count == 54, "listSettings count")
+
+        // 2. Real AppPreferencesBridge: describe, set with freshApproval, readback, conflict, invalid value, reset
+        app.settings.enabledSources.insert(.askySettings)
+        let described = await call(DesktopToolNames.preferences, ["action": "describe"])
+        try check(described.status == .completed, "preferences describe")
+        let describedItems = described.output?["items"]?.arrayValue ?? []
+        try check(describedItems.count == 7, "7 whitelisted preferences")
+        let initialRev = try checkNonNil(describedItems.first?["revision"]?.stringValue, "initial revision")
+
+        let setTask = Task {
+            await call(DesktopToolNames.preferences, [
+                "action": "set",
+                "key": "brandColor",
+                "value": "blue",
+                "expectedRevision": .string(initialRev),
+            ])
+        }
+        defer { setTask.cancel() }
+        for _ in 0..<200 where app.confirmations.queue.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        guard let prefPending = app.confirmations.queue.first else { throw CocoaError(.coderValueNotFound) }
+        try check(prefPending.request.requiresFreshApproval, "preference write requiresFreshApproval")
+        try check(!ConfirmationCenter.allowsSessionApproval(for: prefPending.request), "preference write no session approval")
+        app.confirmations.resolve(prefPending.id, decision: .approved)
+        let setRes = await setTask.value
+        try check(setRes.status == .completed, "brandColor set completed")
+        try check(setRes.output?["persisted"] == true && setRes.output?["applied"] == true, "brandColor readback")
+        try check(app.preferences.brandColor == "blue" && BrandTheme.shared.color == .blue, "brandColor live")
+
+        // Stale revision must conflict with zero side effects (no mutation after approval).
+        let conflictTask = Task {
+            await call(DesktopToolNames.preferences, [
+                "action": "set",
+                "key": "liquidGlass",
+                "value": false,
+                "expectedRevision": .string(initialRev),
+            ])
+        }
+        defer { conflictTask.cancel() }
+        for _ in 0..<200 where app.confirmations.queue.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        if let conflictPending = app.confirmations.queue.first {
+            app.confirmations.resolve(conflictPending.id, decision: .approved)
+        }
+        let conflictRes = await conflictTask.value
+        try check(conflictRes.error?.code == .conflict, "stale expectedRevision rejected")
+        try check(app.preferences.liquidGlass == true, "liquidGlass unchanged on conflict")
+
+        // Invalid value and non-whitelisted key rejected before confirmation.
+        let badTZ = await call(DesktopToolNames.preferences, ["action": "set", "key": "defaultTimeZoneIdentifier", "value": "Mars/Olympus"])
+        try check(badTZ.error?.code == .invalidArguments || badTZ.status == .failed, "invalid timezone rejected")
+
+        // Reset brandColor back to default ("purple").
+        let currentRev = try checkNonNil(setRes.output?["revision"]?.stringValue, "updated revision")
+        let resetTask = Task {
+            await call(DesktopToolNames.preferences, [
+                "action": "reset",
+                "key": "brandColor",
+                "expectedRevision": .string(currentRev),
+            ])
+        }
+        defer { resetTask.cancel() }
+        for _ in 0..<200 where app.confirmations.queue.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        guard let resetPending = app.confirmations.queue.first else { throw CocoaError(.coderValueNotFound) }
+        app.confirmations.resolve(resetPending.id, decision: .approved)
+        let resetRes = await resetTask.value
+        try check(resetRes.status == .completed && app.preferences.brandColor == BrandColor.purple.rawValue, "brandColor reset")
+
+        // 3. ConfirmationCenter sibling session approval must NEVER auto-approve a queued requiresFreshApproval item.
+        let normalReq = ConfirmationRequest(
+            requestID: "normal-sys",
+            tool: DesktopToolNames.system,
+            target: "深色模式",
+            changes: ["切换外观"],
+            argumentsDigest: "a",
+            origin: .agent(sessionID: "sibling-test"),
+            requiresFreshApproval: false
+        )
+        let highImpactReq = ConfirmationRequest(
+            requestID: "high-sys",
+            tool: DesktopToolNames.system,
+            target: "清倒废纸篓",
+            changes: ["清空废纸篓"],
+            argumentsDigest: "b",
+            origin: .agent(sessionID: "sibling-test"),
+            requiresFreshApproval: true
+        )
+        let t1 = Task { await app.confirmations.present(normalReq) }
+        let t2 = Task { await app.confirmations.present(highImpactReq) }
+        defer { t1.cancel(); t2.cancel() }
+        for _ in 0..<200 where app.confirmations.queue.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        try check(app.confirmations.queue.count == 2, "two queued requests")
+        app.confirmations.resolve(normalReq.id, decision: .approvedForSession)
+        try check(await t1.value == .approvedForSession, "normal approvedForSession")
+        try check(app.confirmations.queue.contains { $0.id == highImpactReq.id }, "highImpact still pending after sibling session approval")
+        app.confirmations.resolve(highImpactReq.id, decision: .rejected)
+        try check(await t2.value == .rejected, "highImpact independently rejected")
+    }
+
+    private static func checkNonNil<T>(_ value: T?, _ message: String, line: Int = #line) throws -> T {
+        guard let value else { throw NSError(domain: "\(message) line \(line)", code: line) }
+        return value
     }
 
     static func catalog(_ app: AppModel) async throws {

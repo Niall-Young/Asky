@@ -38,7 +38,7 @@ final class ConfirmationCenter {
     }
 
     static func allowsSessionApproval(for request: ConfirmationRequest) -> Bool {
-        isInlineAgentRequest(request) && request.tool != AskyFeature.enableTool
+        isInlineAgentRequest(request) && !request.requiresFreshApproval && request.tool != AskyFeature.enableTool
             && !ScriptTool.requiresApproval(request.tool) && request.tool != AICapabilityManager.skillRunToolName && !isDeleteTool(request.tool)
     }
 
@@ -59,7 +59,9 @@ final class ConfirmationCenter {
             "snippets_delete": "删除文本片段",
             "notepad_delete": "删除笔记",
             "quicklinks_delete": "删除快速链接",
-            "system_actions_confirm_run": "执行系统操作"
+            "system_actions_confirm_run": "执行系统操作",
+            DesktopToolNames.system: "执行系统操作",
+            DesktopToolNames.preferences: "修改 Asky 偏好"
         ]
         return ChatCardTitle.normalizePlain(request.title ?? NSLocalizedString(titles[request.tool] ?? "执行这项操作", comment: ""))
     }
@@ -78,6 +80,7 @@ final class ConfirmationCenter {
         case let n where n.hasPrefix("clipboard_"): return .clipboard
         case let n where n.hasPrefix("quicklinks_"): return .quicklinks
         case let n where n.hasPrefix("window_"): return .windowManagement
+        case DesktopToolNames.system: return .systemActions
         case let n where n.hasPrefix("system_actions_"): return .systemActions
         case let n where n.hasPrefix("notepad_"): return .notepad
         case let n where n.hasPrefix("memory_"): return .memory
@@ -86,7 +89,7 @@ final class ConfirmationCenter {
         case let n where n.hasPrefix("cli_"): return .terminal
         case let n where n.hasPrefix("mcp_"), let n where n.hasPrefix("plugin_"): return .plugins
         case "web_search", "web_read_page": return .web
-        case "asky_inspect_settings", "asky_status", "calculator_evaluate": return .askySettings
+        case "asky_inspect_settings", "asky_status", "calculator_evaluate", DesktopToolNames.preferences: return .askySettings
         case "asky_open", "asky_search", AskyFeature.enableTool: return .launcher
         case "asky_open_chat", "history_list": return .conversations
         default: return nil
@@ -133,7 +136,7 @@ final class ConfirmationCenter {
                 if case .agent(let otherSessionID) = item.request.origin,
                    otherSessionID == sessionID,
                    item.request.tool == resolved.request.tool,
-                   !Self.isDeleteTool(item.request.tool) {
+                   Self.allowsSessionApproval(for: item.request) {
                     siblingMatches.append(item)
                 } else {
                     remaining.append(item)

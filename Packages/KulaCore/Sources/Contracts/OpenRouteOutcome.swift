@@ -108,6 +108,9 @@ public enum OpenRouteOutcome: Sendable, Hashable {
             status = "permissionDenied"
             tab = "permissions"
             result["permission"] = .string(permission)
+            // A missing macOS grant is never a disabled module: say so explicitly and point at the pane.
+            result["opened"] = .bool(false)
+            result["retryableAfterGrant"] = .bool(true)
         }
         result["status"] = .string(status)
         if let tab { result["settingsURL"] = .string("asky://settings/" + tab) }

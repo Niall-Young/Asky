@@ -1850,3 +1850,4 @@
 "%@ %d 项" = "%@ (%d)";
 "跳过 %d 项冲突" = "%d conflits ignorés";
 "已从 Raycast 导入 %@" = "Import depuis Raycast (%@)";
+"修改 Asky 偏好" = "Modifier la préférence Asky";
