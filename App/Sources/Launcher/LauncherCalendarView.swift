@@ -31,7 +31,7 @@ struct LauncherCalendarView: View {
                 await model.submitCalendar(request, for: form.command,
                                            bypassSearchCommandDisable: form.draftSubmission != nil)
             }
-            if !Task.isCancelled, form.events.count < 10 { form.requestPage(.later) }
+            if !Task.isCancelled, form.schedule.count < 10 { form.requestPage(.later) }
         }
         .task(id: form.pageRequest) {
             guard enabled, let request = form.pageRequest else { return }
@@ -172,6 +172,6 @@ struct LauncherCalendarBrowser<Retry: View>: View {
                                        optionIdentifier: "calendar-filter-option", symbol: "calendar")
             }
         }
-        .onChange(of: form.selectedEvent?.id) { _, _ in model.closeActionsMenu() }
+        .onChange(of: form.selectedRow?.id) { _, _ in model.closeActionsMenu() }
     }
 }

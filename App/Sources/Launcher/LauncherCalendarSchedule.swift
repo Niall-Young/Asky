@@ -5,14 +5,14 @@ struct LauncherCalendarSchedule: View {
     let model: LauncherModel
     @Bindable var form: LauncherCalendar
     let now: Date
-    @State private var hovered: String?
-    @State private var pointerSelection: String?
+    @State private var hovered: CalendarScheduleRow.ID?
+    @State private var pointerSelection: CalendarScheduleRow.ID?
     @State private var leftTop = false
     @Environment(\.colorScheme) private var scheme
     private let calendar = Calendar.current
 
     var body: some View {
-        let events = form.events
+        let rows = form.schedule
         let next = form.nextEvent(at: now)
         ScrollViewReader { proxy in
             LauncherScrollView(footerHeight: LauncherLayout.actionBarHeight, origin: "calendar-origin") {
@@ -21,16 +21,16 @@ struct LauncherCalendarSchedule: View {
                         nextUp(next)
                     }
                     CalendarPageButton(form: form, direction: .earlier)
-                    ForEach(Array(events.enumerated()), id: \.element.id) { index, event in
-                        let group = section(event)
-                        if index == 0 || section(events[index - 1]) != group {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, item in
+                        let group = section(item.day)
+                        if index == 0 || section(rows[index - 1].day) != group {
                             DSLauncherSectionHeader(
                                 title: group,
                                 isFirst: index == 0 && next == nil && !form.hasPage(.earlier),
                                 detail: group == L10n.text("今天") ? shortDate(now) : nil
                             )
                         }
-                        row(event, index: index).id(event.id)
+                        row(item, index: index).id(item.id)
                     }
                     CalendarPageButton(form: form, direction: .later)
                 }
@@ -48,16 +48,16 @@ struct LauncherCalendarSchedule: View {
                 .padding(.horizontal, LauncherLayout.listHorizontalPadding)
                 .padding(.bottom, LauncherLayout.listBottomPadding + LauncherLayout.actionBarHeight)
             }
-            .onChange(of: form.selectedEvent?.id, initial: true) { _, id in
+            .onChange(of: form.selectedRow?.id, initial: true) { _, id in
                 let fromPointer = pointerSelection == id && id != nil
                 pointerSelection = nil
                 if fromPointer { return }
                 if form.selection == 0 { proxy.scrollTo("calendar-origin", anchor: .top) }
                 else if let id { proxy.scrollTo(id, anchor: .center) }
             }
-            .onChange(of: events.first?.id) { old, _ in
+            .onChange(of: rows.first?.id) { old, _ in
                 // Prepending history must keep the previous boundary in view.
-                if let old, events.contains(where: { $0.id == old }) {
+                if let old, rows.contains(where: { $0.id == old }) {
                     proxy.scrollTo(old, anchor: .center)
                 }
             }
@@ -71,8 +71,6 @@ struct LauncherCalendarSchedule: View {
     private func nextUp(_ event: LauncherCalendarEvent) -> some View {
         HStack(alignment: .center, spacing: 24) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(L10n.text("下一项"))
-                    .font(.system(size: 12, weight: .medium)).foregroundStyle(ThemeColor.kTextSubtle)
                 Text(event.title)
                     .font(.system(size: 18, weight: .semibold)).lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -105,8 +103,7 @@ struct LauncherCalendarSchedule: View {
         .help(event.details)
     }
 
-    private func section(_ event: LauncherCalendarEvent) -> String {
-        let day = max(event.start, calendar.startOfDay(for: now))
+    private func section(_ day: Date) -> String {
         if calendar.isDate(day, inSameDayAs: now) { return L10n.text("今天") }
         if day > now, calendar.isDate(day, equalTo: now, toGranularity: .weekOfYear) {
             return L10n.text("本周")
@@ -124,14 +121,15 @@ struct LauncherCalendarSchedule: View {
         date.formatted(date: .omitted, time: .shortened)
     }
 
-    private func when(_ event: LauncherCalendarEvent) -> Text {
-        let last = event.allDay ? event.end.addingTimeInterval(-1) : event.end
-        let today = calendar.isDate(event.start, inSameDayAs: now)
-        if event.allDay {
-            if !calendar.isDate(event.start, inSameDayAs: last) {
-                return Text(shortDate(event.start) + " – " + shortDate(last))
-            }
-            return Text(today ? L10n.text("全天") : event.start.formatted(.dateTime.weekday().day().month()))
+    private func when(_ item: CalendarScheduleRow) -> Text {
+        let event = item.event
+        let last = event.end
+        let today = calendar.isDate(item.day, inSameDayAs: now)
+        if event.allDay || item.span == .middle {
+            return Text(today ? L10n.text("全天") : item.day.formatted(.dateTime.weekday().day().month()))
+        }
+        if item.span == .end {
+            return Text(shortDate(item.day) + " – " + clock(last))
         }
         if today && calendar.isDate(last, inSameDayAs: now) {
             let end = Text(" – " + clock(last)).foregroundColor(ThemeColor.kTextSubtle.color(for: scheme))
@@ -140,18 +138,18 @@ struct LauncherCalendarSchedule: View {
         return Text(shortDate(event.start) + " " + clock(event.start))
     }
 
-    private func row(_ event: LauncherCalendarEvent, index: Int) -> some View {
+    private func row(_ item: CalendarScheduleRow, index: Int) -> some View {
+        let event = item.event
         let selected = form.selection == index
         let color = tint(event)
         return HStack(spacing: LauncherLayout.iconSpacing) {
-            Circle().fill(color.opacity(0.18)).overlay(Circle().strokeBorder(color, lineWidth: 1.5))
-                .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
+            CalendarDayMarker(span: item.span, color: color)
                 .accessibilityLabel(event.calendar)
-            when(event).monospacedDigit().minimumScaleFactor(0.8)
+            when(item).monospacedDigit().minimumScaleFactor(0.8)
                 .frame(width: 128, alignment: .leading)
             Text(event.title).frame(maxWidth: .infinity, alignment: .leading)
             if event.recurring {
-                Image(mingCute: "arrow.clockwise", size: 16).foregroundStyle(ThemeColor.kIconSubtle)
+                Image(mingCute: "repeat", size: 18).foregroundStyle(ThemeColor.kIconSubtle)
             }
         }
         .font(LauncherTypography.rowTitle)
@@ -159,20 +157,20 @@ struct LauncherCalendarSchedule: View {
         .opacity(event.hasEnded(at: now) ? 0.5 : 1)
         .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
         .frame(height: LauncherLayout.rowHeight)
-        .background { DSLauncherSelectionBackground(selected: selected, hovered: hovered == event.id) }
+        .background { DSLauncherSelectionBackground(selected: selected, hovered: hovered == item.id) }
         .contentShape(Rectangle())
         .onHover { inside in
-            if inside { hovered = event.id } else if hovered == event.id { hovered = nil }
+            if inside { hovered = item.id } else if hovered == item.id { hovered = nil }
         }
         .onTapGesture {
             if form.selection != index {
-                pointerSelection = event.id
+                pointerSelection = item.id
                 form.selection = index
             }
         }
         .simultaneousGesture(TapGesture(count: 2).onEnded {
             if form.selection != index {
-                pointerSelection = event.id
+                pointerSelection = item.id
                 form.selection = index
             }
             model.performCalendarOperation(.open)
@@ -182,6 +180,24 @@ struct LauncherCalendarSchedule: View {
         .accessibilityLabel(event.details)
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : [.isButton])
         .accessibilityAction { form.selection = index }
+    }
+}
+
+struct CalendarDayMarker: View {
+    let span: CalendarScheduleRow.Span
+    let color: Color
+
+    var body: some View {
+        let size = LauncherLayout.rowIconSize
+        let arc = Circle().inset(by: 0.75).trim(from: 0.22, to: 0.78)
+            .stroke(color.opacity(0.45), lineWidth: 1.5)
+        ZStack {
+            if span == .middle || span == .end { arc.offset(x: -4) }
+            if span == .middle || span == .start { arc.rotationEffect(.degrees(180)).offset(x: 4) }
+            Circle().fill(color.opacity(0.18))
+            Circle().strokeBorder(color, lineWidth: 1.5)
+        }
+        .frame(width: size, height: size)
     }
 }
 

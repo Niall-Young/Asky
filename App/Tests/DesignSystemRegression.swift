@@ -1353,11 +1353,11 @@ enum DesignSystemRegression {
     }
 
     private static func launcherListGeometry(_ scheme: ColorScheme) {
-        check(LauncherLayout.inputHeight == 56 && LauncherLayout.rowHeight == 38 &&
+        check(LauncherLayout.inputHeight == 64 && LauncherLayout.rowHeight == 40 &&
               LauncherLayout.rowSpacing == 0 && LauncherLayout.rowCornerRadius == 8, "Launcher bar and row")
         check(LauncherLayout.rowIconSize == 20 && LauncherLayout.searchIconSize == 20 &&
               LauncherLayout.iconSpacing == 10 && DSLauncherSizing.contentRailInset == 18, "Launcher rail")
-        check(DSLauncherSizing.firstSectionTopGap == 10 && DSLauncherSizing.sectionTopGap == 11 &&
+        check(DSLauncherSizing.firstSectionTopGap == 6 && DSLauncherSizing.sectionTopGap == 16 &&
               DSLauncherSizing.sectionToFirstRowGap == 5 && DSLauncherType.section.size == 12, "Launcher sections")
 
         // Subtract the glyph's own side bearing so the check measures the text origin.
@@ -1379,7 +1379,7 @@ enum DesignSystemRegression {
             let right = (0..<row.pixelsWide).last { x in
                 (row.colorAt(x: x, y: row.pixelsHigh / 2)?.alphaComponent ?? 0) > 0.04
             } ?? -1
-            check(rowIconLeft == 36 && row.pixelsWide - right - 1 == 36 && row.pixelsHigh == 76,
+            check(rowIconLeft == 36 && row.pixelsWide - right - 1 == 36 && row.pixelsHigh == 80,
                   "Launcher row edges and height at 2x \(scheme) \(width)")
             for first in [true, false] {
                 let header = bitmap(DSLauncherSectionHeader(title: title, isFirst: first)
@@ -1388,10 +1388,14 @@ enum DesignSystemRegression {
                     (0..<180).contains { x in (header.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.2 }
                 }
                 let bottom = header.pixelsHigh - (inkRows.last ?? -1) - 1
-                check((first ? 16...24 : 20...24).contains(inkRows.first ?? -1) && (8...12).contains(bottom),
+                check((first ? 11...13 : 28...32).contains(inkRows.first ?? -1) && (8...12).contains(bottom),
                       "Launcher section visible gaps at 2x \(scheme) \(width)")
+                if first, let top = inkRows.first, let last = inkRows.last {
+                    let midY = LauncherLayout.inputHeight + CGFloat(top + last + 1) / 4
+                    check((75...76).contains(midY), "First section ink center \(midY)")
+                }
                 let sectionHeaderLeft = firstInk(header) - firstInk(label)
-                check(sectionHeaderLeft == rowIconLeft && header.pixelsHigh == (first ? 54 : 56),
+                check(sectionHeaderLeft == rowIconLeft && header.pixelsHigh == (first ? 46 : 66),
                       "Launcher section at 2x \(scheme) \(width) delta=\(sectionHeaderLeft - rowIconLeft)")
             }
         }

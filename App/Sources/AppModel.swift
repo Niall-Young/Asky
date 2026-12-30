@@ -136,6 +136,10 @@ final class AppModel {
     var commandCoordinator: CommandCoordinator { CommandCoordinator(app: self) }
 
     func searchCommandDestination(_ id: String) -> SettingsDestination {
+        Self.commandDestination(id)
+    }
+
+    static func commandDestination(_ id: String) -> SettingsDestination {
         if Self.quicklinkCommandIDs.contains(id) {
             return .commands(tab: .quicklinks, editCommandID: id)
         }

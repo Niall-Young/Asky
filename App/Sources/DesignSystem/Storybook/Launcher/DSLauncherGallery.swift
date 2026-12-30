@@ -27,12 +27,12 @@ final class DSLauncherSamples {
     var actionQuery = ""
     var actionIndex = 0
 
-    struct Command: Identifiable {
+    @MainActor struct Command: Identifiable {
         let title: String
-        let subtitle: String
+        var subtitle: String { ResultRow.commandModule(kind)?.title ?? "" }
         let kind: String
         let alias: String
-        var id: String { kind }
+        nonisolated var id: String { kind }
         var result: SearchResult {
             SearchResult(source: .keyword, target: TargetRef(kind: "search-command", identifier: kind),
                          title: title, subtitle: subtitle, actions: [.open])
@@ -40,13 +40,13 @@ final class DSLauncherSamples {
     }
 
     static let commands: [Command] = [
-        .init(title: "搜索文件", subtitle: "文件与文件夹", kind: "files", alias: "ff"),
-        .init(title: "搜索日历", subtitle: "日程", kind: "calendar-search", alias: "cal"),
-        .init(title: "搜索联系人", subtitle: "通讯录", kind: "contacts", alias: "people"),
-        .init(title: "搜索备忘录", subtitle: "笔记", kind: "notepad-search", alias: "notes"),
-        .init(title: "搜索浏览器历史记录", subtitle: "浏览器", kind: "browserHistory", alias: "web"),
-        .init(title: "搜索文本片段", subtitle: "文本片段", kind: "snippets", alias: "snip"),
-        .init(title: "搜索脚本命令", subtitle: "脚本", kind: "script-search", alias: "run")
+        .init(title: "搜索文件", kind: "files", alias: "ff"),
+        .init(title: "搜索日历", kind: "calendar-search", alias: "cal"),
+        .init(title: "搜索联系人", kind: "contacts", alias: "people"),
+        .init(title: "搜索备忘录", kind: "notepad-search", alias: "notes"),
+        .init(title: "搜索浏览器历史记录", kind: "browserHistory", alias: "web"),
+        .init(title: "搜索文本片段", kind: "snippets", alias: "snip"),
+        .init(title: "搜索脚本命令", kind: "script-search", alias: "run")
     ]
 
     var results: [Command] {

@@ -3,8 +3,8 @@ import Theme
 
 enum DSLauncherSizing {
     static let width = WindowMetrics.launcherWidth
-    static let expanded: CGFloat = 480, search: CGFloat = 56, footer: CGFloat = 56
-    static let row: CGFloat = 38, icon = LauncherIconTile.size
+    static let expanded: CGFloat = 480, search: CGFloat = 64, footer: CGFloat = 56
+    static let row: CGFloat = 40, icon = LauncherIconTile.size
     static let rowSpacing = DSSpacing.none
     static let rowHighlightOuterInset = GlassWindowLayout.edgeInset
     static let rowInnerHorizontalPadding: CGFloat = 10
@@ -12,8 +12,8 @@ enum DSLauncherSizing {
     // The section font already carries half the line leading on each side.
     static let sectionType = DSTypography.Token.sectionHeader
     static let sectionHalfLeading = (sectionType.lineHeight - sectionType.fontSize) / 2
-    static let firstSectionTopGap: CGFloat = 10
-    static let sectionTopGap: CGFloat = 11
+    static let firstSectionTopGap: CGFloat = 6
+    static let sectionTopGap: CGFloat = 16
     static let sectionToFirstRowGap: CGFloat = 5
     static let section = sectionTopGap + sectionType.fontSize + sectionToFirstRowGap
     static let aliasInset: CGFloat = 5

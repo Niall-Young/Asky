@@ -23,6 +23,7 @@ enum LauncherCommandArtworkRegression {
         let size: CGFloat = 22 // Native SVG canvas, independent of the display size.
         precondition(mark.isTemplate && mark.size == NSSize(width: size, height: size))
         verifySettingsSidebar()
+        verifyCommandModules()
         try verifySettingsPageArtwork()
         var kinds = AppModel.searchCommands.map { Kind.searchCommand($0.0) }
         precondition(Snippet.listGlyph == "news" && ScriptLauncherDomain.listGlyph == "brackets-angle")
@@ -267,6 +268,43 @@ enum LauncherCommandArtworkRegression {
             try dumpRowPreview(to: URL(filePath: CommandLine.arguments[dumpFlag + 1]))
         }
         print("Verified \(names.count) command icons, \(sources.count) command sources, \(nativeIcons.count) native sources and custom window artwork at 1x and 2x in both appearances")
+    }
+
+    private static func verifyCommandModules() {
+        let groups: [SettingsTab: [String]] = [
+            .agent: ["ai", "newChat"], .apps: ["applications"], .commands: ["menuItems"],
+            .search: ["files"], .chrome: ["tabs", "bookmark", "browserHistory", "link"],
+            .clipboard: ["clipboard"], .windows: ["windows", "windowManagement", "windowPreviousDisplay", "windowNextDisplay"],
+            .systemActions: ["systemActions"], .systemSettings: ["systemSettings"], .extensions: ["plugins"],
+            .quicklinks: AppModel.quicklinkCommandIDs, .scriptCommands: AppModel.scriptCommandIDs,
+            .shortcutAliases: ["shortcuts"], .screenshot: ScreenshotCommand.allCommandIDs,
+            .colorPicker: ["colorPicker", "colorHistory"], .calculator: ["calculator", "conversion", "currency", "calculatorHistory"],
+            .calendar: CalendarCommand.allCases.map(\.rawValue), .notepad: NotepadCommand.allCases.map(\.rawValue),
+            .contacts: ContactsCommand.allCases.map(\.rawValue), .snippets: SnippetCommand.allCases.map(\.rawValue)
+        ]
+        precondition(Set(groups.values.joined()) == Set(AppModel.searchCommands.map { $0.0 }))
+        for (tab, ids) in groups {
+            precondition(SettingsTab.allCases.contains(tab) && !tab.title.isEmpty)
+            for id in ids { precondition(ResultRow.commandModule(id) == tab, id) }
+        }
+        for site in KeywordCommand.builtIn {
+            for kind in ["url", "keyword-match"] {
+                let target = TargetRef(kind: kind, identifier: site.url(for: kind == "url" ? "orca" : "")!.absoluteString)
+                let result = SearchResult(source: .keyword, target: target, title: site.name, actions: [])
+                precondition(ResultRow(result: result, selected: false, keyword: site.keyword).commandModule == .chrome)
+            }
+        }
+        let special: [String: SettingsTab] = [
+            LauncherModel.fileSearchKind: .search, "tab-search": .chrome, LauncherModel.bookmarkSearchKind: .chrome,
+            LauncherModel.browserHistorySearchKind: .chrome, "quick-action": .quickActions, "window-command": .windows,
+            "system-action": .systemActions, SystemSettingsLauncherDomain.resultKind: .systemSettings,
+            SettingsPageCommands.resultKind: .settingsPages, "terminal-command": .terminal, "ai": .agent
+        ]
+        for (kind, tab) in special {
+            let result = SearchResult(source: .keyword, target: .init(kind: kind, identifier: "test"), title: "Test", actions: [])
+            precondition(ResultRow(result: result, selected: false, keyword: nil).commandModule == tab, kind)
+        }
+        print("Launcher modules: \(AppModel.searchCommands.count) commands, \(KeywordCommand.builtIn.count) websites, \(special.count) direct kinds")
     }
 
     private static func verifySettingsSidebar() {
@@ -610,7 +648,7 @@ enum LauncherCommandArtworkRegression {
     }
 
     private static func verifyCommandTagsAndMetadata(_ scheme: ColorScheme) {
-        precondition(LauncherLayout.rowHeight == 38 && LauncherLayout.sectionHeaderHeight == 28,
+        precondition(LauncherLayout.rowHeight == 40 && LauncherLayout.sectionHeaderHeight == 33,
                      "Expected upgraded Launcher row and section header geometry")
         precondition(LauncherTypography.rowTitleSize > LauncherTypography.rowSubtitleSize
                      && LauncherTypography.rowSubtitleSize == 13 && LauncherTypography.rowTagSize == 13
@@ -637,7 +675,7 @@ enum LauncherCommandArtworkRegression {
         let selectedTagPixels = pixels(LauncherCommandTag(text: "go", emphasized: true), scheme, 2)
         precondition(selectedTagPixels != normalTagPixels, "Selected LauncherCommandTag should lift its fill")
 
-        // Website search rows show clean host metadata and filled command tag.
+        // Website search rows show the Browser Search module and filled command tag.
         let google = SearchResult(source: .keyword, target: .init(kind: "url", identifier: "https://www.google.com/search?q=orca"),
                                   title: "Google 搜索", actions: [])
         let googleWithTag = ResultRow(result: google, selected: false, keyword: "go", commandTag: "go")

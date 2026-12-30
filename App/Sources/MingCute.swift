@@ -29,6 +29,7 @@ enum MingCute {
         "trash": "MingCute-delete_2",
         "delete-3": "MingCute-delete_3",
         "arrow.clockwise": "MingCute-refresh_1",
+        "repeat": "MingCute-repeat",
         "arrow.counterclockwise": "MingCute-custom-reset",
         "corner-up-left": "MingCute-corner_up_left",
         "corner-up-right": "MingCute-corner_up_right",
