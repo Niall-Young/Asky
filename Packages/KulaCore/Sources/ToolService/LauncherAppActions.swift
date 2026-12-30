@@ -19,7 +19,7 @@ extension ToolService {
         return id
     }
 
-    private static func readBundleIdentifier(at url: URL) -> String? {
+    package static func readBundleIdentifier(at url: URL) -> String? {
         let infoURL = url.appendingPathComponent("Contents/Info.plist", isDirectory: false)
         if let data = try? Data(contentsOf: infoURL),
            let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],

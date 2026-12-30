@@ -32,14 +32,15 @@ Search, clipboard, and AI in one native macOS launcher.
 
 - **全局检索**：按 `⌥Space` 用名称或拼音查找应用、文件、联系人、打开的窗口及前台菜单命令；本地索引遵循 `.gitignore` 并结合修改时间与使用频率排序，支持逐层浏览文件夹。
 - **快速链接与网页搜索**：用 `{query}`、`{clipboard}` 创建 Quicklinks；内置多引擎网页与 AI 搜索（如 `gh SwiftUI`），可自定义别名、快捷键与打开浏览器。
-- **计算、换算与取色**：在搜索框内直接计算算式、换算单位/汇率/时区（如 `2 km to m`、`1 USD in JPY`、`UTC 8 in Tokyo`）及双向转换 Unix 时间戳；屏幕取色器支持 HEX / RGB / HSL 并保留最近 200 色。
+- **计算、换算与取色**：在搜索框内直接计算算式、换算单位/汇率/时区（如 `2 km to m`、`1 USD in JPY`、`UTC 8 in Tokyo`）及双向转换 Unix 时间戳；屏幕取色器支持 HEX、RGB、RGBA、HSL 和 HSLA，保留最近 200 色。
 - **快速预览**：在启动器、剪贴板或记事本中按 `⌘Y` 预览选中项，在 AI 对话中点击附件卡或展开按钮查看原图、表格与图表。
 
 #### 原生 AI 助手
 
-连接本机 CLI（Codex、Claude Code、Cursor、OpenCode 2）或兼容 OpenAI 的模型服务，拖入截图、PDF 或关联当前应用窗口即可结合上下文对话。
+连接本机 CLI（Codex、Claude Code、Cursor、OpenCode 2）或兼容 OpenAI 的模型服务，可以拖入截图、PDF，也可以关联当前窗口。你也可以直接让内置助手截图、贴图、识别剪贴板图片中的文字或查询取色历史。每次截屏或将识别文字交给模型前都需确认。
 
 - **单窗并行与调研**：同一窗口最多并行 3 路独立流式对话，支持随时补充转向、内联表单接续，以及免额外密钥的并行联网调研（最多 4 路只读子任务）。
+- **对话中的桌面操作**让你在启动器的搜索范围内查找并打开文件、切换应用或给指定窗口分屏。退出、强退或重启应用、批量隐藏应用和关闭窗口每次都要确认。
 - 记事本等功能尚未启用时，你可以**在对话内确认开启**，让内置助手随即打开它。每次开启都需要确认。外部 MCP 客户端无法开启功能，macOS 权限仍需单独授权。
 - **记忆与人设**：在「设置 › 智能体」编辑 `SOUL.md`（人设）和 `MEMORY.md`（记忆），支持跨语言检索长期记忆、本机月志与允许引用的过往对话。
 - **结构化结果与跨应用联动**：原生矢量 Mermaid 图表（支持缩放与导出 PNG）、表格导出 CSV、改动逐行对比，回复可保存为 Skill 或移交编程助手；支持全局「快速操作」划词处理，并可联动 Apple 日历、提醒事项、备忘录、通讯录、地图与信息。
@@ -174,14 +175,15 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 
 - **Global search**: Press `⌥Space` to find apps, files, contacts, open windows, and menu commands in the active app by name or Pinyin. Local indexing respects `.gitignore`, ranks newer revisions ahead of stale favorites, and supports folder browsing.
 - **Quicklinks & web search**: Build Quicklinks with `{query}` and `{clipboard}`, or use built-in web and AI searches (such as `gh SwiftUI`) with custom aliases, shortcuts, and target browsers.
-- **Calculator, conversions & color picker**: Evaluate math, convert units, currencies, and time zones (`2 km to m`, `1 USD in JPY`, `UTC 8 in Tokyo`), and convert Unix timestamps in both directions. Pick screen colors in HEX, RGB, or HSL with a 200-color history.
+- **Calculator, conversions & color picker**: Evaluate math, convert units, currencies, and time zones (`2 km to m`, `1 USD in JPY`, `UTC 8 in Tokyo`), and convert Unix timestamps in both directions. Pick screen colors in HEX, RGB, RGBA, HSL, or HSLA with a 200-color history.
 - **Quick Preview**: Press `⌘Y` in the launcher, clipboard history, or Notepad to preview the selected item, or click attachment cards and expand buttons in AI chat.
 
 #### Native AI Assistant
 
-Connect local CLIs (Codex, Claude Code, Cursor, OpenCode 2) or any OpenAI-compatible provider. Drop in screenshots or PDFs, or link the active window so the assistant answers with full context.
+Connect local CLIs (Codex, Claude Code, Cursor, OpenCode 2) or any OpenAI-compatible provider. Drop in screenshots or PDFs, or link the active window. Ask the built-in assistant to capture the screen, pin an image, read text from a clipboard image, or search your color history. Asky asks for approval each time it captures your screen or shares recognized text with the model.
 
 - **Parallel tasks & web research**: Stream up to three independent tasks in one window with mid-run steering and inline forms, plus keyless parallel web research (up to four read-only sub-tasks).
+- **Desktop actions in chat** let you find and open files in Launcher search folders, switch apps, and tile a specific window. Quitting, force quitting, restarting, hiding multiple apps, and closing a window always require approval.
 - You can **enable features in chat** and have the built-in assistant open them immediately. Each activation requires your approval. External MCP clients cannot enable features. macOS permissions require separate consent.
 - **Memory & persona**: Edit `SOUL.md` (Persona) and `MEMORY.md` (Memory) under **Settings › Agent**, with cross-language recall across long-term memory, local monthly journals, and opted-in chats.
 - **Reusable outputs & cross-app actions**: Zoom native vector Mermaid diagrams and export PNGs, copy or export CSV tables, inspect line diffs, and save replies as Skills or hand them off to a coding assistant. Use global Quick Actions on selected text and integrate with Apple Calendar, Reminders, Notes, Contacts, Maps, and Messages.

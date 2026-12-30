@@ -28,7 +28,14 @@ private struct ChatCopyFeedbackActionKey: EnvironmentKey {
 private struct ChatBubbleContextActionsKey: EnvironmentKey {
     static var defaultValue: ChatBubbleContextActions? { nil }
 }
+private struct ChatStreamingCursorKey: EnvironmentKey {
+    static let defaultValue = false
+}
 extension EnvironmentValues {
+    var chatStreamingCursor: Bool {
+        get { self[ChatStreamingCursorKey.self] }
+        set { self[ChatStreamingCursorKey.self] = newValue }
+    }
     var chatQuoteAction: ((String) -> Void)? {
         get { self[ChatQuoteActionKey.self] }
         set { self[ChatQuoteActionKey.self] = newValue }
@@ -53,6 +60,22 @@ class ChatSelectableTextView: NSTextView {
     var contextActions: ChatBubbleContextActions?
     weak var selectionGroup: ChatSelectionGroup?
     private var selectionMenu: ChatSelectionMenu?
+
+    #if DEBUG
+    // Count just the explicit requests here. AppKit also invalidates when text wraps.
+    private(set) var streamingCursorInvalidations = 0
+    #endif
+
+    // Keep selection live while wrapping text and paragraph gaps move under a stationary pointer.
+    var usesStreamingArrow = false {
+        didSet {
+            guard usesStreamingArrow != oldValue, let window else { return }
+            #if DEBUG
+            streamingCursorInvalidations += 1
+            #endif
+            window.invalidateCursorRects(for: self)
+        }
+    }
 
     var selectedContent: String { selectionGroup?.selectedText ?? localSelectedContent }
 
@@ -119,7 +142,7 @@ class ChatSelectableTextView: NSTextView {
     }
 
     override func copy(_ sender: Any?) {
-        if MessageClipboard.copy(selectedContent) { copyFeedbackAction?() }
+        if ChatSelectionMenu.copyToClipboard(selectedContent) { copyFeedbackAction?() }
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -200,13 +223,21 @@ class ChatSelectableTextView: NSTextView {
         contextActions?.share()
     }
 
+    override func resetCursorRects() {
+        guard usesStreamingArrow else { super.resetCursorRects(); return }
+        let rect = bounds.intersection(visibleRect)
+        if !rect.isEmpty { addCursorRect(rect, cursor: .arrow) }
+    }
+
     override func cursorUpdate(with event: NSEvent) {
         guard !ActionArrowCursor.applyIfCovered(event, in: window) else { return }
+        if usesStreamingArrow { NSCursor.arrow.set(); return }
         super.cursorUpdate(with: event)
     }
 
     override func mouseMoved(with event: NSEvent) {
         guard !ActionArrowCursor.applyIfCovered(event, in: window) else { return }
+        if usesStreamingArrow { NSCursor.arrow.set(); return }
         super.mouseMoved(with: event)
     }
 

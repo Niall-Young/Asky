@@ -18,7 +18,7 @@ public enum LauncherFileType: CaseIterable, Sendable {
         }
     }
 
-    func matches(_ url: URL) -> Bool {
+    package func matches(_ url: URL) -> Bool {
         guard let contentType else { return true }
         guard let type = try? url.resourceValues(forKeys: [.contentTypeKey]).contentType else { return false }
         return type.conforms(to: contentType) != (self == .file)

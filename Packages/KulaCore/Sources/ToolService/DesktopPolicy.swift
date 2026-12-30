@@ -1,21 +1,30 @@
 import Contracts
 import Foundation
 
-/// Names of the batch A domain tools. Kept in `ToolService` so policy never imports `Adapters`.
+/// Names of the desktop domain tools. Kept in `ToolService` so policy never imports `Adapters`.
 public enum DesktopToolNames {
     public static let system = "asky_system"
+    public static let capture = "asky_capture"
     public static let preferences = "asky_preferences"
+
+    public static let files = "asky_files"
+    public static let apps = "asky_apps"
+    public static let windows = "asky_windows"
 
     /// Legacy fine-grained tools a domain tool supersedes for the in-app Agent.
     /// They stay callable and stay visible to Launcher / external MCP callers.
     public static let supersededByDomainTool: [String: String] = [
+        "window_list": windows,
+        "window_tile": windows,
+        "window_capture_room": windows,
+        "window_restore_room": windows,
         "system_actions_list": system,
         "system_actions_toggle": system,
         "system_actions_confirm_run": system,
     ]
 
     /// Tools that only Asky's own Agent may call at all.
-    public static let agentOnly: Set<String> = [system, preferences]
+    public static let agentOnly: Set<String> = [system, preferences, files, apps, windows, capture]
 }
 
 /// Frozen snapshot of the user's real System Actions preferences.
@@ -66,13 +75,21 @@ public struct SystemActionPreferencesSnapshot: Equatable, Sendable {
 
 /// Risk classification for resolved desktop actions.
 public enum DesktopActionPolicy {
+    public static func requiresFreshApproval(tool: String, action: String, batch: Bool) -> Bool {
+        switch tool {
+        case DesktopToolNames.apps: ["quit", "forceQuit", "restart"].contains(action) || (action == "hide" && batch)
+        case DesktopToolNames.windows: action == "close"
+        default: false
+        }
+    }
+
     /// Actions whose real effect is destructive, session-ending or privacy-visible.
     /// These always need a one-by-one ConfirmationCenter approval, whatever route reached them
     /// (domain tool, legacy tool, `asky_open(url)`, or a feature enablement that chains into them).
     public static let highImpactSystemActions: Set<SystemActionID> = [
         .lockScreen, .displaySleep, .sleep,
         .emptyTrash, .clearDownloads, .cleanXcodeCache, .ejectDisks,
-        .quitOtherApps, .quitAllApps, .restartFrontmostApp,
+        .quitOtherApps, .quitAllApps, .restartFrontmostApp, .hideOtherApps,
         .cleanScreen, .cleanKeyboard, .dismissNotifications,
         .restart, .shutDown, .logOut,
     ]

@@ -3,6 +3,26 @@ import AppKit
 extension ToolService {
     @MainActor public private(set) static var isSamplingScreenColor = false
 
+    /// Return the sample without writing until the caller rechecks its current policy.
+    @MainActor public static func sampleScreenColor() async -> ScreenColor? {
+        guard !isSamplingScreenColor, !Task.isCancelled else { return nil }
+        var iterator = samplingStream().makeAsyncIterator()
+        return await iterator.next()
+    }
+
+    @MainActor private static func samplingStream() -> AsyncStream<ScreenColor> {
+        isSamplingScreenColor = true
+        let (stream, continuation) = AsyncStream<ScreenColor>.makeStream()
+        NSColorSampler().show { color in
+            MainActor.assumeIsolated {
+                isSamplingScreenColor = false
+                if let color, let sample = ScreenColor(color) { continuation.yield(sample) }
+                continuation.finish()
+            }
+        }
+        return stream
+    }
+
     /// Uses the system sampling UI; cancellation leaves the pasteboard untouched.
     @MainActor
     public static func pickScreenColor(format: ScreenColorFormat = .hex,

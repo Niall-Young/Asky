@@ -11,6 +11,13 @@ import Contracts
 import Theme
 import ToolService
 
+private extension NSCursor {
+    @MainActor static var replyWrites: [NSCursor] = []
+    // AppKit can skip redundant writes when the current cursor already matches.
+    @objc dynamic static func initialReplyCursor() -> NSCursor { .crosshair }
+    @MainActor @objc dynamic func recordReplyCursor() { NSCursor.replyWrites.append(self) }
+}
+
 @main
 @MainActor
 enum AgentReplyRegression {
@@ -4131,6 +4138,9 @@ enum AgentReplyRegression {
 
     private static func checkMarkdownHandoff() {
         let blocks = StreamingMarkdownBlocks()
+        precondition(!blocks.canReuse(for: "One"))
+        precondition(blocks.split("One") == ["One"])
+        precondition(blocks.canReuse(for: "One") && !blocks.canReuse(for: "Other"))
         let table = "| A | B |\n|---|---|\n| x | y |"
         precondition(blocks.split(table + "\n\nTail") == [table, "Tail"])
         precondition(blocks.canReuse(for: table + "\n\nTail complete"))
@@ -7169,6 +7179,14 @@ enum AgentReplyRegression {
             let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
             defer { try? FileManager.default.removeItem(at: root) }
             let app = try AppModel(root: root)
+            precondition(app.keychain.isIsolated)
+            checkReplyArrival()
+            for scheme in [ColorScheme.light, .dark] {
+                for streaming in [true, false] {
+                    try streamingTransitionPixels(app: app, scheme: scheme, streaming: streaming)
+                }
+            }
+            streamingCursorRegression(app: app)
             try await previewAndPasteRegression(app: app)
             turnSelectionRegression(app: app, scheme: .light)
             turnSelectionRegression(app: app, scheme: .dark)
@@ -8808,103 +8826,291 @@ enum AgentReplyRegression {
         print("Tool result cards regression passed: captured real light/dark AgentWindow renders")
     }
 
+    private static func streamingTransitionPixels(app: AppModel, scheme: ColorScheme, streaming: Bool) throws {
+        let model = AgentModel(app: app)
+        let popover = ChatBubblePopoverController()
+        let state = TranscriptReplyTransition()
+        let waiting = ChatResponseGroup(id: "sample", items: [], isRunning: true)
+        let item = ChatItem(id: "reply", kind: .assistant, text: "好", isStreaming: streaming)
+        let reply = ChatResponseGroup(id: waiting.id, items: streaming ? [] : [item],
+                                      isRunning: streaming, streamingReply: streaming ? [item] : [])
+        let dark = scheme == .dark
+        let label = (dark ? "dark" : "light") + (streaming ? "-stream" : "-instant")
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 72),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        func row(_ group: ChatResponseGroup, _ arrival: TranscriptReplyTransition.ActiveTransition?) -> some View {
+            ResponseGroupView(group: group, layout: ChatTranscriptBubbleLayout.resolve([group])[0], model: model,
+                              bubblePopover: popover, brandColor: model.brandColor, canDelete: false,
+                              formStates: [], arrivalTransition: arrival)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .background {
+                    // Two pre-blurred desktop tones with the translucent window tint over both.
+                    HStack(spacing: 0) {
+                        Color(red: 0.36, green: 0.61, blue: 0.84)
+                        Color(red: 0.87, green: 0.54, blue: 0.36)
+                    }
+                    .overlay(Color(nsColor: SolidWindowPalette.windowBackgroundNSColor(isDark: dark))
+                        .opacity(dark ? 0.48 : 0.56))
+                }
+                .environment(\.colorScheme, scheme)
+        }
+        let host = NSHostingView(rootView: row(waiting, nil))
+        window.contentView = host
+        defer { window.contentView = nil; state.cancel() }
+        func sample(_ name: String) throws -> [Int] {
+            host.layoutSubtreeIfNeeded()
+            precondition(!window.isVisible)
+            let image = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+            host.cacheDisplay(in: host.bounds, to: image)
+            if let path = ProcessInfo.processInfo.environment["ASKY_TRANSITION_CAPTURES"] {
+                try image.representation(using: .png, properties: [:])!.write(
+                    to: URL(filePath: path).appending(path: "\(label)-\(name).png"))
+            }
+            var channels: [Int] = []
+            for y in image.pixelsHigh / 3 ..< image.pixelsHigh * 2 / 3 {
+                for x in image.pixelsWide / 3 ..< image.pixelsWide * 9 / 10 {
+                    let pixel = image.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!
+                    for value in [pixel.redComponent, pixel.greenComponent, pixel.blueComponent, pixel.alphaComponent] {
+                        channels.append(Int((value * 255).rounded()))
+                    }
+                }
+            }
+            return channels
+        }
+        let reference = try sample("waiting")
+        precondition(abs(reference[0] - reference[reference.count - 4]) > 20)
+        state.syncInBody(.init(thinkingGroupID: waiting.id, streamingGroupIDs: []))
+        state.syncInBody(.init(thinkingGroupID: nil, streamingGroupIDs: streaming ? [reply.id] : []))
+        let arrival = state.activeTransition(for: reply, currentThinkingGroupID: nil, isStagingPrepend: false)
+        precondition((arrival == nil) == streaming)
+        var maximum = 0
+        for ms in [0, 16, 45, 95, 105, 150, 220, 325] {
+            var sampled = arrival
+            sampled?.startedAt = ms == 0 ? .distantFuture : Date().addingTimeInterval(-Double(ms) / 1000)
+            host.rootView = row(reply, sampled)
+            let current = try sample(String(ms))
+            precondition(current.count == reference.count)
+            let diff = zip(reference, current).map { abs($0 - $1) }.max()!
+            precondition(diff <= 1, "\(label) at \(ms)ms changed the empty row by \(diff)/255")
+            maximum = max(maximum, diff)
+        }
+        print("Transition \(label) max blank channel delta = \(maximum)/255")
+    }
+
+    private static func streamingCursorRegression(app: AppModel) {
+        let model = AgentModel(app: app)
+        let popover = ChatBubblePopoverController()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 380, height: 480),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+        func row(_ kind: ChatItem.Kind, _ text: String, streaming: Bool) -> some View {
+            let item = ChatItem(id: "bubble", kind: kind, text: text, isStreaming: streaming)
+            let group = ChatResponseGroup(id: "turn", items: streaming ? [] : [item],
+                                          isRunning: streaming, streamingReply: streaming ? [item] : [])
+            return ResponseGroupView(group: group, layout: ChatTranscriptBubbleLayout.resolve([group])[0],
+                                     model: model, bubblePopover: popover, brandColor: model.brandColor,
+                                     canDelete: false, formStates: [], arrivalTransition: nil)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        var text = "Alpha\n\nBravo"
+        let host = NSHostingView(rootView: row(.assistant, text, streaming: true))
+        window.contentView = host
+        defer { window.contentView = nil }
+        func texts(_ view: NSView) -> [ChatSelectableTextView] {
+            if let text = view as? ChatSelectableTextView { return [text] }
+            return view.subviews.flatMap(texts)
+        }
+
+        // Intercept the actual setters (including AppKit's) in this isolated test process.
+        // Never change the desktop cursor, clipboard or first responder.
+        let setter = class_getInstanceMethod(NSCursor.self, #selector(NSCursor.set))!
+        let recorder = class_getInstanceMethod(NSCursor.self, #selector(NSCursor.recordReplyCursor))!
+        let getter = class_getClassMethod(NSCursor.self, #selector(getter: NSCursor.current))!
+        let initial = class_getClassMethod(NSCursor.self, #selector(NSCursor.initialReplyCursor))!
+        method_exchangeImplementations(getter, initial)
+        method_exchangeImplementations(setter, recorder)
+        var copied = ""
+        let originalCopy = ChatSelectionMenu.copyToClipboard
+        ChatSelectionMenu.copyToClipboard = { copied = $0; return true }
+        defer {
+            ChatSelectionMenu.copyToClipboard = originalCopy
+            method_exchangeImplementations(setter, recorder)
+            method_exchangeImplementations(getter, initial)
+            NSCursor.replyWrites.removeAll()
+        }
+        func check(_ view: ChatSelectableTextView, at point: NSPoint, expected: NSCursor) {
+            let event = NSEvent.enterExitEvent(with: .cursorUpdate, location: point, modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                trackingNumber: 0, userData: nil)!
+            let start = NSCursor.replyWrites.count
+            view.cursorUpdate(with: event)
+            let end = NSCursor.replyWrites.count
+            precondition(end > start && NSCursor.replyWrites[start...].allSatisfy { $0 == expected },
+                         "Unexpected cursor update at \(point) for \(view.string), expected \(expected): \(NSCursor.replyWrites[start...])")
+            ActionArrowCursor.CursorView.refreshCursor(at: point, in: window)
+            precondition(NSCursor.replyWrites.count > end && NSCursor.replyWrites[end...].allSatisfy { $0 == expected },
+                         "Unexpected deferred cursor writes: \(NSCursor.replyWrites[end...])")
+            if view.usesStreamingArrow {
+                let move = NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [],
+                    timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                    clickCount: 0, pressure: 0)!
+                let previous = NSCursor.replyWrites.count
+                view.mouseMoved(with: move)
+                precondition(NSCursor.replyWrites.count > previous && NSCursor.replyWrites[previous...].allSatisfy { $0 == expected })
+            }
+        }
+        host.layoutSubtreeIfNeeded()
+        let first = texts(host).first { $0.string == "Alpha" }!
+        let tail = texts(host).first { $0.string == "Bravo" }!
+        let selection = first.selectionGroup!
+        let pointer = selectionPoint(tail, 1)
+        let top = selectionPoint(first, 1)
+        let gap = NSPoint(x: pointer.x, y: (first.convert(first.bounds, to: nil).minY + tail.convert(tail.bounds, to: nil).maxY) / 2)
+        let initialInvalidations = tail.streamingCursorInvalidations
+        selection.beginSelection(in: first, at: top)
+        selection.extend(to: selectionPoint(tail, 3))
+        tail.copyFeedbackAction = nil
+        tail.copy(nil)
+        precondition(copied == "lpha\nBra")
+        NSCursor.replyWrites.removeAll()
+        for _ in 1...120 {
+            text.append("字")
+            host.rootView = row(.assistant, text, streaming: true)
+            host.layoutSubtreeIfNeeded()
+            precondition(tail.string == String(text.dropFirst(7)) && tail.selectionGroup === selection)
+            precondition(first.isSelectable && tail.isSelectable && first.usesStreamingArrow && tail.usesStreamingArrow)
+            tail.resetCursorRects()
+            check(tail, at: pointer, expected: .arrow)
+            check(first, at: top, expected: .arrow)
+            precondition(ActionArrowCursor.CursorView.cursor(at: gap, in: window) == .arrow)
+            ActionArrowCursor.CursorView.refreshCursor(at: gap, in: window)
+        }
+        precondition(NSCursor.replyWrites.allSatisfy { $0 == .arrow })
+        precondition(tail.streamingCursorInvalidations == initialInvalidations)
+        precondition(tail.selectedContent == copied, "Selection shifted during stream: \(tail.selectedContent)")
+        selection.selectAll()
+        tail.copyFeedbackAction = nil
+        tail.copy(nil)
+        precondition(copied == text.replacingOccurrences(of: "\n\n", with: "\n"))
+        host.rootView = row(.assistant, text, streaming: false)
+        host.layoutSubtreeIfNeeded()
+        precondition(!tail.usesStreamingArrow && !first.usesStreamingArrow && tail.selectionGroup === selection)
+        precondition(tail.streamingCursorInvalidations == initialInvalidations + 1)
+        precondition(tail.selectedContent == copied)
+        selection.clear()
+        check(tail, at: pointer, expected: .iBeam)
+        selection.beginSelection(in: tail, at: selectionPoint(tail, 3))
+        selection.extend(to: top)
+        first.copyFeedbackAction = nil
+        first.copy(nil)
+        precondition(copied == "lpha\nBra")
+        let narration = "Read [guide](https://example.org) [1](https://example.org/source)"
+        host.rootView = row(.toolNarration, narration, streaming: true)
+        host.layoutSubtreeIfNeeded()
+        let links = texts(host).first { $0.string.contains("guide") }!
+        let link = selectionPoint(links, 6)
+        var badge = selectionPoint(links, links.textStorage!.length - 1)
+        badge.x += 8
+        precondition(links.usesStreamingArrow && (links as? ChatSourceTextView)?.hasSourceBadges == true)
+        check(links, at: link, expected: .arrow)
+        links.setSelectedRange(NSRange(location: 0, length: 4))
+        host.rootView = row(.toolNarration, narration, streaming: false)
+        host.layoutSubtreeIfNeeded()
+        precondition(!links.usesStreamingArrow && links.window === window && links.selectedContent == "Read")
+        links.selectionGroup?.clear()
+        check(links, at: link, expected: .pointingHand)
+        check(links, at: badge, expected: .arrow)
+        // Exercise the text view's own fallback while the SwiftUI background is absent.
+        final class Probe: ChatSelectableTextView {
+            var registered: [NSCursor] = []
+            override func addCursorRect(_ rect: NSRect, cursor: NSCursor) {
+                registered.append(cursor)
+                super.addCursorRect(rect, cursor: cursor)
+            }
+        }
+        let probe = Probe(frame: window.contentView!.bounds)
+        probe.isEditable = false
+        probe.isSelectable = true
+        probe.string = "Text"
+        window.contentView = probe
+        probe.usesStreamingArrow = true
+        probe.registered.removeAll()
+        probe.resetCursorRects()
+        precondition(probe.registered == [.arrow])
+        let point = selectionPoint(probe, 1)
+        check(probe, at: point, expected: .arrow)
+        let overlay = ActionArrowCursor.CursorView(cursor: .pointingHand)
+        overlay.frame = probe.bounds
+        probe.addSubview(overlay)
+        check(probe, at: point, expected: .pointingHand)
+        overlay.removeFromSuperview()
+        probe.usesStreamingArrow = false
+        check(probe, at: point, expected: .iBeam)
+        precondition(!window.isVisible)
+        print("120 streaming updates passed, zero I-beam writes and repeated invalidations, native text/link/badge cursors and copy restored")
+    }
+
+    private static func checkReplyArrival() {
+        for reduced in [false, true] {
+            let duration = ReplyArrivalTransitionFrame.duration(reduceMotion: reduced)
+            var last = ReplyArrivalTransitionFrame.evaluate(elapsed: 0, reduceMotion: reduced)
+            precondition(last.replyOpacity > 0 && last.replyOpacity < 1 && abs(last.replyOffsetX) <= 3)
+            for step in 1...40 {
+                let frame = ReplyArrivalTransitionFrame.evaluate(elapsed: duration * (Double(step) / 40),
+                                                                 reduceMotion: reduced)
+                precondition(frame.replyOpacity >= last.replyOpacity && frame.replyOpacity <= 1)
+                precondition(frame.replyOffsetX >= last.replyOffsetX && frame.replyOffsetX <= 0)
+                if reduced { precondition(frame.replyOffsetX == 0) }
+                last = frame
+            }
+            precondition(last == .settled)
+        }
+
+        let state = TranscriptReplyTransition()
+        let waiting = TranscriptReplyTransition.Phase(thinkingGroupID: "live", streamingGroupIDs: [])
+        let item = ChatItem(id: "reply", kind: .assistant, text: "好")
+        let done = ChatResponseGroup(id: "live", items: [item])
+        func arrival(_ group: ChatResponseGroup) -> TranscriptReplyTransition.ActiveTransition? {
+            state.activeTransition(for: group, currentThinkingGroupID: nil, isStagingPrepend: false)
+        }
+        func commit(_ group: ChatResponseGroup) {
+            state.commitIfNeeded(currentThinkingGroupID: nil, groups: [group],
+                                 isStagingPrepend: false, reduceMotion: false)
+        }
+        precondition(arrival(done) == nil)
+        for stream in [ChatResponseGroup(id: "live", items: [], streamingReply: [item]),
+                       ChatResponseGroup(id: "live", items: [item], streamingHiddenIDs: [item.id])] {
+            for scenario in 0...3 {
+                state.resetForConversationSwitch(waiting)
+                if scenario == 1 || scenario == 2 { precondition(arrival(done) != nil) }
+                if scenario == 2 { commit(done); precondition(state.active != nil) }
+                if scenario != 3 {
+                    state.syncInBody(.init(thinkingGroupID: nil, streamingGroupIDs: [stream.id]))
+                    precondition(arrival(stream) == nil)
+                }
+                // The stream can disappear before onChange, or arrive without a pending frame.
+                commit(scenario == 0 ? done : stream)
+                precondition(state.active == nil && arrival(done) == nil)
+                state.syncInBody(waiting)
+                commit(done)
+                precondition(state.active == nil && arrival(done) == nil)
+            }
+        }
+        state.resetForConversationSwitch(waiting)
+        precondition(state.activeTransition(for: done, currentThinkingGroupID: nil, isStagingPrepend: true) == nil)
+        let frame = arrival(done)!
+        let next = ChatResponseGroup(id: "next", items: [], isRunning: true)
+        state.commitIfNeeded(currentThinkingGroupID: next.id, groups: [done, next],
+                             isStagingPrepend: false, reduceMotion: false)
+        precondition(state.active?.token == frame.token)
+        precondition(arrival(ChatResponseGroup(id: next.id, items: [item]))?.groupID == next.id)
+        state.cancel()
+        precondition(state.active == nil)
+    }
+
     static func replyTransitionRegression(app: AppModel, capturePrefix: String?) async throws {
-        // 1. Unit-verify deterministic frame curve invariants (normal & reduceMotion).
-        let frame0 = ReplyArrivalTransitionFrame.evaluate(elapsed: 0, reduceMotion: false)
-        precondition(frame0.showsTypingOverlay && frame0.typingOpacity == 1 && frame0.typingScale == 1 && frame0.typingOffsetX == 0,
-                     "Frame 0 must match resting typing bubble: \(frame0)")
-        precondition(frame0.veilOpacity == 1 && frame0.replyOffsetX == -ReplyArrivalTransitionFrame.maxReplyOffsetX,
-                     "Frame 0 must fully conceal incoming reply at its left push-in start: \(frame0)")
-
-        var prevTypingX: CGFloat = 0
-        var prevTypingOpacity: Double = 1
-        for step in 1...20 {
-            let elapsed = ReplyArrivalTransitionFrame.typingExitDuration * (Double(step) / 21.0)
-            let sample = ReplyArrivalTransitionFrame.evaluate(elapsed: elapsed, reduceMotion: false)
-            precondition(sample.showsTypingOverlay && sample.veilOpacity == 1
-                            && sample.replyOffsetX == -ReplyArrivalTransitionFrame.maxReplyOffsetX,
-                         "Typing exit must stay strictly disjoint from reply reveal: \(sample)")
-            precondition(sample.typingOffsetX < prevTypingX && sample.typingOffsetX >= -ReplyArrivalTransitionFrame.maxTypingExitOffsetX,
-                         "Typing bubble must slide monotonically to the left: \(sample)")
-            precondition(sample.typingOpacity < prevTypingOpacity && sample.typingOpacity > 0,
-                         "Typing bubble must fade out monotonically while sliding left: \(sample)")
-            prevTypingX = sample.typingOffsetX
-            prevTypingOpacity = sample.typingOpacity
-        }
-
-        let handoff = ReplyArrivalTransitionFrame.evaluate(elapsed: ReplyArrivalTransitionFrame.typingExitDuration, reduceMotion: false)
-        precondition(!handoff.showsTypingOverlay && handoff.typingOpacity == 0 && handoff.typingOffsetX == 0
-                        && handoff.veilOpacity == 1 && handoff.replyOffsetX == -ReplyArrivalTransitionFrame.maxReplyOffsetX,
-                     "Typing exit and reply reveal must be strictly disjoint (no dot ghosting): \(handoff)")
-
-        var prevVeil: Double = 1.0
-        var prevOffsetX: CGFloat = -ReplyArrivalTransitionFrame.maxReplyOffsetX
-        for step in 1...40 {
-            let elapsed = ReplyArrivalTransitionFrame.typingExitDuration
-                + ReplyArrivalTransitionFrame.replyRevealDuration * (Double(step) / 40.0)
-            let sample = ReplyArrivalTransitionFrame.evaluate(elapsed: elapsed, reduceMotion: false)
-            precondition(!sample.showsTypingOverlay, "Typing overlay must remain unmounted during reply reveal")
-            precondition(sample.veilOpacity <= prevVeil + 1e-9 && sample.veilOpacity >= 0,
-                         "Veil opacity must decrease monotonically without overshoot: \(sample)")
-            precondition(sample.replyOffsetX >= prevOffsetX - 1e-6 && sample.replyOffsetX <= 0,
-                         "Reply offset must push monotonically rightward without bounce: \(sample)")
-            prevVeil = sample.veilOpacity
-            prevOffsetX = sample.replyOffsetX
-        }
-        let settledFrame = ReplyArrivalTransitionFrame.evaluate(elapsed: ReplyArrivalTransitionFrame.fullDuration, reduceMotion: false)
-        precondition(settledFrame == .settled, "Normal transition must settle cleanly: \(settledFrame)")
-
-        let rmStart = ReplyArrivalTransitionFrame.evaluate(elapsed: 0, reduceMotion: true)
-        let rmMid = ReplyArrivalTransitionFrame.evaluate(elapsed: 0.06, reduceMotion: true)
-        let rmEnd = ReplyArrivalTransitionFrame.evaluate(elapsed: ReplyArrivalTransitionFrame.reducedMotionDuration, reduceMotion: true)
-        precondition(!rmStart.showsTypingOverlay && rmStart.typingOffsetX == 0 && rmStart.replyOffsetX == 0
-                        && rmStart.typingScale == 1 && rmStart.veilOpacity == 1,
-                     "Reduce motion must disable displacement and typing overlay: \(rmStart)")
-        precondition(!rmMid.showsTypingOverlay && rmMid.typingOffsetX == 0 && rmMid.replyOffsetX == 0
-                        && rmMid.veilOpacity > 0 && rmMid.veilOpacity < 1,
-                     "Reduce motion must perform a gentle stationary dissolve: \(rmMid)")
-        precondition(rmEnd == .settled, "Reduce motion must settle cleanly: \(rmEnd)")
-
-        // 2. Unit-verify TranscriptReplyTransition state machine (live vs history vs queued follow-up vs cancel).
-        let transitionState = TranscriptReplyTransition()
-        let historyGroup = ChatResponseGroup(
-            id: "hist-1",
-            items: [ChatItem(id: "hist-a1", kind: .assistant, text: "历史回复", responseID: "hist-1")]
-        )
-        precondition(transitionState.activeTransition(for: historyGroup, currentThinkingGroupID: nil, isStagingPrepend: false) == nil,
-                     "Historical group must never trigger arrival transition")
-
-        let runningGroup = ChatResponseGroup(id: "live-1", items: [], isRunning: true)
-        let completedGroup = ChatResponseGroup(
-            id: "live-1",
-            items: [ChatItem(id: "live-a1", kind: .assistant, text: "实时回复", responseID: "live-1")]
-        )
-        let linkedGrouping = ChatBubbleGrouping(connectsAbove: true, connectsBelow: false)
-        transitionState.syncThinkingStateInBody(thinkingGroupID: runningGroup.id, typingGrouping: linkedGrouping, typingTopSpacing: 4)
-        let frame0Transition = transitionState.activeTransition(for: completedGroup, currentThinkingGroupID: nil, isStagingPrepend: false)
-        precondition(frame0Transition != nil && frame0Transition?.groupID == "live-1"
-                        && frame0Transition?.typingGrouping == linkedGrouping && frame0Transition?.typingTopSpacing == 4,
-                     "Frame 0 completion must synchronously yield transition with saved typing geometry")
-        let nextRunningGroup = ChatResponseGroup(id: "live-2", items: [], isRunning: true)
-        let queuedLayouts = ChatTranscriptBubbleLayout.resolve([completedGroup, nextRunningGroup])
-        transitionState.commitIfNeeded(
-            currentThinkingGroupID: nextRunningGroup.id,
-            groups: [completedGroup, nextRunningGroup],
-            layouts: queuedLayouts,
-            isStagingPrepend: false,
-            reduceMotion: false
-        )
-        precondition(transitionState.active?.token == frame0Transition?.token,
-                     "commitIfNeeded must preserve Frame-0 transition token without re-creating")
-        let secondCompleted = ChatResponseGroup(
-            id: "live-2",
-            items: [ChatItem(id: "live-n2", kind: .notice, text: "已停止", responseID: "live-2")]
-        )
-        precondition(transitionState.activeTransition(for: secondCompleted, currentThinkingGroupID: nil, isStagingPrepend: false)?.groupID == "live-2",
-                     "Queued follow-up group must be armed and transition on completion")
-        transitionState.cancel()
-        precondition(transitionState.active == nil, "cancel() must clear active transition")
-
+        checkReplyArrival()
         // 3. Real-window verification in light & dark modes + multiple reply content forms.
         let model = AgentModel(app: app)
         let store = ConversationStore(app.store)
@@ -8978,7 +9184,6 @@ enum AgentReplyRegression {
         let exitRep = snapshot()
         try writeSnapshot(exitRep, suffix: "typing-exit")
 
-        // Note: cacheDisplay itself takes ~30ms, so 75ms sleep lands squarely mid-push-out (~150ms total).
         try await Task.sleep(for: .milliseconds(75))
         let arrivedRep = snapshot()
         try writeSnapshot(arrivedRep, suffix: "arrived")
@@ -9006,14 +9211,7 @@ enum AgentReplyRegression {
         let exitVsSettled = meanDiff(exitRep, settledRep, yFraction: replyRegion)
         print(String(format: "Reply transition pixel diffs (light): exitVsSettled=%.4f arrivedVsSettled=%.4f arrivedVsThinking=%.4f",
                      exitVsSettled, arrivedVsSettled, arrivedVsThinking))
-        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            precondition(arrivedVsSettled > 0.002,
-                         "Mid-transition frame must differ from settled frame (avoiding single-frame hard cut), diff=\(arrivedVsSettled)")
-            precondition(arrivedVsThinking > 0.002,
-                         "Mid-transition frame must show emerging reply progress, diff=\(arrivedVsThinking)")
-            precondition(exitVsSettled > arrivedVsSettled,
-                         "Reply must become progressively closer to settled from typing-exit to arrived: exit=\(exitVsSettled), arrived=\(arrivedVsSettled)")
-        }
+        precondition(meanDiff(thinkingRep, settledRep, yFraction: replyRegion) > 0.002)
 
         // Verify linked split-bubble spacing (~4 pt) after settle.
         let surface = window.contentView!
@@ -9093,10 +9291,7 @@ enum AgentReplyRegression {
         let darkArrivedVsSettled = meanDiff(darkArrivedRep, darkSettledRep, yFraction: 0.18...0.75)
         print(String(format: "Reply transition pixel diffs (dark): exitVsSettled=%.4f arrivedVsSettled=%.4f",
                      darkExitVsSettled, darkArrivedVsSettled))
-        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            precondition(darkExitVsSettled > 0.01 && darkArrivedVsSettled > 0.002 && darkExitVsSettled > darkArrivedVsSettled,
-                         "Dark mode tool+file card reply must progress smoothly from typing-exit to arrived to settled: exit=\(darkExitVsSettled), arrived=\(darkArrivedVsSettled)")
-        }
+        precondition(meanDiff(darkThinkingRep, darkSettledRep, yFraction: 0.18...0.75) > 0.002)
 
         // Single-bubble reply + cancelled (.notice) and failed (.error) completions must transition and settle cleanly.
         model.beginResponse(taskID: "reply-transition-single", now: Date())

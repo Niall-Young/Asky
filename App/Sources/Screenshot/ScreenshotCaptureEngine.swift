@@ -342,8 +342,10 @@ enum ScreenshotCaptureEngine {
         config.height = max(1, Int((frame.height * scale).rounded()))
         config.showsCursor = includeCursor
         config.capturesAudio = false
-        // Keep WindowServer's full composition, including framing outside kCGWindowBounds.
+        // SCScreenshotManager also consults the single-window flag when composing
+        // a display. Its default (true) strips every window's shadow on macOS 27.
         config.ignoreShadowsDisplay = false
+        config.ignoreShadowsSingleWindow = false
         return config
     }
 
@@ -454,13 +456,15 @@ enum ScreenshotCaptureEngine {
     @MainActor
     static func captureWindow(
         windowID: CGWindowID,
+        expectedPID: pid_t? = nil,
         includeShadow: Bool,
         includeCursor: Bool
     ) async throws -> CGImage {
         guard CGPreflightScreenCaptureAccess() else {
             throw ScreenshotCaptureError.permissionDenied
         }
-        guard let scWindowBox = try await ShareableContentCache.shared.window(id: windowID) else {
+        guard let scWindowBox = try await ShareableContentCache.shared.window(id: windowID),
+              expectedPID == nil || scWindowBox.value.owningApplication?.processID == expectedPID else {
             throw ScreenshotCaptureError.windowNotFound
         }
         return try await captureSingleWindow(scWindowBox.value, includeShadow: includeShadow, includeCursor: includeCursor)

@@ -11,7 +11,7 @@ import Theme
 import ToolService
 
 enum ScreenshotScrollOutcome {
-    case cancel
+    case cancel, failed
     case copyDefault(CGImage, label: String?)
     case save(CGImage, label: String?)
     case pin(CGImage, label: String?)
@@ -69,6 +69,7 @@ final class ScreenshotScrollSession {
     private let targetPID: pid_t?
     private let label: String?
     private let extraExcludedWindowIDs: Set<CGWindowID>
+    private let captureOnly: Bool
     private let onComplete: @MainActor (ScreenshotScrollOutcome) -> Void
 
     private let state = ScreenshotScrollState()
@@ -99,6 +100,7 @@ final class ScreenshotScrollSession {
         targetPID: pid_t?,
         label: String?,
         excludedWindowIDs: Set<CGWindowID>,
+        captureOnly: Bool = false,
         onComplete: @escaping @MainActor (ScreenshotScrollOutcome) -> Void
     ) {
         self.displayID = displayID
@@ -108,6 +110,7 @@ final class ScreenshotScrollSession {
         self.targetPID = targetPID
         self.label = label
         self.extraExcludedWindowIDs = excludedWindowIDs
+        self.captureOnly = captureOnly
         self.onComplete = onComplete
     }
 
@@ -188,6 +191,7 @@ final class ScreenshotScrollSession {
 
     private func presentToolbarPanel() {
         let content = ScreenshotScrollToolbarView(
+            captureOnly: captureOnly,
             state: state,
             onToggleAutoScroll: { [weak self] in self?.toggleAutoScroll() },
             onReset: { [weak self] in self?.resetCapture() },
@@ -285,7 +289,8 @@ final class ScreenshotScrollSession {
             guard !isDismissed, !Task.isCancelled else { return }
             guard let scDisplay = content.displays.first(where: { $0.displayID == displayID }) else {
                 WindowRoomHUD.shared.show(L10n.text("未检测到可用显示器"), kind: .error)
-                cancel()
+                dismiss()
+                onComplete(.failed)
                 return
             }
 
@@ -348,7 +353,8 @@ final class ScreenshotScrollSession {
         } catch {
             guard !isDismissed, !Task.isCancelled else { return }
             WindowRoomHUD.shared.show(error.localizedDescription, kind: .error)
-            cancel()
+            dismiss()
+            onComplete(.failed)
         }
     }
 
@@ -590,7 +596,7 @@ final class ScreenshotScrollSession {
 
             guard let stitched else {
                 WindowRoomHUD.shared.show(L10n.text("未能生成长图，请重试"), kind: .warning)
-                completion(.cancel)
+                completion(.failed)
                 return
             }
 
@@ -641,7 +647,7 @@ final class ScreenshotScrollSession {
             finish(.copy)
             return true
         }
-        if event.modifierFlags.contains(.command),
+        if !captureOnly, event.modifierFlags.contains(.command),
            event.charactersIgnoringModifiers?.lowercased() == "s" {
             finish(.save)
             return true
@@ -890,6 +896,7 @@ private struct ScreenshotScrollPreviewView: View {
 // MARK: - Floating Scroll Control Toolbar
 
 private struct ScreenshotScrollToolbarView: View {
+    let captureOnly: Bool
     let state: ScreenshotScrollState
     let onToggleAutoScroll: () -> Void
     let onReset: () -> Void
@@ -957,11 +964,13 @@ private struct ScreenshotScrollToolbarView: View {
 
             ScrollToolbarDivider()
 
-            ScreenshotToolbarIconButton(symbol: "line-squiggle", tooltip: L10n.text("标注与编辑"), action: onEdit)
-            ScreenshotToolbarIconButton(symbol: "pin", tooltip: L10n.text("贴图置顶"), action: onPin)
-            ScreenshotToolbarIconButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存到文件夹"), shortcut: "⌘S", action: onSave)
+            if !captureOnly {
+                ScreenshotToolbarIconButton(symbol: "line-squiggle", tooltip: L10n.text("标注与编辑"), action: onEdit)
+                ScreenshotToolbarIconButton(symbol: "pin", tooltip: L10n.text("贴图置顶"), action: onPin)
+                ScreenshotToolbarIconButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存到文件夹"), shortcut: "⌘S", action: onSave)
+            }
             ScreenshotToolbarIconButton(symbol: "xmark", tooltip: L10n.text("取消"), shortcut: "Esc", action: onCancel)
-            ScreenshotToolbarIconButton(symbol: "checkmark", tooltip: L10n.text("完成并复制"), shortcut: "↵", isPrimary: true, action: onFinish)
+            ScreenshotToolbarIconButton(symbol: "checkmark", tooltip: captureOnly ? L10n.text("完成") : L10n.text("完成并复制"), shortcut: "↵", isPrimary: true, action: onFinish)
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 6)

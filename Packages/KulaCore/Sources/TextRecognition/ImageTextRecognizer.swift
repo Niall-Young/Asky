@@ -337,6 +337,7 @@ public enum OCRHelperProtocol {
     public static let executableName = "asky-ocr"
     package static let fastFlag = "--fast"
     public static let thumbnailFlag = "--thumbnail"
+    public static let imageInputFlag = "--image-stdin"
     public static let blocksFlag = "--blocks"
     public static let locateFlag = "--locate"
 
@@ -446,6 +447,12 @@ public enum OCRHelperProtocol {
         output: FileHandle = .standardOutput
     ) -> Int32 {
         guard !paths.isEmpty else { return 64 }
+        if paths == [imageInputFlag] {
+            guard let bytes = try? input.readToEnd(), !bytes.isEmpty,
+                  let text = ImageTextRecognizer.recognizeText(in: bytes) else { return 1 }
+            output.write(encodeLine(Result(path: "-", text: text)))
+            return 0
+        }
         if paths.first == blocksFlag {
             guard paths.count == 2 else { return 64 }
             guard let blocks = ImageTextRecognizer.recognizeBlocks(at: URL(filePath: paths[1])) else { return 1 }

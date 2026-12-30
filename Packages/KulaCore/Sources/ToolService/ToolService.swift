@@ -37,6 +37,9 @@ public struct AdapterOutput: Sendable, Hashable {
 
 /// Human-readable confirmation content, produced by the adapter after resolving the real target.
 public struct ConfirmationPreview: Sendable, Hashable {
+    // The binding is private to this invocation and never enters the confirmation UI or audit log.
+    package var binding: String?
+    package var stopped: OpenRouteOutcome?
     public var target: String
     public var changes: [String]
     public var note: String?
@@ -128,6 +131,7 @@ public struct PolicySnapshot: Sendable {
 public enum ToolAccess {
     @TaskLocal package static var policy: (@Sendable () -> PolicySnapshot)?
     @TaskLocal package static var origin: CallerOrigin?
+    @TaskLocal package static var approvedBinding: String?
     @TaskLocal package static var approvedFeatureRequest: ActionRequest?
     @TaskLocal package static var approvedDestination: String?
 
@@ -324,7 +328,7 @@ public actor ToolService {
         let adapterFreshApproval: Bool
         do { adapterFreshApproval = try await adapter.requiresFreshApproval(request.arguments) }
         catch { return failure(request, error) }
-        let freshApproval = confirmScript || def.name == AskyFeature.enableTool || adapterFreshApproval
+        var freshApproval = confirmScript || def.name == AskyFeature.enableTool || adapterFreshApproval
         if backgroundRead && (!def.agentExposable || def.effect != .read || def.confirmation != .never
             || def.name.hasSuffix("_subtask") || def.name.hasSuffix("_subagent")
             || needsConfirmation(def, request) || ["research_subtask", "ask_user", "tool_output_read", "soul_update",
@@ -371,10 +375,23 @@ public actor ToolService {
 
         if Task.isCancelled { return failure(request, CancellationError()) }
         let preview: ConfirmationPreview
+        let writeAdapter: any ToolAdapter
         do {
-            preview = try await adapter.preview(request.arguments)
+            if let planner = adapter as? DesktopWritePlanning {
+                let plan = try await withTimeout(timeout) { try await planner.plan(request.arguments) }
+                preview = plan.confirmationPreview
+                freshApproval = freshApproval || plan.fresh
+                writeAdapter = plan
+            } else {
+                preview = try await adapter.preview(request.arguments)
+                writeAdapter = adapter
+            }
         } catch {
             return failure(request, error)
+        }
+        if let stopped = preview.stopped {
+            return ExecutionResult(requestID: request.requestID, status: stopped.executionStatus,
+                                   output: stopped.receipt(url: nil, inChat: ToolAccess.inChat))
         }
         let confirmation = ConfirmationRequest(requestID: request.requestID, tool: def.name, target: preview.target,
                                                changes: preview.changes, note: preview.note,
@@ -392,7 +409,7 @@ public actor ToolService {
 
         let requiresMemoryRequest = def.source == .memory && def.effect == .write
         if !freshApproval && def.confirmation != .never && request.intent == .aiSuggested &&
-            (requiresMemoryRequest || (!fullAccess && !alreadyApprovedForSession)) {
+            (def.name == DesktopToolNames.capture || requiresMemoryRequest || (!fullAccess && !alreadyApprovedForSession)) {
             return ExecutionResult(requestID: request.requestID, status: .suggestion, confirmation: confirmation)
         }
 
@@ -428,7 +445,9 @@ public actor ToolService {
                 await runWrite(adapter, request, definition: def)
             }
         }
-        return await runWrite(adapter, request, definition: def)
+        return await ToolAccess.$approvedBinding.withValue(preview.binding) {
+            await runWrite(writeAdapter, request, definition: def)
+        }
     }
 
     private nonisolated static func sessionApprovalKey(for def: ToolDefinition, origin: CallerOrigin) -> SessionApprovalKey? {
@@ -574,6 +593,11 @@ public actor ToolService {
     }
 
     private func runWrite(_ adapter: any ToolAdapter, _ request: ActionRequest, definition def: ToolDefinition) async -> ExecutionResult {
+        // Interactive selection owns its own busy gate. Never queue a second capture behind it
+        // or block unrelated Launcher actions while waiting for the user to select an area.
+        if def.name == DesktopToolNames.capture {
+            return await runWriteLocked(adapter, request, definition: def)
+        }
         let lock = writeLock(for: def)
         await lock.lock()
         let result = await runWriteLocked(adapter, request, definition: def)
@@ -712,6 +736,13 @@ public actor ToolService {
     private func persist(_ request: ActionRequest, status: ExecutionStatus, result: ExecutionResult?) {
         let now = Date()
         let created = executions.record(requestID: request.requestID)?.createdAt ?? now
+        var result = result
+        if request.tool == DesktopToolNames.capture {
+            // Keep the idempotency record but never persist OCR, image references or color history.
+            result?.output = nil
+            result?.readback = nil
+            result?.confirmation = nil
+        }
         try? executions.upsert(ExecutionRecord(requestID: request.requestID, tool: request.tool,
                                                argumentsDigest: request.argumentsDigest, origin: Self.originTag(request.origin),
                                                taskID: request.taskID, status: status, result: result,
@@ -756,6 +787,9 @@ public actor ToolService {
     }
 
     private nonisolated func failure(_ request: ActionRequest, _ error: Error) -> ExecutionResult {
+        if let stop = error as? DesktopStop {
+            return ExecutionResult(requestID: request.requestID, status: stop.outcome.executionStatus, output: stop.output)
+        }
         if let e = error as? ToolError {
             return ExecutionResult(requestID: request.requestID, status: .failed, error: e)
         }

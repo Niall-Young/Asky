@@ -76,6 +76,8 @@ public struct AskyBuiltinToolsConfig: Sendable {
     public var preferences: (any AskyPreferencesBridge)?
     /// Reserved batch B / C bridges. Absent bridges keep their domains undiscoverable.
     public var desktopBridges: DesktopBridges
+    private let legacyWindows = DesktopTargets(runtime: DesktopRuntime())
+    var windowBridge: DesktopTargets { desktopBridges.target as? DesktopTargets ?? legacyWindows }
     public var snippetFormats: @Sendable () -> [String: String]
     public var settingsSnapshot: @Sendable () -> JSONValue
     public var onScriptsChanged: (@Sendable () -> Void)?
@@ -720,61 +722,14 @@ public struct WindowListTool: ToolAdapter {
         )
     }
 
-    public func execute(_ a: JSONValue) async throws -> AdapterOutput {
-        let query = ((try Args.string(a["query"], "query", required: false)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        var windowsPayload: [JSONValue] = []
-        var accessibilityGranted = true
-        do {
-            let snapshot = try await ToolService.launcherWindows()
-            let entries = snapshot.entries.filter { entry in
-                query.isEmpty
-                    || entry.title.localizedStandardContains(query)
-                    || entry.application.localizedStandardContains(query)
-                    || PinyinMatcher.matches(query, in: entry.title)
-                    || PinyinMatcher.matches(query, in: entry.application)
-            }
-            windowsPayload = entries.prefix(40).map { entry in
-                [
-                    "id": .string(entry.id),
-                    "title": .string(entry.title),
-                    "application": .string(entry.application),
-                    "isMinimized": .bool(entry.isMinimized),
-                ]
-            }
-        } catch WindowSearchError.accessibility {
-            accessibilityGranted = false
-        } catch {
-            windowsPayload = []
-        }
+    private var windows: DesktopWindows { DesktopWindows(bridge: config.windowBridge, config: config) }
 
-        let rooms = config.windowRooms().filter { room in
-            query.isEmpty || room.name.localizedStandardContains(query) || PinyinMatcher.matches(query, in: room.name)
-        }
-        let roomsPayload: [JSONValue] = rooms.map { room in
-            [
-                "id": .string(room.id.uuidString),
-                "name": .string(room.name),
-                "windowCount": .number(Double(room.items.count)),
-                "apps": .array(Array(Set(room.items.map(\.applicationName))).sorted().map { .string($0) }),
-            ]
-        }
-        let commandsPayload: [JSONValue] = WindowTilingCommandID.allCases.map { id in
-            let cmd = WindowTilingCatalog.command(id)
-            return [
-                "id": .string(id.rawValue),
-                "title": .string(CoreLocalization.text(cmd.titleKey)),
-            ]
-        }
-        return AdapterOutput(output: [
-            "accessibilityAuthorized": .bool(accessibilityGranted),
-            "windows": .array(windowsPayload),
-            "rooms": .array(roomsPayload),
-            "tilingCommands": .array(commandsPayload),
-        ])
+    public func execute(_ arguments: JSONValue) async throws -> AdapterOutput {
+        try await windows.read(legacyWindowArguments(arguments, action: "list"))
     }
 }
 
-public struct WindowTileTool: ToolAdapter {
+public struct WindowTileTool: DesktopWritePlanning {
     private let config: AskyBuiltinToolsConfig
 
     public init(_ config: AskyBuiltinToolsConfig) {
@@ -798,76 +753,22 @@ public struct WindowTileTool: ToolAdapter {
         )
     }
 
-    private func resolveCommand(_ raw: String) throws -> WindowTilingCommand {
-        let normalized = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if let cmd = WindowTilingCatalog.command(rawValue: normalized) { return cmd }
-        if let match = WindowTilingCommandID.allCases.map(WindowTilingCatalog.command).first(where: {
-            CoreLocalization.text($0.titleKey).caseInsensitiveCompare(raw) == .orderedSame
-                || $0.englishTitle.caseInsensitiveCompare(raw) == .orderedSame
-        }) {
-            return match
-        }
-        throw ToolError(.invalidArguments, CoreLocalization.format("未知的窗口分屏命令：%@", raw))
+    private var windows: DesktopWindows { DesktopWindows(bridge: config.windowBridge, config: config) }
+
+    package func plan(_ arguments: JSONValue) async throws -> DesktopWrite {
+        try await windows.plan(legacyWindowArguments(arguments, action: "tile"))
     }
 
-    public func preview(_ a: JSONValue) async throws -> ConfirmationPreview {
-        let cmd = try resolveCommand(try Args.requiredString(a, "command"))
-        let appName = try Args.string(a["appName"], "appName", required: false)
-        let windowID = try Args.string(a["windowID"], "windowID", required: false)
-        let target = appName ?? windowID ?? CoreLocalization.text("当前前台窗口")
-        return ConfirmationPreview(target: target, changes: [CoreLocalization.text(cmd.titleKey)])
+    public func preview(_ arguments: JSONValue) async throws -> ConfirmationPreview {
+        try await plan(arguments).confirmationPreview
     }
 
-    public func execute(_ a: JSONValue) async throws -> AdapterOutput {
-        let cmd = try resolveCommand(try Args.requiredString(a, "command"))
-        let windowID = try Args.string(a["windowID"], "windowID", required: false)
-        let appName = try Args.string(a["appName"], "appName", required: false)
-        let options = config.windowTilingOptions()
-        do {
-            if let windowID {
-                let snapshot = try await ToolService.launcherWindows()
-                try await ToolService.applyWindowTilingCommand(cmd.id, options: options, forWindowID: windowID, in: snapshot)
-                return AdapterOutput(
-                    output: ["command": .string(cmd.id.rawValue), "title": .string(CoreLocalization.text(cmd.titleKey)), "windowID": .string(windowID)],
-                    targets: [TargetRef(kind: "window", identifier: windowID)]
-                )
-            } else if let appName {
-                let snapshot = try await ToolService.launcherWindows()
-                guard let entry = snapshot.entries.first(where: {
-                    $0.application.localizedStandardContains(appName)
-                        || $0.title.localizedStandardContains(appName)
-                        || PinyinMatcher.matches(appName, in: $0.application)
-                }) else {
-                    throw ToolError(.targetNotFound, CoreLocalization.format("未找到匹配的应用窗口：%@", appName))
-                }
-                try await ToolService.applyWindowTilingCommand(cmd.id, options: options, forWindowID: entry.id, in: snapshot)
-                return AdapterOutput(
-                    output: [
-                        "command": .string(cmd.id.rawValue),
-                        "title": .string(CoreLocalization.text(cmd.titleKey)),
-                        "application": .string(entry.application),
-                        "windowTitle": .string(entry.title),
-                    ],
-                    targets: [TargetRef(kind: "window", identifier: entry.id)]
-                )
-            } else {
-                try await ToolService.applyWindowTilingCommandToFrontmost(cmd.id, options: options)
-                return AdapterOutput(
-                    output: ["command": .string(cmd.id.rawValue), "title": .string(CoreLocalization.text(cmd.titleKey))],
-                    targets: [TargetRef(kind: "window-command", identifier: cmd.id.rawValue)]
-                )
-            }
-        } catch let error as ToolError {
-            throw error
-        } catch WindowSearchError.accessibility {
-            throw ToolError(.permissionDenied, CoreLocalization.text("窗口操作需要辅助功能权限，请在系统设置中允许 Asky"))
-        } catch {
-            throw ToolError(.adapterFailure, CoreLocalization.text("窗口分屏执行失败，目标窗口可能已关闭或不支持调整"))
-        }
+    public func execute(_ arguments: JSONValue) async throws -> AdapterOutput {
+        try await plan(arguments).execute(arguments)
     }
 }
 
-public struct WindowRestoreRoomTool: ToolAdapter {
+public struct WindowRestoreRoomTool: DesktopWritePlanning {
     private let config: AskyBuiltinToolsConfig
 
     public init(_ config: AskyBuiltinToolsConfig) {
@@ -887,51 +788,18 @@ public struct WindowRestoreRoomTool: ToolAdapter {
         )
     }
 
-    private func resolveRoom(_ a: JSONValue) throws -> WindowRoom {
-        let id = try Args.string(a["id"], "id", required: false)
-        let name = try Args.string(a["name"], "name", required: false)
-        let rooms = config.windowRooms()
-        if let id, let room = rooms.first(where: { $0.id.uuidString.caseInsensitiveCompare(id) == .orderedSame }) {
-            return room
-        }
-        if let name {
-            if let exact = rooms.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
-                return exact
-            }
-            if let matched = rooms.first(where: { $0.name.localizedStandardContains(name) || PinyinMatcher.matches(name, in: $0.name) }) {
-                return matched
-            }
-        }
-        if id == nil && name == nil {
-            throw ToolError(.invalidArguments, CoreLocalization.text("请提供多窗口场景的 id 或名称"))
-        }
-        throw ToolError(.targetNotFound, CoreLocalization.text("未找到匹配的多窗口场景"))
+    private var windows: DesktopWindows { DesktopWindows(bridge: config.windowBridge, config: config) }
+
+    package func plan(_ arguments: JSONValue) async throws -> DesktopWrite {
+        try await windows.plan(legacyWindowArguments(arguments, action: "restoreRoom"))
     }
 
-    public func preview(_ a: JSONValue) async throws -> ConfirmationPreview {
-        let room = try resolveRoom(a)
-        let apps = Array(Set(room.items.map(\.applicationName))).sorted().joined(separator: "、")
-        return ConfirmationPreview(target: room.name, changes: apps.isEmpty ? [] : [apps])
+    public func preview(_ arguments: JSONValue) async throws -> ConfirmationPreview {
+        try await plan(arguments).confirmationPreview
     }
 
-    public func execute(_ a: JSONValue) async throws -> AdapterOutput {
-        let room = try resolveRoom(a)
-        let options = config.windowTilingOptions()
-        do {
-            _ = try await ToolService.restoreWindowRoom(room, options: options)
-            return AdapterOutput(
-                output: [
-                    "id": .string(room.id.uuidString),
-                    "name": .string(room.name),
-                    "windowCount": .number(Double(room.items.count)),
-                ],
-                targets: [TargetRef(kind: "window-room", identifier: room.id.uuidString)]
-            )
-        } catch WindowSearchError.accessibility {
-            throw ToolError(.permissionDenied, CoreLocalization.text("窗口操作需要辅助功能权限，请在系统设置中允许 Asky"))
-        } catch {
-            throw ToolError(.adapterFailure, CoreLocalization.text("恢复多窗口场景失败"))
-        }
+    public func execute(_ arguments: JSONValue) async throws -> AdapterOutput {
+        try await plan(arguments).execute(arguments)
     }
 }
 
@@ -1341,7 +1209,7 @@ public struct CalculatorEvaluateTool: ToolAdapter {
 
 extension AskyBuiltinToolsConfig {
     public func adapters() -> [any ToolAdapter] {
-        [
+        var result: [any ToolAdapter] = [
             ScriptCommandTool(config: self, operation: .list),
             ScriptCommandTool(config: self, operation: .run),
             ScriptCommandTool(config: self, operation: .create),
@@ -1382,5 +1250,12 @@ extension AskyBuiltinToolsConfig {
             AskyOpenChatTool(self),
             PluginsListTool(self),
         ]
+        if let bridge = desktopBridges.target as? DesktopTargets {
+            result.append(DesktopFiles(bridge: bridge))
+            result.append(DesktopApps(bridge: bridge, config: self))
+            result.append(DesktopWindows(bridge: bridge, config: self))
+        }
+        if let bridge = desktopBridges.capture { result.append(DesktopCaptureTool(bridge)) }
+        return result
     }
 }

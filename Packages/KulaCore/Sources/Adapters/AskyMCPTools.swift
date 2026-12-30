@@ -538,7 +538,7 @@ public struct QuicklinksDeleteTool: ToolAdapter {
 
 // MARK: - Window Room Capture Tool
 
-public struct WindowCaptureRoomTool: ToolAdapter {
+public struct WindowCaptureRoomTool: DesktopWritePlanning {
     private let config: AskyBuiltinToolsConfig
 
     public init(_ config: AskyBuiltinToolsConfig) {
@@ -561,50 +561,18 @@ public struct WindowCaptureRoomTool: ToolAdapter {
         )
     }
 
-    public func preview(_ a: JSONValue) async throws -> ConfirmationPreview {
-        let name = try Args.requiredString(a, "name").trimmingCharacters(in: .whitespacesAndNewlines)
-        return ConfirmationPreview(target: name, changes: [CoreLocalization.text("采集当前可见窗口并保存为多窗口场景")])
+    private var windows: DesktopWindows { DesktopWindows(bridge: config.windowBridge, config: config) }
+
+    package func plan(_ arguments: JSONValue) async throws -> DesktopWrite {
+        try await windows.plan(legacyWindowArguments(arguments, action: "captureRoom"))
     }
 
-    public func execute(_ a: JSONValue) async throws -> AdapterOutput {
-        guard let saveRoom = config.saveWindowRoom else {
-            throw ToolError(.unavailable, CoreLocalization.text("当前上下文不支持保存多窗口场景"))
-        }
-        let name = try Args.requiredString(a, "name").trimmingCharacters(in: .whitespacesAndNewlines)
-        let keyword = try Args.string(a["keyword"], "keyword", required: false)
-        let captured: [WindowRoomCapturedWindow]
-        do {
-            captured = try await ToolService.captureWindowRoomCandidates()
-        } catch WindowSearchError.accessibility {
-            throw ToolError(.permissionDenied, CoreLocalization.text("窗口操作需要辅助功能权限，请在系统设置中允许 Asky"))
-        } catch {
-            throw ToolError(.adapterFailure, error.localizedDescription)
-        }
-        let items: [WindowRoomItem] = captured.filter { !$0.isFullScreen }.map { win in
-            WindowRoomItem(
-                bundleIdentifier: win.bundleIdentifier,
-                applicationName: win.applicationName,
-                applicationPath: win.applicationPath.isEmpty ? nil : win.applicationPath,
-                windowTitleHint: win.windowTitle.isEmpty ? nil : win.windowTitle,
-                windowIndex: win.appRank,
-                display: win.display,
-                placement: .relative(win.normalizedRect)
-            )
-        }
-        guard !items.isEmpty else {
-            throw ToolError(.targetNotFound, CoreLocalization.text("当前没有可采集的普通应用窗口"))
-        }
-        let room = WindowRoom(name: name, items: items, keyword: keyword)
-        try saveRoom(room)
-        return AdapterOutput(
-            output: [
-                "id": .string(room.id.uuidString),
-                "name": .string(room.name),
-                "windowCount": .number(Double(room.items.count)),
-                "apps": .array(room.uniqueApplicationNames.map { .string($0) }),
-            ],
-            targets: [TargetRef(kind: "window-room", identifier: room.id.uuidString)]
-        )
+    public func preview(_ arguments: JSONValue) async throws -> ConfirmationPreview {
+        try await plan(arguments).confirmationPreview
+    }
+
+    public func execute(_ arguments: JSONValue) async throws -> AdapterOutput {
+        try await plan(arguments).execute(arguments)
     }
 }
 
@@ -895,14 +863,25 @@ public struct AskyOpenTool: ToolAdapter {
     /// A route that resolves to a high-impact system action is approved one call at a time,
     /// so a generic "open" can never hide the real write behind it.
     public func requiresFreshApproval(_ arguments: JSONValue) async throws -> Bool {
-        guard let url = try? resolveURL(arguments), case .success(let route) = AskyURLRoute.parse(url),
-              case .command(let link) = route, link.kind == .systemAction else { return false }
+        guard let url = try? resolveURL(arguments), case .success(let route) = AskyURLRoute.parse(url) else { return false }
         if ToolAccess.denial(for: route.targetSource, feature: route.feature) != nil { return false }
+        if route.feature == .screenshot { return true }
+        guard case .command(let link) = route, link.kind == .systemAction else { return false }
         return DesktopActionPolicy.requiresFreshApproval(actionID: link.id)
     }
 
     public func preview(_ a: JSONValue) async throws -> ConfirmationPreview {
         let url = try resolveURL(a)
+        let route = try AskyURLRoute.parse(url).get()
+        if case .mcp = ToolAccess.origin, route.feature == .screenshot || route.feature == .colorPicker {
+            throw ToolError(.notExposed, CoreLocalization.text("该工具不向外部 MCP 开放"))
+        }
+        if route.feature == .screenshot, let denied = ToolAccess.denial(for: nil, feature: .screenshot)
+            ?? (route.commandLink?.id == "screenshotPin" ? ToolAccess.denial(for: .clipboard) : nil) {
+            var preview = ConfirmationPreview(target: AskyFeature.screenshot.title, changes: [])
+            preview.stopped = denied
+            return preview
+        }
         var changes = [url]
         if case .success(.command(let link)) = AskyURLRoute.parse(url), link.kind == .systemAction,
            let action = DesktopActionPolicy.resolveAction(link.id) {
@@ -923,6 +902,7 @@ public struct AskyOpenTool: ToolAdapter {
     func perform(_ url: String, handler: @Sendable (String) async throws -> OpenRouteOutcome) async throws -> OpenRouteOutcome {
         let route = try AskyURLRoute.parse(url).get()
         if let denied = ToolAccess.denial(for: route.targetSource, feature: route.feature) { return denied }
+        if route.commandLink?.id == "screenshotPin", let denied = ToolAccess.denial(for: .clipboard) { return denied }
         return try await handler(url)
     }
 }

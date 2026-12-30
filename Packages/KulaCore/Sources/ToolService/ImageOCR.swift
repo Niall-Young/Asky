@@ -144,6 +144,14 @@ public enum OCRHelperClient {
         180 + 15 * TimeInterval(imageCount)
     }
 
+    /// Send approved bytes directly to the disposable worker, with no staging file or in-app Vision fallback.
+    public static func recognizeImage(_ data: Data) async -> String? {
+        guard !data.isEmpty, let helper = bundledExecutableURL,
+              let output = await run(helper, arguments: [OCRHelperProtocol.imageInputFlag], imageCount: 1, input: data),
+              output.status == 0 else { return nil }
+        return OCRHelperProtocol.decode(output.data).first?.text
+    }
+
     /// Recognizes text from a single image file, preferring the short-lived `asky-ocr` helper.
     public nonisolated static func recognizeSingle(at url: URL) async -> String? {
         if let helper = bundledExecutableURL,

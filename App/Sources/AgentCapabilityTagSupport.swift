@@ -136,7 +136,7 @@ enum AgentCapabilityCatalog {
                 NSLocalizedString("窗口管理", comment: ""),
                 NSLocalizedString("列出打开的窗口、执行分屏或恢复多窗口场景", comment: ""),
                 ["wm", "sw", "window", "windows", "room", "rooms", "窗口", "分屏", "场景"],
-                "window_list, window_tile, window_restore_room"
+                "asky_windows"
             )
         case .systemActions:
             return (
@@ -237,7 +237,7 @@ enum AgentCapabilityCatalog {
                 NSLocalizedString("启动器与界面操控", comment: ""),
                 NSLocalizedString("通过 Asky 统一搜索或打开指定功能界面", comment: ""),
                 ["launcher", "open", "search", "启动器", "界面", "快捷脚本", "script"],
-                "asky_search, asky_open, asky_enable_feature, scripts_list, scripts_create, scripts_update, scripts_run"
+                "asky_search, asky_files, asky_apps, asky_open, asky_enable_feature, scripts_list, scripts_create, scripts_update, scripts_run"
             )
         }
     }

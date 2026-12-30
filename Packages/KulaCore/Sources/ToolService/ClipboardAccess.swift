@@ -424,6 +424,14 @@ public enum ClipboardAccess {
                         concealed: concealed, restoredFromHistory: restoredFromHistory)
     }
 
+    /// Only materialize bitmap representations of the approved change, never file URLs or text.
+    public static func currentImageData(matching revision: Int, from pasteboard: NSPasteboard = .general) -> Data? {
+        guard let gate = gate(from: pasteboard), !gate.concealed, gate.changeCount == revision,
+              let data = imageData(from: pasteboard, expecting: revision),
+              pasteboard.changeCount == revision else { return nil }
+        return data
+    }
+
     private static func imageData(from pasteboard: NSPasteboard, expecting changeCount: Int? = nil) -> Data? {
         // Some chat clients publish JPEG/HEIC instead of the usual PNG/TIFF flavors.
         let types = [.png, .tiff] + (pasteboard.types ?? []).filter {

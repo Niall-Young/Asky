@@ -142,6 +142,15 @@ private enum LauncherDeepLinkRegression {
         func call(_ name: String, _ args: JSONValue) async -> ExecutionResult {
             await app.tools.submit(.init(tool: name, arguments: args, origin: origin, intent: .explicitRequest))
         }
+        // Verify real registration and disabled gates without instantiating a picker or capture panel.
+        app.preferences.screenshotEnabled = false
+        app.preferences.colorPickerEnabled = false
+        for action in ["area", "pickColor"] {
+            let receipt = await call(DesktopToolNames.capture, ["action": .string(action)])
+            try check(receipt.output?["status"] == "featureDisabled" && receipt.output?["canEnableInChat"] == true,
+                      "capture module gate")
+        }
+        try check(app.confirmations.queue.isEmpty, "disabled captures must not prompt")
         let note = try app.notepadModel.store.createNote(content: "private-marker")
         let url = "asky://note/" + note.id
         app.preferences.notepadEnabled = false
@@ -225,6 +234,19 @@ private enum LauncherDeepLinkRegression {
             try check(await dispatcher.resolve(.init(.command, id, query: "ignored")) == nil, id)
         }
         try await verifyBatchADesktopFoundation(app, call: call)
+        // Exercise the actual host registration without reading desktop data or probing AX.
+        app.preferences.disabledSearchCommands = []
+        app.preferences.windowManagementEnabled = true
+        let names = Set(await app.tools.definitions(for: origin).map(\.name))
+        for name in [DesktopToolNames.files, DesktopToolNames.apps, DesktopToolNames.windows] {
+            try check(names.contains(name), name)
+            let discovery = await call("asky_search", ["query": .string(name), "scopes": ["capabilities"]])
+            try check(discovery.output?["results"]?.arrayValue?.first?["tool"] == .string(name), name)
+        }
+        try check(!names.contains("window_tile"), "window tool projection")
+        app.preferences.disabledSearchCommands.insert("files")
+        let gated = await call("asky_search", ["query": "asky_files", "scopes": ["capabilities"]])
+        try check(gated.output?["results"]?.arrayValue?.isEmpty == true, "file command disabled")
         try check(presented == 2 && !window.isVisible && Keychain.systemOperationCount == 0, "isolation")
         print("PASS feature gates, inline approval, persistence, offscreen presentation and zero system Keychain operations")
     }

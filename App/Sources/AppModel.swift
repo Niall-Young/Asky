@@ -100,7 +100,7 @@ final class AppModel {
     let native: NativeTools
     let memory: MemoryFolder
     let gateway: MCPGateway
-    private let toolHostBox: BuiltinToolHostBox
+    let toolHostBox: BuiltinToolHostBox
     @ObservationIgnored var onOpenRouteFromTool: (@MainActor @Sendable (String) async -> OpenRouteOutcome)? {
         didSet { toolHostBox.setOpenRoute(onOpenRouteFromTool) }
     }

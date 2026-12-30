@@ -25,10 +25,15 @@ final class ScreenshotCoordinator {
     static let didCaptureLinkedWindowMetadataNotification = Notification.Name("AskyDidCaptureLinkedWindowMetadata")
     static let linkedWindowMetadataUserInfoKey = "metadata"
 
-    private let app: AppModel
-    private let agentWindow: AgentWindowController
+    let app: AppModel
+    let agentWindow: AgentWindowController
     private let clipboard: ClipboardMonitor
     private let hideLauncher: () -> Void
+    var agentSelection: AgentCaptureSelection?
+    var screenBusy: Bool {
+        pendingCommandTask != nil || activeOverlay != nil || activeScrollSession != nil || agentSelection != nil
+    }
+
     private var activeOverlay: ScreenshotSelectionOverlaySession?
     private var activeScrollSession: ScreenshotScrollSession?
     private weak var overlayEditor: ScreenshotEditorWindow?
@@ -37,10 +42,10 @@ final class ScreenshotCoordinator {
     private var overlayLaunchGeneration: UInt64 = 0
     private var previewTray: ScreenshotPreviewTrayController!
     private var editors: [UUID: ScreenshotEditorWindow] = [:]
-    private var pinManager: ScreenshotPinManager!
+    private(set) var pinManager: ScreenshotPinManager!
     private let checkScreenRecordingPermission: (@MainActor () async -> Bool)?
     private let captureDisplays: (@MainActor (Bool, Set<CGWindowID>) async throws -> [CapturedDisplayFrame])?
-    private let resolveTargetExternalApp: (@MainActor (pid_t?) -> NSRunningApplication?)?
+    let resolveTargetExternalApp: (@MainActor (pid_t?) -> NSRunningApplication?)?
     private let captureFrontmostWindow: (@MainActor (pid_t, String?) async throws -> CapturedWindowSnapshot)?
     private let presentAgentWindow: (@MainActor () -> Void)?
     private let makeOverlayPanel: @MainActor (CGRect) -> ScreenshotOverlayPanel
@@ -178,7 +183,7 @@ final class ScreenshotCoordinator {
     // MARK: - Command Dispatch
 
     func executeFromRoute(_ command: ScreenshotCommand) async -> OpenRouteOutcome {
-        guard pendingCommandTask == nil else { return .busy }
+        guard pendingCommandTask == nil, agentSelection == nil else { return .busy }
         if command == .pin, let image = readImageFromPasteboard() {
             let visible = await pinManager.pin(image: image.image, scaleFactor: image.scale)?.value
             return visible == true ? .opened : .cancelled
@@ -189,7 +194,7 @@ final class ScreenshotCoordinator {
     }
 
     func execute(_ command: ScreenshotCommand, afterHidingLauncher: Bool, preferredExternalPID: pid_t? = nil) {
-        guard app.preferences.screenshotEnabled,
+        guard agentSelection == nil, app.preferences.screenshotEnabled,
               app.isSearchCommandEnabled(command.rawValue) else { return }
 
         if command == .pin, let pastedImage = readImageFromPasteboard() {
@@ -403,13 +408,14 @@ final class ScreenshotCoordinator {
     }
 
     private func dismissSelection() {
+        agentSelection?.cancel()
         cancelPendingLaunch()
         dismissActiveOverlay()
     }
 
     // MARK: - Selection Overlay & Full Screen
 
-    private func screenshotInternalWindowIDs(extra: Set<CGWindowID> = []) -> Set<CGWindowID> {
+    func screenshotInternalWindowIDs(extra: Set<CGWindowID> = []) -> Set<CGWindowID> {
         var ids = extra
         if let overlay = activeOverlay {
             ids.formUnion(overlay.windowIDs)
@@ -573,7 +579,7 @@ final class ScreenshotCoordinator {
 
     private func handleScrollOutcome(_ outcome: ScreenshotScrollOutcome, scaleFactor: CGFloat) {
         switch outcome {
-        case .cancel:
+        case .cancel, .failed:
             break
         case .copyDefault(let image, let label):
             output(image, label: label, scaleFactor: scaleFactor)

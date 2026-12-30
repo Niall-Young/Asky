@@ -81,6 +81,9 @@ final class WindowPresentation: NSObject {
     /// (such as a Dock click) pulls them to the front.
     private weak var lastActiveExternalApp: NSRunningApplication?
 
+    // Do not infer a replacement from the current window list when a snapshot expires.
+    private(set) var previousExternalApplication: NSRunningApplication?
+
     /// Returns the most recently active external application (or frontmost external window's app)
     /// for features like AI chat's "链接 {App}" window snapshot action.
     var linkableExternalApplication: NSRunningApplication? {
@@ -351,6 +354,7 @@ final class WindowPresentation: NSObject {
     }
 
     @objc private func didBecomeActive() {
+        previousExternalApplication = previousExternalApp ?? lastActiveExternalApp
         inactiveSnapshotTask?.cancel()
         inactiveSnapshotTask = nil
         let window = pendingWindow
