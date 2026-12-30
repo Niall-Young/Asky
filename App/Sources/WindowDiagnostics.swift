@@ -20,6 +20,8 @@ final class WindowDiagnostics: NSObject {
         observing = true
         let names: [Notification.Name] = [
             NSWindow.didExposeNotification,
+            NSWindow.didChangeScreenNotification,
+            NSWindow.didChangeOcclusionStateNotification,
             NSWindow.didBecomeKeyNotification,
             NSWindow.willCloseNotification,
         ]
@@ -86,6 +88,15 @@ final class WindowDiagnostics: NSObject {
         guard let window = notification.object as? NSWindow else { return }
         let kind: String
         switch notification.name {
+        case NSWindow.didChangeScreenNotification, NSWindow.didChangeOcclusionStateNotification:
+            guard window is AgentWindow || window is SettingsEditingWindow else { return }
+            let event = notification.name == NSWindow.didChangeScreenNotification ? "win-screen" : "win-occlusion"
+            record(event, window: window, extra: [
+                ("activeSpace", window.isOnActiveSpace ? "1" : "0"),
+                ("exposed", window.occlusionState.contains(.visible) ? "1" : "0"),
+                ("scale", String(describing: window.backingScaleFactor)),
+            ])
+            return
         case NSWindow.didExposeNotification: kind = "win-expose"
         case NSWindow.didBecomeKeyNotification: kind = "win-key"
         case NSWindow.willCloseNotification: kind = "win-close"

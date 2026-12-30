@@ -440,7 +440,7 @@ private final class EmojiGridNSScrollView: NSScrollView {
         scrollerStyle = .overlay
         autohidesScrollers = true
         automaticallyAdjustsContentInsets = false
-        verticalScrollElasticity = .allowed
+        verticalScrollElasticity = .none
         horizontalScrollElasticity = .none
         wantsLayer = true
         layer?.masksToBounds = true
@@ -596,7 +596,6 @@ private final class EmojiGridDocumentView: NSView {
 
     @objc private func handleLiveScrollDidEnd(_ notification: Notification) {
         isLiveScrolling = false
-        refreshHoverForCurrentPointer()
     }
 
     func scheduleInitialCategoryScroll(_ categoryID: String) {
@@ -717,12 +716,6 @@ private final class EmojiGridDocumentView: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        guard !isLiveScrolling else { return }
-        let localPoint = convert(event.locationInWindow, from: nil)
-        setHoveredIndex(layout.cellIndex(at: localPoint), animated: true)
-    }
-
-    override func mouseEntered(with event: NSEvent) {
         guard !isLiveScrolling else { return }
         let localPoint = convert(event.locationInWindow, from: nil)
         setHoveredIndex(layout.cellIndex(at: localPoint), animated: true)
@@ -852,17 +845,6 @@ private final class EmojiGridDocumentView: NSView {
             layer.contents = ChatEmojiGlyphCache.shared.image(for: layout.cells[cellIndex].emoji, scale: scale)
         }
         CATransaction.commit()
-    }
-
-    private func refreshHoverForCurrentPointer() {
-        guard let window, window.isVisible else { return }
-        let pointInWindow = window.mouseLocationOutsideOfEventStream
-        let localPoint = convert(pointInWindow, from: nil)
-        guard visibleRect.contains(localPoint) else {
-            setHoveredIndex(nil, animated: true)
-            return
-        }
-        setHoveredIndex(layout.cellIndex(at: localPoint), animated: true)
     }
 
     private func setHoveredIndex(_ newIndex: Int?, animated: Bool) {

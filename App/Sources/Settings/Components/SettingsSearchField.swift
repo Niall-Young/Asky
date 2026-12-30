@@ -241,7 +241,7 @@ struct SettingsPageSearch: View {
 
 /// Fade and softly blur only the scrolled content. Search, dividers and the underlying material stay clear.
 struct SearchResultsScrollView<Content: View>: View {
-    var boundsVerticalScroll = false
+    var boundsVerticalScroll = true
     @ViewBuilder var content: () -> Content
 
     @State private var metrics = ScrollViewportMetrics()

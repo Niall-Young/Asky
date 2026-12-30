@@ -980,7 +980,7 @@ struct PreviewActionBar: View {
                                  shortcut: state.shortcut(action).label, minimumGap: 8) { perform(action) }
                 .background(MoreActionPointer(index: index, selection: $state.selection))
                 .accessibilityAddTraits(state.selection == index ? .isSelected : [])
-                .id(MoreActionsRowID(index))
+                .menuScrollTarget(MoreActionsRowID(index))
                 .accessibilityIdentifier("content-preview-\(action.rawValue)")
             }
         }

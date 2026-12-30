@@ -84,8 +84,6 @@ struct iCloudSyncSettingsView: View {
                     } else {
                         SettingsRowActions(items: recoveryActions, rowTitle: L10n.text("iCloud 同步"))
                     }
-                } else if state.isEnabled {
-                    syncActions
                 }
                 Toggle(L10n.text("启用 iCloud 同步"), isOn: enabledBinding)
                     .labelsHidden()
@@ -105,6 +103,10 @@ struct iCloudSyncSettingsView: View {
                         SettingsStatusBadge(title: L10n.text("正在同步"))
                     } else {
                         Text(lastSync)
+                    }
+                    // The sync actions belong to the last-synced row, never beside the enable switch.
+                    if state.canEnable {
+                        syncActions.settingsTrailingIcon()
                     }
                 }
                 .font(.system(size: 14))

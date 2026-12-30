@@ -598,7 +598,8 @@ enum SettingsInteractionRegression {
     static func windowControls(_ window: NSWindow, search: CGRect) async throws {
         window.center()
         guard let frameView = window.contentView?.superview, let screen = window.screen ?? NSScreen.main,
-              window.collectionBehavior.contains(.fullScreenNone),
+              window.collectionBehavior.isSuperset(of: [.fullScreenAuxiliary, .fullScreenDisallowsTiling]),
+              window.collectionBehavior.isDisjoint(with: [.fullScreenPrimary, .fullScreenNone]),
               window.styleMask.isSuperset(of: [.closable, .miniaturizable, .resizable]),
               window.minSize.width == 800, window.maxSize.width == 800
         else { throw Failure("Settings window constraints") }

@@ -642,7 +642,7 @@ struct LauncherActionsMenu: View {
                     .truncationMode(action.titleArgument == nil ? .tail : .middle)
                     .background(MoreActionPointer(index: index, selection: $model.actionSelection))
                     .accessibilityAddTraits(model.actionSelection == index ? .isSelected : [])
-                    .id(MoreActionsRowID(index))
+                    .menuScrollTarget(MoreActionsRowID(index))
                     .accessibilityIdentifier("launcher-action-\(index)")
                 }
             }

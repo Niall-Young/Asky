@@ -190,7 +190,6 @@ struct LauncherTypeMenuOverlay<Option: LauncherTypeOption>: View {
     @Bindable var menu: LauncherTypeMenu<Option>
     let selected: Option
     let apply: (Option) -> Void
-    @State private var hoverGate = PointerHoverGate()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -225,7 +224,7 @@ struct LauncherTypeMenuOverlay<Option: LauncherTypeOption>: View {
                                        accessibilityLabel: L10n.text("筛选类型")) {
                 menu.isPresented
             }
-            ScrollViewReader { proxy in
+            MenuScrollReader { proxy in
                 SearchResultsScrollView {
                     VStack(spacing: 0) {
                         if rows.isEmpty {
@@ -233,8 +232,12 @@ struct LauncherTypeMenuOverlay<Option: LauncherTypeOption>: View {
                                 .foregroundStyle(ThemeColor.kTextSubtle)
                                 .frame(height: 36)
                         }
-                        ForEach(rows, id: \.self) { option in
-                            row(option).id(option)
+                        ForEach(Array(rows.enumerated()), id: \.element) { index, option in
+                            row(option)
+                                .onMenuPointerMove(index: index) {
+                                    if menu.highlighted != option { menu.highlighted = option }
+                                }
+                                .menuScrollTarget(option)
                             if divided && option.typeLabel == .all {
                                 SettingsChoiceMenuDivider().padding(.vertical, 8)
                             }
@@ -246,13 +249,9 @@ struct LauncherTypeMenuOverlay<Option: LauncherTypeOption>: View {
                 .onChange(of: menu.scrollRevision, initial: true) { _, _ in
                     guard let option = menu.highlighted else { return }
                     let matches = menu.matches
-                    let atEdge = option == matches.first || option == matches.last
-                    proxy.scrollTo(option, anchor: atEdge ? .center : nil)
+                    proxy.scrollTo(option, first: matches.first, last: matches.last)
                 }
             }
-            // Rows appearing or moving under a resting pointer are not pointer movement.
-            .onChange(of: menu.isPresented) { _, _ in hoverGate.reset() }
-            .onChange(of: menu.query) { _, _ in hoverGate.reset() }
         }
     }
 
@@ -267,7 +266,6 @@ struct LauncherTypeMenuOverlay<Option: LauncherTypeOption>: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.pressless)
-        .onHover { if $0, hoverGate.allowsHover() { menu.highlighted = option } }
         .accessibilityAddTraits(option == selected ? .isSelected : [])
     }
 }

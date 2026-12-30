@@ -1,23 +1,26 @@
 import AppKit
+import LocalStore
 import SwiftUI
 
-/// Exercise real header hit testing without ordering windows or posting input.
+/// Exercise real header hit testing without posting input or activating the app.
 @main @MainActor
 private enum WindowSnapRegression {
     static func main() {
         NSApplication.shared.setActivationPolicy(.prohibited)
         Task { @MainActor in
             do {
+                try require(NSApp.activationPolicy() == .prohibited && Keychain().isIsolated, "isolation required")
                 try checkDrag()
                 for appearance in [NSAppearance.Name.aqua, .darkAqua] {
                     NSApp.appearance = NSAppearance(named: appearance)
                     try checkGuideColors(scheme: appearance == .darkAqua ? .dark : .light)
                     try await checkHeaders()
                 }
-                print("PASS: window snapping and offscreen header hit testing in both appearances")
+                try require(Keychain.systemOperationCount == 0, "unexpected system Keychain access")
+                print("PASS: both appearances, cross-display drag, guides, pixels, system Keychain operations=0")
                 exit(0)
             } catch {
-                print("FAIL: \(error)")
+                print("FAIL: \(error.localizedDescription)")
                 exit(1)
             }
         }
@@ -174,6 +177,111 @@ private enum WindowSnapRegression {
         try await check(settings, at: 90, belowTop: 27)
         try await check(settings, at: 440, belowTop: 27)
         try simulateDrag(settings, placement: .settings)
+        let controller = AgentWindowController(model: AgentModel(app: app), presentation: WindowPresentation())
+        controller.prewarmIfNeeded()
+        guard let agent = controller.window else { throw CocoaError(.coderValueNotFound) }
+        try await Task.sleep(for: .milliseconds(100))
+        let owners = [settings, agent]
+        for window in owners { try checkDisplays(window) }
+        let ineligible = owners.filter { window in
+            let behavior = window.collectionBehavior
+            return !behavior.isSuperset(of: [.moveToActiveSpace, .canJoinAllApplications, .fullScreenAuxiliary]) ||
+                !behavior.isDisjoint(with: [.primary, .fullScreenNone, .canJoinAllSpaces, .transient])
+        }
+        try require(ineligible.isEmpty,
+                    "Cannot follow guides into another app’s full-screen Space: \(ineligible.map { type(of: $0) })")
+    }
+
+    /// Use an invisible carrier to move a titled window entirely outside the
+    /// desktop. AppKit constrains an independent titled window back on screen.
+    static func checkDisplays(_ window: NSWindow) throws {
+        let desktop = NSScreen.screens.reduce(NSRect.null) { $0.union($1.frame) }
+        try require(!desktop.isNull && !window.isVisible && window.alphaValue == 1, "initial window")
+        let carrier = NSWindow(contentRect: NSRect(x: desktop.minX - 100, y: 0, width: 2, height: 2),
+                               styleMask: .borderless, backing: .buffered, defer: false)
+        window.ignoresMouseEvents = true
+        carrier.ignoresMouseEvents = true
+        carrier.alphaValue = 0
+        window.alphaValue = 0
+        carrier.orderBack(nil)
+        carrier.addChildWindow(window, ordered: .below)
+        defer {
+            if window.parent === carrier { carrier.removeChildWindow(window) }
+            window.orderOut(nil)
+            carrier.orderOut(nil)
+        }
+        let offset = desktop.minX - 9000
+        let start = NSRect(origin: NSPoint(x: 320, y: 180), size: window.frame.size)
+        func move(to origin: NSPoint) throws {
+            carrier.setFrameOrigin(NSPoint(x: carrier.frame.minX + offset + origin.x - window.frame.minX,
+                                           y: carrier.frame.minY + origin.y - window.frame.minY))
+            try require(window.frame.maxX < desktop.minX - 100, "must remain outside every real screen")
+        }
+        try move(to: start.origin)
+        window.alphaValue = 1
+        let screens: [(NSRect, Int)] = [
+            (NSRect(x: 0, y: 0, width: 1512, height: 982), 2),
+            (NSRect(x: -1920, y: 0, width: 1920, height: 1080), 1),
+            (NSRect(x: 1512, y: -200, width: 2560, height: 1440), 2),
+        ]
+        let lines = WindowSnapGuides.Lines()
+        defer { lines.stopFlash() }
+        var drag = WindowSnapDrag(start: .zero, frame: start)
+        guard let frameLayer = window.contentView?.superview?.layer else { throw CocoaError(.coderValueNotFound) }
+        let initialScale = frameLayer.contentsScale
+        defer { frameLayer.contentsScale = initialScale }
+        for (screen, scale) in screens {
+            // WindowServer owns the read-only backingScaleFactor. Simulate the
+            // transition on the frame layer and in the bitmap at the seam.
+            if screen.minX != 0 {
+                let seam = screen.minX < 0 ? screen.maxX : screen.minX
+                try move(to: NSPoint(x: seam - start.width / 2, y: start.minY))
+            }
+            frameLayer.contentsScale = CGFloat(scale)
+            if screen.minX != 0 { try checkPixels(window, scale: scale) }
+            let anchor = WindowSnapPlacement.settings.topLeft(in: screen, size: start.size)
+            var point = anchor
+            if window is SettingsEditingWindow {
+                let pointer = NSPoint(x: anchor.x - start.minX + 4, y: anchor.y - start.maxY - 4)
+                guard let snapped = drag.position(at: pointer, target: anchor) else { throw CocoaError(.coderValueNotFound) }
+                lines.setAligned(x: snapped.x == anchor.x, y: snapped.y == anchor.y)
+                try require(lines.topFlashAlpha == 1 && lines.sideFlashAlpha == 1, "both guides flash")
+                lines.setAligned(x: false, y: false)
+                point = snapped
+            }
+            // AI uses performDrag; supply the resulting origin without driving the system mouse.
+            try move(to: NSPoint(x: point.x, y: point.y - start.height))
+            let landed = window.frame.offsetBy(dx: -offset, dy: 0)
+            try require(screen.contains(landed) && landed.minX == anchor.x && landed.maxY == anchor.y,
+                        "unexpected landing \(landed) on \(screen)")
+            try checkPixels(window, scale: scale)
+        }
+        window.alphaValue = 0
+        carrier.removeChildWindow(window)
+        try require(window.frame.maxX < desktop.minX - 100, "detached offscreen")
+        window.alphaValue = 1
+        try require(window.isVisible && window.alphaValue == 1 && !window.hidesOnDeactivate &&
+                    !window.isKeyWindow && !NSApp.isActive && window.level == .normal, "standalone owner after release")
+        try checkPixels(window, scale: 2)
+    }
+
+    static func checkPixels(_ window: NSWindow, scale: Int) throws {
+        guard let view = window.contentView?.superview else { throw CocoaError(.coderValueNotFound) }
+        view.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        try require(window.isVisible && window.alphaValue == 1 && !NSApp.isActive && !window.isKeyWindow,
+                    "owner disappeared during drag")
+        guard let layer = view.layer, layer.masksToBounds, !layer.bounds.isEmpty,
+              layer.mask?.bounds.isEmpty != true, layer.bounds.size == window.frame.size,
+              let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width) * scale,
+                                            pixelsHigh: Int(view.bounds.height) * scale, bitsPerSample: 8,
+                                            samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 32)
+        else { throw CocoaError(.coderValueNotFound) }
+        bitmap.size = view.bounds.size
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let alpha = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)?.alphaComponent ?? 0
+        try require(alpha > 0, "\(type(of: window)) transparent at \(scale)x")
     }
 
     /// Send local events straight to a hidden header. Never post to the system event queue.
