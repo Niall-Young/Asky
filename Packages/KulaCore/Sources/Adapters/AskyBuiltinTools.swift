@@ -5,6 +5,58 @@ import Foundation
 import LocalStore
 import ToolService
 
+/// Injectable runtime for macOS system actions and System Settings panes.
+/// Production defaults to `.live`; tests inject isolated fakes so no real system state changes.
+public struct SystemActionsRuntime: Sendable {
+    public var probeStates: @Sendable ([SystemActionID]) async -> [SystemActionID: SystemActionState]
+    public var executeAction: @Sendable (
+        SystemActionID,
+        SystemActionState?,
+        pid_t?,
+        String?,
+        SystemActionExecutionOptions
+    ) async throws -> SystemActionExecutionResult
+    public var frontmostExternalPID: @Sendable () async -> pid_t?
+    public var openSystemSetting: @Sendable (SystemSettingID) async -> Bool
+    public var probeNowPlaying: @Sendable () async -> NowPlayingSnapshot?
+
+    public init(
+        probeStates: @escaping @Sendable ([SystemActionID]) async -> [SystemActionID: SystemActionState],
+        executeAction: @escaping @Sendable (
+            SystemActionID,
+            SystemActionState?,
+            pid_t?,
+            String?,
+            SystemActionExecutionOptions
+        ) async throws -> SystemActionExecutionResult,
+        frontmostExternalPID: @escaping @Sendable () async -> pid_t? = { nil },
+        openSystemSetting: @escaping @Sendable (SystemSettingID) async -> Bool = { _ in false },
+        probeNowPlaying: @escaping @Sendable () async -> NowPlayingSnapshot? = { nil }
+    ) {
+        self.probeStates = probeStates
+        self.executeAction = executeAction
+        self.frontmostExternalPID = frontmostExternalPID
+        self.openSystemSetting = openSystemSetting
+        self.probeNowPlaying = probeNowPlaying
+    }
+
+    public static let live = SystemActionsRuntime(
+        probeStates: { ids in await ToolService.probeSystemActionStates(for: ids) },
+        executeAction: { id, currentState, frontPID, title, options in
+            try await ToolService.executeSystemAction(
+                id,
+                currentState: currentState,
+                frontApplicationPID: frontPID,
+                localizedTitle: title,
+                options: options
+            )
+        },
+        frontmostExternalPID: { await MainActor.run { ToolService.frontmostExternalApplicationPID() } },
+        openSystemSetting: { id in await MainActor.run { ToolService.openSystemSetting(id) } },
+        probeNowPlaying: { await ToolService.probeNowPlaying() }
+    )
+}
+
 /// Host-supplied closures allowing `Adapters` to query and act on Asky's built-in modules
 /// without coupling `KulaCore` to `App`-layer settings models.
 public struct AskyBuiltinToolsConfig: Sendable {
@@ -14,6 +66,16 @@ public struct AskyBuiltinToolsConfig: Sendable {
     public var windowRooms: @Sendable () -> [WindowRoom]
     public var windowTilingOptions: @Sendable () -> WindowTilingOptions
     public var enabledSystemActions: @Sendable () -> Set<SystemActionID>
+    /// The user's real System Actions preferences. The AI path builds its plan from this snapshot
+    /// exactly like the Launcher, so it can never fall back to a wider default scope.
+    public var systemActionPreferences: @Sendable () -> SystemActionPreferencesSnapshot
+    public var enabledSystemSettings: @Sendable () -> Set<SystemSettingID>
+    /// Runtime backend for system actions, settings panes and now-playing probes.
+    public var systemActionsRuntime: SystemActionsRuntime
+    /// Controlled read/write bridge for Asky's own whitelisted preferences.
+    public var preferences: (any AskyPreferencesBridge)?
+    /// Reserved batch B / C bridges. Absent bridges keep their domains undiscoverable.
+    public var desktopBridges: DesktopBridges
     public var snippetFormats: @Sendable () -> [String: String]
     public var settingsSnapshot: @Sendable () -> JSONValue
     public var onScriptsChanged: (@Sendable () -> Void)?
@@ -36,6 +98,11 @@ public struct AskyBuiltinToolsConfig: Sendable {
         windowRooms: @escaping @Sendable () -> [WindowRoom] = { [] },
         windowTilingOptions: @escaping @Sendable () -> WindowTilingOptions = { .init() },
         enabledSystemActions: @escaping @Sendable () -> Set<SystemActionID> = { Set(SystemActionID.allCases) },
+        systemActionPreferences: @escaping @Sendable () -> SystemActionPreferencesSnapshot = { .init() },
+        enabledSystemSettings: @escaping @Sendable () -> Set<SystemSettingID> = { Set(SystemSettingID.allCases) },
+        systemActionsRuntime: SystemActionsRuntime = .live,
+        preferences: (any AskyPreferencesBridge)? = nil,
+        desktopBridges: DesktopBridges = .none,
         snippetFormats: @escaping @Sendable () -> [String: String] = {
             ["date": "yyyy-MM-dd", "time": "HH:mm", "datetime": "yyyy-MM-dd HH:mm"]
         },
@@ -59,6 +126,11 @@ public struct AskyBuiltinToolsConfig: Sendable {
         self.windowRooms = windowRooms
         self.windowTilingOptions = windowTilingOptions
         self.enabledSystemActions = enabledSystemActions
+        self.systemActionPreferences = systemActionPreferences
+        self.enabledSystemSettings = enabledSystemSettings
+        self.systemActionsRuntime = systemActionsRuntime
+        self.preferences = preferences
+        self.desktopBridges = desktopBridges
         self.snippetFormats = snippetFormats
         self.settingsSnapshot = settingsSnapshot
         self.onScriptsChanged = onScriptsChanged
@@ -899,7 +971,7 @@ public struct SystemActionsListTool: ToolAdapter {
                 || PinyinMatcher.matches(query, in: localizedTitle)
         }
         let probeIDs = shouldProbe ? candidates.filter { !$0.isSlowProbe || !query.isEmpty }.map(\.id) : []
-        let states = probeIDs.isEmpty ? [:] : await ToolService.probeSystemActionStates(for: probeIDs)
+        let states = probeIDs.isEmpty ? [:] : await config.systemActionsRuntime.probeStates(probeIDs)
         let rows: [JSONValue] = candidates.map { action in
             var obj: [String: JSONValue] = [
                 "id": .string(action.id.rawValue),
@@ -951,7 +1023,13 @@ public struct SystemActionsRunTool: ToolAdapter {
         return ToolDefinition(
             name: "system_actions_toggle",
             summary: CoreLocalization.text("执行无需破坏性确认的 macOS 系统动作或开关（如切换深色模式、防休眠、夜览、静音麦克风等）"),
-            inputSchema: Args.schema(["id": Args.stringProp, "volume": Args.intProp], required: ["id"]),
+            inputSchema: Args.schema([
+                "id": Args.stringProp,
+                "volume": Args.intProp,
+                "step": Args.intProp,
+                "ejectScope": ["type": "string", "enum": .array(SystemActionEjectScope.allCases.map { .string($0.rawValue) })],
+                "excludedBundleIDs": ["type": "array", "items": Args.stringProp],
+            ], required: ["id"]),
             source: .systemActions,
             effect: .write,
             writeKind: .modify,
@@ -981,26 +1059,105 @@ public struct SystemActionsRunTool: ToolAdapter {
         return action
     }
 
+    /// High-impact actions always need a one-by-one approval, whatever tool or route reached them.
+    public func requiresFreshApproval(_ arguments: JSONValue) async throws -> Bool {
+        guard let raw = arguments["id"]?.stringValue, let action = DesktopActionPolicy.resolveAction(raw) else { return false }
+        return DesktopActionPolicy.requiresFreshApproval(action.id)
+    }
+
+    /// Builds the plan from the user's frozen preference snapshot. Caller arguments may only narrow it.
+    private func executionOptions(_ a: JSONValue) throws -> SystemActionExecutionOptions {
+        try Self.buildExecutionOptions(from: a, snapshot: config.systemActionPreferences())
+    }
+
+    static func buildExecutionOptions(
+        from a: JSONValue,
+        snapshot: SystemActionPreferencesSnapshot
+    ) throws -> SystemActionExecutionOptions {
+        let volumePercent: Int?
+        if let rawVol = a["volume"], rawVol != .null {
+            guard let clamped = rawVol.clampedInt(in: 0...100, rounding: .toNearestOrAwayFromZero) else {
+                throw ToolError(.invalidArguments, CoreLocalization.format("参数 %@ 类型无效", "volume"))
+            }
+            volumePercent = clamped
+        } else {
+            volumePercent = nil
+        }
+
+        let requestedStep: Int?
+        if let rawStep = a["step"], rawStep != .null {
+            guard let clamped = rawStep.clampedInt(in: 1...50, rounding: .towardZero) else {
+                throw ToolError(.invalidArguments, CoreLocalization.format("参数 %@ 类型无效", "step"))
+            }
+            requestedStep = clamped
+        } else {
+            requestedStep = nil
+        }
+
+        let requestedScope: SystemActionEjectScope?
+        if let rawScopeValue = a["ejectScope"], rawScopeValue != .null {
+            guard let rawScope = rawScopeValue.stringValue,
+                  let parsed = SystemActionEjectScope(rawValue: rawScope) else {
+                throw ToolError(.invalidArguments, CoreLocalization.format("参数 %@ 类型无效", "ejectScope"))
+            }
+            requestedScope = parsed
+        } else {
+            requestedScope = nil
+        }
+
+        let requestedExcluded: Set<String>?
+        if let rawExcluded = a["excludedBundleIDs"], rawExcluded != .null {
+            guard let items = rawExcluded.arrayValue else {
+                throw ToolError(.invalidArguments, CoreLocalization.format("参数 %@ 类型无效", "excludedBundleIDs"))
+            }
+            let strings = items.compactMap(\.stringValue)
+            guard strings.count == items.count else {
+                throw ToolError(.invalidArguments, CoreLocalization.format("参数 %@ 类型无效", "excludedBundleIDs"))
+            }
+            requestedExcluded = Set(strings.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
+        } else {
+            requestedExcluded = nil
+        }
+
+        return snapshot.executionOptions(
+            volumePercent: volumePercent,
+            requestedStep: requestedStep,
+            requestedExcludedBundleIdentifiers: requestedExcluded,
+            requestedEjectScope: requestedScope
+        )
+    }
+
     public func preview(_ a: JSONValue) async throws -> ConfirmationPreview {
         let action = try resolveAction(a)
         let title = CoreLocalization.text(action.titleKey)
         let detail = CoreLocalization.text(action.detailKey)
-        return ConfirmationPreview(target: title, changes: [detail])
+        let options = try executionOptions(a)
+        var changes = [detail]
+        if action.id == .ejectDisks {
+            changes.append(options.ejectScope == .diskImagesOnly
+                ? CoreLocalization.text("范围：仅磁盘映像")
+                : CoreLocalization.text("范围：全部可移除磁盘"))
+        }
+        if !options.excludedBundleIdentifiers.isEmpty,
+           [.quitOtherApps, .quitAllApps, .hideOtherApps, .restartFrontmostApp].contains(action.id) {
+            changes.append(CoreLocalization.format("已排除 %d 个应用", options.excludedBundleIdentifiers.count))
+        }
+        return ConfirmationPreview(target: title, changes: changes)
     }
 
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
         let action = try resolveAction(a)
         let title = CoreLocalization.text(action.titleKey)
-        let frontPID = await MainActor.run { ToolService.frontmostExternalApplicationPID() }
-        let currentState = await ToolService.probeSystemActionStates(for: [action.id])[action.id]
-        let volumePercent = a["volume"]?.clampedInt(in: 0...100, rounding: .toNearestOrAwayFromZero)
+        let frontPID = await config.systemActionsRuntime.frontmostExternalPID()
+        let currentState = await config.systemActionsRuntime.probeStates([action.id])[action.id]
+        let options = try executionOptions(a)
         do {
-            let result = try await ToolService.executeSystemAction(
+            let result = try await config.systemActionsRuntime.executeAction(
                 action.id,
-                currentState: currentState,
-                frontApplicationPID: frontPID,
-                localizedTitle: title,
-                options: SystemActionExecutionOptions(volumePercent: volumePercent)
+                currentState,
+                frontPID,
+                title,
+                options
             )
             var out: [String: JSONValue] = [
                 "id": .string(action.id.rawValue),
@@ -1014,6 +1171,11 @@ public struct SystemActionsRunTool: ToolAdapter {
                 output: .object(out),
                 targets: [TargetRef(kind: "system-action", identifier: action.id.rawValue)]
             )
+        } catch let error as SystemActionError where error.code == .permissionDenied {
+            let permission = DesktopActionPolicy.permission(for: action.id)
+            var output = AdapterOutput(route: .missingPermission(permission), url: nil)
+            output.output = DesktopPermissionReceipt.denied(permission, reason: error.message)
+            return output
         } catch {
             throw ToolError(.adapterFailure, error.localizedDescription)
         }
@@ -1202,6 +1364,8 @@ extension AskyBuiltinToolsConfig {
             SystemActionsListTool(self),
             SystemActionsRunTool(self, requiresConfirmationActionsOnly: false),
             SystemActionsRunTool(self, requiresConfirmationActionsOnly: true),
+            AskySystemTool(self),
+            AskyPreferencesTool(self),
             AskyInspectSettingsTool(self),
             AskyStatusTool(self),
             CalculatorEvaluateTool(self),
