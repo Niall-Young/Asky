@@ -4,7 +4,19 @@ import Theme
 enum DSLauncherSizing {
     static let width = WindowMetrics.launcherWidth
     static let expanded: CGFloat = 480, search: CGFloat = 64, footer: CGFloat = 56
-    static let section: CGFloat = 32, row: CGFloat = 40, icon: CGFloat = 24
+    static let row: CGFloat = 40, icon = LauncherIconTile.size
+    static let rowSpacing = DSSpacing.none
+    static let rowHighlightOuterInset = GlassWindowLayout.edgeInset
+    static let rowInnerHorizontalPadding: CGFloat = 10
+    static let contentRailInset = rowHighlightOuterInset + rowInnerHorizontalPadding
+    // The section font already carries half the line leading on each side.
+    static let sectionType = DSTypography.Token.sectionHeader
+    static let sectionHalfLeading = (sectionType.lineHeight - sectionType.fontSize) / 2
+    static let firstSectionTopGap: CGFloat = 6
+    static let sectionTopGap: CGFloat = 16
+    static let sectionToFirstRowGap: CGFloat = 5
+    static let section = sectionTopGap + sectionType.fontSize + sectionToFirstRowGap
+    static let aliasInset: CGFloat = 5
     static let action: CGFloat = 36, answer: CGFloat = 124, gridRow: CGFloat = 70
     static let list: CGFloat = 272, iconGap: CGFloat = 10
     static let accessoryInset = DSSpacing.md, accessoryGap = DSSpacing.sm
@@ -18,7 +30,7 @@ enum DSLauncherSizing {
 
 extension DSRadius {
     static let launcherWindow: CGFloat = 24
-    static let launcherRow = lg
+    static let launcherRow = md
 }
 
 enum DSLauncherType {
@@ -29,7 +41,7 @@ enum DSLauncherType {
         case .title: 14.5
         case .answer: 36
         case .form, .fieldOption, .option, .message: 14
-        case .section: 12
+        case .section: DSLauncherSizing.sectionType.fontSize
         case .subtitle, .tag: 13
         }
     }

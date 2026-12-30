@@ -81,17 +81,7 @@ struct LauncherPendingConfirmationsSection: View {
         let pending = model.app.confirmations.queue
         if !pending.isEmpty {
             VStack(spacing: 0) {
-                Text(NSLocalizedString("待处理", comment: ""))
-                    .font(LauncherTypography.sectionHeader)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .accessibilityAddTraits(.isHeader)
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
-                    .padding(.top, 6)
-                    .padding(.bottom, 4)
-                    .frame(height: LauncherLayout.sectionHeaderHeight, alignment: .bottom)
+                DSLauncherSectionHeader(title: NSLocalizedString("待处理", comment: ""))
 
                 ForEach(pending) { entry in
                     LauncherPendingConfirmationRow(request: entry.request) {

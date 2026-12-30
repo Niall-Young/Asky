@@ -20,9 +20,10 @@ enum LauncherCommandArtworkRegression {
             print("Keychain.systemOperationCount = \(Keychain.systemOperationCount), isActive = \(NSApp.isActive)")
         }
         guard let mark = NSImage(named: "AskyLauncherMark") else { fatalError("Missing Asky launcher mark") }
-        let size = LauncherLayout.searchIconSize
+        let size: CGFloat = 22 // Native SVG canvas, independent of the display size.
         precondition(mark.isTemplate && mark.size == NSSize(width: size, height: size))
         verifySettingsSidebar()
+        verifyCommandModules()
         try verifySettingsPageArtwork()
         var kinds = AppModel.searchCommands.map { Kind.searchCommand($0.0) }
         precondition(Snippet.listGlyph == "news" && ScriptLauncherDomain.listGlyph == "brackets-angle")
@@ -269,6 +270,43 @@ enum LauncherCommandArtworkRegression {
         print("Verified \(names.count) command icons, \(sources.count) command sources, \(nativeIcons.count) native sources and custom window artwork at 1x and 2x in both appearances")
     }
 
+    private static func verifyCommandModules() {
+        let groups: [SettingsTab: [String]] = [
+            .agent: ["ai", "newChat"], .apps: ["applications"], .commands: ["menuItems"],
+            .search: ["files"], .chrome: ["tabs", "bookmark", "browserHistory", "link"],
+            .clipboard: ["clipboard"], .windows: ["windows", "windowManagement", "windowPreviousDisplay", "windowNextDisplay"],
+            .systemActions: ["systemActions"], .systemSettings: ["systemSettings"], .extensions: ["plugins"],
+            .quicklinks: AppModel.quicklinkCommandIDs, .scriptCommands: AppModel.scriptCommandIDs,
+            .shortcutAliases: ["shortcuts"], .screenshot: ScreenshotCommand.allCommandIDs,
+            .colorPicker: ["colorPicker", "colorHistory"], .calculator: ["calculator", "conversion", "currency", "calculatorHistory"],
+            .calendar: CalendarCommand.allCases.map(\.rawValue), .notepad: NotepadCommand.allCases.map(\.rawValue),
+            .contacts: ContactsCommand.allCases.map(\.rawValue), .snippets: SnippetCommand.allCases.map(\.rawValue)
+        ]
+        precondition(Set(groups.values.joined()) == Set(AppModel.searchCommands.map { $0.0 }))
+        for (tab, ids) in groups {
+            precondition(SettingsTab.allCases.contains(tab) && !tab.title.isEmpty)
+            for id in ids { precondition(ResultRow.commandModule(id) == tab, id) }
+        }
+        for site in KeywordCommand.builtIn {
+            for kind in ["url", "keyword-match"] {
+                let target = TargetRef(kind: kind, identifier: site.url(for: kind == "url" ? "orca" : "")!.absoluteString)
+                let result = SearchResult(source: .keyword, target: target, title: site.name, actions: [])
+                precondition(ResultRow(result: result, selected: false, keyword: site.keyword).commandModule == .chrome)
+            }
+        }
+        let special: [String: SettingsTab] = [
+            LauncherModel.fileSearchKind: .search, "tab-search": .chrome, LauncherModel.bookmarkSearchKind: .chrome,
+            LauncherModel.browserHistorySearchKind: .chrome, "quick-action": .quickActions, "window-command": .windows,
+            "system-action": .systemActions, SystemSettingsLauncherDomain.resultKind: .systemSettings,
+            SettingsPageCommands.resultKind: .settingsPages, "terminal-command": .terminal, "ai": .agent
+        ]
+        for (kind, tab) in special {
+            let result = SearchResult(source: .keyword, target: .init(kind: kind, identifier: "test"), title: "Test", actions: [])
+            precondition(ResultRow(result: result, selected: false, keyword: nil).commandModule == tab, kind)
+        }
+        print("Launcher modules: \(AppModel.searchCommands.count) commands, \(KeywordCommand.builtIn.count) websites, \(special.count) direct kinds")
+    }
+
     private static func verifySettingsSidebar() {
         let titleX = SettingsMetrics.sidebarContentInset + SettingsMetrics.sidebarIconSize + SettingsMetrics.sidebarIconSpacing
         precondition(titleX == 52 && SettingsMetrics.rowTitleSize == 14)
@@ -370,7 +408,7 @@ enum LauncherCommandArtworkRegression {
             let bitmap = NSBitmapImageRep(data: pixels(row, .light, 2))!
             let glyph = bitmap.cgImage!.cropping(to: CGRect(
                 x: Int(LauncherLayout.rowHorizontalPadding * 2),
-                y: Int((LauncherLayout.rowHeight - LauncherLayout.rowIconSize) * 2),
+                y: Int(LauncherLayout.rowHeight - LauncherLayout.rowIconSize),
                 width: Int(LauncherLayout.rowIconSize * 2), height: Int(LauncherLayout.rowIconSize * 2)
             ))!
             guard let pixels = glyph.dataProvider?.data as Data? else {
@@ -415,9 +453,9 @@ enum LauncherCommandArtworkRegression {
             let row = ResultRow(result: result, selected: false, keyword: nil, pluginIcon: tile, category: .command)
                 .frame(width: 300)
             let image = NSBitmapImageRep(data: pixels(row, scheme, 2))!
-            for x in 0..<48 {
+            for x in -4..<44 {
                 let pixel = image.colorAt(x: Int(LauncherLayout.rowHorizontalPadding * 2) + x, y: image.pixelsHigh / 2)!
-                precondition((pixel.alphaComponent > 0.5) == (3..<45).contains(x))
+                precondition((pixel.alphaComponent > 0.5) == (0..<40).contains(x))
             }
             let strip = HStack(spacing: 12) {
                 LauncherFunctionIcon(kind: original)
@@ -574,7 +612,6 @@ enum LauncherCommandArtworkRegression {
         preconditionFailure("Expected a white Quicklink glyph")
     }
 
-    // At 2× the 1.5 pt inset on either side of the 21 pt tile is exactly three pixels.
     private static func verifyLinkRows(_ scheme: ColorScheme) {
         // Both hosts use the same bundled icon. Changing the URL must not change the row.
         let short = "https://github.com"
@@ -611,11 +648,11 @@ enum LauncherCommandArtworkRegression {
     }
 
     private static func verifyCommandTagsAndMetadata(_ scheme: ColorScheme) {
-        precondition(LauncherLayout.rowHeight == 40 && LauncherLayout.sectionHeaderHeight == 32,
+        precondition(LauncherLayout.rowHeight == 40 && LauncherLayout.sectionHeaderHeight == 33,
                      "Expected upgraded Launcher row and section header geometry")
         precondition(LauncherTypography.rowTitleSize > LauncherTypography.rowSubtitleSize
                      && LauncherTypography.rowSubtitleSize == 13 && LauncherTypography.rowTagSize == 13
-                     && LauncherTypography.rowAccessorySize == 13 && LauncherTypography.sectionHeaderSize == 11,
+                     && LauncherTypography.rowAccessorySize == 13 && LauncherTypography.sectionHeaderSize == 12,
                      "Expected consistent Launcher metadata and smaller section headings")
 
         // Filled command tags must paint their interior surface without a bordered keycap outline.
@@ -623,8 +660,8 @@ enum LauncherCommandArtworkRegression {
             let tag = NSBitmapImageRep(data: pixels(LauncherCommandTag(text: text), scheme, 2))!
             let label = Text(verbatim: text).font(LauncherTypography.rowTag).fixedSize()
             let labelWidth = NSBitmapImageRep(data: pixels(label, scheme, 2))!.pixelsWide
-            precondition(tag.pixelsHigh == 36 && tag.pixelsWide == labelWidth + 24,
-                         "Expected an 18 pt tag with 6 pt padding on each side")
+            precondition(tag.pixelsHigh == 36 && tag.pixelsWide == labelWidth + 20,
+                         "Expected an 18 pt tag with 5 pt padding on each side")
         }
         for permission in [MCPToolPermission.readOnly, .write, .destructive] {
             let reference = SettingsStatusBadge(title: permission.title, font: LauncherTypography.rowTag)
@@ -638,7 +675,7 @@ enum LauncherCommandArtworkRegression {
         let selectedTagPixels = pixels(LauncherCommandTag(text: "go", emphasized: true), scheme, 2)
         precondition(selectedTagPixels != normalTagPixels, "Selected LauncherCommandTag should lift its fill")
 
-        // Website search rows show clean host metadata and filled command tag.
+        // Website search rows show the Browser Search module and filled command tag.
         let google = SearchResult(source: .keyword, target: .init(kind: "url", identifier: "https://www.google.com/search?q=orca"),
                                   title: "Google 搜索", actions: [])
         let googleWithTag = ResultRow(result: google, selected: false, keyword: "go", commandTag: "go")
@@ -718,22 +755,15 @@ enum LauncherCommandArtworkRegression {
                 ? Color(.sRGB, red: 0.14, green: 0.14, blue: 0.15, opacity: 1)
                 : Color(.sRGB, red: 0.96, green: 0.96, blue: 0.97, opacity: 1)
             let preview = VStack(spacing: 0) {
-                ForEach(Array(sampleRows.enumerated()), id: \.offset) { _, item in
+                ForEach(Array(sampleRows.enumerated()), id: \.offset) { index, item in
                     if let header = item.section {
-                        Text(header)
-                            .font(LauncherTypography.sectionHeader)
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
-                            .padding(.top, 6)
-                            .padding(.bottom, 4)
-                            .frame(height: LauncherLayout.sectionHeaderHeight, alignment: .bottom)
+                        DSLauncherSectionHeader(title: header, isFirst: index == 0)
                     }
                     item.row
                 }
             }
             .padding(.horizontal, LauncherLayout.listHorizontalPadding)
-            .padding(.vertical, 12)
+            .padding(.bottom, LauncherLayout.listBottomPadding)
             .frame(width: LauncherLayout.toolbarWidth)
             .background(surface)
             let name = scheme == .dark ? "launcher-rows-dark.png" : "launcher-rows-light.png"
@@ -749,9 +779,9 @@ enum LauncherCommandArtworkRegression {
         let image = NSBitmapImageRep(data: pixels(row, scheme, 2))!
         let start = Int(LauncherLayout.rowHorizontalPadding * 2)
         let mid = image.pixelsHigh / 2
-        for i in 0..<48 {
+        for i in -4..<44 {
             let visible = image.colorAt(x: start + i, y: mid)!.alphaComponent > 0.5
-            precondition(visible == (3..<45).contains(i), "Incorrect result icon bounds for \\(id) at pixel \\(i)")
+            precondition(visible == (0..<40).contains(i), "Incorrect result icon bounds for \\(id) at pixel \\(i)")
         }
     }
 

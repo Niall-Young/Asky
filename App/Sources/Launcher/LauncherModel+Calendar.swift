@@ -187,7 +187,8 @@ final class LauncherCalendar {
     func isEnabled(in app: AppModel) -> Bool {
         draftSubmission != nil ? app.calendarEnabled : app.isSearchCommandEnabled(command.rawValue)
     }
-    var selectedEvent: LauncherCalendarEvent? { events.indices.contains(selection) ? events[selection] : nil }
+    var selectedRow: CalendarScheduleRow? { schedule.indices.contains(selection) ? schedule[selection] : nil }
+    var selectedEvent: LauncherCalendarEvent? { selectedRow?.event }
     let filter = LauncherTagMenu(allTitle: L10n.text("全部日历"), filterTitle: L10n.text("筛选日历"),
                                  emptyTitle: L10n.text("无匹配结果"))
     private(set) var selectedIDs: Set<String> = [] {
@@ -260,7 +261,12 @@ final class LauncherCalendar {
     private(set) var paused: Set<CalendarDirection> = []
     var refreshRevision = 0
     var selection = 0
-    private(set) var events: [LauncherCalendarEvent] = []
+    // Page cursors and mutations always refer to occurrences, selection to visible days.
+    private(set) var events: [LauncherCalendarEvent] = [] {
+        didSet { rebuildSchedule() }
+    }
+    private(set) var schedule: [CalendarScheduleRow] = []
+
     private(set) var loading = true
     private(set) var saving = false
     private(set) var uncertain = false
@@ -389,7 +395,7 @@ final class LauncherCalendar {
         }
         error = nil
         loadError = nil
-        let previous = selectedEvent
+        let previous = selectedRow
         resetResults()
         let revision = generation
         if command == .create { calendars = []; preloadedCalendars = false }
@@ -399,7 +405,7 @@ final class LauncherCalendar {
             return
         }
         today = Calendar.current.startOfDay(for: now)
-        let initial = CalendarWindow.initial(today: today, selection: previous?.start)
+        let initial = CalendarWindow.initial(today: today, selection: previous?.day)
         let request = command == .create
             ? ActionRequest(tool: "calendar_list_calendars", arguments: [:], origin: .launcher, intent: .explicitRequest)
             : initial.request(.later, query: query, groups: selectedIDs)
@@ -421,10 +427,13 @@ final class LauncherCalendar {
             windows[.earlier] = CalendarWindow.adjacent(to: initial.start, direction: .earlier).boundedByToday(today)
             windows[.later] = initial.advanced(.later, rows: rows)
             events = scheduleEvents(rows).sorted { $0.start < $1.start }
-            if let previous, !previous.eventID.isEmpty {
-                selection = events.firstIndex {
-                    $0.eventID == previous.eventID && (!previous.recurring || $0.occurrence == previous.occurrence)
-                } ?? 0
+            if let previous, !previous.event.eventID.isEmpty {
+                let original = previous.event
+                let matches = schedule.indices.filter {
+                    let event = schedule[$0].event
+                    return event.eventID == original.eventID && (!original.recurring || event.occurrence == original.occurrence)
+                }
+                selection = matches.first { schedule[$0].day == previous.day } ?? matches.first ?? 0
             }
         }
     }
@@ -489,11 +498,11 @@ final class LauncherCalendar {
     }
 
     func moveSelection(_ delta: Int) {
-        if delta != 0, !events.indices.contains(selection + delta) {
+        if delta != 0, !schedule.indices.contains(selection + delta) {
             requestPage(delta < 0 ? .earlier : .later, moveSelection: true)
             return
         }
-        selection = max(0, min(events.count - 1, selection + delta))
+        selection = max(0, min(schedule.count - 1, selection + delta))
     }
 
     func delete(_ event: LauncherCalendarEvent, using submit: Submit) async -> ExecutionResult? {
@@ -511,6 +520,12 @@ final class LauncherCalendar {
 }
 
 extension LauncherCalendar {
+    private func rebuildSchedule() {
+        let window = windows[.later]
+        let end = window?.cursor == nil ? window?.start : window?.end
+        schedule = CalendarScheduleRow.rows(for: events, from: today, until: end)
+    }
+
     private func scheduleEvents(_ rows: [JSONValue]) -> [LauncherCalendarEvent] {
         rows.compactMap(LauncherCalendarEvent.init).filter { $0.start >= today || $0.end > today }
     }
@@ -544,7 +559,7 @@ extension LauncherCalendar {
         defer { if pageRequest == request { pageRequest = nil } }
         pageErrors[direction] = nil
         paused.remove(direction)
-        let selected = selectedEvent?.id
+        let selected = selectedRow?.id
         // Skip gaps without scanning an empty calendar (or a missing search term) indefinitely.
         for days in [90, 180, 180] {
             guard !Task.isCancelled, let window = windows[direction] else { return }
@@ -570,15 +585,24 @@ extension LauncherCalendar {
                 return seen.insert(cursor).inserted
             }
             if !additions.isEmpty {
-                merge(additions, direction: direction, move: request.moveSelection && selected == selectedEvent?.id)
+                merge(additions, direction: direction, move: request.moveSelection && selected == selectedRow?.id)
                 return
+            }
+            // An empty page can still extend an ongoing event past the old range.
+            if direction == .later, events.contains(where: { $0.end > window.start }) {
+                let count = schedule.count
+                rebuildSchedule()
+                if schedule.count > count {
+                    if request.moveSelection && selected == selectedRow?.id { moveSelection(1) }
+                    return
+                }
             }
         }
         if hasPage(direction) { paused.insert(direction) }
     }
 
     private func merge(_ page: [LauncherCalendarEvent], direction: CalendarDirection, move: Bool) {
-        let previous = selectedEvent?.id
+        let previous = selectedRow?.id
         let earlier = direction == .earlier
         let ordered = earlier ? Array(page.reversed()) : page
         var combined = earlier ? ordered + events : events + ordered
@@ -594,10 +618,12 @@ extension LauncherCalendar {
             pageErrors[other] = nil
         }
         events = combined
-        if let previous, let index = events.firstIndex(where: { $0.id == previous }) {
-            selection = move ? min(events.count - 1, max(0, index + (earlier ? -1 : 1))) : index
+        if let previous, let index = schedule.firstIndex(where: { $0.id == previous }) {
+            selection = move ? min(schedule.count - 1, max(0, index + (earlier ? -1 : 1))) : index
         } else {
-            selection = earlier ? min(page.count, events.count) - 1 : max(0, events.count - page.count)
+            let added = Set(page.map(\.id))
+            selection = (earlier ? schedule.lastIndex { added.contains($0.event.id) }
+                                 : schedule.firstIndex { added.contains($0.event.id) }) ?? 0
         }
     }
 }

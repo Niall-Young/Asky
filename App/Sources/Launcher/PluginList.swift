@@ -61,13 +61,13 @@ struct PluginList<Row: PluginListRow, Menu: View>: View {
                 DSLauncherGrid(columns: columns) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, item in
                         if columns == 1, let group = item.listGroup, index == 0 || rows[index - 1].listGroup != group {
-                            DSLauncherSectionHeader(title: group)
+                            DSLauncherSectionHeader(title: group, isFirst: index == 0)
                         }
                         row(item, at: index).id(item.id)
                     }
                 }
                 .padding(.horizontal, LauncherLayout.listHorizontalPadding)
-                .padding(.top, LauncherLayout.listTopPadding)
+                .padding(.top, columns == 1 && rows.first?.listGroup != nil ? 0 : LauncherLayout.listTopPadding)
                 .padding(.bottom, LauncherLayout.listBottomPadding + LauncherLayout.actionBarHeight)
             }
             .onChange(of: selection, initial: true) { previous, index in
@@ -96,7 +96,7 @@ struct PluginList<Row: PluginListRow, Menu: View>: View {
         return layout {
             if let icon = item.listIcon {
                 Image(mingCute: icon.symbol, size: 16)
-                    .frame(width: 16, height: 16)
+                    .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
                     .foregroundStyle(ThemeColor.kIcon)
                     .accessibilityHidden(true)
                     .padding(.trailing, stacked ? 0 : DSLauncherSizing.iconGap)

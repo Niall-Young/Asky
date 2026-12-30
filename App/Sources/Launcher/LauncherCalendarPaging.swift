@@ -70,3 +70,36 @@ struct CalendarPageRequest: Equatable {
     let direction: CalendarDirection
     let moveSelection: Bool
 }
+
+/// A day in the schedule retains the complete occurrence for actions and editing.
+struct CalendarScheduleRow: Identifiable {
+    enum Span { case single, start, middle, end }
+    struct ID: Hashable {
+        let occurrence: String
+        let day: Date
+    }
+
+    let event: LauncherCalendarEvent
+    let day: Date
+    let span: Span
+    var id: ID { ID(occurrence: event.id, day: day) }
+
+    static func rows(for events: [LauncherCalendarEvent], from today: Date, until limit: Date?,
+                     calendar: Calendar = .current) -> [Self] {
+        var rows: [Self] = []
+        for event in events {
+            let first = calendar.startOfDay(for: event.start)
+            var day = max(first, today)
+            // EventKit's end is exclusive, including midnight after an all-day event.
+            while limit.map({ day < $0 }) ?? true {
+                guard let next = calendar.date(byAdding: .day, value: 1, to: day), next > day else { break }
+                let continues = event.end > next
+                let span: Span = day == first ? (continues ? .start : .single) : (continues ? .middle : .end)
+                rows.append(Self(event: event, day: day, span: span))
+                if !continues { break }
+                day = next
+            }
+        }
+        return rows.sorted { $0.day < $1.day }
+    }
+}

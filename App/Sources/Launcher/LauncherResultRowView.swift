@@ -71,16 +71,6 @@ struct TimeZoneResultRow: View {
     }
 }
 
-private extension View {
-    /// Normalized app icons and command tiles share a size. Brand artwork keeps its own insets.
-    func resultRowIcon(isLogo: Bool = true) -> some View {
-        let logoSize = LauncherIconTile.logoCanvas
-        return frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
-            .environment(\.launcherCommandIconScale, isLogo ? LauncherIconTile.resultSize / logoSize : 1)
-            .scaleEffect(isLogo ? logoSize / LauncherIconTile.size : 1)
-    }
-}
-
 struct MenuItemResultRow: View {
     let applicationPath: String?
     let title: String
@@ -100,7 +90,7 @@ struct MenuItemResultRow: View {
                         LauncherFunctionIcon(kind: .menuItems)
                     }
                 }
-                .resultRowIcon()
+                .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
                 .padding(.trailing, DSLauncherSizing.iconGap)
                 .accessibilityHidden(true)
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -279,8 +269,7 @@ struct ResultRow: View {
     var body: some View {
         DSLauncherCommandRow(selected: selected, hovered: hovered) {
             HStack(spacing: 0) {
-                icon.resultRowIcon(isLogo: sample == nil && result.contact == nil && result.source != .currency
-                    && (result.source != .file || result.target.kind == LauncherModel.fileSearchKind))
+                icon.frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
                     .padding(.trailing, DSLauncherSizing.iconGap)
                 if category == .browser {
                     browserTitle
@@ -301,8 +290,10 @@ struct ResultRow: View {
                             .fixedSize()
                     }
                 } else {
-                    let badgeText = typeLabel
-                    let subtitle = resolvedInlineSubtitle(typeText: badgeText)
+                    let module = commandModule?.title
+                    let type = typeLabel
+                    let badgeText = module == type ? L10n.text("命令", table: .launcher) : type
+                    let subtitle = module ?? resolvedInlineSubtitle(typeText: badgeText)
                     let titleTag = resolvedTitleTag
                     HStack(alignment: .center, spacing: 8) {
                         let label = Text(primaryTitle)
@@ -454,6 +445,23 @@ struct ResultRow: View {
         return candidate
     }
 
+    var commandModule: SettingsTab? {
+        switch result.target.kind {
+        case "search-command": Self.commandModule(result.target.identifier)
+        case LauncherModel.fileSearchKind: .search
+        case "tab-search", LauncherModel.bookmarkSearchKind, LauncherModel.browserHistorySearchKind: .chrome
+        case "url", "keyword-match": result.source == .keyword ? .chrome : nil
+        case "window-command", "window-room-capture": .windows
+        case "system-action": isSystemActionLongHint ? nil : .systemActions
+        case SystemSettingsLauncherDomain.resultKind: .systemSettings
+        case SettingsPageCommands.resultKind, "asky-command": .settingsPages
+        case "quick-action": .quickActions
+        case "terminal-command", "terminal": .terminal
+        case "ai": .agent
+        default: nil
+        }
+    }
+
     private var rawInlineSubtitle: String? {
         if isQuicklinkResult {
             return quicklink?.targetKind == .localPath ? result.subtitle : nil
@@ -462,21 +470,8 @@ struct ResultRow: View {
             return result.subtitle
         }
         switch result.target.kind {
-        case "application-window", "snippet", "window-room", "window-room-capture",
-             "window-command", "plugin-command", "plugin-page":
+        case "application-window", "snippet", "window-room", "plugin-command", "plugin-page", "system-action":
             return result.subtitle
-        case "system-action":
-            if isSystemActionLongHint { return result.subtitle }
-            let defaultType = L10n.text("系统动作", table: .launcher, comment: "Result type")
-            return !result.subtitle.isEmpty && result.subtitle != defaultType ? defaultType : nil
-        case "search-command":
-            return Self.searchCommandGroupSubtitle(for: result.target.identifier)
-        case LauncherModel.fileSearchKind, "tab-search",
-             LauncherModel.bookmarkSearchKind, LauncherModel.browserHistorySearchKind:
-            return result.subtitle
-        case "url" where result.source == .keyword,
-             "keyword-match" where result.source == .keyword:
-            return Self.cleanHost(from: result.target.identifier)
         default:
             break
         }
@@ -514,43 +509,18 @@ struct ResultRow: View {
         return (parent as NSString).abbreviatingWithTildeInPath
     }
 
-    private static func searchCommandGroupSubtitle(for commandID: String) -> String? {
-        if SnippetCommand(rawValue: commandID) != nil {
-            return L10n.text("文本片段", table: .launcher)
+    static func commandModule(_ id: String) -> SettingsTab? {
+        // Some commands share the generic alias editor but belong to a more specific feature.
+        switch id {
+        case "ai": return .agent
+        case "windowPreviousDisplay", "windowNextDisplay": return .windows
+        case "link": return .chrome
+        default: break
         }
-        if ContactsCommand(rawValue: commandID) != nil {
-            return L10n.text("联系人", table: .launcher)
-        }
-        if CalendarCommand(rawValue: commandID) != nil {
-            return L10n.text("日历")
-        }
-        if NotepadCommand(rawValue: commandID) != nil {
-            return L10n.text("记事本")
-        }
-        if AppModel.scriptCommandIDs.contains(commandID) { return L10n.text("快捷脚本") }
-        if AppModel.quicklinkCommandIDs.contains(commandID) {
-            return L10n.text("快速链接", table: .launcher)
-        }
-        switch commandID {
-        case "clipboard": return L10n.text("剪贴板", table: .launcher)
-        case "colorPicker", "colorHistory": return L10n.text("取色")
-        case "screenshotArea", "screenshotFullScreen", "screenshotScroll", "screenshotOCR", "screenshotPin", "screenshotAskAI": return L10n.text("截图")
-        case "windows", "windowManagement", "windowPreviousDisplay", "windowNextDisplay":
-            return L10n.text("窗口", table: .launcher)
-        case "tabs": return L10n.text("标签页", table: .launcher)
-        case "bookmark": return L10n.text("书签", table: .launcher)
-        case "browserHistory": return L10n.text("浏览器历史记录", table: .launcher)
-        case "link": return L10n.text("链接", table: .launcher)
-        case "calculator", "conversion", "currency", "calculatorHistory":
-            return L10n.text("计算与换算")
-        case "files": return L10n.text("文件文档")
-        case "applications": return L10n.text("APP 应用")
-        case "shortcuts": return L10n.text("快捷指令", table: .launcher)
-        case "plugins": return L10n.text("插件", table: .plugins)
-        case "menuItems": return L10n.text("应用菜单", table: .launcher)
-        case "systemActions": return L10n.text("系统动作", table: .launcher)
-        case "systemSettings": return L10n.text("系统设置", table: .systemSettings)
-        case "newChat", "ai": return "AI"
+        switch AppModel.commandDestination(id) {
+        case .tab(let tab, _): return tab
+        case .extensionModule(let module, _): return module.sidebarTab
+        case .commands(let tab, _, _, _): return tab.sidebarTab
         default: return nil
         }
     }
@@ -683,7 +653,7 @@ struct ResultRow: View {
             LauncherFunctionIcon(kind: .systemAction(action))
         } else if result.target.kind == SystemSettingsLauncherDomain.resultKind,
                   let pane = SystemSettingCatalog.pane(rawValue: result.target.identifier) {
-            LauncherSystemArtwork.systemSetting(pane)
+            LauncherSystemArtwork(request: .systemSetting(pane.id), fallback: .systemSetting(pane), isApplicationRow: true)
         } else if result.target.kind == SettingsPageCommands.resultKind {
             LauncherFunctionIcon(kind: .settingsPage(result.target.identifier))
         } else if result.target.kind == "search-command" {
@@ -704,8 +674,7 @@ struct ResultRow: View {
     @ViewBuilder private var sourceIcon: some View {
         switch result.launcherRowSource {
         case .app, .file:
-            systemIcon(fallback: result.source == .file ? .files : .applications,
-                       isApplication: result.launcherRowSource == .app)
+            systemIcon(fallback: result.source == .file ? .files : .applications)
         case .shortcut:
             systemIcon(fallback: .shortcuts)
         case .contact:
@@ -791,13 +760,9 @@ struct ResultRow: View {
         }
     }
 
-    @ViewBuilder private func systemIcon(fallback: LauncherFunctionIcon.Kind, isApplication: Bool = true) -> some View {
+    @ViewBuilder private func systemIcon(fallback: LauncherFunctionIcon.Kind) -> some View {
         if let icon = presentation?.icon {
-            if isApplication {
-                LauncherApplicationIcon(image: icon)
-            } else {
-                Image(nsImage: icon).resizable().scaledToFit()
-            }
+            LauncherApplicationIcon(image: icon)
         } else {
             LauncherFunctionIcon(kind: fallback)
         }
@@ -915,13 +880,12 @@ struct LauncherSystemArtwork: View {
         let warm = ToolService.cachedLauncherPresentation(for: request)?.icon
         let icon = warm ?? (loadedRequest == request ? image : nil)
         Group {
-            if let icon, case .systemSetting = request {
-                // macOS artwork already includes the inset around the colored tile.
-                Image(nsImage: icon).renderingMode(.original).resizable().scaledToFit()
-                    .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
-                    .scaleEffect(commandScale)
-            } else if let icon, isApplicationRow {
+            if let icon, isApplicationRow {
                 LauncherApplicationIcon(image: icon)
+            } else if let icon, case .systemSetting = request {
+                Image(nsImage: icon).renderingMode(.original).resizable().scaledToFit()
+                    .frame(width: LauncherIconTile.slotSize, height: LauncherIconTile.slotSize)
+                    .scaleEffect(commandScale)
             } else if let icon {
                 Image(nsImage: icon).resizable().scaledToFit()
             } else {

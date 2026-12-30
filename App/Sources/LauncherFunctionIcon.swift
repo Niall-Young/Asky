@@ -308,7 +308,7 @@ struct LauncherFunctionIcon: View {
         .frame(width: LauncherIconTile.size, height: LauncherIconTile.size)
         .scaleEffect(commandScale)
         .fixedSize()
-        .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
+        .frame(width: LauncherIconTile.slotSize, height: LauncherIconTile.slotSize)
     }
 }
 

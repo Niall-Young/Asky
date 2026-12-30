@@ -1330,8 +1330,9 @@ struct ClipboardShellContentView: View {
     }
 
     private var header: some View {
-        HStack(spacing: LauncherLayout.iconSpacing) {
+        DSLauncherCommandBar {
             LauncherBackButton(action: controller.returnToLauncher)
+        } input: {
             LauncherSearchField(text: $controller.query, fontSize: LauncherLayout.inputFontSize,
                                 textColor: NSColor(ThemeColor.kText.color(for: scheme)),
                                 accessibilityLabel: NSLocalizedString("搜索剪贴板历史", comment: ""),
@@ -1344,13 +1345,10 @@ struct ClipboardShellContentView: View {
                                     controller.typeMenu.mainField = field
                                     onSearchFieldCreated?(field)
                                 })
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity)
+        } trailing: {
             LauncherTypeButton(type: controller.scope.typeLabel, isPresented: controller.typeMenu.isPresented,
                 shortcut: controller.shortcutPreferences.shortcut(.typeFilter).label, toggle: controller.toggleTypeMenu)
         }
-        .padding(.horizontal, GlassWindowLayout.contentInset)
-        .frame(height: LauncherLayout.inputHeight)
         .background(WindowSnapDragArea(placement: .launcher))
         .contentShape(Rectangle())
     }

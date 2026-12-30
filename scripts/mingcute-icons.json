@@ -26,6 +26,7 @@
     "trash": "delete_2",
     "delete-3": "delete_3",
     "arrow.clockwise": "refresh_1",
+    "repeat": "repeat",
     "arrow.counterclockwise": "custom/reset",
     "corner-up-left": "corner_up_left",
     "corner-up-right": "corner_up_right",

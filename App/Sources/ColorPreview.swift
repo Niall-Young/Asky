@@ -16,7 +16,7 @@ struct ColorRowSwatch: View {
         let swatch = RoundedRectangle(cornerRadius: 6)
         swatch.fill(color)
             .overlay { swatch.strokeBorder(ThemeColor.kBorderIntense, lineWidth: 0.5) }
-            .frame(width: 22, height: 22)
+            .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
             .accessibilityHidden(true)
     }
 }

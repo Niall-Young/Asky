@@ -2,6 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import Contracts
 import DirectActions
+import LocalStore
 import Scheduler
 import SwiftUI
 import ToolService
@@ -19,13 +20,16 @@ private enum CalendarLauncherRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
+        precondition(app.keychain.isIsolated)
         let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
         try commands(app, model)
         await create(app)
         await browse()
+        await multiDay()
         await paging()
         await actions(model)
         try await preview(model)
+        precondition(Keychain.systemOperationCount == 0 && !NSApp.isActive)
         print("PASS: Calendar commands, Settings, backup, validation, create, conflicts, duplicate protection, cancellation, overview, search, calendar filters, actions and schedule previews")
     }
 
@@ -253,6 +257,69 @@ private enum CalendarLauncherRegression {
             }
             precondition(form.events.isEmpty && !form.hasPage(.earlier))
         }
+    }
+
+    static func multiDay() async {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        func day(_ index: Int) -> Date { calendar.date(byAdding: .day, value: index, to: today)! }
+        let form = LauncherCalendar(.overview)
+        let rows: JSONValue = [
+            ["id": "single", "title": "元旦", "allDay": true, "recurring": true,
+             "start": .string(day(1).ISO8601Format()), "end": .string(day(2).ISO8601Format())],
+            ["id": "break", "title": "元旦（休）", "allDay": true, "writable": true,
+             "start": .string(day(1).ISO8601Format()), "end": .string(day(4).ISO8601Format())],
+            ["id": "meeting", "start": .string(day(2).addingTimeInterval(600).ISO8601Format()),
+             "end": .string(day(3).ISO8601Format())]
+        ]
+        await form.load(enabled: true, now: today) { _ in .init(requestID: "days", status: .completed, output: rows) }
+        precondition(form.schedule.map(\.span) == [.single, .start, .middle, .single, .end])
+        precondition(form.schedule.map(\.day) == [day(1), day(1), day(2), day(2), day(3)])
+        precondition(Set(form.schedule.map(\.id)).count == 5 && form.selectedEvent?.recurring == true)
+        form.moveSelection(2)
+        let selected = form.selectedEvent!
+        precondition(selected.eventID == "break" && selected.start == day(1) && selected.end == day(4))
+        precondition(CalendarScheduleRow.rows(for: [selected], from: day(2), until: day(4)).map(\.span) == [.middle, .end])
+        _ = await form.delete(selected) { request in
+            precondition(request.arguments["id"] == "break")
+            return .init(requestID: request.requestID, status: .completed)
+        }
+        precondition(form.schedule.count == 2 && form.selectedEvent?.eventID == "meeting")
+
+        // An occurrence spanning a page boundary continues even if no new events start there.
+        let long = LauncherCalendar(.overview)
+        await long.load(enabled: true, now: today) { _ in
+            .init(requestID: "long", status: .completed, output: [
+                ["id": "trip", "allDay": true, "start": .string(day(0).ISO8601Format()),
+                 "end": .string(day(31).ISO8601Format())]
+            ])
+        }
+        precondition(long.schedule.count == 30 && long.schedule.last?.span == .middle)
+        long.selection = 29
+        long.moveSelection(1)
+        await long.loadPage(long.pageRequest!) { _ in .init(requestID: "more", status: .completed, output: []) }
+        precondition(long.schedule.count == 31 && long.selectedRow?.span == .end && long.selectedRow?.day == day(30))
+
+        precondition(MingCute.hasSymbol("repeat") && MingCute.image("repeat").isTemplate)
+        for scheme in [ColorScheme.light, .dark] {
+            for span in [CalendarScheduleRow.Span.single, .start, .middle, .end] {
+                let view = HStack(spacing: LauncherLayout.iconSpacing) {
+                    CalendarDayMarker(span: span, color: .purple)
+                    Rectangle().fill(Color.black).frame(width: 1, height: 12)
+                }.padding(.horizontal, DSLauncherSizing.contentRailInset)
+                    .environment(\.displayScale, 2).environment(\.colorScheme, scheme)
+                let renderer = ImageRenderer(content: view)
+                renderer.scale = 2
+                let image = NSBitmapImageRep(cgImage: renderer.cgImage!)
+                func alpha(_ x: Int) -> CGFloat { image.colorAt(x: x, y: 20)!.alphaComponent }
+                precondition(image.pixelsHigh == 40 && image.pixelsWide == 134)
+                precondition(alpha(36) > 0.9 && alpha(75) > 0.9 && (0.1...0.25).contains(alpha(56)))
+                precondition((alpha(29) > 0.2) == (span == .middle || span == .end))
+                precondition((alpha(82) > 0.2) == (span == .middle || span == .start))
+                precondition(alpha(95) == 0 && alpha(96) > 0.9, "Time rail must remain at 48 pt, got \(alpha(95)) / \(alpha(96))")
+            }
+        }
+        print("PASS: four calendar spans, exclusive end, selection, deletion and 48 pt time rail in both appearances")
     }
 
     static func paging() async {
