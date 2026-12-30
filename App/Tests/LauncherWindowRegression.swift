@@ -8,7 +8,7 @@ import Contracts
 import Scheduler
 import Search
 import LocalStore
-import Adapters
+@testable import Adapters
 import ToolService
 
 private struct WindowSearchProvider: SearchProvider {
@@ -114,6 +114,7 @@ enum LauncherWindowRegression {
                     } else if CommandLine.arguments.contains("--compact-results") {
                         try await checkCompactResults()
                     } else if historyOnly {
+                        try await checkBrowserCommandRefresh()
                         try await checkBrowserHistory()
                     } else if CommandLine.arguments.contains("--bookmarks") {
                         try await checkBookmarks(offscreen: offscreenBookmarks)
@@ -138,6 +139,7 @@ enum LauncherWindowRegression {
                     print("appearance=\(appearance.rawValue) passed")
                 }
                 if offscreen {
+                    try require(!NSApp.isActive, "Offscreen launcher tests must not activate the app")
                     try require(Keychain.systemOperationCount == 0, "Offscreen launcher tests must use isolated credentials")
                     print("Offscreen launcher system Keychain operations=0")
                 }
@@ -1975,6 +1977,145 @@ enum LauncherWindowRegression {
         print("compact results: PDF/folder types and mixed native rows rendered")
     }
 
+    private static func expectBrowserCommand(_ model: LauncherModel, _ id: String, _ token: String, _ visible: Bool) throws {
+        model.inputText = token
+        let target = TargetRef(kind: "search-command", identifier: id)
+        try require(visible ? model.results.first?.target == target : !model.results.contains { $0.target == target },
+                    "\(token) expected visible=\(visible), got \(model.results.prefix(3).map(\.target))")
+    }
+
+    private static func checkBrowserCommandRefresh() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-browser-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root, permissionSettings: .init(readState: { _ in .denied }))
+        try require(app.keychain.isIsolated && !NSApp.isActive, "Browser test must stay isolated")
+        app.settings.enabledSources.insert(.chrome)
+        app.browserSearch.enabled = []
+        app.preferences.disabledSearchCommands.formUnion(BuiltInSearchFeature.browserSearch.commandIDs)
+        let tab = SearchResult(source: .chromeTab, target: TargetRef(kind: "chromeTab", identifier: "1:2"),
+                               title: "Fixture tab", actions: [.switchTo])
+        let model = LauncherModel(app: app, searchProviders: [CompactProvider(source: .chromeTab, results: [tab])])
+        app.onChromeConfigurationChange = { [weak model] in model?.chromeConfigurationChanged() }
+        try expectBrowserCommand(model, "tabs", "st", false)
+        model.reset()
+        app.settingsRouter.selectTab(.chrome)
+        let window = SettingsWindow.make(app: app)
+        window.isReleasedWhenClosed = false
+        app.browserSearch.enabled = [.chrome]
+        var request = BrowserSearchAuthorization(app: app, browser: .chrome, scheme: .light)
+        request.running = { _ in true }
+        request.automation = { _, prompt in prompt ? .authorized : .notDetermined }
+        await request.enable(.tabs)
+        try expectBrowserCommand(model, "tabs", "st", false)
+        app.preferences.disabledSearchCommands.remove("tabs")
+        window.close()
+        model.rebuildProviders()
+        model.prepareForPresentation()
+        try expectBrowserCommand(model, "tabs", "st", true)
+        let cache = model.chrome.cache
+        cache.lock.withLock { cache.at = .now } // Root search cached an empty response before Automation was granted.
+        model.submit(.executeSelection)
+        try require(model.isTabScope && cache.lock.withLock { cache.at == .distantPast },
+                    "Return on st must enter tab search with fresh Automation access")
+        for _ in 0..<100 where model.isSearching { try await Task.sleep(for: .milliseconds(10)) }
+        try require(model.results.first == tab, "First search must return the authorized tab")
+        app.preferences.disabledSearchCommands.insert("tabs")
+        try require(!model.isTabScope, "Disabling tabs must leave the scope")
+        try expectBrowserCommand(model, "tabs", "st", false)
+        app.preferences.disabledSearchCommands.remove("tabs")
+        try expectBrowserCommand(model, "tabs", "st", true)
+        app.browserSearch.enabled = []
+        try expectBrowserCommand(model, "tabs", "st", false)
+        app.browserSearch.enabled = [.chrome]
+        try expectBrowserCommand(model, "tabs", "st", true)
+        print("PASS browser selection, command checks, close, st, Return and first tab")
+        app.browserSearch.tabsEnabled.remove(.chrome)
+        try expectBrowserCommand(model, "tabs", "st", false)
+        // Simulate the settings row going away while the authorization request completes.
+        let row = Task {
+            let grant = request.start(.tabs) {}
+            withUnsafeCurrentTask { $0?.cancel() }
+            await grant.value
+        }
+        await row.value
+        try expectBrowserCommand(model, "tabs", "st", true)
+        app.browserSearch.tabsEnabled.remove(.chrome)
+        var opened = false
+        request.openAutomationSettings = { opened = true }
+        request.automation = { _, prompt in
+            precondition(!prompt)
+            return opened ? .authorized : .denied
+        }
+        var completed = false
+        let pending = request.start(.tabs) { completed = true }
+        defer { pending.cancel() }
+        for _ in 0..<100 where !opened { try await Task.sleep(for: .milliseconds(10)) }
+        try require(opened && !completed, "Retry should wait for return from System Settings")
+        let panel = LauncherPanel()
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: panel)
+        for _ in 0..<100 where !completed { try await Task.sleep(for: .milliseconds(10)) }
+        try require(completed && !panel.isVisible, "A nonactivating Launcher must finish the permission check")
+        try require(model.results.first?.target.identifier == "tabs", "Refresh st already on screen without retyping")
+        try require(app.store.codableSetting(BrowserSearchSettings.key, as: BrowserSearchSettings.self)?.tabSources == [.chrome],
+                    "Grant was not persisted")
+        app.browserSearch.tabsEnabled.remove(.chrome)
+        model.inputText = "st fixture"
+        try require(!model.isTabScope, "No scope before a grant")
+        request.automation = { _, _ in .authorized }
+        await request.enable(.tabs)
+        try require(model.isTabScope && model.inputText == "fixture", "Resume the scoped query after authorization")
+        app.browserSearch.tabsEnabled.remove(.chrome)
+        request.automation = { _, _ in
+            app.browserSearch.enabled = []
+            app.browserSearch.enabled = [.chrome]
+            return .authorized
+        }
+        await request.enable(.tabs)
+        try expectBrowserCommand(model, "tabs", "st", false)
+        try require(!NSApp.isActive && Keychain.systemOperationCount == 0, "Offscreen browser isolation")
+        print("PASS browser permission return, existing query and scope entry, isActive=false, Keychain=0")
+    }
+
+    private static func checkBrowserFolderCommands(_ folder: URL) async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        app.browserSearch.enabled = []
+        let leaf: [String: Any] = ["WebBookmarkType": "WebBookmarkTypeLeaf", "URIDictionary": ["title": "Fixture"],
+                                   "URLString": "https://fixture.invalid/bookmark"]
+        try PropertyListSerialization.data(fromPropertyList: ["Children": [leaf]], format: .binary, options: 0)
+            .write(to: folder.appending(path: "Bookmarks.plist"))
+        let grant = try folder.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
+                                            includingResourceValuesForKeys: nil, relativeTo: nil)
+        let model = LauncherModel(app: app)
+        app.onChromeConfigurationChange = { [weak model] in model?.chromeConfigurationChanged() }
+        app.browserSearch.enabled = [.safari]
+        var request = BrowserSearchAuthorization(app: app, browser: .safari, scheme: .light)
+        request.chooseFolder = { _, _ in grant }
+        try expectBrowserCommand(model, "bookmark", "bm", false)
+        await request.enable(.bookmarks)
+        try expectBrowserCommand(model, "bookmark", "bm", true)
+        try expectBrowserCommand(model, "browserHistory", "hy", false)
+        await request.enable(.history)
+        try expectBrowserCommand(model, "browserHistory", "hy", true)
+        _ = try app.commandCoordinator.saveLauncherKeyword("web", for: "browserHistory").get()
+        for (id, token, source) in [("bookmark", "bm", SearchSource.bookmark), ("browserHistory", "web", .browserHistory)] {
+            app.preferences.disabledSearchCommands.insert(id)
+            try expectBrowserCommand(model, id, token, false)
+            app.preferences.disabledSearchCommands.remove(id)
+            try expectBrowserCommand(model, id, token, true)
+            app.browserSearch.enabled = []
+            try expectBrowserCommand(model, id, token, false)
+            app.browserSearch.enabled = [.safari]
+            try expectBrowserCommand(model, id, token, true)
+            model.submit(.executeSelection)
+            for _ in 0..<100 where model.isSearching { try await Task.sleep(for: .milliseconds(10)) }
+            try require(model.results.first?.source == source, "First \(token) search must read the fixture")
+            model.reset()
+        }
+        print("PASS immediate bm, hy and custom web, command and browser toggles, first folder results")
+    }
+
     private static func checkBrowserHistory() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-history-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -1992,6 +2133,7 @@ enum LauncherWindowRegression {
             """, nil, nil, nil)
         sqlite3_close(db)
         try require(rc == SQLITE_OK, "Write synthetic visit")
+        try await checkBrowserFolderCommands(folder)
         app.browserSearch.enabled = [.safari]
         app.browserSearch.historyFolders[.safari] = try folder.bookmarkData(
             options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess], includingResourceValuesForKeys: nil, relativeTo: nil)

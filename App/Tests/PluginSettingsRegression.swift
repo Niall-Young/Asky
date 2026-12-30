@@ -91,6 +91,7 @@ private enum PluginSettingsRegression {
                 if offscreen && CommandLine.arguments.contains("--search-features") {
                     try await checkWebSearch()
                     try await checkSearchFeatures()
+                    try require(!NSApp.isActive && Keychain.systemOperationCount == 0, "Offscreen search feature isolation")
                     print("Built-in search features, shortcut, settings, AI and MCP checks passed")
                     exit(0)
                 }
@@ -416,11 +417,14 @@ private enum PluginSettingsRegression {
         try await verifyChrome(false)
         try require(await links.resolve(.init(.command, "colorPicker")) == nil, "Disabled color link")
         app.settingsRouter.selectTab(.extensions)
-        let window = SettingsWindow.make(app: app)
+        // Count controls on the selected page only. The full window also prewarms hidden pages.
+        let width = SettingsMetrics.detailMinimumWidth
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: SettingsWindow.initialSize.height),
+                              styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
-        let content = window.contentView!
-        window.setContentSize(SettingsWindow.initialSize)
+        let content = NSHostingView(rootView: SettingsView(app: app))
+        window.contentView = content
         content.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(300))
         content.layoutSubtreeIfNeeded()
@@ -438,7 +442,7 @@ private enum PluginSettingsRegression {
             }
             let rowIDs = feature.commandIDs
             if feature == .browserSearch {
-                window.setContentSize(NSSize(width: SettingsMetrics.windowWidth, height: 950))
+                window.setContentSize(NSSize(width: width, height: 950))
                 app.settingsRouter.selectTab(.chrome)
                 try require(app.browserSearch.enabled == [.chrome], "Default sources")
                 app.browserSearch.enabled = Set(SearchBrowser.allCases)

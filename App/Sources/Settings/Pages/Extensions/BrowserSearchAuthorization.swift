@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import ToolService
 
@@ -31,6 +32,18 @@ struct BrowserSearchAuthorization {
     var confirmPrivateTabs: (SearchBrowser) async -> Bool = confirmTabs
     var automation: (SearchBrowser, Bool) async -> PermissionState = { await $0.automationPermission(request: $1) }
     var running: (SearchBrowser) -> Bool = { $0.isRunning }
+    var openAutomationSettings: () throws -> Void = { try SystemPermissions.openSettings(.automation) }
+
+    // A user request belongs to this selection, not the lifetime of the expanded settings row.
+    @discardableResult
+    func start(_ option: BrowserSearchOption, completion: @escaping () -> Void) -> Task<Void, Never> {
+        let revision = app.chromeRevision
+        return Task {
+            defer { completion() }
+            guard revision == app.chromeRevision else { return }
+            await enable(option)
+        }
+    }
 
     func enable(_ option: BrowserSearchOption) async {
         guard !Task.isCancelled, app.chromeEnabled, app.browserSearch.enabled.contains(browser) else { return }
@@ -81,8 +94,13 @@ struct BrowserSearchAuthorization {
             var permission = await automation(browser, false)
             guard current() else { return }
             if permission == .denied {
-                let returns = NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification)
-                do { try SystemPermissions.openSettings(.automation) }
+                // The nonactivating Launcher can become key without activating Asky.
+                let center = NotificationCenter.default
+                let returns = center.publisher(for: NSApplication.didBecomeActiveNotification)
+                    .merge(with: center.publisher(for: NSWindow.didBecomeKeyNotification)
+                        .filter { $0.object is LauncherPanel })
+                    .values
+                do { try openAutomationSettings() }
                 catch {
                     app.settingsToast.showError(L10n.text("操作未完成", table: .plugins))
                     return
