@@ -648,7 +648,7 @@ enum LauncherCommandArtworkRegression {
     }
 
     private static func verifyCommandTagsAndMetadata(_ scheme: ColorScheme) {
-        precondition(LauncherLayout.rowHeight == 40 && LauncherLayout.sectionHeaderHeight == 33,
+        precondition(LauncherLayout.rowHeight == 40 && LauncherLayout.sectionHeaderHeight == 34,
                      "Expected upgraded Launcher row and section header geometry")
         precondition(LauncherTypography.rowTitleSize > LauncherTypography.rowSubtitleSize
                      && LauncherTypography.rowSubtitleSize == 13 && LauncherTypography.rowTagSize == 13

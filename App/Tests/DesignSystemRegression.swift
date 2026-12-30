@@ -1357,8 +1357,12 @@ enum DesignSystemRegression {
               LauncherLayout.rowSpacing == 0 && LauncherLayout.rowCornerRadius == 8, "Launcher bar and row")
         check(LauncherLayout.rowIconSize == 20 && LauncherLayout.searchIconSize == 20 &&
               LauncherLayout.iconSpacing == 10 && DSLauncherSizing.contentRailInset == 18, "Launcher rail")
-        check(DSLauncherSizing.firstSectionTopGap == 6 && DSLauncherSizing.sectionTopGap == 16 &&
-              DSLauncherSizing.sectionToFirstRowGap == 5 && DSLauncherType.section.size == 12, "Launcher sections")
+        let topGap = DSLauncherSizing.sectionTopGap, bottomGap = DSLauncherSizing.sectionToFirstRowGap
+        let iconInset = (LauncherLayout.rowHeight - LauncherLayout.rowIconSize) / 2
+        check(DSLauncherSizing.firstSectionTopGap == 6 && topGap == 19 &&
+              bottomGap == 3 && DSLauncherType.section.size == 12, "Launcher sections")
+        check(topGap > bottomGap && topGap > bottomGap + iconInset,
+              "The previous selection must be farther away than the next unselected icon")
 
         // Subtract the glyph's own side bearing so the check measures the text origin.
         func firstInk(_ image: NSBitmapImageRep) -> Int {
@@ -1388,15 +1392,40 @@ enum DesignSystemRegression {
                     (0..<180).contains { x in (header.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.2 }
                 }
                 let bottom = header.pixelsHigh - (inkRows.last ?? -1) - 1
-                check((first ? 11...13 : 28...32).contains(inkRows.first ?? -1) && (8...12).contains(bottom),
+                check((first ? 11...13 : 36...40).contains(inkRows.first ?? -1) && (5...8).contains(bottom),
                       "Launcher section visible gaps at 2x \(scheme) \(width)")
                 if first, let top = inkRows.first, let last = inkRows.last {
                     let midY = LauncherLayout.inputHeight + CGFloat(top + last + 1) / 4
                     check((75...76).contains(midY), "First section ink center \(midY)")
                 }
                 let sectionHeaderLeft = firstInk(header) - firstInk(label)
-                check(sectionHeaderLeft == rowIconLeft && header.pixelsHigh == (first ? 46 : 66),
+                check(sectionHeaderLeft == rowIconLeft && header.pixelsHigh == (first ? 42 : 68),
                       "Launcher section at 2x \(scheme) \(width) delta=\(sectionHeaderLeft - rowIconLeft)")
+            }
+            for selectedAbove in [true, false] {
+                let stack = bitmap(VStack(spacing: DSLauncherSizing.rowSpacing) {
+                    ResultRow(result: result, selected: selectedAbove, keyword: "go")
+                    DSLauncherSectionHeader(title: "文件文档", isFirst: false)
+                    ResultRow(result: result, selected: !selectedAbove, keyword: "go")
+                }.frame(width: width), scheme)
+                // Sample the selection away from text. Measure title ink and both icons on the leading rail.
+                let fill = (0..<stack.pixelsHigh).filter { y in
+                    (stack.colorAt(x: 16, y: y)?.alphaComponent ?? 0) > 0.06
+                }
+                let ink = (0..<stack.pixelsHigh).filter { y in
+                    (20..<60).contains { x in (stack.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.2 }
+                }
+                let header = ink.filter { (80..<148).contains($0) }
+                guard let first = header.first, let last = header.last,
+                      let above = selectedAbove ? fill.last : ink.last(where: { $0 < 80 }),
+                      let below = selectedAbove ? ink.first(where: { $0 >= 148 }) : fill.first else {
+                    check(false, "Missing Launcher selection, icon or section ink")
+                    continue
+                }
+                let top = first - above - 1, bottom = below - last - 1
+                check(fill.count == 80 && top > bottom &&
+                      (selectedAbove ? (36...40).contains(top) : (5...8).contains(bottom)),
+                      "Launcher section at 2x \(scheme) \(width) selectedAbove=\(selectedAbove) gaps=\(top)/\(bottom)")
             }
         }
     }

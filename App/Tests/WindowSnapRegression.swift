@@ -1,4 +1,5 @@
 import AppKit
+import Contracts
 import LocalStore
 import SwiftUI
 
@@ -14,10 +15,13 @@ private enum WindowSnapRegression {
                 for appearance in [NSAppearance.Name.aqua, .darkAqua] {
                     NSApp.appearance = NSAppearance(named: appearance)
                     try checkGuideColors(scheme: appearance == .darkAqua ? .dark : .light)
-                    try await checkHeaders()
+                    for enabled in [true, false] {
+                        SurfaceCompatibility.state.liquidGlassEnabled = enabled
+                        try await checkHeaders()
+                    }
                 }
-                try require(Keychain.systemOperationCount == 0, "unexpected system Keychain access")
-                print("PASS: both appearances, cross-display drag, guides, pixels, system Keychain operations=0")
+                try require(Keychain.systemOperationCount == 0 && !NSApp.isActive, "unexpected Keychain access or activation")
+                print("PASS: both appearances, Launcher header events (glass on/off), cross-display drag, guides, pixels, isActive=false, system Keychain operations=0")
                 exit(0)
             } catch {
                 print("FAIL: \(error.localizedDescription)")
@@ -149,9 +153,13 @@ private enum WindowSnapRegression {
         presentation.isPresented = true
         let panel = LauncherPanel()
         let clipboard = ClipboardController(app: app)
-        panel.contentView = NSHostingView(rootView: LauncherView(model: model, presentation: presentation, clipboard: clipboard))
+        let host = NSHostingView(rootView: LauncherView(model: model, presentation: presentation, clipboard: clipboard))
+        host.sizingOptions = []
+        host.frame = panel.contentLayoutRect
+        panel.contentView = WindowSurface.glassContentView(host, cornerRadius: LauncherLayout.shellCornerRadius)
 
-        func check(_ window: NSWindow, at x: CGFloat, belowTop y: CGFloat, drag: Bool = true) async throws {
+        func check(_ window: NSWindow, at x: CGFloat, belowTop y: CGFloat, drag: Bool = true,
+                   editor: Bool = false) async throws {
             window.contentView?.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(80))
             guard let content = window.contentView else { throw CocoaError(.coderValueNotFound) }
@@ -160,19 +168,37 @@ private enum WindowSnapRegression {
             let hit = content.superview?.hitTest(point)
             try require(hit != nil && (hit is WindowSnapDragArea.DragView) == drag,
                         "Expected drag=\(drag) at \(point), got \(String(describing: hit))")
+            if editor {
+                try require(hit is CompletionTextField || hit is NSTextView, "Search must retain text selection")
+            }
             try require(!window.isVisible && !NSApp.isActive, "test must stay offscreen")
         }
         try await check(panel, at: 220, belowTop: 8)
         try await check(panel, at: 28, belowTop: 30)
-        try await check(panel, at: 220, belowTop: 30, drag: false)
+        try await check(panel, at: 220, belowTop: 30, drag: false, editor: true)
         try simulateDrag(panel, placement: .launcher)
         panel.setContentSize(NSSize(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight))
+        model.inputState.replaceRawQuery("orca", keywords: app.keywords, bookmarksEnabled: false)
+        model.results = [
+            SearchResult(source: .app, target: .init(kind: "app", identifier: "/Applications/Orca.app"),
+                         title: "Orca", actions: [.open]),
+            SearchResult(source: .file, target: .init(kind: "file", identifier: NSHomeDirectory() + "/orca"),
+                         title: "orca", actions: [.open])
+        ]
+        presentation.hasExpanded = true
+        try await check(panel, at: 440, belowTop: 54)
+        try await check(panel, at: 220, belowTop: 32, drag: false, editor: true)
+        try await check(panel, at: 220, belowTop: 110, drag: false)
+        try simulateDrag(panel, placement: .launcher)
         presentation.isClipboard = true
         try await check(panel, at: 220, belowTop: 8)
         try await check(panel, at: 28, belowTop: 30, drag: false)
+        try await check(panel, at: panel.frame.width - 40, belowTop: 32, drag: false)
+        try simulateDrag(panel, placement: .launcher)
         presentation.isClipboard = false
         model.editSnippet(nil)
         try await check(panel, at: 220, belowTop: 26)
+        if CommandLine.arguments.contains("--launcher-only") { return }
         let settings = SettingsWindow.make(app: app)
         try await check(settings, at: 90, belowTop: 27)
         try await check(settings, at: 440, belowTop: 27)
@@ -284,25 +310,37 @@ private enum WindowSnapRegression {
         try require(alpha > 0, "\(type(of: window)) transparent at \(scale)x")
     }
 
-    /// Send local events straight to a hidden header. Never post to the system event queue.
+    /// AppKit ignores mouse events sent to unordered windows. Hit-test the installed
+    /// header, then deliver the entire sequence to its original mouse-down target.
     static func simulateDrag(_ window: NSWindow, placement: WindowSnapPlacement) throws {
         guard let screen = NSScreen.main, let content = window.contentView else { throw CocoaError(.coderValueNotFound) }
         let anchor = placement.topLeft(in: screen.visibleFrame, size: window.frame.size)
         window.setFrameTopLeftPoint(anchor)
         let start = NSPoint(x: 440, y: window.frame.height - 12)
-        guard let view = content.hitTest(start) as? WindowSnapDragArea.DragView else { throw CocoaError(.coderValueNotFound) }
-        func event(_ type: NSEvent.EventType, dx: CGFloat) -> NSEvent {
-            NSEvent.mouseEvent(with: type, location: NSPoint(x: start.x + dx, y: start.y),
-                               modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
-                               context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        guard let view = content.hitTest(start) as? WindowSnapDragArea.DragView else {
+            throw CocoaError(.coderValueNotFound)
         }
-        view.mouseDown(with: event(.leftMouseDown, dx: 0))
-        view.mouseDragged(with: event(.leftMouseDragged, dx: 40))
-        try require(window.frame.minX == anchor.x + 40, "drag outside guides")
-        view.mouseDragged(with: event(.leftMouseDragged, dx: -36))
-        try require(window.frame.minX == anchor.x, "snap to guides")
-        view.mouseUp(with: event(.leftMouseUp, dx: 0))
-        view.mouseDragged(with: event(.leftMouseDragged, dx: 36))
-        try require(window.frame.minX == anchor.x && !window.isVisible, "release ends drag")
+        let origin = window.convertPoint(toScreen: start)
+        func event(_ type: NSEvent.EventType, _ dx: CGFloat, _ dy: CGFloat) -> NSEvent {
+            let pointer = NSPoint(x: origin.x + dx, y: origin.y + dy)
+            return NSEvent.mouseEvent(with: type, location: window.convertPoint(fromScreen: pointer),
+                                      modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                      windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                                      clickCount: 1, pressure: 1)!
+        }
+        view.mouseDown(with: event(.leftMouseDown, 0, 0))
+        view.mouseDragged(with: event(.leftMouseDragged, 40, -32))
+        try require(window.frame.minX == anchor.x + 40 && window.frame.maxY == anchor.y - 32, "free drag")
+        view.mouseDragged(with: event(.leftMouseDragged, 7, -32))
+        try require(window.frame.minX == anchor.x && window.frame.maxY == anchor.y - 32, "horizontal snap")
+        view.mouseDragged(with: event(.leftMouseDragged, 13, -7))
+        try require(window.frame.minX == anchor.x && window.frame.maxY == anchor.y, "hold X and snap Y")
+        view.mouseDragged(with: event(.leftMouseDragged, 15, -15))
+        try require(window.frame.minX == anchor.x + 15 && window.frame.maxY == anchor.y - 15, "release both axes")
+        view.mouseDragged(with: event(.leftMouseDragged, 4, -4))
+        view.mouseUp(with: event(.leftMouseUp, 4, -4))
+        view.mouseDragged(with: event(.leftMouseDragged, 36, -36))
+        try require(window.frame.minX == anchor.x && window.frame.maxY == anchor.y && !window.isVisible,
+                    "snap back and end drag on mouse up")
     }
 }

@@ -26,7 +26,9 @@ struct DSLauncherCommandBar<Leading: View, Trailing: View>: View {
         }
         .padding(.horizontal, DSLauncherSizing.contentRailInset)
         .frame(height: DSLauncherSizing.search)
-        .contentShape(Rectangle()).dsMetrics()
+        // Keep the gaps transparent to the caller's WindowSnapDragArea.
+        // A full-bar content shape here intercepts hits before the background.
+        .dsMetrics()
     }
 }
 

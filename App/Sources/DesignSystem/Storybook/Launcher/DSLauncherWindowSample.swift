@@ -39,8 +39,12 @@ struct DSLauncherWindowSample: View {
                     } else {
                         LauncherScrollView(footerHeight: LauncherLayout.actionBarHeight) {
                             DSLauncherCommandList {
-                                DSLauncherSectionHeader(title: L10n.text("常用推荐", table: .launcher))
                                 ForEach(Array(samples.results.enumerated()), id: \.element.id) { index, item in
+                                    if index == 0 && samples.query.isEmpty {
+                                        DSLauncherSectionHeader(title: L10n.text("常用推荐", table: .launcher))
+                                    } else if index == (samples.query.isEmpty ? 1 : 0) {
+                                        DSLauncherSectionHeader(title: L10n.text("搜索指令"), isFirst: index == 0)
+                                    }
                                     ResultRow(result: item.result, selected: samples.command == index,
                                               keyword: nil, commandTag: item.alias)
                                         .sampleHover()
