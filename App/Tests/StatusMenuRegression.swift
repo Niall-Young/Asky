@@ -61,12 +61,28 @@ enum StatusMenuRegression {
             ("登录时启动", "toggleLaunchAtLogin:")
         ]
         #if DEBUG
+        expected.append(("Design System (设计系统画廊)", "openDesignSystemStorybook"))
         expected += [("预览提醒卡片", "previewReminderBanner"), ("预览欢迎引导", "previewOnboarding")]
         #else
+        precondition(!delegate.responds(to: NSSelectorFromString("openDesignSystemStorybook")))
         precondition(!delegate.responds(to: NSSelectorFromString("previewOnboarding")))
         #endif
         expected += [("", ""), ("设置…", "openSettings"), ("", ""), ("退出 Asky", "terminate:")]
         check(menu, expected)
+        #if DEBUG
+        let gallery = StorybookWindow.shared
+        var requests = 0
+        gallery.onWillOpen = { requests += 1 }
+        let index = menu.indexOfItem(withTarget: delegate, andAction: NSSelectorFromString("openDesignSystemStorybook"))
+        precondition(index >= 0)
+        menu.performActionForItem(at: index)
+        precondition(requests == 1 && gallery.window == nil && !NSApp.isActive)
+        let launcher = LauncherModel(app: app, searchProviders: [])
+        launcher.onHide = { preconditionFailure("Gallery should own Launcher dismissal") }
+        launcher.execute(StorybookWindow.launcherResult, action: .open)
+        precondition(requests == 2 && gallery.window == nil && !NSApp.isActive)
+        gallery.onWillOpen = nil
+        #endif
         let items = menu.items
         let approval = items[8].submenu!
         let appearance = items[9].submenu!

@@ -18,6 +18,72 @@ products = derived_data / "Build/Products/Debug"
 if not (products / "Search.o").exists():
     sys.exit("Build the Debug app with the README command first.")
 
+def check_storybook_structure():
+    """Guard against controls that do not appear in an idle offscreen snapshot."""
+    source = root / "App/Sources/DesignSystem"
+    cells = (source / "Components/DSCells.swift").read_text()
+    compact = cells.split("struct DSCompactListRow:", 1)[1]
+    remove = cells.split("struct DSRemoveButton:", 1)[1].split("struct DSCompactListRow:", 1)[0]
+    table = (source / "Blocks/DSCommandTableBlock.swift").read_text()
+    recorder = (source / "Components/DSHotKeyField.swift").read_text()
+    path = (source / "Components/DSFields.swift").read_text().split("struct DSPathField:", 1)[1].split("struct DSMultilineField:", 1)[0]
+    controls = (source / "Components/DSControls.swift").read_text()
+    values = (source / "Components/DSValueControls.swift").read_text()
+    disclosure = (source / "Components/DSDisclosure.swift").read_text()
+    gallery = (source / "Storybook/DSComponentGallery.swift").read_text()
+    focus = (source / "Components/DSControlFocus.swift").read_text()
+    overview = (source / "Blocks/DSOverviewBlocks.swift").read_text()
+    typography = (source / "Tokens/DSTypography.swift").read_text()
+    popover = (source / "Components/DSHotkeyRecorderPopover.swift").read_text()
+    fields = (source / "Components/DSFields.swift").read_text()
+    checks = {
+        "compact rows reveal only minus": "DSRemoveButton(" in compact and 'Image(systemName: "minus")' in remove
+            and "DSColor.Surface.action" in remove and "DSColor.Interaction.actionHover" in remove
+            and "DSColor.Interaction.actionPressed" in remove and ".buttonPressScale(pressed)" in remove
+            and not any(word in compact + remove for word in ('"trash"', '"folder.open"', "DSButton(")),
+        "browse action has no fill": 'Image(mingCute: "folder", size: DSSizing.folder)' in path and ".background" not in path and ".fill(" not in path,
+        "headerless module": "DSCommandColumns" not in table.split("case let .module", 1)[1].split("case let .groups", 1)[0],
+        "command columns": "DSCheckbox(" in table and not any(word in table for word in ('"类型"', '"Type"', "DSSwitch(", "sourceColumn")),
+        "anchored hotkey recorder": "recordsInline" not in recorder and "Recording…" not in recorder
+            and "DSHotkeyRecorderPopover: NSPanel" in popover and "addChildWindow" in popover
+            and "DSKeycaps(shortcut: Panel.escape)" in popover and 'DSLabel(destination.title)' in popover
+            and 'DSLabel(L10n.text("关闭"))' in popover and "Button(action: cancel)" in popover,
+        "hotkey hover and clear": 'Image(systemName: "xmark")' in recorder and "if reveal" in recorder
+            and "Button(action: clear)" in recorder and 'DSLabel("Add Hotkey")' in recorder,
+        "field variants": fields.count("var variant: DSFieldVariant = .settings") == 4
+            and fields.count(".fieldChrome(variant, focused:") == 4 and "variant: .launcher" in gallery,
+        "popover material": ".nativeGlassBackground(" in popover and "windowBackdrop: true" in popover
+            and "accessibilityReduceTransparency" in popover and "dsGlassOverride" in popover,
+        "one outlined keycap style": ".strokeBorder(DSColor.Border.keycap, lineWidth: DSBorderWidth.regular)" in recorder
+            and "Surface.keycap" not in recorder + popover
+            and "previewOutline" not in recorder + gallery and "Suggested Hotkeys" not in gallery
+            and "Image(systemName: name).font(DSTypography.keySymbol)" in recorder
+            and "size: 10.5, weight: .medium" in typography,
+        "custom focus": ".focusEffectDisabled()" in focus and ".focusEffectDisabled()" in values
+            and "Ellipse().strokeBorder(DSColor.Interaction.focusRing" in values
+            and ".dsControlFocus(" in recorder and ".dsControlFocus(" in controls
+            and all(".focusEffectDisabled()" in line or ".dsControlFocus(" in line
+                    for file in source.rglob("*.swift") for line in file.read_text().splitlines() if ".focusable(" in line),
+        "inline disclosure": 'DSDisclosureCell(title: "Search Scopes"' in gallery
+            and "DSDisclosureTitle(" in table and "DSDisclosureContent(" in table
+            and "withAnimation(reduceMotion ? nil : DSSizing.disclosure)" in disclosure
+            and ".rotationEffect(.degrees(expanded ? 90 : 0))" in disclosure
+            and ".clipped()" in disclosure,
+        "externally filtered command table": "var query" in table and "DSInlineSearchField" not in table
+            and "Search commands" not in table + (source / "Storybook/DSBlockGallery.swift").read_text(),
+        "metric display": "DSLabel(metric.value).dsTextStyle(.metricValue)" in overview
+            and "case .metricValue: DINish.bold(fontSize)" in typography,
+        "custom loading": "DSLoadingIndicator(" in controls and "ProgressView(" not in controls
+            and "DSLoadingSheen(" in controls and "Syncing" in gallery and "Saving" in gallery,
+    }
+    for name, passed in checks.items():
+        if not passed:
+            sys.exit("Storybook regression: " + name)
+
+
+if "--design-system-storybook" in sys.argv:
+    check_storybook_structure()
+
 environment = os.environ.copy()
 environment.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
 sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], env=environment, text=True).strip()
@@ -34,7 +100,8 @@ for path in sorted(maps.glob("*.modulemap")):
     command += ["-Xcc", "-fmodule-map-file=" + str(path)]
 for relative in ["swift-cmark/src/include", "swift-cmark/extensions/include"]:
     command += ["-I", str(derived_data / "SourcePackages/checkouts" / relative)]
-test_source = ("SettingsInteractionRegression.swift" if "--settings-interactions" in sys.argv else
+test_source = ("DesignSystemRegression.swift" if "--design-system-storybook" in sys.argv else
+               "SettingsInteractionRegression.swift" if "--settings-interactions" in sys.argv else
                "ScriptCommandsRegression.swift" if "--script-commands" in sys.argv else
                "VoiceInputRegression.swift" if "--voice-input" in sys.argv else
                "MemoryPagesRegression.swift" if "--memory-pages" in sys.argv else
@@ -43,6 +110,8 @@ test_source = ("SettingsInteractionRegression.swift" if "--settings-interactions
                "PluginSettingsRegression.swift" if "--plugin-tabs" in sys.argv else
                "LocalShortcutsRegression.swift" if "--local-shortcuts" in sys.argv or "--shortcut-conflicts" in sys.argv else "SettingsRegression.swift")
 test_files = [root / "App/Tests" / test_source]
+if test_source in ("DesignSystemRegression.swift", "ScriptCommandsRegression.swift"):
+    test_files.append(root / "App/Tests/OffscreenWindowRenderer.swift")
 if test_source in ("SettingsRegression.swift", "SettingsInteractionRegression.swift", "ScriptCommandsRegression.swift"):
     test_files.append(root / "App/Tests/ToastActionRegression.swift")
 if "--settings-interactions" in sys.argv:
@@ -120,7 +189,7 @@ elif "--about-page" in sys.argv or "--hotkey-recorder" in sys.argv:
                                ASKY_ISOLATED_CREDENTIALS="1", SWIFT_BACKTRACE="enable=no")
             subprocess.run([str(executable), *sys.argv[1:], "-AppleLanguages", f"({language})"],
                            env=environment, cwd=home, check=True, timeout=90)
-elif any(flag in sys.argv for flag in ("--apps-and-wm", "--shortcut-conflicts", "--model-check-only", "--button-states", "--dialog-surfaces", "--permission-rows", "--cell-layout", "--toast", "--architecture", "--module-title-collapse", "--command-rows")):
+elif any(flag in sys.argv for flag in ("--design-system-storybook", "--apps-and-wm", "--shortcut-conflicts", "--model-check-only", "--button-states", "--dialog-surfaces", "--permission-rows", "--cell-layout", "--toast", "--architecture", "--module-title-collapse", "--command-rows")):
     with tempfile.TemporaryDirectory(prefix="asky-settings-rows-") as home:
         environment.update(HOME=home, ASKY_ISOLATED_CREDENTIALS="1", CFFIXED_USER_HOME=home, TMPDIR=home + "/",
                            XDG_CACHE_HOME=home, SWIFT_BACKTRACE="enable=no")

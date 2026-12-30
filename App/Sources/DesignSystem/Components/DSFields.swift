@@ -1,0 +1,171 @@
+import SwiftUI
+
+enum DSFieldVariant {
+    case settings, launcher
+
+    func fill(hovered: Bool) -> Color {
+        switch self {
+        case .settings: hovered ? DSColor.Surface.settingsFieldHover : DSColor.Surface.settingsField
+        case .launcher: DSColor.Surface.inputFill
+        }
+    }
+}
+
+extension View {
+    func fieldChrome(_ variant: DSFieldVariant = .settings, focused: Bool, hovered: Bool) -> some View {
+        let shape = DSRadius.shape(DSRadius.md)
+        return background(variant.fill(hovered: hovered), in: shape)
+            .overlay {
+                // A zero-width Core Graphics stroke can still draw a device hairline.
+                if focused || variant == .launcher {
+                    shape.strokeBorder(focused ? DSColor.Border.focus : DSColor.Border.default,
+                                       lineWidth: DSBorderWidth.field(variant, focused: focused))
+                        .allowsHitTesting(false)
+                }
+            }
+            .animation(DSSizing.feedback, value: focused)
+            .dsMetrics()
+    }
+}
+
+private struct DSFieldEditor: View {
+    @Binding var text: String
+    let placeholder: String
+    let focus: FocusState<Bool>.Binding
+
+    var body: some View {
+        TextField("", text: $text, prompt: Text(placeholder).foregroundColor(DSColor.Text.quaternary))
+            .textFieldStyle(.plain).focusEffectDisabled().focused(focus)
+            .font(Font(DSTypography.Token.control.font)).foregroundStyle(DSColor.Text.primary)
+            .lineLimit(1).offset(y: DSTypography.editorOffset)
+            .accessibilityLabel(placeholder)
+    }
+}
+
+struct DSInput: View {
+    enum Size { case compact, regular }
+    @Binding var text: String
+    let placeholder: String
+    var size: Size = .regular
+    var variant: DSFieldVariant = .settings
+    var icon: String?
+    var showsClear = false
+    var submit: () -> Void = {}
+    @FocusState private var focused: Bool
+    @State private var hovered = false
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        HStack(alignment: .center, spacing: DSSpacing.xs) {
+            if let icon { Image(mingCute: icon, size: DSSizing.glyph).foregroundStyle(DSColor.Icon.secondary) }
+            DSFieldEditor(text: $text, placeholder: placeholder, focus: $focused).onSubmit(submit)
+            if showsClear && !text.isEmpty {
+                Button { text.removeAll(); focused = true } label: {
+                    Image(mingCute: "xmark.circle.fill", size: DSSizing.glyph).foregroundStyle(DSColor.Icon.secondary)
+                }.buttonStyle(.pressScale).dsControlFocus().accessibilityLabel(L10n.text("清空"))
+            }
+        }
+        .padding(.horizontal, DSSpacing.sm)
+        .frame(height: size == .regular ? DSSizing.formInputHeight : DSSizing.inlineInputHeight)
+        .fieldChrome(variant, focused: focused, hovered: hovered && enabled)
+        .onHover { hovered = $0 }.opacity(enabled ? 1 : DSColor.Interaction.disabledOpacity)
+    }
+}
+
+struct DSInlineSearchField: View {
+    @Binding var text: String
+    var placeholder: String = L10n.text("搜索…")
+    var body: some View {
+        DSInput(text: $text, placeholder: placeholder, size: .compact, icon: "magnifyingglass", showsClear: true)
+    }
+}
+
+struct DSPathField: View {
+    @Binding var path: String
+    let placeholder: String
+    var variant: DSFieldVariant = .settings
+    let browse: () -> Void
+    @FocusState private var focused: Bool
+    @State private var hovered = false
+    @State var browseHovered = false
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.displayScale) private var scale
+
+    var body: some View {
+        let size = DSSizing.formInputHeight
+        HStack(alignment: .center, spacing: DSSpacing.none) {
+            DSFieldEditor(text: $path, placeholder: placeholder, focus: $focused)
+                .truncationMode(.middle).padding(.horizontal, DSSpacing.md)
+            DSColor.Border.subtle.frame(width: 1 / scale).padding(.vertical, DSSpacing.accessoryGap)
+            Button(action: browse) {
+                Image(mingCute: "folder", size: DSSizing.folder)
+                    .foregroundStyle(browseHovered && enabled ? DSColor.Icon.primary : DSColor.Icon.secondary)
+                    .frame(width: size, height: size, alignment: .center)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressScale).dsControlFocus(inset: DSSpacing.xs)
+            .onHover { browseHovered = $0 }
+            .accessibilityLabel(L10n.text("选择")).help(L10n.text("选择"))
+        }
+        .frame(height: size).clipShape(DSRadius.shape(DSRadius.md))
+        .fieldChrome(variant, focused: focused, hovered: hovered && enabled)
+        .onHover { hovered = $0 }.opacity(enabled ? 1 : DSColor.Interaction.disabledOpacity)
+    }
+}
+
+struct DSMultilineField: View {
+    @Binding var text: String
+    let placeholder: String
+    var variant: DSFieldVariant = .settings
+    @State private var focused = false
+    @State private var hovered = false
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        SettingsMultilineTextEditor(text: $text, isFocused: $focused, placeholder: placeholder,
+                                    accessibilityLabel: placeholder, scrollsContent: true,
+                                    usesDesignSystemBody: true, minHeight: DSSizing.multiline,
+                                    verticalInset: DSSpacing.sm)
+            .frame(height: DSSizing.multiline)
+            .clipShape(DSRadius.shape(DSRadius.md))
+            .fieldChrome(variant, focused: focused, hovered: hovered && enabled)
+            .onHover { hovered = $0 }.opacity(enabled ? 1 : DSColor.Interaction.disabledOpacity)
+    }
+}
+
+struct DSSelect<Value: Hashable>: View {
+    enum Style { case inline, field }
+    @Binding var selection: Value
+    let options: [(Value, String)]
+    var style: Style = .inline
+    var variant: DSFieldVariant = .settings
+    @State private var hovered = false
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        SettingsChoice(selection: $selection, options: options, triggerSize: .compact,
+                       presentation: .anchoredSelect, customTrigger: { expanded, focused in
+            AnyView(trigger(expanded: expanded, focused: focused))
+        })
+        .onHover { hovered = $0 }
+    }
+
+    @ViewBuilder private func trigger(expanded: Bool, focused: Bool) -> some View {
+        let label = HStack(spacing: DSSpacing.xs) {
+            DSLabel(options.first { $0.0 == selection }?.1 ?? "").dsTextStyle(.control).lineLimit(1)
+            if style == .field { Spacer(minLength: DSSpacing.sm) }
+            SelectChevron(expanded: expanded, size: DSSizing.glyph, slot: DSSizing.compactIcon)
+                .foregroundStyle(DSColor.Icon.secondary)
+        }.padding(.horizontal, DSSpacing.sm).contentShape(Rectangle())
+        if style == .field {
+            label.frame(height: DSSizing.formInputHeight).fieldChrome(variant, focused: focused, hovered: hovered && enabled)
+        } else {
+            let shape = DSRadius.shape(DSRadius.sm)
+            label.frame(height: DSSizing.buttonHeight)
+                .background((hovered || expanded) && enabled ? DSColor.Surface.controlFill : DSColor.Border.none, in: shape)
+                .overlay {
+                    if focused { shape.strokeBorder(DSColor.Border.focus, lineWidth: DSBorderWidth.regular) }
+                }.dsMetrics()
+        }
+    }
+}

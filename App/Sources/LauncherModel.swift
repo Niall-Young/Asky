@@ -1460,6 +1460,11 @@ final class LauncherModel {
         if filter == .all, hasAnswerCard {
             merged += websiteResults(for: query.trimmingCharacters(in: .whitespacesAndNewlines), allowExactMatch: false)
         }
+        #if DEBUG
+        if rootSearch, !hasScope, StorybookWindow.matches(trimmed) {
+            merged.insert(StorybookWindow.launcherResult, at: 0)
+        }
+        #endif
         if isActionsMenuPresented, merged.indices.contains(selection), merged[selection] != actionMenuTarget {
             closeActionsMenu()
         }
@@ -1565,6 +1570,12 @@ final class LauncherModel {
         closeActionsMenu()
         guard let action else { return }
         guard isPermitted(r) else { return }
+        #if DEBUG
+        if r.target == StorybookWindow.launcherResult.target, action == .open {
+            StorybookWindow.shared.openGallery()
+            return
+        }
+        #endif
         if r.target.kind == "terminal-command", action == .open {
             guard r.target.identifier.caseInsensitiveCompare(app.settings.terminalCommandKeyword) == .orderedSame else { return }
             inputState.replaceRawQuery(app.settings.terminalCommandKeyword + " " + pendingCommandArgument, keywords: app.keywords)

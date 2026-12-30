@@ -15,6 +15,7 @@ python3 "$ROOT/scripts/check-repo-rules.py"
 python3 "$ROOT/scripts/check-code-health.py" --category subprocess-and-boundaries --category sqlite-and-hotpaths --category localization --strict
 python3 "$ROOT/scripts/generate-plugin-icons.py" --check
 python3 "$ROOT/scripts/test-repo-rules.py"
+python3 -m unittest discover -s "$ROOT/scripts/tests"
 python3 "$ROOT/scripts/test-review-diff.py"
 python3 "$ROOT/scripts/check-code-health.py" --fail-on-high
 if git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then

@@ -75,7 +75,7 @@ class SettingsTagShapeTests(unittest.TestCase):
                 SettingsStatusBadge(title: value, tone: .positive)
             """, path))
 
-    def test_shared_capsules_reject_rims_rectangles_and_old_metrics(self):
+    def test_shared_controls_reject_rims_wrong_shapes_and_inconsistent_metrics(self):
         for name, changes in {
             'SettingsControls': [
                 ('Capsule(style: .continuous)', 'RoundedRectangle(cornerRadius: 7)'),
@@ -96,6 +96,11 @@ class SettingsTagShapeTests(unittest.TestCase):
             path = f'Settings/Components/{name}.swift'
             source = (SCRIPTS_DIR.parent / 'App/Sources' / path).read_text()
             self.assertEqual([], self.errors(source, path))
+            if name in ('SettingsControls', 'SettingsMetrics'):
+                migrated = source.replace('Capsule(style: .continuous)', 'DSRadius.shape(DSRadius.sm)')
+                self.assertNotEqual(source, migrated)
+                self.assertEqual([], self.errors(migrated, path))
+                self.assertTrue(self.errors(migrated.replace('DSRadius.sm', 'DSRadius.md'), path))
             for old, new in changes:
                 with self.subTest(name=name, change=new):
                     self.assertIn(old, source)

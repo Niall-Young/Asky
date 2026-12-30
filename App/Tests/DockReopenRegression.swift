@@ -49,6 +49,16 @@ enum DockReopenRegression {
         }
         defer { agent.close(); settings.close() }
         reopen(nil, flag: false) // Prewarmed but unordered windows.
+        #if DEBUG
+        UserDefaults.standard.set(true, forKey: StorybookWindow.key)
+        StorybookWindow.shared.restore()
+        guard let gallery = StorybookWindow.shared.window else { preconditionFailure("Missing gallery") }
+        reopen(nil, flag: false)
+        placeBehind(gallery)
+        reopen(gallery, flag: true)
+        gallery.close()
+        reopen(nil, flag: false)
+        #endif
         placeBehind(agent)
         reopen(agent, flag: false)
         placeBehind(panel)

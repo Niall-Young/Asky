@@ -1,0 +1,98 @@
+import importlib.util
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+scripts = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(scripts))
+spec = importlib.util.spec_from_file_location("check_repo_rules", scripts / "check-repo-rules.py")
+rules = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(rules)
+
+
+class DesignSystemTokenTests(unittest.TestCase):
+    def check(self, code, directory="DesignSystem/Components"):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "App/Sources" / directory / "Nested/Tokens.swift"
+            path.parent.mkdir(parents=True)
+            path.write_text(code)
+            return rules.check_design_system_tokens(root)
+
+    def test_forbidden_styles(self):
+        for code in (
+            "NSFont.systemFont(ofSize: 14)", "let font = Font.system(size: 12)",
+            "layer.cornerRadius = 4", "layer.borderWidth = 0.75", "Color(0xFF00FF)", "Color.blue",
+            "Color(red: 1)", "Color(white: 0)", "NSColor(calibratedRed: 0)",
+            'let rgb = "#1aB"', '"#12345678"', "#hex", "Color.black.opacity(0.2)",
+            "Color . white . opacity (1)", "Color.primary.opacity(0.7)",
+            ".font(\n.system(size: 12))", ".lineSpacing(4)", ".shadow(radius: 6)",
+            ".blur( /* comment */ radius: 2)", "RoundedRectangle(cornerRadius: radius)",
+            ".stroke(lineWidth: 0.5)", "Color.init(\nred: 0)", ".cornerRadius(8)",
+        ):
+            with self.subTest(code=code):
+                errors = self.check("// demo\n" + code)
+                self.assertEqual(1, len(errors), errors)
+                self.assertIn("Tokens.swift:2: [E46]", errors[0])
+
+    def test_shared_tokens(self):
+        self.assertFalse(self.check("""
+            // .font(.system(size: 12)) #aabbcc
+            /* .blur(radius: 12) */
+            let sample = "Color(red: 1)"
+            Text(title).dsTextStyle(.body, color: DSColor.Text.primary)
+            RoundedRectangle(cornerRadius:
+                DSRadius.concentric(outer: DSRadius.xl, inset: DSSpacing.xs))
+                .stroke(DSColor.Border.default, lineWidth: /* a */ DSBorderWidth.thin)
+                .dsElevation(.menu)
+        """))
+
+    def test_shapes_and_native_editors(self):
+        for code in ("DSRadius.pill", "Circle()", "Capsule()", ".background(x, in: .capsule)",
+                     "struct DSButton { if style == .iconOnly { Circle() } }",
+                     'TextField("", text: $value).textFieldStyle(.plain)\n.dsTextStyle(.control)',
+                     'SecureField("", text: $value).baselineOffset(2)'):
+            with self.subTest(code=code):
+                self.assertTrue(self.check(code))
+        self.assertFalse(self.check("""
+            struct DSSwitch { DSRadius.pill.fill(color) }
+            struct DSButton { if style == .liquidGlassCircle { Circle() } else { DSRadius.shape(DSRadius.sm) } }
+            TextField("", text: $value).font(Font(DSTypography.Token.control.font))
+        """))
+
+    def test_metric_display(self):
+        for code in ("Font(DINish.bold(42))", "label.font(DSTypography.metric)", 'Font.custom("DINish", size: 42)'):
+            self.assertTrue(self.check(code, "DesignSystem/Blocks"))
+        self.assertFalse(self.check("DSLabel(value).dsTextStyle(.metricValue).monospacedDigit()"))
+        self.assertFalse(self.check("DINish.bold(fontSize)", "DesignSystem/Tokens"))
+
+    def test_optional_binding_projection(self):
+        for directory in ("DesignSystem", "DesignSystem/Tokens", "DesignSystem/Blocks",
+                          "DesignSystem/Storybook", "DesignSystem/Components"):
+            for code in ("Binding($draft)", "Binding.init( /* note */ \n$command.instructions)",
+                         "SwiftUI.Binding<String>(self.$draft)", "Binding(optionalText)"):
+                with self.subTest(directory=directory, code=code):
+                    errors = self.check("// editor\n" + code, directory)
+                    self.assertEqual(1, len(errors), errors)
+                    self.assertIn("Tokens.swift:2: [E46]", errors[0])
+        self.assertFalse(self.check("""
+            // Binding($draft)
+            let example = "Binding($optional)"
+            let field = Binding<String>(get: { draft ?? value }, set: { draft = $0 })
+        """))
+        self.assertFalse(self.check("Binding($draft)", "Settings/Pages"))
+
+    def test_scope(self):
+        code = ".shadow(radius: 3)"
+        for directory in ("DesignSystem/Blocks", "DesignSystem/Storybook"):
+            self.assertTrue(self.check(code, directory))
+        for directory in ("DesignSystem/Tokens", "Settings/Pages", "DesignSystem/ComponentsOld"):
+            self.assertFalse(self.check(code, directory))
+        with patch.object(rules, "_DESIGN_SYSTEM_V2_PATHS", ("Settings/Pages/V2",)):
+            self.assertTrue(self.check(code, "Settings/Pages/V2"))
+
+
+if __name__ == "__main__":
+    unittest.main()

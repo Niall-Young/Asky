@@ -94,6 +94,8 @@ struct SettingsChoice<Value: Hashable>: View {
     private let fullWidth: Bool
     @Environment(\.formPickerOverlay) private var formPicker
     private var triggerLabel: AnyView?
+    private var customTrigger: ((Bool, Bool) -> AnyView)?
+    @Environment(\.dsGlassOverride) private var glassOverride
     private var triggerSize: SettingsChoiceTriggerSize = .regular
     private var preferUpward = false
     private var onOpenChanged: ((Bool) -> Void)?
@@ -121,7 +123,9 @@ struct SettingsChoice<Value: Hashable>: View {
          searchKeywords: [Value: String] = [:], triggerLabel: AnyView? = nil,
          triggerSize: SettingsChoiceTriggerSize = .regular,
          menuRows: MenuRowMetrics? = nil, presentation: ChoicePresentation = .anchoredSelect,
-         fullWidth: Bool = false, onOpenChanged: ((Bool) -> Void)? = nil) {
+         fullWidth: Bool = false, customTrigger: ((Bool, Bool) -> AnyView)? = nil,
+         onOpenChanged: ((Bool) -> Void)? = nil) {
+        self.customTrigger = customTrigger
         destination = .selection(selection)
         self.presentation = presentation
         self.fullWidth = fullWidth
@@ -178,7 +182,9 @@ struct SettingsChoice<Value: Hashable>: View {
 
     var body: some View {
         Button(action: openMenu) {
-            if fullWidth {
+            if let customTrigger {
+                customTrigger(isExpanded, keyboardFocused)
+            } else if fullWidth {
                 LauncherSelectLabel(title: selectedTitle, image: selectedImage,
                                     focused: keyboardFocused, expanded: isExpanded)
             } else if let triggerLabel {
@@ -190,9 +196,9 @@ struct SettingsChoice<Value: Hashable>: View {
         }
         .buttonStyle(SettingsChoiceTriggerButtonStyle(cornerRadius: triggerSize.cornerRadius,
                                                       expanded: presentation == .anchoredSelect && isExpanded,
-                                                      input: fullWidth))
+                                                      input: fullWidth || customTrigger != nil))
         .overlay {
-            if keyboardFocused && !fullWidth {
+            if keyboardFocused && !fullWidth && customTrigger == nil {
                 let border = inputStyle == .translucent
                     ? TranslucentInputPalette.border(scheme, focused: true, contrast: contrast)
                     : SettingsPalette.focusBorder(scheme, contrast: contrast)
@@ -263,6 +269,7 @@ struct SettingsChoice<Value: Hashable>: View {
         }
         activeSessionID = SettingsChoicePresenter.shared.present(
             from: anchor,
+            previewScheme: customTrigger == nil ? nil : scheme, glassOverride: glassOverride,
             presentation: presentation,
             form: fullWidth ? formPicker?.shell.view : nil,
             fullWidth: fullWidth,
@@ -694,6 +701,8 @@ struct SettingsChoiceAnchorReader: NSViewRepresentable {
 
 @MainActor @Observable
 final class SettingsChoiceOverlayModel {
+    var previewScheme: ColorScheme?
+    var glassOverride: Bool?
     let presentation: ChoicePresentation
     let id: UUID
     let options: [SettingsChoiceOption]
@@ -945,6 +954,8 @@ private struct SettingsChoiceOverlayView: View {
                     }
                 }
             }
+            .environment(\.dsGlassOverride, model.glassOverride)
+            .transformEnvironment(\.colorScheme) { if let scheme = model.previewScheme { $0 = scheme } }
             .position(x: placement.menuRect.midX, y: placement.menuRect.midY)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -1136,6 +1147,7 @@ final class SettingsChoicePresenter {
     @discardableResult
     func present(
         from anchor: SettingsChoiceAnchorView,
+        previewScheme: ColorScheme? = nil, glassOverride: Bool? = nil,
         presentation: ChoicePresentation = .anchoredSelect,
         form: NSView? = nil,
         fullWidth: Bool = false,
@@ -1188,6 +1200,8 @@ final class SettingsChoicePresenter {
             let minimum = SettingsChoiceMenuPlacement.contentHeight(optionCount: 1, searchable: searchable, menuRows: menuRows)
             guard model.placement.menuRect.height >= minimum else { return nil }
         }
+        model.previewScheme = previewScheme
+        model.glassOverride = glassOverride
         let overlay = SettingsChoiceOverlay(model: model)
         let window = resolved.window
         let session = SettingsMenuSessionController<SettingsChoiceOverlay>.Session(

@@ -149,8 +149,10 @@ private struct NativeGlassBackground<S: InsettableShape>: ViewModifier {
     @Environment(\.colorScheme) private var scheme
 
     private var opaque: Bool { forceOpaque || reduceTransparency || contrast == .increased }
+    @Environment(\.dsGlassOverride) private var glassOverride
     private var usesLegacyMaterial: Bool {
-        (windowBackdrop || followsLiquidGlassSetting)
+        if let glassOverride { return !glassOverride || !SurfaceCompatibility.supportsLiquidGlass }
+        return (windowBackdrop || followsLiquidGlassSetting)
             ? SurfaceCompatibility.useLegacyMaterial
             : !SurfaceCompatibility.supportsLiquidGlass
     }

@@ -1,0 +1,1264 @@
+import AppKit
+import LocalStore
+import SwiftUI
+import os
+
+@main @MainActor
+enum DesignSystemRegression {
+    private static var failures = [String]()
+
+    private static func check(_ value: Bool, _ label: String) {
+        if !value { failures.append(label) }
+    }
+
+    private static func bitmap(_ view: some View, _ scheme: ColorScheme) -> NSBitmapImageRep {
+        let renderer = ImageRenderer(content: view.environment(\.displayScale, 2).environment(\.colorScheme, scheme))
+        renderer.scale = 2
+        return NSBitmapImageRep(cgImage: renderer.cgImage!)
+    }
+
+    // Read the ink, excluding antialiasing fringes. Compare two identical lines so the
+    // distance between like glyphs measures the baseline pitch independently of padding.
+    private static func typography(_ scheme: ColorScheme) {
+        for token in DSTypography.Token.allCases {
+            let expected = Int(token.fontSize + 8) * 2
+            let name = "\(scheme) \(token.rawValue)"
+            let samples = token == .metricValue ? ["126", "94", "12,804"] : ["H", "中", "Asky 设计", "搜索设置", "Asky"]
+            for sample in samples {
+                func render(_ text: String) -> NSBitmapImageRep {
+                    bitmap(DSLabel(text).dsTextStyle(token).fixedSize(), scheme)
+                }
+                let single = render(sample)
+                let multi = render(sample + "\n" + sample)
+                let wrapped = bitmap(DSLabel(sample + " " + sample).dsTextStyle(token)
+                    .frame(width: CGFloat(single.pixelsWide) / 2 + 1).fixedSize(horizontal: false, vertical: true), scheme)
+                check(wrapped.pixelsHigh == expected * 2, "\(name) soft wrap \(wrapped.pixelsHigh)")
+                check(single.pixelsHigh == expected, "\(name) single \(single.pixelsHigh) expected \(expected)")
+                check(multi.pixelsHigh == expected * 2, "\(name) multiline \(multi.pixelsHigh) expected \(expected * 2)")
+                func ink(_ image: NSBitmapImageRep, _ region: Range<Int>) -> [Int] {
+                    region.filter { y in
+                        (0..<image.pixelsWide).contains { x in
+                            (image.colorAt(x: x, y: y)?.alphaComponent ?? 0) >= 0.20
+                        }
+                    }
+                }
+                let rows = ink(single, 0..<single.pixelsHigh)
+                let upper = ink(multi, 0..<multi.pixelsHigh / 2)
+                let lower = ink(multi, multi.pixelsHigh / 2..<multi.pixelsHigh)
+                let firstWrap = ink(wrapped, 0..<wrapped.pixelsHigh / 2)
+                let lastWrap = ink(wrapped, wrapped.pixelsHigh / 2..<wrapped.pixelsHigh)
+                check((lastWrap.first ?? 0) - (firstWrap.first ?? 0) == expected, "\(name) soft wrap baseline")
+                guard let top = rows.first, let bottom = rows.last, let first = upper.first, let second = lower.first else {
+                    failures.append("\(name) missing ink")
+                    continue
+                }
+                let delta = Double(top + bottom + 1 - single.pixelsHigh) / 4
+                print("\(name) \(sample) center=\(delta)pt pitch=\(Double(second - first) / 2)pt")
+                // Descenders extend below the cap band without moving the baseline.
+                if sample == "H" || sample == "中" || sample == "搜索设置" || sample == "126" || sample == "94" {
+                    check(abs(delta) <= 0.5, "\(name) \(sample) ink delta \(delta)")
+                }
+                check(second - first == expected, "\(name) \(sample) pitch \(second - first)")
+            }
+        }
+    }
+
+    // Read the baseline of the actual, center-aligned tags before any stack can
+    // align them. A separate ink check catches offsets invisible to ViewDimensions.
+    private struct BaselineProbe: Layout {
+        let result: OSAllocatedUnfairLock<[CGFloat]>
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            CGSize(width: 100 * subviews.count, height: 20)
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            let positions = subviews.enumerated().map { index, view in
+                let d = view.dimensions(in: .unspecified)
+                let point = CGPoint(x: bounds.minX + CGFloat(index * 100), y: bounds.midY - d.height / 2)
+                view.place(at: point, anchor: .topLeading, proposal: .unspecified)
+                return point.y + d[VerticalAlignment.firstTextBaseline]
+            }
+            result.withLock { $0 = positions }
+        }
+    }
+
+    private static func tagBaselines(_ scheme: ColorScheme) {
+        let words = ["Neutral", "Success", "Warning", "Danger", "Accent", "中文", "Asky 设计"]
+        let result = OSAllocatedUnfairLock(initialState: [CGFloat]())
+        _ = bitmap(BaselineProbe(result: result) {
+            ForEach(words, id: \.self) { word in DSTag(title: word) }
+        }, scheme)
+        let baselines = result.withLock { $0 }
+        check(baselines.count == words.count && Set(baselines).count == 1, "tag baselines \(baselines)")
+        // The same flat-bottomed capital identifies the rendered baseline even
+        // when the rest of the run contains descenders or uses a fallback font.
+        let pixels = words.compactMap { word -> Int? in
+            let image = bitmap(DSLabel("H " + word).dsTextStyle(.tag).fixedSize(), scheme)
+            return (0..<image.pixelsHigh).last { y in
+                (0..<16).contains { x in (image.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.5 }
+            }
+        }
+        print("\(scheme) baseline=\(baselines) H bottom pixels=\(pixels)")
+        check(pixels.count == words.count && Set(pixels).count == 1, "tag ink baselines \(pixels)")
+    }
+
+    // Use an actual AppKit backing store. ImageRenderer omits native editors.
+    private static func fieldPixels(_ scheme: ColorScheme) async throws {
+        func capture(_ view: some View, width: CGFloat = 200) async throws -> NSBitmapImageRep {
+            try await snapshot(view.frame(width: width).background(DSColor.Surface.card)
+                .environment(\.displayScale, 2).environment(\.colorScheme, scheme), width: width)
+        }
+        func contrast(_ image: NSBitmapImageRep, _ x: Int, _ y: Int, _ reference: Int) -> CGFloat {
+            func red(_ x: Int) -> CGFloat {
+                image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)?.redComponent ?? 0
+            }
+            return abs(red(x) - red(reference))
+        }
+        func editor(_ image: NSBitmapImageRep, _ label: String, height: Int) {
+            check(image.pixelsHigh == height * 2, label + " field height")
+            let ink = (4..<(image.pixelsHigh - 4)).filter { y in
+                (10..<300).contains { x in contrast(image, x, y, 312) > 0.18 }
+            }
+            guard let first = ink.first, let last = ink.last else { failures.append(label + " no text"); return }
+            let top = CGFloat(first) / 2
+            let bottom = CGFloat(image.pixelsHigh - last - 1) / 2
+            print("\(scheme) \(label) margins=\(top),\(bottom)pt")
+            check(abs(top - bottom) <= 1, "\(label) text margins \(top),\(bottom)")
+        }
+        let path = try await capture(DSPathField(path: .constant("~/Documents"), placeholder: "") {})
+        editor(path, "~/Documents", height: 32)
+        check(DSBorderWidth.field(.settings, focused: false) == 0 &&
+              DSBorderWidth.field(.launcher, focused: false) == 1 &&
+              DSBorderWidth.field(.settings, focused: true) == 1.5, "field strokes")
+        let settings = try await [
+            path, capture(DSInput(text: .constant(""), placeholder: "")),
+            capture(DSInput(text: .constant(""), placeholder: "", size: .compact)),
+            capture(DSMultilineField(text: .constant(""), placeholder: "")),
+            capture(DSSelect(selection: .constant(1), options: [(1, "One")], style: .field))
+        ]
+        for image in settings {
+            let y = image.pixelsHigh / 2
+            check([0, 1, 398, 399].allSatisfy { contrast(image, $0, y, 6) < 0.01 }, "Settings field edge")
+        }
+        let launcher = try await capture(DSInput(text: .constant(""), placeholder: "", variant: .launcher))
+        check([0, 1, 398, 399].allSatisfy { contrast(launcher, $0, 32, 6) > 0.08 } &&
+              contrast(launcher, 2, 32, 6) < 0.01, "Launcher 1 pt inset stroke")
+        let hover = try await capture(DSPathField(path: .constant("~/Documents"), placeholder: "",
+                                                 browse: {}, browseHovered: true))
+        for x in [342, 344, 390, 392] {
+            for y in stride(from: 14, through: 50, by: 6) {
+                let idleColor = path.colorAt(x: x, y: y)
+                check(idleColor == hover.colorAt(x: x, y: y) && contrast(hover, x, y, 312) < 0.01,
+                      "browse button background \(x),\(y)")
+            }
+        }
+        let table = DSCommandTableBlock(content: .module("Commands", .constant([
+            DSCommandTableBlock.Command(id: "one", title: "First", icon: .clipboard),
+            DSCommandTableBlock.Command(id: "two", title: "Second", icon: .files, alias: "cbbb", shortcut: "⌃⇧ V")
+        ])))
+        let card = try await capture(table, width: 536)
+        check(card.pixelsHigh == (20 + 8 + 2 * 46) * 2, "module header or row pitch")
+        // Scan through the top and bottom of both empty 24 pt slots.
+        for y in [78, 79, 80, 123, 124, 125] {
+            check((620...991).allSatisfy { contrast(card, $0, y, 550) < 0.01 }, "idle alias/hotkey chrome")
+        }
+        let checkEdges = (1000..<1060).filter { contrast(card, $0, 102, 550) > 0.1 }
+        check(checkEdges.first == 1020 && checkEdges.last == 1047, "14 pt checkbox at right inset \(checkEdges)")
+        func checkMinus(_ image: NSBitmapImageRep, height: Int, name: String) {
+            let mid = image.pixelsHigh - height
+            let xs = (290..<390).filter { contrast(image, $0, mid, 300) > 0.05 }
+            let ys = (mid - height..<mid + height).filter { contrast(image, 352, $0, 300) > 0.05 }
+            check(xs == Array(332..<372) && ys == Array(mid - 20..<mid + 20), "\(name) minus bounds")
+            let fill = contrast(image, 338, mid, 300)
+            let expected: CGFloat = scheme == .light ? 0.075 * 248 / 255 : 0.10 * 219 / 255
+            check(abs(fill - expected) < 0.009, "\(name) surface.action \(fill)")
+            check(contrast(image, 352, mid, 300) > 0.45, "\(name) missing minus")
+            print("\(scheme) \(name) minus \(xs.count)×\(ys.count) px, fill Δ\(fill)")
+        }
+        let idleRow = try await capture(DSCompactListRow(title: "Folder", icon: "folder", remove: {}))
+        check((290..<390).allSatisfy { contrast(idleRow, $0, 34, 280) < 0.01 }, "idle minus")
+        let compact = try await capture(DSCompactListRow(title: "Folder", icon: "folder", remove: {}, hovered: true))
+        checkMinus(compact, height: 34, name: "compact")
+        let item = DSReorderableListBlock.Item(id: "define", title: "Define Word", icon: .notepadSearch, category: "Dictionary")
+        let drag = try await capture(DSReorderableListBlock(title: "Fallback Commands", addTitle: "Add",
+            items: .constant([item]), candidates: [], hovered: item.id))
+        checkMinus(drag, height: 46, name: "drag")
+
+        let groups = [DSCommandTableBlock.Section(id: "group", title: "Extensions", icon: .plugins, children: [
+            .init(id: "one", title: "First", icon: .clipboard), .init(id: "two", title: "Second", icon: .files)
+        ])]
+        let plain = try await capture(DSCommandTableBlock(content: .groups(.constant(groups))), width: 536)
+        let filtered = try await capture(DSCommandTableBlock(content: .groups(.constant(groups)), query: "Second"), width: 536)
+        check(plain.pixelsHigh == 92 && filtered.pixelsHigh == (46 + 24 + 46) * 2, "query filtering without search bar")
+        let scopes = try await capture(DSDisclosureCell(title: "Search Scopes", detail: "2", expanded: .constant(false)) {
+            EmptyView()
+        }, width: 536)
+        let titleWidth = ("Search Scopes" as NSString).size(withAttributes: [.font: DSTypography.Token.cellTitle.font]).width
+        let end = 32 + Int(titleWidth * 2)
+        let chevron = ((end + 8)..<(end + 48)).filter { x in
+            (28...64).contains { y in contrast(scopes, x, y, 500) > 0.15 }
+        }
+        check(!chevron.isEmpty && (chevron.last ?? 0) < end + 46, "chevron must follow title")
+        for (value, unit) in [(16, " pt"), (100, "%")] {
+            let control = DSSlider(value: .constant(value), range: 0...100, unit: unit)
+            let slider = try await capture(control.padding(.horizontal, 16), width: 356)
+            let focused = try await capture(control.face(focused: true).padding(.horizontal, 16), width: 356)
+            let center = 46.0 + 508.0 * Double(value) / 100.0
+            var ring = 0, outside = 0
+            for y in 0..<64 {
+                for x in 0..<712 where focused.colorAt(x: x, y: y) != slider.colorAt(x: x, y: y) {
+                    if hypot(Double(x) + 0.5 - center, Double(y) + 0.5 - 32) < 20 {
+                        ring += 1
+                    } else {
+                        outside += 1
+                    }
+                }
+            }
+            print("\(scheme) slider \(value) focus pixels=\(ring) outside=\(outside)")
+            check(ring > 100 && outside == 0, "focus must only change slider thumb")
+            let reference = try await capture(DSLabel(String(value) + unit).dsTextStyle(.control).monospacedDigit(), width: 48)
+            func inkWidth(_ rep: NSBitmapImageRep, _ xs: Range<Int>) -> Int {
+                let ink = xs.filter { x in (0..<rep.pixelsHigh).contains { y in contrast(rep, x, y, 0) > 0.2 } }
+                return (ink.last ?? 0) - (ink.first ?? 0) + 1
+            }
+            let number = inkWidth(slider, 584..<712)
+            check(number > 24 && abs(number - inkWidth(reference, 0..<96)) <= 1, "slider value clipped")
+            for y in [0, 1, 62, 63] {
+                check((0..<712).allSatisfy { contrast(slider, $0, y, 0) < 0.01 }, "outer slider focus ring")
+            }
+        }
+        for size in [DSInput.Size.compact, .regular] {
+            for text in ["Asky", ""] {
+                let input = try await capture(DSInput(text: .constant(text), placeholder: "Add pattern…", size: size))
+                editor(input, text.isEmpty ? "Add pattern…" : text, height: size == .regular ? 32 : 26)
+            }
+        }
+        for symbol in ["arrow.clockwise", "plus", "folder"] {
+            let folder = symbol == "folder"
+            let image = folder ? path : try await capture(DSButton(title: symbol, style: .iconOnly, icon: symbol) {}, width: 24)
+            let side = image.pixelsHigh
+            let start = image.pixelsWide - side
+            let interior = 7..<(side - 7)
+            let points = interior.flatMap { y in
+                interior.compactMap { x -> CGPoint? in
+                    guard contrast(image, start + x, y, start + 6) > 0.2 else { return nil }
+                    return CGPoint(x: x, y: y)
+                }
+            }
+            func delta(_ values: [CGFloat]) -> CGFloat {
+                guard let low = values.min(), let high = values.max() else { return .infinity }
+                return (low + high + 1 - CGFloat(side)) / 4
+            }
+            let dx = delta(points.map(\.x)), dy = delta(points.map(\.y))
+            print("\(scheme) icon=\(symbol) center=(\(dx),\(dy))pt")
+            check(abs(dx) <= 0.5 && abs(dy) <= 0.5, "\(symbol) off center (\(dx),\(dy))")
+        }
+        func checkKeys(_ shortcut: String, count: Int, recording: Bool = false) async throws {
+            let view = DSKeycaps(shortcut: shortcut, recording: recording).padding(4)
+            let width = NSHostingView(rootView: view).fittingSize.width
+            let image = try await capture(view, width: width)
+            let side = recording ? 56 : 40, gap = recording ? 8 : 6
+            check(image.pixelsHigh == side + 16, "keycap height \(shortcut)")
+            // Fractional name widths can center the row on the next backing pixel.
+            let origin = (7...9).first { contrast(image, $0, 8 + side / 2, 0) > 0.15 } ?? 8
+            for index in 0..<count {
+                let left = origin + index * (side + gap)
+                let right = index == count - 1 ? image.pixelsWide - 8 : left + side
+                if right <= left || right > image.pixelsWide { failures.append("missing key \(shortcut)"); return }
+                let mid = (left + right) / 2, center = 8 + side / 2
+                // Compare the two pixels of each inner stroke and empty interior to the same parent.
+                for d in -1...2 {
+                    let edges = [(left + d, center), (right - d - 1, center), (mid, 8 + d), (mid, 7 + side - d)]
+                    let stroke = d == 0 || d == 1
+                    for (x, y) in edges {
+                        let delta = contrast(image, x, y, 0)
+                        check(stroke ? (0.16...0.23).contains(delta) : delta < 0.005,
+                              "\(shortcut) recording=\(recording) edge \(x),\(y) Δ\(delta)")
+                    }
+                }
+                for (x, y) in [(mid, 14), (mid, side + 1), (left + 5, center), (right - 6, center)] {
+                    check(contrast(image, x, y, 0) < 0.005, "filled keycap \(shortcut) recording=\(recording)")
+                }
+                if !recording && right - left == 40 {
+                    let rows = (15..<41).filter { y in
+                        ((left + 5)..<(left + 35)).contains { contrast(image, $0, y, 0) > 0.18 }
+                    }
+                    let top = rows.first ?? 0, bottom = rows.last ?? 0
+                    print("\(scheme) \(shortcut)[\(index)] ink \(top)...\(bottom)")
+                    let height = CGFloat(bottom - top + 1) / 2
+                    if shortcut.hasPrefix("⌃") && index == 0 {
+                        let columns = ((left + 5)..<(left + 35)).filter { x in
+                            rows.contains { contrast(image, x, $0, 0) > 0.18 }
+                        }
+                        check((3.2...4.5).contains(height) && (12...14).contains(columns.count),
+                              "compact Control ink \(height) × \(CGFloat(columns.count) / 2)")
+                    } else {
+                        check((7...10.5).contains(height), "key ink height \(shortcut) \(index)")
+                    }
+                    check(abs(top + bottom + 1 - 56) <= 4, "key ink center \(shortcut) \(index)")
+                }
+            }
+            if !shortcut.contains("Space") && shortcut != "Esc" {
+                check(image.pixelsWide == 16 + count * side + (count - 1) * gap, "keycap dimensions \(shortcut)")
+            }
+        }
+        for (shortcut, count) in [("⌃⇧ V", 3), ("⌃⌥N", 3), ("⌃⌘", 2), ("⌃⌥←", 3), ("→", 1), ("↑", 1),
+                                  ("↓", 1), ("⌥ Space", 2), ("⇧ Q", 2), ("⌥ S", 2), ("Esc", 1)] {
+            try await checkKeys(shortcut, count: count)
+        }
+        try await checkKeys("⌃⌘", count: 2, recording: true)
+        try await checkKeys("⌃⌥ N", count: 3, recording: true)
+        try await checkKeys("⌥ Space", count: 2, recording: true)
+    }
+
+    @Observable final class SegmentFixture {
+        var selection = 0
+        var expanded = false
+        var sections: [DSCommandTableBlock.Section] = []
+        var commands = [DSCommandTableBlock.Command(id: "apps", title: "Applications", icon: .applications, instructions: ""),
+                        .init(id: "copy", title: "Clipboard", icon: .clipboard, alias: "cbbb", shortcut: "⌃⇧ V")]
+    }
+
+    private struct TestModule: View {
+        @Bindable var fixture: SegmentFixture
+
+        var body: some View {
+            DSCommandTableBlock(content: .module("Commands", $fixture.commands))
+        }
+    }
+
+    private struct TestGroups: View {
+        @Bindable var fixture: SegmentFixture
+
+        var body: some View {
+            DSCommandTableBlock(content: .groups($fixture.sections))
+        }
+    }
+
+    private final class HeightSamples {
+        var values = [CGFloat]()
+    }
+
+    // Yield to AppKit between layout passes, including the first frame after
+    // an editor is removed. A single layout after the animation misses it.
+    private static func flush(_ host: NSView, delay: Int = 55) async throws {
+        host.layoutSubtreeIfNeeded()
+        await withCheckedContinuation { continuation in
+            RunLoop.main.perform { continuation.resume() }
+        }
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(delay))
+        host.layoutSubtreeIfNeeded()
+        precondition(host.window?.isVisible != true && !NSApp.isActive)
+    }
+
+    private static func galleryTeardown() async throws {
+        let window = SettingsEditingWindow(contentRect: CGRect(x: 0, y: 0, width: 1280, height: 3100),
+                                           styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let probe = DSActionProbe()
+        let host = NSHostingView(rootView: DSStorybook(appearance: .light).environment(\.dsActionProbe, probe))
+        window.contentView = host
+        func press(_ name: String, delay: Int = 65) async throws {
+            guard let action = probe.actions[name] else { failures.append("Missing gallery action " + name); return }
+            action()
+            try await flush(host, delay: delay)
+        }
+        func remove(_ titles: [String]) async throws {
+            for title in titles {
+                let name = "minus:" + title
+                try await press(name)
+                check(probe.actions[name] == nil, "row remained after deletion: " + title)
+            }
+            check(!probe.actions.keys.contains(where: { $0.hasPrefix("minus:") }), "gallery list not empty")
+        }
+        func recorders(_ view: NSView) -> [HotKeyRecorderField] {
+            if let field = view as? HotKeyRecorderField { return [field] }
+            return view.subviews.flatMap { recorders($0) }
+        }
+        func switchWhileRecording(_ name: String, title: String, scheme: ColorScheme, glass: Bool) async throws {
+            guard let field = recorders(host).first(where: {
+                $0.destination?.title == title && $0.destination?.scheme == scheme
+            }), field.accessibilityPerformPress(), let panel = field.anchoredPopover else {
+                failures.append("No recorder for " + name)
+                return
+            }
+            try await flush(host)
+            panel.contentView?.layoutSubtreeIfNeeded()
+            check(field.recording && !panel.isVisible && panel.contentView != nil &&
+                  panel.destination.glassOverride == glass, "open recorder before " + name)
+            let released = { [weak bubble = panel.contentView] in bubble == nil }
+            try await press(name, delay: 300)
+            if name == "Split" {
+                check(recorders(host).filter { $0.destination?.title == title }.count == 2, "split panes")
+                // The original pane survives. Either close on relayout or keep
+                // the panel with its mounted recorder until the next click.
+                if field.recording {
+                    check(field.window === window && field.anchoredPopover === panel, "orphan in Split")
+                    field.cancelRecording()
+                    try await flush(host)
+                }
+            }
+            check(!field.recording && field.anchoredPopover == nil && panel.parent == nil &&
+                  panel.contentView == nil, "recorder survived " + name)
+            panel.dismiss()
+            try await flush(host)
+            check(released(), "retained recorder host after " + name)
+        }
+        try await flush(host, delay: 200)
+        try await remove(["Documents", "Desktop"])
+        try await switchWhileRecording("switch:Liquid Glass", title: "Hotkey", scheme: .light, glass: true)
+        try await switchWhileRecording("switch:Liquid Glass", title: "Hotkey", scheme: .light, glass: false)
+        try await press("Search Scopes", delay: 350)
+        try await switchWhileRecording("Blocks & Templates", title: "Hotkey", scheme: .light, glass: true)
+        try await remove(["~/Documents", "~/Developer", "~/Desktop", "node_modules", "*.log", ".git",
+                          "Define Word", "Search Snippets", "Google Search", "Quick AI"])
+        try await press("Clipboard History", delay: 350)
+        try await switchWhileRecording("Split", title: "Clipboard History", scheme: .light, glass: true)
+        // Open the newly mounted dark pane's drawer before removing either
+        // pane. Both panes expose a disclosure with the same title.
+        try await press("Clipboard History", delay: 350)
+        try await switchWhileRecording("Dark", title: "Clipboard History", scheme: .light, glass: true)
+        try await switchWhileRecording("Light", title: "Clipboard History", scheme: .dark, glass: true)
+        try await switchWhileRecording("Tokens", title: "Clipboard History", scheme: .light, glass: true)
+        check(recorders(host).isEmpty, "Tokens retained recorders")
+        try await press("Components")
+        check(recorders(host).contains { $0.destination?.title == "Hotkey" }, "Components remount")
+        print("Gallery lifecycle: 12 deletions, glass on/off, tab and pane teardown")
+    }
+
+    private static func aliasPixels(_ scheme: ColorScheme, grouped: Bool) async throws {
+        let command = DSCommandTableBlock.Command(id: "chat", title: "AI Chat", icon: .aiChat, alias: "ai")
+        let group = DSCommandTableBlock.Section(id: "extensions", title: "Extensions", icon: .plugins,
+                                                children: [command], expanded: true)
+        let table = DSCommandTableBlock(content: grouped ? .groups(.constant([group])) : .module("Commands", .constant([command])))
+        let probe = DSActionProbe()
+        let host = NSHostingView(rootView: table.frame(width: 536)
+            .environment(\.dsActionProbe, probe).environment(\.colorScheme, scheme).environment(\.displayScale, 2))
+        let window = SettingsEditingWindow(contentRect: CGRect(origin: .zero, size: host.fittingSize),
+                                           styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        func field(_ view: NSView) -> NSTextField? {
+            if let input = view as? NSTextField, input.isEditable { return input }
+            for child in view.subviews {
+                if let input = field(child) { return input }
+            }
+            return nil
+        }
+        let name = "\(scheme)-\(grouped ? "extensions" : "commands")"
+        // The last row is 46 pt tall. At 2x the Alias column starts at pixel
+        // 594 in a 536 pt card. Stop at the first blank column to exclude the i.
+        func firstLetter(_ image: NSBitmapImageRep) -> CGRect? {
+            let center = image.pixelsHigh - 46
+            var ink = CGRect.null
+            for x in 586..<650 {
+                var hit = false
+                for y in (center - 20)..<(center + 20) {
+                    guard let red = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)?.redComponent,
+                          scheme == .light ? red < 0.5 : red > 0.63 else { continue }
+                    ink = ink.union(CGRect(x: x, y: y, width: 1, height: 1))
+                    hit = true
+                }
+                if !hit && !ink.isNull { break }
+            }
+            return ink.width >= 8 && ink.height >= 10 ? ink : nil
+        }
+        try await flush(host)
+        let idle = pixels(host)
+        guard let start = firstLetter(idle) else { failures.append(name + " missing idle a"); return }
+        check(abs(start.minX - 595) <= 1, name + " idle column moved")
+        if grouped {
+            let headingX = (578..<640).first { x in
+                (98..<130).contains { y in
+                    guard let red = idle.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)?.redComponent else { return false }
+                    return scheme == .light ? red < 0.7 : red > 0.4
+                }
+            }
+            check(abs(CGFloat(headingX ?? 0) - start.minX) <= 1, name + " header alignment")
+        }
+        func verify(_ image: NSBitmapImageRep, _ state: String) {
+            guard let ink = firstLetter(image) else { failures.append(name + " missing a " + state); return }
+            let dx = (ink.minX - start.minX) / 2, dy = (ink.minY - start.minY) / 2
+            print("Alias \(name) \(state) a@2x \(start.origin) -> \(ink.origin), Δx=\(dx) pt Δy=\(dy) pt")
+            check(abs(dx) <= 0.5 && abs(dy) <= 0.5 && abs(ink.maxY - start.maxY) <= 1,
+                  name + " Alias moved " + state)
+        }
+        for submit in [true, false] {
+            guard let press = probe.actions["alias:ai"] else { failures.append("Missing Alias button"); return }
+            press()
+            try await flush(host)
+            guard let input = field(host), window.makeFirstResponder(input),
+                  let editor = input.currentEditor() as? NSTextView else {
+                failures.append("Missing Alias editor")
+                return
+            }
+            editor.setSelectedRange(NSRange(location: 2, length: 0))
+            editor.insertionPointColor = .clear
+            try await flush(host, delay: 180)
+            let active = pixels(host)
+            verify(active, "editing")
+            // An 80 pt slot begins 8 pt before the text. The 1.5 pt ring
+            // occupies three physical pixels on each side.
+            let y = active.pixelsHigh - 46
+            let edges = (570..<748).filter { x in
+                guard let a = active.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)?.redComponent,
+                      let b = idle.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)?.redComponent else { return false }
+                return abs(a - b) > 0.2
+            }
+            check(edges.prefix(3) == [578, 579, 580] && edges.suffix(3) == [735, 736, 737],
+                  name + " Alias focus ring " + String(describing: edges))
+            if submit { editor.doCommand(by: #selector(NSResponder.insertNewline(_:))) }
+            else { window.makeFirstResponder(nil) }
+            try await flush(host, delay: 180)
+            check(field(host) == nil, name + " editor did not close")
+            verify(pixels(host), submit ? "submit" : "blur")
+        }
+    }
+
+    private static func interactions(_ scheme: ColorScheme) async throws {
+        let window = SettingsEditingWindow(contentRect: NSRect(x: 0, y: 0, width: 536, height: 460),
+                                           styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        var sections = [DSCommandTableBlock.Section(id: "group", title: "Extensions", icon: .plugins,
+            children: [.init(id: "one", title: "First", icon: .clipboard),
+                       .init(id: "two", title: "Second", icon: .files)])]
+        sections[0].children[1].enabled = false
+        check(sections[0].selection == .mixed, "mixed group")
+        sections[0].selection = .on
+        check(sections[0].children.allSatisfy(\.enabled), "enable group")
+        sections[0].selection = .off
+        check(sections[0].children.allSatisfy { !$0.enabled }, "disable group")
+        sections[0].children[0].enabled = true
+        check(sections[0].selection == .mixed && DSCheckboxValue.mixed.toggled == .on &&
+              DSCheckboxValue.on.toggled == .off && DSCheckboxValue.off.toggled == .on, "checkbox transitions")
+        let probe = DSActionProbe()
+        var removed = false
+        let fixture = SegmentFixture()
+        let segment = Binding(get: { fixture.selection }, set: { fixture.selection = $0 })
+        let scope = DSSegmentedControl(selection: segment, options: [(0, "One"), (1, "Longer option")])
+        fixture.sections = sections
+        let heights = HeightSamples(), modules = HeightSamples(), groups = HeightSamples()
+        let expanded = Binding(get: { fixture.expanded }, set: { fixture.expanded = $0 })
+        let host = NSHostingView(rootView: VStack(alignment: .leading, spacing: 0) {
+            scope
+            DSDisclosureCell(title: "Search Scopes", detail: "2", expanded: expanded) {
+                DSCell(title: "Folder") { EmptyView() }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights.values.append($0) }
+            TestModule(fixture: fixture)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { modules.values.append($0) }
+            TestGroups(fixture: fixture)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { groups.values.append($0) }
+            DSCompactListRow(title: "Folder", icon: "folder", remove: { removed = true })
+            DSButton(title: "Saving", style: .primaryAccent, icon: "plus", loading: true) {}
+        }.frame(width: 536, height: 460, alignment: .topLeading)
+          .environment(\.dsActionProbe, probe)
+          .background(DSColor.Background.canvas).environment(\.colorScheme, scheme)
+          .environment(\.displayScale, 2))
+        window.contentView = host
+        func settle() async throws {
+            try await flush(host, delay: 350)
+            precondition(!window.isVisible && !NSApp.isActive)
+        }
+        func descendants(_ view: NSView) -> [NSView] {
+            [view] + view.subviews.flatMap { descendants($0) }
+        }
+        func press(_ label: String) {
+            guard let action = probe.actions[label] else { failures.append("Missing action \(label)"); return }
+            action()
+        }
+        try await settle()
+        func segmentFrame() -> CGRect {
+            let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+            host.cacheDisplay(in: host.bounds, to: rep)
+            let scale = CGFloat(rep.pixelsWide) / host.bounds.width
+            let scan = Int(5 * scale)
+            let fill = (0..<Int(145 * scale)).filter { x in
+                let color = rep.colorAt(x: x, y: scan)?.usingColorSpace(.sRGB)?.redComponent ?? 0
+                return scheme == .light ? color > 0.97 : color > 0.29
+            }
+            let runs = fill.reduce(into: [[Int]]()) { runs, x in
+                if runs.last?.last != x - 1 { runs.append([]) }
+                runs[runs.count - 1].append(x)
+            }
+            guard let longest = runs.max(by: { $0.count < $1.count }), let start = longest.first else { return .zero }
+            return CGRect(x: CGFloat(start) / scale, y: 2, width: CGFloat(longest.count) / scale, height: 24)
+        }
+        func verifyTravel(_ samples: HeightSamples, from: CGFloat, to: CGFloat, label: String) {
+            let steps = samples.values.filter { $0 > min(from, to) + 1 && $0 < max(from, to) - 1 }
+            print("\(label) \(from) -> \(samples.values.last ?? -1) intermediate=\(steps.count)")
+            check(abs((samples.values.last ?? -1) - to) < 0.5, label + " height")
+            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                check(!steps.isEmpty, label + " missing animated height")
+            }
+            samples.values.removeAll()
+        }
+        check(!descendants(host).contains { $0 is NSProgressIndicator }, "native loading spinner")
+        press("Search Scopes")
+        try await settle()
+        check(fixture.expanded, "cell expansion")
+        verifyTravel(heights, from: 46, to: 92, label: "cell expansion")
+        press("Search Scopes")
+        try await settle()
+        check(!fixture.expanded, "cell collapse")
+        verifyTravel(heights, from: 92, to: 46, label: "cell collapse")
+        press("Extensions")
+        try await settle()
+        check(fixture.sections[0].expanded, "group expansion")
+        let nested = descendants(host).compactMap { $0 as? HotKeyRecorderField }
+            .first { $0.destination?.title == "First" }
+        check(nested?.accessibilityPerformPress() == true && nested?.anchoredPopover?.destination.title == "First",
+              "grouped command popover")
+        try await flush(host)
+        nested?.cancelRecording()
+        try await flush(host)
+        verifyTravel(groups, from: 46, to: 162, label: "group expansion")
+        press("Extensions")
+        try await settle()
+        check(!fixture.sections[0].expanded, "group collapse")
+        verifyTravel(groups, from: 162, to: 46, label: "group collapse")
+        let before = segmentFrame()
+        press("Longer option")
+        try await settle()
+        let after = segmentFrame()
+        print("segment frame=\(before) -> \(after)")
+        check(fixture.selection == 1 && after.minX > before.maxX && after.width > before.width, "segment selection and travel")
+        press("check:Extensions")
+        check(fixture.sections[0].selection == .on, "mixed to all")
+        press("check:Extensions")
+        check(fixture.sections[0].selection == .off, "all to none")
+        press("check:Clipboard")
+        check(!fixture.commands[1].enabled, "command checkbox")
+        press("minus:Folder")
+        try await flush(host)
+        check(removed, "compact remove")
+        press("Applications")
+        try await settle()
+        let fullHeight = modules.values.last ?? 0
+        check(fullHeight > 240, "drawer content height")
+        verifyTravel(modules, from: 120, to: fullHeight, label: "drawer expansion")
+        let editors = descendants(host).compactMap { $0 as? NSTextView }.filter { !$0.isFieldEditor }
+        check(editors.count == 1 && editors.first?.defaultParagraphStyle?.minimumLineHeight == 21, "expanded instructions")
+        editors.first?.insertText("First\nSecond", replacementRange: NSRange(location: 0, length: 0))
+        try await flush(host)
+        check(fixture.commands.first?.instructions == "First\nSecond", "multiline instructions edit")
+        press("Applications")
+        try await settle()
+        verifyTravel(modules, from: fullHeight, to: 120, label: "drawer collapse")
+        check(!descendants(host).contains { $0 is NSTextView }, "collapsed instructions")
+        guard let recorder = descendants(host).compactMap({ $0 as? HotKeyRecorderField }).first(where: { $0.label.isEmpty }) else {
+            failures.append("missing recorder")
+            return
+        }
+        func record(_ code: UInt16, _ flags: NSEvent.ModifierFlags = []) async throws {
+            check(recorder.accessibilityPerformPress() && recorder.recording && recorder.anchoredPopover != nil,
+                  "anchored recorder")
+            try await settle()
+            check(window.firstResponder === recorder && recorder.recording, "retain recorder first responder")
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                                         timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                         characters: "q", charactersIgnoringModifiers: "q", isARepeat: false, keyCode: code)!
+            recorder.keyDown(with: event)
+            check(!recorder.recording, "recorder dismissal")
+            try await settle()
+            check(recorder.label == fixture.commands[0].shortcut, "recorded shortcut survives rerender")
+        }
+        try await record(12, .shift)
+        check(fixture.commands[0].shortcut == "⇧ Q", "record binding")
+        try await record(53)
+        check(fixture.commands[0].shortcut == "⇧ Q", "cancel recording")
+        try await record(51)
+        check(fixture.commands[0].shortcut.isEmpty, "clear recording")
+
+        for exit in ["submit", "cancel", "blur"] {
+            guard let before = fixture.commands.last?.alias else { break }
+            press("alias:" + before)
+            try await flush(host)
+            guard let input = descendants(host).compactMap({ $0 as? NSTextField }).first(where: { $0.isEditable }),
+                  window.makeFirstResponder(input), let editor = input.currentEditor() as? NSTextView else {
+                failures.append("missing alias editor for " + exit)
+                break
+            }
+            editor.insertText(" " + exit + " ", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+            try await flush(host)
+            switch exit {
+            case "submit": editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+            case "cancel": editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+            default: window.makeFirstResponder(nil)
+            }
+            try await flush(host)
+            let expected = exit == "cancel" ? before : exit
+            check(fixture.commands.last?.alias == expected && probe.actions["alias:" + expected] != nil,
+                  "exit Alias via " + exit)
+        }
+
+        // Reverse a collapse before its completion callback unmounts the editor.
+        for _ in 0..<3 {
+            for name in ["Search Scopes", "Applications", "Extensions", "Search Scopes", "Applications", "Extensions"] {
+                press(name)
+                try await flush(host, delay: 18)
+            }
+        }
+        try await settle()
+        check(!fixture.expanded && fixture.sections.first?.expanded == false &&
+              !descendants(host).contains { $0 is NSTextView }, "rapid disclosure teardown")
+
+        // Keep references across changes, just as an outgoing SwiftUI node does.
+        let source = Binding(get: { fixture.commands }, set: { fixture.commands = $0 })
+        guard let original = fixture.commands.first else { return }
+        let row = source.dsRow(original)
+        let instructions = row.instructions.dsText(or: "snapshot")
+        press("Applications")
+        try await settle()
+        fixture.commands.reverse()
+        try await flush(host)
+        instructions.wrappedValue = "reordered"
+        try await flush(host)
+        check(fixture.commands.last?.instructions == "reordered", "wrong command after reorder")
+        row.instructions.wrappedValue = nil
+        try await flush(host)
+        instructions.wrappedValue = "late edit"
+        try await flush(host)
+        check(instructions.wrappedValue == "snapshot" && fixture.commands.last?.instructions == nil,
+              "removed instructions resurrected")
+        fixture.commands.removeAll { $0.id == original.id }
+        try await flush(host)
+        row.alias.wrappedValue = "stale"
+        try await flush(host)
+        check(row.wrappedValue.id == original.id && fixture.commands.map(\.alias) == ["blur"], "removed row write")
+        press("Extensions")
+        try await settle()
+        guard let group = fixture.sections.first, let child = group.children.first else { return }
+        let groupsSource = Binding(get: { fixture.sections }, set: { fixture.sections = $0 })
+        let nestedRow = groupsSource.dsRow(group).children.dsRow(child)
+        fixture.sections.removeAll()
+        try await flush(host)
+        nestedRow.enabled.wrappedValue.toggle()
+        try await flush(host)
+        check(fixture.sections.isEmpty && nestedRow.wrappedValue.enabled == child.enabled, "removed group write")
+        print("\(scheme) Alias submit/cancel/blur, missing instructions and stale row reads/writes")
+
+        var items = ["A", "B", "C"].map { DSReorderableListBlock.Item(id: $0, title: $0, icon: .files, category: "") }
+        var drag = DSReorderableListBlock.Drag(id: "A", origin: 0, translation: 22)
+        drag.reorder(&items)
+        check(items.map(\.id) == ["A", "B", "C"], "before threshold")
+        drag.translation = 24
+        drag.reorder(&items)
+        check(items.map(\.id) == ["B", "A", "C"], "reorder across midpoint")
+        drag.translation = 300
+        drag.reorder(&items)
+        check(items.map(\.id) == ["B", "C", "A"], "reorder bottom")
+        drag.translation = -100
+        drag.reorder(&items)
+        check(items.map(\.id) == ["A", "B", "C"], "reorder top")
+    }
+
+    private static func insertionPoint(_ scheme: ColorScheme) async throws -> NSBitmapImageRep {
+        func editor(in view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.isEditable { return field }
+            for child in view.subviews {
+                if let field = editor(in: child) { return field }
+            }
+            return nil
+        }
+        for height: CGFloat in [26, 32] {
+            let host = NSHostingView(rootView: DSInput(text: .constant("Asky"), placeholder: "",
+                                                       size: height == 26 ? .compact : .regular)
+                .frame(width: 200).environment(\.displayScale, 2).environment(\.colorScheme, scheme))
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 200, height: height),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            window.contentView = host
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(60))
+            guard let field = editor(in: host), window.makeFirstResponder(field),
+                  let text = field.currentEditor() as? NSTextView else {
+                failures.append("no native editor"); continue
+            }
+            let range = NSRange(location: (text.string as NSString).length, length: 0)
+            text.setSelectedRange(range)
+            host.layoutSubtreeIfNeeded()
+            let caret = window.convertFromScreen(text.firstRect(forCharacterRange: range, actualRange: nil))
+            // firstRect is the IME line fragment, not the blinking caret bitmap.
+            // It should be centered inside the native editor, which moves as a
+            // whole when the text ink is optically centered in the outer control.
+            let delta = caret.midY - host.bounds.midY
+            let native = field.convert(field.bounds, to: nil)
+            print("\(scheme) caret height=\(height) rect=\(caret) delta=\(delta)")
+            check(caret.height > 0 && caret.midY == native.midY, "insertion point outside editor center")
+            check(abs(delta + DSTypography.editorOffset) == 0, "editor offset \(delta)")
+            precondition(!window.isVisible && !NSApp.isActive)
+        }
+        let path = DSPathField(path: .constant("~/Documents"), placeholder: "Directory") {}
+            .frame(width: 324).padding(16).background(DSColor.Surface.card)
+            .environment(\.displayScale, 2).environment(\.colorScheme, scheme)
+        let host = NSHostingView(rootView: path)
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 356, height: 64),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(80))
+        guard let field = editor(in: host), window.makeFirstResponder(field), let text = field.currentEditor() as? NSTextView else {
+            failures.append("no path editor")
+            return pixels(host)
+        }
+        text.setSelectedRange(NSRange(location: (text.string as NSString).length, length: 0))
+        try await Task.sleep(for: .milliseconds(250))
+        precondition(!window.isVisible && !NSApp.isActive)
+        let focused = pixels(host)
+        for x in 32...34 {
+            let edge = focused.colorAt(x: x, y: 64)!.usingColorSpace(.sRGB)!
+            let fill = focused.colorAt(x: 36, y: 64)!.usingColorSpace(.sRGB)!
+            let channels = [edge.redComponent, edge.greenComponent, edge.blueComponent]
+            print("\(scheme) path focus x=\(x) RGB \(channels)")
+            check(channels.max()! - channels.min()! < 0.025, "chromatic path focus ring")
+            check(abs(edge.redComponent - fill.redComponent) > 0.15, "missing 1.5 pt focus ring")
+        }
+        return focused
+    }
+
+    private static func controls(_ scheme: ColorScheme) {
+        func size(_ view: some View, height: Int, width: Int? = nil, name: String) {
+            let image = bitmap(view, scheme)
+            check(image.pixelsHigh == height * 2, "\(name) height \(image.pixelsHigh)")
+            if let width { check(image.pixelsWide == width * 2, "\(name) width \(image.pixelsWide)") }
+        }
+        for state in [false, true] {
+            let toggle = DSSwitch(title: "Switch", isOn: .constant(state))
+            size(toggle, height: 16, width: 36, name: "switch")
+            let image = bitmap(toggle, scheme)
+            func white(_ x: Int, _ y: Int) -> Bool {
+                guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
+                return color.alphaComponent > 0.8 && min(color.redComponent, color.greenComponent, color.blueComponent) > 0.92
+            }
+            let thumb = (0..<image.pixelsWide).filter { white($0, 16) }
+            let vertical = (0..<image.pixelsHigh).filter { white(state ? 48 : 24, $0) }
+            check(thumb.first == (state ? 27 : 3) && thumb.count == 42, "thumb width and travel")
+            check(vertical.first == 3 && vertical.count == 26, "thumb height and inset")
+        }
+        size(DSInput(text: .constant("Pattern"), placeholder: "", size: .compact).frame(width: 200),
+             height: 26, name: "compact input")
+        size(DSInput(text: .constant("Name"), placeholder: "").frame(width: 200), height: 32, name: "regular input")
+        size(DSSegmentedControl(selection: .constant(0), options: [(0, "One"), (1, "Two")]),
+             height: 28, name: "segments")
+        size(DSSegmentedControl(selection: .constant(0), options: [(0, "Aa"), (1, "Aa"), (2, "Aa")], style: .square),
+             height: 32, width: 96, name: "square segments")
+        for value in DSCheckboxValue.allCases {
+            let box = DSCheckbox(title: "Test", value: .constant(value))
+            size(box, height: 24, width: 24, name: "checkbox")
+            let image = bitmap(box, scheme)
+            let marks = (0..<48).filter { (image.colorAt(x: $0, y: 24)?.alphaComponent ?? 0) > 0.1 }
+            check(marks.first == 10 && marks.last == 37, "14 pt checkbox face")
+        }
+        size(DSProgressBar(fraction: 0.4).frame(width: 100), height: 5, name: "progress")
+        size(DSSlider(value: .constant(12), range: 0...32).frame(width: 200), height: 32, name: "slider")
+        size(DSStepper(value: .constant(2), range: 0...2), height: 26, name: "stepper")
+        size(DSCell(title: "Row") { EmptyView() }.frame(width: 300), height: 46, name: "cell")
+        size(DSCompactListRow(title: "Row").frame(width: 300), height: 34, name: "compact")
+        size(DSButton(title: "Add", style: .iconOnly, icon: "plus") {}, height: 24, width: 24, name: "icon")
+        for style in [DSButton.Style.secondary, .primaryAccent, .destructive] {
+            size(DSButton(title: "Save", style: style) {}, height: 24, name: "button")
+        }
+        let short = bitmap(DSButton(title: "I") {}, scheme)
+        let idle = bitmap(DSButton(title: "Save") {}, scheme)
+        check(short.pixelsWide < idle.pixelsWide, "content-sized button")
+        let ready = bitmap(DSButton(title: "Save", icon: "plus") {}, scheme)
+        let loading = bitmap(DSButton(title: "Save", icon: "plus", loading: true) {}, scheme)
+        check(idle.pixelsHigh == 48 && ready.pixelsWide == loading.pixelsWide, "button dimensions")
+        size(DSButton(title: "Sync", style: .iconOnly, icon: "plus", loading: true) {},
+             height: 24, width: 24, name: "loading icon")
+        size(DSLoadingIndicator(ink: DSColor.Text.primary), height: 13, width: 13, name: "comet")
+        let textInk = (60..<(loading.pixelsWide - 12)).filter { x in
+            (8..<40).contains { (loading.colorAt(x: x, y: $0)?.alphaComponent ?? 0) > 0.45 }
+        }
+        check(textInk.count > 20, "loading label missing")
+        check(DSTypography.Token.metricValue.font.fontName.lowercased().contains("dinish")
+              && DSTypography.Token.metricValue.lineHeight == 50, "DINish metric font")
+        check(DSTypography.Token.kbd.fontSize == 11 && DSSizing.keycap == 20 && DSRadius.keycap == 5.5
+              && DSSpacing.keyInset == 6 && DSSizing.keyGap == 3, "key geometry")
+        for (key, symbol) in ["⌃": "control", "⌥": "option", "⇧": "shift", "⌘": "command",
+                              "↵": "return", "⌫": "delete.left", "⎋": "escape", "←": "arrow.left",
+                              "→": "arrow.right", "↑": "arrow.up", "↓": "arrow.down"] {
+            check(DSKeycaps.symbols[key] == symbol, "missing symbol " + key)
+        }
+        let chord = "⌃⌥⇧⌘ Space"
+        check(CGFloat(bitmap(DSKeycaps(shortcut: chord), scheme).pixelsWide) / 2 <= DSKeycaps.width(for: chord),
+              "long chord exceeds column")
+        for step in [0, 1, 2, 3, 4, 3, 2, 1, 0] {
+            let reveal = DSRevealLayout(progress: CGFloat(step) / 4) { Color.clear.frame(width: 200, height: 100) }
+            let measured = NSHostingView(rootView: reveal).fittingSize.height
+            check(measured == CGFloat(step * 25), "disclosure intermediate height")
+        }
+        let tag = bitmap(DSTag(title: "Tag"), scheme)
+        check(tag.pixelsHigh == 40, "tag height")
+        for image in [tag, idle] {
+            // At (2.25, 2.25) pt a 6 pt continuous corner is filled. A 10 or
+            // 12 pt capsule leaves this pixel outside the silhouette.
+            let corner = image.colorAt(x: 4, y: 4)?.alphaComponent ?? 0
+            let face = image.colorAt(x: 16, y: 4)?.alphaComponent ?? 1
+            check(corner > 0 && corner >= face * 0.85, "button or tag has capsule corners")
+            let center = image.pixelsWide / 2
+            let samples = (0...3).compactMap { image.colorAt(x: center, y: $0)?.alphaComponent }
+            check(samples.count == 4 && (samples.max() ?? 1) - (samples.min() ?? 0) < 0.01, "unexpected outline")
+        }
+        check(DSRadius.sm == 6 && DSRadius.md == 8, "control radii")
+        check(DSSizing.actionBorder == 0 && DSSizing.tagBorder == 0, "border tokens")
+    }
+
+    private static func selections(_ scheme: ColorScheme) async throws {
+        let presenter = SettingsChoicePresenter.shared
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 480, height: 320),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        func anchor(_ view: NSView) -> SettingsChoiceAnchorView? {
+            if let value = view as? SettingsChoiceAnchorView { return value }
+            for child in view.subviews {
+                if let value = anchor(child) { return value }
+            }
+            return nil
+        }
+        for style in [DSSelect<Int>.Style.inline, .field] {
+            for glass in [false, true] {
+                var selected = 0
+                let selection = Binding<Int>(get: { selected }, set: { selected = $0 })
+                let host = NSHostingView(rootView: DSSelect(selection: selection, options: [(0, "One"), (1, "Two")], style: style)
+                    .environment(\.dsGlassOverride, glass).environment(\.colorScheme, scheme)
+                    .padding(32).frame(width: 480, height: 320, alignment: .topLeading))
+                window.contentView = host
+                host.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(100))
+                guard let trigger = anchor(host) else { failures.append("missing select trigger"); continue }
+                check(trigger.focusFromKeyboard(), "keyboard focus")
+                trigger.openMenu()
+                try await Task.sleep(for: .milliseconds(300))
+                guard let model = presenter.activeOverlay?.model else { failures.append("missing select menu"); continue }
+                check(model.isExpanded && model.presentation == .anchoredSelect, "anchored menu")
+                check(model.glassOverride == glass && model.previewScheme == scheme, "menu appearance")
+                check(model.placement.menuRect.minY - model.triggerRect.maxY == 6, "select gap")
+                trigger.selectItem(at: 1)
+                check(selected == 1, "select binding")
+                presenter.dismiss(animated: false)
+                precondition(!window.isVisible && !NSApp.isActive)
+            }
+        }
+    }
+
+    private static func snapshot(_ content: some View, width: CGFloat, delay: Int = 60) async throws -> NSBitmapImageRep {
+        let host = NSHostingView(rootView: content)
+        let size = NSSize(width: width, height: ceil(host.fittingSize.height))
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        try await Task.sleep(for: .milliseconds(delay))
+        host.layoutSubtreeIfNeeded()
+        precondition(!window.isVisible && !NSApp.isActive)
+        return pixels(host)
+    }
+
+    private static func export(_ tab: DSStorybook.Tab, metrics: Bool, name: String, output: URL) async throws {
+        let width: CGFloat = tab == .blocks ? 1600 : 1320
+        let content = DSStorybook(tab: tab, metrics: metrics, exporting: true)
+            .frame(width: width).fixedSize(horizontal: false, vertical: true)
+            .environment(\.displayScale, 2).environment(\.colorScheme, .light)
+        let bitmap = try await snapshot(content, width: width, delay: 250)
+        try bitmap.representation(using: .png, properties: [:])!.write(to: output.appending(path: name + "@2x.png"))
+        print("Exported \(name) \(bitmap.pixelsWide)×\(bitmap.pixelsHigh)")
+    }
+
+    private struct RecorderFixture: View {
+        @State var commands = [
+            DSCommandTableBlock.Command(id: "calendar", title: "Calendar", icon: .calendar),
+            .init(id: "notes", title: "Notes", icon: .notepad, shortcut: "⌃⌥ N"),
+            .init(id: "history", title: "Clipboard History", icon: .clipboard, alias: "cbbb", shortcut: "⌃⇧ V"),
+            .init(id: "paste", title: "Paste Sequentially", icon: .clipboard)
+        ]
+        @Environment(\.colorScheme) private var scheme
+
+        var body: some View {
+            HStack(spacing: 0) {
+                DSCommandTableBlock(content: .module("Commands", $commands), record: { _, code, _, _ in
+                    code == 45 ? .rejected("Notes") : .accepted
+                })
+                .frame(width: 460).padding(12)
+                .frame(height: 280, alignment: .bottom)
+                .background(DSColor.Background.grouped)
+                DSCommandTableBlock(content: .module("Commands", .constant([
+                    .init(id: "calendar", title: "Calendar", icon: .calendar),
+                    .init(id: "notes", title: "Notes", icon: .notepad),
+                    .init(id: "snippets", title: "Snippets", icon: .snippets),
+                    .init(id: "apps", title: "Applications", icon: .applications)
+                ])))
+                    .frame(width: 460).padding(12)
+                    .frame(width: 156, height: 280, alignment: .bottomLeading)
+                    .background(DSColor.Background.grouped)
+                    .environment(\.colorScheme, scheme == .light ? .dark : .light)
+            }.frame(width: 640, height: 280).clipped()
+        }
+    }
+
+    private final class Scene: NSView {
+        override var isFlipped: Bool { true }
+    }
+
+    // A hidden child window has no WindowServer backdrop. Mount its live hosting view over
+    // the real command table at the panel's screen offset, then render one CA layer tree.
+    private static func composite(_ panel: DSHotkeyRecorderPopover, over window: NSWindow,
+                                  glass: Bool) async throws -> NSBitmapImageRep {
+        precondition(!window.isVisible && !panel.isVisible && !NSApp.isActive)
+        let host = window.contentView!, bubble = panel.contentView!
+        let frame = host.convert(window.convertFromScreen(panel.frame), from: nil)
+        panel.contentView = nil
+        host.addSubview(bubble, positioned: .above, relativeTo: nil)
+        bubble.frame = frame
+        defer {
+            bubble.removeFromSuperview()
+            panel.contentView = bubble
+        }
+        func render() async throws -> NSBitmapImageRep {
+            try await Task.sleep(for: .milliseconds(120))
+            host.layoutSubtreeIfNeeded()
+            return try OffscreenWindowRenderer.capture(window)
+        }
+        let scene = try await render()
+        check(bubble.window === window && bubble.frame == frame, "live panel placement")
+        // Switch the substrate underneath the actual material, never the exported scene.
+        let substrate = NSView(frame: frame)
+        substrate.wantsLayer = true
+        host.addSubview(substrate, positioned: .below, relativeTo: bubble)
+        defer { substrate.removeFromSuperview() }
+        let stripe = CALayer()
+        stripe.frame = CGRect(x: 100, y: 0, width: frame.width - 100, height: frame.height)
+        stripe.backgroundColor = NSColor.white.cgColor
+        substrate.layer!.backgroundColor = NSColor.black.cgColor
+        substrate.layer!.addSublayer(stripe)
+        let split = try await render()
+        stripe.removeFromSuperlayer()
+        let black = try await render()
+        func delta(_ dx: Int) -> CGFloat {
+            let x = Int(frame.minX * 2) + 200 + dx, y = Int(frame.minY * 2) + 140
+            func red(_ image: NSBitmapImageRep) -> CGFloat {
+                image.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!.redComponent
+            }
+            return abs(red(split) - red(black))
+        }
+        let far = delta(60), spread = delta(-6), outside = delta(-80)
+        print("glass \(glass) Δ white=\(far), 3pt into black=\(spread), 40pt into black=\(outside)")
+        if glass && !SurfaceCompatibility.supportsLiquidGlass {
+            // A behind-window AppKit blur needs WindowServer on pre-26 systems.
+            func backdrop(_ view: NSView) -> Bool {
+                (view as? NSVisualEffectView)?.blendingMode == .behindWindow ||
+                    view.subviews.contains { backdrop($0) }
+            }
+            check(backdrop(bubble), "missing legacy behind-window blur")
+        } else if glass {
+            check(far > 0.04 && far < 0.98 && spread > outside + 0.005 && spread < far,
+                  "glass must transmit and blur across a high-contrast edge")
+        } else {
+            check(far < 0.005 && spread < 0.005, "opaque fallback transmitted background")
+        }
+        return scene
+    }
+
+    private static func pixels(_ view: NSView) -> NSBitmapImageRep {
+        let size = view.bounds.size
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
+                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        rep.size = size
+        view.cacheDisplay(in: view.bounds, to: rep)
+        return rep
+    }
+
+    private static func exportRecorder(output: URL) async throws {
+        let glass = SurfaceCompatibility.state.liquidGlassEnabled
+        defer { SurfaceCompatibility.state.liquidGlassEnabled = glass }
+        var captures: [NSBitmapImageRep] = []
+        for (scheme, enabled) in [(ColorScheme.light, true), (.dark, true), (.light, false), (.dark, false)] {
+            let probe = DSActionProbe()
+            // A gallery override must win in both directions, even across the child panel boundary.
+            SurfaceCompatibility.state.liquidGlassEnabled = !enabled
+            let window = SettingsEditingWindow(contentRect: CGRect(x: 80, y: 90, width: 640, height: 280),
+                                                styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            let host = NSHostingView(rootView: RecorderFixture().environment(\.colorScheme, scheme)
+                .environment(\.dsGlassOverride, enabled)
+                .environment(\.displayScale, 2).environment(\.dsActionProbe, probe))
+            let scene = Scene(frame: host.frame)
+            scene.wantsLayer = true
+            window.contentView = scene
+            host.frame = scene.bounds
+            scene.addSubview(host)
+            func settle() async throws {
+                try await flush(host, delay: 130)
+                precondition(!window.isVisible && !NSApp.isActive)
+            }
+            func fields(_ view: NSView) -> [HotKeyRecorderField] {
+                if let field = view as? HotKeyRecorderField { return [field] }
+                return view.subviews.flatMap { fields($0) }
+            }
+            try await settle()
+            guard let field = fields(host).first(where: { $0.label == "⌃⇧ V" }) else {
+                failures.append("missing mounted shortcut")
+                return
+            }
+            let slot = field.convert(field.bounds, to: nil)
+            func mouse(_ point: CGPoint) -> NSEvent {
+                NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 1,
+                                   windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+            }
+            func key(_ code: UInt16, _ flags: NSEvent.ModifierFlags = [], type: NSEvent.EventType = .keyDown) {
+                window.sendEvent(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: 1,
+                    windowNumber: window.windowNumber, context: nil, characters: "n", charactersIgnoringModifiers: "n",
+                    isARepeat: false, keyCode: code)!)
+            }
+            let center = CGPoint(x: slot.midX, y: slot.midY)
+            check(slot.size == CGSize(width: 112, height: 28), "hotkey slot \(slot)")
+            check(probe.actions["clear:Clipboard History"] == nil, "idle clear button")
+            let idle = pixels(host)
+            field.mouseEntered(with: mouse(center))
+            try await settle()
+            let hovered = pixels(host)
+            let sample = host.convert(center, from: nil)
+            let x = Int(sample.x * 2) + 40, y = Int(sample.y * 2)
+            check(idle.colorAt(x: x, y: y) != hovered.colorAt(x: x, y: y), "hover fill missing")
+            guard probe.actions["clear:Clipboard History"] != nil else {
+                failures.append("hover clear missing")
+                return
+            }
+
+            let click = mouse(CGPoint(x: slot.minX + 14, y: slot.midY))
+            field.mouseDown(with: click)
+            try await settle()
+            guard let panel = field.anchoredPopover, let bubble = panel.contentView else {
+                failures.append("shortcut click failed to open DSHotkeyRecorderPopover")
+                return
+            }
+            check(!panel.isVisible && !panel.canBecomeKey && window.firstResponder === field, "non-key panel")
+            check(panel.destination.title == "Clipboard History" && DSHotkeyRecorderPopover.escape == "Esc",
+                  "popover footer")
+            check(panel.above && abs(panel.frame.minX + 32 + panel.tipX - window.convertPoint(toScreen: center).x) < 1,
+                  "arrow is not anchored to shortcut")
+            key(59, [.control, .command], type: .flagsChanged)
+            try await settle()
+            check(panel.state.liveModifiers == ["⌃", "⌘"] && field.label == "⌃⇧ V", "live modifiers")
+            bubble.layoutSubtreeIfNeeded()
+            let card = pixels(host)
+            check((0..<224).allSatisfy { column in
+                let x = Int(sample.x * 2) - 112 + column
+                return hovered.colorAt(x: x, y: y) == card.colorAt(x: x, y: y)
+            }, "recorder replaced the shortcut in its row")
+            let location = window.convertFromScreen(panel.frame)
+            print("\(scheme) slot \(slot), panel \(location), content \(bubble.bounds)")
+            check(bubble.bounds.size == CGSize(width: 376, height: 197), "panel geometry")
+            check(panel.destination.glassOverride == enabled, "lost gallery glass override")
+            let transparent = enabled && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+                && !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+            let capture = try await composite(panel, over: window, glass: transparent)
+            if enabled { captures.append(capture) }
+            key(45, [.control, .option])
+            try await settle()
+            check(panel.state.errorMessage == "Notes" && field.recording, "conflict in bubble")
+            key(53)
+            try await settle()
+            check(field.anchoredPopover == nil && panel.contentView == nil && !field.recording && field.label == "⌃⇧ V", "Escape")
+            field.mouseDown(with: mouse(center))
+            try await settle()
+            check(field.anchoredPopover != nil, "reopen before outside click")
+            window.sendEvent(mouse(.zero))
+            try await settle()
+            check(field.anchoredPopover == nil && !field.recording, "outside click")
+            field.mouseDown(with: mouse(CGPoint(x: slot.maxX - 14, y: slot.midY)))
+            try await settle()
+            check(field.label.isEmpty && field.anchoredPopover == nil && !field.recording &&
+                  probe.actions["clear:Clipboard History"] == nil, "clear to Add Hotkey")
+            field.mouseDown(with: click)
+            try await settle()
+            check(field.anchoredPopover != nil, "Add Hotkey opens panel")
+            key(53)
+            try await settle()
+            let standalone = NSHostingView(rootView: DSHotKeyField(value: .constant("⇧ Q"), reset: {})
+                .environment(\.colorScheme, scheme))
+            window.contentView = standalone
+            try await settle()
+            guard let form = fields(standalone).first else { failures.append("no form recorder"); continue }
+            form.mouseDown(with: mouse(form.convert(CGPoint(x: 8, y: 8), to: nil)))
+            check(form.anchoredPopover?.destination.title == "Hotkey" && window.firstResponder === form,
+                  "standalone form popover")
+            try await flush(standalone)
+            key(53)
+            try await flush(standalone)
+        }
+        let image = bitmap(HStack(spacing: 0) {
+            ForEach(captures.indices, id: \.self) { Image(decorative: captures[$0].cgImage!, scale: 2) }
+        }, .light)
+        try image.representation(using: .png, properties: [:])!.write(to: output.appending(path: "05-storybook-hotkey-popover@2x.png"))
+        print("Exported popover \(image.pixelsWide)×\(image.pixelsHigh)")
+    }
+
+    static func main() async throws {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        precondition(!NSApp.isActive && Keychain().isIsolated)
+        try await galleryTeardown()
+        let output = URL(filePath: ProcessInfo.processInfo.environment["ASKY_DS_IMAGES"] ?? "build/Storybook")
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        var paths = [NSBitmapImageRep]()
+        for scheme in [ColorScheme.light, .dark] {
+            typography(scheme)
+            tagBaselines(scheme)
+            controls(scheme)
+            try await fieldPixels(scheme)
+            try await aliasPixels(scheme, grouped: false)
+            try await aliasPixels(scheme, grouped: true)
+            try await interactions(scheme)
+            paths.append(try await insertionPoint(scheme))
+            try await selections(scheme)
+        }
+        check(StorybookWindow.handles(URL(string: "asky://design-system")!), "URL")
+        check(!StorybookWindow.handles(URL(string: "asky://design-system?x")!), "URL arguments")
+        for query in ["Design System", "Design", "system", "StoryBook", "设计系统", "设计系统画廊", "画廊", "tokens"] {
+            check(StorybookWindow.matches(query), "Launcher: " + query)
+        }
+        check(!StorybookWindow.matches("") && !StorybookWindow.matches("unrelated"), "Unrelated queries")
+        check(StorybookWindow.launcherResult.subtitle.contains("⌃⌥⌘D"), "Shortcut hint")
+        let item = StorybookWindow.menuItem()
+        check(item.keyEquivalent == "d" && item.keyEquivalentModifierMask == [.command, .control, .option], "shortcut")
+        let gallery = StorybookWindow.shared
+        UserDefaults.standard.set(true, forKey: StorybookWindow.key)
+        gallery.onOpenChange = { _ in preconditionFailure("Prewarming must leave Dock visibility alone") }
+        gallery.restore()
+        guard let panel = gallery.window else { preconditionFailure("Missing gallery") }
+        check(!panel.isVisible && !panel.isKeyWindow && !NSApp.isActive, "Silent restore")
+        check(panel.collectionBehavior == [.moveToActiveSpace, .fullScreenAuxiliary], "Active Space")
+        check(WindowPresentation.shared.reopenTarget(in: NSApp) == nil, "Prewarm is not a Dock target")
+        gallery.onOpenChange = nil
+        panel.close()
+        check(gallery.window == nil && !UserDefaults.standard.bool(forKey: StorybookWindow.key), "Close")
+        let focus = bitmap(HStack(spacing: 0) {
+            ForEach(paths.indices, id: \.self) { Image(decorative: paths[$0].cgImage!, scale: 2) }
+        }, .light)
+        try focus.representation(using: .png, properties: [:])!.write(to: output.appending(path: "06-storybook-path-focus@2x.png"))
+        try await exportRecorder(output: output)
+        try await export(.tokens, metrics: false, name: "01-storybook-tokens-split", output: output)
+        try await export(.components, metrics: false, name: "02-storybook-components-split", output: output)
+        try await export(.components, metrics: true, name: "03-storybook-centerline-ruler", output: output)
+        try await export(.blocks, metrics: false, name: "04-storybook-blocks-templates-split", output: output)
+        precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
+        guard failures.isEmpty else {
+            failures.forEach { print("FAIL: " + $0) }
+            exit(1)
+        }
+        print("PASS Design System, isActive=false, system credential operations=0")
+    }
+}
