@@ -14,7 +14,7 @@ enum ChatCardTokens {
     static let dividerHeight: CGFloat = 1
     static let headerIconSize: CGFloat = 24
     static let headerIconTitleSpacing: CGFloat = 12
-    static let bodyLineHeight: CGFloat = 22
+    static let bodyLineHeight = DSAIType.body.lineHeight
     static let headingLineHeight: CGFloat = 24
     static let previewHeight: CGFloat = 120
     static let previewCornerRadius: CGFloat = 12
@@ -25,7 +25,7 @@ enum ChatCardTokens {
     static let fieldSpacing: CGFloat = 14
     static let detailSpacing: CGFloat = 4
     static let formControlHeight: CGFloat = 34
-    static let formControlRadius: CGFloat = 10
+    static let formControlRadius = DSRadius.AI.field
     static let linkWidth: CGFloat = 320
     static let linkCornerRadius = outerCornerRadius
     static let coverHeight: CGFloat = 168
@@ -43,7 +43,7 @@ enum ChatCardTokens {
     static let sourceInset: CGFloat = 6
     static let sourceRowInset = edgeInset - sourceInset
     static let galleryTile: CGFloat = 220
-    static let gallerySnapshotRadius: CGFloat = 10
+    static let gallerySnapshotRadius = DSRadius.AI.snapshot
     static let richBlockInset: CGFloat = 14
     static let richActionSize: CGFloat = 24
     static let shareCanvasRadius: CGFloat = 28
@@ -76,7 +76,7 @@ enum ChatCardTokens {
         )
     }
 
-    static func background(_ scheme: ColorScheme) -> Color { SolidWindowPalette.chatBubble(scheme) }
+    static func background(_ scheme: ColorScheme) -> Color { DSColor.AI.assistantFill(scheme) }
 
     static func divider(contrast: ColorSchemeContrast) -> ThemeColor {
         SolidWindowPalette.chatCardDivider(contrast: contrast)

@@ -25,7 +25,7 @@ struct ChatCardRouteList: View {
                             HStack(spacing: 8) {
                                 ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
                                     if index > 0 {
-                                        Rectangle().fill(ThemeColor("borderPrimary")).frame(width: 1, height: 12)
+                                        DSAIMetadataDivider(height: 12)
                                     }
                                     Text(segment)
                                         .font(.system(size: 14, weight: .regular))

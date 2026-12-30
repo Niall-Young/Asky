@@ -81,9 +81,11 @@ final class StorybookWindow: NSObject, NSWindowDelegate {
 }
 
 struct DSStorybook: View {
-    enum Tab: String, CaseIterable { case tokens = "Tokens", components = "Components", blocks = "Blocks & Templates" }
+    enum Tab: String, CaseIterable { case tokens = "Tokens", settings = "Settings", launcher = "Launcher", ai = "AI" }
+    enum SettingsPage: String, CaseIterable { case components = "Components", blocks = "Blocks & Templates" }
     enum Appearance: String, CaseIterable { case light = "Light", dark = "Dark", split = "Split" }
-    @State var tab: Tab = .components
+    @State var tab: Tab = .settings
+    @State var settingsPage: SettingsPage = .components
     @State var appearance: Appearance = .split
     @State var glass = true
     @State var metrics = false
@@ -100,10 +102,18 @@ struct DSStorybook: View {
             }
             .padding(.horizontal, DSSpacing.xl).padding(.vertical, DSSpacing.md)
             .background(DSColor.Background.grouped)
-            if exporting {
+            if tab == .settings {
+                DSSegmentedControl(selection: $settingsPage, options: SettingsPage.allCases.map { ($0, $0.rawValue) })
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, DSSpacing.xl).padding(.vertical, DSSpacing.accessoryGap)
+                    .background(DSColor.Background.grouped)
+            }
+            if tab == .ai {
+                DSAIGallery(appearance: appearance, metrics: metrics)
+            } else if exporting {
                 pages
             } else {
-                AskyScrollView { pages }.id(tab)
+                AskyScrollView { pages }.id(tab).id(settingsPage)
             }
         }
         .background(DSColor.Background.canvas)
@@ -128,17 +138,21 @@ struct DSStorybook: View {
     private func pane(_ scheme: ColorScheme) -> some View {
         VStack(alignment: .leading, spacing: DSSpacing.xl) {
             HStack {
-                DSLabel(tab.rawValue).dsTextStyle(.heroTitle)
+                DSLabel(tab == .settings ? settingsPage.rawValue : tab.rawValue).dsTextStyle(.heroTitle)
                 Spacer()
                 DSTag(title: scheme == .dark ? "Dark" : "Light")
             }
             switch tab {
             case .tokens: DSTokenGallery()
-            case .components: DSComponentGallery()
-            case .blocks: DSBlockGallery(exporting: exporting)
+            case .settings:
+                switch settingsPage {
+                case .components: DSComponentGallery()
+                case .blocks: DSBlockGallery(exporting: exporting)
+                }
+            case .launcher, .ai: EmptyView()
             }
         }
-        .frame(maxWidth: tab == .blocks ? SettingsMetrics.windowWidth : DSSizing.readingWidth)
+        .frame(maxWidth: tab == .settings && settingsPage == .blocks ? SettingsMetrics.windowWidth : DSSizing.readingWidth)
         .padding(DSSpacing.xl)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(DSColor.Background.canvas)

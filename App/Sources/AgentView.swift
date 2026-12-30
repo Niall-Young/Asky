@@ -6,7 +6,7 @@ import Theme
 import ToolService
 
 struct AgentView: View {
-    @Bindable var model: AgentModel
+    let model: any AgentWindowState
     var close: () -> Void = {}
     var setPinned: (Bool) -> Void = { _ in }
     @State private var composerHeight: CGFloat = AgentLayout.singleLineComposerOuterHeight
@@ -22,6 +22,10 @@ struct AgentView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var avatar: AgentAvatarSelection {
+        model.runtime?.agentAvatar ?? .init(rawValue: AgentAvatar.defaultPreset.rawValue, custom: nil)
+    }
+
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: AgentLayout.radius, style: .circular) }
     private var navigationAnimation: Animation { .easeInOut(duration: reduceMotion ? 0.15 : 0.24) }
     private var composerDockAnimation: Animation {
@@ -32,7 +36,7 @@ struct AgentView: View {
     }
     private var isEmptyConversation: Bool { model.items.isEmpty && !model.isRunning }
     private var emptyRevealID: Int {
-        model.windowPresentationRevision &* 10_000 &+ model.newConversationRevision
+        (model.runtime?.windowPresentationRevision ?? 0) &* 10_000 &+ (model.runtime?.newConversationRevision ?? 0)
     }
     private var emptyComposerBottomOffset: CGFloat {
         let composerCardHeight = max(AgentLayout.singleLineComposerHeight, composerHeight - AgentLayout.composerBottomPadding)
@@ -81,8 +85,8 @@ struct AgentView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
             .animation(navigationAnimation, value: isEmptyConversation)
-            if model.voice.inWindow {
-                VoiceGlowSurface(controller: model.voice, mode: .inWindow)
+            if let voice = model.runtime?.voice, voice.inWindow {
+                VoiceGlowSurface(controller: voice, mode: .inWindow)
                     .frame(height: 136)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -118,9 +122,9 @@ struct AgentView: View {
         .overlay(alignment: .top) { header }
         .overlay(alignment: .top) {
             AgentHeaderAvatar(
-                selection: model.agentAvatar,
+                selection: avatar,
                 isGenerating: model.isGenerating,
-                showingPicker: $showingAvatarPicker
+                showingPicker: model.runtime == nil ? .constant(false) : $showingAvatarPicker
             )
             .padding(.top, AgentLayout.avatarTopInset)
         }
@@ -137,7 +141,7 @@ struct AgentView: View {
         .modifier(ChatBubblePopoverPresentation(
             controller: bubblePopover,
             headerHeight: AgentLayout.headerHeight,
-            model: model
+            model: model.runtime
         ))
         .modifier(FormPickerOverlayPresentation(
             controller: formPickerOverlay,
@@ -185,14 +189,14 @@ struct AgentView: View {
             }
         }
         .modifier(ChatDeleteConfirmPresentation(
-            isPresented: model.pendingDeleteMessage != nil,
+            isPresented: model.runtime?.pendingDeleteMessage != nil,
             confirmDisabled: model.isRunning || model.isCleaningHistory,
-            onCancel: { model.cancelPendingDeleteMessage() },
-            onConfirm: { model.commitPendingDeleteMessage() }
+            onCancel: { model.runtime?.cancelPendingDeleteMessage() },
+            onConfirm: { model.runtime?.commitPendingDeleteMessage() }
         ))
         .overlay(alignment: .top) {
             ZStack(alignment: .top) {
-                if let toast = model.toast {
+                if let toast = model.runtime?.toast {
                     ClipboardStatusToast(message: toast.message, kind: toast.kind)
                         .background(AgentToastFrameProbe().allowsHitTesting(false))
                         .shadow(color: .black.opacity(colorScheme == .dark ? 0.36 : 0.12), radius: 12, x: 0, y: 4)
@@ -211,10 +215,10 @@ struct AgentView: View {
             .allowsHitTesting(false)
             .animation(
                 reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.24, dampingFraction: 0.86),
-                value: model.toast
+                value: model.runtime?.toast
             )
         }
-        .onChange(of: model.pendingDeleteMessage != nil) { _, presented in
+        .onChange(of: model.runtime?.pendingDeleteMessage != nil) { _, presented in
             if presented {
                 showingReasoningMenu = false
                 showingAvatarPicker = false
@@ -222,31 +226,32 @@ struct AgentView: View {
             }
         }
         .modifier(AgentAvatarPickerPresentation(
-            selection: $model.agentAvatar, isPresented: $showingAvatarPicker, library: model.avatarLibrary
+            selection: Binding(get: { avatar }, set: { model.runtime?.agentAvatar = $0 }),
+            isPresented: $showingAvatarPicker, library: model.runtime?.avatarLibrary
         ))
         .foregroundStyle(ThemeColor.kText.color(for: colorScheme))
         .frostedWindowBackground(in: shape)
         .ignoresSafeArea()
         .background {
-            Button("") {
-                if model.voice.active {
-                    model.voice.cancel()
-                } else if model.pendingDeleteMessage != nil {
-                    model.cancelPendingDeleteMessage()
-                } else if showingAvatarPicker {
-                    showingAvatarPicker = false
-                } else {
-                    close()
+            if model.runtime != nil {
+                Button("") {
+                    if let voice = model.runtime?.voice, voice.active {
+                        voice.cancel()
+                    } else if model.runtime?.pendingDeleteMessage != nil {
+                        model.runtime?.cancelPendingDeleteMessage()
+                    } else if showingAvatarPicker {
+                        showingAvatarPicker = false
+                    } else {
+                        close()
+                    }
                 }
-            }
-            .keyboardShortcut(model.shortcutPreferences.shortcut(.agentEscape).keyEquivalent,
-                              modifiers: model.shortcutPreferences.shortcut(.agentEscape).eventModifiers)
-            .hidden().accessibilityHidden(true)
-        }
-        .background {
-            Button("") { model.openSettings() }
-                .keyboardShortcut(model.shortcutPreferences.shortcut(.settings).keyboardShortcut)
+                .keyboardShortcut(model.shortcutPreferences.shortcut(.agentEscape).keyEquivalent,
+                                  modifiers: model.shortcutPreferences.shortcut(.agentEscape).eventModifiers)
                 .hidden().accessibilityHidden(true)
+                Button("") { model.runtime?.openSettings() }
+                    .keyboardShortcut(model.shortcutPreferences.shortcut(.settings).keyboardShortcut)
+                    .hidden().accessibilityHidden(true)
+            }
         }
     }
 
@@ -281,8 +286,10 @@ struct AgentView: View {
         .actionArrowCursor()
         .background {
             Group {
-                Button("", action: close)
-                    .keyboardShortcut(model.shortcutPreferences.shortcut(.closeChat).keyboardShortcut)
+                if model.runtime != nil {
+                    Button("", action: close)
+                        .keyboardShortcut(model.shortcutPreferences.shortcut(.closeChat).keyboardShortcut)
+                }
             }
             .hidden().accessibilityHidden(true)
         }
@@ -293,17 +300,17 @@ struct AgentView: View {
     private var headerMenuItems: [AgentHeaderMenuItem] {
         [
             AgentHeaderMenuItem(id: "model", title: NSLocalizedString("模型配置", comment: ""), icon: "sparkles") {
-                model.openModelSettings()
+                model.runtime?.openModelSettings()
             },
             AgentHeaderMenuItem(id: "persona", title: NSLocalizedString("查看人设", comment: ""), icon: "person.crop.circle") {
-                model.openPersonaSettings()
+                model.runtime?.openPersonaSettings()
             },
             AgentHeaderMenuItem(id: "memory", title: NSLocalizedString("查看记忆", comment: ""), icon: "brain") {
-                model.openMemorySettings()
+                model.runtime?.openMemorySettings()
             },
             AgentHeaderMenuItem(id: "clear-history", title: NSLocalizedString("清空历史对话", comment: ""), icon: "trash",
-                                disabled: model.isRunning || !model.canClearConversationHistory) {
-                model.clearConversationHistory()
+                                disabled: model.isRunning || model.runtime?.canClearConversationHistory == false) {
+                model.runtime?.clearConversationHistory()
             }
         ]
     }

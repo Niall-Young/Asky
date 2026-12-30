@@ -74,8 +74,8 @@ struct MarkdownTextStyle {
     var lineSpacing: CGFloat {
         TextStyle(size: fontSize, weight: 400, mode: .default).lineHeight - fontSize * 1.2
     }
-    var codeSize: CGFloat { max(11, fontSize - 0.5) }
-    var inlineCodeSize: CGFloat { max(11, fontSize - 1) }
+    var codeSize: CGFloat { max(12, fontSize - 0.5) }
+    var inlineCodeSize: CGFloat { max(12, fontSize - 1) }
     var inlineCodeFont: NSFont { .monospacedSystemFont(ofSize: inlineCodeSize, weight: .regular) }
     var headingFont: NSFont { .systemFont(ofSize: fontSize, weight: Self.headingWeight) }
 
@@ -1606,7 +1606,7 @@ extension ChatInlineText {
                 guard !runText.isEmpty else { return nil }
                 if style.code {
                     var attr = AttributedString(runText)
-                    attr.font = .system(size: max(11, fontSize - 1.5), design: .monospaced)
+                    attr.font = .system(size: max(12, fontSize - 1.5), design: .monospaced)
                     attr.foregroundColor = textColor
                     attr.backgroundColor = codeBackgroundColor
                     return Text(attr)
@@ -2549,7 +2549,7 @@ struct ChatCodeBlock: View {
     ) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 11.5, weight: .medium))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(active ? ThemeColor.kText : ThemeColor.kTextSubtle)
                 .lineLimit(1)
                 .padding(.horizontal, 7)
@@ -2572,10 +2572,10 @@ struct ChatCodeBlock: View {
             let compactBlock = VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 5) {
                     Image(systemName: "chevron.left.forwardslash.chevron.right")
-                        .font(.system(size: 10.5, weight: .medium))
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(ThemeColor.kTextSubtlest)
                     Text(languageLabel)
-                        .font(.system(size: 11.5, weight: .medium))
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(ThemeColor.kTextSubtle)
                         .lineLimit(1)
                 }
@@ -2617,7 +2617,7 @@ struct ChatCodeBlock: View {
         ) {
             HStack(spacing: 6) {
                 Image(systemName: "chevron.left.forwardslash.chevron.right")
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(ThemeColor.kTextSubtle)
                 Text(languageLabel)
                     .font(.system(size: 13, weight: .medium))

@@ -11,8 +11,8 @@ private final class UserMessageHoverState {
 }
 
 @MainActor private enum ChatSideActionButtonLayout {
-    static let iconSize: CGFloat = 16
-    static let buttonSize: CGFloat = 28
+    static let iconSize = DSSizing.compactIcon
+    static let buttonSize = DSAISizing.tool
 }
 
 private struct ChatCopyButton: View {
@@ -51,31 +51,13 @@ private struct ChatCopyButton: View {
     }
 }
 
-private struct ChatSideIconButton<Icon: View>: View {
-    let label: String
-    var isActive: Bool = false
-    let action: () -> Void
-    @ViewBuilder let icon: () -> Icon
-
-    var body: some View {
-        Button(action: action) {
-            icon()
-                .frame(width: ChatSideActionButtonLayout.buttonSize, height: ChatSideActionButtonLayout.buttonSize)
-        }
-        .buttonStyle(AgentIconButtonStyle())
-        .foregroundStyle(isActive ? ThemeColor.kText : ThemeColor("iconSubtlest"))
-        .accessibilityLabel(label)
-        .help(label)
-    }
-}
-
 private struct ChatMoreButton: View {
     let isActive: Bool
     let isExpanded: Bool
     let action: () -> Void
 
     var body: some View {
-        ChatSideIconButton(label: NSLocalizedString("更多操作", comment: ""), isActive: isActive, action: action) {
+        DSAISideButton(label: NSLocalizedString("更多操作", comment: ""), isActive: isActive, action: action) {
             Image(mingCute: "ellipsis.vertical", size: ChatSideActionButtonLayout.iconSize)
                 .rotationEffect(.degrees(90))
         }
@@ -154,7 +136,7 @@ private struct ChatBubbleSideActionShell<Content: View>: View {
 }
 
 struct AssistantSideActionBar: View {
-    nonisolated static let width: CGFloat = 86
+    nonisolated static let width = DSAISizing.assistantRail
     nonisolated static let height: CGFloat = 28
 
     let messageID: String
@@ -184,7 +166,7 @@ struct AssistantSideActionBar: View {
             forceVisible: isEmojiOpen || isMoreOpen || isMoreOverlayMounted || actionFocused,
             hoverState: hoverState
         ) {
-            ChatSideIconButton(label: NSLocalizedString("贴表情", comment: ""), isActive: isEmojiOpen) {
+            DSAISideButton(label: NSLocalizedString("贴表情", comment: ""), isActive: isEmojiOpen) {
                 guard let anchor = emojiAnchor.swiftUIFrameInWindow() else { return }
                 bubblePopover.toggle(
                     emojiTarget,
@@ -203,7 +185,7 @@ struct AssistantSideActionBar: View {
             .focused($actionFocused)
             .accessibilityIdentifier("assistant-emoji-trigger-" + messageID)
 
-            ChatSideIconButton(label: NSLocalizedString("回复消息", comment: ""), action: onReply) {
+            DSAISideButton(label: NSLocalizedString("回复消息", comment: ""), action: onReply) {
                 Image(mingCute: "share_forward", size: ChatSideActionButtonLayout.iconSize)
             }
             .focused($actionFocused)
@@ -303,7 +285,7 @@ private struct AssistantInteractiveCardRow<Card: View>: View {
 }
 
 struct UserSideActionBar: View {
-    nonisolated static let width: CGFloat = 58
+    nonisolated static let width = DSAISizing.userRail
     nonisolated static let height: CGFloat = 28
 
     let messageID: String
@@ -346,28 +328,10 @@ struct UserSideActionBar: View {
     }
 }
 
-/// Caps the proposed width to `maxWidth` without expanding compact children to fill it.
-private struct MaxWidthLayout: Layout {
-    let maxWidth: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard let subview = subviews.first else { return .zero }
-        let cappedWidth = proposal.width.map { min($0, maxWidth) } ?? maxWidth
-        return subview.sizeThatFits(ProposedViewSize(width: cappedWidth, height: proposal.height))
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard let subview = subviews.first else { return }
-        let cappedWidth = min(bounds.width, maxWidth)
-        subview.place(at: bounds.origin, anchor: .topLeading,
-                      proposal: ProposedViewSize(width: cappedWidth, height: bounds.height))
-    }
-}
-
 struct ChatBubble: View {
     @Environment(\.colorScheme) private var scheme
     let item: ChatItem
-    let model: AgentModel
+    let model: any AgentWindowState
     let bubblePopover: ChatBubblePopoverController
     var grouping: ChatBubbleGrouping = .solo
     var fullTurnText: String? = nil
@@ -414,7 +378,8 @@ struct ChatBubble: View {
                 if hasArtifacts {
                     SentAttachmentDeck(
                         attachments: item.attachments,
-                        pastedTexts: item.pastedTexts
+                        pastedTexts: item.pastedTexts,
+                        suppliedThumbnails: model.runtime == nil ? model.attachmentThumbnails : [:]
                     )
                 }
                 VStack(alignment: .trailing, spacing: 0) {
@@ -426,7 +391,7 @@ struct ChatBubble: View {
                                 !(model.isRunning && !model.items.contains { $0.id == sourceID && $0.isReplyRevealable })
                             },
                             onRevealReply: { quote in
-                                replyUnavailable = !model.revealReply(quote.sourceMessageID, cardID: quote.sourceCardID)
+                                replyUnavailable = model.runtime?.revealReply(quote.sourceMessageID, cardID: quote.sourceCardID) != true
                             }
                         )
                         .zIndex(0)
@@ -436,16 +401,16 @@ struct ChatBubble: View {
                             Color.clear
                                 .frame(width: UserSideActionBar.width, height: UserSideActionBar.height)
                                 .layoutPriority(1)
-                            MaxWidthLayout(maxWidth: AgentLayout.userBubbleMaxWidth) {
+                            DSAIMaxWidthLayout(maxWidth: AgentLayout.userBubbleMaxWidth) {
                                 bubble(text: bodyText.isEmpty ? item.text : bodyText)
                                     .background {
                                         TranscriptPositionMarker(prefix: "transcript-reply-", id: item.id)
                                     }
                                     .padding(.horizontal, AgentLayout.messageHorizontalInset).padding(.vertical, AgentLayout.userMessageVerticalInset)
                                     .background {
-                                        bubbleShape.fill(SolidWindowPalette.userBubbleBase(scheme))
+                                        bubbleShape.fill(DSColor.AI.userBase(scheme))
                                             .overlay {
-                                                bubbleShape.fill(model.brandColor.userBubbleTint(for: scheme))
+                                                bubbleShape.fill(DSColor.AI.userTint(model.brandColor, scheme))
                                             }
                                     }
                                     .overlay {
@@ -468,7 +433,7 @@ struct ChatBubble: View {
                                 hoverState: hoverState,
                                 bubblePopover: bubblePopover,
                                 onReply: { model.addQuote(item.copyableText, sourceMessageID: item.id, kind: .reply) },
-                                onDelete: { model.confirmAndDeleteUserMessage(item) }
+                                onDelete: { model.runtime?.confirmAndDeleteUserMessage(item) }
                             )
                         }
                         .padding(.top, hasQuotes ? -12 : 0)
@@ -527,7 +492,7 @@ struct ChatBubble: View {
                 : AgentLayout.groupInternalSpacing
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .center, spacing: AgentLayout.sideActionSpacing) {
-                    MaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {
+                    DSAIMaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {
                         ChatReplyView(text: item.text, isStreaming: item.isStreaming,
                             values: hasForm ? Binding(get: { model.formAnswers(item.id) },
                                                       set: { model.setFormAnswers($0, for: item.id) }) : .constant([:]),
@@ -593,7 +558,7 @@ struct ChatBubble: View {
                     let linkTargetID = AgentModel.cardTargetID(messageID: item.id, cardID: "link")
                     let linkCopyAction: () -> Void = {
                         if MessageClipboard.copy(link.absoluteString) {
-                            model.showToast(NSLocalizedString("已复制", comment: ""), kind: .success)
+                            model.runtime?.showToast(NSLocalizedString("已复制", comment: ""), kind: .success)
                         }
                     }
                     let linkReplyAction: () -> Void = {
@@ -642,7 +607,7 @@ struct ChatBubble: View {
             let contextActions = item.isStreaming ? nil : assistantContextActions
             let surface = ChatCardReplySurface(grouping, structured: !item.isStreaming && ChatCardReplySurface.hasRichBlock(item.text))
             HStack(alignment: .center, spacing: AgentLayout.sideActionSpacing) {
-                MaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {
+                DSAIMaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {
                     ChatMarkdownView(text: AgentReplyProtocol.visible(item.text, streaming: item.isStreaming), isStreaming: item.isStreaming).equatable()
                         .environment(\.chatQuoteAction, item.isStreaming ? nil : { model.addQuote($0, sourceMessageID: item.id) })
                         .environment(\.chatCopyFeedbackAction, selectionCopyFeedbackAction)
@@ -713,7 +678,7 @@ struct ChatBubble: View {
                         let summary = card.summaryText
                         let copyAction: () -> Void = {
                             if MessageClipboard.copy(summary) {
-                                model.showToast(NSLocalizedString("已复制", comment: ""), kind: .success)
+                                model.runtime?.showToast(NSLocalizedString("已复制", comment: ""), kind: .success)
                             }
                         }
                         let replyAction: () -> Void = {
@@ -748,7 +713,7 @@ struct ChatBubble: View {
                                 onReply: replyAction,
                                 onShare: shareAction
                             ) { action in
-                                model.performCardAction(action)
+                                model.runtime?.performCardAction(action)
                             }
                             .environment(\.chatRichCopyToastAction, richCopyFeedbackAction)
                         }
@@ -781,10 +746,10 @@ struct ChatBubble: View {
                                     )
                                 }
                                 let copyAction: () -> Void = {
-                                    model.copyGeneratedFileForCardAction(file)
+                                    model.runtime?.copyGeneratedFileForCardAction(file)
                                 }
                                 let shareAction: () -> Void = {
-                                    shareReply(model.shareTextForGeneratedFile(file))
+                                    if let runtime = model.runtime { shareReply(runtime.shareTextForGeneratedFile(file)) }
                                 }
                                 AssistantInteractiveCardRow(
                                     targetID: fileTargetID,
@@ -803,11 +768,12 @@ struct ChatBubble: View {
                                     ChatGeneratedFileCard(
                                         card: file,
                                         grouping: fileGrouping,
-                                        onPreview: { model.previewGeneratedFile(file) },
-                                        onSave: { model.saveGeneratedFile(file) },
-                                        onCopy: { model.copyGeneratedFileContent(file) },
-                                        onOpenExternal: { model.openGeneratedFileExternally(file) },
-                                        onRevealInFinder: { model.revealGeneratedFileInFinder(file) },
+                                        suppliedPreview: model.filePreview,
+                                        onPreview: { model.runtime?.previewGeneratedFile(file) },
+                                        onSave: { model.runtime?.saveGeneratedFile(file) },
+                                        onCopy: { model.runtime?.copyGeneratedFileContent(file) },
+                                        onOpenExternal: { model.runtime?.openGeneratedFileExternally(file) },
+                                        onRevealInFinder: { model.runtime?.revealGeneratedFileInFinder(file) },
                                         onReply: replyAction,
                                         onShare: shareAction
                                     )
@@ -838,14 +804,15 @@ struct ChatBubble: View {
     }
 
     private var richCopyFeedbackAction: () -> Void {
-        { model.showToast(L10n.text("复制成功"), kind: .success) }
+        { model.runtime?.showToast(L10n.text("复制成功"), kind: .success) }
     }
 
     private var selectionCopyFeedbackAction: () -> Void {
-        { model.showToast(NSLocalizedString("已复制", comment: ""), kind: .success) }
+        { model.runtime?.showToast(NSLocalizedString("已复制", comment: ""), kind: .success) }
     }
 
     private func shareReply(_ text: String) {
+        guard model.runtime != nil else { return }
         ChatShareWindowController.shared.show(
             text: text, fullTurnText: fullTurnText, colorScheme: scheme,
             from: bubblePopover.transcriptAnchor.view?.window
@@ -888,27 +855,4 @@ struct ChatBubble: View {
     }
 }
 
-/// Plain system text shares reply metrics without accepting Markdown or reply actions.
-struct ChatStatusBubble: View {
-    let text: String
-    let isError: Bool
-    let grouping: ChatBubbleGrouping
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        MaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {
-            HStack(alignment: .top, spacing: 8) {
-                if isError {
-                    Image(mingCute: "warning", size: 16).padding(.top, 3)
-                }
-                Text(verbatim: text)
-                    .textStyle(AgentLayout.message)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .foregroundStyle(isError ? ThemeColor.kWarning : ThemeColor.kText)
-            .chatCardMessage(grouping.shape(for: .leading), scheme: scheme, warning: isError)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
+typealias ChatStatusBubble = DSAIStatusBlock

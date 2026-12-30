@@ -660,7 +660,7 @@ final class QuotePreviewNSView: NSView {
         )) ?? AttributedString(key.content.plainText)
 
         let result = NSMutableAttributedString()
-        let codeFont = NSFont.monospacedSystemFont(ofSize: max(11, key.fontSize - 1), weight: .regular)
+        let codeFont = NSFont.monospacedSystemFont(ofSize: max(12, key.fontSize - 1), weight: .regular)
         let maxInlineMathHeight: CGFloat = key.lineLimit == 1 ? ceil(key.fontSize * 1.45) : ceil(key.fontSize * 1.9)
         for run in parsed.runs {
             if let url = run.imageURL, let formula = ChatMath.formula(url) {
@@ -934,19 +934,19 @@ private struct ComposerQuoteRow: View {
                 if let fileDisplayName {
                     HStack(alignment: .center, spacing: 5) {
                         Text(fileDisplayName)
-                            .font(.system(size: 11.5, weight: .medium))
+                            .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(ThemeColor.kTextSubtlest.color(for: colorScheme))
                             .fileNameLineLimit(1)
                         if let lineRangeLabel {
                             Text(lineRangeLabel)
-                                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                                .font(.system(size: 12, weight: .medium).monospacedDigit())
                                 .foregroundStyle(ThemeColor.kTextSubtlest.color(for: colorScheme))
                                 .fixedSize(horizontal: true, vertical: false)
                         }
                     }
                 } else {
                     Text(title)
-                        .font(.system(size: 11.5, weight: .medium))
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(ThemeColor.kTextSubtlest.color(for: colorScheme))
                         .lineLimit(1)
                 }
@@ -1092,12 +1092,12 @@ private struct ComposerQueuedFollowUpRow: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .center, spacing: 8) {
                 Text(titleText)
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(ThemeColor.kTextSubtlest.color(for: colorScheme))
                     .lineLimit(1)
                 if !item.attachments.isEmpty {
                     Text(L10n.format("含 %d 个附件", item.attachments.count))
-                        .font(.system(size: 11.5))
+                        .font(.system(size: 12))
                         .foregroundStyle(ThemeColor.kTextSubtle)
                         .lineLimit(1)
                 }
@@ -1107,10 +1107,10 @@ private struct ComposerQueuedFollowUpRow: View {
                         Text(isRunning
                              ? NSLocalizedString("立即转向", comment: "")
                              : NSLocalizedString("立即发送", comment: ""))
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.system(size: 12, weight: .medium))
                         if isRunning && index == 0 {
                             Text("⌘↵")
-                                .font(.system(size: 10.5, weight: .regular))
+                                .font(.system(size: 12, weight: .regular))
                                 .foregroundStyle(ThemeColor.kTextSubtlest.color(for: colorScheme))
                         }
                     }
@@ -1405,7 +1405,7 @@ private struct MuseFileTile: View {
             Image(mingCute: "doc", size: 22)
                 .foregroundStyle(ThemeColor.kIconSubtle.color(for: colorScheme))
             Text(fileName)
-                .font(.system(size: 11, weight: .regular))
+                .font(.system(size: 12, weight: .regular))
                 .foregroundStyle(ThemeColor.kTextSubtle.color(for: colorScheme))
                 .fileNameLineLimit(1)
                 .padding(.horizontal, 7)
@@ -1456,7 +1456,7 @@ private struct MusePastedTextTile: View {
         let shape = ComposerCardMetrics.mediaCardShape
         ZStack(alignment: .bottomLeading) {
             Text(trimmedSnippet)
-                .font(.system(size: 11, weight: .regular))
+                .font(.system(size: 12, weight: .regular))
                 .lineSpacing(2)
                 .foregroundStyle(ThemeColor.kTextSubtle.color(for: colorScheme))
                 .multilineTextAlignment(.leading)
@@ -1479,7 +1479,7 @@ private struct MusePastedTextTile: View {
                 )
 
             Text(String(format: NSLocalizedString("%d 字", comment: ""), snippet.text.count))
-                .font(.system(size: 10.5, weight: .medium))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(ThemeColor.kTextSubtle.color(for: colorScheme))
                 .padding(.horizontal, 6.5)
                 .padding(.vertical, 2)

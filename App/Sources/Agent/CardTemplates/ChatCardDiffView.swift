@@ -15,8 +15,8 @@ struct ChatCardLineDiff: Sendable {
             func color(for scheme: ColorScheme) -> Color {
                 switch self {
                 case .context: ThemeColor.kText.color(for: scheme)
-                case .removed: ThemeColor.kTextNegative.color(for: scheme)
-                case .added: ThemeColor.kTextPositive.color(for: scheme)
+                case .removed: DSColor.AI.diffRemoved.color(for: scheme)
+                case .added: DSColor.AI.diffAdded.color(for: scheme)
                 }
             }
         }

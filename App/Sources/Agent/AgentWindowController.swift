@@ -130,18 +130,12 @@ final class AgentWindowController {
         self.idleTeardownDelay = idleTeardownDelay
     }
 
-    @discardableResult
-    private func ensureWindow() -> AgentWindow {
-        cancelIdleTeardown()
-        if let existing = window {
-            WindowSurface.reconcile(existing)
-            return existing
-        }
+    static func makeWindow(model: any AgentWindowState) -> AgentWindow {
         let w = AgentWindow(contentRect: NSRect(x: 0, y: 0, width: WindowMetrics.agentInitialSize.width,
                                              height: WindowMetrics.agentInitialSize.height),
                          styleMask: [.borderless, .miniaturizable, .fullSizeContentView],
                          backing: .buffered, defer: true)
-        w.model = model
+        w.model = model.runtime
         w.title = "Asky AI"
         w.hasShadow = true
         w.titlebarAppearsTransparent = true
@@ -156,16 +150,30 @@ final class AgentWindowController {
         w.maxSize = w.minSize
         w.isReleasedWhenClosed = false
         let host = NSHostingView(rootView: AgentView(model: model, close: { [weak w, weak model] in
-            model?.clearToast()
+            model?.runtime?.clearToast()
             w?.close()
         },
             setPinned: { [weak w] pinned in w?.level = pinned ? .floating : .normal }))
+        w.contentView = makeSurface(host, size: w.contentLayoutRect.size)
+        return w
+    }
+
+    static func makeSurface<Content: View>(_ host: NSHostingView<Content>, size: NSSize) -> NSView {
         host.sizingOptions = []
-        host.frame = NSRect(origin: .zero, size: w.contentLayoutRect.size)
-        w.contentView = WindowSurface.frostedContentView(host, cornerRadius: AgentLayout.radius, circular: true)
-        if let surface = w.contentView {
-            WindowSurface.updateCorners(of: surface, radius: AgentLayout.radius, circular: true)
+        host.frame = NSRect(origin: .zero, size: size)
+        let surface = WindowSurface.frostedContentView(host, cornerRadius: AgentLayout.radius, circular: true)
+        WindowSurface.updateCorners(of: surface, radius: AgentLayout.radius, circular: true)
+        return surface
+    }
+
+    @discardableResult
+    private func ensureWindow() -> AgentWindow {
+        cancelIdleTeardown()
+        if let existing = window {
+            WindowSurface.reconcile(existing)
+            return existing
         }
+        let w = Self.makeWindow(model: model)
         if let lastFrame, NSScreen.screens.contains(where: { $0.visibleFrame.intersects(lastFrame) }) {
             w.setFrame(lastFrame, display: false)
         } else {

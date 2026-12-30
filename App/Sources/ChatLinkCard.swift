@@ -1066,7 +1066,7 @@ struct ChatLinkCard: View {
                             }
                             if post.isVerified {
                                 Image(systemName: "checkmark.seal.fill")
-                                    .font(.system(size: 11.5))
+                                    .font(.system(size: 12))
                                     .foregroundStyle(Self.verifiedColor(for: post.platform))
                             }
                             if let postBadge {
@@ -1080,7 +1080,7 @@ struct ChatLinkCard: View {
                         }
                         if let handle = post.authorHandle, !handle.isEmpty {
                             Text(handle)
-                                .font(.system(size: 11.5))
+                                .font(.system(size: 12))
                                 .foregroundStyle(ThemeColor.kTextSubtle)
                                 .lineLimit(1)
                                 .truncationMode(.tail)
@@ -1220,7 +1220,7 @@ struct ChatLinkCard: View {
         case .weibo:
             let accent = SolidWindowPalette.linkPlatformWeiboAccent
             Text("微博")
-                .font(.system(size: 10.5, weight: .medium))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(accent)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2.5)
@@ -1231,7 +1231,7 @@ struct ChatLinkCard: View {
         case .xiaohongshu:
             let accent = SolidWindowPalette.linkPlatformXiaohongshuAccent
             Text("小红书")
-                .font(.system(size: 10.5, weight: .medium))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(accent)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2.5)

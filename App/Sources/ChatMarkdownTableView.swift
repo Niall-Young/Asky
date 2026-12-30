@@ -268,7 +268,7 @@ struct ChatMarkdownTableBlock<Content: View>: View {
                         Image(mingCute: "rectangle.split.3x1", size: 12)
                             .foregroundStyle(ThemeColor.kTextSubtlest)
                         Text(L10n.text("表格"))
-                            .font(.system(size: 11.5, weight: .medium))
+                            .font(.system(size: 12, weight: .medium))
                             .monospacedDigit()
                             .foregroundStyle(ThemeColor.kTextSubtlest)
                             .lineLimit(1)

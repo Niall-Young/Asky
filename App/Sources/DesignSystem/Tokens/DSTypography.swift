@@ -10,7 +10,7 @@ enum DSTypography {
     static let minusSymbol = Font.system(size: 10.5, weight: .semibold)
     static let clearSymbol = Font.system(size: 10, weight: .medium)
     static func specimen(_ index: Int) -> Font {
-        .system(size: [10, 13, 17][min(index, 2)], weight: .medium)
+        .system(size: [12, 13, 17][min(index, 2)], weight: .medium)
     }
     @MainActor static var bodyParagraph: NSParagraphStyle {
         let style = NSMutableParagraphStyle()
@@ -29,7 +29,6 @@ enum DSTypography {
             case .heroTitle: 20
             case .pageTitle: 16
             case .cardTitle, .body, .cellTitle: 13
-            case .caption, .kbd, .monoCode: 11
             default: 12
             }
         }

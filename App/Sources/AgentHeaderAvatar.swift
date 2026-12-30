@@ -30,7 +30,7 @@ struct AgentAvatarBadge: View {
     var body: some View {
         VStack(spacing: -AgentLayout.avatarTagOverlap) {
             AgentAvatarPortrait(avatar: selection, size: AgentLayout.avatarDiameter)
-                .shadow(color: Color.black.opacity(scheme == .dark ? 0.28 : 0.08), radius: 8, y: 3)
+                .shadow(color: Color.black.opacity(0.08), radius: 8, y: 3)
                 .overlay(alignment: .topTrailing) {
                     if isGenerating {
                         Image(decorative: "AgentThinkingBulb")
@@ -54,7 +54,7 @@ struct AgentAvatarBadge: View {
                 .padding(.horizontal, 13)
                 .frame(height: AgentLayout.avatarTagHeight)
                 .interactiveGlassSurface(in: Capsule())
-                .shadow(color: Color.black.opacity(scheme == .dark ? 0.30 : 0.10), radius: 6, y: 2)
+                .shadow(color: Color.black.opacity(scheme == .dark ? 0 : 0.10), radius: 6, y: 2)
                 .zIndex(1)
         }
         .fixedSize()

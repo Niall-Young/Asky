@@ -26,7 +26,7 @@ struct DSComponentGallery: View {
         DSFormCardBlock(heading: "Buttons & switches") {
             DSCell(title: "Button", subtitle: "24 pt") {
                 HStack(spacing: DSSpacing.sm) {
-                    DSButton(title: "Refresh", icon: "arrow.clockwise", loading: busy) { busy = true }
+                    DSButton(title: "Refresh", loading: busy) { busy = true }
                     DSButton(title: "Save", style: .primaryAccent) { busy = true }
                     DSButton(title: "Delete", style: .destructive) { pattern.removeAll() }
                     DSButton(title: "Add", style: .iconOnly, icon: "plus") { addFolder() }
@@ -35,8 +35,8 @@ struct DSComponentGallery: View {
             }
             DSCell(title: "Loading") {
                 HStack(spacing: DSSpacing.md) {
-                    DSButton(title: "Syncing", icon: "arrow.clockwise", loading: true) {}
-                    DSButton(title: "Saving", style: .primaryAccent, icon: "checkmark", loading: true) {}
+                    DSButton(title: "Syncing", loading: true) {}
+                    DSButton(title: "Saving", style: .primaryAccent, loading: true) {}
                     DSButton(title: "Refresh", style: .iconOnly, icon: "arrow.clockwise", loading: true) {}
                     DSButton(title: "Unavailable") {}.disabled(true)
                     DSSwitch(title: "Loading", isOn: $busy)

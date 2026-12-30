@@ -114,9 +114,7 @@ struct ChatCardChangeRow: View {
                     .fixedSize(horizontal: true, vertical: false)
             }
             if hasAnyTime && hasAnyDate {
-                Rectangle()
-                    .fill(ThemeColor("borderPrimary"))
-                    .frame(width: 1, height: 14)
+                DSAIMetadataDivider(height: 14)
                     .opacity(hasTime && hasDate ? 1 : 0)
             }
             if hasAnyDate {

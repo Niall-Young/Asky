@@ -174,7 +174,7 @@ private final class TranscriptLayoutContext {
 private struct TranscriptGroupRow: View, Equatable {
     let group: ChatResponseGroup
     let layout: ChatGroupBubbleLayout
-    let model: AgentModel
+    let model: any AgentWindowState
     let bubblePopover: ChatBubblePopoverController
     let brandColor: BrandColor
     let canDelete: Bool
@@ -217,7 +217,7 @@ private struct TranscriptGroupRow: View, Equatable {
 }
 
 struct Transcript: View {
-    let model: AgentModel
+    let model: any AgentWindowState
     let bottomInset: CGFloat
     let bubblePopover: ChatBubblePopoverController
     let composerCompact: ComposerCompactState
@@ -236,7 +236,7 @@ struct Transcript: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
-        model: AgentModel,
+        model: any AgentWindowState,
         bottomInset: CGFloat,
         bubblePopover: ChatBubblePopoverController,
         composerCompact: ComposerCompactState
@@ -262,7 +262,7 @@ struct Transcript: View {
                 guard model.hasOlder, !pacer.isStaging else { return }
                 let previousFirstID = model.items.first?.id
                 viewport.preserveReadingPosition {
-                    model.loadOlder(limit: AgentModel.scrollPage)
+                    model.runtime?.loadOlder(limit: AgentModel.scrollPage)
                     pacer.beginPrepend(previousFirstID: previousFirstID, updatedItems: model.items, viewport: viewport)
                 }
             }
@@ -280,7 +280,7 @@ struct Transcript: View {
             perform: {
                 guard model.hasNewer, !pacer.isStaging else { return }
                 viewport.preserveReadingPosition {
-                    model.loadNewer(limit: AgentModel.scrollPage)
+                    model.runtime?.loadNewer(limit: AgentModel.scrollPage)
                 }
             }
         )
@@ -297,7 +297,7 @@ struct Transcript: View {
                 streamingGroupIDs: allGroups.compactMap { $0.hasStreamingReply ? $0.id : nil }
             )
             let _ = replyTransition.syncInBody(phase)
-            let pendingConfirmations = model.pendingAgentConfirmations
+            let pendingConfirmations = model.approvalRequests
             let isStreamingReply = !phase.streamingGroupIDs.isEmpty
             let latestCompletedReplyID = allGroups.last(where: { $0.content.contains { $0.kind == .assistant } })?
                 .content.first(where: { $0.kind == .assistant })?.id
@@ -315,7 +315,7 @@ struct Transcript: View {
                     historyLoader.cancel(resetLatchIn: viewport)
                     pacer.cancel(viewport: viewport)
                     replyTransition.cancel()
-                    model.loadLatestMessages()
+                    model.runtime?.loadLatestMessages()
                 },
                 onNearTop: { triggerAutoLoadOlder() },
                 onNearBottom: { triggerAutoLoadNewer() }
@@ -356,7 +356,7 @@ struct Transcript: View {
                         VStack(alignment: .leading, spacing: AgentLayout.groupInternalSpacing) {
                             ForEach(Array(pendingConfirmations.enumerated()), id: \.element.id) { index, pending in
                                 ChatApprovalCardView(
-                                    request: pending.request,
+                                    request: pending,
                                     remaining: max(0, pendingConfirmations.count - index - 1),
                                     onResolve: { decision in
                                         model.resolveConfirmation(pending.id, decision: decision)
@@ -418,7 +418,7 @@ struct Transcript: View {
         }
     }
 
-    static func makeGroups(from sourceItems: [ChatItem], model: AgentModel) -> [ChatResponseGroup] {
+    static func makeGroups(from sourceItems: [ChatItem], model: any AgentWindowState) -> [ChatResponseGroup] {
         var result: [ChatResponseGroup] = []
         var segmentCounts: [String: Int] = [:]
         var lastBaseID: String?
@@ -434,9 +434,9 @@ struct Transcript: View {
                 lastBaseID = baseID
             }
         }
-        let streams = model.activeStreamsByResponseID
-        for id in model.runningLaneIDs {
-            guard let lane = model.activeLanes[id] else { continue }
+        let streams = model.runtime?.activeStreamsByResponseID ?? [:]
+        for id in model.runtime?.runningLaneIDs ?? [] {
+            guard let lane = model.runtime?.activeLanes[id] else { continue }
             if segmentCounts[id] == nil, streams[id] != nil, !model.hasNewer {
                 // A live draft has no stored assistant item yet. Anchor it to its own prompt.
                 let prompt = result.lastIndex { $0.items.contains { $0.id == lane.userMessageID } }
@@ -449,7 +449,7 @@ struct Transcript: View {
         var seen = Set<String>()
         for index in result.indices.reversed() {
             let id = result[index].items.first?.responseID ?? result[index].id
-            if let lane = model.activeLanes[id] {
+            if let lane = model.runtime?.activeLanes[id] {
                 result[index].isRunning = true
                 result[index].state = lane.state
                 result[index].startedAt = lane.startedAt
@@ -464,7 +464,7 @@ struct Transcript: View {
             }
         }
 
-        if let waiting = model.waitingLane {
+        if let waiting = model.waitingTurn {
             let id = waiting.taskID
             if result.last?.items.first?.responseID != id {
                 let occurrence = segmentCounts[id, default: 0]

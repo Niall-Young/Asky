@@ -182,7 +182,7 @@ struct AgentToolbarControls: NSViewRepresentable {
             button.imageScaling = .scaleNone
             button.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([
-                button.widthAnchor.constraint(equalToConstant: 48),
+                button.widthAnchor.constraint(equalToConstant: DSAISizing.headerAction),
                 button.heightAnchor.constraint(equalToConstant: AgentLayout.headerControlSize)
             ])
             stack.addArrangedSubview(button)

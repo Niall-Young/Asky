@@ -13,6 +13,7 @@ import ToolService
 struct ChatGeneratedFileCard: View {
     let card: GeneratedFileCard
     var grouping: ChatBubbleGrouping = .solo
+    var suppliedPreview: GeneratedFilePreviewContent? = nil
     var onPreview: () -> Void
     var onSave: () -> Void
     var onCopy: () -> Void
@@ -52,10 +53,15 @@ struct ChatGeneratedFileCard: View {
             if exists { onPreview() }
         }
         .onDrag {
-            GeneratedFileService.dragItemProvider(for: fileURL, fileName: card.fileName)
+            guard suppliedPreview == nil else { return NSItemProvider() }
+            return GeneratedFileService.dragItemProvider(for: fileURL, fileName: card.fileName)
         }
         .accessibilityLabel("\(card.fileName), \(currentSizeLine)")
         .task(id: card.path) {
+            if let suppliedPreview {
+                preview = suppliedPreview
+                return
+            }
             preview = nil
             canCopy = false
             let (present, copyable) = await Self.availability(of: fileURL)
