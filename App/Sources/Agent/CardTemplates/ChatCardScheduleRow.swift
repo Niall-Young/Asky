@@ -49,9 +49,7 @@ struct ChatCardTimeDateRow: View {
                 label(time).fixedSize(horizontal: true, vertical: false)
             }
             if time?.isEmpty == false && date?.isEmpty == false {
-                Rectangle()
-                    .fill(ThemeColor("borderPrimary"))
-                    .frame(width: ChatCardTokens.dividerHeight, height: compact ? size : max(12, size - 1))
+                DSAIMetadataDivider(height: compact ? size : max(12, size - 1))
             }
             if let date, !date.isEmpty {
                 label(date)

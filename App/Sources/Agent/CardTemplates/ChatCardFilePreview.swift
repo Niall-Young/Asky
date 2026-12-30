@@ -75,7 +75,7 @@ private struct GeneratedFileMarkdownPreview: View {
 
         Markdown(parsed, baseURL: directory, imageBaseURL: directory)
             .markdownTextStyle {
-                FontSize(10.5)
+                FontSize(12)
                 FontWeight(.regular)
                 ForegroundColor(ink)
             }
@@ -112,7 +112,7 @@ private struct GeneratedFileMarkdownPreview: View {
             .markdownBlockStyle(\.heading3) { configuration in
                 configuration.label
                     .markdownTextStyle {
-                        FontSize(11)
+                        FontSize(12)
                         FontWeight(.medium)
                         ForegroundColor(ink)
                     }
@@ -164,9 +164,7 @@ private struct GeneratedFileMarkdownPreview: View {
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 14)
-            .padding(.top, 11)
-            .padding(.bottom, 14)
+            .padding(DSAISizing.previewInset)
     }
 }
 
@@ -178,15 +176,13 @@ private struct GeneratedFileProsePreview: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 11.5, weight: .regular))
+            .font(.system(size: 12, weight: .regular))
             .foregroundStyle(ThemeColor.kText.color(for: scheme))
             .lineSpacing(3.5)
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 14)
-            .padding(.top, 11)
-            .padding(.bottom, 14)
+            .padding(DSAISizing.previewInset)
     }
 }
 
@@ -202,13 +198,13 @@ private struct GeneratedFileCodePreview: View {
                 ForEach(preview.lines.prefix(7)) { line in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("\(line.number)")
-                            .font(.system(size: 10, weight: .regular, design: .monospaced))
+                            .font(.system(size: 12, weight: .regular, design: .monospaced))
                             .monospacedDigit()
                             .foregroundStyle(SolidWindowPalette.generatedFileCodeGutter(scheme))
                             .frame(width: 18, alignment: .trailing)
 
                         styledLineText(line)
-                            .font(.system(size: 11.5, design: .monospaced))
+                            .font(.system(size: 12, design: .monospaced))
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -275,7 +271,7 @@ private struct GeneratedFileTablePreview: View {
                         .frame(width: 0.75)
                 }
                 Text(cell.isEmpty ? "—" : cell)
-                    .font(.system(size: 10.5, weight: isHeader ? .semibold : .regular))
+                    .font(.system(size: 12, weight: isHeader ? .semibold : .regular))
                     .foregroundStyle(
                         (isHeader ? ThemeColor.kText : ThemeColor.kTextSubtle).color(for: scheme)
                     )

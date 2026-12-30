@@ -135,6 +135,8 @@ if jobs := os.environ.get("ASKY_BUILD_JOBS"):
     command += ["-j", jobs]
 command += link_args
 output = root / "build/FormPolish" if "--form-polish" in sys.argv else root / "build"
+if "--design-system-storybook" in sys.argv and "ASKY_DERIVED_DATA" in os.environ:
+    output = derived_data / "SettingsRegression"
 if "--settings-scroll-samples" in sys.argv:
     output = root / "build/SettingsScroll"
 if "--action-menus" in sys.argv:
@@ -155,12 +157,13 @@ for localization in (products / "Asky.app/Contents/Resources").glob("*.lproj"):
     shutil.copytree(localization, bundle / "Resources" / localization.name, dirs_exist_ok=True)
 with (products / "Asky.app/Contents/Info.plist").open("rb") as source_plist:
     app_info = plistlib.load(source_plist)
+activation_key = "LSBackgroundOnly" if "--design-system-storybook" in sys.argv else "LSUIElement"
 with (bundle / "Info.plist").open("wb") as output:
     plistlib.dump({"CFBundleExecutable": "SettingsRegression", "CFBundleIdentifier": "app.asky.plugin-settings-regression" if "--plugin-tabs" in sys.argv else "app.asky.settings-regression",
                   "CFBundleName": "SettingsRegression", "CFBundleIconFile": "AskyNative", "CFBundleIconName": "AskyNative",
                   "CFBundleShortVersionString": app_info.get("CFBundleShortVersionString", "0.1.0"),
                   "CFBundleVersion": app_info.get("CFBundleVersion", "1"),
-                  "CFBundleDevelopmentRegion": "zh-Hans", "CFBundlePackageType": "APPL", "LSUIElement": True}, output)
+                  "CFBundleDevelopmentRegion": "zh-Hans", "CFBundlePackageType": "APPL", activation_key: True}, output)
 # German is a layout stress fixture, separate from the shipping language catalogs.
 german = bundle / "Resources/de.lproj"
 if "--form-polish" in sys.argv and not (root / "App/Resources/de.lproj").is_dir():

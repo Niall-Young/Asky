@@ -25,7 +25,7 @@ def built_app_link_args(root, derived_data, products, sources, test_files):
     links = objects / "Asky.LinkFileList"
     app = products / "Asky.app/Contents/MacOS/Asky"
     if links.exists() and app.exists() and all(Path(p).stat().st_mtime <= app.stat().st_mtime for p in sources):
-        staged_dir = root / "build/staged-tests"
+        staged_dir = derived_data / "staged-tests"
         staged_dir.mkdir(parents=True, exist_ok=True)
         staged_tests = []
         for test_file in test_files:

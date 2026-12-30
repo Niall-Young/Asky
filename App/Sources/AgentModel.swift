@@ -10,7 +10,7 @@ import Scheduler
 import os
 
 @MainActor @Observable
-final class AgentModel {
+final class AgentModel: AgentWindowState {
     static let logger = Logger(subsystem: "app.kulahere.KulaHere", category: "AgentModel")
 
     func openSettings(permissions: Bool = false) { app.openSettings(permissions: permissions) }
@@ -274,45 +274,6 @@ final class AgentModel {
         return true
     }
 
-    func addQuote(
-        _ text: String,
-        sourceMessageID: String,
-        sourceCardID: String? = nil,
-        contextDetail: String? = nil,
-        kind: MessageQuote.Kind = .selection
-    ) {
-        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        let trimmedDetail = contextDetail?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let normalizedDetail = (trimmedDetail?.isEmpty == false) ? trimmedDetail : nil
-        if kind == .reply {
-            quotes.removeAll { $0.kind == .reply }
-            let quote = MessageQuote(
-                sourceMessageID: sourceMessageID,
-                text: text,
-                kind: .reply,
-                sourceCardID: sourceCardID,
-                contextDetail: normalizedDetail
-            )
-            quotes.insert(quote, at: 0)
-        } else if !quotes.contains(where: {
-            $0.sourceMessageID == sourceMessageID
-                && $0.sourceCardID == sourceCardID
-                && $0.text == text
-                && $0.kind == kind
-        }) {
-            let quote = MessageQuote(
-                sourceMessageID: sourceMessageID,
-                text: text,
-                kind: kind,
-                sourceCardID: sourceCardID,
-                contextDetail: normalizedDetail
-            )
-            quotes.append(quote)
-        }
-        quoteFocusRevision += 1
-    }
-
     func addLineQuote(_ request: AskyLineQuoteRequest) {
         let quote = MessageQuote.lineQuote(from: request)
         guard !quote.text.isEmpty else { return }
@@ -325,71 +286,6 @@ final class AgentModel {
             quotes.append(quote)
         }
         quoteFocusRevision += 1
-    }
-
-    func removeQuote(_ id: String) {
-        quotes.removeAll { $0.id == id }
-    }
-
-    func quoteBannerTitle(for quote: MessageQuote, index: Int) -> String {
-        if let displayName = quote.lineQuoteDisplayName {
-            if let lineLabel = quote.lineRangeLabel {
-                return L10n.format("%@：%@", displayName, lineLabel)
-            }
-            return displayName
-        }
-        if quote.kind == .reply {
-            if let source = items.first(where: { $0.id == quote.sourceMessageID }) {
-                return source.kind == .user
-                    ? NSLocalizedString("正在回复自己", comment: "")
-                    : NSLocalizedString("正在回复 Asky", comment: "")
-            }
-            return NSLocalizedString("正在回复", comment: "")
-        }
-        let selectionCount = quotes.filter { $0.kind == .selection && !$0.isFileLineQuote }.count
-        if selectionCount > 1 {
-            let selectionIndex = quotes.prefix(index + 1).filter { $0.kind == .selection && !$0.isFileLineQuote }.count
-            return String(format: NSLocalizedString("引用内容 %d", comment: ""), selectionIndex)
-        }
-        return NSLocalizedString("引用内容", comment: "")
-    }
-
-    @discardableResult
-    func collapsePastedTextIfNeeded(_ text: String) -> Bool {
-        guard Self.shouldCollapsePastedText(text) else { return false }
-        let snippet = MessagePastedText(text: text.limitedPaste(maxBytes: 2 * 1024 * 1024))
-        pastedTexts.append(snippet)
-        quoteFocusRevision += 1
-        return true
-    }
-
-    func removePastedText(_ id: String) {
-        pastedTexts.removeAll { $0.id == id }
-    }
-
-    static func canExpandPastedText(_ snippet: MessagePastedText) -> Bool {
-        snippet.text.utf8.count <= 64 * 1024
-    }
-
-    func expandPastedTextToDraft(_ snippet: MessagePastedText) {
-        guard Self.canExpandPastedText(snippet) else { return }
-        pastedTexts.removeAll { $0.id == snippet.id }
-        pendingTextInsertions.append(ComposerPlainTextInsertion(text: snippet.text))
-        quoteFocusRevision += 1
-    }
-
-    func insertCapabilityMention() {
-        pendingTextInsertions.append(ComposerPlainTextInsertion(text: "@"))
-        quoteFocusRevision += 1
-    }
-
-    func consumeTextInsertions(_ ids: [UUID]) {
-        let set = Set(ids)
-        pendingTextInsertions.removeAll { set.contains($0.id) }
-    }
-
-    func syncDraftText(_ text: String) {
-        draft = text
     }
 
     /// Queues OCR as new context at the end of the live editor, never as a draft reset.
@@ -438,27 +334,9 @@ final class AgentModel {
     var attachments: [AttachmentRef] = []
     var attachmentThumbnails: [String: Data] = [:]
 
-    var isComposerEmpty: Bool {
-        draft.isEmpty && attachments.isEmpty && quotes.isEmpty && pastedTexts.isEmpty && capabilityTags.isEmpty
-    }
-
     enum ComposerPrimaryAction: Equatable {
         case send(enabled: Bool)
         case stop
-    }
-
-    var composerPrimaryAction: ComposerPrimaryAction {
-        if isRunning && !canSend { return .stop }
-        return .send(enabled: canSend)
-    }
-
-    var canSend: Bool {
-        !app.isCleaningConversationHistory && (
-            !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                || !attachments.isEmpty
-                || !quotes.isEmpty
-                || !pastedTexts.isEmpty
-        )
     }
 
     let app: AppModel

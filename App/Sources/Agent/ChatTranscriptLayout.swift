@@ -12,22 +12,22 @@ enum AgentLayout {
     // - Header controls: 36 pt circle/capsule (r = 18) + 18 pt inset = 36 pt
     // - Transcript column: shares the 18 pt horizontal inset with header controls
     // - Expanded composer: 28 pt buttons (r = 14) + 10 pt toolbar inset = 24 pt corner radius,
-    //   with 12 pt edge inset (horizontal & bottom) -> 24 + 12 = 36 pt concentric with the window
+    //   with the same 18 pt edge inset as the header and transcript.
     // - Collapsed empty-state composer: 48 pt true capsule (r = 24), matching the expanded radius
-    static let radius: CGFloat = 36
-    static let headerControlSize: CGFloat = 36
-    static let headerControlInset: CGFloat = radius - headerControlSize / 2
-    static let avatarDiameter: CGFloat = 48
+    static let radius = DSRadius.AI.window
+    static let headerControlSize = DSAISizing.headerControl
+    static let headerControlInset = DSAISizing.inset
+    static let avatarDiameter = DSAISizing.avatar
     static let avatarTopInset: CGFloat = 10
-    static let avatarTagHeight: CGFloat = 26
+    static let avatarTagHeight = DSAISizing.nameplate
     static let avatarTagOverlap: CGFloat = 6
-    static let message = TextStyle(size: 14, weight: 400, mode: .default)
-    static let headerHeight: CGFloat = 86
+    static let message = TextStyle(size: DSAIType.body.rawValue, weight: 400, mode: .default)
+    static let headerHeight = DSAISizing.header
     static let toastTopInset: CGFloat = headerHeight + 4
     static let contentHorizontalPadding: CGFloat = headerControlInset
     static let contentMaxWidth: CGFloat = 600
     static let defaultContentWidth: CGFloat = WindowMetrics.agentWidth - contentHorizontalPadding * 2
-    static let sideActionSpacing: CGFloat = 8
+    static let sideActionSpacing = DSSpacing.sm
     static let assistantBubbleMaxWidth: CGFloat = defaultContentWidth - AssistantSideActionBar.width - sideActionSpacing
     static let userBubbleMaxWidth: CGFloat = defaultContentWidth - UserSideActionBar.width - sideActionSpacing
     static let messageHorizontalInset = ChatCardTokens.horizontalPadding
@@ -35,16 +35,14 @@ enum AgentLayout {
     static let userMessageVerticalInset: CGFloat = 12
     /// Exact half of a single-line text bubble (19 pt optically centered text + 24 pt vertical padding = 43 pt),
     /// so single-line bubbles form a true capsule and multi-line bubbles reuse the same radius.
-    static let bubbleCornerRadius: CGFloat = 21.5
-    /// Composer keeps concentric corners with both the round buttons inside it
-    /// (24 pt outer radius = 10 pt toolbar inset + 14 pt button radius) and the 36 pt window shell
-    /// (12 pt edge inset + 24 pt composer radius = 36 pt).
-    static let composerButtonSize: CGFloat = 28
-    static let composerToolbarInset: CGFloat = 10
+    static let bubbleCornerRadius = DSRadius.AI.bubble
+    /// The toolbar is concentric with its buttons. The outer inset follows the header.
+    static let composerButtonSize = DSAISizing.tool
+    static let composerToolbarInset = DSAISizing.toolbarInset
     static var composerCornerRadius: CGFloat { composerToolbarInset + composerButtonSize / 2 }
     static var composerEdgeInset: CGFloat { headerControlInset }
     static var composerBottomPadding: CGFloat { composerEdgeInset }
-    static let singleLineComposerHeight: CGFloat = 48
+    static let singleLineComposerHeight = DSAISizing.composer
     static var singleLineComposerOuterHeight: CGFloat { singleLineComposerHeight + composerBottomPadding }
     /// Collapsed composer keeps full width and forms a true capsule concentric with the round buttons inside it
     /// (24 pt capsule radius = 10 pt content inset + 14 pt button radius).
@@ -52,16 +50,16 @@ enum AgentLayout {
     static let compactComposerContentInset: CGFloat = composerToolbarInset
     static var compactComposerCornerRadius: CGFloat { compactComposerHeight / 2 }
     static var compactComposerOuterHeight: CGFloat { compactComposerHeight + composerBottomPadding }
-    static let emptyGreetingHeight: CGFloat = 34
+    static let emptyGreetingHeight = DSAISizing.greeting
     static let emptyGreetingGap: CGFloat = 24
     static let multilineComposerMinEditorHeight: CGFloat = 28
     static let multilineComposerHorizontalPadding: CGFloat = 8
     static let multilineComposerTopPadding: CGFloat = 12
     static let multilineComposerEditorBottomPadding: CGFloat = 48
-    static let linkedBubbleCornerRadius: CGFloat = 4
-    static let linkedBubbleSpacing: CGFloat = 4
-    static let groupInternalSpacing: CGFloat = 12
-    static let turnSpacing: CGFloat = 20
+    static let linkedBubbleCornerRadius = DSRadius.AI.joined
+    static let linkedBubbleSpacing = DSSpacing.xs
+    static let groupInternalSpacing = DSSpacing.md
+    static let turnSpacing = DSSpacing.xl
 }
 
 enum ChatBubbleSide: Equatable {
@@ -80,22 +78,8 @@ struct ChatBubbleGrouping: Equatable {
         outerRadius: CGFloat = AgentLayout.bubbleCornerRadius,
         linkedRadius: CGFloat = AgentLayout.linkedBubbleCornerRadius
     ) -> RectangleCornerRadii {
-        switch side {
-        case .leading:
-            RectangleCornerRadii(
-                topLeading: connectsAbove ? linkedRadius : outerRadius,
-                bottomLeading: connectsBelow ? linkedRadius : outerRadius,
-                bottomTrailing: outerRadius,
-                topTrailing: outerRadius
-            )
-        case .trailing:
-            RectangleCornerRadii(
-                topLeading: outerRadius,
-                bottomLeading: outerRadius,
-                bottomTrailing: connectsBelow ? linkedRadius : outerRadius,
-                topTrailing: connectsAbove ? linkedRadius : outerRadius
-            )
-        }
+        DSAIBubbleShape.radii(side: side, above: connectsAbove, below: connectsBelow,
+                              outerRadius: outerRadius, linkedRadius: linkedRadius)
     }
 
     func shape(for side: ChatBubbleSide) -> UnevenRoundedRectangle {

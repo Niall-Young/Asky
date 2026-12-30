@@ -127,7 +127,7 @@ struct ResponseGroupView: View, Equatable {
 
     let group: ChatResponseGroup
     let layout: ChatGroupBubbleLayout
-    let model: AgentModel
+    let model: any AgentWindowState
     let bubblePopover: ChatBubblePopoverController
     var brandColor: BrandColor
     var canDelete: Bool
@@ -180,7 +180,7 @@ struct ResponseGroupView: View, Equatable {
                 grouping: grouping, fullTurnText: fullTurnText)
                 .environment(\.chatSelectionGroup, item.kind == .assistant ? (selection ?? replySelection) : nil)
             if item.needsPermissionSettings {
-                Button(NSLocalizedString("管理权限…", comment: "")) { model.openSettings(permissions: true) }
+                Button(NSLocalizedString("管理权限…", comment: "")) { model.runtime?.openSettings(permissions: true) }
                     .buttonStyle(.link)
             }
         }
@@ -400,7 +400,7 @@ struct ChatTypingBubble: View {
                     Image(mingCute: "warning", size: 15)
                         .foregroundStyle(ThemeColor.kWarning)
                 } else {
-                    ChatTypingDots(animated: animated)
+                    DSAITypingDots(animated: animated)
                 }
                 if let frame {
                     LongWaitStatusText(
@@ -461,28 +461,4 @@ struct ChatTypingBubble: View {
     }
 }
 
-struct ChatTypingDots: View {
-    var animated = true
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var windowVisible = true
-
-    var body: some View {
-        let shouldAnimate = animated && !reduceMotion && windowVisible
-        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !shouldAnimate)) { context in
-            let elapsed = context.date.timeIntervalSinceReferenceDate
-            HStack(spacing: 5) {
-                ForEach(0..<3) { index in
-                    let wave = !shouldAnimate ? 0.5 : (sin(elapsed * 2 * .pi / 1.15 - Double(index) * 0.85) + 1) / 2
-                    Circle().fill(ThemeColor.kTextSubtlest)
-                        .frame(width: 5, height: 5)
-                        .scaleEffect(0.8 + wave * 0.5)
-                        .offset(y: !shouldAnimate ? 0 : -wave * 2)
-                        .opacity(0.35 + wave * 0.65)
-                }
-            }
-        }
-        .background(WindowVisibilityObserver(isVisible: $windowVisible))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(NSLocalizedString("思考中…", comment: ""))
-    }
-}
+typealias ChatTypingDots = DSAITypingDots

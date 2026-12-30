@@ -35,7 +35,7 @@ struct DSButton: View {
             let label = HStack(alignment: .center, spacing: DSSpacing.buttonGap) {
                 if loading {
                     DSLoadingIndicator(ink: ink).frame(width: DSSizing.glyph, height: DSSizing.glyph)
-                } else if let icon {
+                } else if iconOnly, let icon {
                     Image(mingCute: icon, size: DSSizing.glyph)
                         .frame(width: DSSizing.glyph, height: DSSizing.glyph, alignment: .center)
                         .foregroundStyle(ink)
@@ -48,7 +48,7 @@ struct DSButton: View {
                     .dsBackdropBlur(.liquidGlassControl, in: Circle()).contentShape(Circle())
             } else {
                 let shape = DSRadius.shape(DSRadius.sm)
-                let leading = icon == nil && !loading ? DSSpacing.buttonInset : DSSpacing.buttonIconInset
+                let leading = !loading ? DSSpacing.buttonInset : DSSpacing.buttonIconInset
                 label.padding(.leading, iconOnly ? DSSpacing.none : leading)
                     .padding(.trailing, iconOnly ? DSSpacing.none : DSSpacing.buttonInset)
                     .frame(width: iconOnly ? DSSizing.iconButtonSize : nil, height: DSSizing.buttonHeight)

@@ -1,5 +1,6 @@
 import importlib.util
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
@@ -83,6 +84,41 @@ class DesignSystemTokenTests(unittest.TestCase):
             let field = Binding<String>(get: { draft ?? value }, set: { draft = $0 })
         """))
         self.assertFalse(self.check("Binding($draft)", "Settings/Pages"))
+
+    def test_ai_scenes_cannot_draw_substitutes(self):
+        for code in (
+            'struct Replacement: View { var body: some View { EmptyView() } }',
+            'struct CodeSample<T>: SwiftUI.View {}', 'Text(highlighted)', 'Grid { GridRow {} }',
+            'DSAIQuoteBlock(title: title)', 'DSAIModelMenuBlock(levels: values)',
+            'DSAIMediaTile(name: file)', 'Image(nsImage: thumbnail)', 'NSVisualEffectView()',
+            'AgentView(model: data).overlay { menu }', 'host.layer?.shadowOpacity = alpha',
+            'AgentView(model: data).shadow(color: ink, radius: radius)', 'view.dsElevation(.menu)',
+            'AgentModel(app: app)', 'AppModel.active', 'Keychain()', 'URLSession.shared',
+            'ChatImageGallery(images: images)', 'ChatLinkCard(url: address)',
+        ):
+            with self.subTest(code=code):
+                self.assertTrue(self.check(code, "DesignSystem/Storybook/AI"))
+        self.assertFalse(self.check('AgentView(model: data) // Text(title)', "DesignSystem/Storybook/AI"))
+
+    def test_ai_tab_hosts_the_production_tree(self):
+        source = scripts.parent / "App/Sources"
+        design = source / "DesignSystem"
+        gallery = "\n".join(rules._swift_code(file.read_text()) for file in (design / "Storybook/AI").rglob("*.swift"))
+        self.assertFalse(list(rules._ai_storybook_violations(gallery)))
+        self.assertEqual(gallery.count("AgentView(model:"), 1)
+        self.assertIn("AgentWindowController.makeSurface(", gallery)
+        controller = (source / "Agent/AgentWindowController.swift").read_text()
+        self.assertIn("AgentView(model:", controller)
+        self.assertIn("w.contentView = makeSurface(", controller)
+        production = "\n".join(rules._swift_code(file.read_text()) for file in (source / "Agent").rglob("*.swift"))
+        for file in (design / "AI").rglob("*.swift"):
+            for declaration in re.findall(r'\bstruct\s+(DSAI\w+)', rules._swift_code(file.read_text())):
+                self.assertIn(declaration, production, f"{declaration} has no production caller")
+
+    def test_only_icon_buttons_take_icons(self):
+        self.assertTrue(self.check('DSButton(title: title,\n icon: glyph) {}'))
+        self.assertFalse(self.check('DSButton(title: title, style: .iconOnly, icon: glyph) {}'))
+        self.assertFalse(self.check('DSButton(title: title, loading: busy) {}'))
 
     def test_scope(self):
         code = ".shadow(radius: 3)"

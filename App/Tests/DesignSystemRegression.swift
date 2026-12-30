@@ -294,7 +294,10 @@ enum DesignSystemRegression {
                         check((3.2...4.5).contains(height) && (12...14).contains(columns.count),
                               "compact Control ink \(height) × \(CGFloat(columns.count) / 2)")
                     } else {
-                        check((7...10.5).contains(height), "key ink height \(shortcut) \(index)")
+                        // The 12 pt letter descends below the symbol band (e.g. Q).
+                        let isLetter = index == count - 1 && shortcut.last?.isLetter == true
+                        let limit: CGFloat = isLetter ? DSTypography.Token.kbd.fontSize - 1 : 10.5
+                        check((7...limit).contains(height), "key ink height \(shortcut) \(index)")
                     }
                     check(abs(top + bottom + 1 - 56) <= 4, "key ink center \(shortcut) \(index)")
                 }
@@ -424,6 +427,7 @@ enum DesignSystemRegression {
         try await switchWhileRecording("Light", title: "Clipboard History", scheme: .dark, glass: true)
         try await switchWhileRecording("Tokens", title: "Clipboard History", scheme: .light, glass: true)
         check(recorders(host).isEmpty, "Tokens retained recorders")
+        try await press("Settings")
         try await press("Components")
         check(recorders(host).contains { $0.destination?.title == "Hotkey" }, "Components remount")
         print("Gallery lifecycle: 12 deletions, glass on/off, tab and pane teardown")
@@ -872,7 +876,7 @@ enum DesignSystemRegression {
         check(short.pixelsWide < idle.pixelsWide, "content-sized button")
         let ready = bitmap(DSButton(title: "Save", icon: "plus") {}, scheme)
         let loading = bitmap(DSButton(title: "Save", icon: "plus", loading: true) {}, scheme)
-        check(idle.pixelsHigh == 48 && ready.pixelsWide == loading.pixelsWide, "button dimensions")
+        check(idle.pixelsHigh == 48 && ready.pixelsWide == idle.pixelsWide && loading.pixelsWide > idle.pixelsWide, "button dimensions")
         size(DSButton(title: "Sync", style: .iconOnly, icon: "plus", loading: true) {},
              height: 24, width: 24, name: "loading icon")
         size(DSLoadingIndicator(ink: DSColor.Text.primary), height: 13, width: 13, name: "comet")
@@ -882,7 +886,7 @@ enum DesignSystemRegression {
         check(textInk.count > 20, "loading label missing")
         check(DSTypography.Token.metricValue.font.fontName.lowercased().contains("dinish")
               && DSTypography.Token.metricValue.lineHeight == 50, "DINish metric font")
-        check(DSTypography.Token.kbd.fontSize == 11 && DSSizing.keycap == 20 && DSRadius.keycap == 5.5
+        check(DSTypography.Token.allCases.allSatisfy { $0.fontSize >= 12 } && DSSizing.keycap == 20 && DSRadius.keycap == 5.5
               && DSSpacing.keyInset == 6 && DSSizing.keyGap == 3, "key geometry")
         for (key, symbol) in ["⌃": "control", "⌥": "option", "⇧": "shift", "⌘": "command",
                               "↵": "return", "⌫": "delete.left", "⎋": "escape", "←": "arrow.left",
@@ -966,9 +970,9 @@ enum DesignSystemRegression {
         return pixels(host)
     }
 
-    private static func export(_ tab: DSStorybook.Tab, metrics: Bool, name: String, output: URL) async throws {
-        let width: CGFloat = tab == .blocks ? 1600 : 1320
-        let content = DSStorybook(tab: tab, metrics: metrics, exporting: true)
+    private static func export(_ tab: DSStorybook.Tab, settingsPage: DSStorybook.SettingsPage = .components, metrics: Bool, name: String, output: URL) async throws {
+        let width: CGFloat = settingsPage == .blocks ? 1600 : 1320
+        let content = DSStorybook(tab: tab, settingsPage: settingsPage, metrics: metrics, exporting: true)
             .frame(width: width).fixedSize(horizontal: false, vertical: true)
             .environment(\.displayScale, 2).environment(\.colorScheme, .light)
         let bitmap = try await snapshot(content, width: width, delay: 250)
@@ -1207,12 +1211,340 @@ enum DesignSystemRegression {
         print("Exported popover \(image.pixelsWide)×\(image.pixelsHigh)")
     }
 
+    /// Register before mounting the first AI pane. Fail closed on URL-loading
+    /// requests, including those started by an implicit image/metadata loader.
+    private final class NetworkTrap: URLProtocol, @unchecked Sendable {
+        static let requests = OSAllocatedUnfairLock(initialState: 0)
+        override class func canInit(with request: URLRequest) -> Bool {
+            guard let scheme = request.url?.scheme?.lowercased(),
+                  ["http", "https", "ws", "wss"].contains(scheme) else { return false }
+            requests.withLock { $0 += 1 }
+            return true
+        }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func startLoading() { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)) }
+        override func stopLoading() {}
+    }
+
+    private static func descendants(_ view: NSView) -> [NSView] {
+        [view] + view.subviews.flatMap { descendants($0) }
+    }
+
+    private static func aiCapture(_ view: some View, rows: Int = 1) async throws -> NSBitmapImageRep {
+        let size = CGSize(width: 1280, height: 728 * rows)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height)
+            .environment(\.displayScale, 2))
+        window.contentView = host
+        try await flush(host, delay: 200)
+        let shells = descendants(host).compactMap { $0 as? NSVisualEffectView }
+            .filter { $0.material == .hudWindow && $0.blendingMode == .behindWindow &&
+                $0.bounds.size == CGSize(width: 560, height: 680) }
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency &&
+            !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
+            check(shells.count == 2 * rows, "AI shell count \(shells.count) for \(rows) rows")
+            for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+                check(shells.filter { $0.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == appearance }.count == rows,
+                      "AI native appearance \(appearance)")
+            }
+        }
+        let bitmap = try OffscreenWindowRenderer.capture(window)
+        check(bitmap.pixelsWide == 2560 && bitmap.pixelsHigh == 1456 * rows, "AI 1:1 @2x")
+        precondition(!window.isVisible && !NSApp.isActive)
+        return bitmap
+    }
+
+    private static func aiReplay(_ scheme: ColorScheme) async throws {
+        let state = DSAIPreviewState(.messages)
+        state.toggleReplay()
+        let view = AgentView(model: scheme == .light ? state.light : state.dark)
+            .frame(width: 560, height: 680)
+            .background(DSColor.Background.grouped)
+            .environment(\.colorScheme, scheme)
+        let host = NSHostingView(rootView: view)
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 560, height: 680),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        try await flush(host)
+        func first() -> ChatSelectableTextView? {
+            descendants(host).compactMap { $0 as? ChatSelectableTextView }.first { $0.string.hasPrefix("周") && $0.string != DSAIFixtures.prompt }
+        }
+        guard let original = first() else { failures.append("missing AI reply text"); return }
+        check(original.usesStreamingArrow, "AI streaming cursor")
+        original.setSelectedRange(NSRange(location: 0, length: 1))
+        let center = Int(original.convert(original.bounds, to: host).midY * 2)
+        func gutter() -> [Int] {
+            let bitmap = pixels(host)
+            var channels = [Int]()
+            for x in stride(from: 940, to: 1060, by: 5) {
+                for y in (center - 3)...(center + 3) {
+                    let c = bitmap.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!
+                    channels += [c.redComponent, c.greenComponent, c.blueComponent].map { Int(($0 * 255).rounded()) }
+                }
+            }
+            return channels
+        }
+        let baseline = gutter()
+        var delta = 0
+        while state.streaming {
+            let prefix = state.reply
+            state.advance()
+            check(state.reply.hasPrefix(prefix), "reply prefix")
+            try await flush(host, delay: 5)
+            check(first() === original && original.selectedRange() == NSRange(location: 0, length: 1),
+                  "AI selection at offset \(state.progress) in \(scheme)")
+            check(original.usesStreamingArrow == state.streaming, "AI cursor at \(state.progress)")
+            let frame = gutter()
+            delta = max(delta, zip(baseline, frame).map { abs($0 - $1) }.max() ?? 0)
+        }
+        check(first() === original && original.selectedRange() == NSRange(location: 0, length: 1),
+              "AI stable host and selection \(scheme)")
+        check(!state.playing && delta == 0, "AI stream gutter \(scheme): \(delta)/255")
+        print("AI replay \(scheme) \(state.progress) characters, blank channel delta \(delta)/255")
+    }
+
+    private static func aiNavigation() async throws {
+        let probe = DSActionProbe()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = NSHostingView(rootView: DSStorybook(tab: .ai).environment(\.dsActionProbe, probe))
+        window.contentView = host
+        try await flush(host, delay: 120)
+        for name in DSAIScene.allCases.map(\.rawValue) + ["Light", "Dark", "Split", "switch:Metrics", "switch:Liquid Glass"] {
+            guard let action = probe.actions[name] else { failures.append("AI missing " + name); continue }
+            action()
+            try await flush(host, delay: 100)
+            let panes = descendants(host).filter { $0 is NSHostingView<AnyView> && $0.bounds.size == CGSize(width: 560, height: 680) }
+            check(panes.count == (["Light", "Dark"].contains(name) ? 1 : 2), "AI pane count \(panes.count) at \(name)")
+            for pane in panes {
+                let rect = pane.convert(pane.bounds, to: host)
+                check(host.bounds.contains(rect) && pane.visibleRect.height >= 679.5, "AI clipped \(name) \(rect)")
+            }
+        }
+    }
+
+    private static func aiFixtureActions() async {
+        let model = DSAIConversation(.composer)
+        let choices = model.modelChoices(in: model.modelCatalog)
+        guard let active = model.modelCatalog.activeProfile,
+              let low = active.configuration.availableEfforts.first,
+              let next = choices.first(where: { $0.choiceID != active.choiceID }) else {
+            failures.append("missing offline choices")
+            return
+        }
+        model.reasoningEffort = low
+        check(model.reasoningEffort == low && model.effortFeedback.direction == -1, "offline effort")
+        await model.switchModel(to: next.id, name: next.configuration.modelName)
+        check(model.modelCatalog.activeProfile?.choiceID == next.choiceID, "offline model switch")
+        let before = model.quotes.count + model.attachments.count
+        for quote in model.quotes { model.removeQuote(quote.id) }
+        for image in model.attachments { model.removeAttachment(image) }
+        check(before == 2 && model.quotes.isEmpty && model.attachments.isEmpty, "composer removals")
+        let cards = DSAIConversation(.cards)
+        if let request = cards.approvalRequests.first {
+            cards.resolveConfirmation(request.id, decision: .rejected)
+        } else { failures.append("missing approval") }
+        check(cards.approvalRequests.isEmpty, "offline approval")
+        let form = DSAIConversation(.cards, alternate: true)
+        check(form.formIsActive("form") && form.submitForm("form") && !form.submitForm("form"), "offline form")
+    }
+
+    // Invoke the SwiftUI button in the hidden host. Do not synthesize system
+    // input or publish the window to the WindowServer.
+    private static func aiButton(_ label: String, in view: NSView) -> NSObject? {
+        var visited = Set<ObjectIdentifier>()
+        func find(_ node: NSObject) -> NSObject? {
+            guard visited.insert(ObjectIdentifier(node)).inserted else { return nil }
+            func read(_ selector: Selector) -> AnyObject? {
+                guard node.responds(to: selector) else { return nil }
+                return node.perform(selector)?.takeUnretainedValue()
+            }
+            if read(#selector(NSAccessibilityProtocol.accessibilityLabel)) as? String == label,
+               read(#selector(NSAccessibilityProtocol.accessibilityRole)) as? String == NSAccessibility.Role.button.rawValue {
+                return node
+            }
+            for child in read(#selector(NSAccessibilityProtocol.accessibilityChildren)) as? [NSObject] ?? [] {
+                if let result = find(child) { return result }
+            }
+            for child in (node as? NSView)?.subviews ?? [] {
+                if let result = find(child) { return result }
+            }
+            return nil
+        }
+        return find(view)
+    }
+
+    private static func aiComparison(_ scene: DSAIScene, name: String, alternate: Bool = false,
+                                     open: Bool = false, output: URL) async throws {
+        let probe = DSActionProbe()
+        let gallery = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1280, height: 820),
+                               styleMask: .borderless, backing: .buffered, defer: false)
+        gallery.isReleasedWhenClosed = false
+        defer { gallery.close() }
+        let host = NSHostingView(rootView: DSStorybook(tab: .ai).environment(\.dsActionProbe, probe))
+        gallery.contentView = host
+        try await flush(host)
+        probe.actions[scene.rawValue]?()
+        try await flush(host)
+        func press(_ label: String, in view: NSView) {
+            guard let target = aiButton(label, in: view) else { failures.append("missing " + label); return }
+            check((target as AnyObject).accessibilityPerformPress?() == true, "press " + label)
+        }
+        if alternate {
+            press("文件与表单", in: host)
+            try await flush(host)
+        }
+        let size = CGSize(width: 560, height: 680)
+        let surfaces = descendants(host).compactMap { $0 as? FrostedSurfaceContainerView }
+        guard surfaces.count == 2 else { failures.append("missing gallery surface " + name); return }
+        var pairs = [CGImage]()
+        var choices = [CGImage]()
+        for scheme in [ColorScheme.light, .dark] {
+            let appearance: NSAppearance.Name = scheme == .dark ? .darkAqua : .aqua
+            let data = DSAIConversation(scene, alternate: alternate)
+            let window = AgentWindowController.makeWindow(model: data)
+            window.appearance = NSAppearance(named: appearance)
+            defer { window.close() }
+            guard let reference = window.contentView as? FrostedSurfaceContainerView,
+                  let pane = surfaces.first(where: {
+                      $0.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == appearance
+                  }) else { failures.append("missing native pane " + name); return }
+            check(window.hasShadow && window.frame.size == size && data.runtime == nil, "AgentWindow contract")
+            for surface in [reference, pane] {
+                check(surface.bounds.size == size && surface.layer?.cornerRadius == 36 &&
+                      surface.layer?.cornerCurve == .circular, "AI corners " + name)
+                try await flush(surface, delay: 160)
+                let children = descendants(surface)
+                check(children.contains { $0 is ComposerTextView }, "missing production editor " + name)
+                if scene == .rich {
+                    let texts = children.compactMap { ($0 as? ChatSelectableTextView)?.string }
+                    check(texts.contains { $0.contains("events.filter") }, "missing TextKit code")
+                    // Fitting tables have no scroll observer. Validate distinct TextKit cells.
+                    check(["事项", "开始时间", "时长", "14:00", "30 min"].allSatisfy(texts.contains),
+                          "missing native table cells \(texts)")
+                }
+                if open {
+                    check(aiButton("模型", in: surface) == nil, "menu opened without trigger")
+                    press("思考强度", in: surface)
+                    try await flush(surface, delay: 450)
+                    check(aiButton("模型", in: surface) != nil, "morph did not expand")
+                }
+            }
+            if scene == .window { try await flush(reference, delay: 2000) }
+            let a = try OffscreenWindowRenderer.capture(window)
+            let b = try OffscreenWindowRenderer.capture(gallery, surface: pane)
+            for image in [a, b] {
+                check(image.pixelsWide == 1120 && image.pixelsHigh == 1360, "AI @2x " + name)
+                pairs.append(image.cgImage!)
+            }
+            let lhs = descendants(reference).compactMap { $0 as? ChatSelectableTextView }
+            let rhs = descendants(pane).compactMap { $0 as? ChatSelectableTextView }
+            check(lhs.map(\.string) == rhs.map(\.string), "native text mismatch " + name)
+            for (x, y) in zip(lhs, rhs) {
+                let left = reference.convert(x.bounds, from: x)
+                let right = pane.convert(y.bounds, from: y)
+                check(left.equalTo(right), "text layout \(name) \(left) vs \(right)")
+            }
+            print("AI comparison \(name) \(scheme) native blocks=\(lhs.count)")
+            if open {
+                var searchFrames = [CGRect]()
+                for surface in [reference, pane] {
+                    press("模型", in: surface)
+                    try await flush(surface, delay: 450)
+                    // Hidden windows have no display link. Commit the first layout
+                    // before waiting for both sets of animated rows to settle.
+                    surface.displayIfNeeded()
+                    CATransaction.flush()
+                }
+                for surface in [reference, pane] {
+                    try await flush(surface, delay: 600)
+                    if let field = descendants(surface).first(where: { $0 is NSTextField }) {
+                        searchFrames.append(surface.convert(field.bounds, from: field))
+                    } else {
+                        failures.append("model search did not expand")
+                    }
+                    guard let owner = surface.window else { throw CocoaError(.fileReadUnknown) }
+                    let list = try OffscreenWindowRenderer.capture(owner, surface: surface)
+                    choices.append(list.cgImage!)
+                    NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: owner)
+                    try await flush(surface)
+                    check(aiButton("模型", in: surface) == nil, "morph did not dismiss")
+                }
+                check(searchFrames.count == 2 && searchFrames[0] == searchFrames[1],
+                      "model search layout mismatch \(searchFrames)")
+            }
+        }
+        try writeComparisons(pairs, name: name, output: output)
+        if open { try writeComparisons(choices, name: "10-models", output: output) }
+    }
+
+    private static func writeComparisons(_ pairs: [CGImage], name: String, output: URL) throws {
+        guard pairs.count == 4 else { throw CocoaError(.fileWriteUnknown) }
+        guard let canvas = CGContext(data: nil, width: 2240, height: 2720, bitsPerComponent: 8,
+                                     bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        for (i, image) in pairs.enumerated() {
+            canvas.draw(image, in: CGRect(x: i % 2 * 1120, y: (1 - i / 2) * 1360, width: 1120, height: 1360))
+        }
+        let result = NSBitmapImageRep(cgImage: canvas.makeImage()!)
+        result.size = NSSize(width: 1120, height: 1360)
+        try result.representation(using: .png, properties: [:])!.write(to: output.appending(path: name + "@2x.png"))
+    }
+
+    private static func aiGallery(output: URL) async throws {
+        precondition(Keychain().isIsolated && Keychain.systemOperationCount == 0)
+        precondition(URLProtocol.registerClass(NetworkTrap.self))
+        defer { URLProtocol.unregisterClass(NetworkTrap.self) }
+        let glass = SurfaceCompatibility.state.liquidGlassEnabled
+        check(DSStorybook.Tab.allCases.map(\.rawValue) == ["Tokens", "Settings", "Launcher", "AI"], "gallery navigation")
+        check(DSAIScene.allCases.count == 7 && DSAISizing.column == 524 && DSRadius.AI.window == 36 &&
+              AgentLayout.composerBottomPadding == 18 && AgentLayout.assistantBubbleMaxWidth == 430 &&
+              AgentLayout.userBubbleMaxWidth == 458, "AI geometry")
+        await aiFixtureActions()
+        try await aiNavigation()
+        for scene in DSAIScene.allCases {
+            let state = DSAIPreviewState(scene)
+            _ = try await aiCapture(DSAIPanes(state: state, metrics: true).environment(\.dsGlassOverride, false))
+            print("AI Split \(scene.rawValue) 560×680 × 2")
+        }
+        for scheme in [ColorScheme.light, .dark] { try await aiReplay(scheme) }
+        check(DSAIFixtures.photo != nil, "bundled sample image")
+        check(ChatReplyContent.resolve(DSAIFixtures.form).form != nil, "invalid sample form")
+        try await aiComparison(.window, name: "01-welcome", output: output)
+        try await aiComparison(.messages, name: "02-messages", output: output)
+        try await aiComparison(.composer, name: "03-composer", output: output)
+        try await aiComparison(.composer, name: "04-morph", open: true, output: output)
+        try await aiComparison(.rich, name: "05-markdown", output: output)
+        try await aiComparison(.sources, name: "06-image", output: output)
+        try await aiComparison(.cards, name: "07-approval", output: output)
+        try await aiComparison(.cards, name: "08-file-form", alternate: true, output: output)
+        try await aiComparison(.wait, name: "09-wait", output: output)
+        check(glass == SurfaceCompatibility.state.liquidGlassEnabled, "AI altered global glass")
+        precondition(NetworkTrap.requests.withLock { $0 } == 0 && Keychain.systemOperationCount == 0)
+        precondition(!NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
+        print("AI network requests=0, system credential operations=0, isActive=false")
+    }
+
     static func main() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         precondition(!NSApp.isActive && Keychain().isIsolated)
         try await galleryTeardown()
         let output = URL(filePath: ProcessInfo.processInfo.environment["ASKY_DS_IMAGES"] ?? "build/Storybook")
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        NSApp.finishLaunching()
+        precondition(NSApp.activationPolicy() == .prohibited && !NSApp.isActive)
+        AXUIElementSetAttributeValue(AXUIElementCreateApplication(getpid()), "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+        try await aiGallery(output: output)
         var paths = [NSBitmapImageRep]()
         for scheme in [ColorScheme.light, .dark] {
             typography(scheme)
@@ -1251,9 +1583,9 @@ enum DesignSystemRegression {
         try focus.representation(using: .png, properties: [:])!.write(to: output.appending(path: "06-storybook-path-focus@2x.png"))
         try await exportRecorder(output: output)
         try await export(.tokens, metrics: false, name: "01-storybook-tokens-split", output: output)
-        try await export(.components, metrics: false, name: "02-storybook-components-split", output: output)
-        try await export(.components, metrics: true, name: "03-storybook-centerline-ruler", output: output)
-        try await export(.blocks, metrics: false, name: "04-storybook-blocks-templates-split", output: output)
+        try await export(.settings, metrics: false, name: "02-storybook-components-split", output: output)
+        try await export(.settings, metrics: true, name: "03-storybook-centerline-ruler", output: output)
+        try await export(.settings, settingsPage: .blocks, metrics: false, name: "04-storybook-blocks-templates-split", output: output)
         precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
         guard failures.isEmpty else {
             failures.forEach { print("FAIL: " + $0) }

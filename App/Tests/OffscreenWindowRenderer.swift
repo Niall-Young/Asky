@@ -4,9 +4,10 @@ import Metal
 @MainActor enum OffscreenWindowRenderer {
     /// cacheDisplay captures the opacity mask but skips the backdrop filter.
     /// Drive the actual layer tree on a 2x Metal target without ordering the window.
-    static func capture(_ window: NSWindow) throws -> NSBitmapImageRep {
+    static func capture(_ window: NSWindow, surface: NSView? = nil) throws -> NSBitmapImageRep {
         precondition(!window.isVisible && !NSApp.isActive)
-        let root = window.contentView!
+        let root = surface ?? window.contentView!
+        precondition(root.window === window)
         root.displayIfNeeded()
         CATransaction.flush()
         guard let layer = root.layer, let device = MTLCreateSystemDefaultDevice(),

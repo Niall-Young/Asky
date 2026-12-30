@@ -80,10 +80,10 @@ private struct ComposerModelLabel: View {
     var showsChevron = true
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: DSAISizing.modelGap) {
             ModelProviderIcon(image: profile.providerIcon, size: AgentMenuLayout.iconSize)
                 .frame(width: expanded ? AgentMenuLayout.iconSlotWidth : nil)
-                .padding(.trailing, expanded ? AgentMenuLayout.iconSpacing - 5 : 0)
+                .padding(.trailing, expanded ? AgentMenuLayout.iconSpacing - DSAISizing.modelGap : 0)
             if expanded {
                 Text(profile.menuTitle)
                     .truncationMode(.middle)
@@ -102,14 +102,14 @@ private struct ComposerModelLabel: View {
         .font(expanded ? AgentMenuLayout.rowFont : .system(size: 13))
         .foregroundStyle(expanded ? ThemeColor.kText : ThemeColor.kTextSubtle)
         .lineLimit(1)
-        .padding(.horizontal, expanded ? AgentMenuLayout.rowHorizontalPadding : 7)
-        .frame(height: expanded ? AgentMenuLayout.rowHeight : 28)
+        .padding(.horizontal, expanded ? AgentMenuLayout.rowHorizontalPadding : DSAISizing.modelInset)
+        .frame(height: expanded ? AgentMenuLayout.rowHeight : DSAISizing.tool)
         .contentShape(Rectangle())
     }
 }
 
 private struct ComposerModelChoice: View {
-    let model: AgentModel
+    let model: any AgentWindowState
     let catalog: ModelProfileCatalog
     let active: ModelProfile
     let effort: ReasoningEffort?
@@ -152,7 +152,7 @@ private extension EnvironmentValues {
 }
 
 struct ReasoningEffortPicker: View {
-    let model: AgentModel
+    let model: any AgentWindowState
     @Binding var showing: Bool
     @Environment(\.reasoningMenuExpanded) private var isExpanded
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -191,7 +191,7 @@ struct ReasoningEffortPicker: View {
             .allowsHitTesting(!showing)
             .anchorPreference(key: ReasoningEffortMenuAnchorKey.self, value: .bounds) { $0 }
             .task(id: catalog.profiles.compactMap(\.configuration.localProvider)) {
-                await model.loadConfiguredLocalModels()
+                await model.runtime?.loadConfiguredLocalModels()
             }
         }
     }
@@ -205,7 +205,7 @@ private struct ReasoningEffortMenuAnchorKey: PreferenceKey {
 }
 
 struct ReasoningEffortMenu: View {
-    @Bindable var model: AgentModel
+    let model: any AgentWindowState
     let catalog: ModelProfileCatalog
     let active: ModelProfile
     let showModels: () -> Void
@@ -214,130 +214,19 @@ struct ReasoningEffortMenu: View {
     @State private var previewIndex: Int?
     @State private var hoveredIndex: Int?
 
-    static let horizontalPadding: CGFloat = 12
-    static let trackHeight: CGFloat = 28
-    static let thumbInset: CGFloat = 3
+    static let horizontalPadding = DSAISizing.trackInset
+    static let trackHeight = DSAISizing.tool
+    static let thumbInset = DSAISizing.thumbInset
     static let thumbDiameter: CGFloat = trackHeight - thumbInset * 2
-    static let dotDiameter: CGFloat = 5
+    static let dotDiameter = DSAISizing.detent
 
     static let height = AgentMenuLayout.padding * 2 + AgentMenuLayout.rowHeight * 2 + AgentMenuLayout.rowSpacing
-    static let width = AgentMenuLayout.width
+    static let width = DSAISizing.menu
     static let trackWidth = width - horizontalPadding * 2
     static let endCapRadius = trackHeight / 2
     static let maximumX = trackWidth - endCapRadius
 
-    struct Track: View, Animatable {
-        let count: Int
-        let isOff: Bool
-        let hoveredIndex: Int?
-        nonisolated var thumbCenterX: CGFloat
-        @Environment(\.colorScheme) private var scheme
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-        // Use the displayed position even while snapping to the nearest detent.
-        nonisolated var animatableData: CGFloat {
-            get { thumbCenterX }
-            set { thumbCenterX = newValue }
-        }
-
-        var showsStarlight: Bool {
-            count > 1 && !isOff && thumbCenterX >= maximumX
-        }
-
-        var body: some View {
-            let thumbRadius = thumbDiameter / 2
-            let activeFillWidth = min(trackWidth, max(trackHeight, thumbCenterX + endCapRadius))
-
-            // Single flush track capsule — active fill shares the exact outer edge with no nested bezel.
-            ZStack(alignment: .leading) {
-                trackCapsule
-                    .frame(width: trackWidth, height: trackHeight)
-
-                // Active fill flush with the track capsule.
-                Capsule()
-                    .fill(SolidWindowPalette.actionFill(scheme))
-                    .overlay {
-                        if showsStarlight {
-                            ReasoningMaxStarlightTrack(
-                                trackWidth: trackWidth,
-                                trackHeight: trackHeight,
-                                thumbDiameter: trackHeight,
-                                reduceMotion: reduceMotion
-                            )
-                        } else {
-                            Capsule()
-                                .fill(
-                                    LinearGradient(
-                                        colors: [
-                                            Color.white.opacity(scheme == .dark ? 0.16 : 0.22),
-                                            Color.clear,
-                                        ],
-                                        startPoint: .top,
-                                        endPoint: .center
-                                    )
-                                )
-                                .allowsHitTesting(false)
-                        }
-                    }
-                    .transaction { $0.animation = nil }
-                    .clipShape(Capsule())
-                    .frame(width: activeFillWidth, height: trackHeight)
-                    .opacity(isOff ? 0 : 1)
-
-                // Detent dots along the track.
-                ForEach(0..<count, id: \.self) { idx in
-                    let dotX = centerX(for: idx, count: count)
-                    let isHovered = hoveredIndex == idx
-                    let isCoveredByFill = dotX < thumbCenterX
-                    let dotColor: Color = {
-                        if isCoveredByFill {
-                            if showsStarlight {
-                                return .clear
-                            }
-                            if isOff {
-                                return ThemeColor.kTextSubtlest.color(for: scheme).opacity(isHovered ? 0.72 : 0.45)
-                            }
-                            return SolidWindowPalette.actionForeground(scheme).opacity(isHovered ? 1.0 : 0.78)
-                        }
-                        return scheme == .dark
-                            ? Color.white.opacity(isHovered ? 0.50 : 0.26)
-                            : Color.black.opacity(isHovered ? 0.42 : 0.20)
-                    }()
-                    Circle()
-                        .fill(dotColor)
-                        .transaction { $0.animation = nil }
-                        .frame(width: dotDiameter, height: dotDiameter)
-                        .offset(x: dotX - dotDiameter / 2)
-                }
-
-                // Crisp white circular thumb inset inside the track.
-                Circle()
-                    .fill(Color.white)
-                    .overlay {
-                        Circle()
-                            .strokeBorder(
-                                Color.black.opacity(scheme == .dark ? 0.08 : 0.06),
-                                lineWidth: 0.5
-                            )
-                    }
-                    .frame(width: thumbDiameter, height: thumbDiameter)
-                    .shadow(color: Color.black.opacity(scheme == .dark ? 0.28 : 0.16), radius: 3, x: 0, y: 1)
-                    .offset(x: thumbCenterX - thumbRadius)
-            }
-            .frame(width: trackWidth, height: trackHeight, alignment: .leading)
-        }
-
-        @ViewBuilder
-        private var trackCapsule: some View {
-            Capsule()
-                .fill(ThemeColor.kInteractionHover.color(for: scheme))
-                .overlay {
-                    Capsule()
-                        .strokeBorder(ThemeColor.kBorder.color(for: scheme), lineWidth: 0.75)
-                }
-                .allowsHitTesting(false)
-        }
-    }
+    typealias Track = DSAIEffortTrack
 
     var body: some View {
         let options = active.configuration.availableEfforts
@@ -425,25 +314,19 @@ struct ReasoningEffortMenu: View {
     private func snapAnimation(atMaximum: Bool) -> Animation? {
         guard !reduceMotion else { return nil }
         // Approach the endpoint once, without bouncing back out of the effect.
-        return atMaximum ? .easeOut(duration: 0.14) : .spring(response: 0.24, dampingFraction: 0.84)
+        return atMaximum ? DSAIMotion.snap : .spring(response: 0.24, dampingFraction: 0.84)
     }
 
     private static func centerX(for index: Int, count: Int) -> CGFloat {
-        guard count > 1 else { return trackWidth / 2 }
-        let travelWidth = max(0, trackWidth - endCapRadius * 2)
-        let fraction = CGFloat(min(max(index, 0), count - 1)) / CGFloat(count - 1)
-        return endCapRadius + fraction * travelWidth
+        Track.centerX(for: index, count: count)
     }
 
     private static func index(for x: CGFloat, count: Int) -> Int {
-        guard count > 1 else { return 0 }
-        let travelWidth = max(1, trackWidth - endCapRadius * 2)
-        let normalized = min(max((x - endCapRadius) / travelWidth, 0), 1)
-        return Int((normalized * CGFloat(count - 1)).rounded())
+        Track.index(for: x, count: count)
     }
 }
 
-private struct ReasoningMaxStarlightTrack: View {
+struct ReasoningMaxStarlightTrack: View {
     let trackWidth: CGFloat
     let trackHeight: CGFloat
     let thumbDiameter: CGFloat
@@ -900,7 +783,7 @@ private struct ReasoningMaxStarlightTrack: View {
 final class ComposerModelMenu {
     private(set) var choices: SettingsChoiceOverlayModel?
 
-    func open(model: AgentModel, trigger: CGRect, containerSize: CGSize) {
+    func open(model: any AgentWindowState, trigger: CGRect, containerSize: CGSize) {
         let catalog = model.modelCatalog
         let profiles = model.modelChoices(in: catalog)
         guard model.canSwitchModel, profiles.count > 1,
@@ -944,7 +827,7 @@ final class ComposerModelMenu {
 }
 
 struct ReasoningEffortMenuPresentation: ViewModifier {
-    @Bindable var model: AgentModel
+    let model: any AgentWindowState
     @Binding var showing: Bool
     @Binding var isOverlayMounted: Bool
     @State var modelMenu = ComposerModelMenu()

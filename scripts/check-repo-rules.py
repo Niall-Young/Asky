@@ -2481,7 +2481,8 @@ def _card_style_errors(rel: Path, source: str) -> list[str]:
 
     # This palette entry is exclusive to AI bubbles. Check every Swift file, regardless of filename.
     if rel != _CARD_TEMPLATES / 'ChatCardTokens.swift':
-        for match in re.finditer(r'\bSolidWindowPalette\s*\.\s*chatBubble\b', code):
+        material = r'\b(?:SolidWindowPalette\s*\.\s*chatBubble|DSColor\s*\.\s*AI\s*\.\s*assistantFill)\b'
+        for match in re.finditer(material, code):
             reject(match.start(), 'Use ChatCardShell instead of applying the AI bubble material directly.')
 
     exhaustive = {
@@ -2641,7 +2642,7 @@ def check_chat_card_templates(root: Path) -> list[str]:
                     errors.append(f'{path.relative_to(root)}:1: [E36] Use ChatCardBody style .{style}.')
         if 'ChatCard' in source or 'Card' in path.stem or path.name == 'ConfirmationCenter.swift':
             errors.extend(_card_title_errors(root, path.relative_to(root), source))
-        if ('Card' in source or 'Card' in path.name or 'chatBubble' in source
+        if ('Card' in source or 'Card' in path.name or 'chatBubble' in source or 'assistantFill' in source
                 or path.name in ('DataSourceIcon.swift', 'ChatFormView.swift', 'ChatRichBlockActionBar.swift')
                 or _CARD_TEMPLATES in path.relative_to(root).parents):
             errors.extend(_card_style_errors(path.relative_to(root), source))
@@ -3579,7 +3580,7 @@ def check_settings_tag_shapes(root: Path) -> list[str]:
 
 # Add only migrated directories, relative to App/Sources. Never exempt by file name.
 _DESIGN_SYSTEM_V2_PATHS: tuple[str, ...] = ()
-_DESIGN_SYSTEM_PATHS = ('DesignSystem/Components', 'DesignSystem/Blocks', 'DesignSystem/Storybook')
+_DESIGN_SYSTEM_PATHS = ('DesignSystem/Components', 'DesignSystem/Blocks', 'DesignSystem/AI', 'DesignSystem/Storybook')
 _DS_BANS = {
     'DSColor': r'\b(?:NS)?Color\s*(?:\.\s*init\s*)?\(\s*(?:(?:red|white|hue|(?:calibrated|device)\w*|srgbRed|hex)\s*:|\.(?:sRGB|displayP3)\b)'
                r'|\b(?:NS)?Color\s*\.\s*(?:black|white|primary|secondary|red|orange|yellow|green|blue|purple|pink|gray|accentColor)\b'
@@ -3596,6 +3597,11 @@ _DS_BANS = {
 
 
 def _ds_control_violations(code: str):
+    for call in re.finditer(r'\bDSButton\s*\(', code):
+        end = _skip_balanced(code, call.end() - 1, '(', ')')
+        args = code[call.end():end]
+        if re.search(r'\bicon\s*:', args) and not re.search(r'\bstyle\s*:\s*\.(?:iconOnly|liquidGlassCircle)\b', args):
+            yield call.start(), 'Keep labeled DSButton actions text-only.'
     # Restrict exceptions to the actual switch and the glass branch of DSButton.
     exceptions = []
     for match, body, offset in _find_type_body(code, re.compile(r'\bstruct\s+(DSSwitch|DSButton)\b[^{]*\{')):
@@ -3612,6 +3618,39 @@ def _ds_control_violations(code: str):
         end = _skip_balanced(code, field.end() - 1, '(', ')')
         if any(name in ('.dsTextStyle', '.baselineOffset') for name, _ in _modifier_calls(code, end)):
             yield field.start(), 'Use the control font directly on native editors.'
+
+
+# Inspect style arguments, not animation math, indices or fixture data. AI
+# samples take in-memory values and closures, never a real service or page.
+_DS_AI_BANS = {
+    'Use AI sizing and spacing tokens.':
+        r'\b(?:spacing|width|height|minWidth|minHeight|maxWidth|maxHeight|fontSize)\s*:\s*-?\d'
+        r'|\.\s*padding\s*\(\s*(?:\.\w+\s*,\s*)?-?\d',
+    'Use semantic AI colors and motion tokens.':
+        r'\.\s*opacity\s*\(\s*\d+(?:\.\d+)?\s*\)'
+        r'|\.\s*(?:foregroundStyle|foregroundColor|fill|tint)\s*\(\s*\.(?:white|black|primary|secondary|red|blue|gray)\b',
+    'Keep AI components independent of pages and external services.':
+        r'\b(?:Settings\w*|Launcher\w*|AgentModel|AppModel|Keychain|URLSession|AsyncImage|NSWorkspace|'
+        r'NSOpenPanel|NSPasteboard|FileManager|UserDefaults|AVAudioEngine|SCStream|MessageClipboard|'
+        r'ChatLinkCard|ChatImageGallery|ChatSourcePreview|ReasoningEffortPicker)\b',
+}
+
+
+# The AI tab owns navigation, arrangement and the AppKit bridge only. Chat
+# content must pass through the production root, including native text views.
+def _ai_storybook_violations(code: str):
+    for declaration in re.finditer(
+            r'\b(?:struct|class|enum|extension)\s+(\w+)[^{]*?:[^{]*?\b(?:View|ViewModifier|Layout|'
+            r'NSViewRepresentable|NSViewControllerRepresentable|NSView|NSHostingView|Shape)\b', code):
+        if declaration[1] not in {'DSAIGallery', 'DSAIPanes', 'DSAINativePane'}:
+            yield declaration.start(), 'Keep AI scene fixtures data-only. Mount AgentView in DSAINativePane.'
+    for match in re.finditer(
+            r'\b(?:Text|TextField|TextEditor|DSLabel|Label|Button|Image|Canvas|Path|Rectangle|Grid|GridRow|Table|'
+            r'LazyVGrid|ZStack|Divider|Slider|NSButton|NSTextField|NSTextView|NSImageView|NSVisualEffectView|'
+            r'DSAI\w*(?:Block|Badge|Menu|Tile|Tray|Track|Window|Transcript|Cards|Attachments))\s*[(\{]'
+            r'|\.\s*(?:overlay|shadow|dsElevation|glassEffect|nativeGlassBackground|offset|fill|stroke|'
+            r'addSubview|addSublayer|draw)\s*[(\{]|\.\s*shadow(?:Opacity|Radius|Color|Offset)\s*=', code):
+        yield match.start(), 'Render AI content through AgentView. Do not redraw content, menus, material or shadows.'
 
 
 def check_design_system_tokens(root: Path) -> list[str]:
@@ -3631,6 +3670,14 @@ def check_design_system_tokens(root: Path) -> list[str]:
         for path in sorted((root / 'App/Sources' / directory).rglob('*.swift')):
             source = path.read_text(encoding='utf-8')
             code = _swift_code(source)
+            relative = path.relative_to(root / 'App/Sources').as_posix()
+            if relative.startswith(('DesignSystem/AI/', 'DesignSystem/Storybook/AI/')):
+                for issue, pattern in _DS_AI_BANS.items():
+                    for match in re.finditer(pattern, code):
+                        errors.append(_runtime_error(path.relative_to(root), code, match.start(), '[E46] ' + issue))
+            if relative.startswith('DesignSystem/Storybook/AI/'):
+                for offset, issue in _ai_storybook_violations(code):
+                    errors.append(_runtime_error(path.relative_to(root), code, offset, '[E46] ' + issue))
             for offset, issue in _ds_control_violations(code):
                 errors.append(_runtime_error(path.relative_to(root), code, offset, '[E46] ' + issue))
             for token, pattern in _DS_BANS.items():

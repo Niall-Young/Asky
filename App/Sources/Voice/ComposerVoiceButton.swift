@@ -11,22 +11,22 @@ enum ComposerVoicePlacement: Equatable {
 }
 
 struct ComposerTrailingActionCluster: View {
-    let model: AgentModel
+    let model: any AgentWindowState
     let hasMarkedText: Bool
     let toggle: () -> Void
     let submit: () -> Void
 
     var body: some View {
         let action = model.composerPrimaryAction
-        let placement = ComposerVoicePlacement.resolve(enabled: model.app.preferences.voiceInputEnabled,
+        let placement = ComposerVoicePlacement.resolve(enabled: model.shortcutPreferences.voiceInputEnabled,
                                                         action: action)
         if placement != .hidden {
-            ComposerVoiceButton(controller: model.voice, primary: placement == .primary, toggle: toggle)
-                .disabled(model.app.isCleaningConversationHistory)
+            ComposerVoiceButton(controller: model.runtime?.voice, primary: placement == .primary, toggle: toggle)
+                .disabled(model.isCleaningHistory)
         }
         if placement != .primary {
             let stop = action == .stop
-            Button { if stop { model.stop() } else { submit() } } label: {
+            Button { if stop { model.stop(taskID: nil) } else { submit() } } label: {
                 Image(mingCute: stop ? "stop.fill" : "arrow.up", size: 14)
                     .frame(width: AgentLayout.composerButtonSize, height: AgentLayout.composerButtonSize)
             }
@@ -38,7 +38,7 @@ struct ComposerTrailingActionCluster: View {
 }
 
 struct ComposerVoiceButton: View {
-    let controller: VoiceInputController
+    let controller: VoiceInputController?
     let primary: Bool
     let toggle: () -> Void
 
@@ -46,7 +46,7 @@ struct ComposerVoiceButton: View {
     @State private var hovered = false
 
     @ViewBuilder private var glyph: some View {
-        if controller.inWindow {
+        if let controller, controller.inWindow {
             VoiceFrame(controller: controller) { sample, _ in VoiceBars(sample: sample) }
         } else {
             Image(mingCute: "waveform", size: VoiceBars.size)
@@ -73,7 +73,7 @@ struct ComposerVoiceButton: View {
                 .actionArrowCursor()
             }
         }
-        .accessibilityLabel(controller.inWindow ? L10n.text("停止语音输入") : L10n.text("语音输入"))
+        .accessibilityLabel(controller?.inWindow == true ? L10n.text("停止语音输入") : L10n.text("语音输入"))
     }
 }
 

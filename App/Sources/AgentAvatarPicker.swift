@@ -6,7 +6,7 @@ import Theme
 struct AgentAvatarPickerPresentation: ViewModifier {
     @Binding var selection: AgentAvatarSelection
     @Binding var isPresented: Bool
-    let library: AgentAvatarLibrary
+    let library: AgentAvatarLibrary?
     @State private var anchor = AppDialogWeakViewBox()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -17,7 +17,7 @@ struct AgentAvatarPickerPresentation: ViewModifier {
             .accessibilityHidden(isPresented)
             .background(AppDialogViewReader(box: anchor).allowsHitTesting(false))
             .overlay {
-                if isPresented {
+                if isPresented, let library {
                     ZStack {
                         Color.black.opacity(0.22)
                             .onTapGesture { isPresented = false }

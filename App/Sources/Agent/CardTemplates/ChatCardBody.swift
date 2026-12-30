@@ -42,7 +42,7 @@ struct ChatCardBody<Content: View>: View {
         case .tintedDataBlock:
             content()
                 .padding(ChatCardBodyStyle.dataInset)
-                .background(SolidWindowPalette.chatCodeBlock(scheme))
+                .background(DSColor.AI.codeFill(scheme))
                 .clipShape(.rect(cornerRadius: ChatCardTokens.previewCornerRadius))
         }
     }

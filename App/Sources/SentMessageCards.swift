@@ -197,6 +197,8 @@ struct SentAttachmentDeck: View {
     let attachments: [AttachmentRef]
     let pastedTexts: [MessagePastedText]
 
+    var suppliedThumbnails: [String: Data] = [:]
+
     private var imageAttachments: [AttachmentRef] {
         attachments.filter { $0.kind == .image }
     }
@@ -212,7 +214,7 @@ struct SentAttachmentDeck: View {
         if !images.isEmpty || !others.isEmpty {
             VStack(alignment: .trailing, spacing: 8) {
                 if images.count == 1, let only = images.first {
-                    SentHeroImageCard(attachment: only)
+                    SentHeroImageCard(attachment: only, thumbnail: suppliedThumbnails[only.id])
                 } else if images.count > 1 {
                     SentImageGrid(attachments: images)
                 }
@@ -386,6 +388,7 @@ private struct SentGridImageTile: View {
 
 private struct SentHeroImageCard: View {
     let attachment: AttachmentRef
+    let thumbnail: Data?
     @State private var loadedImage: NSImage?
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.displayScale) private var displayScale
@@ -411,9 +414,14 @@ private struct SentHeroImageCard: View {
         .overlay(shape.strokeBorder(colorScheme == .dark ? .white.opacity(0.12) : .black.opacity(0.08), lineWidth: 0.75))
         .contentShape(shape)
         .onAttachmentPreview(attachment) {
+            guard thumbnail == nil else { return }
             AttachmentPreviewOpener.openImage(attachment, fallbackImage: loadedImage)
         }
         .task(id: "\(attachment.path)#\(displayScale)") {
+            if let thumbnail {
+                loadedImage = NSImage(data: thumbnail)
+                return
+            }
             loadedImage = await AttachmentThumbnailLoader.load(
                 for: attachment,
                 pointSize: CGSize(width: 168, height: 126),
@@ -450,7 +458,7 @@ private struct SentTactileFileCard: View {
                         Spacer(minLength: 0)
                         if let fileExt {
                             Text(fileExt)
-                                .font(.system(size: 10, weight: .bold))
+                                .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(neutralBadgeTextColor)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.85)
@@ -461,7 +469,7 @@ private struct SentTactileFileCard: View {
                     }
                     Spacer(minLength: 2)
                     Text(fileName)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(ThemeColor.kText.color(for: colorScheme))
                         .fileNameLineLimit(2)
                 }
@@ -485,11 +493,11 @@ private struct SentTactileFileCard: View {
                         HStack(spacing: 5) {
                             if let fileExt {
                                 Text(fileExt)
-                                    .font(.system(size: 10.5, weight: .bold))
+                                    .font(.system(size: 12, weight: .bold))
                                     .foregroundStyle(neutralBadgeTextColor)
                             }
                             Text(fileSize)
-                                .font(.system(size: 11.5))
+                                .font(.system(size: 12))
                                 .foregroundStyle(ThemeColor.kTextSubtlest.color(for: colorScheme))
                         }
                     }
@@ -541,7 +549,7 @@ private struct SentDogEarNoteCard: View {
         // few points when the text is actually cut off, matching the sent quote card.
         let clamped = QuotePreviewHeightClampLayout(maxHeight: maxTextHeight) {
             Text(trimmed)
-                .font(.system(size: compact ? 11 : 12.5, weight: .regular))
+                .font(.system(size: compact ? 12 : 12.5, weight: .regular))
                 .lineSpacing(compact ? 2 : 2.5)
                 .foregroundStyle(ThemeColor.kTextSubtle.color(for: colorScheme))
                 .multilineTextAlignment(.leading)
@@ -574,7 +582,7 @@ private struct SentDogEarNoteCard: View {
             .padding(textPadding)
 
             Text(String(format: NSLocalizedString("%d 字", comment: ""), snippet.text.count))
-                .font(.system(size: compact ? 10.5 : 11.5, weight: .regular))
+                .font(.system(size: 12, weight: .regular))
                 .foregroundStyle(ThemeColor.kTextSubtle.color(for: colorScheme))
                 .padding(.leading, compact ? 10 : 12)
                 .padding(.bottom, compact ? 8 : 10)

@@ -81,7 +81,7 @@ private struct ComposerReflow: ViewModifier, Animatable {
 }
 
 struct Composer: View {
-    @Bindable var model: AgentModel
+    let model: any AgentWindowState
     @Binding var showingReasoningMenu: Bool
     let spaceBelow: CGFloat
     let compactState: ComposerCompactState
@@ -129,7 +129,7 @@ struct Composer: View {
 
     private var filteredMentionOptions: [AgentCapabilityOption] {
         guard !isCompact, let match = mentionMatch, dismissedMentionQuery != match.query else { return [] }
-        return model.availableCapabilityOptions.filter { $0.matches(query: match.query) }
+        return (model.runtime?.availableCapabilityOptions ?? []).filter { $0.matches(query: match.query) }
     }
 
     private var singleLineLeadingInset: CGFloat {
@@ -177,19 +177,20 @@ struct Composer: View {
         )
     }
 
+    @Environment(\.dsGlassOverride) private var glassOverride
     private var useNativeLiquidGlass: Bool {
-        SurfaceCompatibility.supportsLiquidGlass && !reduceTransparency && contrast != .increased
+        glassOverride != false && SurfaceCompatibility.supportsLiquidGlass && !reduceTransparency && contrast != .increased
     }
 
     var body: some View {
         glassShell
             .background {
-                if model.voice.inWindow {
-                    ComposerVoiceGlowOverlay(controller: model.voice, shape: composerShape)
+                if let voice = model.runtime?.voice, voice.inWindow {
+                    ComposerVoiceGlowOverlay(controller: voice, shape: composerShape)
                         .allowsHitTesting(false)
                 }
             }
-            .onChange(of: model.voice.inWindow) { _, active in
+            .onChange(of: model.runtime?.voice.inWindow == true) { _, active in
                 if active { compactState.expand() }
             }
             .overlay(alignment: .topLeading) {
@@ -250,7 +251,7 @@ struct Composer: View {
                 if model.isRunning && (model.canSend || hasQueuedFollowUps) {
                     Button("") {
                         compactState.expand()
-                        model.steerFromShortcut()
+                        model.runtime?.steerFromShortcut()
                     }
                     .keyboardShortcut(.return, modifiers: .command)
                     .hidden()
@@ -296,13 +297,14 @@ struct Composer: View {
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.data, .image, .text], allowsMultipleSelection: true) { r in
                 switch r {
-                case .success(let urls): urls.forEach { model.attach(fileURL: $0) }
-                case .failure(let error): model.reportAttachmentError(error)
+                case .success(let urls): urls.forEach { model.runtime?.attach(fileURL: $0) }
+                case .failure(let error): model.runtime?.reportAttachmentError(error)
                 }
             }
             .dropDestination(for: URL.self) { urls, _ in
+                guard model.runtime != nil else { return false }
                 if !urls.isEmpty { compactState.expand() }
-                urls.forEach { model.attach(fileURL: $0) }
+                urls.forEach { model.runtime?.attach(fileURL: $0) }
                 return !urls.isEmpty
             }
     }
@@ -357,16 +359,16 @@ struct Composer: View {
                             isRunning: model.isRunning,
                             onEdit: { id in
                                 compactState.expand()
-                                model.editQueuedFollowUp(id)
+                                model.runtime?.editQueuedFollowUp(id)
                                 editorFocused = true
                             },
                             onSteer: { id in
                                 compactState.expand()
-                                model.steerQueuedFollowUp(id)
+                                model.runtime?.steerQueuedFollowUp(id)
                             },
                             onRemove: { id in
                                 withAnimation(ComposerCardMotion.heightAnimation(reduceMotion: reduceMotion)) {
-                                    model.removeQueuedFollowUp(id)
+                                    model.runtime?.removeQueuedFollowUp(id)
                                 }
                             }
                         )
@@ -405,7 +407,7 @@ struct Composer: View {
                             attachments: model.attachments,
                             thumbnails: model.attachmentThumbnails,
                             pastedTexts: model.pastedTexts,
-                            linkedSources: model.linkedAttachmentSources,
+                            linkedSources: model.runtime?.linkedAttachmentSources ?? [:],
                             onPreviewImage: { id in
                                 (capabilityEditor.editor?.window as? AgentWindow)?.previewImage(id)
                             },
@@ -452,7 +454,7 @@ struct Composer: View {
                 handleMentionKey: { handleMentionKeyEvent($0) },
                 pasteAttachment: { pasteboard in
                     compactState.expand()
-                    return model.pasteAttachments(from: pasteboard)
+                    return model.runtime?.pasteAttachments(from: pasteboard) ?? false
                 },
                 pasteLongText: {
                     let collapsed = model.collapsePastedTextIfNeeded($0)
@@ -466,16 +468,16 @@ struct Composer: View {
             .modifier(ComposerReflow(part: .editor, toolbarChanged: toolbarReflow,
                                      progress: isExpandedLayout ? 1 : 0, dimension: trailingControlsWidth))
 
-            HStack(spacing: 6) {
+            HStack(spacing: DSSpacing.accessoryGap) {
                 SettingsMoreMenu(items: composerAddMenuItems,
-                                 triggerIcon: Image(nsImage: MingCute.image("plus", size: 14, canvas: AgentLayout.composerButtonSize)),
+                                 triggerIcon: Image(nsImage: MingCute.image("plus", size: DSSizing.glyph, canvas: AgentLayout.composerButtonSize)),
                                  triggerIdentifier: "composer-add-menu", menuRows: AgentMenuLayout.rows)
                 .actionArrowCursor()
                 .accessibilityLabel(NSLocalizedString("添加", comment: ""))
 
                 Spacer(minLength: 0)
 
-                HStack(spacing: 6) {
+                HStack(spacing: DSSpacing.accessoryGap) {
                     ReasoningEffortPicker(
                         model: model,
                         showing: $showingReasoningMenu
@@ -484,7 +486,7 @@ struct Composer: View {
                     ComposerTrailingActionCluster(model: model, hasMarkedText: hasMarkedText,
                                                   toggle: {
                                                       compactState.expand()
-                                                      model.toggleWindowVoiceInput()
+                                                      model.runtime?.toggleWindowVoiceInput()
                                                   }, submit: submitDraft)
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
@@ -504,13 +506,13 @@ struct Composer: View {
             .action(NSLocalizedString("上传文件", comment: ""), icon: "attachment", triggerFileImport),
             .action(NSLocalizedString("选择功能", comment: ""), icon: "at", insertCapabilityMention),
         ]
-        if model.isScreenshotEnabled, let targetApp = model.linkableExternalApp {
+        if model.runtime?.isScreenshotEnabled == true, let targetApp = model.runtime?.linkableExternalApp {
             let appName = targetApp.localizedName ?? L10n.text("应用窗口")
             let appIcon: LauncherActionIcon? = targetApp.icon.map { .appImage($0, drawingSize: 22) }
             items.insert(
                 .action(L10n.format("链接 %@", appName), actionIcon: appIcon) {
                     compactState.expand()
-                    model.linkExternalAppWindow(targetApp)
+                    model.runtime?.linkExternalAppWindow(targetApp)
                 },
                 at: 0
             )
@@ -601,7 +603,7 @@ struct Composer: View {
     }
 
     private func triggerFileImport() {
-        guard !importing, pendingImportTask == nil else { return }
+        guard model.runtime != nil, !importing, pendingImportTask == nil else { return }
         if isCompact && isMultiline {
             compactState.expand()
             let delay = ComposerMorphMotion.expandSettleDelay(reduceMotion: reduceMotion)
@@ -631,8 +633,8 @@ struct Composer: View {
     private func submitDraft() {
         guard !capabilityEditor.isComposing, model.pendingTextInsertions.isEmpty else { return }
         compactState.expand()
-        if model.voice.inWindow {
-            model.voice.finish(send: true, explicit: true)
+        if let voice = model.runtime?.voice, voice.inWindow {
+            voice.finish(send: true, explicit: true)
             return
         }
         model.send()
@@ -677,7 +679,7 @@ struct ComposerSubmitButtonStyle: ButtonStyle {
         configuration.label
             .foregroundStyle(SolidWindowPalette.actionForeground(scheme).opacity(isEnabled ? 1 : 0.85))
             // Fade only the fill so the arrow keeps its contrast when disabled.
-            .background(SolidWindowPalette.actionFill(scheme).opacity(isEnabled ? 1 : 0.35), in: .circle)
+            .background(SolidWindowPalette.actionFill(scheme).opacity(isEnabled ? 1 : DSColor.AI.disabledSend), in: .circle)
             .glassHoverFeedback(in: Circle())
             .buttonPressScale(configuration.isPressed)
     }
