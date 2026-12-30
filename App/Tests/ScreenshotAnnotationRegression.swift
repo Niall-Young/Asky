@@ -17,8 +17,9 @@ private enum ScreenshotAnnotationRegression {
 
     static func main() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
-        precondition(Keychain().isIsolated)
+        precondition(!NSApp.isActive && Keychain().isIsolated)
         checkWindowSelection()
+        checkSelectionContrast()
         checkWindowOutline()
         checkPinOpacity()
         let symbols: [ScreenshotAnnotationTool: String] = [
@@ -56,7 +57,8 @@ private enum ScreenshotAnnotationRegression {
         try await checkWallpaperPreview()
         checkOCR()
         for overlay in [true, false] { checkText(inOverlay: overlay) }
-        precondition(Keychain.systemOperationCount == 0)
+        precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
+        print("PASS isActive=false, Keychain.systemOperationCount=0")
         print("PASS screenshot icons, inspector heights, text input, re-editing, export and history in overlay and editor")
     }
 
@@ -106,11 +108,10 @@ private enum ScreenshotAnnotationRegression {
             NSGraphicsContext.current = NSGraphicsContext(cgContext: image, flipped: false)
             canvas.draw(bounds)
             NSGraphicsContext.restoreGraphicsState()
-            // The scrim reaches the contact shadow with no bright border.
+            // Two white pixels and a dark guard, all outside the snapped window.
             let row = image.data!.assumingMemoryBound(to: UInt8.self) + 320 * image.bytesPerRow
-            for x in 237...239 {
-                precondition(row[x * 4] == 0 && abs(Int(row[x * 4 + 3]) - 26) <= 1)
-            }
+            precondition(row[237 * 4] == 0 && row[237 * 4 + 3] > row[236 * 4 + 3])
+            precondition(row[238 * 4] == 255 && row[239 * 4] == 255)
             precondition(row[240 * 4 + 3] == 0 && row[241 * 4 + 3] == 0)
             canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: start))
             canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 118, y: 150)))
@@ -150,6 +151,82 @@ private enum ScreenshotAnnotationRegression {
         print("PASS own and external windows, floating and popup highlights, 120 moves per case without enumeration, click, display clipping, drag and reversal")
     }
 
+    private static func checkSelectionContrast() {
+        let bounds = CGRect(x: 0, y: 0, width: 640, height: 400)
+        let rect = CGRect(x: 120, y: 80, width: 340, height: 240)
+        let window = ScreenshotWindowCandidate(windowID: 42, ownerPID: 1, ownerName: "Editor", title: "", frame: rect)
+        let panel = HiddenPanel(contentRect: bounds, styleMask: [.borderless, .nonactivatingPanel],
+                                backing: .buffered, defer: true)
+        let modes: [ScreenshotOverlayMode] = [.standard, .captureOnly, .ocrOnly, .pinOnly, .scrollOnly]
+        for scale in [1, 2] {
+            func bitmap() -> CGContext {
+                let ctx = CGContext(data: nil, width: 640 * scale, height: 400 * scale, bitsPerComponent: 8,
+                                    bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                ctx.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+                return ctx
+            }
+            // (y, desktop, window) includes matching and opposite tones away from the grips and loupe.
+            let bands = [(120, 0, 0), (150, 32, 32), (180, 32, 255),
+                         (220, 224, 0), (250, 224, 224), (280, 255, 255)]
+            let source = bitmap()
+            func fill(_ area: CGRect, gray: Int) {
+                let value = CGFloat(gray) / 255
+                source.setFillColor(CGColor(srgbRed: value, green: value, blue: value, alpha: 1))
+                source.fill(area)
+            }
+            for (y, desktop, content) in bands {
+                let band = CGRect(x: 0, y: y - 15, width: 640, height: 30)
+                fill(band, gray: desktop)
+                fill(band.intersection(rect), gray: content)
+            }
+            let frame = CapturedDisplayFrame(displayID: 7, screenFrame: bounds, scaleFactor: CGFloat(scale),
+                                             image: source.makeImage()!, windows: [window])
+            for (theme, opacity) in [(NSAppearance.Name.aqua, 0.36), (.darkAqua, 0.52)] {
+                for mode in modes {
+                    let canvas = ScreenshotOverlayCanvasView(frame: bounds, displayFrame: frame, mode: mode, colorFormat: .hex)
+                    panel.contentView = canvas
+                    canvas.appearance = NSAppearance(named: theme)
+                    func verify() {
+                        let layer = bitmap()
+                        NSGraphicsContext.saveGraphicsState()
+                        NSGraphicsContext.current = NSGraphicsContext(cgContext: layer, flipped: false)
+                        canvas.effectiveAppearance.performAsCurrentDrawingAppearance { canvas.draw(bounds) }
+                        NSGraphicsContext.restoreGraphicsState()
+                        let result = bitmap()
+                        result.draw(frame.image, in: bounds)
+                        result.draw(layer.makeImage()!, in: bounds)
+                        for (y, desktop, content) in bands {
+                            let offset = (result.height - y * scale) * result.bytesPerRow + Int(rect.minX) * scale * 4
+                            let edge = result.data!.assumingMemoryBound(to: UInt8.self) + offset
+                            let outside = Int(edge[-4 * (scale + 2)])
+                            precondition(abs(Double(outside) - Double(desktop) * (1 - opacity)) <= 1,
+                                         "\(theme) \(mode) @\(scale)x: gray \(desktop), outside \(outside)")
+                            precondition(edge[0] == content && edge[30 * scale * 4] == content,
+                                         "Scrim inside selection at y=\(y)")
+                            for x in 1...scale { precondition(edge[-4 * x] == 255) }
+                            precondition(edge[-4 * (scale + 1)] < 80)
+                        }
+                    }
+                    let center = CGPoint(x: rect.midX, y: rect.midY)
+                    canvas.mouseMoved(with: mouseEvent(.mouseMoved, at: center))
+                    verify()
+                    canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: center))
+                    canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: center))
+                    verify()
+                    canvas.clearSelection()
+                    let end = CGPoint(x: rect.maxX, y: rect.maxY)
+                    canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: rect.origin))
+                    canvas.mouseDragged(with: mouseEvent(.leftMouseDragged, at: end))
+                    verify()
+                    canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: end))
+                    verify()
+                }
+            }
+        }
+        print("PASS 1x/2x screenshot contrast, both appearances and all modes, hover, snap, drag and resize grips")
+    }
+
     private static func checkWindowOutline() {
         let bounds = CGRect(x: 0, y: 0, width: 384, height: 236)
         let rect = CGRect(x: 82, y: 66, width: 220, height: 104)
@@ -173,6 +250,7 @@ private enum ScreenshotAnnotationRegression {
             WindowSurface.clipFrame(target.contentView!.superview!, radius: radius, circular: true)
             let canvas = ScreenshotOverlayCanvasView(frame: bounds, displayFrame: frame, mode: .standard, colorFormat: .hex)
             panel.contentView = canvas
+            canvas.appearance = NSAppearance(named: .darkAqua)
             canvas.setPreviewStateForTesting(pointer: nil, selection: nil, hoveredWindow: window)
             for snapped in [false, true] {
                 if snapped {
@@ -187,20 +265,20 @@ private enum ScreenshotAnnotationRegression {
                 NSGraphicsContext.restoreGraphicsState()
                 let bytes = layer.data!.assumingMemoryBound(to: UInt8.self)
                 func alpha(_ x: Int, _ y: Int) -> Int { Int(bytes[y * layer.bytesPerRow + x * 4 + 3]) }
-                for d in 0...110 {
+                for d in 3...110 {
                     for (x, y) in [(163 - d, 210), (604 + d, 210), (528, 131 - d), (528, 340 + d)] {
-                        precondition(abs(alpha(x, y) - 26) <= 1 && bytes[y * layer.bytesPerRow + x * 4] == 0)
+                        precondition(abs(alpha(x, y) - 133) <= 1 && bytes[y * layer.bytesPerRow + x * 4] == 0)
                     }
                 }
                 precondition(alpha(164, 210) == 0 && alpha(603, 210) == 0)
                 let inset = Int((2 * radius * (1 - sqrt(0.5))).rounded())
                 for (x, dx) in [(164, 1), (603, -1)] {
                     for (y, dy) in [(132, 1), (339, -1)] {
-                        precondition(abs(alpha(x, y) - 26) <= 1)
+                        precondition(abs(alpha(x, y) - 133) <= 1)
                         if snapped {
                             precondition(alpha(x + dx * inset, y + dy * inset) == 255)
                         } else {
-                            precondition(abs(alpha(x + dx * (inset - 2), y + dy * (inset - 2)) - 26) <= 1)
+                            precondition(abs(alpha(x + dx * (inset - 4), y + dy * (inset - 4)) - 133) <= 1)
                             precondition(alpha(x + dx * (inset + 2), y + dy * (inset + 2)) == 0)
                         }
                     }
@@ -221,7 +299,7 @@ private enum ScreenshotAnnotationRegression {
         NSGraphicsContext.current = NSGraphicsContext(cgContext: manual, flipped: false)
         canvas.draw(bounds)
         NSGraphicsContext.restoreGraphicsState()
-        precondition(abs(Int(manual.data!.assumingMemoryBound(to: UInt8.self)[3]) - 107) <= 1)
+        precondition(abs(Int(manual.data!.assumingMemoryBound(to: UInt8.self)[3]) - 133) <= 1)
         print("PASS 2x Settings and Agent outlines, uniform shadow scrim, arc handles and resize hit area")
     }
 
@@ -1692,8 +1770,8 @@ private enum ScreenshotAnnotationRegression {
         precondition(ScreenshotMenuBarScrim.barFrame(screen: screen, visible: visible) == bar)
         precondition(ScreenshotMenuBarScrim.barFrame(screen: screen, visible: screen) == nil)
 
-        for (resting, expected) in [(CGFloat(0), [CGFloat(0), 0.48, 0]),
-                                    (ScreenshotSelectionOverlaySession.scrimOpacity, [0.42, 0.48, 0.42])] {
+        for resting in [CGFloat(0), 0.36, 0.52] {
+            let expected = [resting, 0.48, resting]
             let beauty = ScreenshotBeautifySession(source: source, initialPanel: .beautify,
                                                    restingScrimOpacity: resting)
             let panel = ScreenshotMenuBarScrim(beauty: beauty)

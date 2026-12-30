@@ -150,7 +150,7 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
         let source = artwork ?? ScreenshotArtwork(image: image, viewport: viewport, document: .init())
         let resolvedReturnSource: ScreenshotEditorReturnSource = onReturnToSelection != nil ? .selection : returnSource
         let restingScrimOpacity: CGFloat = resolvedReturnSource == .selection
-            ? ScreenshotSelectionOverlaySession.scrimOpacity : 0
+            ? DSColor.Overlay.screenshotScrim(in: NSApp.effectiveAppearance).alpha : 0
         canvas = ScreenshotAnnotationCanvasView(artwork: source, inOverlay: false)
         beauty = ScreenshotBeautifySession(source: source, initialPanel: initialPanel,
                                            defaultBeautifySettings: defaultBeautifySettings, screen: screen,

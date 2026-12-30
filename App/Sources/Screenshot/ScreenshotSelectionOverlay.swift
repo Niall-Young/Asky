@@ -43,7 +43,6 @@ extension ScreenshotArtwork {
 /// smart window snapping, pixel loupe, and floating action bar work seamlessly across monitors.
 @MainActor
 final class ScreenshotSelectionOverlaySession {
-    static let scrimOpacity: CGFloat = 0.42
     private static var activeSessionCount = 0
     private static var visibleOverlaySessionCount = 0
 
@@ -1211,22 +1210,7 @@ final class ScreenshotOverlayCanvasView: NSView {
 
         let preview = previewRect
         let cutout = (selectionLocal ?? preview).flatMap { $0.width > 1 && $0.height > 1 ? $0 : nil }
-        // The outside scrim itself marks the window. A white edge would paint
-        // over the darkest pixels of its native shadow. Clip the full outline
-        // to this canvas so a display boundary does not acquire rounded corners.
-        ctx.saveGState()
-        ctx.addRect(bounds)
-        if let window = selectedWindow ?? hoveredWindow, let outline = outlines[window.windowID], cutout != nil {
-            ctx.addPath(outline.path(in: toLocalRect(window.frame)))
-            ctx.setFillColor(CGColor(gray: 0, alpha: 0.10))
-            ctx.fillPath(using: .evenOdd)
-        } else {
-            if let cutout { ctx.addRect(cutout) }
-            ctx.setFillColor(CGColor(gray: 0, alpha: ScreenshotSelectionOverlaySession.scrimOpacity))
-            ctx.fillPath(using: .evenOdd)
-            if let cutout { drawSelectionFrame(ctx: ctx, rect: cutout) }
-        }
-        ctx.restoreGState()
+        drawScrim(ctx, cutout: cutout)
 
         let showLoupe: Bool = switch dragMode {
         case .creating, .resizing: true
@@ -1249,13 +1233,36 @@ final class ScreenshotOverlayCanvasView: NSView {
         }
     }
 
-    private func drawSelectionFrame(ctx: CGContext, rect: CGRect) {
-        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.95).cgColor)
-        ctx.setLineWidth(1.5)
-        ctx.stroke(rect.insetBy(dx: 0.5, dy: 0.5))
-        ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.32).cgColor)
-        ctx.setLineWidth(1)
-        ctx.stroke(rect.insetBy(dx: -0.75, dy: -0.75))
+    private func drawScrim(_ ctx: CGContext, cutout: CGRect?) {
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        ctx.setFillColor(DSColor.Overlay.screenshotScrim(in: effectiveAppearance))
+        guard let cutout else { ctx.fill(bounds); return }
+
+        // Keep the full window path so a display seam never gains a rounded corner or stroke.
+        let path: CGPath
+        if let window = selectedWindow ?? hoveredWindow, let outline = outlines[window.windowID] {
+            path = outline.path(in: toLocalRect(window.frame))
+        } else {
+            path = CGPath(rect: cutout, transform: nil)
+        }
+        ctx.addRect(bounds)
+        ctx.addPath(path)
+        ctx.clip(using: .evenOdd)
+        ctx.fill(bounds)
+
+        // Only the outer half of each stroke survives the clip. Leave one physical
+        // pixel of dark keyline beyond the white edge, even on non-Retina displays.
+        let edge = DSBorderWidth.regular
+        let pixel = 1 / max(1, displayFrame.scaleFactor)
+        ctx.setStrokeColor(DSColor.Overlay.screenshotKeyline)
+        ctx.setLineWidth(2 * (edge + pixel))
+        ctx.addPath(path)
+        ctx.strokePath()
+        ctx.setStrokeColor(DSColor.Overlay.screenshotEdge)
+        ctx.setLineWidth(2 * edge)
+        ctx.addPath(path)
+        ctx.strokePath()
     }
 
     private func drawResizeHandles(ctx: CGContext, rect: CGRect) {
