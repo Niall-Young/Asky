@@ -13,17 +13,22 @@ struct LauncherCalendarSchedule: View {
 
     var body: some View {
         let events = form.events
+        let next = form.nextEvent(at: now)
         ScrollViewReader { proxy in
             LauncherScrollView(footerHeight: LauncherLayout.actionBarHeight, origin: "calendar-origin") {
                 LazyVStack(spacing: LauncherLayout.rowSpacing) {
-                    if let next = form.nextEvent(at: now) {
+                    if let next {
                         nextUp(next)
                     }
                     CalendarPageButton(form: form, direction: .earlier)
                     ForEach(Array(events.enumerated()), id: \.element.id) { index, event in
                         let group = section(event)
                         if index == 0 || section(events[index - 1]) != group {
-                            header(group)
+                            DSLauncherSectionHeader(
+                                title: group,
+                                isFirst: index == 0 && next == nil && !form.hasPage(.earlier),
+                                detail: group == L10n.text("今天") ? shortDate(now) : nil
+                            )
                         }
                         row(event, index: index).id(event.id)
                     }
@@ -111,20 +116,6 @@ struct LauncherCalendarSchedule: View {
         return day.formatted(.dateTime.year().month(.wide))
     }
 
-    private func header(_ title: String) -> some View {
-        HStack(spacing: 12) {
-            Text(title).foregroundStyle(ThemeColor.kTextSubtle)
-            if title == L10n.text("今天") {
-                Text(shortDate(now)).foregroundStyle(ThemeColor.kTextSubtlest)
-            }
-        }
-        .font(LauncherTypography.sectionHeader)
-        .accessibilityAddTraits(.isHeader)
-        .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
-        .padding(.bottom, 5)
-        .frame(maxWidth: .infinity, minHeight: LauncherLayout.sectionHeaderHeight, alignment: .bottomLeading)
-    }
-
     private func shortDate(_ date: Date) -> String {
         date.formatted(.dateTime.month(.abbreviated).day())
     }
@@ -154,7 +145,7 @@ struct LauncherCalendarSchedule: View {
         let color = tint(event)
         return HStack(spacing: LauncherLayout.iconSpacing) {
             Circle().fill(color.opacity(0.18)).overlay(Circle().strokeBorder(color, lineWidth: 1.5))
-                .frame(width: 22, height: 22)
+                .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
                 .accessibilityLabel(event.calendar)
             when(event).monospacedDigit().minimumScaleFactor(0.8)
                 .frame(width: 128, alignment: .leading)

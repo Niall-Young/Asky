@@ -1,4 +1,5 @@
 import AppKit
+import Contracts
 import LocalStore
 import SwiftUI
 import os
@@ -1351,6 +1352,51 @@ enum DesignSystemRegression {
         return sheet
     }
 
+    private static func launcherListGeometry(_ scheme: ColorScheme) {
+        check(LauncherLayout.inputHeight == 56 && LauncherLayout.rowHeight == 38 &&
+              LauncherLayout.rowSpacing == 0 && LauncherLayout.rowCornerRadius == 8, "Launcher bar and row")
+        check(LauncherLayout.rowIconSize == 20 && LauncherLayout.searchIconSize == 20 &&
+              LauncherLayout.iconSpacing == 10 && DSLauncherSizing.contentRailInset == 18, "Launcher rail")
+        check(DSLauncherSizing.firstSectionTopGap == 10 && DSLauncherSizing.sectionTopGap == 11 &&
+              DSLauncherSizing.sectionToFirstRowGap == 5 && DSLauncherType.section.size == 12, "Launcher sections")
+
+        // Subtract the glyph's own side bearing so the check measures the text origin.
+        func firstInk(_ image: NSBitmapImageRep) -> Int {
+            (0..<image.pixelsWide).first { x in
+                (0..<image.pixelsHigh).contains { y in (image.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.2 }
+            } ?? -1
+        }
+        let title = "APP 应用"
+        let label = bitmap(DSLabel(title).dsTextStyle(.sectionHeader, color: DSColor.Text.secondary)
+            .fixedSize(), scheme)
+        let result = SearchResult(source: .keyword, target: .init(kind: "url", identifier: "https://google.com"),
+                                  title: "Google", actions: [])
+        for width in [DSLauncherSizing.width, DSLauncherSizing.list] {
+            let row = bitmap(ResultRow(result: result, selected: false, keyword: "go", commandTag: "go",
+                                       category: .command)
+                .padding(.horizontal, LauncherLayout.listHorizontalPadding).frame(width: width), scheme)
+            let rowIconLeft = firstInk(row)
+            let right = (0..<row.pixelsWide).last { x in
+                (row.colorAt(x: x, y: row.pixelsHigh / 2)?.alphaComponent ?? 0) > 0.04
+            } ?? -1
+            check(rowIconLeft == 36 && row.pixelsWide - right - 1 == 36 && row.pixelsHigh == 76,
+                  "Launcher row edges and height at 2x \(scheme) \(width)")
+            for first in [true, false] {
+                let header = bitmap(DSLauncherSectionHeader(title: title, isFirst: first)
+                    .padding(.horizontal, LauncherLayout.listHorizontalPadding).frame(width: width), scheme)
+                let inkRows = (0..<header.pixelsHigh).filter { y in
+                    (0..<180).contains { x in (header.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.2 }
+                }
+                let bottom = header.pixelsHigh - (inkRows.last ?? -1) - 1
+                check((first ? 16...24 : 20...24).contains(inkRows.first ?? -1) && (8...12).contains(bottom),
+                      "Launcher section visible gaps at 2x \(scheme) \(width)")
+                let sectionHeaderLeft = firstInk(header) - firstInk(label)
+                check(sectionHeaderLeft == rowIconLeft && header.pixelsHigh == (first ? 54 : 56),
+                      "Launcher section at 2x \(scheme) \(width) delta=\(sectionHeaderLeft - rowIconLeft)")
+            }
+        }
+    }
+
     private static func launcher(output: URL) async throws {
         precondition(URLProtocol.registerClass(OfflineProtocol.self))
         defer { URLProtocol.unregisterClass(OfflineProtocol.self) }
@@ -1372,6 +1418,7 @@ enum DesignSystemRegression {
         samples.move(-1)
         check(samples.results.count == 1 && samples.command == 0, "Launcher alias")
         for scheme in [ColorScheme.light, .dark] {
+            launcherListGeometry(scheme)
             func alpha(_ selected: Bool, _ hovered: Bool, disabled: Bool = false) -> CGFloat {
                 let view = DSLauncherSelectionBackground(selected: selected, hovered: hovered)
                     .frame(width: 40, height: 40).disabled(disabled)

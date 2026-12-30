@@ -114,8 +114,9 @@ struct LauncherCalendarBrowser<Retry: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: LauncherLayout.iconSpacing) {
+            DSLauncherCommandBar {
                 LauncherBackButton(action: model.closeForm)
+            } input: {
                 let placeholder = L10n.text("搜索日程")
                 LauncherSearchField(text: $form.query, fontSize: LauncherLayout.inputFontSize,
                                     textColor: NSColor(ThemeColor.kText.color(for: scheme)),
@@ -124,16 +125,13 @@ struct LauncherCalendarBrowser<Retry: View>: View {
                                     backspaceOnEmpty: { form.backspaceOnEmpty(in: model) }, move: form.moveSelection,
                                     submit: { _ in model.performCalendarOperation(.open) },
                                     shortcuts: model.actionPreferences, onCreate: { form.filter.mainField = $0 })
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity)
+            } trailing: {
                 LauncherTagButton(title: form.filterTitle, isPresented: form.filter.isPresented,
                                   shortcut: model.actionPreferences.shortcut(.typeFilter).label,
                                   toggle: { form.toggleFilter(model) }, filterTitle: form.filter.filterTitle,
                                   identifier: "launcher-calendar-filter", symbol: "calendar")
                     .disabled(!enabled || form.calendars.isEmpty)
             }
-            .padding(.horizontal, GlassWindowLayout.contentInset)
-            .frame(height: LauncherLayout.inputHeight)
             .background(WindowSnapDragArea(placement: .launcher))
             .contentShape(Rectangle())
             .zIndex(1)

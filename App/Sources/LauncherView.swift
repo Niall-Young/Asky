@@ -14,7 +14,7 @@ struct LauncherBackButton: View {
         Button(action: action) {
             Image(mingCute: "chevron.left", size: LauncherLayout.searchIconSize)
                 .foregroundStyle(ThemeColor.kIconSubtle.color(for: colorScheme))
-                .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
+                .frame(width: LauncherIconTile.slotSize, height: LauncherIconTile.slotSize)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.pressScale)

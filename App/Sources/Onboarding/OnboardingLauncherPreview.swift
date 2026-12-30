@@ -51,7 +51,7 @@ struct OnboardingLauncherPreview: View {
                         .accessibilityValue(prefs.launcherHotKey.label)
                 }
             }
-            .padding(.horizontal, GlassWindowLayout.contentInset)
+            .padding(.horizontal, DSLauncherSizing.contentRailInset)
             .frame(height: LauncherLayout.inputHeight)
             VStack(spacing: LauncherLayout.rowSpacing) {
                 command("clipboard", L10n.text("剪贴板历史"), prefs.clipboardHotKey, selected: true)

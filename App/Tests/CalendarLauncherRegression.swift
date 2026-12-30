@@ -2,6 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import Contracts
 import DirectActions
+import LocalStore
 import Scheduler
 import SwiftUI
 import ToolService
@@ -19,6 +20,7 @@ private enum CalendarLauncherRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
+        precondition(app.keychain.isIsolated)
         let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
         try commands(app, model)
         await create(app)
@@ -26,6 +28,7 @@ private enum CalendarLauncherRegression {
         await paging()
         await actions(model)
         try await preview(model)
+        precondition(Keychain.systemOperationCount == 0 && !NSApp.isActive)
         print("PASS: Calendar commands, Settings, backup, validation, create, conflicts, duplicate protection, cancellation, overview, search, calendar filters, actions and schedule previews")
     }
 

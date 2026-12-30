@@ -1045,7 +1045,7 @@ enum LauncherWindowRegression {
             try require((scroll.layer?.filters ?? []).isEmpty && !scroll.layerUsesCoreImageFilters,
                         "Resting launcher scroll view must never attach Core Image filters that downscale Retina rows")
         }
-        let scrolled = try await sample(at: 40, ys: [30, 50, 74])
+        let scrolled = try await sample(at: 40, ys: [header / 2, header * 0.75, header + 10])
         if let scroll = scrollView(in: view) {
             try require((scroll.layer?.filters ?? []).isEmpty && !scroll.layerUsesCoreImageFilters,
                         "Scrolled launcher scroll view must keep the scroll view itself unfiltered at native Retina sharpness")
@@ -1068,20 +1068,20 @@ enum LauncherWindowRegression {
 
         // White content fills the header band at this offset: the fade must ease in
         // smoothly across the full header height instead of disappearing into a tiny sliver.
-        let ys = stride(from: 4.0, through: 76.0, by: 4.0).map { CGFloat($0) }
-        let profile = try await sample(at: 64, ys: ys)
+        let ys = (1...19).map { CGFloat($0) * header / 16 }
+        let profile = try await sample(at: header, ys: ys)
         let band = Array(zip(ys, profile)).filter { $0.0 <= header }
         try require(band.first!.1 < 0.02,
                     "Content right at the top window rim must stay clear: \(profile)")
-        try require((0.15...0.42).contains(band.first(where: { $0.0 == 32 })?.1 ?? 0),
+        try require((0.15...0.42).contains(band.first(where: { $0.0 == header / 2 })?.1 ?? 0),
                     "Content behind the search bar center must stay softly visible like Raycast: \(profile)")
-        try require((0.40...0.68).contains(band.first(where: { $0.0 == 44 })?.1 ?? 0),
+        try require((0.40...0.68).contains(band.first(where: { $0.0 == header * 11 / 16 })?.1 ?? 0),
                     "Content across the lower half of the search bar must show a generous gradual peek: \(profile)")
         try require(zip(band, band.dropFirst()).allSatisfy { $0.1 <= $1.1 + 0.005 },
                     "Header fade must increase monotonically toward the header's lower edge: \(profile)")
         let maxStep = zip(band, band.dropFirst()).map { abs($1.1 - $0.1) }.max() ?? 1
         try require(maxStep < 0.16,
-                    "Header fade must ease in without an abrupt opacity step (max 4 pt step \(maxStep)): \(profile)")
+                    "Header fade must ease in without an abrupt opacity step (max 1/16 header step \(maxStep)): \(profile)")
         try require(profile.last! > 0.95, "Content below the header must stay opaque: \(profile)")
 
         let height = LauncherLayout.expandedHeight
@@ -1357,11 +1357,9 @@ enum LauncherWindowRegression {
                 let result = try render(ResultRow(result: row, selected: false, keyword: nil).frame(width: 300))
                 let center = Int(LauncherLayout.rowHorizontalPadding + LauncherLayout.rowIconSize / 2)
                 let rowBounds = ink(result, center: center)
-                // A 21 pt tile centered on a whole point straddles pixels at 1x.
-                let tolerance = scale == 1 ? 1 : 0
                 try require(rowBounds.count == 2 && rowBounds.allSatisfy {
-                    abs($0.count - 21 * scale) <= tolerance && abs($0.lowerBound + $0.upperBound) <= tolerance
-                }, "Expected centered 21 pt \(name) in result row at \(scale)x, got \(rowBounds)")
+                    $0 == (-10 * scale)..<(10 * scale)
+                }, "Expected centered 20 pt \(name) in result row at \(scale)x, got \(rowBounds)")
             }
         }
         for rect in [CGRect(x: 0, y: 0, width: 64, height: 64), CGRect(x: 6, y: 16, width: 40, height: 40)] {

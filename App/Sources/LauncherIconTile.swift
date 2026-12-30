@@ -3,8 +3,7 @@ import SwiftUI
 /// Shared visible tile geometry for supplied artwork and built-in tool icons.
 enum LauncherIconTile {
     static let size: CGFloat = 20
-    static let resultSize: CGFloat = 21
-    static let logoCanvas: CGFloat = 22
+    static let slotSize: CGFloat = 24
     static let cornerRadius: CGFloat = 5
     static let toolCornerRadius = cornerRadius
 }

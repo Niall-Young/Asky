@@ -7,7 +7,7 @@ struct DSLauncherSelectionBackground: View {
     @Environment(\.isEnabled) private var enabled
 
     var body: some View {
-        RoundedRectangle(cornerRadius: DSRadius.launcherRow, style: .circular)
+        DSRadius.shape(DSRadius.launcherRow)
             .fill(DSColor.Launcher.row(selected: selected, hovered: hovered, enabled: enabled))
             .allowsHitTesting(false)
     }
@@ -24,7 +24,7 @@ struct DSLauncherCommandBar<Leading: View, Trailing: View>: View {
             input.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity)
             trailing
         }
-        .padding(.horizontal, DSSpacing.lg)
+        .padding(.horizontal, DSLauncherSizing.contentRailInset)
         .frame(height: DSLauncherSizing.search)
         .contentShape(Rectangle()).dsMetrics()
     }
@@ -32,15 +32,23 @@ struct DSLauncherCommandBar<Leading: View, Trailing: View>: View {
 
 struct DSLauncherSectionHeader: View {
     let title: String
+    var isFirst = true
+    var detail: String?
 
     var body: some View {
-        DSLabel(title).launcherText(.section)
-            .lineLimit(1).truncationMode(.middle).accessibilityAddTraits(.isHeader)
-            .foregroundStyle(DSColor.Text.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, DSSpacing.sm)
-            .padding(.top, DSSpacing.accessoryGap).padding(.bottom, DSSpacing.xs)
-            .frame(height: DSLauncherSizing.section, alignment: .bottom).dsMetrics()
+        let top = isFirst ? DSLauncherSizing.firstSectionTopGap : DSLauncherSizing.sectionTopGap
+        HStack(spacing: DSSpacing.md) {
+            DSLabel(title).dsTextStyle(DSLauncherSizing.sectionType, color: DSColor.Text.secondary)
+            if let detail {
+                DSLabel(detail).dsTextStyle(DSLauncherSizing.sectionType, color: DSColor.Text.tertiary)
+            }
+        }
+        .lineLimit(1).truncationMode(.middle).accessibilityAddTraits(.isHeader)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, DSLauncherSizing.rowInnerHorizontalPadding)
+        .padding(.top, top - DSLauncherSizing.sectionHalfLeading)
+        .padding(.bottom, DSLauncherSizing.sectionToFirstRowGap - DSLauncherSizing.sectionHalfLeading)
+        .dsMetrics()
     }
 }
 
@@ -60,7 +68,7 @@ struct DSLauncherAlias: View {
 
     var body: some View {
         DSLabel(text).font(DSLauncherType.tag.font).foregroundStyle(DSColor.Text.secondary)
-            .padding(.horizontal, DSSpacing.keyInset)
+            .padding(.horizontal, DSLauncherSizing.aliasInset)
             .launcherMicroLabel(height: DSLauncherSizing.compactKey)
             .background(emphasized ? DSColor.Launcher.selectedAlias : DSColor.Launcher.alias,
                         in: DSRadius.shape(DSRadius.sm))
@@ -76,7 +84,7 @@ struct DSLauncherCommandRow<Content: View>: View {
 
     var body: some View {
         content
-            .padding(.horizontal, DSSpacing.sm)
+            .padding(.horizontal, DSLauncherSizing.rowInnerHorizontalPadding)
             .frame(height: height)
             .background { DSLauncherSelectionBackground(selected: selected, hovered: hovered) }
             .dsMetrics()
@@ -87,7 +95,7 @@ struct DSLauncherCommandList<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        LazyVStack(spacing: DSSpacing.none) { content }
+        LazyVStack(spacing: DSLauncherSizing.rowSpacing) { content }
     }
 }
 

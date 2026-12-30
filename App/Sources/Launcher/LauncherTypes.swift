@@ -195,7 +195,7 @@ enum LauncherLayout {
     static let secondaryHeaderHeight: CGFloat = 52
     static let toolbarWidth = WindowMetrics.launcherWidth
     static let iconSpacing = DSLauncherSizing.iconGap
-    static let searchIconSize: CGFloat = 22
+    static let searchIconSize = DSLauncherSizing.icon
     static let shellCornerRadius = DSRadius.launcherWindow
     // Compact, single-line results with balanced hierarchy for title, inline metadata and command tags.
     static let answerCardHeight = DSLauncherSizing.answer
@@ -209,14 +209,14 @@ enum LauncherLayout {
     }
 
     static let sectionHeaderHeight = DSLauncherSizing.section
-    static let rowSpacing: CGFloat = 0
-    static let listHorizontalPadding = GlassWindowLayout.edgeInset
+    static let rowSpacing = DSLauncherSizing.rowSpacing
+    static let listHorizontalPadding = DSLauncherSizing.rowHighlightOuterInset
     static let actionBarHeight = DSLauncherSizing.footer
     static let searchableActionsMenuWidth: CGFloat = 350
     static let searchableActionsMenuMaxHeight: CGFloat = 280
     static let listTopPadding = GlassWindowLayout.edgeInset
     static let listBottomPadding = GlassWindowLayout.edgeInset
-    static let rowHorizontalPadding = GlassWindowLayout.contentInset - listHorizontalPadding
+    static let rowHorizontalPadding = DSLauncherSizing.rowInnerHorizontalPadding
     static let rowCornerRadius = DSRadius.launcherRow
 }
 

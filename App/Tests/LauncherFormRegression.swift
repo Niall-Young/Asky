@@ -32,8 +32,10 @@ private enum LauncherFormRegression {
             LauncherSearchField(text: .constant(""), fontSize: LauncherLayout.inputFontSize, textColor: .labelColor,
                                 placeholder: "", backspaceOnEmpty: { false }, move: { _ in }, submit: { _ in },
                                 automaticallyFocus: false)
-        } trailing: { EmptyView() }) == 64)
-        precondition(height(DSLauncherCommandRow(selected: true, hovered: true) { Text("Command") }) == 40)
+        } trailing: { EmptyView() }) == 56)
+        precondition(height(DSLauncherCommandRow(selected: true, hovered: true) { Text("Command") }) == 38)
+        precondition(height(DSLauncherSectionHeader(title: "APP 应用")) == 27)
+        precondition(height(DSLauncherSectionHeader(title: "文件文档", isFirst: false)) == 28)
         precondition(height(DSLauncherFooter(primary: nil, secondary: .none, shortcut: "", perform: { _ in })) == 56)
         precondition(height(LauncherSelectLabel(title: "Group", image: nil, focused: true, expanded: false)) == 32)
         precondition(DSBorderWidth.field(.launcher, focused: false) == 1 &&

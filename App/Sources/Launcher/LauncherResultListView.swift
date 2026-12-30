@@ -112,10 +112,6 @@ struct LauncherResultListView: View {
         }
     }
 
-    private func sectionHeader(_ title: String) -> some View {
-        DSLauncherSectionHeader(title: title)
-    }
-
     private var splitBody: some View {
         let showsRecent = model.filter == .files && model.folderScope == nil
             && model.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -127,11 +123,11 @@ struct LauncherResultListView: View {
             ScrollViewReader { proxy in
                 LauncherScrollView(footerHeight: footerHeight, origin: "launcher-results-origin") {
                     DSLauncherCommandList {
-                        if let header { sectionHeader(header) }
+                        if let header { DSLauncherSectionHeader(title: header) }
                         ForEach(Array(results.enumerated()), id: \.element.id) { i, r in
                             if let initial = r.contact?.browseSection,
                                i == 0 || results[i - 1].contact?.browseSection != initial {
-                                sectionHeader(initial)
+                                DSLauncherSectionHeader(title: initial, isFirst: i == 0 && header == nil)
                             }
                             ResultRow(
                                 result: r,
@@ -220,6 +216,7 @@ struct LauncherResultListView: View {
         let lastRowID = rows.last?.id
         let isRootEmptyQuery = !model.hasScope && model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let showsPendingHeader = isRootEmptyQuery && !model.app.confirmations.queue.isEmpty
+        let firstHeaderID = showsPendingHeader || model.visibleNowPlaying != nil ? nil : rows.first?.id
         let startsWithHeader: Bool = if case .header = rows.first { true } else { false }
         let topPadding: CGFloat = (showsPendingHeader || startsWithHeader) ? 0 : LauncherLayout.listTopPadding
         ScrollViewReader { proxy in
@@ -238,7 +235,7 @@ struct LauncherResultListView: View {
                     ForEach(rows) { row in
                         switch row {
                         case .header(_, let title):
-                            sectionHeader(title)
+                            DSLauncherSectionHeader(title: title, isFirst: row.id == firstHeaderID)
                         case .result(let i, let r):
                             Group {
                                 if i == 0, model.hasAnswerCard {

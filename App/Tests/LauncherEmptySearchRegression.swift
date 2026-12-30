@@ -375,7 +375,7 @@ private enum LauncherEmptySearchRegression {
         guard let field = searchField else { throw CocoaError(.coderValueNotFound) }
         // A scoped query starts in the same column as result titles.
         let iconX = LauncherLayout.listHorizontalPadding + LauncherLayout.rowHorizontalPadding
-        try require(iconX == 16 && LauncherLayout.listHorizontalPadding == 8)
+        try require(iconX == 18 && LauncherLayout.listHorizontalPadding == 8)
         let titleX = iconX + LauncherLayout.rowIconSize + LauncherLayout.iconSpacing
         func textOrigin(_ field: NSTextField) -> CGFloat {
             // AppKit extends the field frame beyond its alignment rectangle.
