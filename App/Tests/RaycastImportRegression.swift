@@ -9,7 +9,7 @@ extension SettingsInteractionRegression {
     static func raycastImport(_ home: URL) async throws {
         var pages = [NSBitmapImageRep]()
         var sheets = [NSBitmapImageRep]()
-        let archive = home.appending(path: "Raycast.rayconfig")
+        let archive = home.appending(path: RaycastFixture.fileName)
         try RaycastFixture.archive().write(to: archive)
         defer { SettingsFileSelectionFixture.url = nil }
 
@@ -97,6 +97,7 @@ extension SettingsInteractionRegression {
                 }
                 throw Failure("Unlock timeout")
             }
+            guard app.settingsToast.current == nil else { throw Failure("Unexpected password toast") }
             let size = overlay.card.bounds.size
             sheets.append(try captureSheet())
             if style == "light" {
@@ -106,7 +107,9 @@ extension SettingsInteractionRegression {
                     try confirm()
                     try await waitForUnlock { app.settingsToast.presentationCount > count }
                     try await pause(120)
-                    guard app.settingsToast.current?.kind == .error, overlay.card.bounds.size == size,
+                    let expected = password == "short" ? L10n.text("密码至少需要 8 个字符") : L10n.text("密码错误或文件已损坏")
+                    guard app.settingsToast.current?.kind == .error, app.settingsToast.current?.message == expected,
+                          overlay.card.bounds.size == size,
                           field.window != nil, root.subviews.last !== overlay else { throw Failure("Password error layout") }
                 }
             }
@@ -136,6 +139,7 @@ extension SettingsInteractionRegression {
             guard let prefs = reopened.codableSetting(SettingsPreferences.key, as: SettingsPreferences.self),
                   snippets.count == 3, snippets.contains(where: { $0.keyword == ";sig" && $0.content.contains("{uuid}") }),
                   snippets.contains(where: { $0.name == "Today" && $0.content == "{date} {time} {datetime}" }),
+                  prefs.quicklinks.last?.applicationPath == calculator,
                   prefs.quicklinks.first?.template == "https://example.org/?q={query}",
                   prefs.quicklinks.first?.keyword == "rql", prefs.quicklinks.first?.applicationPath?.hasSuffix("Safari.app") == true,
                   prefs.aliases.contains(where: { $0.alias == "rcalc" && $0.target == calculator }),
@@ -143,16 +147,97 @@ extension SettingsInteractionRegression {
                   prefs.applicationHotKey(forPath: calculator)?.modifiers == UInt32(controlKey | optionKey | shiftKey | cmdKey),
                   prefs.windowCommandAliases["left-half"] == "rleft", prefs.windowCommandHotKeys["left-half"]?.code == 123,
                   prefs.commandKeywords[PanelCommand.snippets.id] == "rsn", prefs.snippetsHotKey?.code == 1,
-                  style == "light" ? clips.first?.pinned == true && clips.first?.text == "Sample clip" : clips.isEmpty
+                  style == "light" ? clips.first?.pinned == true && clips.first?.text == "Sample clip"
+                    && clips.first?.createdAt == (try? Date("2026-12-30T01:29:53Z", strategy: .iso8601))
+                    && clips.last?.text == "https://example.org/" : clips.isEmpty
             else { throw Failure("Persisted Raycast assets") }
             print("PASS Raycast \(style) search, password, selection, reopened stores")
-            if style == "dark" { try await raycastFailures(app, root) }
+            if style == "dark" {
+                try await raycastFailures(app, root)
+                try await raycastLargeExport(app, root)
+            }
         }
         if let folder = ProcessInfo.processInfo.environment["ASKY_RAYCAST_IMAGES"] {
             let directory = URL(filePath: folder)
             try stackRaycast(pages, to: directory.appending(path: "backup-page-raycast-row-light-dark@2x.png"))
             try stackRaycast(sheets, to: directory.appending(path: "raycast-password-and-preview-sheets-light-dark@2x.png"))
         }
+    }
+
+    private static func raycastLargeExport(_ app: AppModel, _ root: NSView) async throws {
+        let folder = app.store.root
+        let file = folder.appending(path: RaycastFixture.fileName)
+        let filter = BackupFileFilter.shared
+        guard filter.panel(root, shouldEnable: file), filter.panel(root, shouldEnable: folder.appending(path: "A.JSON")),
+              !filter.panel(root, shouldEnable: folder.appending(path: "A.txt")) else { throw Failure("File filter") }
+        let header = RaycastFixture.gzip(#"{"schemaVersion":3}"#)
+        let body = RaycastFixture.gzip("{}")
+        let errors: [(Data, String)] = [
+            (try RaycastFixture.archive(version: 4), L10n.format("暂不支持 Raycast 导出版本 %d", 4)),
+            (RaycastFixture.container(RaycastFixture.gzip(#"{"version":2,"encryption":{}}"#), body: body),
+             L10n.text("Raycast 文件头无效或缺少加密信息")),
+            (RaycastFixture.container(Data([0]), body: body), L10n.text("无法解压 Raycast 文件头")),
+            (RaycastFixture.container(header, body: Data([0])), L10n.text("无法解压 Raycast 数据")),
+            (RaycastFixture.gzip("{"), L10n.text("Raycast 配置的 JSON 格式无效"))
+        ]
+        SettingsFileSelectionFixture.url = file
+        for (data, message) in errors {
+            try data.write(to: file)
+            let count = app.settingsToast.presentationCount
+            try await click("backup-import-raycast", root)
+            try await wait("Archive error") { app.settingsToast.presentationCount > count }
+            guard app.settingsToast.current?.message == message, views(SettingsDialogOverlay.self, root).isEmpty else {
+                throw Failure("Expected " + message)
+            }
+            app.settingsToast.dismiss()
+        }
+        let large = RaycastFixture.largeJSON()
+        try RaycastFixture.gzip(large).write(to: file)
+        try await click("backup-import-raycast", root)
+        try await wait("Large Classic preview") { element("backup-section-snippets", root) != nil }
+        guard views(NSSecureTextField.self, root).isEmpty else { throw Failure("Classic password prompt") }
+        try await click("settings-dialog-close", root)
+        try await wait("Close large preview") { views(SettingsDialogOverlay.self, root).isEmpty }
+
+        let assets = try await Task.detached {
+            try writeLargeArchive(large, to: file)
+            guard case .locked(let archive) = try BackupImportFile.read(file, raycastOnly: true),
+                  case .assets(let assets) = try await PendingRaycast(archive).unlock(RaycastFixture.password)
+            else { throw Failure("Large encrypted archive") }
+            return assets
+        }.value
+        guard assets.readCounts[.commands] == 2_505, assets.commands.count == 3,
+              assets.commands.first(where: { $0.target == .windowCommand(.leftHalf) })?.shortcut?.code == 123,
+              assets.snippets.count == 2_000, assets.links.count == 2, assets.clips.count == 5_000,
+              assets.clips.first?.pinned == true, assets.clips.last?.text == "clip4",
+              assets.summary(.clipboard) == L10n.format("已读取 %d 条，可导入 %d 条，跳过 %d 条", 5_005, 5_000, 5)
+        else { throw Failure("Large archive limits or command merge") }
+        let result = try ConfigurationBackupService.applyRaycast(assets, mode: .merge, into: app, selection: [.snippets, .clipboard])
+        let reopened = try LocalStore(root: folder)
+        guard SnippetStore(reopened).all().count == 2_000, result.skipped >= 9,
+              ClipboardStore(reopened).recent(limit: 5_001).count == 5_000 else { throw Failure("Large merge") }
+
+        let windowRows = WindowTilingCommandID.allCases.map {
+            ["id": "c:r:window-management::-::" + $0.rawValue, "alias": "w" + $0.rawValue]
+        }
+        let emoji = ["id": "c:r:emoji::-::searchEmoji", "alias": "remoji", "hotkey": "⌃⌥⇧⌘E"]
+        let json = try JSONSerialization.data(withJSONObject: ["commands": windowRows + [emoji]])
+        let mapped = try RaycastImport(RaycastPayload(json: json))
+        guard mapped.commands.count == windowRows.count + 1,
+              mapped.commands.last?.target == .applicationHotKey("/System/Library/Input Methods/CharacterPalette.app"),
+              mapped.commands.last?.shortcut?.code == UInt32(kVK_ANSI_E) else { throw Failure("Window or emoji mapping") }
+        print("PASS large Raycast preview, merged bindings, limits, timestamps, persisted snippets and clipboard")
+    }
+
+    nonisolated private static func writeLargeArchive(_ json: String, to file: URL) throws {
+        // Incompressible synthetic image data keeps the archive close to 7.8 MB on disk.
+        var image = Data(count: 7_600_000)
+        image.withUnsafeMutableBytes { arc4random_buf($0.baseAddress!, $0.count) }
+        let payload = json.replacingOccurrences(of: "missing.png", with: image.base64EncodedString(),
+                                                range: json.range(of: "missing.png"))
+        let archive = try RaycastFixture.archive(payload: payload)
+        guard (7_500_000...8_500_000).contains(archive.count) else { throw Failure("Unexpected archive size") }
+        try archive.write(to: file)
     }
 
     private static func raycastFailures(_ app: AppModel, _ root: NSView) async throws {
@@ -188,6 +273,18 @@ extension SettingsInteractionRegression {
               app.preferences.windowCommandHotKeys["right-half"] == nil, app.preferences.windowCommandAliases["right-half"] == nil,
               app.preferences.windowCommandHotKeys["center"] == nil, app.preferences.windowCommandAliases["center"] == "centerme"
         else { throw Failure("Conflict handling") }
+        let big = String(repeating: "X", count: ClipboardMonitor.maxTextBytes + 1)
+        let duplicate = try JSONSerialization.data(withJSONObject: [
+            "snippets": Array(repeating: ["name": "Keep", "text": "Keep"], count: 2_501),
+            "quicklinks": Array(repeating: ["name": "Keep", "url": "https://example.org"], count: 2_501),
+            "clipboardHistory": [["text": big], ["text": "Same", "createdAt": 100, "pinned": true],
+                                 ["text": "Same", "createdAt": 200], ["text": "Other", "createdAt": 300]]
+        ] as [String: Any])
+        let deduplicated = try RaycastImport(RaycastPayload(json: duplicate))
+        guard deduplicated.snippets.count == 1, deduplicated.links.count == 1,
+              deduplicated.clips.count == 2, deduplicated.clips.first?.pinned == true,
+              deduplicated.clips.first?.createdAt == Date(timeIntervalSince1970: 200)
+        else { throw Failure("Duplicate or oversized items") }
         let commands = try RaycastImport(RaycastPayload(json: Data(#"""
         {"settings":{"aliases":{"Clipboard History":"rcb","Search Quicklinks":"rqlist","Search Files":"rfiles",
                     "Calculator":"rmath","Notes":"rnotes","Almost Maximize":"ralmost","Top Right":"rtr"},

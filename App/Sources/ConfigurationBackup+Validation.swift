@@ -5,7 +5,7 @@ import ToolService
 import DirectActions
 
 extension ConfigurationBackupCodec {
-    private static let maxCollectionCount = 2_000
+    static let maxCollectionCount = 2_000
 
     static func validateCollectionCount(_ count: Int, field: String) throws {
         guard count <= maxCollectionCount else {

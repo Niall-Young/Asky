@@ -22,7 +22,14 @@ import Testing
         let json = try archive.unlock(password: RaycastFixture.password)
         #expect(json == Data(RaycastFixture.json.utf8))
         let data = try RaycastPayload(json: json)
+        #expect(archive.requiresPassword)
         #expect(data.snippets.count == 2)
+        #expect(data.snippets.last?.keyword == "")
+        #expect(data.links.last?.link.template == "https://example.org/{query}")
+        #expect(data.links.last?.application == "/System/Applications/Calculator.app")
+        #expect(data.clipCount == 3)
+        #expect(data.clips.map(\.text) == ["Sample clip", "https://example.org/"])
+        #expect(data.clips.last?.created != nil)
         #expect(data.links.first?.link.supportsQuery == true)
         #expect(data.links.first?.application == "com.apple.Safari")
         #expect(data.clips.first?.pinned == true)
@@ -35,17 +42,87 @@ import Testing
 
     @Test func corruptOrEmpty() throws {
         let archive = try RaycastFixture.archive()
-        for data in [Data(), archive.prefix(11), archive.prefix(29), Data("RAYCFG2\n".utf8) + archive.dropFirst(8),
-                     archive.prefix(8) + Data(repeating: 255, count: 4) + archive.dropFirst(12),
-                     try RaycastFixture.archive(version: 4)] {
+        for data in [Data(), Data("RAYCFG2\n".utf8) + archive.dropFirst(8)] {
             #expect(throws: RaycastArchive.Failure.malformed) { try RaycastArchive(data) }
         }
+        for data in [archive.prefix(11), archive.prefix(29), archive.prefix(8) + Data(repeating: 255, count: 4) + archive.dropFirst(12)] {
+            #expect(throws: RaycastArchive.Failure.invalidHeader) { try RaycastArchive(data) }
+        }
+        #expect(throws: RaycastArchive.Failure.unsupportedVersion(4)) { try RaycastArchive(RaycastFixture.archive(version: 4)) }
+        for fields in [#""iv":"101112131415161718191a1b1c1d1e1f""#, #""encryption":null"#,
+                       #""encryption":{"iv":"101112131415161718191a1b1c1d1e1f"},"salt":"000102030405060708090a0b0c0d0e0f""#,
+                       #""encryption":{"iv":"101112131415161718191a1b1c1d1e1g","salt":"000102030405060708090a0b0c0d0e0f"}"#] {
+            let header = RaycastFixture.gzip(#"{"version":2,\#(fields)}"#)
+            let bad = RaycastFixture.container(header, body: RaycastFixture.gzip("{}"))
+            #expect(throws: RaycastArchive.Failure.invalidHeader) { try RaycastArchive(bad) }
+        }
+        #expect(throws: RaycastArchive.Failure.headerCompression) {
+            try RaycastArchive(RaycastFixture.container(Data([0]), body: Data([1])))
+        }
+        #expect(throws: RaycastArchive.Failure.invalidJSON) { try RaycastPayload(json: Data("{".utf8)) }
         #expect(throws: RaycastArchive.Failure.tooLarge) {
             try RaycastArchive.inflateGzip(RaycastFixture.gzip(String(repeating: "a", count: 50000)), limit: 49999)
         }
-        #expect(throws: RaycastArchive.Failure.malformed) {
+        #expect(throws: RaycastArchive.Failure.payloadCompression) {
             try RaycastArchive(RaycastFixture.archive(payload: "")).unlock(password: RaycastFixture.password)
         }
+    }
+
+    @Test func classicAndFlatHeaders() throws {
+        let expected = Data(RaycastFixture.json.utf8)
+        let flat = try RaycastArchive(RaycastFixture.archive(version: 2, flat: true))
+        #expect(try flat.unlock(password: RaycastFixture.password) == expected)
+        let classic = try RaycastArchive(RaycastFixture.classic())
+        #expect(classic.requiresPassword)
+        #expect(throws: RaycastArchive.Failure.authentication) { try classic.unlock(password: "incorrect") }
+        #expect(try classic.unlock(password: RaycastFixture.password) == expected)
+        for data in [RaycastFixture.gzip(RaycastFixture.json), expected] {
+            let plain = try RaycastArchive(data)
+            #expect(!plain.requiresPassword)
+            #expect(try plain.unlock() == expected)
+        }
+    }
+
+    @Test func multiMemberGzip() throws {
+        let gzip = RaycastFixture.gzip
+        let header = gzip(#"{"version":"#) + gzip("1}")
+        let body = gzip("{") + gzip("") + gzip("}")
+        let archive = try RaycastArchive(RaycastFixture.container(header, body: body))
+        #expect(!archive.requiresPassword)
+        #expect(try archive.unlock() == Data("{}".utf8))
+        #expect(throws: RaycastArchive.Failure.tooLarge) { try RaycastArchive.inflateGzip(body, limit: 1) }
+        for tail in [Data([1]), Data([31, 139]), gzip("x").dropLast()] {
+            #expect(throws: RaycastArchive.Failure.payloadCompression) { try RaycastArchive(body + tail).unlock() }
+        }
+    }
+
+    @Test func largeExport() throws {
+        let archive = try RaycastArchive(RaycastFixture.archive(payload: RaycastFixture.largeJSON()))
+        let data = try RaycastPayload(json: archive.unlock(password: RaycastFixture.password))
+        #expect(data.snippetCount == 2_004)
+        #expect(data.linkCount == 2)
+        #expect(data.bindingCount == 2_505)
+        #expect(data.clipCount == 5_005)
+        #expect(data.clips.first?.created == Date(timeIntervalSince1970: 1700000000))
+    }
+
+    @Test func legacyPackagesAndRepresentations() throws {
+        let json = #"""
+        {"builtin_package_snippets":{"snippets":[{"name":"abc","text":"123","alias":"xyz"}]},
+         "builtin_package_quicklinks":{"quicklinks":[{"name":"abc","url":"https://example.org","openWith":"browser"}]},
+         "openWithPlatforms":{"browser":[{"platform":"windows","path":"browser.exe"},{"platform":"macOS","bundleId":"com.apple.Safari"}]},
+         "clipboardHistory":[null,{"createdAt":1700000000,"items":[{"representations":[{"contentType":"url","data":"https://example.org"}]}]},
+                             {"representations":[{"type":"text/plain","value":"Legacy"}]}],
+         "settings":{"general":{"keyboard":{"custom":{"commands":[{"id":"leftHalf","alias":"left"}]}}}},
+         "builtin_package_rootSearch":{"commands":[{"commandId":"a::=::~/Applications/Test.app","hotkey":"⌘T"}]}}
+        """#
+        let payload = try RaycastPayload(json: Data(json.utf8))
+        #expect(payload.snippets.first?.keyword == "xyz")
+        #expect(payload.links.first?.application == "com.apple.Safari")
+        #expect(payload.clips.map(\.text) == ["https://example.org", "Legacy"])
+        #expect(payload.clips.first?.created == Date(timeIntervalSince1970: 1700000000))
+        #expect(payload.bindings.first?.alias == "left")
+        #expect(payload.bindings.last?.key == "⌘T")
     }
 
     @Test func standaloneJSON() throws {

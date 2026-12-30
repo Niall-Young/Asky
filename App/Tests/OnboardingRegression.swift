@@ -390,7 +390,7 @@ extension SettingsInteractionRegression {
 
     private static func onboardingImport(_ app: AppModel, _ root: NSView, _ name: String) async throws {
         let folder = app.store.root
-        let archive = folder.appending(path: "Raycast.rayconfig")
+        let archive = folder.appending(path: RaycastFixture.fileName)
         try RaycastFixture.archive().write(to: archive)
         let toast = app.settingsToast
         func select(_ url: URL) async throws {
@@ -443,6 +443,13 @@ extension SettingsInteractionRegression {
             toast.dismiss()
         }
         let baseline = app.preferences
+        let plain = folder.appending(path: "Unencrypted.rayconfig")
+        try RaycastFixture.container(RaycastFixture.gzip(#"{"schemaVersion":3}"#),
+                                     body: RaycastFixture.gzip(RaycastFixture.json)).write(to: plain)
+        try await select(plain)
+        try await wait("Unencrypted preview") { element("backup-section-snippets", root) != nil }
+        guard views(NSSecureTextField.self, root).isEmpty, toast.current == nil else { throw Failure("Unexpected unlock") }
+        try await cancel()
         try await select(archive)
         try await pause(200)
         try await onboardingCapture(root, name + "-6")
