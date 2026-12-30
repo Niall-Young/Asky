@@ -171,6 +171,15 @@ final class LauncherPanel: NSPanel {
         LauncherPresentationTrace.record("became-key", panel: self)
         onKeyChange(true)
     }
+    func containsFormPopover(_ screenPoint: NSPoint) -> Bool {
+        childWindows?.contains { $0 is FormPopoverPanel && !$0.ignoresMouseEvents && $0.frame.contains(screenPoint) } == true
+    }
+
+    override func orderOut(_ sender: Any?) {
+        childWindows?.compactMap { $0 as? FormPopoverPanel }.forEach { $0.invalidate() }
+        super.orderOut(sender)
+    }
+
     override func resignKey() {
         super.resignKey()
         onKeyChange(false)
@@ -1009,6 +1018,7 @@ final class LauncherController {
                 || self.clipboard.isConfirmingClearAllDialog
                 || AppDialogPresenter.shared.isPresenting(in: self.panel) { return true }
             if ContentPreviewWindow.quick.contains(point, from: self.panel) { return true }
+            if self.panel.containsFormPopover(point) { return true }
             let surfaces = [self.panel]
             return surfaces.contains { $0.isVisible && !$0.ignoresMouseEvents && $0.alphaValue > 0 && $0.frame.contains(point) }
         }, dismiss: { [weak self] in

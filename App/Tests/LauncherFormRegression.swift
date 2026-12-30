@@ -24,9 +24,35 @@ private enum LauncherFormRegression {
         NSApp.run()
     }
 
+    static func checkLauncherMetrics() {
+        func height(_ view: some View) -> CGFloat {
+            NSHostingView(rootView: view.frame(width: 750).fixedSize(horizontal: false, vertical: true)).fittingSize.height
+        }
+        precondition(height(DSLauncherCommandBar { DSLauncherMark() } input: {
+            LauncherSearchField(text: .constant(""), fontSize: LauncherLayout.inputFontSize, textColor: .labelColor,
+                                placeholder: "", backspaceOnEmpty: { false }, move: { _ in }, submit: { _ in },
+                                automaticallyFocus: false)
+        } trailing: { EmptyView() }) == 64)
+        precondition(height(DSLauncherCommandRow(selected: true, hovered: true) { Text("Command") }) == 40)
+        precondition(height(DSLauncherFooter(primary: nil, secondary: .none, shortcut: "", perform: { _ in })) == 56)
+        precondition(height(LauncherSelectLabel(title: "Group", image: nil, focused: true, expanded: false)) == 32)
+        precondition(DSBorderWidth.field(.launcher, focused: false) == 1 &&
+                     DSBorderWidth.field(.launcher, focused: true) == 1.5)
+        for scheme in [ColorScheme.light, .dark] {
+            let renderer = ImageRenderer(content: DSLauncherSelectionBackground(selected: true, hovered: true)
+                .frame(width: 40, height: 40).environment(\.colorScheme, scheme))
+            let sample = NSBitmapImageRep(cgImage: renderer.cgImage!).colorAt(x: 20, y: 20)!.usingColorSpace(.sRGB)!
+            var environment = EnvironmentValues()
+            environment.colorScheme = scheme
+            let color = DSColor.Launcher.row(selected: true, hovered: true, enabled: true).resolve(in: environment)
+            precondition(abs(sample.alphaComponent - 0.10) < 0.01 &&
+                         abs(color.red - color.blue) < 0.02, "Selection \(scheme) \(sample) resolved \(color)")
+        }
+    }
+
     static func checkLabelAlignment() async throws {
         for launcher in [true, false] {
-            let heights: [CGFloat] = [22, launcher ? 34 : 32, 100]
+            let heights: [CGFloat] = [22, 32, 100]
             var centers: [CGFloat: CGFloat] = [:]
             var tops: [CGFloat: CGFloat] = [:]
             let rows = ForEach(heights, id: \.self) { height in
@@ -50,7 +76,7 @@ private enum LauncherFormRegression {
             precondition(!panel.isVisible && !NSApp.isActive)
             for height in heights {
                 guard let center = centers[height], let top = tops[height] else { throw CocoaError(.coderValueNotFound) }
-                let expected = min(height, launcher ? 34 : 32) / 2
+                let expected = min(height, 32) / 2
                 precondition(abs(center - top - expected) <= 1, "Label should align with the first input line")
             }
         }
@@ -88,10 +114,105 @@ private enum LauncherFormRegression {
         precondition(values["destination"] == directory.path)
     }
 
+    static func checkFloatingFields() async throws {
+        let options = (0..<20).map { "Group \($0)" }
+        let fields: [PluginPage.Field] = [.init("name", "text", "姓名"), .init("path", "file", "文件路径"),
+            .init("title", "text", "标题"), .init("group", "select", "分组", options: options), .init("date", "date", "日期")]
+        for scheme in [ColorScheme.light, .dark] {
+            let owner = LauncherPanel()
+            owner.editingForm = true
+            let size = CGSize(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight)
+            let area = NSScreen.main!.visibleFrame
+            owner.setFrame(CGRect(origin: CGPoint(x: area.midX - size.width / 2, y: area.minY + 210), size: size), display: false)
+            var blurs = 0
+            owner.onBlur = { blurs += 1 }
+            defer { owner.close() }
+            var values = ["group": options[0], "date": "2026-12-01"]
+            let form = LauncherFormLayout(error: nil, cancel: {}, submit: {}) {
+                PluginFields(nodes: fields, focused: .constant(nil), binding: { item in
+                    Binding(get: { values[item.id] ?? "" }, set: { values[item.id] = $0 })
+                }, submit: {})
+            }
+            let host = NSHostingView(rootView: form.frame(width: size.width, height: size.height)
+                .environment(\.colorScheme, scheme).environment(\.dsActionProbe, DSActionProbe()))
+            owner.contentView = host
+            func settle() async throws {
+                try await Task.sleep(for: .milliseconds(170))
+                host.layoutSubtreeIfNeeded()
+                precondition(!owner.isVisible && !NSApp.isActive && blurs == 0)
+            }
+            func views(_ root: NSView) -> [NSView] { [root] + root.subviews.flatMap { views($0) } }
+            try await settle()
+            let all = views(host)
+            guard let date = all.first(where: { $0.identifier?.rawValue == "chat-form-picker-date" }) as? ChatFormControlMarker.MarkerView,
+                  let open = date.trigger, let select = all.compactMap({ $0 as? SettingsChoiceAnchorView }).first
+            else { throw CocoaError(.coderValueNotFound) }
+            let controls = all.filter { ["value-姓名", "value-文件路径", "value-分组", "chat-form-picker-date"].contains($0.identifier?.rawValue ?? "") }
+            func frames() -> [CGRect] { controls.map { $0.convert($0.bounds, to: nil) } }
+            let stable = frames()
+            precondition(stable.count == 4)
+            for trigger in [select as NSView, date] {
+                let rect = owner.convertToScreen(trigger.convert(trigger.bounds, to: nil))
+                if trigger === date { open() } else { select.openMenu() }
+                try await settle()
+                guard let child = owner.childWindows?.first as? FormPopoverPanel, let root = child.contentView
+                else { throw CocoaError(.coderValueNotFound) }
+                let frame = child.frame
+                precondition(child.parent === owner && !child.isVisible && !child.canBecomeKey && frames() == stable)
+                precondition(frame.minX == rect.minX && rect.minY - frame.maxY == 6 && frame.minY < owner.frame.minY,
+                             "Expected overflow: \(rect), \(frame), \(owner.frame)")
+                let kind = trigger === date ? "date" : "select"
+                print("Plugin \(scheme) \(kind) trigger=\(rect) panel=\(frame) overflow=\(owner.frame.minY - frame.minY) Δfields=0")
+                if trigger === date {
+                    guard let day = views(root).first(where: { $0.identifier?.rawValue == "chat-form-day-2026-12-30" }) as? ChatFormControlMarker.MarkerView,
+                          let pick = day.trigger else { throw CocoaError(.coderValueNotFound) }
+                    let box = day.convert(day.bounds, to: nil)
+                    let point = CGPoint(x: box.midX, y: box.midY)
+                    let screen = child.convertPoint(toScreen: point)
+                    precondition(!owner.frame.contains(screen) && owner.containsFormPopover(screen))
+                    // An unordered panel can have windowNumber -1. Supply its actual target
+                    // to the same local monitor and use the button action without system input.
+                    let event = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: child.windowNumber, context: nil,
+                        eventNumber: 1, clickCount: 1, pressure: 1)!
+                    precondition(FormPickerOverlayController.active?.handleLocalEvent(event, in: child) == false)
+                    precondition(child.parent === owner && FormPickerOverlayController.active != nil)
+                    pick()
+                    precondition(values["date"] == "2026-12-30" && FormPickerOverlayController.active == nil)
+                } else {
+                    precondition(frame.height == SettingsChoiceLayout.maxMenuHeight && frame.width == rect.width)
+                    let query = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: owner.windowNumber,
+                        context: nil, characters: "2", charactersIgnoringModifiers: "2", isARepeat: false, keyCode: 19)!
+                    NSApp.sendEvent(query)
+                    try await settle()
+                    let menu = SettingsChoicePresenter.shared.activeOverlay?.model
+                    precondition(menu?.searchQuery == "2" && menu?.filteredOptions.count == 2,
+                                 "Search did not reach the child field editor: \(String(describing: menu?.searchQuery))")
+                    SettingsChoicePresenter.shared.dismiss(animated: false)
+                }
+                try await settle()
+                precondition(frames() == stable && (owner.childWindows ?? []).isEmpty && child.parent == nil)
+            }
+            open()
+            try await settle()
+            let outside = NSEvent.mouseEvent(with: .leftMouseDown, location: CGPoint(x: 20, y: 20), modifierFlags: [],
+                timestamp: 0, windowNumber: owner.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+            precondition(FormPickerOverlayController.active?.handleLocalEvent(outside, in: owner) == false &&
+                         (owner.childWindows ?? []).isEmpty)
+            open()
+            try await settle()
+            owner.orderOut(nil)
+            precondition((owner.childWindows ?? []).isEmpty && FormPickerOverlayController.active == nil)
+        }
+    }
+
     static func check() async throws {
         AXUIElementSetAttributeValue(AXUIElementCreateApplication(getpid()), "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+        checkLauncherMetrics()
         try await checkLabelAlignment()
         try await checkPluginPaths()
+        try await checkFloatingFields()
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
@@ -134,6 +255,10 @@ private enum LauncherFormRegression {
             let panel = LauncherPanel()
             let size = NSSize(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight)
             panel.setContentSize(size)
+            let screen = NSScreen.main!.visibleFrame
+            panel.setFrameOrigin(CGPoint(x: screen.midX - size.width / 2, y: screen.minY + 176))
+            var blurs = 0
+            panel.onBlur = { blurs += 1 }
             let presentation = LauncherPresentationState()
             presentation.isPresented = true
             model.editSnippet(nil)
@@ -226,7 +351,11 @@ private enum LauncherFormRegression {
                     default: [0.21, 0.36, 0.5]
                     }
                     for y in rows {
-                        precondition(abs(green(x, y) - green(x, 0.15)) < 0.04, name)
+                        let background = green(x, 0.15)
+                        let fill: CGFloat = appearance == .aqua ? 0.025 : 0.04
+                        let expected = background * (1 - fill) + (appearance == .aqua ? 0 : fill)
+                        precondition(abs(green(x, y) - expected) < 0.025,
+                                     "\(name) \(appearance) at \(x),\(y) \(green(x,y)) vs \(expected)")
                     }
                 }
                 guard let png = bitmap.representation(using: .png, properties: [:]) else {
@@ -385,26 +514,47 @@ private enum LauncherFormRegression {
                 let id = "calendar-" + field
                 guard let marker = find("chat-form-picker-" + id, in: view) as? ChatFormControlMarker.MarkerView,
                       let open = marker.trigger else { throw CocoaError(.coderValueNotFound) }
+                let resting = marker.convert(marker.bounds, to: nil)
+                let trigger = panel.convertToScreen(resting)
+                let originalResponder = panel.firstResponder
                 open()
                 try await capture(id)
-                guard let overlay = find("form-picker-overlay", in: view) else { throw CocoaError(.coderValueNotFound) }
-                let bounds = overlay.convert(overlay.bounds, to: nil)
-                precondition(view.convert(view.bounds, to: nil).contains(bounds) && bounds.minY >= LauncherLayout.actionBarHeight)
-                precondition(!bounds.intersects(marker.convert(marker.bounds, to: nil)))
+                guard let child = panel.childWindows?.first as? FormPopoverPanel, let root = child.contentView,
+                      let overlay = find("form-picker-overlay", in: root) else { throw CocoaError(.coderValueNotFound) }
+                root.layoutSubtreeIfNeeded()
+                let bounds = child.frame
+                precondition(panel.childWindows?.count == 1 && child.parent === panel && !child.isVisible &&
+                             child.styleMask.contains(.nonactivatingPanel) && !child.canBecomeKey && !child.canBecomeMain)
+                precondition(marker.convert(marker.bounds, to: nil) == resting && bounds.minX == trigger.minX &&
+                             trigger.minY - bounds.maxY == 6 && overlay.bounds.size == bounds.size,
+                             "\(id) resting=\(resting) now=\(marker.convert(marker.bounds, to: nil)) trigger=\(trigger) panel=\(bounds) overlay=\(overlay.bounds) screen=\(screen)")
+                precondition(child.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == appearance)
+                print("\(id) trigger=\(trigger) panel=\(bounds) overflow=\(panel.frame.minY - bounds.minY)")
                 if field.hasSuffix("date") {
+                    precondition(bounds.size == CGSize(width: 276, height: 308))
                     let date = field == "start-date" ? "2026-12-21" : "2026-12-23"
-                    guard let cell = find("chat-form-day-" + date, in: view) as? ChatFormControlMarker.MarkerView,
+                    guard let cell = find("chat-form-day-" + date, in: root) as? ChatFormControlMarker.MarkerView,
                           let select = cell.trigger else { throw CocoaError(.coderValueNotFound) }
+                    let local = cell.convert(cell.bounds, to: nil)
+                    let point = CGPoint(x: local.midX, y: local.midY)
+                    let click = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [],
+                        timestamp: 0, windowNumber: child.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+                    precondition(panel.containsFormPopover(child.convertPoint(toScreen: point)) &&
+                                 FormPickerOverlayController.active?.handleLocalEvent(click, in: child) == false)
                     select()
                     precondition(ChatForm.dateString(field == "start-date" ? calendar.start : calendar.end) == date)
+                    precondition(FormPickerOverlayController.active == nil && panel.firstResponder === originalResponder)
+                    precondition(model.activeForm != nil && presentation.isPresented && blurs == 0)
                 } else {
                     let minute = field == "start-time" ? 35 : 50
-                    precondition(find("chat-form-unit-minute-\(minute)", in: view)?.accessibilityPerformPress() == true)
+                    precondition(find("chat-form-unit-minute-\(minute)", in: root)?.accessibilityPerformPress() == true)
                     precondition(Calendar.current.component(.minute, from: field == "start-time" ? calendar.start : calendar.end) == minute)
+                    try await key(kVK_Escape)
                 }
                 if field.hasPrefix("start") { precondition(calendar.end.timeIntervalSince(calendar.start) == 3600) }
-                FormPickerOverlayController.active?.dismiss(animated: false)
                 view.layoutSubtreeIfNeeded()
+                precondition(child.parent == nil && child.contentView == nil && (panel.childWindows ?? []).isEmpty)
+                precondition(marker.convert(marker.bounds, to: nil) == resting)
             }
             precondition(calendar.start == ChatForm.date("2026-12-21")!.addingTimeInterval(13 * 3600 + 35 * 60))
             precondition(calendar.end == ChatForm.date("2026-12-23")!.addingTimeInterval(14 * 3600 + 50 * 60))
@@ -538,17 +688,22 @@ private enum LauncherFormRegression {
             try await key(kVK_Space)
             precondition(FormPickerOverlayController.active?.isOpen("quicklink-application") == true)
             // Exercise the return from the actual search editor, not just the opening transition.
-            for _ in 0..<80 where !(panel.firstResponder is NSTextView) {
+            guard let appPanel = panel.childWindows?.first as? FormPopoverPanel else { fatalError("Missing app panel") }
+            for _ in 0..<80 where !(appPanel.firstResponder is NSTextView) {
                 try await Task.sleep(for: .milliseconds(25))
                 view.layoutSubtreeIfNeeded()
             }
-            precondition(panel.firstResponder is NSTextView && !application.showsKeyboardFocusRing)
+            precondition(appPanel.firstResponder is NSTextView && !application.showsKeyboardFocusRing)
             try await Task.sleep(for: .milliseconds(300))
             let appPicker = FormPickerOverlayController.active!
             let appRect = appPicker.selectRect!, appAnchor = appPicker.anchorRect!
             precondition(appRect.width == appAnchor.width && appAnchor.height == 32 && appRect.height <= 280)
             precondition(appRect.minY == appAnchor.maxY + 6 || appRect.maxY == appAnchor.minY - 6)
-            guard let apps = panel.menuDocumentProbe?.enclosingScrollView,
+            func childScroll(in root: NSView) -> NSScrollView? {
+                if let scroll = root as? NSScrollView { return scroll }
+                return root.subviews.compactMap { childScroll(in: $0) }.first
+            }
+            guard let apps = childScroll(in: appPanel.contentView!),
                   let linkPage = panel.editorDocumentProbe?.enclosingScrollView else { fatalError("Missing application list") }
             if apps.documentView!.frame.height > apps.contentSize.height {
                 let origin = linkPage.contentView.bounds.origin
@@ -556,9 +711,10 @@ private enum LauncherFormRegression {
                 let before = apps.contentView.bounds.minY
                 let cg = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: -3, wheel2: 0, wheel3: 0)!
                 cg.location = CGPoint(x: rect.midX, y: NSScreen.screens[0].frame.maxY - rect.midY)
-                panel.sendEvent(NSEvent(cgEvent: cg)!)
+                apps.scrollWheel(with: NSEvent(cgEvent: cg)!)
                 try await Task.sleep(for: .milliseconds(150))
-                precondition(apps.contentView.bounds.minY > before && linkPage.contentView.bounds.origin == origin)
+                precondition(apps.contentView.bounds.minY > before && linkPage.contentView.bounds.origin == origin,
+                             "App menu \(before) -> \(apps.contentView.bounds.minY), page \(origin) -> \(linkPage.contentView.bounds.origin), viewport \(rect)")
             }
             try await key(kVK_DownArrow)
             try await key(kVK_Return)
@@ -589,8 +745,12 @@ private enum LauncherFormRegression {
             try await Task.sleep(for: .milliseconds(350))
             guard let suggestions = FormPickerOverlayController.active, let listRect = suggestions.selectRect,
                   let comboRect = suggestions.anchorRect else { fatalError("Missing combo") }
-            precondition(listRect.width == comboRect.width && listRect.height <= 320 && listRect.minY >= 52 &&
-                         listRect.maxY <= size.height - 56 && comboRect.minY == listRect.maxY + 6)
+            guard let comboPanel = suggestions.popover else { fatalError("Missing suggestions panel") }
+            precondition(listRect.width == comboRect.width && listRect.height == SettingsChoiceLayout.maxMenuHeight &&
+                         comboPanel.frame.size == listRect.size && comboPanel.parent === panel)
+            let comboScreen = panel.convertToScreen(CGRect(x: comboRect.minX, y: size.height - comboRect.maxY,
+                                                         width: comboRect.width, height: comboRect.height))
+            precondition(comboPanel.frame == FormPopoverPanel.placement(trigger: comboScreen, size: listRect.size, screen: screen))
             func comboKey(_ code: Int) -> NSEvent {
                 NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
                                  windowNumber: panel.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
@@ -611,7 +771,7 @@ private enum LauncherFormRegression {
             precondition(link.tag == "分类 10" && suggestions.sessionID == nil && combo.currentEditor() === panel.firstResponder)
             link.tag = "新标签"
             try await Task.sleep(for: .milliseconds(250))
-            precondition(find("plugin-combo-create", in: view) != nil)
+            precondition(find("plugin-combo-create", in: suggestions.popover!.contentView!) != nil && suggestions.selectRect?.height == 44)
             try await key(kVK_Return)
             try await Task.sleep(for: .milliseconds(200))
             precondition(link.tag == "新标签" && suggestions.sessionID == nil)

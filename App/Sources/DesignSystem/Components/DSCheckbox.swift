@@ -34,20 +34,11 @@ struct DSCheckbox: View {
         let size = (DSSizing.checkbox * scale).rounded() / scale
         let active = enabled && !isDisabled
         let tinted = style == .accent && value != .off
-        let shape = DSRadius.shape(DSRadius.xs)
         let border = value != .off || (hover && active) ? DSColor.Border.strong : DSColor.Border.default
         let toggle = { value = value.toggled }
         Button(action: toggle) {
-            shape.fill(tinted ? DSColor.Surface.brand(scheme) : DSColor.Surface.input)
-                .overlay {
-                    if !tinted { shape.strokeBorder(border, lineWidth: DSBorderWidth.regular) }
-                    if value != .off {
-                        DSCheckMark(mixed: value == .mixed)
-                            .stroke(tinted ? DSColor.Surface.thumb : DSColor.Icon.primary,
-                                    style: StrokeStyle(lineWidth: DSBorderWidth.focus, lineCap: .round, lineJoin: .round))
-                    }
-                }
-                .frame(width: size, height: size)
+            DSCheckboxGlyph(value: value, size: size, fill: tinted ? DSColor.Surface.brand(scheme) : DSColor.Surface.input,
+                            border: border, tinted: tinted)
                 .overlay {
                     if focused {
                         DSRadius.shape(DSRadius.sm).strokeBorder(DSColor.Interaction.focusRing,
@@ -63,6 +54,28 @@ struct DSCheckbox: View {
         .accessibilityRepresentation { Toggle(title, sources: sources, isOn: \.self).toggleStyle(.checkbox) }
         .disabled(isDisabled).opacity(active ? 1 : DSColor.Interaction.disabledOpacity)
         .dsMetrics()
+    }
+}
+
+struct DSCheckboxGlyph: View {
+    let value: DSCheckboxValue
+    let size: CGFloat
+    let fill: Color
+    let border: Color
+    var tinted = false
+
+    var body: some View {
+        let shape = DSRadius.shape(DSRadius.xs)
+        shape.fill(fill)
+            .overlay {
+                if !tinted { shape.strokeBorder(border, lineWidth: DSBorderWidth.regular) }
+                if value != .off {
+                    DSCheckMark(mixed: value == .mixed)
+                        .stroke(tinted ? DSColor.Surface.thumb : DSColor.Icon.primary,
+                                style: StrokeStyle(lineWidth: DSBorderWidth.focus, lineCap: .round, lineJoin: .round))
+                }
+            }
+            .frame(width: size, height: size)
     }
 }
 

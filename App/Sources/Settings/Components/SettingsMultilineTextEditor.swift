@@ -143,6 +143,7 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
     /// When true the editor keeps its proposed height and scrolls inside instead of expanding.
     var scrollsContent = false
     var usesDesignSystemBody = false
+    var launcher = false
     /// Enables attributed editing (bold, italic, underline, strikethrough, links) for snippet content.
     var monospaced = false
     var richText = false
@@ -355,6 +356,13 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
         return CGSize(width: width, height: max(minHeight, ceil(height + inset.height * 2)))
     }
 
+    private static let launcherParagraph: NSParagraphStyle = {
+        let style = NSMutableParagraphStyle()
+        style.minimumLineHeight = DSLauncherType.form.lineHeight
+        style.maximumLineHeight = DSLauncherType.form.lineHeight
+        return style
+    }()
+
     private static let paragraphStyle: NSParagraphStyle = {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = 3
@@ -393,9 +401,11 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
         updateTypography: Bool,
         coordinator: Coordinator
     ) {
-        let font = usesDesignSystemBody ? DSTypography.Token.body.font : monospaced ? NSFont.monospacedSystemFont(ofSize: 13, weight: .regular) : NSFont.systemFont(ofSize: 14)
+        let size = launcher ? DSLauncherType.form.size : (monospaced ? 13 : 14)
+        let font = usesDesignSystemBody ? DSTypography.Token.body.font :
+            monospaced ? NSFont.monospacedSystemFont(ofSize: size, weight: .regular) : NSFont.systemFont(ofSize: size)
         let color = NSColor(ThemeColor.kText.color(for: colorScheme))
-        let paragraph = usesDesignSystemBody ? DSTypography.bodyParagraph : Self.paragraphStyle
+        let paragraph = launcher ? Self.launcherParagraph : usesDesignSystemBody ? DSTypography.bodyParagraph : Self.paragraphStyle
         let attributes: [NSAttributedString.Key: Any] = [
             .font: font,
             .foregroundColor: color,

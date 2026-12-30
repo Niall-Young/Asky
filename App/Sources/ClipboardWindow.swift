@@ -1616,9 +1616,7 @@ private struct ClipboardHistoryRow: View, Equatable {
         }
         .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
         .frame(height: LauncherLayout.rowHeight)
-        .background(selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) :
-                        hovering ? AnyShapeStyle(ThemeColor.kBackgroundHover) : AnyShapeStyle(.clear),
-                    in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
+        .background { DSLauncherSelectionBackground(selected: selected, hovered: hovering) }
         .contentShape(RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
         .overlay(ClipboardCardMouseSurface(
             copy: { controller.copy(item) },

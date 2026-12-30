@@ -181,8 +181,7 @@ struct ScriptFormView: View {
                            cancel: model.closeForm, submit: { form.submit(model) }) {
             ScrollViewReader { proxy in
                 LauncherEditorColumns {
-                    Text(L10n.text("脚本代码"))
-                        .frame(minHeight: 18)
+                    LauncherFormLabel(L10n.text("脚本代码"))
                         .accessibilityIdentifier("script-code-title")
                     LauncherMultilineEditor(text: $form.draft.script, isFocused: Binding(
                         get: { form.focus == .source }, set: { if $0 { form.focus = .source } }

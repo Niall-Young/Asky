@@ -37,10 +37,8 @@ struct PluginFields: View {
     var richTextStyles: Binding<[SnippetTextStyleRun]?>? = nil
     var attachEditor: (NSTextView) -> Void = { _ in }
     var submit: () -> Void
+    var browsePath: ((Field) -> Void)?
     @FocusState private var focus: String?
-    @Environment(\.colorScheme) private var scheme
-
-    private var singleColumn: Bool { nodes.first?.type != "columns" }
 
     // Only explicit groups and dividers separate adjacent fields.
     struct Section: Identifiable {
@@ -86,9 +84,9 @@ struct PluginFields: View {
             Group {
                 if nodes.first?.type == "columns", let columns = nodes.first?.children, columns.count == 2 {
                     LauncherEditorColumns {
-                        node(columns[0])
+                        columnNode(columns[0])
                     } details: {
-                        node(columns[1])
+                        columnNode(columns[1])
                     }
                 } else {
                     LauncherSingleColumn {
@@ -120,17 +118,22 @@ struct PluginFields: View {
 
     @ViewBuilder private func row(_ field: Field) -> some View {
         let title = ["toggle", "description", "preview"].contains(field.type) ? "" : field.label
-        if field.type == "select" || field.type == "combo" {
-            node(field)
-        } else {
-            LauncherField(title) {
-                VStack(alignment: .leading, spacing: 6) { node(field) }
-            }
+        LauncherField(title) {
+            VStack(alignment: .leading, spacing: DSLauncherSizing.labelGap) { node(field) }
         }
     }
 
     static func toggleBinding(_ value: Binding<String>) -> Binding<Bool> {
         Binding(get: { value.wrappedValue == "true" }, set: { value.wrappedValue = String($0) })
+    }
+
+    @ViewBuilder private func columnNode(_ field: Field, depth: Int = 0) -> some View {
+        switch field.type {
+        case "group", "divider", "description", "preview", "toggle":
+            node(field, depth: depth)
+        default:
+            row(field)
+        }
     }
 
     @ViewBuilder private func node(_ field: Field, depth: Int = 0) -> some View {
@@ -141,8 +144,8 @@ struct PluginFields: View {
                 EmptyView()
             } else {
                 VStack(alignment: .leading, spacing: 12) {
-                    if !field.label.isEmpty { Text(field.label).font(.headline) }
-                    ForEach(field.children ?? []) { child in AnyView(node(child, depth: depth + 1)).id(child.id) }
+                    if !field.label.isEmpty { LauncherFormLabel(field.label) }
+                    ForEach(field.children ?? []) { child in AnyView(columnNode(child, depth: depth + 1)).id(child.id) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
         case "divider": Divider()
@@ -157,7 +160,7 @@ struct PluginFields: View {
                 }.frame(maxHeight: 120)
             }
         case "editor":
-            PluginTextEditor(label: field.label, showsLabel: !singleColumn, text: value, focused: Binding(
+            PluginTextEditor(label: field.label, text: value, focused: Binding(
                 get: { focused == field.id }, set: { if $0 { focused = field.id } }
             ), tokens: field.id == "content" && !tokens.isEmpty ? tokens :
                 (field.tokens ?? []).map { Token(text: $0, title: $0, keywords: $0) },
@@ -168,46 +171,29 @@ struct PluginFields: View {
                 .focused($focus, equals: field.id)
         case "select":
             let options = (field.options ?? []).map { ($0, $0) }
-            LauncherSelectField(title: field.label, selection: value, options: options, searchable: true,
+            LauncherSelectField(title: field.label, selection: value, options: options, searchable: true, showsLabel: false,
                                 focusRequested: focused == field.id, onFocus: { focused = field.id })
         case "combo":
             PluginComboField(title: field.label, prompt: field.prompt ?? "", text: value,
                              options: field.options ?? [], focus: $focus, index: field.id,
-                             showsLabel: true)
+                             showsLabel: false)
         case "choices", "tags":
-            if !singleColumn { Text(field.label).font(.system(size: 13, weight: .medium)) }
             ForEach(field.options ?? [], id: \.self) { option in
                 choice(option, field: field, value: value)
             }
         case "file", "folder":
-            let picker = PathInput(title: field.label, text: value, mode: field.type == "file" ? .file : .folder,
-                                   focus: $focus, index: field.id)
-            if singleColumn { picker }
-            else { LabeledContent(field.label) { picker } }
-        case "password" where !singleColumn:
-            VStack(alignment: .leading, spacing: 8) {
-                Text(field.label)
-                SecureField(field.label, text: value).labelsHidden().focused($focus, equals: field.id)
-                    .textFieldStyle(.plain).singleLineInputOpticalCenter()
-                    .settingsInputSurface(scheme: scheme, focused: focus == field.id)
-            }
+            LauncherPluginPathInput(
+                title: field.label, text: value, mode: field.type == "file" ? .file : .folder,
+                focus: $focus, index: field.id, browse: browsePath.map { action in { action(field) } }
+            )
         default:
             if let temporal = field.temporalField {
-                let picker = FormTemporalInput(field: temporal, value: value)
+                FormTemporalInput(field: temporal, value: value)
                     .focused($focus, equals: field.id)
-                if singleColumn {
-                    picker.accessibilityLabel(field.label)
-                } else {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(field.label)
-                        picker
-                    }
-                }
-            } else if singleColumn {
+                    .accessibilityLabel(field.label)
+            } else {
                 LauncherFieldInput(title: field.label, prompt: field.prompt, text: value,
                                    focus: $focus, index: field.id, secure: field.type == "password")
-            } else {
-                LauncherEditorField(title: field.label, prompt: field.prompt ?? "", text: value, focus: $focus, index: field.id)
             }
         }
     }
@@ -294,8 +280,9 @@ struct PluginComboField: View {
     let focus: FocusState<String?>.Binding
     let index: String
     let showsLabel: Bool
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.formPickerOverlay) private var overlay
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dsGlassOverride) private var glassOverride
     @State private var anchorBox = ChatBubbleAnchorBox()
     @State private var suggestions = PluginComboSuggestions()
 
@@ -305,12 +292,11 @@ struct PluginComboField: View {
     var body: some View {
         LauncherSelectGroup(title: showsLabel ? title : nil) {
             HStack(spacing: 4) {
-                TextField(title, text: $text, prompt: Text(prompt).foregroundStyle(ThemeColor.kTextSubtlest))
+                TextField(title, text: $text, prompt: Text(prompt).foregroundStyle(DSColor.Text.quaternary))
                     .labelsHidden()
                     .textFieldStyle(.plain)
-                    .font(.system(size: 14))
                     .focused(focus, equals: index)
-                    .singleLineInputOpticalCenter()
+                    .launcherEditorText()
                     .accessibilityLabel(title)
                 Button { toggleMenu() } label: {
                     SelectChevron(expanded: overlay?.expanded == true && isOpen)
@@ -321,7 +307,7 @@ struct PluginComboField: View {
                 .accessibilityLabel(title)
                 .accessibilityIdentifier("plugin-combo-trigger-" + index)
             }
-            .launcherSelectSurface(scheme: scheme, focused: focus.wrappedValue == index || isOpen)
+            .launcherSelectSurface(focused: focus.wrappedValue == index || isOpen)
             .background(ChatBubbleAnchorReader(box: anchorBox).allowsHitTesting(false))
         }
         .contentShape(Rectangle())
@@ -380,8 +366,10 @@ struct PluginComboField: View {
             binding.wrappedValue = picked
             overlay?.dismiss()
         }
-        overlay.showSelect(id: pickerID, anchor: anchor, height: CGFloat(rows.count) * 34 + 12,
-                           minimum: 46, onKeyDown: { model.handle($0, pick: pick) }) { _ in
+        let insets = 2 * SettingsChoiceLayout.menuPadding
+        let rowHeight = DSLauncherSizing.fieldOption
+        overlay.showSelect(id: pickerID, scheme: scheme, glassOverride: glassOverride, anchor: anchor, height: CGFloat(rows.count) * rowHeight + insets,
+                           minimum: rowHeight + insets, onKeyDown: { model.handle($0, pick: pick) }) { _ in
             AnyView(PluginComboSuggestionList(model: model, pick: pick))
         }
     }
@@ -409,7 +397,7 @@ private struct PluginComboSuggestionList: View {
                         .menuScrollTarget(tag)
                     }
                 }
-                .padding(6)
+                .padding(SettingsChoiceLayout.menuPadding)
             }
             .onChange(of: model.scrollRevision, initial: true) { _, _ in
                 if let tag = model.highlight { proxy.scrollTo(tag, first: rows.first, last: rows.last) }
@@ -433,11 +421,11 @@ private struct PluginComboSuggestionRow: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
-            .font(.system(size: 14, weight: .medium))
+            .font(DSLauncherType.fieldOption.font)
             .foregroundStyle(ThemeColor.kText)
             .padding(.horizontal, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: 34)
+            .frame(height: DSLauncherSizing.fieldOption)
             .background {
                 if highlighted {
                     RoundedRectangle(cornerRadius: 8, style: .continuous).fill(ThemeColor.kInteractionHover)
@@ -453,7 +441,6 @@ private struct PluginComboSuggestionRow: View {
 
 private struct PluginTextEditor: View {
     let label: String
-    let showsLabel: Bool
     @Binding var text: String
     @Binding var focused: Bool
     let tokens: [PluginFields.Token]
@@ -523,16 +510,48 @@ private struct PluginTextEditor: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if showsLabel { Text(label).frame(minHeight: 18) }
-            LauncherMultilineEditor(
-                text: $text, isFocused: $focused, label: label, toolbar: toolbar,
-                richText: styleRuns != nil, styleRuns: styleRuns,
-                onStyleStateChange: { formatting = $0 }
-            ) { view in
-                editor = view
-                attach(view)
+        LauncherMultilineEditor(
+            text: $text, isFocused: $focused, label: label, toolbar: toolbar,
+            richText: styleRuns != nil, styleRuns: styleRuns,
+            onStyleStateChange: { formatting = $0 }
+        ) { view in
+            editor = view
+            attach(view)
+        }
+    }
+}
+
+private struct LauncherPluginPathInput: View {
+    let title: String
+    @Binding var text: String
+    let mode: PathInputMode
+    let focus: FocusState<String?>.Binding
+    let index: String
+    let browse: (() -> Void)?
+    @State private var choosing = false
+    @State private var anchor = AppDialogWeakViewBox()
+
+    var body: some View {
+        let action = mode.isFile ? L10n.text("选择文件…") : L10n.text("选择文件夹…")
+        DSLauncherPathField(title: title, text: $text, focus: focus, index: index,
+                            actionTitle: action, browse: browse ?? choose)
+            .background(AppDialogViewReader(box: anchor).allowsHitTesting(false))
+    }
+
+    private func choose() {
+        guard !choosing, let window = anchor.view?.window else { return }
+        choosing = true
+        let path = text
+        Task {
+            defer { choosing = false }
+            let selection: URL?
+            if let panel = window as? LauncherPanel {
+                selection = await panel.selectPath { await mode.choose(path, in: panel) }
+            } else {
+                selection = await mode.choose(path, in: window)
             }
+            if let selection { text = selection.path }
+            focus.wrappedValue = index
         }
     }
 }

@@ -144,6 +144,14 @@ enum DesignSystemRegression {
         let launcher = try await capture(DSInput(text: .constant(""), placeholder: "", variant: .launcher))
         check([0, 1, 398, 399].allSatisfy { contrast(launcher, $0, 32, 6) > 0.08 } &&
               contrast(launcher, 2, 32, 6) < 0.01, "Launcher 1 pt inset stroke")
+        for focused in [false, true] {
+            let select = try await capture(LauncherSelectLabel(title: "Design", image: nil,
+                                                               focused: focused, expanded: false))
+            let pixels = focused ? 3 : 2
+            check(select.pixelsHigh == 64 && (0..<pixels).allSatisfy {
+                contrast(select, $0, 32, 6) > 0.08 && contrast(select, 399 - $0, 32, 393) > 0.08
+            } && contrast(select, pixels, 32, 6) < 0.01, "Launcher field inset \(scheme) \(pixels)px")
+        }
         let hover = try await capture(DSPathField(path: .constant("~/Documents"), placeholder: "",
                                                  browse: {}, browseHovered: true))
         for x in [342, 344, 390, 392] {
@@ -980,6 +988,442 @@ enum DesignSystemRegression {
         print("Exported \(name) \(bitmap.pixelsWide)×\(bitmap.pixelsHigh)")
     }
 
+    /// The gallery must never issue a request, including while waiting for native views to settle.
+    private final class OfflineProtocol: URLProtocol, @unchecked Sendable {
+        static let requests = OSAllocatedUnfairLock(initialState: 0)
+
+        override class func canInit(with request: URLRequest) -> Bool {
+            ["http", "https"].contains(request.url?.scheme ?? "")
+        }
+
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func startLoading() {
+            Self.requests.withLock { $0 += 1 }
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+        }
+        override func stopLoading() {}
+    }
+
+    // As with the recorder, compose the actual child surface at its measured screen offset.
+    private static func compositeForm(_ panel: FormPopoverPanel, over window: NSWindow) async throws -> NSBitmapImageRep {
+        precondition(!window.isVisible && !panel.isVisible && !NSApp.isActive)
+        let host = window.contentView!, surface = panel.contentView!
+        let frame = host.convert(window.convertFromScreen(panel.frame), from: nil)
+        surface.appearance = panel.effectiveAppearance
+        panel.contentView = nil
+        host.addSubview(surface, positioned: .above, relativeTo: nil)
+        surface.frame = frame
+        defer {
+            surface.removeFromSuperview()
+            panel.contentView = surface
+        }
+        try await flush(host, delay: 150)
+        check(surface.frame == frame, "Child changed size during composition")
+        return try OffscreenWindowRenderer.capture(window)
+    }
+
+    private static func exerciseFormPanels(_ host: NSView, samples: DSLauncherSamples) async throws {
+        let owner = host.window!, screen = NSScreen.main!.visibleFrame
+        func views(_ root: NSView) -> [NSView] { [root] + root.subviews.flatMap { views($0) } }
+        func frame(_ view: NSView) -> CGRect { host.convert(view.bounds, from: view) }
+        let fields = views(host).compactMap { $0 as? ChatFormControlMarker.MarkerView }
+        let watched = ["value-姓名", "value-分组", "chat-form-picker-date", "value-文件路径"]
+        let controls = fields.filter { watched.contains($0.identifier?.rawValue ?? "") }
+        check(watched.allSatisfy { id in controls.filter { $0.identifier?.rawValue == id }.count == 4 }, "Missing form geometry")
+        let pickers = fields.filter { $0.identifier?.rawValue.hasPrefix("chat-form-picker-") == true }
+        let kinds = ["date", "date", "time", "time-3", "duration", "duration-1", "datetime", "date_range", "time_range", "datetime_range"]
+        let choices = views(host).compactMap { $0 as? SettingsChoiceAnchorView }.filter { $0.itemTitles == ["设计", "产品", "工程"] }
+        check(choices.count == 4, "Missing form Select")
+        for dark in [false, true] {
+            let triggers = pickers.filter { (frame($0).midX > host.bounds.midX) == dark }
+            check(triggers.map { $0.identifier!.rawValue }.sorted() == kinds.map { "chat-form-picker-" + $0 }.sorted(),
+                  "Missing temporal fields \(triggers.map { $0.identifier!.rawValue })")
+            let selects = choices.filter { (frame($0).midX > host.bounds.midX) == dark }
+            for anchor in (triggers as [NSView]) + selects {
+                let local = anchor.convert(anchor.bounds, to: nil)
+                let name = anchor.identifier?.rawValue ?? "select"
+                // Keep each fixture on the same display even when the export is taller than the screen.
+                owner.setFrameOrigin(CGPoint(x: screen.midX - local.midX, y: screen.minY + 405 - local.minY))
+                try await flush(host)
+                let trigger = owner.convertToScreen(local)
+                let before = controls.map(frame)
+                let resting = frame(anchor)
+                if let choice = anchor as? SettingsChoiceAnchorView { choice.openMenu() }
+                else { (anchor as? ChatFormControlMarker.MarkerView)?.trigger?() }
+                try await flush(host, delay: 185)
+                guard let child = owner.childWindows?.first as? FormPopoverPanel, let root = child.contentView else {
+                    failures.append("Missing panel \(name) \(trigger)")
+                    continue
+                }
+                try await flush(root)
+                let panel = child.frame
+                check(owner.childWindows?.count == 1 && child.parent === owner && !child.canBecomeKey &&
+                      !child.canBecomeMain && child.styleMask.contains(.nonactivatingPanel), "Child ownership \(name)")
+                check(child.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == (dark ? .darkAqua : .aqua), "Scheme \(name)")
+                check(trigger.minY - panel.maxY == 6 && panel.minX == trigger.minX, "\(name) anchor \(trigger) → \(panel)")
+                check(controls.map(frame) == before && frame(anchor) == resting, "\(name) moved the form")
+                if let choice = anchor as? SettingsChoiceAnchorView {
+                    check(panel.width == choice.bounds.width && panel.height >= 3 * DSLauncherSizing.fieldOption, "Select clipped")
+                    SettingsChoicePresenter.shared.dismiss(animated: false)
+                } else {
+                    let content = views(root).first { $0.identifier?.rawValue == "form-picker-overlay" }
+                    check(content?.bounds.size == panel.size, "\(name) compressed \(String(describing: content?.bounds)) → \(panel)")
+                    for cell in views(root) where cell.identifier?.rawValue.hasPrefix("chat-form-day-") == true {
+                        let rect = cell.convert(cell.bounds, to: nil)
+                        check(rect.size == CGSize(width: 32, height: 32) && root.bounds.contains(rect), "\(name) day \(rect)")
+                    }
+                    if name == "chat-form-picker-date" {
+                        check(panel.size == CGSize(width: 276, height: 308), "Calendar size")
+                    }
+                    let key = String(name.dropFirst("chat-form-picker-".count))
+                    if key == "date" || key == "date_range" {
+                        let id = dark ? "chat-form-day-2026-12-28" : "chat-form-day-2026-12-29"
+                        let day = views(root).first { $0.identifier?.rawValue == id } as? ChatFormControlMarker.MarkerView
+                        day?.trigger?()
+                        check(samples.values[key]?.hasPrefix(dark ? "2026-12-28" : "2026-12-29") == true,
+                              "\(key) selection \(String(describing: samples.values[key]))")
+                        check((child.parent == nil) == (key == "date"), "\(key) selection lifetime")
+                    } else {
+                        let unit = key.hasPrefix("duration") ? "second" : "minute"
+                        let number = dark ? 32 : 31
+                        let cell = views(root).first { $0.identifier?.rawValue == "chat-form-unit-\(unit)-\(number)" }
+                        check(cell?.accessibilityPerformPress() == true && samples.values[key]?.contains(String(number)) == true,
+                              "\(key) selection \(String(describing: samples.values[key]))")
+                        check(child.parent === owner, "\(key) closed before multi-part editing finished")
+                    }
+                    FormPickerOverlayController.active?.dismiss(animated: false)
+                }
+                try await flush(host)
+                check(child.parent == nil && child.contentView == nil && (owner.childWindows ?? []).isEmpty, "Orphan \(name)")
+                check(controls.map(frame) == before && frame(anchor) == resting, "\(name) moved on close")
+                print("Form panel dark=\(dark) \(name) trigger=\(resting) size=\(panel.size) Δfields=0")
+            }
+        }
+    }
+
+    private static func launcherForms(output: URL) async throws -> NSBitmapImageRep {
+        check(ChatFormDatePopover.preferredSize == CGSize(width: 276, height: 308), "Calendar initial size")
+        let display = CGRect(x: -1200, y: 40, width: 1200, height: 900)
+        for y in stride(from: CGFloat(40), through: 890, by: 0.5) {
+            let trigger = CGRect(x: -600, y: y, width: 164, height: 32)
+            let panel = FormPopoverPanel.placement(trigger: trigger, size: ChatFormDatePopover.preferredSize, screen: display)
+            check(panel.minX == trigger.minX && panel.size == CGSize(width: 276, height: 308) &&
+                  (y >= 354 ? trigger.minY - panel.maxY == 6 : panel.minY - trigger.maxY == 6), "Screen edge \(y)")
+        }
+        let type = DSLauncherType.form
+        check(type.size == 14 && type.lineHeight == 22 && type.weight == .regular, "Launcher form type")
+        let size = CGSize(width: 1050, height: 780)
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless,
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let screen = NSScreen.main!.visibleFrame
+        window.setFrameOrigin(CGPoint(x: screen.midX - size.width / 2, y: screen.minY + 30))
+        // Deliberately oppose the host appearance to the canvas.
+        window.appearance = NSAppearance(named: .aqua)
+        let presenter = SettingsChoicePresenter.shared
+        var viewport: NSBitmapImageRep?
+        for glass in [false, true] {
+            let host = NSHostingView(rootView: DSStorybook(tab: .launcher, appearance: .dark, glass: glass, scene: .forms)
+                .frame(width: size.width, height: size.height).environment(\.displayScale, 2))
+            let scene = Scene(frame: CGRect(origin: .zero, size: size))
+            scene.wantsLayer = true
+            window.contentView = scene
+            host.frame = scene.bounds
+            scene.addSubview(host)
+            try await flush(host, delay: 300)
+            func views(_ parent: NSView) -> [NSView] { [parent] + parent.subviews.flatMap { views($0) } }
+            func frame(_ view: NSView) -> CGRect { host.convert(view.bounds, from: view) }
+            func marker(_ id: String) -> ChatFormControlMarker.MarkerView? {
+                views(host).compactMap { $0 as? ChatFormControlMarker.MarkerView }
+                    .filter { $0.identifier?.rawValue == id }.min { frame($0).minY < frame($1).minY }
+            }
+            let idle = try OffscreenWindowRenderer.capture(window)
+            let bottom = idle.pixelsHigh - 1
+            for x in [20, idle.pixelsWide - 20] {
+                for y in (bottom - 130)...bottom {
+                    check(abs(idle.colorAt(x: x, y: y)!.brightnessComponent -
+                              idle.colorAt(x: x, y: bottom - 140)!.brightnessComponent) < 0.01, "Gallery bottom fade")
+                }
+            }
+            if glass { viewport = idle }
+            guard let trigger = views(host).compactMap({ $0 as? SettingsChoiceAnchorView })
+                .filter({ $0.itemTitles == ["设计", "产品", "工程"] }).min(by: { frame($0).minY < frame($1).minY })
+            else { throw CocoaError(.coderValueNotFound) }
+            trigger.openMenu()
+            try await flush(host, delay: 400)
+            guard let overlay = presenter.activeOverlay else { throw CocoaError(.coderValueNotFound) }
+            let model = overlay.model
+            let rect = model.placement.menuRect
+            check(model.previewScheme == .dark && model.glassOverride == glass &&
+                  overlay.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua, "Launcher select theme")
+            check(rect.minX == model.triggerRect.minX && rect.minY - model.triggerRect.maxY == 6, "Launcher select anchor")
+            guard let select = overlay.window as? FormPopoverPanel, select.parent === window else {
+                throw CocoaError(.coderValueNotFound)
+            }
+            let menu = try await compositeForm(select, over: window)
+            let luminance = menu.colorAt(x: Int(rect.midX * 2), y: Int((rect.maxY - 20) * 2))!
+                .usingColorSpace(.sRGB)!.brightnessComponent
+            check(luminance < 0.5, "Dark select pixels \(luminance)")
+            print("Dark select glass=\(glass) brightness=\(luminance) rect=\(rect)")
+            if glass { try write(menu, "04-launcher-dark-select-popover", output) }
+            presenter.dismiss(animated: false)
+            try await flush(host)
+            guard let date = marker("chat-form-picker-date"), let open = date.trigger else {
+                throw CocoaError(.coderValueNotFound)
+            }
+            let resting = frame(date)
+            open()
+            try await flush(host, delay: 400)
+            guard let child = window.childWindows?.first as? FormPopoverPanel,
+                  let root = child.contentView, let shell = FormPickerOverlayController.active?.shell.view else {
+                throw CocoaError(.coderValueNotFound)
+            }
+            root.layoutSubtreeIfNeeded()
+            let field = frame(date), panel = host.convert(window.convertFromScreen(child.frame), from: nil)
+            check(field == resting && panel.minX == field.minX && panel.minY - field.maxY == 6 &&
+                  panel.size == CGSize(width: 276, height: 308) && panel.maxY > frame(shell).maxY &&
+                  child.parent === window && child.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua,
+                  "Calendar anchor \(field) → \(panel), shell \(frame(shell))")
+            if !glass {
+                check((root as? LegacySurfaceContainerView)?.effectView.blendingMode == .behindWindow, "Legacy calendar")
+            }
+            let cells = views(root).filter { $0.identifier?.rawValue.hasPrefix("chat-form-day-") == true }.map {
+                host.convert(window.convertFromScreen(child.convertToScreen($0.convert($0.bounds, to: nil))), from: nil)
+            }
+            let rows = Set(cells.map { $0.minY - panel.minY }).sorted()
+            check(cells.count == 31 && cells.allSatisfy { panel.contains($0) && $0.size == CGSize(width: 32, height: 32) },
+                  "December day cells \(cells)")
+            check(rows.first == 82 && zip(rows, rows.dropFirst()).allSatisfy { $1 - $0 == 36 } &&
+                  cells.map(\.minX).min() == panel.minX + 14 && cells.map(\.maxX).max() == panel.maxX - 14,
+                  "Calendar padding and row pitch \(rows)")
+            print("Calendar glass=\(glass) resting=\(resting) trigger=\(field) panel=\(panel) rows=\(rows)")
+            if glass {
+                let capture = try await compositeForm(child, over: window)
+                try write(capture, "05-launcher-dark-date-popover", output)
+            }
+            FormPickerOverlayController.active?.dismiss(animated: false)
+            try await flush(host)
+            check(frame(date) == resting && (window.childWindows ?? []).isEmpty, "Calendar dismissal moved the form")
+            open()
+            try await flush(host)
+            if let clip = date.enclosingScrollView?.contentView {
+                NotificationCenter.default.post(name: NSView.boundsDidChangeNotification, object: clip)
+                check((window.childWindows ?? []).isEmpty, "Scroll dismissal")
+            }
+            FormPickerOverlayController.active?.dismiss(animated: false)
+        }
+        // A light canvas inside a dark host must override AppKit, even after a screen-edge flip.
+        let light = NSHostingView(rootView: DSStorybook(tab: .launcher, appearance: .light, scene: .forms)
+            .frame(width: size.width, height: size.height))
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = light
+        try await flush(light, delay: 220)
+        func dateMarker(_ view: NSView) -> ChatFormControlMarker.MarkerView? {
+            if view.identifier?.rawValue == "chat-form-picker-date" { return view as? ChatFormControlMarker.MarkerView }
+            return view.subviews.compactMap(dateMarker).first
+        }
+        guard let date = dateMarker(light), let open = date.trigger else { throw CocoaError(.coderValueNotFound) }
+        let slot = date.convert(date.bounds, to: nil)
+        window.setFrameOrigin(CGPoint(x: screen.midX - slot.midX, y: screen.minY + 280 - slot.minY))
+        try await flush(light)
+        open()
+        try await flush(light)
+        weak var released: NSWindow?
+        released = window.childWindows?.first
+        let field = window.convertToScreen(slot)
+        check(released?.frame.minY == field.maxY + 6 && released?.frame.minX == field.minX &&
+              released?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .aqua, "Light screen-edge flip")
+        window.close()
+        try await flush(light)
+        check((window.childWindows ?? []).isEmpty && released == nil, "Closed parent retained calendar")
+        guard let viewport else { throw CocoaError(.coderValueNotFound) }
+        return viewport
+    }
+
+    private static func write(_ image: NSBitmapImageRep, _ name: String, _ output: URL) throws {
+        try image.representation(using: .png, properties: [:])!.write(to: output.appending(path: name + "@2x.png"))
+    }
+
+    private static func checkFormPixels(_ host: NSView, _ image: NSBitmapImageRep, viewport: NSBitmapImageRep, samples: DSLauncherSamples)
+        async throws -> NSBitmapImageRep {
+        var frames: [String: [CGRect]] = [:]
+        func collect(_ view: NSView) {
+            if let marker = view as? ChatFormControlMarker.MarkerView, let id = marker.identifier?.rawValue {
+                frames[id, default: []].append(host.convert(marker.bounds, from: marker))
+            }
+            for child in view.subviews { collect(child) }
+        }
+        collect(host)
+        func rgb(_ x: CGFloat, _ y: CGFloat) -> [Int] {
+            let pixel = image.colorAt(x: Int((x * 2).rounded()), y: Int((y * 2).rounded()))!.usingColorSpace(.sRGB)!
+            return [pixel.redComponent, pixel.greenComponent, pixel.blueComponent].map { Int(($0 * 255).rounded()) }
+        }
+        func textInk(_ rect: CGRect, dark: Bool) -> (center: CGFloat, color: [Int]) {
+            let rows = Int(rect.minY * 2)..<Int(rect.maxY * 2)
+            let columns = Int(rect.minX * 2)..<Int(rect.maxX * 2)
+            var ink = [Int](), peak = dark ? [0, 0, 0] : [255, 255, 255]
+            for y in rows {
+                for x in columns {
+                    let pixel = rgb(CGFloat(x) / 2, CGFloat(y) / 2)
+                    if dark ? pixel[1] > 105 : pixel[1] < 165 { ink.append(y) }
+                    if dark ? pixel[1] > peak[1] : pixel[1] < peak[1] { peak = pixel }
+                }
+            }
+            return (CGFloat((ink.first ?? 0) + (ink.last ?? 0) + 1) / 4, peak)
+        }
+        for dark in [false, true] {
+            func column(_ key: String) -> [CGRect] {
+                (frames[key] ?? []).filter { ($0.midX > host.bounds.midX) == dark }.sorted { $0.midY < $1.midY }
+            }
+            for index in 0..<2 {
+                let stacked = index == 1
+                var fills = [[Int]](), strokes = [[Int]](), colors = [[Int]]()
+                var controlX: CGFloat?, labelX: CGFloat?
+                for title in ["姓名", "分组", "日期", "文件路径"] + (stacked ? ["内容"] : []) {
+                    let boxes = column(title == "日期" ? "chat-form-picker-date" : "value-" + title)
+                    guard let box = title == "内容" ? boxes.first : (stacked ? boxes.last : boxes.first),
+                          let label = column("label-" + title).min(by: {
+                              abs($0.midY - box.minY) < abs($1.midY - box.minY)
+                          }) else { failures.append("Missing Launcher field \(title)"); continue }
+                    let prefix = "Launcher dark=\(dark) stacked=\(stacked) \(title)"
+                    let ink = bitmap(LauncherFormLabel(title).fixedSize(), dark ? .dark : .light)
+                    check(abs(label.height - 22) <= 0.5 && abs(label.width * 2 - CGFloat(ink.pixelsWide)) <= 2,
+                          "\(prefix) label size \(label)")
+                    let rendered = textInk(label, dark: dark)
+                    colors.append(rendered.color)
+                    check(abs(rendered.center - label.midY) <= 1, "\(prefix) label ink \(rendered.center - label.midY)")
+                    if stacked {
+                        check(abs(label.minX - box.minX) <= 0.5 && abs(box.minY - label.maxY - 6) <= 0.5 &&
+                              abs(box.width - 308) <= 0.5, "\(prefix) stacked label \(label) \(box)")
+                    } else {
+                        check(abs(label.midY - box.midY) <= 0.5 && label.maxX < box.minX &&
+                              abs(label.minX - (labelX ?? label.minX)) <= 0.5, "\(prefix) side label \(label) \(box)")
+                    }
+                    labelX = label.minX
+                    if title != "内容" {
+                        check(abs(box.minX - (controlX ?? box.minX)) <= 0.5 && box.height == 32, "\(prefix) field \(box)")
+                        controlX = box.minX
+                    }
+                    let fill = rgb(box.minX + 4, box.midY)
+                    let stroke = rgb(box.minX, box.midY)
+                    check(stroke != fill && rgb(box.minX + 0.5, box.midY) == stroke &&
+                          rgb(box.minX + 1, box.midY) == fill, "\(prefix) 1 pt inner stroke")
+                    fills.append(fill)
+                    strokes.append(stroke)
+                }
+                for c in 0..<3 {
+                    let channel = fills.map { $0[c] }
+                    check((channel.max() ?? 0) - (channel.min() ?? 0) <= 1, "Field RGB \(fills)")
+                }
+                check(Set(colors).count == 1, "Label colors \(colors)")
+                check(Set(strokes).count == 1, "Field border RGB \(strokes)")
+                print("Forms dark=\(dark) stacked=\(stacked) fills=\(fills) borders=\(strokes) labels=\(colors)")
+                let boxes = column("launcher-check"), labels = column("launcher-check-title")
+                guard boxes.count == 2, labels.count == 2 else { failures.append("Missing checkbox"); continue }
+                let box = boxes[index], label = labels[index]
+                check(box.width == 16 && label.height == 22 && label.minX - box.maxX == 8 &&
+                      box.midY == label.midY && box.minX == controlX, "Checkbox \(box) \(label)")
+                let delta = textInk(label, dark: dark).center - box.midY
+                check(abs(delta) <= 0.75, "Checkbox optical center \(delta)")
+                check(abs(rgb(box.minX, box.midY)[1] - rgb(box.minX - 2, box.midY)[1]) > 35, "Checkbox stroke")
+                print("Checkbox optical center \(delta) pt")
+            }
+        }
+        try await exerciseFormPanels(host, samples: samples)
+
+        // Append two native crops to the export only. Never insert a zoom into the live gallery.
+        guard let box = frames["launcher-check"]?.filter({ $0.minX > host.bounds.midX }).min(by: { $0.minY < $1.minY }),
+              let detail = image.cgImage?.cropping(to: CGRect(x: box.minX * 2 - 40, y: box.midY * 2 - 39,
+                                                              width: 275, height: 90)),
+              let bottom = viewport.cgImage?.cropping(to: CGRect(x: 0, y: viewport.pixelsHigh - 360,
+                                                                 width: viewport.pixelsWide, height: 360)),
+              let context = CGContext(data: nil, width: image.pixelsWide, height: image.pixelsHigh + 360,
+                                      bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { throw CocoaError(.fileWriteUnknown) }
+        context.draw(image.cgImage!, in: CGRect(x: 0, y: 360, width: image.pixelsWide, height: image.pixelsHigh))
+        context.draw(bottom, in: CGRect(x: 1100, y: 0, width: bottom.width, height: bottom.height))
+        context.interpolationQuality = .none
+        context.draw(detail, in: CGRect(x: 0, y: 0, width: 1100, height: 360))
+        let sheet = NSBitmapImageRep(cgImage: context.makeImage()!)
+        sheet.size = CGSize(width: CGFloat(sheet.pixelsWide) / 2, height: CGFloat(sheet.pixelsHigh) / 2)
+        return sheet
+    }
+
+    private static func launcher(output: URL) async throws {
+        precondition(URLProtocol.registerClass(OfflineProtocol.self))
+        defer { URLProtocol.unregisterClass(OfflineProtocol.self) }
+        check(DSStorybook.Tab.allCases.contains(.launcher) && DSLauncherScene.allCases.count == 7, "Launcher scenes")
+        check(DSLauncherSizing.splitWidth == 1580 && DSLauncherSizing.width == 750 &&
+              DSLauncherSizing.width - DSLauncherSizing.list - DSBorderWidth.regular == 477, "Launcher split")
+        check(DSLauncherType.search.lineHeight == 26 && DSLauncherType.title.lineHeight == 22.5 &&
+              DSLauncherType.answer.lineHeight == 44 && DSLauncherType.answerFont.fontName.contains("DINish"),
+              "Launcher type")
+        check(KeycapBadge.Size.compact.height == DSLauncherSizing.compactKey &&
+              KeycapBadge.Size.standard.height == DSLauncherSizing.actionKey, "Launcher keycaps")
+        let samples = DSLauncherSamples()
+        samples.move(-1)
+        check(samples.command == 0, "Launcher first")
+        samples.move(100)
+        samples.move(1)
+        check(samples.command == samples.results.count - 1, "Launcher last")
+        samples.query = "ff"
+        samples.move(-1)
+        check(samples.results.count == 1 && samples.command == 0, "Launcher alias")
+        for scheme in [ColorScheme.light, .dark] {
+            func alpha(_ selected: Bool, _ hovered: Bool, disabled: Bool = false) -> CGFloat {
+                let view = DSLauncherSelectionBackground(selected: selected, hovered: hovered)
+                    .frame(width: 40, height: 40).disabled(disabled)
+                return bitmap(view, scheme).colorAt(x: 40, y: 40)!.alphaComponent
+            }
+            check(abs(alpha(true, true) - 0.10) < 0.01 && alpha(true, false) == alpha(true, true)
+                  && abs(alpha(false, true) - 0.04) < 0.01 && alpha(false, false) == 0
+                  && alpha(true, true, disabled: true) == 0, "Launcher neutral priority \(scheme)")
+            let compact = DSStorybook(tab: .launcher, appearance: scheme == .dark ? .dark : .light,
+                                       glass: false, metrics: true, scene: .window)
+                .frame(width: 1050, height: 760)
+            _ = try await snapshot(compact, width: 1050)
+        }
+        for width: CGFloat in [1050, 1280, 1580] {
+            let narrow = DSStorybook(tab: .launcher, glass: false, scene: .commands)
+                .frame(width: width, height: 740)
+            let image = try await snapshot(narrow, width: width)
+            check(image.pixelsWide == Int(width * 2), "Launcher viewport \(width)")
+        }
+        let viewport = try await launcherForms(output: output)
+        let exports: [(String, [DSLauncherScene])] = [
+            ("01-launcher-window-list-split", [.window, .commands, .answers]),
+            ("02-launcher-detail-grid-actions-split", [.detail, .actions]),
+            ("03-launcher-forms-states-split", [.forms, .states])
+        ]
+        check(Set(exports.flatMap(\.1)) == Set(DSLauncherScene.allCases), "Launcher scene coverage")
+        for (name, scenes) in exports {
+            let gallery = DSLauncherSamples()
+            let content = DSStorybook(tab: .launcher, exporting: true, exportScenes: scenes, launcher: gallery)
+                .environment(\.dsActionProbe, scenes.contains(.forms) ? DSActionProbe() : nil)
+                .frame(width: 1600).fixedSize(horizontal: false, vertical: true)
+                .environment(\.displayScale, 2).environment(\.colorScheme, .light)
+            let host = NSHostingView(rootView: content)
+            let size = NSSize(width: 1600, height: ceil(host.fittingSize.height))
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+                                  backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            window.contentView = host
+            try await Task.sleep(for: .milliseconds(300))
+            host.layoutSubtreeIfNeeded()
+            var image = try OffscreenWindowRenderer.capture(window)
+            if scenes.contains(.forms) { image = try await checkFormPixels(host, image, viewport: viewport, samples: gallery) }
+            check(image.pixelsWide == 3200 && image.pixelsHigh >= 1600, "Launcher split export \(name)")
+            try image.representation(using: .png, properties: [:])!.write(to: output.appending(path: name + "@2x.png"))
+            print("Exported \(name) \(image.pixelsWide)×\(image.pixelsHigh)")
+        }
+        precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
+        check(OfflineProtocol.requests.withLock { $0 } == 0, "Launcher HTTP requests")
+        print("Launcher scenes=7 HTTP requests=\(OfflineProtocol.requests.withLock { $0 })")
+    }
+
     private struct RecorderFixture: View {
         @State var commands = [
             DSCommandTableBlock.Command(id: "calendar", title: "Calendar", icon: .calendar),
@@ -1581,6 +2025,7 @@ enum DesignSystemRegression {
             ForEach(paths.indices, id: \.self) { Image(decorative: paths[$0].cgImage!, scale: 2) }
         }, .light)
         try focus.representation(using: .png, properties: [:])!.write(to: output.appending(path: "06-storybook-path-focus@2x.png"))
+        try await launcher(output: output)
         try await exportRecorder(output: output)
         try await export(.tokens, metrics: false, name: "01-storybook-tokens-split", output: output)
         try await export(.settings, metrics: false, name: "02-storybook-components-split", output: output)

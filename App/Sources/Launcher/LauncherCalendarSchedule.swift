@@ -168,9 +168,7 @@ struct LauncherCalendarSchedule: View {
         .opacity(event.hasEnded(at: now) ? 0.5 : 1)
         .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
         .frame(height: LauncherLayout.rowHeight)
-        .background(selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) :
-                    hovered == event.id ? AnyShapeStyle(ThemeColor.kBackgroundHover) : AnyShapeStyle(.clear),
-                    in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
+        .background { DSLauncherSelectionBackground(selected: selected, hovered: hovered == event.id) }
         .contentShape(Rectangle())
         .onHover { inside in
             if inside { hovered = event.id } else if hovered == event.id { hovered = nil }

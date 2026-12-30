@@ -84,11 +84,9 @@ struct ContactEditor: View {
                            submit: { form.submit(model) }) {
             LauncherSingleColumn {
                 if form.needsAccess {
-                    LauncherField {
-                        SettingsButton(L10n.text("打开系统设置")) {
-                            do { try SystemPermissions.openSettings(.contacts) }
-                            catch { model.showToast(L10n.text("无法打开系统设置"), kind: .error) }
-                        }
+                    DSLauncherPermissionRow(title: "", actionTitle: L10n.text("打开系统设置")) {
+                        do { try SystemPermissions.openSettings(.contacts) }
+                        catch { model.showToast(L10n.text("无法打开系统设置"), kind: .error) }
                     }
                 }
                 LauncherField(L10n.text("姓名")) {
@@ -145,6 +143,7 @@ struct ContactEditor: View {
                 let id = row.id
                 VStack(spacing: 8) {
                     LauncherSelectField(title: title, selection: $row.label, options: options, showsLabel: false)
+                        .modifier(FormValueColumn())
                         .background(ChatFormControlMarker(id: "contact-label-\(id)").allowsHitTesting(false))
                     input(title, $row.value, .entry(id))
                         .background(ChatFormControlMarker(id: "contact-input-\(id)").allowsHitTesting(false))

@@ -32,7 +32,7 @@ struct TimeZoneResultRow: View {
 
     var body: some View {
         let content = content
-        HStack(spacing: 12) {
+        HStack(spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(content.title)
                     .font(LauncherTypography.rowTitle)
@@ -47,8 +47,8 @@ struct TimeZoneResultRow: View {
                 }
             }
             .layoutPriority(1)
-            Spacer(minLength: 12)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Spacer(minLength: DSLauncherSizing.accessoryInset)
+            DSLauncherAccessoryCluster(alignment: .firstTextBaseline) {
                 if let badge = content.badge {
                     Text(badge)
                         .font(LauncherTypography.rowAccessory)
@@ -66,9 +66,7 @@ struct TimeZoneResultRow: View {
         }
         .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
         .frame(height: LauncherLayout.rowHeight)
-        .background(selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) :
-                        hovered ? AnyShapeStyle(ThemeColor.kBackgroundHover) : AnyShapeStyle(.clear),
-                    in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
+        .background { DSLauncherSelectionBackground(selected: selected, hovered: hovered) }
         .contentShape(RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
     }
 }
@@ -93,44 +91,42 @@ struct MenuItemResultRow: View {
     var hovered = false
 
     var body: some View {
-        HStack(spacing: LauncherLayout.iconSpacing) {
-            Group {
-                if let applicationPath {
-                    LauncherSystemArtwork(request: .file(path: applicationPath), fallback: .menuItems, isApplicationRow: true)
-                } else {
-                    LauncherFunctionIcon(kind: .menuItems)
+        DSLauncherCommandRow(selected: selected, hovered: hovered) {
+            HStack(spacing: 0) {
+                Group {
+                    if let applicationPath {
+                        LauncherSystemArtwork(request: .file(path: applicationPath), fallback: .menuItems, isApplicationRow: true)
+                    } else {
+                        LauncherFunctionIcon(kind: .menuItems)
+                    }
                 }
-            }
-            .resultRowIcon()
-            .accessibilityHidden(true)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(title)
-                    .font(LauncherTypography.rowTitle)
-                    .foregroundStyle(ThemeColor.kText)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .layoutPriority(1)
-                if showsPath, !menuPath.isEmpty {
-                    Text(menuPath)
-                        .font(LauncherTypography.rowSubtitle)
-                        .foregroundStyle(ThemeColor.kTextSubtlest)
+                .resultRowIcon()
+                .padding(.trailing, DSLauncherSizing.iconGap)
+                .accessibilityHidden(true)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(title)
+                        .font(LauncherTypography.rowTitle)
+                        .foregroundStyle(ThemeColor.kText)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .frame(minWidth: 84, alignment: .leading)
-                        .help(menuPath)
+                        .layoutPriority(1)
+                    if showsPath, !menuPath.isEmpty {
+                        Text(menuPath)
+                            .font(LauncherTypography.rowSubtitle)
+                            .foregroundStyle(ThemeColor.kTextSubtlest)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .frame(minWidth: 84, alignment: .leading)
+                            .help(menuPath)
+                    }
+                }
+                Spacer(minLength: DSLauncherSizing.accessoryInset)
+                if let shortcutBadge, !shortcutBadge.isEmpty {
+                    LauncherActionKeyCap(value: shortcutBadge, size: .compact)
+                        .fixedSize()
                 }
             }
-            Spacer(minLength: 0)
-            if let shortcutBadge, !shortcutBadge.isEmpty {
-                LauncherActionKeyCap(value: shortcutBadge, size: .compact)
-                    .fixedSize()
-            }
         }
-        .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
-        .frame(height: LauncherLayout.rowHeight)
-        .background(selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) :
-                        hovered ? AnyShapeStyle(ThemeColor.kBackgroundHover) : AnyShapeStyle(.clear),
-                    in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
         .contentShape(RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
     }
 }
@@ -281,87 +277,86 @@ struct ResultRow: View {
     }
 
     var body: some View {
-        HStack(spacing: LauncherLayout.iconSpacing) {
-            icon.resultRowIcon(isLogo: sample == nil && result.contact == nil && result.source != .currency
-                && (result.source != .file || result.target.kind == LauncherModel.fileSearchKind))
-            if category == .browser {
-                browserTitle
-            } else if compact {
-                Text(primaryTitle)
-                    .font(LauncherTypography.rowTitle)
-                    .minimumScaleFactor(sample == nil ? 1 : 0.8)
-                    .lineLimit(1)
-                    .truncationMode((result.source == .file || result.target.kind == "window-room") ? .middle : .tail)
-                    .foregroundStyle(ThemeColor.kText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if result.contact?.isMyCard == true {
-                    Text(typeLabel)
-                        .font(LauncherTypography.rowAccessory)
-                        .foregroundStyle(ThemeColor.kTextSubtlest)
-                        .lineLimit(1)
-                        .fixedSize()
-                }
-            } else {
-                let badgeText = typeLabel
-                let subtitle = resolvedInlineSubtitle(typeText: badgeText)
-                let titleTag = resolvedTitleTag
-                HStack(alignment: .center, spacing: 8) {
-                    let label = Text(primaryTitle)
+        DSLauncherCommandRow(selected: selected, hovered: hovered) {
+            HStack(spacing: 0) {
+                icon.resultRowIcon(isLogo: sample == nil && result.contact == nil && result.source != .currency
+                    && (result.source != .file || result.target.kind == LauncherModel.fileSearchKind))
+                    .padding(.trailing, DSLauncherSizing.iconGap)
+                if category == .browser {
+                    browserTitle
+                } else if compact {
+                    Text(primaryTitle)
                         .font(LauncherTypography.rowTitle)
+                        .minimumScaleFactor(sample == nil ? 1 : 0.8)
                         .lineLimit(1)
                         .truncationMode((result.source == .file || result.target.kind == "window-room") ? .middle : .tail)
                         .foregroundStyle(ThemeColor.kText)
-                        .layoutPriority(2)
-                    if isQuicklinkResult {
-                        label.help(result.subtitle)
-                    } else {
-                        label
-                    }
-                    if let subtitle {
-                        Text(subtitle)
-                            .font(LauncherTypography.rowSubtitle)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if result.contact?.isMyCard == true {
+                        Text(typeLabel)
+                            .padding(.leading, DSLauncherSizing.accessoryInset)
+                            .font(LauncherTypography.rowAccessory)
                             .foregroundStyle(ThemeColor.kTextSubtlest)
                             .lineLimit(1)
-                            .truncationMode(.middle)
-                            .help(subtitle)
-                            .layoutPriority(0)
-                    }
-                    if category != .command, let titleTag, !titleTag.isEmpty {
-                        LauncherCommandTag(text: titleTag, emphasized: selected)
-                            .fixedSize()
-                            .layoutPriority(1)
-                    }
-                }
-                .layoutPriority(1)
-                Spacer(minLength: 12)
-                HStack(spacing: 8) {
-                    if let shortcutBadge, !shortcutBadge.isEmpty {
-                        LauncherActionKeyCap(value: shortcutBadge, size: .compact)
                             .fixedSize()
                     }
-                    if category == .command {
-                        if let trailingTag = resolvedTrailingAliasTag, !trailingTag.isEmpty {
-                            LauncherCommandTag(text: trailingTag, emphasized: selected)
-                                .fixedSize()
+                } else {
+                    let badgeText = typeLabel
+                    let subtitle = resolvedInlineSubtitle(typeText: badgeText)
+                    let titleTag = resolvedTitleTag
+                    HStack(alignment: .center, spacing: 8) {
+                        let label = Text(primaryTitle)
+                            .font(LauncherTypography.rowTitle)
+                            .lineLimit(1)
+                            .truncationMode((result.source == .file || result.target.kind == "window-room") ? .middle : .tail)
+                            .foregroundStyle(ThemeColor.kText)
+                            .layoutPriority(2)
+                        if isQuicklinkResult {
+                            label.help(result.subtitle)
+                        } else {
+                            label
                         }
-                    } else {
-                        CappedWidthLayout(maxWidth: 160) {
-                            Text(badgeText)
-                                .font(LauncherTypography.rowAccessory)
+                        if let subtitle {
+                            Text(subtitle)
+                                .font(LauncherTypography.rowSubtitle)
                                 .foregroundStyle(ThemeColor.kTextSubtlest)
                                 .lineLimit(1)
-                                .truncationMode(.tail)
+                                .truncationMode(.middle)
+                                .help(subtitle)
+                                .layoutPriority(0)
+                        }
+                        if category != .command, let titleTag, !titleTag.isEmpty {
+                            DSLauncherAlias(text: titleTag, emphasized: selected)
+                                .fixedSize()
+                                .layoutPriority(1)
                         }
                     }
+                    .layoutPriority(1)
+                    Spacer(minLength: DSLauncherSizing.accessoryInset)
+                    DSLauncherAccessoryCluster {
+                        if let shortcutBadge, !shortcutBadge.isEmpty {
+                            LauncherActionKeyCap(value: shortcutBadge, size: .compact)
+                                .fixedSize()
+                        }
+                        if category == .command {
+                            if let trailingTag = resolvedTrailingAliasTag, !trailingTag.isEmpty {
+                                DSLauncherAlias(text: trailingTag, emphasized: selected)
+                                    .fixedSize()
+                            }
+                        } else {
+                            CappedWidthLayout(maxWidth: 160) {
+                                Text(badgeText)
+                                    .font(LauncherTypography.rowAccessory)
+                                    .foregroundStyle(ThemeColor.kTextSubtlest)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
+                        }
+                    }
+                    .layoutPriority(2)
                 }
-                .layoutPriority(2)
             }
         }
-        .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
-        .frame(height: LauncherLayout.rowHeight)
-        .background(selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) :
-                        hovered ? AnyShapeStyle(ThemeColor.kBackgroundHover) : AnyShapeStyle(.clear),
-                    in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
         .contentShape(RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
         .task(id: artworkRequest) {
             guard let request = artworkRequest else { loaded = nil; return }

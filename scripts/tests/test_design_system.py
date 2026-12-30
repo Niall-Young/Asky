@@ -120,9 +120,62 @@ class DesignSystemTokenTests(unittest.TestCase):
         self.assertFalse(self.check('DSButton(title: title, style: .iconOnly, icon: glyph) {}'))
         self.assertFalse(self.check('DSButton(title: title, loading: busy) {}'))
 
+    def test_launcher_styles(self):
+        path = "DesignSystem/Launcher"
+        for code in ("Color.blue", ".font(.system(size: 14.5))", "DINish.bold(36)",
+                     "Binding($draft)", "RoundedRectangle(cornerRadius: 10)", ".stroke(lineWidth: 1)"):
+            with self.subTest(code=code):
+                self.assertEqual(len(self.check(code, path)), 1)
+        self.assertFalse(self.check("""
+            DSRadius.shape(DSRadius.launcherRow).fill(DSColor.Launcher.selected)
+            DSLabel(title).launcherText(.title)
+        """, path))
+
+    def test_launcher_gallery_uses_production_views(self):
+        source = scripts.parent / "App/Sources"
+        gallery = source / "DesignSystem/Storybook/Launcher"
+        samples = "\n".join(rules._swift_code(p.read_text()) for p in gallery.glob("*.swift"))
+        # Fixtures may provide data and closures, but never recreate the visual controls.
+        for view in ("DSLauncherShell", "DSLauncherCommandBar", "LauncherSearchField", "ResultRow",
+                     "MenuItemResultRow", "DSLauncherFooter", "DSLauncherActionPanel", "DSLauncherListDetail",
+                     "ContactPreview", "PluginList", "DSLauncherIconPicker", "DSLauncherAnswerPair",
+                     "LauncherFormLayout", "PluginFields", "SearchEmptyState", "DSLauncherPermissionRow",
+                     "ClipboardStatusToast"):
+            with self.subTest(view=view):
+                self.assertRegex(samples, rf"\b{view}\s*[({{]")
+                self.assertNotRegex(samples, rf"\bstruct\s+{view}\b")
+        self.assertNotRegex(samples, r"\b(?:TextField|SecureField|TextEditor|Image|RoundedRectangle|Button)\s*[({]")
+        self.assertNotRegex(samples, r"\.(?:shadow|blur|glassEffect|scaleEffect|rotationEffect|strokeBorder)\s*\(")
+
+    def test_launcher_form_surface_and_label_ownership(self):
+        source = scripts.parent / "App/Sources"
+        forms = (source / "DesignSystem/Launcher/DSLauncherForms.swift").read_text()
+        self.assertIn("DSLabel(title).launcherText(.form)", forms)
+        self.assertIn(".foregroundStyle(DSColor.Text.launcherLabel)", forms)
+        self.assertIn("spacing: DSLauncherSizing.labelGap", forms)
+        self.assertIn("LabeledContent { value } label: { LauncherFormLabel(title) }", forms)
+        self.assertIn(".fieldChrome(.launcher, focused: focused, hovered: false)", forms)
+        self.assertIn("label.launcherFieldSurface(", (source / "FormPickerOverlay.swift").read_text())
+        launcher = source / "Launcher"
+        plugin = (launcher / "PluginFields.swift").read_text()
+        self.assertIn("LauncherField(title)", plugin)
+        self.assertIn("columnNode(child", plugin)
+        self.assertEqual(plugin.count("showsLabel: false"), 2)
+        self.assertNotIn("if singleColumn", plugin)
+        self.assertNotIn("Text(field.label)", plugin.split('case "editor":')[-1])
+        for file in ("QuickActionForm", "QuicklinkForm", "ScriptForm", "PluginFields", "LauncherForm",
+                     "ContactForm", "LauncherCalendarView", "WindowRoomCaptureForm"):
+            with self.subTest(file=file):
+                text = (launcher / (file + ".swift")).read_text()
+                self.assertNotRegex(rules._swift_code(text), r"\bLabeledContent\s*[({]")
+                if file in ("QuickActionForm", "QuicklinkForm", "ScriptForm"):
+                    self.assertIn("LauncherFormLabel(", text)
+        self.assertIn("PluginFields(", (launcher / "SnippetForm.swift").read_text())
+        self.assertIn(".fieldChrome(.launcher, focused: isFocused", (launcher / "LauncherForm.swift").read_text())
+
     def test_scope(self):
         code = ".shadow(radius: 3)"
-        for directory in ("DesignSystem/Blocks", "DesignSystem/Storybook"):
+        for directory in ("DesignSystem/Blocks", "DesignSystem/Storybook", "DesignSystem/Launcher"):
             self.assertTrue(self.check(code, directory))
         for directory in ("DesignSystem/Tokens", "Settings/Pages", "DesignSystem/ComponentsOld"):
             self.assertFalse(self.check(code, directory))

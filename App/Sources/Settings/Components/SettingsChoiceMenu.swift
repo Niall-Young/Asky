@@ -269,7 +269,7 @@ struct SettingsChoice<Value: Hashable>: View {
         }
         activeSessionID = SettingsChoicePresenter.shared.present(
             from: anchor,
-            previewScheme: customTrigger == nil ? nil : scheme, glassOverride: glassOverride,
+            previewScheme: fullWidth || customTrigger != nil ? scheme : nil, glassOverride: glassOverride,
             presentation: presentation,
             form: fullWidth ? formPicker?.shell.view : nil,
             fullWidth: fullWidth,
@@ -701,6 +701,7 @@ struct SettingsChoiceAnchorReader: NSViewRepresentable {
 
 @MainActor @Observable
 final class SettingsChoiceOverlayModel {
+    var floating = false
     var previewScheme: ColorScheme?
     var glassOverride: Bool?
     let presentation: ChoicePresentation
@@ -956,7 +957,8 @@ private struct SettingsChoiceOverlayView: View {
             }
             .environment(\.dsGlassOverride, model.glassOverride)
             .transformEnvironment(\.colorScheme) { if let scheme = model.previewScheme { $0 = scheme } }
-            .position(x: placement.menuRect.midX, y: placement.menuRect.midY)
+            .position(x: model.floating ? placement.menuRect.width / 2 : placement.menuRect.midX,
+                      y: model.floating ? placement.menuRect.height / 2 : placement.menuRect.midY)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .ignoresSafeArea()
@@ -1108,7 +1110,7 @@ final class SettingsChoiceOverlay: NSView {
 
     init(model: SettingsChoiceOverlayModel) {
         self.model = model
-        self.hostingView = NSHostingView(rootView: SettingsChoiceOverlayView(model: model))
+        self.hostingView = FirstMouseHostingView(rootView: SettingsChoiceOverlayView(model: model))
         super.init(frame: .zero)
         setAccessibilityIdentifier("settings-choice-overlay")
         hostingView.safeAreaRegions = []
@@ -1124,12 +1126,14 @@ final class SettingsChoiceOverlay: NSView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    private var hitRect: CGRect { model.floating ? bounds : model.placement.menuRect }
+
     func containsWindowPoint(_ pointInWindow: NSPoint) -> Bool {
-        !model.isClosing && containsSettingsMenuWindowPoint(pointInWindow, menuRect: model.placement.menuRect)
+        !model.isClosing && containsSettingsMenuWindowPoint(pointInWindow, menuRect: hitRect)
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard !model.isClosing, containsSettingsMenuSuperviewPoint(point, menuRect: model.placement.menuRect) else { return nil }
+        guard !model.isClosing, containsSettingsMenuSuperviewPoint(point, menuRect: hitRect) else { return nil }
         return super.hitTest(point)
     }
 }
@@ -1200,9 +1204,16 @@ final class SettingsChoicePresenter {
             let minimum = SettingsChoiceMenuPlacement.contentHeight(optionCount: 1, searchable: searchable, menuRows: menuRows)
             guard model.placement.menuRect.height >= minimum else { return nil }
         }
+        model.floating = form != nil && presentation == .anchoredSelect
         model.previewScheme = previewScheme
         model.glassOverride = glassOverride
         let overlay = SettingsChoiceOverlay(model: model)
+        // The overlay is a sibling of the trigger. A split preview can override the window appearance.
+        if fullWidth {
+            let dark = previewScheme.map { $0 == .dark }
+                ?? (anchor.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
+            overlay.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        }
         let window = resolved.window
         let session = SettingsMenuSessionController<SettingsChoiceOverlay>.Session(
             id: sessionID,
@@ -1230,7 +1241,21 @@ final class SettingsChoicePresenter {
             onDismissed: { onOpenChanged(false) }
         )
         if anchor.acceptsFirstResponder { session.returnFocus = anchor }
-        sessions.mount(session: session, in: resolved.contentView.choiceOverlayContainer, onOpenChanged: onOpenChanged)
+        if model.floating {
+            let panel = FormPopoverPanel(anchor: anchor, scheme: previewScheme) { [weak self] in
+                self?.dismiss(sessionID: sessionID, animated: false)
+            }
+            panel.resize(to: model.placement.menuRect.size)
+            let container = NSView(frame: CGRect(origin: .zero, size: panel.frame.size))
+            container.wantsLayer = true
+            panel.contentView = container
+            session.panel = panel
+            if searchable { anchor.finishMenu(restoringKeyboardFocus: false) }
+            sessions.mount(session: session, in: container, onOpenChanged: onOpenChanged)
+            panel.attach()
+        } else {
+            sessions.mount(session: session, in: resolved.contentView.choiceOverlayContainer, onOpenChanged: onOpenChanged)
+        }
         return sessionID
     }
 

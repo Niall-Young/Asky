@@ -68,23 +68,7 @@ struct SearchEmptyState: View {
     var symbol: LauncherIllustration.Symbol = .search
 
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            VStack(spacing: 12) {
-                LauncherIllustration(symbol: symbol)
-                message
-            }
-            message
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .allowsHitTesting(false)
-    }
-
-    private var message: some View {
-        Text(title)
-            .font(.system(size: 14))
-            .foregroundStyle(ThemeColor.kTextSubtle)
-            .lineLimit(1)
-            .minimumScaleFactor(0.85)
+        DSLauncherContentState.empty(title, symbol)
     }
 }
 

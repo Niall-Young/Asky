@@ -3,6 +3,11 @@ import SwiftUI
 enum DSFieldVariant {
     case settings, launcher
 
+    func stroke(focused: Bool) -> Color {
+        if focused { return DSColor.Border.focus }
+        return self == .launcher ? DSColor.Border.launcherField : DSColor.Border.default
+    }
+
     func fill(hovered: Bool) -> Color {
         switch self {
         case .settings: hovered ? DSColor.Surface.settingsFieldHover : DSColor.Surface.settingsField
@@ -18,7 +23,7 @@ extension View {
             .overlay {
                 // A zero-width Core Graphics stroke can still draw a device hairline.
                 if focused || variant == .launcher {
-                    shape.strokeBorder(focused ? DSColor.Border.focus : DSColor.Border.default,
+                    shape.strokeBorder(variant.stroke(focused: focused),
                                        lineWidth: DSBorderWidth.field(variant, focused: focused))
                         .allowsHitTesting(false)
                 }

@@ -55,13 +55,20 @@ struct ContactsLauncherDomain: LauncherDomainHandler {
 
     func secondaryActions(for result: SearchResult, in model: LauncherModel) -> [LauncherAction]? {
         guard result.source == .contact else { return nil }
+        guard result.contact != nil else { return [] }
+        return Self.contactActions(for: result, create: model.createContactAction,
+                                   supportsFaceTimeAudio: model.supportsFaceTimeAudio)
+    }
+
+    static func contactActions(for result: SearchResult, create: LauncherAction?,
+                               supportsFaceTimeAudio: Bool) -> [LauncherAction] {
         guard let details = result.contact else { return [] }
         let id = result.target.identifier
         var actions = [
             LauncherAction(title: "编辑联系人", icon: "edit-3", shortcut: LauncherModel.editContactShortcut.label,
                            kind: .editContact(id))
         ]
-        if let create = model.createContactAction { actions.append(create) }
+        if let create { actions.append(create) }
         actions.append(LauncherAction(title: "复制姓名", icon: "copy", shortcut: nil,
                                       kind: .result(.copy(result.title)), group: .copy))
         func copy(_ title: String, _ field: SearchResult.ContactDetails.Field, includeLabel: Bool = false) {
@@ -85,7 +92,7 @@ struct ContactsLauncherDomain: LauncherDomainHandler {
         for email in details.emails { open("发送邮件给 %@", .email, email) }
         for handle in details.phones + details.emails {
             open("发送信息给 %@", .message, handle)
-            if model.supportsFaceTimeAudio { open("FaceTime 音频 %@", .faceTimeAudio, handle) }
+            if supportsFaceTimeAudio { open("FaceTime 音频 %@", .faceTimeAudio, handle) }
             open("FaceTime %@", .faceTime, handle)
         }
         actions.append(LauncherAction(title: "删除联系人", icon: "trash", shortcut: LauncherModel.deleteContactShortcut.label,

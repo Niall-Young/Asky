@@ -524,11 +524,14 @@ struct PluginUIRegression {
                       let trigger = marker.trigger else { throw CocoaError(.coderValueNotFound) }
                 trigger()
                 try await capture("picker-" + id)
-                guard let overlay = find("form-picker-overlay", in: host) else { throw CocoaError(.coderValueNotFound) }
-                let bounds = overlay.convert(overlay.bounds, to: nil)
-                precondition(panel.contentView!.convert(host.bounds, to: nil).contains(bounds))
-                precondition(bounds.minY >= LauncherLayout.actionBarHeight && !bounds.intersects(marker.convert(marker.bounds, to: nil)))
+                guard let child = panel.childWindows?.first as? FormPopoverPanel,
+                      let root = child.contentView, let overlay = find("form-picker-overlay", in: root)
+                else { throw CocoaError(.coderValueNotFound) }
+                let slot = panel.convertToScreen(marker.convert(marker.bounds, to: nil))
+                precondition(child.frame == FormPopoverPanel.placement(anchor: marker, size: overlay.bounds.size))
+                precondition(!child.isVisible && !child.frame.intersects(slot))
                 FormPickerOverlayController.active?.dismiss(animated: false)
+                precondition((panel.childWindows ?? []).isEmpty)
                 host.layoutSubtreeIfNeeded()
             }
             panel.contentView = nil

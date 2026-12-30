@@ -90,6 +90,9 @@ struct DSStorybook: View {
     @State var glass = true
     @State var metrics = false
     var exporting = false
+    @State var scene = DSLauncherScene.window
+    var exportScenes: [DSLauncherScene] = []
+    @State var launcher = DSLauncherSamples()
 
     var body: some View {
         VStack(spacing: DSSpacing.none) {
@@ -107,13 +110,19 @@ struct DSStorybook: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, DSSpacing.xl).padding(.vertical, DSSpacing.accessoryGap)
                     .background(DSColor.Background.grouped)
+            } else if tab == .launcher && !exporting {
+                DSSegmentedControl(selection: $scene, options: DSLauncherScene.allCases.map { ($0, $0.rawValue) })
+                    .padding(.vertical, DSSpacing.md)
             }
             if tab == .ai {
                 DSAIGallery(appearance: appearance, metrics: metrics)
             } else if exporting {
                 pages
             } else {
-                AskyScrollView { pages }.id(tab).id(settingsPage)
+                AskyScrollView(fadesBottom: false) { pages }
+                    .background(DSColor.Background.canvas)
+                    .environment(\.colorScheme, appearance == .dark ? .dark : .light)
+                    .id(tab).id(settingsPage).id(scene)
             }
         }
         .background(DSColor.Background.canvas)
@@ -149,10 +158,22 @@ struct DSStorybook: View {
                 case .components: DSComponentGallery()
                 case .blocks: DSBlockGallery(exporting: exporting)
                 }
-            case .launcher, .ai: EmptyView()
+            case .launcher:
+                let gallery = DSLauncherGallery(samples: launcher, scenes: exportScenes.isEmpty ? [scene] : exportScenes)
+                    .frame(width: DSLauncherSizing.width)
+                if exporting {
+                    gallery
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        gallery
+                        AskyScrollView(.horizontal) { gallery }
+                    }
+                }
+            case .ai: EmptyView()
             }
         }
-        .frame(maxWidth: tab == .settings && settingsPage == .blocks ? SettingsMetrics.windowWidth : DSSizing.readingWidth)
+        .frame(maxWidth: tab == .launcher ? DSLauncherSizing.width :
+                tab == .settings && settingsPage == .blocks ? SettingsMetrics.windowWidth : DSSizing.readingWidth)
         .padding(DSSpacing.xl)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(DSColor.Background.canvas)
