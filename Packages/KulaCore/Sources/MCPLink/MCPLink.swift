@@ -24,6 +24,7 @@ public enum MCPLink {
     }
 
     public enum ClientFrame: Sendable, Codable, Equatable {
+        case agent(request: JSONValue)
         case hello(version: Int, credential: String)
         case listTools(id: Int)
         case call(id: Int, tool: String, arguments: JSONValue)
@@ -32,6 +33,7 @@ public enum MCPLink {
     }
 
     public enum ServerFrame: Sendable, Codable, Equatable {
+        case agent(response: JSONValue)
         case welcome(instance: String)
         case denied(message: String)
         case tools(id: Int, tools: [ToolDefinition])
@@ -185,6 +187,17 @@ public final class MCPLinkClient: @unchecked Sendable {
             case .denied(let m): throw MCPLinkError.denied(m)
             default: throw MCPLinkError.protocolError(CoreLocalization.text("响应无效"))
             }
+        }
+    }
+
+    /// One authenticated socket for the entire session. Never reconnect or replay a lost call.
+    public func agentRequest(_ request: JSONValue) throws -> JSONValue {
+        try lock.withLock {
+            try send(.agent(request: request))
+            guard case .agent(let response) = try receive(), response["id"] == request["id"] else {
+                throw MCPLinkError.outcomeUnknown
+            }
+            return response
         }
     }
 

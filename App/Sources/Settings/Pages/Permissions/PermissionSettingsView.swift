@@ -220,8 +220,7 @@ struct PermissionSettingsLabel: View {
             Text(title)
                 .frame(maxWidth: trailingBadge ? .infinity : nil, alignment: .leading)
             if let state {
-                SettingsStatusBadge(title: tagTitle(state), tone: tagTone(state),
-                                    placement: trailingBadge ? .trailing : .inline)
+                SettingsStatusBadge(title: tagTitle(state), tone: tagTone(state))
                     .fixedSize()
                     .accessibilityLabel(detail ?? L10n.text(state.rawValue))
             }

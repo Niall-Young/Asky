@@ -89,6 +89,7 @@ struct PathInput: View {
     var onSelection: ((URL) -> Void)?
     @Environment(\.colorScheme) private var scheme
     @State private var choosing = false
+    @State private var accessoryHovered = false
     @State private var anchor = AppDialogWeakViewBox()
 
     private var buttonID: String {
@@ -116,8 +117,10 @@ struct PathInput: View {
             .accessibilityIdentifier(buttonID)
             .accessibilityLabel(action).help(action)
             .frame(width: SettingsMetrics.controlHeight)
+            .onHover { accessoryHovered = $0 }
         }
-        .settingsInputSurface(scheme: scheme, focused: focus.wrappedValue == index, horizontalPadding: 0)
+        .settingsInputSurface(scheme: scheme, focused: focus.wrappedValue == index, horizontalPadding: 0,
+                              hoverEnabled: !accessoryHovered)
         .background(AppDialogViewReader(box: anchor).allowsHitTesting(false))
     }
 

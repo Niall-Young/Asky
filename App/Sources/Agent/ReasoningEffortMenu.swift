@@ -135,7 +135,7 @@ private struct ComposerModelChoice: View {
                     searchable: true,
                     searchKeywords: Dictionary(choices.map { ($0.choiceID, $0.menuDetails) }, uniquingKeysWith: { first, _ in first }),
                     triggerLabel: AnyView(label),
-                    menuRows: AgentMenuLayout.rows
+                    menuRows: AgentMenuLayout.rows, presentation: .morph
                 )
             } else {
                 label.accessibilityElement(children: .ignore)
@@ -913,7 +913,7 @@ final class ComposerModelMenu {
                                      searchKeywords: profile.menuDetails)
             },
             selectedIndex: selected, triggerRect: trigger, containerSize: containerSize,
-            topInset: 0, searchable: true, menuRows: AgentMenuLayout.rows,
+            topInset: 0, presentation: .morph, searchable: true, menuRows: AgentMenuLayout.rows,
             onSelect: { [weak self] index in
                 guard let self, let menu = self.choices, menu.id == menuID,
                       !menu.isClosing, profiles.indices.contains(index) else { return }

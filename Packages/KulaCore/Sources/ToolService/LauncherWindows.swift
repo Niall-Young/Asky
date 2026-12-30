@@ -633,7 +633,7 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
         AXWindowHelper.fullScreenAttribute,
     ] as CFArray
 
-    private static func captureApp(pid: pid_t, name: String, path: String, rank: Int) -> CapturedAppWindows {
+    private static func captureApp(pid: pid_t, name: String, path: String, rank: Int, standardOnly: Bool = false) -> CapturedAppWindows {
         let element = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(element, 0.2)
         var value: CFTypeRef?
@@ -652,6 +652,7 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
             guard (values[0] as? String) == kAXWindowRole else { continue }
             let title = values[1] as? String ?? ""
             let subrole = values[2] as? String
+            if standardOnly && (subrole != kAXStandardWindowSubrole || !(values[4] is Bool)) { continue }
             let hasCloseButton = CFGetTypeID(values[3]) == AXUIElementGetTypeID()
             let isMinimized = (values[4] as? Bool) == true
             let canMinimize = CFGetTypeID(values[5]) == AXUIElementGetTypeID()
@@ -673,8 +674,19 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
                 processIdentifier: pid
             ))
             targets[id] = .external(pid, window, fullScreen: values[6] as? Bool)
+            // Hotkeys need only one visible target. Avoid round trips for every browser window.
+            if standardOnly && !isMinimized { break }
         }
         return CapturedAppWindows(entries: entries, targets: targets)
+    }
+
+    /// Preserve the target application's AX order, including its minimized windows.
+    static func hotKeySnapshot(pid: pid_t) async -> LauncherWindowSnapshot? {
+        guard pid != getpid(), AXIsProcessTrusted() else { return nil }
+        return await WindowAXHandle.run {
+            let captured = captureApp(pid: pid, name: "", path: "", rank: 0, standardOnly: true)
+            return LauncherWindowSnapshot(entries: captured.entries, targets: captured.targets)
+        }
     }
 
     fileprivate static func capture(ownWindows: [OwnWindow]) async throws -> LauncherWindowSnapshot {

@@ -130,7 +130,7 @@ public enum WindowTilingEngine {
         guard WindowTilingCatalog.cyclingCommandIDs.contains(command) else { return 1 }
         switch cycle {
         case .off: return 1
-        case .sizes: return 3
+        case .largerFirst, .sizes: return 3
         case .displays: return max(1, screenCount * 2)
         }
     }
@@ -171,9 +171,9 @@ public enum WindowTilingEngine {
             )
         }
 
-        // Half-screen cycling commands
+        // Half-screen and corner cycling commands
         if WindowTilingCatalog.cyclingCommandIDs.contains(command) {
-            return halfPlacement(for: input, host: host)
+            return cyclingPlacement(for: input, host: host)
         }
 
         // Static fractional grid tiles (quarters, fourths, thirds, centerHalf, centerTwoThirds)
@@ -243,7 +243,17 @@ public enum WindowTilingEngine {
 
     // MARK: - Cycling & Display Moves
 
-    private static func halfPlacement(for input: Input, host: Screen) -> Placement? {
+    private static func cornerSixth(_ command: WindowTilingCommandID) -> WindowTilingCommandID? {
+        switch command {
+        case .topLeftQuarter: .topLeftSixth
+        case .topRightQuarter: .topRightSixth
+        case .bottomLeftQuarter: .bottomLeftSixth
+        case .bottomRightQuarter: .bottomRightSixth
+        default: nil
+        }
+    }
+
+    private static func cyclingPlacement(for input: Input, host: Screen) -> Placement? {
         let command = input.command
         switch input.cycle {
         case .off:
@@ -252,8 +262,9 @@ public enum WindowTilingEngine {
             let rect = tile(host.visibleFrame, x0: spec.x0, x1: spec.x1, y0: spec.y0, y1: spec.y1, gap: safeGap)
             return Placement(frame: rect, screenID: host.id, anchor: spec.anchor, resizes: true, tile: command)
 
-        case .sizes:
-            let index = wrapped(input.step, into: 3)
+        case .largerFirst, .sizes:
+            let step = wrapped(input.step, into: 3)
+            let index = input.cycle == .largerFirst ? [0, 2, 1][step] : step
             let safeGap = sanitizedGap(input.gap, in: host.visibleFrame)
             let spec: TileSpec
             let resultingTile: WindowTilingCommandID?
@@ -276,6 +287,14 @@ public enum WindowTilingEngine {
                 let origins: [CGFloat] = [1.0 / 2.0, 2.0 / 3.0, 1.0 / 3.0]
                 spec = TileSpec(x0: 0, x1: 1, y0: origins[index], y1: 1, anchor: WindowTilingAnchor(horizontal: .center, vertical: .max))
                 resultingTile = index == 0 ? .bottomHalf : nil
+            case .topLeftQuarter, .topRightQuarter, .bottomLeftQuarter, .bottomRightQuarter:
+                // Keep the row and corner fixed while cycling the column width.
+                guard let corner = tileSpec(for: command) else { return nil }
+                let width: CGFloat = [0.5, 1.0 / 3.0, 2.0 / 3.0][index]
+                let left = corner.x0 == 0
+                spec = TileSpec(x0: left ? 0 : 1 - width, x1: left ? width : 1,
+                                y0: corner.y0, y1: corner.y1, anchor: corner.anchor)
+                resultingTile = index == 0 ? command : (index == 1 ? cornerSixth(command) : nil)
             default:
                 return nil
             }
@@ -290,11 +309,15 @@ public enum WindowTilingEngine {
             case .rightHalf: (.rightHalf, .leftHalf)
             case .topHalf: (.topHalf, .bottomHalf)
             case .bottomHalf: (.bottomHalf, .topHalf)
+            case .topLeftQuarter: (.topLeftQuarter, .topRightQuarter)
+            case .topRightQuarter: (.topRightQuarter, .topLeftQuarter)
+            case .bottomLeftQuarter: (.bottomLeftQuarter, .bottomRightQuarter)
+            case .bottomRightQuarter: (.bottomRightQuarter, .bottomLeftQuarter)
             default: (.leftHalf, .rightHalf)
             }
             let originID = input.originScreenID.flatMap { id in ordered.contains(where: { $0.id == id }) ? id : nil } ?? host.id
             let originIndex = ordered.firstIndex(where: { $0.id == originID }) ?? 0
-            let direction = (command == .leftHalf || command == .topHalf) ? -1 : 1
+            let direction = [.leftHalf, .topHalf, .topLeftQuarter, .bottomLeftQuarter].contains(command) ? -1 : 1
 
             // Build the strip of half-slots starting at (originIndex, pair.0) and walking across displays.
             var strip: [(Screen, WindowTilingCommandID)] = []
@@ -431,6 +454,28 @@ public enum WindowTilingEngine {
             TileSpec(x0: 0, x1: 0.5, y0: 0.5, y1: 1, anchor: WindowTilingAnchor(horizontal: .min, vertical: .max))
         case .bottomRightQuarter:
             TileSpec(x0: 0.5, x1: 1, y0: 0.5, y1: 1, anchor: WindowTilingAnchor(horizontal: .max, vertical: .max))
+        case .topLeftSixth:
+            TileSpec(x0: 0, x1: 1.0 / 3.0, y0: 0, y1: 1.0 / 2.0, anchor: WindowTilingAnchor(horizontal: .min, vertical: .min))
+        case .topCenterSixth:
+            TileSpec(x0: 1.0 / 3.0, x1: 2.0 / 3.0, y0: 0, y1: 1.0 / 2.0, anchor: WindowTilingAnchor(horizontal: .center, vertical: .min))
+        case .topRightSixth:
+            TileSpec(x0: 2.0 / 3.0, x1: 1, y0: 0, y1: 1.0 / 2.0, anchor: WindowTilingAnchor(horizontal: .max, vertical: .min))
+        case .bottomLeftSixth:
+            TileSpec(x0: 0, x1: 1.0 / 3.0, y0: 1.0 / 2.0, y1: 1, anchor: WindowTilingAnchor(horizontal: .min, vertical: .max))
+        case .bottomCenterSixth:
+            TileSpec(x0: 1.0 / 3.0, x1: 2.0 / 3.0, y0: 1.0 / 2.0, y1: 1, anchor: WindowTilingAnchor(horizontal: .center, vertical: .max))
+        case .bottomRightSixth:
+            TileSpec(x0: 2.0 / 3.0, x1: 1, y0: 1.0 / 2.0, y1: 1, anchor: WindowTilingAnchor(horizontal: .max, vertical: .max))
+        case .firstFourth:
+            TileSpec(x0: 0, x1: 1.0 / 4.0, y0: 0, y1: 1, anchor: WindowTilingAnchor(horizontal: .min, vertical: .center))
+        case .secondFourth:
+            TileSpec(x0: 1.0 / 4.0, x1: 2.0 / 4.0, y0: 0, y1: 1, anchor: WindowTilingAnchor(horizontal: .center, vertical: .center))
+        case .thirdFourth:
+            TileSpec(x0: 2.0 / 4.0, x1: 3.0 / 4.0, y0: 0, y1: 1, anchor: WindowTilingAnchor(horizontal: .center, vertical: .center))
+        case .lastFourth:
+            TileSpec(x0: 3.0 / 4.0, x1: 1, y0: 0, y1: 1, anchor: WindowTilingAnchor(horizontal: .max, vertical: .center))
+        case .centerThreeFourths:
+            TileSpec(x0: 1.0 / 8.0, x1: 7.0 / 8.0, y0: 0, y1: 1, anchor: WindowTilingAnchor(horizontal: .center, vertical: .center))
         case .firstThreeFourths:
             TileSpec(x0: 0, x1: 0.75, y0: 0, y1: 1, anchor: WindowTilingAnchor(horizontal: .min, vertical: .center))
         case .lastThreeFourths:
@@ -610,6 +655,12 @@ public struct WindowActionMemory<Key: Hashable> {
     public var count: Int { records.count }
 
     public func record(for key: Key) -> Record? { records[key] }
+
+    func preSnapFrame(key: Key, matching frame: CGRect) -> CGRect? {
+        guard let record = records[key], record.tile != nil, !record.appliedFullScreen,
+              !record.restoresFullScreen, approximatelyEqual(record.appliedFrame, frame) else { return nil }
+        return record.restoreFrame
+    }
 
     public func decide(
         key: Key,

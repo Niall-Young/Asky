@@ -32,11 +32,14 @@ struct AliasDraft: Identifiable {
 struct AppHotKeyDraft: Identifiable {
     let id = UUID()
     let isNew: Bool
+    let addingApplication: Bool
+    var alias = ""
     var originalTarget: String?
     var target: String
     var shortcut: LauncherActionShortcut?
 
     init(target: String, shortcut: LauncherActionShortcut?) {
+        self.addingApplication = target.isEmpty
         self.isNew = shortcut == nil
         self.originalTarget = shortcut == nil ? nil : target
         self.target = target
@@ -53,8 +56,10 @@ struct AppHotKeyEditor: View {
         draft.isNew ? L10n.text("添加应用快捷键", table: .commands) : L10n.text("编辑应用快捷键", table: .commands)
     }
 
+    private var trimmedAlias: String { draft.alias.trimmingCharacters(in: .whitespacesAndNewlines) }
+
     private var canSave: Bool {
-        !draft.target.isEmpty && draft.shortcut != nil
+        !draft.target.isEmpty && (draft.shortcut != nil || !trimmedAlias.isEmpty)
     }
 
     var body: some View {
@@ -83,6 +88,14 @@ struct AppHotKeyEditor: View {
                             }
                         }
                     }
+                    if draft.addingApplication {
+                        SettingsCardDivider()
+                        SettingsCardRow {
+                            SettingsTextField(L10n.text("别名"), text: $draft.alias,
+                                              prompt: Text(verbatim: L10n.text("不能包含空格，不区分大小写。", table: .commands)))
+                                .onSubmit(save)
+                        }
+                    }
                     SettingsCardDivider()
                     SettingsCardRow {
                         LabeledContent(L10n.text("快捷键")) {
@@ -109,12 +122,19 @@ struct AppHotKeyEditor: View {
         .labeledContentStyle(SettingsLabelStyle())
     }
 
-    private func chooseApp() {
+    static func pickApplication(_ selected: @escaping @MainActor (URL) -> Void) {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.applicationBundle]
         panel.directoryURL = URL(filePath: "/Applications")
         panel.canChooseDirectories = false
-        panel.beginSettingsSelection { url in
+        panel.beginSettingsSelection(selected)
+    }
+
+    private func chooseApp() {
+        Self.pickApplication { url in
+            if draft.isNew && draft.target != url.path {
+                draft.shortcut = app.preferences.applicationHotKey(forPath: url.path)
+            }
             draft.target = url.path
             if draft.shortcut == nil, let existing = app.preferences.applicationHotKey(forPath: url.path) {
                 draft.shortcut = existing
@@ -123,8 +143,12 @@ struct AppHotKeyEditor: View {
     }
 
     private func save() {
-        guard canSave, let shortcut = draft.shortcut else { return }
-        if case .rejected(let message) = app.shortcutCoordinator.validateHotKey(
+        guard canSave else { return }
+        if !trimmedAlias.isEmpty, let problem = app.commandCoordinator.aliasProblem(trimmedAlias, excludingAliasID: draft.id) {
+            app.settingsToast.showError(problem)
+            return
+        }
+        if let shortcut = draft.shortcut, case .rejected(let message) = app.shortcutCoordinator.validateHotKey(
             .applicationHotKey(draft.target), code: shortcut.code, modifiers: shortcut.modifiers, movingFrom: draft.originalTarget
         ) {
             app.settingsToast.showError(message)
@@ -134,7 +158,15 @@ struct AppHotKeyEditor: View {
         if let original = draft.originalTarget, original != draft.target {
             updated.setApplicationHotKey(nil, forPath: original)
         }
-        updated.setApplicationHotKey(shortcut, forPath: draft.target)
+        if let shortcut = draft.shortcut {
+            updated.setApplicationHotKey(shortcut, forPath: draft.target)
+        }
+        if draft.addingApplication {
+            updated.addedApplicationPaths.insert(draft.target)
+            if !trimmedAlias.isEmpty {
+                updated.aliases.append(LauncherAlias(id: draft.id, alias: trimmedAlias, kind: "app", target: draft.target))
+            }
+        }
         app.preferences = updated
         close()
     }
@@ -211,11 +243,7 @@ struct AliasEditor: View {
     private var canSave: Bool { !trimmedAlias.isEmpty && !draft.target.isEmpty }
 
     private func chooseApp() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.applicationBundle]
-        panel.directoryURL = URL(filePath: "/Applications")
-        panel.canChooseDirectories = false
-        panel.beginSettingsSelection { url in
+        AppHotKeyEditor.pickApplication { url in
             draft.target = url.path
             if trimmedAlias.isEmpty {
                 draft.alias = AliasDraft.displayName(kind: "app", target: url.path)

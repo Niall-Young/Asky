@@ -15,7 +15,18 @@ public enum WindowTilingCommandID: String, CaseIterable, Codable, Identifiable, 
     case bottomLeftQuarter = "bottom-left-quarter"
     case bottomRightQuarter = "bottom-right-quarter"
 
-    // Fourths
+    // Sixths and fourths
+    case topLeftSixth = "top-left-sixth"
+    case topCenterSixth = "top-center-sixth"
+    case topRightSixth = "top-right-sixth"
+    case bottomLeftSixth = "bottom-left-sixth"
+    case bottomCenterSixth = "bottom-center-sixth"
+    case bottomRightSixth = "bottom-right-sixth"
+    case firstFourth = "first-fourth"
+    case secondFourth = "second-fourth"
+    case thirdFourth = "third-fourth"
+    case lastFourth = "last-fourth"
+    case centerThreeFourths = "center-three-fourths"
     case firstThreeFourths = "first-three-fourths"
     case lastThreeFourths = "last-three-fourths"
 
@@ -66,6 +77,7 @@ public enum WindowTilingCommandKind: String, Sendable {
 public enum WindowTilingCommandGroup: String, CaseIterable, Identifiable, Sendable {
     case halves
     case quarters
+    case sixths
     case fourths
     case thirds
     case sizing
@@ -79,7 +91,8 @@ public enum WindowTilingCommandGroup: String, CaseIterable, Identifiable, Sendab
         switch self {
         case .halves: "二分屏"
         case .quarters: "四分屏"
-        case .fourths: "四分之三"
+        case .sixths: "六分屏"
+        case .fourths: "四等列与四分之三"
         case .thirds: "三分屏"
         case .sizing: "尺寸与居中"
         case .moving: "移动与跨屏"
@@ -129,10 +142,14 @@ public enum WindowTilingCatalog {
         .leftHalf: "left", .rightHalf: "right", .topHalf: "top", .bottomHalf: "bottom",
         .maximize: "max", .restore: "undo", .previousDisplay: "prev", .nextDisplay: "next", .toggleFullscreen: "fullscreen"
     ]
-    public static let menu: [WindowTilingCommandID] = [.leftHalf, .rightHalf, .topHalf, .bottomHalf, .maximize, .center, .restore]
+    public static let menu: [WindowTilingCommandID] = [
+        .leftHalf, .rightHalf, .topHalf, .bottomHalf, .maximize, .almostMaximize, .center, .restore,
+        .firstThird, .centerThird, .lastThird, .firstTwoThirds, .lastTwoThirds,
+    ]
 
     public static let cyclingCommandIDs: Set<WindowTilingCommandID> = [
         .leftHalf, .rightHalf, .topHalf, .bottomHalf,
+        .topLeftQuarter, .topRightQuarter, .bottomLeftQuarter, .bottomRightQuarter,
     ]
 
     public static let moveOnlyCommandIDs: Set<WindowTilingCommandID> = [
@@ -186,7 +203,10 @@ public enum WindowTilingCatalog {
         switch id {
         case .leftHalf, .rightHalf, .topHalf, .bottomHalf: .halves
         case .topLeftQuarter, .topRightQuarter, .bottomLeftQuarter, .bottomRightQuarter: .quarters
-        case .firstThreeFourths, .lastThreeFourths: .fourths
+        case .topLeftSixth, .topCenterSixth, .topRightSixth,
+             .bottomLeftSixth, .bottomCenterSixth, .bottomRightSixth: .sixths
+        case .firstFourth, .secondFourth, .thirdFourth, .lastFourth,
+             .centerThreeFourths, .firstThreeFourths, .lastThreeFourths: .fourths
         case .firstThird, .centerThird, .lastThird, .firstTwoThirds, .lastTwoThirds: .thirds
         case .maximize, .almostMaximize, .reasonableSize, .maximizeHeight, .maximizeWidth,
              .center, .centerHalf, .centerTwoThirds, .makeLarger, .makeSmaller, .restore: .sizing
@@ -207,6 +227,17 @@ public enum WindowTilingCatalog {
         case .topRightQuarter: ("右上四分屏", "Top Right Quarter", "rectangle.inset.toptrailing.filled")
         case .bottomLeftQuarter: ("左下四分屏", "Bottom Left Quarter", "rectangle.inset.bottomleading.filled")
         case .bottomRightQuarter: ("右下四分屏", "Bottom Right Quarter", "rectangle.inset.bottomtrailing.filled")
+        case .topLeftSixth: ("左上六分之一", "Top Left Sixth", "rectangle.leadingthird.inset.filled")
+        case .topCenterSixth: ("中上六分之一", "Top Center Sixth", "rectangle.center.inset.filled")
+        case .topRightSixth: ("右上六分之一", "Top Right Sixth", "rectangle.trailingthird.inset.filled")
+        case .bottomLeftSixth: ("左下六分之一", "Bottom Left Sixth", "rectangle.leadingthird.inset.filled")
+        case .bottomCenterSixth: ("中下六分之一", "Bottom Center Sixth", "rectangle.center.inset.filled")
+        case .bottomRightSixth: ("右下六分之一", "Bottom Right Sixth", "rectangle.trailingthird.inset.filled")
+        case .firstFourth: ("第一列 ¼", "First Fourth", "rectangle.split.3x1")
+        case .secondFourth: ("第二列 ¼", "Second Fourth", "rectangle.split.3x1")
+        case .thirdFourth: ("第三列 ¼", "Third Fourth", "rectangle.split.3x1")
+        case .lastFourth: ("第四列 ¼", "Last Fourth", "rectangle.split.3x1")
+        case .centerThreeFourths: ("居中四分之三", "Center Three Fourths", "rectangle.split.3x1")
         case .firstThreeFourths: ("左侧四分之三", "First Three Fourths", "rectangle.lefthalf.inset.filled")
         case .lastThreeFourths: ("右侧四分之三", "Last Three Fourths", "rectangle.righthalf.inset.filled")
         case .firstThird: ("左侧三分屏", "First Third", "rectangle.leadingthird.inset.filled")
@@ -240,9 +271,10 @@ public enum WindowTilingCatalog {
     }
 }
 
-/// Behavior when repeating a half-screen command (`leftHalf`, `rightHalf`, `topHalf`, `bottomHalf`).
+/// Behavior when repeating a half-screen or corner command.
 public enum WindowCycleMode: String, CaseIterable, Codable, Identifiable, Hashable, Sendable {
     case off
+    case largerFirst
     case sizes
     case displays
 
@@ -251,14 +283,18 @@ public enum WindowCycleMode: String, CaseIterable, Codable, Identifiable, Hashab
     public var titleKey: String {
         switch self {
         case .off: "关闭"
-        case .sizes: "循环 ½、⅓、⅔"
-        case .displays: "跨屏循环"
+        case .largerFirst: "循环 ½ → ⅔ → ⅓"
+        case .sizes: "循环 ½ → ⅓ → ⅔"
+        case .displays: "同键跨屏轮转"
         }
     }
+
+    public var afterApplyingPreset: Self { self == .off ? .largerFirst : self }
 
     public var detailKey: String {
         switch self {
         case .off: "重复触发半屏命令时保持原位置与尺寸"
+        case .largerFirst: "循环 ½ → ⅔ → ⅓"
         case .sizes: "重复触发同一半屏时依次切换 ½、⅓、⅔"
         case .displays: "重复触发同一半屏时沿所有屏幕依次移动"
         }
@@ -354,7 +390,7 @@ public enum WindowShortcutPreset: String, CaseIterable, Identifiable, Sendable {
                 .bottomLeftQuarter: Self.spec(kVK_LeftArrow, controlKey | shiftKey | cmdKey, "⌃⇧⌘ ←"),
                 .bottomRightQuarter: Self.spec(kVK_RightArrow, controlKey | shiftKey | cmdKey, "⌃⇧⌘ →"),
                 .maximize: Self.spec(kVK_ANSI_F, optionKey | cmdKey, "⌥⌘ F"),
-                .center: Self.spec(kVK_ANSI_C, optionKey | cmdKey, "⌥⌘ C"),
+                .center: Self.spec(kVK_ANSI_C, controlKey | optionKey, "⌃⌥ C"),
                 .makeLarger: Self.spec(kVK_RightArrow, controlKey | optionKey | shiftKey, "⌃⌥⇧ →"),
                 .makeSmaller: Self.spec(kVK_LeftArrow, controlKey | optionKey | shiftKey, "⌃⌥⇧ ←"),
                 .restore: Self.spec(kVK_ANSI_Z, optionKey | cmdKey, "⌥⌘ Z"),
@@ -384,16 +420,22 @@ public struct WindowShortcutPresetPlan: Equatable, Sendable {
     public let overwritten: [WindowTilingCommandID]
 
     public let skipped: Set<WindowTilingCommandID>
+    public let unavailable: Set<WindowTilingCommandID>
 
     public init(
         preset: WindowShortcutPreset,
         current: [WindowTilingCommandID: WindowShortcutSpec],
-        conflicts: (WindowTilingCommandID, WindowShortcutSpec) -> Bool = { _, _ in false }
+        conflicts: (WindowTilingCommandID, WindowShortcutSpec) -> Bool = { _, _ in false },
+        canRegister: (WindowTilingCommandID, WindowShortcutSpec) -> Bool = { _, _ in true }
     ) {
         var newAssignments: [WindowTilingCommandID: WindowShortcutSpec] = [:]
         var blocked = Set<WindowTilingCommandID>()
+        var external = Set<WindowTilingCommandID>()
         for (id, spec) in preset.bindings where current[id]?.hasSameKeys(as: spec) != true {
             if conflicts(id, spec) {
+                blocked.insert(id)
+            } else if !canRegister(id, spec) {
+                external.insert(id)
                 blocked.insert(id)
             } else {
                 newAssignments[id] = spec
@@ -408,6 +450,7 @@ public struct WindowShortcutPresetPlan: Equatable, Sendable {
             blocked.insert(claimant)
             pending.append(claimant)
         }
+        unavailable = external
         skipped = blocked
         let claimedKeys = Set(newAssignments.values.map { "\($0.code):\($0.modifiers)" })
         let displacedIDs = WindowTilingCommandID.allCases.filter { id in

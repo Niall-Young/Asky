@@ -101,11 +101,13 @@ public final class NativeRuntime: RuntimeProcess, Sendable {
     private let engine: NativeAgentEngine
     let codex: CodexChat
     let claude: ClaudeChat
+    let antigravity: AntigravityChat
 
     public static let toolOutputReadToolName = "tool_output_read"
     public static let researchSubtaskToolName = "research_subtask"
 
     public convenience init(storage: AgentSessionStorage, client: NativeModelClient = .init(),
+                agentBridge: AgentBridgeFactory? = nil,
                 onWatermarkAdjustment: (@Sendable (ContextWatermarkAdjustment) -> Void)? = nil,
                 watermarkLookup: (@Sendable (String, String, Int) -> Int)? = nil,
                 imageValidator: @escaping @Sendable ([URL]) async throws -> Set<URL> = {
@@ -116,6 +118,7 @@ public final class NativeRuntime: RuntimeProcess, Sendable {
             client: client,
             codex: CodexChat(),
             claude: ClaudeChat(),
+            antigravity: AntigravityChat(bridge: agentBridge),
             onWatermarkAdjustment: onWatermarkAdjustment,
             watermarkLookup: watermarkLookup,
             imageValidator: imageValidator
@@ -124,6 +127,7 @@ public final class NativeRuntime: RuntimeProcess, Sendable {
 
     init(storage: AgentSessionStorage, client: NativeModelClient = .init(), codex: CodexChat,
          claude: ClaudeChat = ClaudeChat(),
+         antigravity: AntigravityChat = AntigravityChat(),
          localToolSupportChecker: (@Sendable (LocalAIProvider) -> Bool)? = nil,
          onStepMetric: AgentHost.StepMetricHandler? = nil,
          mcpToolActivator: AgentHost.MCPToolActivator? = nil,
@@ -138,6 +142,7 @@ public final class NativeRuntime: RuntimeProcess, Sendable {
             client: client,
             codex: codex,
             claude: claude,
+            antigravity: antigravity,
             events: events,
             localToolSupportChecker: localToolSupportChecker ?? { LocalAIClient.isAskyMCPBridgeConfigured(for: $0) },
             onStepMetric: onStepMetric,
@@ -149,6 +154,7 @@ public final class NativeRuntime: RuntimeProcess, Sendable {
         self.engine = engine
         self.codex = codex
         self.claude = claude
+        self.antigravity = antigravity
         Task {
             for await data in input { await engine.receive(data) }
             await engine.stop()
@@ -160,6 +166,7 @@ public final class NativeRuntime: RuntimeProcess, Sendable {
     func detachSession(_ id: String) async -> [JSONValue] {
         codex.forget([id])
         claude.forget([id])
+        antigravity.forget([id])
         return (try? await engine.storage.load(sessionID: id, legacyPath: nil)) ?? []
     }
 
@@ -264,11 +271,14 @@ actor NativeAgentEngine {
     let client: NativeModelClient
     let codex: CodexChat
     let claude: ClaudeChat
+    let antigravity: AntigravityChat
     let events: AsyncStream<Data>.Continuation
     let localToolSupportChecker: @Sendable (LocalAIProvider) -> Bool
     let imageValidator: @Sendable ([URL]) async throws -> Set<URL>
     var config: RuntimeLaunchConfig?
     var tools: [ToolDefinition] = []
+    // Discovery belongs to the requesting conversation. Refilter against live policy every turn.
+    var desktopDiscovery = DesktopDiscovery()
     var toolsProvider: (@Sendable () async -> [ToolDefinition])?
     var mcpToolActivator: AgentHost.MCPToolActivator?
     var stepMetricHandler: AgentHost.StepMetricHandler?
@@ -313,6 +323,7 @@ actor NativeAgentEngine {
         client: NativeModelClient,
         codex: CodexChat,
         claude: ClaudeChat,
+        antigravity: AntigravityChat,
         events: AsyncStream<Data>.Continuation,
         localToolSupportChecker: @escaping @Sendable (LocalAIProvider) -> Bool,
         onStepMetric: AgentHost.StepMetricHandler?,
@@ -327,6 +338,7 @@ actor NativeAgentEngine {
         self.events = events
         self.codex = codex
         self.claude = claude
+        self.antigravity = antigravity
         self.localToolSupportChecker = localToolSupportChecker
         self.stepMetricHandler = onStepMetric
         self.mcpToolActivator = mcpToolActivator
@@ -439,6 +451,7 @@ actor NativeAgentEngine {
         pendingSteers[id] = nil
         codex.cancel(id)
         claude.cancel(id)
+        antigravity.cancel(id)
         for key in Array(pending.keys) where key.hasPrefix(id + ":") {
             // The host reports every dispatched call. Anything else was still in transit.
             let outcome = outcomes?.first { $0["requestID"]?.stringValue == key }
@@ -457,7 +470,8 @@ actor NativeAgentEngine {
             for id in Array(jobs.keys) { cancel(id) }
             async let codexClosed: Void = codex.shutdown()
             async let claudeClosed: Void = claude.shutdown()
-            _ = await (codexClosed, claudeClosed)
+            async let antigravityClosed: Void = antigravity.shutdown()
+            _ = await (codexClosed, claudeClosed, antigravityClosed)
             providersClosed = true
         }
         finishStopIfReady()
@@ -496,14 +510,19 @@ actor NativeAgentEngine {
         var cliSessionID = request.sessionID
         var persistentCodex = config.localProvider == .codex
         var continuingCodex = false
-        let persistentClaude = config.localProvider == .claude
-        var continuingClaude = false
+        let toolChat: (any LocalToolChat)? = switch config.localProvider {
+        case .claude: claude
+        case .antigravity: antigravity
+        default: nil
+        }
+        var continuingToolChat = false
         defer {
             if persistentCodex { codex.cancel(id) }
-            if persistentClaude { claude.cancel(id) }
+            toolChat?.cancel(id)
             if cliSessionID != request.sessionID || overlapped.contains(id) {
                 codex.forget([cliSessionID])
                 claude.forget([cliSessionID])
+                antigravity.forget([cliSessionID])
             }
         }
         do {
@@ -522,7 +541,7 @@ actor NativeAgentEngine {
             let capabilities = NativePromptCapabilities.from(catalogue: catalogue)
             let system: JSONValue = ["role": "system", "content": .string(NativeAgentPrompt.system(promptConfig: promptConfig, guidance: guidance, capabilities: capabilities))]
             let compactionSystem: JSONValue = ["role": "system", "content": .string(NativeAgentPrompt.compactionSystemPrompt)]
-            var catalogue = catalogue
+            var catalogue = desktopDiscovery.project(catalogue, session: request.sessionID)
             var available = definitions(catalogue)
             let isParallelStart = request.context.contains { $0.sourceID == "parallel-lane-start" }
             let isMidRunFollowUp = request.context.contains { $0.sourceID == "mid-run-followup" }
@@ -566,9 +585,9 @@ actor NativeAgentEngine {
                     codex.cancel(id)
                     continuingCodex = false
                 }
-                if continuingClaude {
-                    claude.cancel(id)
-                    continuingClaude = false
+                if continuingToolChat {
+                    toolChat?.cancel(id)
+                    continuingToolChat = false
                 }
                 illustrationsFinished = false
                 illustrationFallbackUsed = false
@@ -600,7 +619,7 @@ actor NativeAgentEngine {
                 }
 
                 // Proactive compaction: honors adaptive `(baseURL, model)` thresholds with byte-budget fallback.
-                if !continuingCodex && !continuingClaude,
+                if !continuingCodex && !continuingToolChat,
                    NativeContextCompactor.shouldCompact(
                        messages: messages,
                        lastPromptTokens: lastPromptTokens,
@@ -652,8 +671,8 @@ actor NativeAgentEngine {
                         response = completed
                         break
                     }
-                    if continuingClaude && forceFinalSummary == nil {
-                        let completed = try await claude.complete(
+                    if let toolChat, continuingToolChat && forceFinalSummary == nil {
+                        let completed = try await toolChat.complete(
                             task: id,
                             session: cliSessionID,
                             config: config,
@@ -663,7 +682,7 @@ actor NativeAgentEngine {
                             delta: { _ in },
                             onActivity: { heartbeat.pulse() }
                         )
-                        continuingClaude = !completed.calls.isEmpty
+                        continuingToolChat = !completed.calls.isEmpty
                         await emitMetric(
                             taskID: id, sessionID: request.sessionID, stepIndex: stepIndex, phase: requestPhase.stepPhase,
                             startedAt: stepStarted, completion: completed,
@@ -726,13 +745,14 @@ actor NativeAgentEngine {
                                 persistentCodex = false
                             }
                         }
-                        if persistentClaude {
-                            let completed = try await claude.complete(
+                        if let toolChat {
+                            let completed = try await toolChat.complete(
                                 task: id,
                                 session: cliSessionID,
                                 config: config,
                                 messages: completionMessages,
                                 tools: requestTools,
+                                continuing: false,
                                 delta: { [self] part in
                                     guard streamProse, !part.isEmpty, !Task.isCancelled else { return }
                                     preview.withLock { state in
@@ -748,7 +768,7 @@ actor NativeAgentEngine {
                                 },
                                 onActivity: { heartbeat.pulse() }
                             )
-                            continuingClaude = !completed.calls.isEmpty
+                            continuingToolChat = !completed.calls.isEmpty
                             await emitMetric(
                                 taskID: id, sessionID: request.sessionID, stepIndex: stepIndex, phase: requestPhase.stepPhase,
                                 startedAt: stepStarted, completion: completed,
@@ -1076,9 +1096,9 @@ actor NativeAgentEngine {
                         codex.cancel(id)
                         continuingCodex = false
                     }
-                    if continuingClaude && updated != available {
-                        claude.cancel(id)
-                        continuingClaude = false
+                    if continuingToolChat && updated != available {
+                        toolChat?.cancel(id)
+                        continuingToolChat = false
                     }
                     available = updated
                 }
@@ -1219,18 +1239,25 @@ actor NativeAgentEngine {
                         } else {
                             result = ["status": "failed", "error": ["message": "工具未启用或不存在"]]
                         }
-                        if name == ExternalMCPManager.searchToolName, result["status"] == "completed", let toolsProvider {
-                            // Monotonically append newly discovered MCP tools at the tail to keep prefix order stable.
+                        if (name == ExternalMCPManager.searchToolName || name == "asky_search"),
+                           result["status"] == "completed", let toolsProvider {
                             let refreshed = await toolsProvider()
-                            if monotonicallyAppendMCPTools(refreshed, into: &catalogue) {
+                            let expanded: Bool
+                            if name == "asky_search" {
+                                expanded = desktopDiscovery.append(result, session: request.sessionID,
+                                                                   available: refreshed, into: &catalogue)
+                            } else {
+                                expanded = monotonicallyAppendMCPTools(refreshed, into: &catalogue)
+                            }
+                            if expanded {
                                 let updated = definitions(catalogue)
                                 if continuingCodex && updated != available {
                                     codex.cancel(id)
                                     continuingCodex = false
                                 }
-                                if continuingClaude && updated != available {
-                                    claude.cancel(id)
-                                    continuingClaude = false
+                                if continuingToolChat && updated != available {
+                                    toolChat?.cancel(id)
+                                    continuingToolChat = false
                                 }
                                 available = updated
                             }
@@ -1309,14 +1336,14 @@ actor NativeAgentEngine {
 
                 if let reason = trippedConvergence {
                     if continuingCodex { codex.cancel(id); continuingCodex = false }
-                    if continuingClaude { claude.cancel(id); continuingClaude = false }
+                    if continuingToolChat { toolChat?.cancel(id); continuingToolChat = false }
                     forceFinalSummary = reason
                     continue
                 }
 
                 if count >= limit {
                     if continuingCodex { codex.cancel(id); continuingCodex = false }
-                    if continuingClaude { claude.cancel(id); continuingClaude = false }
+                    if continuingToolChat { toolChat?.cancel(id); continuingToolChat = false }
                     forceFinalSummary = .toolRoundLimit
                     continue
                 }

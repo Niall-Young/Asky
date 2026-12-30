@@ -308,7 +308,7 @@ struct MCPConnectClientDialog: View {
                         Text(preset.displayName).settingsRowTitle()
                     }
                     if connected {
-                        SettingsStatusBadge(title: NSLocalizedString("已连接", comment: ""), tone: .positive, placement: .inline)
+                        SettingsStatusBadge(title: NSLocalizedString("已连接", comment: ""), tone: .positive)
                             .fixedSize()
                     }
                     Spacer(minLength: 0)
@@ -485,7 +485,7 @@ private struct MCPCredentialHandoffView: View {
                 // Reserve the same space across tabs without stretching the three field rows.
                 .frame(height: previewHeight, alignment: .top)
             }
-            SettingsButton(NSLocalizedString("完成", comment: ""), isProminent: true, minimumWidth: 76, action: close)
+            SettingsButton(NSLocalizedString("完成", comment: ""), isProminent: true, action: close)
                 .keyboardShortcut(.defaultAction)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }

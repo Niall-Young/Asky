@@ -38,11 +38,12 @@ final class PluginUISession {
     }
 
     /// A headless command can update its own state and return a message. Never execute a page action implicitly.
-    func runHeadless(background: Bool = false) async throws -> String? {
+    func runHeadless(background: Bool = false, expected: InstalledPlugin? = nil) async throws -> String? {
         guard let manager = model?.app.tools.plugins,
               command.command.mode == .noView || (background && command.command.mode == .menuBar) else { return nil }
         defer { close() }
         let source = try await manager.uiSource(command)
+        if let expected, expected != source.plugin { throw ToolError(.conflict, command.id) }
         try Task.checkCancellation()
         if background {
             guard command.command.supportsBackground,
@@ -174,6 +175,15 @@ final class PluginUISession {
         case .jsError: throw ScriptError(message: response.message)
         case .tooLarge: throw CocoaError(.fileReadTooLarge)
         }
+    }
+
+    // Agent-owned sessions never publish into Launcher or retry an interrupted callback.
+    func renderOperation(_ source: PluginUISource, event: JSONValue) async throws -> PluginPage {
+        guard event["type"] != "action" || started else { throw CocoaError(.xpcConnectionInterrupted) }
+        if source.plugin.manifest.entry.hasSuffix(".json") {
+            return try await Task.detached { try PluginPage.decode(source.data) }.value
+        }
+        return try await render(source.data, event: event, retry: false)
     }
 
     func send(_ type: String, value: String = "") {

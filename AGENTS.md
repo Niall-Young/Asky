@@ -8,7 +8,7 @@ If CodeGraph is unavailable or misses relevant code, use `rg` and inspect the so
 
 UI:
 - E36: Build AI output cards with the typed shell, header and action slots in the AI card templates guide. Add catalog samples for every new result kind, form field and source.
-- Pressing a control must never change its color or opacity; interactive push/pill/circle/icon buttons may apply only the centralized `0.97` press-down scale via `.buttonStyle(.pressScale)`, `.buttonPressScale(configuration.isPressed)`, or `PressTrackingButtonStyle`, while rows, links, checkboxes, and cards stay static with `.pressless` (never `.plain`). `scripts/check-repo-rules.py` (E9) enforces this.
+- E9 allows the shared E45 labeled action fill to change on press. Keep all other press colors and opacity constant. Interactive buttons use the centralized `0.97` scale via `.buttonStyle(.pressScale)`, `.buttonPressScale(configuration.isPressed)` or `PressTrackingButtonStyle`. Keep rows, links, checkboxes and cards static with `.pressless` (never `.plain`).
 - Truncated filenames and file paths must always middle-truncate (keeping both leading context and trailing extension/suffix, e.g. `这是一...文件.md`). Use `.fileNameLineLimit(_:)` or `.truncationMode(.middle)`; `scripts/check-repo-rules.py` (E11) rejects tail/head truncation on filename text.
 - Floating glass windows/panels created via `WindowSurface.glassContentView` or `SurfacePanel.setSurface(..., glass: true)` must always pair their hosted SwiftUI view with `.windowSurfaceBackground(in:)` so turning off Liquid Glass never renders a transparent surface; `scripts/check-repo-rules.py` (E26) enforces this.
 

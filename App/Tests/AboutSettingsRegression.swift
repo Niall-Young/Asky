@@ -165,11 +165,11 @@ enum AboutSettingsRegression {
         try capture("idle")
         let check = frame("about-check"), repository = frame("about-repository")
         print("\(language) \(scheme) check=\(check) repo=\(repository) version=\(ToolService.currentAppVersion)")
-        precondition(check.height == 32 && repository.height == check.height && check.maxX == repository.maxX)
+        precondition(check.height == 24 && repository.height == check.height && check.maxX == repository.maxX)
         precondition(ToolService.currentAppVersion == Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
         if language == "zh-Hans" {
-            // Four 14 pt glyphs plus the About row's 14 pt insets and optional GitHub mark.
-            precondition(check.width == 84 && repository.width == 104)
+            // Four 14 pt glyphs plus the compact insets and optional GitHub mark.
+            precondition(check.width == 76 && abs(repository.width - 94.5) <= 0.5)
         }
         let shown = toast.presentationCount
         precondition(element("about-check")?.accessibilityPerformPress?() == true)
@@ -202,8 +202,8 @@ enum AboutSettingsRegression {
             try await Task.sleep(for: .milliseconds(state == "ready" ? 740 : 420))
             precondition(element("about-check") == nil && toast.current == nil)
             let control = frame(state == "ready" ? "about-restart" : "about-download")
-            precondition(control.height == check.height && control.midY == check.midY && control.maxX == check.maxX)
-            precondition(state == "ready" || control.width == 208)
+            precondition(control.height == (state == "ready" ? 24 : 20) && control.midY == check.midY && control.maxX == check.maxX)
+            precondition(state == "ready" || control.width == 188)
             print("\(state) control=\(control)")
             try capture(state)
             snapshots.append(state)

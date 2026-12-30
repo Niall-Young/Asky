@@ -660,23 +660,30 @@ struct ShortcutCoordinator {
         var otherBindings = activePreferences
         let current = otherBindings.windowShortcutSpecs
         otherBindings.windowCommandHotKeys = [:]
-        return WindowShortcutPresetPlan(preset: preset, current: current) { command, spec in
+        return WindowShortcutPresetPlan(preset: preset, current: current, conflicts: { command, spec in
             Self.conflictingTitle(in: otherBindings, for: .windowCommand(command), code: spec.code, modifiers: spec.modifiers) != nil
-        }
+        }, canRegister: { command, spec in
+            canRegister(.windowCommand(command), code: spec.code, modifiers: spec.modifiers)
+        })
     }
 
     /// A confirmation dialog can yield to other settings changes. Never commit a stale or unchecked plan.
     func applyWindowPreset(_ preset: WindowShortcutPreset, confirming plan: WindowShortcutPresetPlan) -> Bool {
         guard plan == windowPresetPlan(preset) else { return false }
-        guard !plan.assignments.isEmpty else { return true }
-        var updated = app.preferences.windowCommandHotKeys
+        guard plan.skipped.count < preset.bindings.count else { return true }
+        var preferences = app.preferences
+        var updated = preferences.windowCommandHotKeys
         for displaced in plan.displaced {
             updated.removeValue(forKey: displaced.rawValue)
         }
         for (command, spec) in plan.assignments {
             updated[command.rawValue] = .init(code: spec.code, modifiers: spec.modifiers, label: spec.label)
         }
-        app.preferences.windowCommandHotKeys = updated
+        preferences.windowCommandHotKeys = updated
+        preferences.windowCycleMode = preferences.windowCycleMode.afterApplyingPreset
+        let retryRegistration = updated == app.preferences.windowCommandHotKeys && !app.windowCommandHotKeyErrors.isEmpty
+        app.preferences = preferences
+        if retryRegistration { app.hotKeyManager?.syncAll() }
         return true
     }
 

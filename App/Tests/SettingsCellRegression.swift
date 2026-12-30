@@ -8,10 +8,12 @@ import ToolService
 @main @MainActor
 enum SettingsCellRegression {
     /// Keep native controls and fields in the snapshot without ordering a window on screen.
-    private static func snapshot(_ name: String?, _ scheme: ColorScheme, _ content: some View) async throws -> NSBitmapImageRep {
+    private static func snapshot(_ name: String?, _ scheme: ColorScheme, _ content: some View,
+                                 scrollToEnd: Bool = false) async throws -> NSBitmapImageRep {
         let host = NSHostingView(rootView: content
             .frame(maxHeight: .infinity)
             .background(SolidWindowPalette.settingsWindowBackground(scheme))
+            .environment(\.settingsControlSurface, .page)
             .environment(\.displayScale, 2)
             .environment(\.colorScheme, scheme))
         let size = NSSize(width: ceil(host.fittingSize.width), height: ceil(host.fittingSize.height))
@@ -23,6 +25,20 @@ enum SettingsCellRegression {
         window.contentView = host
         try await Task.sleep(for: .milliseconds(100))
         host.layoutSubtreeIfNeeded()
+        if scrollToEnd {
+            func findScroll(_ view: NSView) -> NSScrollView? {
+                if let scroll = view as? NSScrollView { return scroll }
+                return view.subviews.lazy.compactMap { findScroll($0) }.first
+            }
+            let scroll = findScroll(host)!
+            let document = scroll.documentView!
+            let travel = document.bounds.height - scroll.contentView.bounds.height
+            precondition(travel > 0)
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: document.isFlipped ? travel : 0))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            try await Task.sleep(for: .milliseconds(300))
+            host.layoutSubtreeIfNeeded()
+        }
         precondition(!window.isVisible && !NSApp.isActive)
         let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(host.bounds.width * 2),
             pixelsHigh: Int(host.bounds.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
@@ -35,6 +51,159 @@ enum SettingsCellRegression {
         }
 
         return bitmap
+    }
+
+    @MainActor
+    private final class FakeAXWindow: WindowDragSnapWindow {
+        let initialFrame = CGRect(x: 120, y: 100, width: 400, height: 300)
+        var preSnapFrame: CGRect?
+        var screens: [WindowDragSnap.Screen] {
+            let bounds = CGRect(x: 0, y: 0, width: 1000, height: 700)
+            return [.init(id: 1, frame: bounds, visibleFrame: bounds)]
+        }
+        lazy var current = initialFrame
+        var reads = 0
+        var writes: [CGRect] = []
+
+        func frame() async -> CGRect? {
+            reads += 1
+            return current
+        }
+
+        func restore(_ frame: CGRect) async -> Bool {
+            writes.append(frame)
+            current = frame
+            return true
+        }
+
+        func commit(_ placement: WindowDragSnap.Placement, expected: CGSize, gap: CGFloat) async {
+            precondition(expected == current.size && gap == 10)
+            writes.append(placement.frame)
+        }
+    }
+
+    private static func assertDragSession() async {
+        let start = CGPoint(x: 320, y: 120)
+        let edge = CGPoint(x: 1, y: 350)
+        let window = FakeAXWindow()
+        let preview = WindowDragSnapPreviewController { panel in precondition(!panel.isVisible) }
+        func session() -> WindowDragSnapMonitor.Drag {
+            .init(target: window, start: start, gap: 10, preview: preview, mouseDown: { true })
+        }
+        let selection = session()
+        selection.onCancel = { [weak selection] in selection?.cancel() }
+        selection.track(CGPoint(x: 345, y: 120), at: 1)
+        await selection.sampling?.value
+        selection.track(edge, at: 2)
+        await selection.sampling?.value
+        precondition(window.reads == 1 && preview.displayed == nil && window.writes.isEmpty)
+        selection.cancel()
+
+        window.current = window.initialFrame.offsetBy(dx: 60, dy: 0)
+        let interrupted = session()
+        interrupted.track(edge, at: 3)
+        await interrupted.sampling?.value
+        precondition(preview.displayed?.tile == .leftHalf)
+        interrupted.cancel()
+        precondition(interrupted.release(edge, at: 4) == nil && preview.displayed == nil && window.writes.isEmpty)
+
+        window.preSnapFrame = CGRect(x: 80, y: 40, width: 560, height: 420)
+        let drag = session()
+        drag.track(CGPoint(x: 380, y: 120), at: 5)
+        await drag.sampling?.value
+        precondition(window.writes == [CGRect(x: 100, y: 100, width: 560, height: 420)])
+        drag.track(edge, at: 6)
+        await drag.sampling?.value
+        let locked = preview.displayed!
+        let write = drag.release(edge, at: 7)
+        precondition(preview.displayed == nil && !preview.panel.isVisible)
+        await write?.value
+        precondition(window.writes.count == 2 && window.writes.last == locked.frame)
+        precondition(drag.release(edge, at: 8) == nil && !NSApp.isActive)
+        print("PASS fake AX selection short circuit, cancellation, drag-out and single release write")
+    }
+
+    private struct Overlay: NSViewRepresentable {
+        let view: NSView
+        func makeNSView(context: Context) -> NSView { view }
+        func updateNSView(_ nsView: NSView, context: Context) {}
+    }
+
+    /// Use the production panel and its hosted views, replacing only the
+    /// order-front operation. The synthetic screen uses AX points at 2×.
+    private static func dragSnapScene(_ command: WindowTilingCommandID, scheme: ColorScheme) -> some View {
+        let bounds = CGRect(x: 0, y: 0, width: 519, height: 264)
+        let screen = WindowTilingEngine.Screen(id: 1, frame: bounds, visibleFrame: bounds)
+        let placement = WindowTilingEngine.placement(for: .init(
+            command: command, windowFrame: bounds, screens: [screen], gap: 10))!
+        var presented = false
+        let preview = WindowDragSnapPreviewController { _ in presented = true }
+        let panel = preview.panel
+        precondition(panel.styleMask.contains(.nonactivatingPanel) && panel.ignoresMouseEvents)
+        precondition(!panel.canBecomeKey && !panel.canBecomeMain)
+        precondition(panel.collectionBehavior.isSuperset(of: [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]))
+        preview.show(placement, primaryHeight: bounds.height)
+        let target = placement.frame
+        precondition(presented && !panel.isVisible && !NSApp.isActive)
+        precondition(panel.frame.size == target.size && panel.frame.minX == target.minX
+                     && panel.frame.maxY == bounds.height - target.minY)
+        let view = panel.contentView!
+        view.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        panel.contentView = nil
+        preview.hide()
+        precondition(preview.displayed == nil && !panel.isVisible)
+        return RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .fill(LinearGradient(colors: scheme == .dark
+                ? [Color(red: 0.10, green: 0.17, blue: 0.25), Color(red: 0.23, green: 0.18, blue: 0.30)]
+                : [Color(red: 0.83, green: 0.90, blue: 0.98), Color(red: 0.95, green: 0.89, blue: 0.96)],
+                startPoint: .topLeading, endPoint: .bottomTrailing))
+            .frame(width: bounds.width, height: bounds.height)
+            .overlay(alignment: .topLeading) {
+                Overlay(view: view)
+                    .frame(width: target.width, height: target.height)
+                    .offset(x: target.minX, y: target.minY)
+            }
+    }
+
+    private static func assertWindowDragSnap(_ app: AppModel) async throws {
+        let previous = SurfaceCompatibility.state.liquidGlassEnabled
+        defer { SurfaceCompatibility.state.liquidGlassEnabled = previous }
+        app.preferences.windowManagementEnabled = true
+        let width = SettingsMetrics.detailMinimumWidth
+        var columns: [NSBitmapImageRep] = []
+        for scheme in [ColorScheme.light, .dark] {
+            SurfaceCompatibility.state.liquidGlassEnabled = scheme == .light
+            let column = VStack(spacing: 0) {
+                SettingsForm {
+                    Section { WindowManagementSwitches(app: app) }
+                }.frame(width: width, height: 201)
+                VStack(spacing: 14) {
+                    dragSnapScene(.leftHalf, scheme: scheme)
+                    dragSnapScene(.topRightQuarter, scheme: scheme)
+                    dragSnapScene(.firstTwoThirds, scheme: scheme)
+                }.padding(.bottom, 16)
+            }
+            let image = try await snapshot(nil, scheme, column)
+            let edge = Int((SettingsMetrics.contentHorizontalPadding + SettingsMetrics.rowHorizontalPadding) * 2)
+            let card = cardSpans(image, x: edge - 1).first!
+            precondition(card.count == 338, "Window switches expected three 112 px rows and two separators, got \(card)")
+            columns.append(image)
+        }
+        let first = columns[0]
+        let result = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: first.pixelsWide * 2, pixelsHigh: first.pixelsHigh,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0)!
+        result.size = NSSize(width: width * 2, height: first.size.height)
+        for (i, image) in columns.enumerated() {
+            precondition(image.size == first.size && image.bitsPerPixel == 32)
+            for y in 0..<image.pixelsHigh {
+                let row = result.bitmapData! + y * result.bytesPerRow + i * image.pixelsWide * 4
+                row.update(from: image.bitmapData! + y * image.bytesPerRow, count: image.pixelsWide * 4)
+            }
+        }
+        try result.representation(using: .png, properties: [:])!.write(to: URL(filePath: "build/window-drag-snap-1to1@2x.png"))
+        precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
+        print("PASS drag snap, both appearances, 56 pt rows, isActive=false, system Keychain operations=0")
     }
 
     private static func assertHeights(_ app: AppModel, _ scheme: ColorScheme) async throws {
@@ -299,6 +468,8 @@ enum SettingsCellRegression {
                 provider(.cursor, installed: false)
                 SettingsCardDivider()
                 provider(.opencode, installed: false)
+                SettingsCardDivider()
+                provider(.antigravity, installed: true)
             }.settingsCardSurface()
             VStack(spacing: 0) {
                 HStack {
@@ -313,7 +484,7 @@ enum SettingsCellRegression {
                 }.settingsCardRow()
                 if !compact {
                     SettingsCardDivider()
-                    SettingsNavigationRow("Asky MCP", value: mcpEnabledSummary(false), statusTone: .neutral) {}
+                    AskyMCPRow {}
                         .settingsCardRow()
                 }
             }.settingsCardSurface()
@@ -327,18 +498,63 @@ enum SettingsCellRegression {
         .environment(\.colorScheme, scheme)
     }
 
+    private static func assertMCPNavigation(_ scheme: ColorScheme) async throws {
+        // The space immediately before the chevron must stay empty unless there is a diagnostic.
+        func check(_ row: some View, diagnostic: Bool = false) async throws {
+            let image = try await snapshot(nil, scheme, row.settingsCardRow().settingsCardSurface().frame(width: 420))
+            let end = image.pixelsWide - Int(2 * SettingsMetrics.rowHorizontalPadding)
+            let mid = image.pixelsHigh / 2
+            let background = image.colorAt(x: end - 220, y: mid)!.redComponent
+            func ink(_ range: Range<Int>) -> Bool {
+                range.contains { x in
+                    ((mid - 18)...(mid + 18)).contains { y in
+                        abs(image.colorAt(x: x, y: y)!.redComponent - background) > 0.06
+                    }
+                }
+            }
+            precondition(ink((end - 32)..<end), "Missing navigation chevron")
+            precondition(ink((end - 192)..<(end - 40)) == diagnostic, "Unexpected MCP navigation badge")
+        }
+        try await check(AskyMCPRow {})
+        for enabled in [false, true] {
+            let server = ExternalMCPServerConfig(name: "Figma Desktop", enabled: enabled, kind: .remote)
+            for status in [ExternalMCPServerStatus.disconnected, .connected(tools: [], connectedAt: Date()), .disabled, .failed("offline")] {
+                let summary = mcpServerSummary(enabled: enabled, status: status, authorizing: false)
+                try await check(ExternalMCPRow(server: server, summary: summary) {},
+                                diagnostic: enabled && status == .failed("offline"))
+            }
+        }
+    }
+
     private static func assertButtons(_ app: AppModel) async throws {
         for scheme in [ColorScheme.light, .dark] {
             for title in ["清空", "连接", "去授权"] {
                 let button = SettingsButton(L10n.text(title), isLoading: false, loadingTitle: L10n.text("检查中…")) {}
                 let size = NSHostingView(rootView: button.environment(\.colorScheme, scheme)).fittingSize
                 let expected = NSHostingView(rootView: Text(L10n.text(title)).font(.system(size: 14))).fittingSize
-                precondition(size.width == expected.width + 24 && size.height == 32, "\(title): \(size)")
+                precondition(size.width == expected.width + 24 && size.height == 24, "\(title): \(size)")
                 print("\(scheme) \(title) \(size)")
             }
             let badge = SettingsStatusBadge(title: L10n.text("未安装"))
             let size = NSHostingView(rootView: badge.environment(\.colorScheme, scheme)).fittingSize
-            precondition(size.height == 26)
+            let label = Text(L10n.text("未安装")).font(.system(size: 12, weight: .medium))
+            precondition(size.height == 20 && size.width == NSHostingView(rootView: label).fittingSize.width + 17)
+            for tone in SettingsStatusBadge.Tone.allCases {
+                let tag = SettingsStatusBadge(title: L10n.text("已连接"), tone: tone)
+                let renderer = ImageRenderer(content: tag.environment(\.colorScheme, scheme))
+                renderer.scale = 2
+                let pixels = NSBitmapImageRep(cgImage: renderer.cgImage!)
+                precondition(pixels.pixelsHigh == 40 && pixels.colorAt(x: 3, y: 3)!.alphaComponent < 0.01)
+                let midY = pixels.pixelsHigh / 2
+                let fill = pixels.colorAt(x: 9, y: midY)!.alphaComponent
+                let alpha: CGFloat = tone == .neutral ? (scheme == .dark ? 0.08 : 0.055)
+                                                     : (scheme == .dark ? 0.16 : 0.11)
+                precondition(abs(fill - alpha) < 0.01)
+                for x in 0...8 {
+                    precondition(abs(pixels.colorAt(x: x, y: midY)!.alphaComponent - fill) < 0.01,
+                                 "Unexpected rim on \(tone) in \(scheme)")
+                }
+            }
             let row = LocalAIProviderRow(app: app, provider: .cursor, result: .constant(nil))
                 .settingsRow(installed: false).settingsCardRow().settingsCardSurface().frame(width: 344)
             let image = try await snapshot(nil, scheme, row)
@@ -373,6 +589,35 @@ enum SettingsCellRegression {
         }
     }
 
+    private static func assertSettingsPages(_ root: URL) async throws {
+        let permissions = PermissionSettingsModel(readState: { permission in
+            switch permission {
+            case .fullDiskAccess: .denied
+            case .automation: .perTarget
+            default: .authorized
+            }
+        })
+        let app = try AppModel(root: root, permissionSettings: permissions)
+        precondition(app.keychain.isIsolated)
+        await permissions.refresh()
+        LocalAIProviderRow.installedFixture = Set(LocalAIProvider.allCases.prefix(2))
+        defer { LocalAIProviderRow.installedFixture = nil }
+        app.preferences.systemSettingsEnabled = true
+        app.preferences.windowManagementEnabled = true
+        let width = SettingsMetrics.detailMinimumWidth
+        for scheme in [ColorScheme.light, .dark] {
+            let shortcuts = ShortcutsSettingsView(app: app).frame(width: width, height: 720)
+            _ = try await snapshot("shortcuts-top", scheme, shortcuts)
+            let bottom = try await snapshot("shortcuts-bottom", scheme, shortcuts, scrollToEnd: true)
+            let cards = cardSpans(bottom, x: Int((SettingsMetrics.contentHorizontalPadding + 14) * 2))
+            // Three single-line destinations and two physical separator pixels in one final card.
+            precondition(cards.last?.count == 338, "Expected one three-row navigation card: \(cards)")
+            _ = try await snapshot("backup", scheme, BackupSettingsView(app: app).frame(width: width, height: 900))
+            _ = try await snapshot("local-ai", scheme, ModelSettingsView(app: app).frame(width: width, height: 720))
+            _ = try await snapshot("permissions", scheme, PermissionSettingsView(app: app).frame(width: width, height: 900))
+        }
+    }
+
     static func main() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -381,13 +626,34 @@ enum SettingsCellRegression {
         precondition(app.keychain.isIsolated)
         app.settings.fileScopes = ["/Users/Asky"]
         app.settings.excludedDirectories.append("~/Downloads/Archive")
+        try await assertSettingsPages(root.appending(path: "pages"))
+        await assertDragSession()
+        try await assertWindowDragSnap(app)
         try await assertButtons(app)
+        for query in ["Antigravity", "agy", "反重力"] {
+            precondition(SettingsSearchIndex.search(query, app: app).contains {
+                $0.destination == .tab(.model, highlightID: "model-local")
+            })
+        }
+        for scheme in [ColorScheme.light, .dark] {
+            let page = SettingsForm {
+                SettingsSection(L10n.text("本机 AI")) {
+                    ForEach(LocalAIProvider.allCases, id: \.self) { provider in
+                        LocalAIProviderRow(app: app, provider: provider, result: .constant(nil))
+                            .settingsRow(installed: provider != .cursor && provider != .opencode)
+                    }
+                }
+            }.frame(width: 580, height: 370)
+            let image = try await snapshot("local-ai-rows", scheme, page)
+            precondition(image.pixelsHigh == 740 && LocalAIProvider.allCases.count == 5)
+        }
         let width = SettingsMetrics.detailMinimumWidth - 2 * SettingsMetrics.contentHorizontalPadding
         let room = WindowRoom(name: "工作空间", items: [
             WindowRoomItem(bundleIdentifier: "com.apple.Safari", applicationName: "Safari", placement: .preset(.leftHalf)),
             WindowRoomItem(bundleIdentifier: "com.apple.Notes", applicationName: "备忘录", placement: .preset(.rightHalf))
         ])
         for scheme in [ColorScheme.light, .dark] {
+            try await assertMCPNavigation(scheme)
             try await assertHeights(app, scheme)
             try await assertSearchLists(app, scheme)
             try await assertFeedbackLayout(app, scheme)
@@ -492,7 +758,7 @@ enum SettingsCellRegression {
                 SettingsRowLabel(title: longTitle)
             }, rowWidth: 222)
         }
-        precondition(Keychain.systemOperationCount == 0)
+        precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
         print("PASS system credential operations = 0")
         print("Settings row icons align with the first title line in both appearances")
     }

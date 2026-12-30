@@ -78,7 +78,7 @@ struct WindowTilingTests {
             .leftHalf: bindings[.rightHalf]!, .rightHalf: bindings[.topHalf]!,
             .moveLeft: bindings[.leftHalf]!, .moveRight: bindings[.bottomHalf]!
         ]
-        let plan = WindowShortcutPresetPlan(preset: .rectangle, current: current) { id, _ in id == .leftHalf }
+        let plan = WindowShortcutPresetPlan(preset: .rectangle, current: current, conflicts: { id, _ in id == .leftHalf })
         #expect(plan.skipped == [.leftHalf, .rightHalf, .topHalf])
         #expect(plan.assignments.count == bindings.count - 3)
         #expect(plan.displaced == [.moveRight])
@@ -360,6 +360,96 @@ struct WindowTilingTests {
                     }
                 }
             }
+        }
+    }
+}
+
+extension WindowTilingTests {
+    @Test func largerFirstAndCornerCycles() throws {
+        let screen = WindowTilingEngine.Screen(id: 1, frame: CGRect(x: 0, y: 0, width: 1200, height: 900),
+                                               visibleFrame: CGRect(x: 0, y: 0, width: 1200, height: 900))
+        for command in WindowTilingCatalog.cyclingCommandIDs {
+            for (step, width) in [600, 800, 400, 600].enumerated() {
+                let placement = try #require(WindowTilingEngine.placement(for: .init(
+                    command: command, windowFrame: screen.frame, screens: [screen], step: step, cycle: .largerFirst)))
+                let frame = placement.frame
+                if command == .topHalf || command == .bottomHalf {
+                    #expect(frame.height == CGFloat(width) * 0.75)
+                    continue
+                }
+                #expect(frame.width == CGFloat(width))
+                if WindowTilingCatalog.command(command).group == .quarters {
+                    #expect(frame.height == 450)
+                    #expect(frame.minY == (command == .topLeftQuarter || command == .topRightQuarter ? 0 : 450))
+                    #expect(frame.minX == (command == .topLeftQuarter || command == .bottomLeftQuarter ? 0 : CGFloat(1200 - width)))
+                }
+            }
+        }
+        let unavailable = WindowShortcutPresetPlan(preset: .rectangle, current: [:],
+            conflicts: { id, _ in id == .center }, canRegister: { id, _ in id != .leftHalf })
+        #expect(unavailable.unavailable == [.leftHalf])
+        #expect(unavailable.skipped == [.leftHalf, .center])
+        #expect(unavailable.assignments.count == WindowShortcutPreset.rectangle.bindings.count - 2)
+        #expect(WindowCycleMode.off.afterApplyingPreset == .largerFirst)
+        #expect(WindowCycleMode.sizes.afterApplyingPreset == .sizes)
+        #expect(WindowCycleMode.displays.afterApplyingPreset == .displays)
+        #expect(WindowShortcutPreset.spectacle.bindings[.center]?.modifiers != UInt32(optionKey | cmdKey))
+    }
+
+    @Test func gridGapsAndDisplayTransfer() throws {
+        let bounds = CGRect(x: 0, y: 0, width: 1200, height: 900)
+        let screen = WindowTilingEngine.Screen(id: 1, frame: bounds, visibleFrame: bounds)
+        let sixths: [WindowTilingCommandID] = [.topLeftSixth, .topCenterSixth, .topRightSixth,
+                                               .bottomLeftSixth, .bottomCenterSixth, .bottomRightSixth]
+        let columns: [WindowTilingCommandID] = [.firstFourth, .secondFourth, .thirdFourth, .lastFourth]
+        for gap: CGFloat in [0, 12] {
+            for (i, command) in (sixths + columns + [.centerThreeFourths]).enumerated() {
+                let placed = try #require(WindowTilingEngine.placement(for: .init(
+                    command: command, windowFrame: bounds, screens: [screen], gap: gap)))
+                let raw: CGRect
+                if i < 6 {
+                    raw = CGRect(x: i % 3 * 400, y: i / 3 * 450, width: 400, height: 450)
+                } else if i < 10 {
+                    raw = CGRect(x: (i - 6) * 300, y: 0, width: 300, height: 900)
+                } else {
+                    raw = CGRect(x: 150, y: 0, width: 900, height: 900)
+                }
+                #expect(placed.frame.minX == raw.minX + (raw.minX == 0 ? gap : gap / 2))
+                #expect(placed.frame.maxX == raw.maxX - (raw.maxX == 1200 ? gap : gap / 2))
+                #expect(placed.frame.minY == raw.minY + (raw.minY == 0 ? gap : gap / 2))
+                #expect(placed.frame.maxY == raw.maxY - (raw.maxY == 900 ? gap : gap / 2))
+                #expect(placed.tile == command)
+                let moved = WindowTilingEngine.placement(for: .init(command: .nextDisplay, windowFrame: placed.frame,
+                    screens: [screen, rightScreen], gap: gap, lastTileCommand: placed.tile))
+                let direct = WindowTilingEngine.placement(for: .init(command: command, windowFrame: rightScreen.frame,
+                    screens: [rightScreen], gap: gap))
+                #expect(moved?.frame == direct?.frame)
+                let restored = WindowTilingEngine.placement(for: .init(command: .restore, windowFrame: placed.frame,
+                    screens: [screen], restoreFrame: bounds))
+                #expect(restored?.frame == bounds)
+            }
+        }
+    }
+
+    @Test func applicationHotKeyChoosesVisibleThenMostRecentMinimizedWindow() {
+        func window(_ id: String, minimized: Bool) -> LauncherWindowSnapshot.Entry {
+            .init(id: id, title: "", application: "", applicationPath: "", isMinimized: minimized)
+        }
+        let first = window("recent", minimized: true)
+        let other = window("other", minimized: true)
+        let normal = window("normal", minimized: false)
+        for mode in ApplicationHotKeyMode.allCases {
+            func action(_ windows: [LauncherWindowSnapshot.Entry], active: Bool = true, hidden: Bool = false,
+                        finder: Bool = false, onScreen: Bool = true) -> ApplicationHotKeyMode.Action {
+                mode.action(active: active, hidden: hidden, finder: finder, onScreen: onScreen, windows: windows)
+            }
+            #expect(action([]) == .reopen)
+            #expect(action([first, other]) == .activate("recent"))
+            #expect(action([first, normal], active: false) == .activate("normal"))
+            #expect(action([normal], hidden: true) == .activate("normal"))
+            #expect(action([normal], finder: true) == .activate("normal"))
+            #expect(action([normal], onScreen: false) == .activate("normal"))
+            #expect(action([normal]) == (mode == .toggleVisibility ? .hide : .activate("normal")))
         }
     }
 }

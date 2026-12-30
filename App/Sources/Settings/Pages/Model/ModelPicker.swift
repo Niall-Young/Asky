@@ -17,13 +17,9 @@ struct ModelPicker: View {
 
     var body: some View {
         Button(action: open) {
-            ModelTags(names: names, focused: focused)
-                // Changing the fitted tag count must not hold the menu's .removed completion.
-                // The enclosing trigger still fades with the surface.
-                .transaction { $0.animation = nil }
+            ModelTags(names: names, focused: focused, expanded: isExpanded)
         }
         .buttonStyle(.pressless)
-        .modifier(MenuMorphOpacity(.trigger, expanded: isExpanded))
         .accessibilityLabel(title)
         .accessibilityValue(names.joined(separator: ", "))
         .background {
@@ -37,17 +33,25 @@ struct ModelPicker: View {
     }
 
     private func open() {
-        guard enabled, !isExpanded, let placement = anchor.view?.resolveWindowPlacement() else { return }
-        if isOpen { sessions.teardownImmediately() }
+        guard enabled, let placement = anchor.view?.resolveWindowPlacement() else { return }
+        if let current = sessions.activeSession, !current.isClosing() {
+            sessions.dismiss(animated: true)
+            return
+        }
+        sessions.teardownImmediately()
         let window = placement.window
         let menu = ModelPickerMenu(selected: names, preset: preset, apply: { names = $0 })
         let overlay = ModelPickerHost(rootView: ModelPickerOverlay(
             menu: menu, triggerRect: placement.rect, containerSize: placement.contentView.bounds.size,
-            topInset: placement.topInset, load: load
+            topInset: placement.topInset,
+            bounds: SelectBounds(content: placement.contentView, trigger: placement.rect, topInset: placement.topInset),
+            load: load
         ))
+        let minimum = SettingsChoiceMenuPlacement.contentHeight(optionCount: 1, searchable: true, menuRows: .settings)
+        guard overlay.rootView.geometry.menuRect.height >= minimum else { return }
         overlay.safeAreaRegions = []
         let session = SettingsMenuSessionController<NSHostingView<ModelPickerOverlay>>.Session(
-            id: UUID(), window: window, overlay: overlay,
+            id: menu.id, window: window, overlay: overlay, motion: .anchoredSelect,
             isClosing: { menu.closing }, setClosing: { menu.closing = $0 },
             setExpanded: { menu.expanded = $0; isExpanded = $0 },
             containsWindowPoint: { overlay.containsSettingsMenuWindowPoint($0, menuRect: overlay.rootView.geometry.menuRect) },
@@ -62,7 +66,7 @@ struct ModelPicker: View {
             onDismissed: { isOpen = false }
         )
         session.returnFocus = anchor.view
-        sessions.mount(session: session, in: placement.contentView) { isOpen = $0 }
+        sessions.mount(session: session, in: placement.contentView.choiceOverlayContainer) { isOpen = $0 }
     }
 }
 
@@ -77,27 +81,30 @@ private final class ModelPickerHost: NSHostingView<ModelPickerOverlay> {
 private struct ModelTags: View {
     let names: [String]
     var focused = false
+    let expanded: Bool
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         HStack(spacing: 4) {
-            if names.isEmpty {
-                Text(L10n.text("选择模型")).foregroundStyle(ThemeColor.kTextSubtlest).padding(.leading, 6)
-            } else {
-                ViewThatFits(in: .horizontal) {
-                    ForEach((1..<min(names.count, 8)).reversed(), id: \.self) { index in
-                        tags(index + 1).fixedSize(horizontal: true, vertical: false)
+            Group {
+                if names.isEmpty {
+                    Text(L10n.text("选择模型")).foregroundStyle(ThemeColor.kTextSubtlest).padding(.leading, 6)
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        ForEach((1..<min(names.count, 8)).reversed(), id: \.self) { index in
+                            tags(index + 1).fixedSize(horizontal: true, vertical: false)
+                        }
+                        tags(1)
                     }
-                    tags(1)
                 }
             }
+            .transaction { $0.animation = nil }
             Spacer(minLength: 0)
-            Image(mingCute: "chevron.down", size: 14)
+            SelectChevron(expanded: expanded, slot: 16)
                 .foregroundStyle(ThemeColor.kIconSubtle)
-                .frame(width: 16).accessibilityHidden(true)
         }
         .padding(.trailing, 4)
-        .settingsInputSurface(scheme: scheme, focused: focused, horizontalPadding: 6)
+        .settingsInputSurface(scheme: scheme, focused: focused || expanded, horizontalPadding: 6)
         .frame(width: 260)
         .contentShape(Rectangle())
     }
@@ -105,10 +112,10 @@ private struct ModelTags: View {
     private func tags(_ count: Int) -> some View {
         HStack(spacing: 4) {
             ForEach(names.prefix(count), id: \.self) { name in
-                SettingsStatusBadge(title: name, placement: .inline)
+                SettingsStatusBadge(title: name, allowsTruncation: count == 1)
             }
             if names.count > count {
-                SettingsStatusBadge(title: "+\(names.count - count)", placement: .inline).fixedSize()
+                SettingsStatusBadge(title: "+\(names.count - count)").fixedSize()
             }
         }
     }
@@ -116,6 +123,7 @@ private struct ModelTags: View {
 
 @MainActor @Observable
 final class ModelPickerMenu {
+    let id = UUID()
     var expanded = false
     var closing = false
     private(set) var scrollRevision = 0
@@ -182,6 +190,7 @@ struct ModelPickerOverlay: View {
     let triggerRect: CGRect
     let containerSize: CGSize
     let topInset: CGFloat
+    var bounds: SelectBounds? = nil
     let load: @MainActor () async throws -> [String]
 
     // Grow when discovery completes, but keep the search field fixed while filtering.
@@ -189,18 +198,15 @@ struct ModelPickerOverlay: View {
         let height = SettingsChoiceMenuPlacement.contentHeight(
             optionCount: menu.selection.options.count, searchable: true, menuRows: AgentMenuLayout.rows
         )
-        return SettingsMenuGeometry.resolve(
-            triggerRect: triggerRect, containerSize: containerSize, topInset: topInset,
-            menuWidth: max(triggerRect.width, AgentMenuLayout.width), naturalHeight: height
+        return SettingsMenuGeometry.resolveSelect(
+            trigger: triggerRect, bounds: bounds ?? SelectBounds(size: containerSize, topInset: topInset),
+            width: max(triggerRect.width, AgentMenuLayout.width), height: height
         )
     }
 
     var body: some View {
-        let placement = geometry
-        let rect = placement.menuRect
-        SettingsChoiceSurface(isExpanded: menu.expanded,
-                              triggerSize: triggerRect.size,
-                              menuSize: rect.size, alignment: placement.alignment) {
+        let rect = geometry.menuRect
+        AnchoredSelectSurface(id: menu.id, expanded: menu.expanded, trigger: triggerRect, rect: rect) {
             VStack(spacing: 0) {
                 SettingsChoiceSearchHeader(query: $menu.query, placeholder: L10n.text("搜索…")) {
                     menu.expanded && !menu.closing

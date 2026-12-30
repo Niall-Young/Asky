@@ -121,7 +121,7 @@ final class LauncherPanel: NSPanel {
     func routeEditorWheel(_ event: NSEvent, at point: NSPoint) -> Bool {
         guard let probe = editorDocumentProbe, probe.window === self, !probe.isHiddenOrHasHiddenAncestor,
               let page = probe.enclosingScrollView, let contentView,
-              SettingsChoicePresenter.shared.activeOverlay == nil, FormPickerOverlayController.active == nil,
+              SettingsChoicePresenter.shared.activeOverlay?.model.isClosing != false, FormPickerOverlayController.active == nil,
               page.convert(page.bounds, to: nil).contains(point) else { return false }
         let hit = contentView.hitTest(contentView.convert(point, from: nil))
         if let inner = hit as? NSScrollView ?? hit?.enclosingScrollView, inner !== page,

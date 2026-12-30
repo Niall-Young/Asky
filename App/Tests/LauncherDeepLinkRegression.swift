@@ -247,7 +247,24 @@ private enum LauncherDeepLinkRegression {
         app.preferences.disabledSearchCommands.insert("files")
         let gated = await call("asky_search", ["query": "asky_files", "scopes": ["capabilities"]])
         try check(gated.output?["results"]?.arrayValue?.isEmpty == true, "file command disabled")
+        app.settings.enabledSources.formUnion([.contacts, .chrome, .launcher, .askySettings])
+        app.preferences.contactsEnabled = true
+        app.preferences.browserSearchEnabled = true
+        for tool in DesktopToolNames.operations.union(["calculator_evaluate"]) {
+            let discovery = await call("asky_search", ["query": .string(tool), "scopes": ["capabilities"]])
+            try check(discovery.output?["results"]?.arrayValue?.contains { $0["tool"] == .string(tool) } == true, tool)
+        }
+        app.preferences.contactsEnabled = false
+        app.preferences.browserSearchEnabled = false
+        for tool in ["asky_browser", "asky_contacts"] {
+            let discovery = await call("asky_search", ["query": .string(tool), "scopes": ["capabilities"]])
+            try check(discovery.output?["results"]?.arrayValue?.isEmpty == true, tool)
+            let denial = await call(tool, ["action": "search"])
+            try check(denial.output?["status"] == "featureDisabled", tool)
+        }
+        try check(!NSApp.isActive && app.confirmations.queue.isEmpty, "desktop operations stayed offscreen")
         try check(presented == 2 && !window.isVisible && Keychain.systemOperationCount == 0, "isolation")
+        print("PASS Batch D discovery, module filters, isActive == false, Keychain.systemOperationCount == 0")
         print("PASS feature gates, inline approval, persistence, offscreen presentation and zero system Keychain operations")
     }
 

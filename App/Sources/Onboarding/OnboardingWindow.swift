@@ -273,16 +273,9 @@ struct OnboardingView: View {
             if flow.step == .welcome {
                 BackupImportButton(app: app, listMaxHeight: Self.importListMaxHeight,
                                    reviewing: $reviewingBackup, onImported: completesOnImport ? close : nil) { beginImport in
-                    Button(action: beginImport) {
-                        HStack(spacing: 6) {
-                            Image(mingCute: "arrow.down.to.line", size: 16).accessibilityHidden(true)
-                            Text(L10n.text("从备份导入", table: .onboarding))
-                        }
-                        .padding(.horizontal, 14)
-                        .frame(height: 38)
-                    }
-                    .buttonStyle(OnboardingButtonStyle())
-                    .accessibilityIdentifier("onboarding-import")
+                    SettingsButton(L10n.text("从备份导入", table: .onboarding), systemImage: "arrow.down.to.line",
+                                   font: .system(size: 13, weight: .medium), action: beginImport)
+                        .accessibilityIdentifier("onboarding-import")
                 }
             } else {
                 Button { navigate(.back) } label: {
@@ -297,13 +290,9 @@ struct OnboardingView: View {
                 .accessibilityIdentifier("onboarding-back")
             }
             Spacer()
-            Button { navigate(.next) } label: {
-                Text(primaryTitle)
-                    .font(.system(size: 14, weight: .semibold))
-                    .padding(.horizontal, 18)
-                    .frame(minWidth: 114, minHeight: 40)
+            SettingsButton(primaryTitle, isProminent: true, font: .system(size: 14, weight: .semibold)) {
+                navigate(.next)
             }
-            .buttonStyle(OnboardingButtonStyle(prominent: true))
             .accessibilityIdentifier("onboarding-next")
         }
         .font(.system(size: 13, weight: .medium))
@@ -427,10 +416,10 @@ private struct OnboardingPermissionRow: View {
             Spacer(minLength: 16)
             if let state = model.states[permission] {
                 if state == .authorized {
-                    OnboardingCapsule(.granted)
+                    SettingsStatusBadge(title: L10n.text("已授权"), tone: .positive, font: .system(size: 13, weight: .medium))
                         .accessibilityIdentifier(permission == .accessibility ? "onboarding-granted" : "onboarding-full-disk-granted")
                 } else {
-                    OnboardingCapsule(.grant) {
+                    SettingsButton(L10n.text("去授权"), font: .system(size: 13, weight: .medium)) {
                         if let onRequest { model.states[permission] = onRequest(permission); return }
                         if permission == .accessibility {
                             PermissionAuthorizationWindow.shared.show(permission, colorScheme: scheme)
@@ -440,6 +429,7 @@ private struct OnboardingPermissionRow: View {
                             catch { toast.showError(error.localizedDescription) }
                         }
                     }
+                    .environment(\.settingsControlSurface, .card)
                     .accessibilityIdentifier(permission == .accessibility ? "onboarding-accessibility" : "onboarding-full-disk")
                 }
             } else {
@@ -471,16 +461,9 @@ private struct OnboardingAIView: View {
                 }
             }
             .frame(width: 632)
-            Button { editing = true } label: {
-                HStack(spacing: 6) {
-                    Image(mingCute: "plus", size: 15)
-                    Text(L10n.text("添加 API 供应商"))
-                }
-                .padding(.horizontal, 14)
-                .frame(height: 34)
-            }
-            .buttonStyle(OnboardingButtonStyle())
-            .accessibilityIdentifier("onboarding-add-provider")
+            SettingsButton(L10n.text("添加 API 供应商"), systemImage: "plus", font: .body) { editing = true }
+                .environment(\.settingsControlSurface, .card)
+                .accessibilityIdentifier("onboarding-add-provider")
         }
         .settingsDialog(isPresented: editing) {
             ModelProfileEditorDialog(app: app, initialProfileID: nil, onSaved: { _ in
@@ -517,117 +500,6 @@ struct OnboardingTitle: View {
         }
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-struct OnboardingButtonStyle: ButtonStyle {
-    var prominent = false
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var hovered = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        let light = prominent == (scheme == .dark)
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        return configuration.label
-            .foregroundStyle(light ? Color.black : .white)
-            .background {
-                if prominent {
-                    shape.fill(SolidWindowPalette.onboardingButton(light: light))
-                        .shadow(color: .black.opacity(0.02), radius: 4, y: 1)
-                        .overlay(shape.strokeBorder(.white.opacity(0.22), lineWidth: 1))
-                } else {
-                    OnboardingGlass(shape: shape)
-                }
-            }
-            .contentShape(shape)
-            .brightness(hovered ? (light ? -0.04 : 0.06) : 0)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
-            .onHover { hovered = $0 }
-            .buttonPressScale(configuration.isPressed)
-    }
-}
-
-struct OnboardingCapsule: View {
-    enum Label {
-        case grant, granted, connect, connected, unavailable
-
-        var title: String {
-            switch self {
-            case .grant: L10n.text("去授权")
-            case .granted: L10n.text("已授权")
-            case .connect: L10n.text("连接")
-            case .connected: L10n.text("已连接")
-            case .unavailable: L10n.text("未安装")
-            }
-        }
-
-        var group: [Label] {
-            switch self {
-            case .grant, .granted: [.grant, .granted]
-            case .connect, .connected, .unavailable: [.connect, .connected, .unavailable]
-            }
-        }
-    }
-
-    let label: Label
-    let busy: Bool
-    let action: (() -> Void)?
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var hovered = false
-
-    init(_ label: Label, busy: Bool = false, action: (() -> Void)? = nil) {
-        self.label = label
-        self.busy = busy
-        self.action = action
-    }
-
-    var body: some View {
-        if let action {
-            Button(action: action) { capsule }
-                .buttonStyle(.pressScale)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
-                .onHover { hovered = $0 }
-                .disabled(busy)
-        } else {
-            capsule.accessibilityElement(children: .combine)
-        }
-    }
-
-    private var capsule: some View {
-        let dark = scheme == .dark
-        let interactive = action != nil
-        let hover = hovered && !busy
-        let ink = dark ? Color.white : .black
-        let fill = interactive ? (dark ? Color.white.opacity(hover ? 0.18 : 0.12) : .white)
-                               : ink.opacity(dark ? 0.06 : 0.04)
-        let border = interactive ? (dark ? 0.16 : (hover ? 0.17 : 0.11)) : (dark ? 0.10 : 0.07)
-        let shape = Capsule(style: .circular)
-        // Let SwiftUI measure every localized state in the same font before showing the active one.
-        return ZStack {
-            ForEach(label.group, id: \.self) { state in
-                Text(state.title).hidden()
-            }
-            Text(label.title)
-                .foregroundStyle(ink.opacity(interactive ? (dark ? 1 : 0.9) : 0.72))
-                .opacity(busy ? 0 : 1)
-                .overlay { if busy { SettingsActivityIndicator() } }
-        }
-        .font(.system(size: 13, weight: .medium))
-        .lineLimit(1)
-        .padding(.horizontal, 12)
-        .frame(minWidth: 72)
-        .frame(height: 28)
-        .fixedSize()
-        .background {
-            shape.fill(fill)
-                .overlay(shape.strokeBorder(ink.opacity(contrast == .increased ? 0.5 : border),
-                                            lineWidth: interactive ? 0.75 : 0.5))
-                .shadow(color: .black.opacity(interactive && !dark ? 0.01 : 0), radius: 2, y: 1)
-        }
-        .contentShape(shape)
     }
 }
 

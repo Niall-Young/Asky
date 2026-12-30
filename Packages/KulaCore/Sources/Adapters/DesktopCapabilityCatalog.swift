@@ -172,6 +172,13 @@ public enum DesktopCapabilityCatalog {
                 batch: "C"
             ))
         }
+        if let host = config.desktopBridges.operations as? DesktopOperations, ToolAccess.origin == nil || ToolAccess.inChat {
+            entries += OperationDomain.allCases.compactMap { OperationTool(domain: $0, config: config, host: host).entry }
+            if ToolAccess.denial(for: .askySettings) == nil {
+                entries.append(.init(domain: "calculator", tool: "calculator_evaluate",
+                    summary: CoreLocalization.text("计算、换算与历史续算"), actions: CalculatorEvaluateTool.modes, batch: "D"))
+            }
+        }
         return entries
     }
 
@@ -181,7 +188,11 @@ public enum DesktopCapabilityCatalog {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return Array(entries.prefix(limit)) }
         return Array(entries.filter { entry in
-            entry.domain.localizedStandardContains(trimmed)
+            (entry.tool == DesktopToolNames.records && RecordKind.allCases.contains { $0.allowed && $0.rawValue.localizedStandardContains(trimmed) })
+                || (entry.tool == DesktopToolNames.commands && CommandKind.allCases.contains {
+                    $0.rawValue.localizedStandardContains(trimmed) && ToolAccess.denial(for: $0.source, feature: $0.feature) == nil
+                })
+                || entry.domain.localizedStandardContains(trimmed)
                 || entry.tool.localizedStandardContains(trimmed)
                 || entry.summary.localizedStandardContains(trimmed)
                 || entry.actions.contains { name in

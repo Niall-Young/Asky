@@ -1010,7 +1010,6 @@
 "功能插件的安装、更新与配置" = "Install, update and configure utility plugins";
 "搜索设置…" = "Search settings";
 "未找到匹配的设置" = "No matching settings";
-"已启用" = "Enabled";
 "已停用" = "Disabled";
 "已设 %d 项" = "%d set";
 "未找到匹配的功能或指令" = "No matching extensions or commands";
@@ -1683,7 +1682,6 @@
 "参数" = "Arguments";
 "远程" = "Remote";
 "值" = "Value";
-"未启用" = "Off";
 "添加服务后，Asky 的 AI 即可使用它提供的工具" = "Add a server to make its tools available to Asky’s AI";
 "未连接" = "Disconnected";
 "连接失败" = "Connection failed";
@@ -1759,7 +1757,6 @@
 "已更新助理人设" = "Updated assistant persona";
 "当前同时运行的任务已达上限，请稍候再发" = "Maximum parallel tasks reached, please wait a moment";
 
-"帮我整理明天的日程" = "Plan my day tomorrow";
 "语音光效" = "Voice Glow";
 "极光流幕" = "Aurora";
 "液态棱镜" = "Liquid Prism";
@@ -1858,3 +1855,10 @@
 "跳过 %d 项冲突" = "Skipped %d conflicts";
 "已从 Raycast 导入 %@" = "Imported from Raycast — %@";
 "修改 Asky 偏好" = "Update Asky preference";
+
+"应用启动与切换快捷键" = "App Launch and Switch Shortcuts";
+"为常用应用绑定 ⌘1 等一键启动或切换快捷键" = "Assign shortcuts like ⌘1 to open or switch to your favorite apps";
+"应用快捷键行为" = "App Shortcut Behavior";
+"切换显隐" = "Toggle Visibility";
+"始终唤出窗口" = "Always Show";
+"选择其他位置应用…" = "Choose an App from Another Location";

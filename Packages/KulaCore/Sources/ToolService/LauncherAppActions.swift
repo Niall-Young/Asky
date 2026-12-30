@@ -3,6 +3,24 @@ import Contracts
 import Foundation
 import os
 
+public enum ApplicationHotKeyMode: String, Codable, CaseIterable, Sendable {
+    case toggleVisibility, alwaysShow
+
+    enum Action: Equatable {
+        case hide, activate(String), reopen
+    }
+
+    func action(active: Bool, hidden: Bool, finder: Bool, onScreen: Bool,
+                windows: [LauncherWindowSnapshot.Entry]) -> Action {
+        if let visible = windows.first(where: { !$0.isMinimized }) {
+            if self == .toggleVisibility && active && !hidden && !finder && onScreen { return .hide }
+            return .activate(visible.id)
+        }
+        guard let recent = windows.first else { return .reopen }
+        return .activate(recent.id)
+    }
+}
+
 extension ToolService {
     private static func normalizedApplicationURL(_ url: URL) -> URL {
         url.resolvingSymlinksInPath().standardizedFileURL
@@ -130,15 +148,46 @@ extension ToolService {
         return true
     }
 
+    @MainActor private static var pendingApplicationPaths = Set<String>()
+
     @MainActor
-    public static func toggleOrLaunchApplication(at url: URL) async throws {
-        let bundleID = applicationBundleIdentifier(at: url)
-        let running = matchingRunningApplications(for: url)
-        if bundleID != "com.apple.finder",
-           let active = running.first(where: { $0.isActive && !$0.isHidden }) {
-            _ = active.hide()
-            return
+    public static func toggleOrLaunchApplication(at url: URL, mode: ApplicationHotKeyMode = .toggleVisibility) async throws {
+        let path = normalizedApplicationURL(url).path
+        guard pendingApplicationPaths.insert(path).inserted else { return }
+        defer { pendingApplicationPaths.remove(path) }
+
+        // A second copy sharing the bundle ID must never hide or raise the wrong process.
+        let running = matchingRunningApplications(for: url).filter {
+            guard let bundle = $0.bundleURL else { return false }
+            return normalizedApplicationURL(bundle).path == path
         }
+        if let app = running.first(where: { $0.isActive }) ?? running.first {
+            let hidden = app.isHidden
+            if hidden { app.unhide() }
+            let pid = app.processIdentifier
+            if let snapshot = await LauncherWindowSnapshot.hotKeySnapshot(pid: pid) {
+                let onScreen = mode == .toggleVisibility && app.isActive && !hidden
+                    ? await WindowAXHandle.run { LauncherWindowZOrder.appRanks()[pid] != nil } : false
+                try Task.checkCancellation()
+                switch mode.action(active: app.isActive, hidden: hidden || app.isHidden,
+                                   finder: app.bundleIdentifier == "com.apple.finder",
+                                   onScreen: onScreen, windows: snapshot.entries) {
+                case .hide:
+                    guard app.hide() else { throw WindowSearchError.unavailable }
+                    return
+                case .activate(let id):
+                    do {
+                        try await snapshot.activate(id)
+                        return
+                    } catch {
+                        // A stale or unresponsive AX target can still handle a standard reopen.
+                        try Task.checkCancellation()
+                    }
+                case .reopen: break
+                }
+            }
+        }
+        try Task.checkCancellation()
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
         _ = try await NSWorkspace.shared.openApplication(at: url, configuration: config)

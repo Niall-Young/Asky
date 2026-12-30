@@ -228,7 +228,10 @@ public actor ToolService {
     /// Tools visible to a caller under the current policy.
     public func definitions(for origin: CallerOrigin) async -> [ToolDefinition] {
         let p = policy()
-        let exposed = (adapters.values.map { $0.definition(for: origin) } + (await capabilities.definitions()) + (await plugins.definitions())
+        let builtins = ToolAccess.$policy.withValue({ p }) {
+            adapters.values.map { $0.definition(for: origin) }
+        }
+        let exposed = (builtins + (await capabilities.definitions()) + (await plugins.definitions())
                 + (await externalMCP.definitions()))
             .filter { def in
                 guard exposureError(def, origin: origin, policy: p) == nil else { return false }
@@ -322,13 +325,23 @@ public actor ToolService {
             return .failure(request.requestID, .unknownTool, CoreLocalization.format("未知工具：%@", String(describing: request.tool)))
         }
         let def = adapter.resolvedDefinition(request.arguments, origin: request.origin)
+        let operation = DesktopToolNames.operations.contains(def.name)
+        if operation, ToolAccess.inChat {
+            let feature = AskyFeature.allCases.first { $0.source == def.source }
+            if let denial = ToolAccess.denial(for: def.source, feature: feature) {
+                return failure(request, DesktopStop(denial))
+            }
+            if def.name == DesktopToolNames.terminal && request.intent != .explicitRequest {
+                return .failure(request.requestID, .permissionDenied, def.summary, status: .rejected)
+            }
+        }
         let backgroundRead = request.isSubagentRequest
         let confirmScript = ScriptTool.requiresApproval(def.name)
         // High-impact actions are approved one call at a time, whatever route reached them.
         let adapterFreshApproval: Bool
         do { adapterFreshApproval = try await adapter.requiresFreshApproval(request.arguments) }
         catch { return failure(request, error) }
-        var freshApproval = confirmScript || def.name == AskyFeature.enableTool || adapterFreshApproval
+        var freshApproval = confirmScript || def.name == "shortcuts_run" || def.name == AskyFeature.enableTool || adapterFreshApproval
         if backgroundRead && (!def.agentExposable || def.effect != .read || def.confirmation != .never
             || def.name.hasSuffix("_subtask") || def.name.hasSuffix("_subagent")
             || needsConfirmation(def, request) || ["research_subtask", "ask_user", "tool_output_read", "soul_update",
@@ -354,10 +367,15 @@ public actor ToolService {
                 let authorizeFn = self.authorize
                 do {
                     try await withTimeout(authorizeTimeout) {
-                        try await SystemPermissions.$allowPrompts.withValue(!backgroundRead) {
+                        try await SystemPermissions.$allowPrompts.withValue(!backgroundRead && !operation && def.name != "contacts_search") {
                             try await authorizeFn(source, origin)
                         }
                     }
+                } catch let e as ToolError where e.code == .permissionDenied && (operation || def.name == "contacts_search") {
+                    if let permission = DesktopPermission(rawValue: source.rawValue) {
+                        return failure(request, DesktopStop(.missingPermission(permission), output: DesktopPermissionReceipt.denied(permission)))
+                    }
+                    throw e
                 } catch let e as ToolError where e.code == .timeout {
                     if !backgroundRead { await SystemPermissions.cancelPending(for: source) }
                     throw ToolError(.timeout, CoreLocalization.text("操作超时，请重试"))
@@ -409,7 +427,7 @@ public actor ToolService {
 
         let requiresMemoryRequest = def.source == .memory && def.effect == .write
         if !freshApproval && def.confirmation != .never && request.intent == .aiSuggested &&
-            (def.name == DesktopToolNames.capture || requiresMemoryRequest || (!fullAccess && !alreadyApprovedForSession)) {
+            (operation || def.name == DesktopToolNames.capture || requiresMemoryRequest || (!fullAccess && !alreadyApprovedForSession)) {
             return ExecutionResult(requestID: request.requestID, status: .suggestion, confirmation: confirmation)
         }
 
@@ -737,7 +755,8 @@ public actor ToolService {
         let now = Date()
         let created = executions.record(requestID: request.requestID)?.createdAt ?? now
         var result = result
-        if request.tool == DesktopToolNames.capture {
+        if request.tool == DesktopToolNames.capture || DesktopToolNames.operations.contains(request.tool) ||
+            (ToolAccess.inChat && DesktopToolNames.supersededByDomainTool[request.tool] == DesktopToolNames.browser) {
             // Keep the idempotency record but never persist OCR, image references or color history.
             result?.output = nil
             result?.readback = nil

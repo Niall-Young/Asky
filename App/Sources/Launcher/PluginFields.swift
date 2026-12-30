@@ -120,8 +120,12 @@ struct PluginFields: View {
 
     @ViewBuilder private func row(_ field: Field) -> some View {
         let title = ["toggle", "description", "preview"].contains(field.type) ? "" : field.label
-        LauncherField(title) {
-            VStack(alignment: .leading, spacing: 6) { node(field) }
+        if field.type == "select" || field.type == "combo" {
+            node(field)
+        } else {
+            LauncherField(title) {
+                VStack(alignment: .leading, spacing: 6) { node(field) }
+            }
         }
     }
 
@@ -138,7 +142,7 @@ struct PluginFields: View {
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     if !field.label.isEmpty { Text(field.label).font(.headline) }
-                    ForEach(field.children ?? []) { child in AnyView(node(child, depth: depth + 1)) }
+                    ForEach(field.children ?? []) { child in AnyView(node(child, depth: depth + 1)).id(child.id) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
         case "divider": Divider()
@@ -164,27 +168,12 @@ struct PluginFields: View {
                 .focused($focus, equals: field.id)
         case "select":
             let options = (field.options ?? []).map { ($0, $0) }
-            if singleColumn {
-                SettingsChoice(selection: value, options: options, searchable: true, triggerLabel: AnyView(
-                    HStack {
-                        Text(verbatim: value.wrappedValue).font(.system(size: 14)).lineLimit(1)
-                        Spacer()
-                        Image(mingCute: "chevron.down", size: 14).foregroundStyle(ThemeColor.kIconSubtle)
-                    }
-                    .modifier(LauncherInputSurface(focused: false))
-                ))
-                .onChoiceFocus(when: focused == field.id) { focused = field.id }
-                .accessibilityLabel(field.label)
-            } else {
-                LabeledContent(field.label) {
-                    SettingsChoice(selection: value, options: options, searchable: true)
-                        .onChoiceFocus(when: focused == field.id) { focused = field.id }
-                }
-            }
+            LauncherSelectField(title: field.label, selection: value, options: options, searchable: true,
+                                focusRequested: focused == field.id, onFocus: { focused = field.id })
         case "combo":
             PluginComboField(title: field.label, prompt: field.prompt ?? "", text: value,
                              options: field.options ?? [], focus: $focus, index: field.id,
-                             showsLabel: !singleColumn)
+                             showsLabel: true)
         case "choices", "tags":
             if !singleColumn { Text(field.label).font(.system(size: 13, weight: .medium)) }
             ForEach(field.options ?? [], id: \.self) { option in
@@ -270,7 +259,27 @@ private final class PluginComboSuggestions {
         return options.contains { $0.compare(term, options: [.caseInsensitive]) == .orderedSame } ? nil : term
     }
 
-    var isEmpty: Bool { matches.isEmpty && created == nil }
+    var rows: [String] { matches + (created.map { [$0] } ?? []) }
+    var highlight: String?
+    var scrollRevision = 0
+
+    func handle(_ event: NSEvent, pick: (String) -> Void) -> Bool {
+        guard event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else { return false }
+        switch event.keyCode {
+        case 125, 126:
+            if let next = MenuSelectionNavigation.clampedElement(in: rows, current: highlight,
+                                                                  delta: event.keyCode == 125 ? 1 : -1),
+               next != highlight {
+                highlight = next
+                scrollRevision &+= 1
+            }
+        case 36, 76:
+            if !event.isARepeat, let highlight, rows.contains(highlight) { pick(highlight) }
+        default: return false
+        }
+        return true
+    }
+
     /// Set when a row is picked so the resulting text change does not reopen the list.
     var justPicked = false
 }
@@ -294,8 +303,7 @@ struct PluginComboField: View {
     private var isOpen: Bool { overlay?.isOpen(pickerID) == true }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if showsLabel { Text(title).frame(minHeight: 18) }
+        LauncherSelectGroup(title: showsLabel ? title : nil) {
             HStack(spacing: 4) {
                 TextField(title, text: $text, prompt: Text(prompt).foregroundStyle(ThemeColor.kTextSubtlest))
                     .labelsHidden()
@@ -305,17 +313,15 @@ struct PluginComboField: View {
                     .singleLineInputOpticalCenter()
                     .accessibilityLabel(title)
                 Button { toggleMenu() } label: {
-                    Image(mingCute: "chevron.down", size: 14)
+                    SelectChevron(expanded: overlay?.expanded == true && isOpen)
                         .foregroundStyle(ThemeColor.kIconSubtle)
-                        .rotationEffect(.degrees(isOpen ? 180 : 0))
-                        .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.pressless)
                 .accessibilityLabel(title)
                 .accessibilityIdentifier("plugin-combo-trigger-" + index)
             }
-            .settingsInputSurface(scheme: scheme, focused: focus.wrappedValue == index || isOpen)
+            .launcherSelectSurface(scheme: scheme, focused: focus.wrappedValue == index || isOpen)
             .background(ChatBubbleAnchorReader(box: anchorBox).allowsHitTesting(false))
         }
         .contentShape(Rectangle())
@@ -326,7 +332,7 @@ struct PluginComboField: View {
         }
         .onChange(of: options) { _, value in
             suggestions.options = value
-            sync()
+            if focus.wrappedValue == index { sync() }
         }
         .onChange(of: text) { _, value in
             suggestions.query = value
@@ -334,11 +340,14 @@ struct PluginComboField: View {
             sync()
         }
         .onChange(of: focus.wrappedValue) { _, value in
-            guard value == index else { return }
+            guard value == index else {
+                if isOpen { overlay?.dismiss() }
+                return
+            }
             suggestions.query = text
             sync()
         }
-        .onDisappear { overlay?.dismiss(animated: false) }
+        .onDisappear { if isOpen { overlay?.dismiss(animated: false) } }
     }
 
     private func toggleMenu() {
@@ -357,46 +366,55 @@ struct PluginComboField: View {
             return
         }
         guard let overlay else { return }
-        guard !suggestions.isEmpty, let anchor = anchorBox.swiftUIFrameInWindow() else {
-            if overlay.isOpen(pickerID) { overlay.dismiss() }
+        let model = suggestions
+        let rows = model.rows
+        guard !rows.isEmpty, let anchor = anchorBox.view else {
+            if isOpen { overlay.dismiss() }
             return
         }
-        let model = suggestions
-        let width = max(200, anchor.width)
-        let pick: (String) -> Void = { picked in
-            model.justPicked = true
-            text = picked
-            overlay.dismiss()
+        model.highlight = rows.first
+        model.scrollRevision &+= 1
+        let binding = $text
+        let pick: (String) -> Void = { [weak overlay] picked in
+            model.justPicked = model.query != picked
+            binding.wrappedValue = picked
+            overlay?.dismiss()
         }
-        let content = { AnyView(PluginComboSuggestionList(model: model, width: width, pick: pick)) }
-        if overlay.isOpen(pickerID) {
-            overlay.notifyChanged()
-        } else {
-            overlay.toggle(id: pickerID, anchor: anchor,
-                           preferredSize: CGSize(width: width, height: CGFloat(model.matches.count + (model.created == nil ? 0 : 1)) * 34 + 12),
-                           content: content)
+        overlay.showSelect(id: pickerID, anchor: anchor, height: CGFloat(rows.count) * 34 + 12,
+                           minimum: 46, onKeyDown: { model.handle($0, pick: pick) }) { _ in
+            AnyView(PluginComboSuggestionList(model: model, pick: pick))
         }
     }
 }
 
 private struct PluginComboSuggestionList: View {
     let model: PluginComboSuggestions
-    let width: CGFloat
     let pick: (String) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(model.matches, id: \.self) { tag in
-                PluginComboSuggestionRow(tag: tag, title: tag, identifier: "plugin-combo-option-" + tag, pick: pick)
+        let rows = model.rows
+        let created = model.created
+        MenuScrollReader { proxy in
+            SearchResultsScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(rows.enumerated()), id: \.element) { index, tag in
+                        let create = tag == created
+                        PluginComboSuggestionRow(
+                            tag: tag,
+                            title: create ? L10n.format("创建 %@", table: .snippets, comment: "Combo box create row", tag) : tag,
+                            identifier: create ? "plugin-combo-create" : "plugin-combo-option-" + tag,
+                            pick: pick, highlighted: model.highlight == tag
+                        )
+                        .onMenuPointerMove(index: index) { if model.highlight != tag { model.highlight = tag } }
+                        .menuScrollTarget(tag)
+                    }
+                }
+                .padding(6)
             }
-            if let created = model.created {
-                PluginComboSuggestionRow(tag: created,
-                                         title: L10n.format("创建 %@", table: .snippets, comment: "Combo box create row", created),
-                                         identifier: "plugin-combo-create", pick: pick)
+            .onChange(of: model.scrollRevision, initial: true) { _, _ in
+                if let tag = model.highlight { proxy.scrollTo(tag, first: rows.first, last: rows.last) }
             }
         }
-        .padding(6)
-        .frame(width: width)
     }
 }
 
@@ -405,7 +423,7 @@ private struct PluginComboSuggestionRow: View {
     let title: String
     let identifier: String
     let pick: (String) -> Void
-    @State private var hovered = false
+    let highlighted: Bool
 
     var body: some View {
         Button { pick(tag) } label: {
@@ -421,14 +439,13 @@ private struct PluginComboSuggestionRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: 34)
             .background {
-                if hovered {
+                if highlighted {
                     RoundedRectangle(cornerRadius: 8, style: .continuous).fill(ThemeColor.kInteractionHover)
                 }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressless)
-        .onHover { hovered = $0 }
         .background(ChatFormControlMarker(id: identifier).allowsHitTesting(false))
         .accessibilityIdentifier(identifier)
     }

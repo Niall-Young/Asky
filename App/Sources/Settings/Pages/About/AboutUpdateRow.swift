@@ -51,14 +51,13 @@ struct AboutUpdateRow: View {
                 AboutUpdateProgressView(step: progress, finishing: finishing)
                     .matchedGeometryEffect(id: "action", in: action, anchor: .trailing)
             } else if updater.status.isReady {
-                SettingsButton(L10n.text("重启并更新"), isProminent: true, horizontalPadding: 14) {
+                SettingsButton(L10n.text("重启并更新"), isProminent: true) {
                     updater.restartToInstall()
                 }
                 .accessibilityIdentifier("about-restart")
                 .matchedGeometryEffect(id: "action", in: action, anchor: .trailing)
             } else {
-                SettingsButton(L10n.text("检查更新"), isLoading: updater.status == .checking,
-                               horizontalPadding: 14) {
+                SettingsButton(L10n.text("检查更新"), isLoading: updater.status == .checking) {
                     if let feedbackID { toast.dismiss(id: feedbackID) }
                     #if DEBUG
                     if NSApp.currentEvent?.modifierFlags.contains(.option) == true {

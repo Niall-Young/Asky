@@ -891,7 +891,8 @@ extension ScriptCommandsRegression {
         form.draft.argumentPlaceholder = nil
         model.activeForm = .script(form)
         let width = LauncherLayout.toolbarWidth, height = LauncherLayout.expandedHeight
-        state.maxShellHeight = height + 60
+        let extra: CGFloat = 144
+        state.maxShellHeight = height + extra
         let view = LauncherView(model: model, presentation: state)
             .frame(width: width)
             .background(SolidWindowPalette.settingsDialogBackground(scheme),
@@ -916,11 +917,21 @@ extension ScriptCommandsRegression {
         scroll.reflectScrolledClipView(scroll.contentView)
         let normal = try await snapshot(window)
         let viewport = scroll.convert(scroll.bounds, to: root)
-        let shell = root.bounds.insetBy(dx: 16, dy: 46)
+        let shell = root.bounds.insetBy(dx: 16, dy: 16 + extra / 2)
         precondition(viewport == shell, "Viewport \(viewport) vs \(shell)")
         let triggers = choices(window)
-        precondition(triggers.allSatisfy { $0.minX > shell.midX && $0.maxX <= shell.midX + 320 }, "Choice edges \(triggers)")
-        print("SELECT", scheme, triggers.map(\.maxX))
+        precondition(triggers.count == 2 && triggers.allSatisfy {
+            $0.minX == shell.midX + 12 && $0.maxX == shell.midX + 320 && $0.height == 32
+        }, "Choice edges \(triggers)")
+        let names = [L10n.text("解释器"), L10n.text("输出模式")]
+        for (title, trigger) in zip(names, triggers) {
+            let label = frame("launcher-editor-label-\(title)", window)
+            precondition(label.minX == trigger.minX && abs(trigger.minY - label.maxY - 8) <= 1)
+        }
+        let nameField = descendants(NSTextField.self, in: root).first { $0.stringValue == form.draft.title }!
+        let name = fieldEdges(nameField, in: root, image: normal)
+        precondition(triggers.allSatisfy { $0.minX == name.minX && $0.maxX == name.maxX })
+        print("SELECT", scheme, triggers, "name", name)
         let title = frame("script-code-title", window)
         let label = frame("launcher-editor-label-\(L10n.text("名称"))", window)
         precondition(title.minY == label.minY, "\(title) vs \(label)")
@@ -933,9 +944,10 @@ extension ScriptCommandsRegression {
             scroll.contentView.scroll(to: CGPoint(x: 0, y: offset))
             scroll.reflectScrolledClipView(scroll.contentView)
             let image = offset == 0 ? normal : try await snapshot(window)
-            let button = frame("script-test", window)
+            let button = frames(window, id: "script-test").first!
             let footer = shell.maxY - LauncherLayout.actionBarHeight
-            precondition(scroll.documentVisibleRect.minY == offset && viewport.contains(button))
+            precondition(scroll.documentVisibleRect.minY == offset)
+            precondition(button.minY < viewport.maxY || offset < overflow)
             precondition(editor.convert(editor.bounds, to: root) == code)
             precondition(frame("launcher-app-menu-button", window).minX == shell.minX + 8)
             precondition(frame("launcher-form-submit", window).maxX == shell.maxX - 8)
@@ -948,7 +960,7 @@ extension ScriptCommandsRegression {
             for top in [true, false] {
                 checkFadeBand(image, viewport: details, offset: offset, reference: reference, origin: full.minY, fade: fade, top: top)
             }
-            let crop = CGRect(x: 0, y: 60, width: normal.pixelsWide, height: Int((height + 32) * 2))
+            let crop = CGRect(x: 0, y: Int(extra), width: normal.pixelsWide, height: Int((height + 32) * 2))
             let composite = try compositedSnapshot(window)
             checkSticky(editor, in: root, fixed: code, viewport: viewport, offset: offset, image: composite, reference: clear)
             let cropped = NSBitmapImageRep(cgImage: composite.cgImage!.cropping(to: crop)!)
@@ -956,6 +968,82 @@ extension ScriptCommandsRegression {
             result.append(cropped)
         }
         return result
+    }
+
+    /// Native 2x crops, including the real menu host and the material behind it.
+    static func selectSamples(_ app: AppModel, target: URL) async throws {
+        NSApp.finishLaunching()
+        AXUIElementSetAttributeValue(AXUIElementCreateApplication(getpid()), "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+        var samples = [[NSBitmapImageRep]]()
+        let width: CGFloat = 356
+        let height: CGFloat = 350
+        func crop(_ image: NSBitmapImageRep, left: CGFloat, top: CGFloat, h: CGFloat) -> NSBitmapImageRep {
+            let rect = CGRect(x: round(left * 2), y: round(top * 2), width: width * 2, height: h * 2)
+            let rep = NSBitmapImageRep(cgImage: image.cgImage!.cropping(to: rect)!)
+            precondition(rep.pixelsWide == Int(width * 2) && rep.pixelsHigh == Int(h * 2))
+            rep.size = NSSize(width: width, height: h)
+            return rep
+        }
+        for scheme in [ColorScheme.light, .dark] {
+            NSApp.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            app.preferences.appearance = scheme == .dark ? "dark" : "light"
+            app.settingsRouter.selectTab(.general)
+            let settings = mount(SettingsView(app: app), scheme, width: 578, height: 710)
+            defer { settings.close() }
+            _ = try await snapshot(settings)
+            let anchor = descendants(SettingsChoiceAnchorView.self, in: settings.contentView!).first {
+                $0.itemTitles == ["跟随系统", "浅色", "深色"]
+            }!
+            anchor.openMenu()
+            _ = try await snapshot(settings)
+            let presenter = SettingsChoicePresenter.shared
+            let menu = presenter.activeOverlay!.model
+            precondition(menu.isExpanded && menu.placement.menuRect.minY == menu.triggerRect.maxY + 6)
+            let top = crop(try compositedSnapshot(settings), left: menu.triggerRect.maxX - width + 28,
+                           top: menu.triggerRect.minY - 35, h: 200)
+            presenter.dismiss(animated: false)
+
+            let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false,
+                                      clipboardTextProvider: { "" })
+            let state = LauncherPresentationState()
+            state.isPresented = true
+            state.hasExpanded = true
+            model.isPresented = true
+            let script = ScriptCommand(title: "提取网址信息", script: "echo OK")
+            let form = ScriptForm(app: app, editing: script, direct: true)
+            model.activeForm = .script(form)
+            let view = LauncherView(model: model, presentation: state)
+                .frame(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight)
+                .background(SolidWindowPalette.settingsDialogBackground(scheme))
+            let launcher = mount(view, scheme, width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight)
+            defer { launcher.close() }
+            _ = try await snapshot(launcher)
+            let root = launcher.contentView!
+            let fields = descendants(SettingsChoiceAnchorView.self, in: root).sorted {
+                $0.convert($0.bounds, to: root).minY < $1.convert($1.bounds, to: root).minY
+            }
+            let first = fields[0].convert(fields[0].bounds, to: root)
+            let left = first.midX - width / 2
+            let closed = crop(try compositedSnapshot(launcher), left: left, top: first.minY - 36, h: height - top.size.height)
+            let pair = bitmap(CGSize(width: width, height: height))
+            let context = NSGraphicsContext(bitmapImageRep: pair)!.cgContext
+            context.draw(top.cgImage!, in: CGRect(x: 0, y: closed.size.height, width: width, height: top.size.height))
+            context.draw(closed.cgImage!, in: CGRect(origin: .zero, size: closed.size))
+            var row = [pair]
+            for field in fields {
+                field.openMenu()
+                _ = try await snapshot(launcher)
+                let choice = presenter.activeOverlay!.model
+                precondition(choice.isExpanded && choice.placement.menuRect.width == 308)
+                let menu = choice.placement.menuRect
+                let y = max(first.minY - 94, menu.maxY - height + 2)
+                row.append(crop(try compositedSnapshot(launcher), left: left, top: max(0, y), h: height))
+                presenter.dismiss(animated: false)
+            }
+            precondition(row.count == 3)
+            samples.append(row)
+        }
+        try save(samples, to: target.appending(path: "native-select-and-launcher-forms-1to1@2x.png"))
     }
 
     static func polishChecks(_ app: AppModel) async throws {
@@ -1041,7 +1129,7 @@ extension ScriptCommandsRegression {
                 precondition(SettingsChoicePresenter.shared.activeOverlay?.model.isExpanded == true)
                 expandedMenus.append(try await snapshot(launcher))
                 SettingsChoicePresenter.shared.dismiss(animated: false)
-                precondition(frame("script-choose-directory", launcher).height == 28)
+                precondition(frames(launcher, id: "script-choose-directory").first?.height == 28)
                 precondition(launcher.makeFirstResponder(form.editor))
                 try await checkDialogKeys(app)
             }

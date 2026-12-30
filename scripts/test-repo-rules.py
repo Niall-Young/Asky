@@ -49,6 +49,71 @@ class SettingsTagShapeTests(unittest.TestCase):
             with self.subTest(snippet=snippet):
                 self.assertTrue(any('[E45]' in e for e in self.errors(snippet)))
 
+    def test_compact_controls_in_settings_and_onboarding(self):
+        for path in ('Settings/Pages/Example.swift', 'Onboarding/OnboardingWindow.swift'):
+            for snippet in (
+                'SettingsButton(title, minimumWidth: 76) {}',
+                'Button("Connect") { connect() }.frame(width: 80)',
+                'SettingsStatusBadge(title: status).frame(height: 26)',
+                'struct SettingsButton: View { Text(title).frame(width: 64, height: SettingsMetrics.buttonHeight) }',
+                'SettingsButton(title) { doWork() }.disabled(busy).frame(width: 72)',
+                'Button { save() } label: { Text(title).frame(minWidth: 88) }',
+                'SettingsStatusBadge(title: value).overlay { shape.strokeBorder(color) }',
+                'SettingsTag(title: source).frame(minWidth: 99)',
+                'struct CustomBadge: View { Text(title).background(fill) }',
+                'struct SettingsStatusBadge: View { Text(title).overlay(shape.stroke(tint)) }',
+                'struct SettingsMetrics { static let badgeHeight: CGFloat = 26 }',
+                'struct SettingsMetrics { static let buttonHeight: CGFloat = 32 }',
+                'OnboardingCapsule(.connect)',
+            ):
+                with self.subTest(path=path, snippet=snippet):
+                    self.assertTrue(any('[E45]' in e for e in self.errors(snippet, path)))
+            self.assertEqual([], self.errors("""
+                SettingsButton(title) { save() }.fixedSize(horizontal: true, vertical: false)
+                TextField(title, text: $value).frame(width: 260)
+                Button { reload() } label: { Image(name).frame(width: 16, height: 16) }
+                SettingsStatusBadge(title: value, tone: .positive)
+            """, path))
+
+    def test_shared_capsules_reject_rims_rectangles_and_old_metrics(self):
+        for name, changes in {
+            'SettingsControls': [
+                ('Capsule(style: .continuous)', 'RoundedRectangle(cornerRadius: 7)'),
+                ('.background(fill, in: shape)', '.overlay { shape.strokeBorder(fill) }'),
+                ('.background(fill, in: shape)', '.frame(width: 72)'),
+                ('SettingsActionStyle(prominent:', 'OldStyle(prominent:'),
+            ],
+            'SettingsMetrics': [
+                ('Capsule(style: .continuous)', 'RoundedRectangle(cornerRadius: 6)'),
+                ('badgeInset: CGFloat = 8.5', 'badgeInset: CGFloat = 8'),
+                ('buttonInset: CGFloat = 12', 'buttonInset: CGFloat = 10'),
+                ('buttonIconInset: CGFloat = 10', 'buttonIconInset: CGFloat = 8.5'),
+                ('badgeHeight: CGFloat = 20', 'badgeHeight: CGFloat = 22'),
+                ('buttonHeight: CGFloat = 24', 'buttonHeight: CGFloat = 28'),
+            ],
+            'SettingsDialog': [('sizing: .settings', 'sizing: .flexible()')],
+        }.items():
+            path = f'Settings/Components/{name}.swift'
+            source = (SCRIPTS_DIR.parent / 'App/Sources' / path).read_text()
+            self.assertEqual([], self.errors(source, path))
+            for old, new in changes:
+                with self.subTest(name=name, change=new):
+                    self.assertIn(old, source)
+                    self.assertTrue(self.errors(source.replace(old, new), path))
+
+    def test_native_editor_capsule_and_border(self):
+        path = 'NativeGlassBackground.swift'
+        source = (SCRIPTS_DIR.parent / 'App/Sources' / path).read_text()
+        self.assertEqual([], self.errors(source, path))
+        self.assertTrue(self.errors(source.replace('Capsule(style: .continuous)', 'RoundedRectangle(cornerRadius: 7)'), path))
+        self.assertTrue(self.errors(source.replace('borderColor = nil', 'borderColor = .black'), path))
+
+    def test_action_outline_overrides_are_forbidden(self):
+        for name in ('Settings/Pages/Example.swift', 'Onboarding/OnboardingWindow.swift'):
+            for modifier in ('.border(color)', '.overlay(shape.stroke(color))', '.background { shape.strokeBorder(color) }'):
+                self.assertTrue(self.errors('SettingsButton(title) { save() }' + modifier, name))
+            self.assertFalse(self.errors('TextField(title, text: $value).overlay(shape.stroke(color))', name))
+
     def test_exceptions_are_scoped_to_control_and_use(self):
         path = 'Settings/Components/SettingsSearchField.swift'
         field = 'struct SettingsPageSearch: View { let surfaceShape = Capsule() }'
@@ -1082,6 +1147,19 @@ class RepoRulesTests(unittest.TestCase):
                 encoding='utf-8',
             )
             self.assertEqual(rules.check_no_press_feedback(root), [])
+
+    def test_e9_only_allows_the_shared_settings_action_phase(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name, signal in [('Settings/Components/SettingsControls.swift', 'configuration.isPressed'),
+                                 ('NativeGlassBackground.swift', 'isHighlighted')]:
+                path = root / 'App/Sources' / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(f'SettingsActionPhase(pressed: {signal}, hovered: hovered)')
+                self.assertEqual([], rules.check_no_press_feedback(root))
+                path.write_text(f'view.opacity({signal} ? 0.5 : 1)')
+                self.assertTrue(rules.check_no_press_feedback(root))
+                path.unlink()
 
     def test_e9_rejects_settings_cell_hover(self):
         with tempfile.TemporaryDirectory() as tmp:

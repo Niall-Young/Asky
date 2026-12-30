@@ -780,13 +780,21 @@ enum SolidWindowPalette {
         return scheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.09)
     }
 
+    /// Precompose a tint over a known solid surface for accessibility modes.
+    static func opaqueComposite(_ ink: Color, alpha: Double, over background: Color) -> Color {
+        guard let base = NSColor(background).usingColorSpace(.sRGB),
+              let tint = NSColor(ink).usingColorSpace(.sRGB) else { return background }
+        return Color(.sRGB, red: base.redComponent + (tint.redComponent - base.redComponent) * alpha,
+                     green: base.greenComponent + (tint.greenComponent - base.greenComponent) * alpha,
+                     blue: base.blueComponent + (tint.blueComponent - base.blueComponent) * alpha)
+    }
+
     /// Unified Settings canvas: pure white in light mode, pure neutral deep gray in dark mode.
     static func settingsWindowBackground(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? gray(0x17) : gray(0xFF)
     }
 
-    /// In dark mode the dialog sits above the page (#171717), with inset cards (#212121)
-    /// and deeper input wells (#191919). Keep the fill opaque even with Liquid Glass enabled.
+    /// Keep the dialog opaque even with Liquid Glass enabled. Its controls tint this surface locally.
     static func settingsDialogBackground(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? gray(0x2A) : gray(0xFF)
     }
@@ -840,11 +848,6 @@ enum SolidWindowPalette {
 
     static func onboardingRim(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? .white.opacity(0.11) : .black.opacity(0.065)
-    }
-
-    static func onboardingButton(light: Bool) -> LinearGradient {
-        let colors = light ? [Color.white, gray(0xEF)] : [gray(0x2C), gray(0x15)]
-        return LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
     }
 
     static func keycapFace(_ scheme: ColorScheme) -> LinearGradient {
@@ -925,7 +928,7 @@ enum SolidWindowPalette {
         scheme == .dark ? gray(0x1F) : gray(0xFF)
     }
 
-    /// Tertiary input and nested control fill inside gray Settings cards: crisp white in light mode, recessed gray in dark mode.
+    /// Solid fallback for shared fields hosted outside Settings.
     static func settingsInputBackground(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? gray(0x19) : gray(0xFF)
     }
@@ -1013,7 +1016,7 @@ enum SolidWindowPalette {
         scheme == .dark ? gray(0x1A) : .white
     }
 
-    /// Solid surface fill for Settings push buttons: crisp white in light mode, elevated neutral gray in dark mode.
+    /// Solid fallback for neutral actions outside Settings.
     static func settingsButtonBackground(_ scheme: ColorScheme, hovered: Bool = false) -> Color {
         if scheme == .dark {
             return hovered ? gray(0x34) : gray(0x2C)

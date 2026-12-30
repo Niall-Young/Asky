@@ -44,6 +44,7 @@ struct SettingsSection<Content: View>: View {
     var body: some View {
         Section {
             content
+                .transformEnvironment(\.settingsRowsDimmed) { if !rowsEnabled { $0 = true } }
                 .disabled(!rowsEnabled)
                 .opacity(rowsEnabled ? 1 : 0.5)
         } header: {
@@ -228,6 +229,7 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
                     }
                     if hasLeading {
                         leading
+                            .transformEnvironment(\.settingsControlSurface) { if $0 != nil { $0 = .card } }
                     }
                     if hasInterlude {
                         interlude
@@ -235,6 +237,7 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
                             .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
                     }
                     content
+                        .transformEnvironment(\.settingsControlSurface) { if $0 != nil { $0 = .card } }
                 }
                 .formStyle(.grouped)
                 .environment(\.defaultMinListRowHeight, SettingsMetrics.singleLineRowHeight)

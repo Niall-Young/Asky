@@ -3,11 +3,124 @@ import SwiftUI
 import Carbon.HIToolbox
 
 extension SettingsInteractionRegression {
-    private struct MorphChoice: View {
+    private struct InlineChoice: View {
         @State private var value = 0
 
         var body: some View {
             SettingsChoice(selection: $value, options: [(0, "短"), (1, "较长的菜单选项")])
+        }
+    }
+
+    static func anchoredSelect() async throws {
+        for scale in [CGFloat(1), 2] {
+            let bounds = SelectBounds(size: CGSize(width: 500, height: 720), topInset: 32, scale: scale)
+            for x in [CGFloat(20), 380] {
+                for y in [CGFloat(50), 360, 620] {
+                    let trigger = CGRect(x: x, y: y, width: 100, height: 32)
+                    let placed = SettingsMenuGeometry.resolveSelect(trigger: trigger, bounds: bounds, width: 220, height: 700)
+                    let rect = placed.menuRect
+                    precondition(bounds.rect.contains(rect) && placed.isScrollable && !rect.intersects(trigger))
+                    precondition(placed.expandsUpward == (y >= 360))
+                    precondition(x == 20 ? rect.minX == x : rect.maxX == trigger.maxX)
+                    precondition(placed.expandsUpward ? rect.maxY == y - 6 : rect.minY == trigger.maxY + 6)
+                }
+            }
+            let small = SelectBounds(size: CGSize(width: 170, height: 200), topInset: 0, scale: scale)
+            let cramped = SettingsMenuGeometry.resolveSelect(trigger: CGRect(x: 48, y: 80, width: 80, height: 32),
+                                                            bounds: small, width: 320, height: 410)
+            precondition(cramped.menuRect.width == 146 && cramped.menuRect.height == 70 && cramped.isScrollable)
+        }
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 480, height: 320),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let host = NSHostingView(rootView: InlineChoice().padding(32).frame(width: 480, height: 320, alignment: .topTrailing))
+        let picker = SettingsChoicePresenter.shared
+        var frames: [UUID: [(Double, Double)]] = [:]
+        var removals: [UUID: [Double]] = [:]
+        var angles: [Double] = []
+        var trigger: SettingsChoiceAnchorView?
+        func verifyTrigger() {
+            guard let trigger else { return }
+            precondition(!trigger.isHiddenOrHasHiddenAncestor && trigger.window === window)
+            var view: NSView? = trigger
+            while let current = view {
+                precondition(current.alphaValue == 1 && (current.layer?.presentation()?.opacity ?? 1) == 1)
+                view = current.superview
+            }
+        }
+        SelectTransition.sampleAngle = { angles.append($0) }
+        SelectTransition.sample = { id, alpha, scale in
+            verifyTrigger()
+            frames[id, default: []].append((alpha, scale))
+        }
+        SelectTransition.willUnmount = { id in
+            verifyTrigger()
+            removals[id, default: []].append(frames[id]?.last?.0 ?? -1)
+        }
+        defer {
+            SelectTransition.sample = nil
+            SelectTransition.sampleAngle = nil
+            SelectTransition.willUnmount = nil
+            window.close()
+        }
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        try await pause(100)
+        let anchors = views(SettingsChoiceAnchorView.self, host)
+        precondition(anchors.count == 1 && !NSApp.isActive && !window.isVisible)
+        let choice = anchors[0]
+        trigger = choice
+        let animated = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        for step in ["long", "short", "outside", "toggle", "escape", "reopen"] {
+            let oldWidth = choice.bounds.width
+            choice.openMenu()
+            try await pause(350)
+            if step == "reopen" {
+                let old = picker.activeOverlay!.model.id
+                MenuMorphRegression.escape(window)
+                try await pause(24)
+                choice.openMenu()
+                try await pause(350)
+                precondition(picker.activeOverlay?.model.id != old && views(SettingsChoiceOverlay.self, host).count == 1)
+            }
+            guard let model = picker.activeOverlay?.model else { throw Failure("Missing anchored select") }
+            let id = model.id, rect = model.placement.menuRect
+            verifyTrigger()
+            precondition(model.presentation == .anchoredSelect && !rect.intersects(model.triggerRect))
+            precondition(rect.minY == model.triggerRect.maxY + 6 && rect.maxX == model.triggerRect.maxX)
+            precondition(angles.last == 180 && frames[id]?.last?.0 == 1 && frames[id]?.last?.1 == 1)
+            let intermediate: ((Double, Double)) -> Bool = { $0.0 > 0 && $0.0 < 1 && $0.1 > 0.96 && $0.1 < 1 }
+            if animated {
+                precondition(frames[id]!.contains(where: intermediate) && angles.contains { $0 > 0 && $0 < 180 })
+            }
+            frames[id] = []
+            switch step {
+            case "short", "long": model.onSelect(step == "long" ? 1 : 0)
+            case "outside": MenuMorphRegression.outside(window)
+            case "toggle":
+                let frame = choice.convert(choice.bounds, to: nil)
+                let point = NSPoint(x: frame.midX, y: frame.midY)
+                NSApp.sendEvent(NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!)
+                precondition(model.isClosing || picker.activeOverlay == nil)
+            default: MenuMorphRegression.escape(window)
+            }
+            try await wait("Select \(step) unmount") {
+                host.layoutSubtreeIfNeeded()
+                precondition(model.placement.menuRect == rect)
+                return picker.activeOverlay == nil && !choice.isMenuOpen
+            }
+            try await pause(60)
+            if animated {
+                precondition(frames[id]!.contains(where: intermediate) && removals[id] == [0], "Select \(step) \(frames[id]!)")
+            }
+            verifyTrigger()
+            precondition(!NSApp.isActive && !window.isVisible && angles.last == 0 && picker.activeOverlay == nil)
+            if step == "short" || step == "long" {
+                precondition(choice.selectedIndex == (step == "long" ? 1 : 0) && !choice.showsKeyboardFocusRing)
+                precondition(step == "long" ? choice.bounds.width > oldWidth : choice.bounds.width < oldWidth)
+            }
+            print("PASS anchored Select \(step), gap=6 trigger=1 angle=180→0, removal=\(removals[id] ?? [])")
         }
     }
 
@@ -42,20 +155,6 @@ extension SettingsInteractionRegression {
             try await pause(450)
             try await probe.close(name + " reopen", in: host, mounted: mounted) { MenuMorphRegression.escape(window) }
         }
-        let choiceHost = try await mount(MorphChoice())
-        let choice = views(SettingsChoiceAnchorView.self, choiceHost).first!
-        let picker = SettingsChoicePresenter.shared
-        for index in [1, 0] {
-            let oldWidth = choice.bounds.width
-            choice.openMenu()
-            try await pause(450)
-            try await probe.close("Select \(index)", in: choiceHost, mounted: { picker.activeOverlay != nil }) {
-                picker.activeOverlay!.model.onSelect(index)
-            }
-            precondition(choice.selectedIndex == index && !choice.showsKeyboardFocusRing)
-            precondition(index == 1 ? choice.bounds.width > oldWidth : choice.bounds.width < oldWidth)
-        }
-        try await exercise(choiceHost, name: "Select", open: choice.openMenu, mounted: { picker.activeOverlay != nil })
         let moreHost = try await mount(SettingsMoreMenu(items: [.action("复制", {}), .action("编辑", {})])
             .environment(\.settingsMoreMenuMotion, .quick))
         let more = views(SettingsMoreMenuAnchorView.self, moreHost).first!
@@ -113,8 +212,7 @@ extension SettingsInteractionRegression {
                     throw Failure("Select focus at \(step), responder=\(String(describing: window.firstResponder)), ring=\(choice.showsKeyboardFocusRing)")
                 }
             }
-            // Install before the menu's local monitor. A consumed mouseDown must never
-            // reach this probe or cause the accessibility action below.
+            // Check delivery for the non-consumed menu and outside clicks below.
             var delivered = false
             let monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
                 if event.window === window { delivered = true }
@@ -161,7 +259,9 @@ extension SettingsInteractionRegression {
             func select(_ index: Int) async throws {
                 guard let overlay = menu.activeOverlay else { throw Failure("Menu did not open") }
                 let rect = overlay.model.placement.menuRect
-                guard overlay.model.menuRows == AgentMenuLayout.rows,
+                let anchor = overlay.model.triggerRect
+                guard rect.minY == anchor.maxY + 6, !rect.intersects(anchor),
+                      overlay.model.menuRows == AgentMenuLayout.rows,
                       rect.size == CGSize(width: AgentMenuLayout.width, height: 124) else {
                     throw Failure("Appearance menu must match the three-row chat menu, got \(rect)")
                 }
@@ -188,6 +288,27 @@ extension SettingsInteractionRegression {
                 return image
             }
             let baseline = try snapshot()
+            try await click(NSPoint(x: frame().midX, y: frame().midY), button: "settings-choice-trigger")
+            // AppKit does not promise an ordering between two local monitors.
+            // Observe the production monitor's decision for this exact session.
+            guard let opened = menu.activeOverlay?.model, opened.isExpanded else {
+                throw Failure("Missing menu before second trigger click")
+            }
+            var consumed = false
+            SelectTransition.sampleDismissal = { id, result in
+                if opened.id == id { consumed = result }
+            }
+            defer { SelectTransition.sampleDismissal = nil }
+            let point = NSPoint(x: frame().midX, y: frame().midY)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                NSApp.sendEvent(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!)
+            }
+            SelectTransition.sampleDismissal = nil
+            guard consumed else { throw Failure("Trigger click leaked through dismissal") }
+            try await check(false, "second click")
+            try await pause(80)
+            guard menu.activeOverlay == nil else { throw Failure("Trigger reopened") }
             for index in [1, 0] {
                 try await click(NSPoint(x: frame().midX, y: frame().midY), button: "settings-choice-trigger")
                 guard !choice.showsKeyboardFocusRing else { throw Failure("Mouse open showed ring") }
@@ -265,10 +386,11 @@ extension SettingsInteractionRegression {
                 throw Failure("Missing purple swatch")
             }
             let next = window.convertFromScreen(purple)
-            // The wider menu covers the center of the first swatch. Click its exposed left edge.
-            let outside = NSPoint(x: next.minX + 3, y: next.midY)
-            guard menu.activeOverlay?.containsWindowPoint(outside) == false else {
-                throw Failure("Expected a visible swatch outside the menu at \(outside)")
+            let candidates = [next.midX, next.minX + 3, next.maxX - 3].flatMap { x in
+                [next.midY, next.minY + 3, next.maxY - 3].map { NSPoint(x: x, y: $0) }
+            }
+            guard let outside = candidates.first(where: { menu.activeOverlay?.containsWindowPoint($0) == false }) else {
+                throw Failure("Swatch completely covered by menu")
             }
             try await click(outside, button: "brand-color-purple")
             try await check(false, "outside dismissal")

@@ -26,6 +26,7 @@ public struct DesktopFileSettings: Sendable {
 /// Caller identity comes from ToolService, never from model arguments.
 public final class DesktopTargets: DesktopTargetBridge {
     enum Target: Sendable {
+        case operation(OperationRef)
         case file(DesktopFile)
         case app(InstalledApp)
         case instance(DesktopProcess)
@@ -91,6 +92,7 @@ public final class DesktopTargets: DesktopTargetBridge {
 
     public func resolve(targetRef ref: String) async throws -> JSONValue {
         switch try target(ref) {
+        case .operation: throw staleTarget() // Resolved only by the owning domain.
         case .file(let file):
             try check(.files)
             return try await validate(file).json(ref)

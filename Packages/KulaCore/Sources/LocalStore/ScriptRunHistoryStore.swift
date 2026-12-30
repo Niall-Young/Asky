@@ -69,6 +69,11 @@ public actor ScriptRunHistoryStore {
     }
 
     public func delete(_ id: UUID) throws { try save(records().filter { $0.id != id }) }
+    package func clearMatching(_ expected: [ScriptRunRecord]) throws {
+        guard try records() == expected else { throw CocoaError(.fileWriteFileExists) }
+        try clear()
+    }
+
     public func clear() throws { try save([]) }
 
     private func save(_ updated: [ScriptRunRecord]) throws {

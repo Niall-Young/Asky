@@ -24,7 +24,6 @@ struct AboutUpdateProgressView: View {
     }
 
     var body: some View {
-        let dark = scheme == .dark
         let tint = ThemeColor.kTextPositive.color(for: scheme)
         let reading = percent.map { "\($0)%" } ?? "—"
         HStack(spacing: 0) {
@@ -32,7 +31,7 @@ struct AboutUpdateProgressView: View {
                 bars(elapsed: time.date.timeIntervalSince(start), tint: tint)
             }
             .frame(width: 117, height: 16)
-            Spacer(minLength: 0)
+            Spacer().frame(width: 12)
             Rectangle().fill(tint.opacity(0.2)).frame(width: 1, height: 12)
             Text(verbatim: reading)
                 .font(Font(DINish.bold(14))).monospacedDigit()
@@ -40,13 +39,8 @@ struct AboutUpdateProgressView: View {
                 .frame(width: 36, alignment: .trailing)
                 .padding(.leading, 6)
         }
-        .padding(.horizontal, 14)
-        .frame(width: 208, height: SettingsMetrics.controlHeight)
-        .background {
-            let shape = RoundedRectangle(cornerRadius: SolidActionButtonStyle.cornerRadius, style: .continuous)
-            shape.fill(tint.opacity(dark ? 0.10 : 0.07))
-                .overlay { shape.strokeBorder(tint.opacity(dark ? 0.24 : 0.17), lineWidth: 0.75) }
-        }
+        .settingsBadgeSurface(.positive, scheme: scheme)
+        .fixedSize(horizontal: true, vertical: false)
         .background(WindowVisibilityObserver(isVisible: $visible))
         .onChange(of: finishing) { start = .now }
         .accessibilityElement(children: .ignore)

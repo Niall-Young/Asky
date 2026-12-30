@@ -78,6 +78,7 @@ package final class LocalAIProcess {
     }
 
     package func start(_ arguments: [String], environment: [String: String] = [:],
+                       inheriting: Set<String>? = nil, discardOutput: Bool = false,
                        stderr: Pipe? = nil, onExit: (@Sendable () -> Void)? = nil) throws {
         stop()
         try check()
@@ -86,12 +87,13 @@ package final class LocalAIProcess {
         child.arguments = arguments
         child.currentDirectoryURL = workspace
         var env = ProcessInfo.processInfo.environment
+        if let inheriting { env = env.filter { inheriting.contains($0.key) } }
         env["PWD"] = workspace.path
         env["NO_COLOR"] = "1"
         env["PATH"] = ([executable.deletingLastPathComponent().path] + Self.searchPath).joined(separator: ":")
         child.environment = env.merging(environment) { _, new in new }
         child.standardInput = stdin
-        child.standardOutput = stdout
+        if discardOutput { child.standardOutput = FileHandle.nullDevice } else { child.standardOutput = stdout }
         if let stderr { child.standardError = stderr } else { child.standardError = FileHandle.nullDevice }
         // A persistent CLI can die while a grandchild still owns stdout. In that
         // case the DispatchSourceRead used by Claude/Codex never receives EOF.
@@ -111,7 +113,7 @@ package final class LocalAIProcess {
         } catch { throw LocalAIError.unavailable }
         process = child
         input = stdin.fileHandleForWriting
-        output = stdout.fileHandleForReading
+        output = discardOutput ? nil : stdout.fileHandleForReading
         let fd = stdin.fileHandleForWriting.fileDescriptor
         _ = fcntl(fd, F_SETNOSIGPIPE, 1)
         _ = fcntl(fd, F_SETFL, O_NONBLOCK)
@@ -232,9 +234,17 @@ package final class LocalAIProcess {
         guard let status = process?.terminationStatus, accepted.contains(status) else { throw LocalAIError.unavailable }
     }
 
+    package func exitStatus(_ arguments: [String], inheriting: Set<String>) throws -> Int32 {
+        try start(arguments, inheriting: inheriting, discardOutput: true)
+        finishInput()
+        while process?.isRunning == true { try check(); usleep(10_000) }
+        guard let process, process.terminationReason == .exit else { throw LocalAIError.unavailable }
+        return process.terminationStatus
+    }
+
     package func capture(_ arguments: [String], environment: [String: String] = [:],
-                 accepted: Set<Int32> = [0]) throws -> Data {
-        try start(arguments, environment: environment)
+                 inheriting: Set<String>? = nil, accepted: Set<Int32> = [0]) throws -> Data {
+        try start(arguments, environment: environment, inheriting: inheriting)
         finishInput()
         while output != nil { try read() }
         try requireSuccess(accepted: accepted)

@@ -8,9 +8,8 @@
 "从当前窗口创建" = "Usar ventanas abiertas";
 "手动创建" = "Crear manualmente";
 "启用窗口分屏" = "Activar división de ventanas";
+"拖拽窗口贴边自动分屏" = "Ajustar ventanas al arrastrarlas a los bordes";
 "重复触发循环" = "Ciclo al repetir";
-"循环 ½、⅓、⅔" = "Alternar entre ½, ⅓ y ⅔";
-"跨屏循环" = "Recorrer pantallas";
 "重复触发半屏命令时保持原位置与尺寸" = "Repetir un comando de mitad de pantalla mantiene el mismo tamaño";
 "重复触发同一半屏时依次切换 ½、⅓、⅔" = "Repetir la misma mitad alterna entre ½, ⅓ y ⅔";
 "重复触发同一半屏时沿所有屏幕依次移动" = "Repetir la misma mitad mueve la ventana por todas las pantallas";
@@ -21,8 +20,6 @@
 "套用" = "Aplicar";
 "套用「%@」快捷键预设？" = "¿Aplicar el preajuste de atajos \"%@\"?";
 "将替换 %d 项已设置的分屏快捷键，其余未包含的指令保持不变" = "Se reemplazarán %d atajos existentes. El resto permanecerá sin cambios";
-"已跳过 %d 项冲突的快捷键" = "Se omitieron %d atajos en conflicto";
-"已套用「%@」快捷键预设" = "Preajuste \"%@\" aplicado";
 "清空全部分屏快捷键？" = "¿Borrar todos los atajos de ventana?";
 "清空后仍可在启动器中搜索并执行分屏指令" = "Aún podrás ejecutar los comandos de división desde el lanzador";
 "已清空全部分屏快捷键" = "Se borraron todos los atajos de ventana";
@@ -72,5 +69,24 @@
 "移到下一块屏幕" = "Mover a la pantalla siguiente";
 "切换全屏" = "Alternar pantalla completa";
 "分屏指令与快捷键" = "Comandos de mosaico y atajos";
-"窗口分屏已停用" = "Mosaico desactivado";
 "未找到匹配的分屏指令" = "No hay comandos de mosaico coincidentes";
+
+"六分屏" = "Sextos";
+"四等列与四分之三" = "Cuatro columnas y tres cuartos";
+"同键跨屏轮转" = "Alternar pantallas al repetir";
+"切换显示器时首尾环绕" = "Volver al inicio al cambiar de pantalla";
+"已绑定 %d 项，内部冲突 %d 项，系统或其他应用占用 %d 项" = "%d asignados, %d conflictos de Asky, %d en uso por macOS u otras apps";
+"循环 ½ → ⅔ → ⅓" = "Ciclo ½ → ⅔ → ⅓";
+"循环 ½ → ⅓ → ⅔" = "Ciclo ½ → ⅓ → ⅔";
+"左上六分之一" = "Sexto superior izquierdo";
+"中上六分之一" = "Sexto superior central";
+"右上六分之一" = "Sexto superior derecho";
+"左下六分之一" = "Sexto inferior izquierdo";
+"中下六分之一" = "Sexto inferior central";
+"右下六分之一" = "Sexto inferior derecho";
+"居中四分之三" = "Tres cuartos centrales";
+"第一列 ¼" = "Columna 1 ¼";
+"第二列 ¼" = "Columna 2 ¼";
+"第三列 ¼" = "Columna 3 ¼";
+"第四列 ¼" = "Columna 4 ¼";
+"快捷键已更改，请重新套用预设" = "Los atajos cambiaron. Vuelve a aplicar el ajuste.";

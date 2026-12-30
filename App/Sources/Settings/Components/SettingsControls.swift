@@ -147,7 +147,7 @@ extension View {
     }
 }
 
-/// Solid rounded-square button matching the Settings redesign (white in light mode, elevated neutral in dark mode).
+/// Labeled action shared by Settings and standalone forms.
 struct SettingsButton: View {
     let title: String
     let action: () -> Void
@@ -156,24 +156,24 @@ struct SettingsButton: View {
     var isLoading: Bool
     var loadingTitle: String?
     var isProminent: Bool
-    var minimumWidth: CGFloat?
-    var horizontalPadding: CGFloat
+    let font: Font
+    @Environment(\.settingsControlSurface) private var surface
 
     init(_ title: String, systemImage: String? = nil, assetImage: String? = nil,
          isLoading: Bool = false, loadingTitle: String? = nil,
-         isProminent: Bool = false, minimumWidth: CGFloat? = nil,
-         horizontalPadding: CGFloat = 12, action: @escaping () -> Void) {
+         isProminent: Bool = false, font: Font = .system(size: 14), action: @escaping () -> Void) {
         self.title = title; self.systemImage = systemImage; self.assetImage = assetImage; self.action = action
         self.isLoading = isLoading; self.loadingTitle = loadingTitle
         self.isProminent = isProminent
-        self.minimumWidth = minimumWidth
-        self.horizontalPadding = horizontalPadding
+        self.font = font
     }
 
     var body: some View {
         let iconOnly = title.isEmpty
+        let hasIcon = systemImage != nil || assetImage != nil
+        let leading = hasIcon ? SettingsMetrics.buttonIconInset : SettingsMetrics.buttonInset
 
-        Button(action: action) {
+        let button = Button(action: action) {
             // Keep the resting label's intrinsic width throughout loading.
             label
                 .opacity(isLoading ? 0 : 1)
@@ -184,16 +184,24 @@ struct SettingsButton: View {
                             .foregroundStyle(ThemeColor.kIcon)
                     }
                 }
-                .font(.system(size: 14))
+                .font(font)
                 .lineLimit(1)
-                .padding(.horizontal, iconOnly ? 0 : horizontalPadding)
-                .frame(minWidth: iconOnly ? SettingsMetrics.controlHeight : minimumWidth)
-                .frame(height: SettingsMetrics.controlHeight)
+                .padding(.leading, iconOnly ? 0 : leading)
+                .padding(.trailing, iconOnly ? 0 : SettingsMetrics.buttonInset)
+                .frame(width: iconOnly ? SettingsMetrics.controlHeight : nil,
+                       height: iconOnly ? SettingsMetrics.controlHeight : SettingsMetrics.buttonHeight)
         }
-        .buttonStyle(SolidActionButtonStyle(prominent: isProminent, settings: true))
+        Group {
+            if iconOnly {
+                button.buttonStyle(SolidActionButtonStyle(prominent: isProminent, settings: true, loading: isLoading))
+                    .focusEffectDisabled(surface != nil && !isProminent)
+            } else {
+                button.buttonStyle(SettingsActionStyle(prominent: isProminent, loading: isLoading))
+            }
+        }
         .accessibilityLabel(isLoading ? loadingTitle ?? title : title)
         .disabled(isLoading)
-        .fixedSize()
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private var label: some View {
@@ -209,6 +217,52 @@ struct SettingsButton: View {
             }
             if !title.isEmpty { Text(title) }
         }
+    }
+}
+
+#if DEBUG
+extension EnvironmentValues {
+    @Entry var simulatedSettingsAction: SettingsActionPhase? = nil
+}
+#endif
+
+private struct SettingsActionStyle: ButtonStyle {
+    let prominent: Bool
+    let loading: Bool
+    @Environment(\.settingsControlSurface) private var surface
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.settingsRowsDimmed) private var dimmed
+    @State private var hovered = false
+    #if DEBUG
+    @Environment(\.simulatedSettingsAction) private var simulation
+    #endif
+
+    private func phase(_ configuration: Configuration) -> SettingsActionPhase {
+        guard enabled, !loading else { return .idle }
+        #if DEBUG
+        if let simulation { return simulation }
+        #endif
+        return SettingsActionPhase(pressed: configuration.isPressed, hovered: hovered)
+    }
+
+    func makeBody(configuration: Configuration) -> some View {
+        let state = phase(configuration)
+        let shape = Capsule(style: .continuous)
+        let fill = prominent ? SolidWindowPalette.actionFill(scheme).opacity(state == .idle ? 1 : 0.90)
+            : state.fill(scheme, surface: surface ?? .card, opaque: reduceTransparency || contrast == .increased)
+        configuration.label
+            .foregroundStyle(prominent ? SolidWindowPalette.actionForeground(scheme) : SettingsActionPhase.foreground(scheme))
+            .background(fill, in: shape)
+            .contentShape(shape)
+            .contentShape(.focusEffect, shape)
+            .opacity(enabled || loading || dimmed ? 1 : 0.45)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: state)
+            .onHover { hovered = $0 }
+            .buttonPressScale(configuration.isPressed)
     }
 }
 

@@ -55,6 +55,11 @@ extension LocalAIClient {
     func probe() async throws -> LocalAICatalog {
         try await run(timeout: 20) { cli in
             switch provider {
+            case .antigravity:
+                let status = try cli.exitStatus(["login", "--status"], inheriting: AntigravityModels.environment)
+                if status == 1 { throw LocalAIError.signedOut }
+                guard status == 0 else { throw LocalAIError.unavailable }
+                return try AntigravityModels.catalog(cli.capture(["models"], inheriting: AntigravityModels.environment))
             case .codex:
                 let server = try CodexSession(cli, forChat: false)
                 return try server.catalog()

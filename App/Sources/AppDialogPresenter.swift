@@ -157,7 +157,7 @@ struct AppDialogCard: View {
 struct AppDialogActionButton: View {
     enum Sizing {
         case flexible(minWidth: CGFloat = 120, height: CGFloat = AppDialogLayout.buttonHeight)
-        case deterministic(glassPadding: CGFloat, legacyPadding: CGFloat, minWidth: CGFloat, glassHeight: CGFloat, legacyHeight: CGFloat)
+        case settings
     }
 
     let solid: Bool
@@ -222,15 +222,14 @@ private final class AppDialogButtonCoordinator: NSObject {
 
 private func appDialogButtonSize(
     for title: String, font: NSFont, intrinsicWidth: CGFloat,
-    proposal: ProposedViewSize, sizing: AppDialogActionButton.Sizing, isGlass: Bool
+    proposal: ProposedViewSize, sizing: AppDialogActionButton.Sizing
 ) -> CGSize {
     switch sizing {
     case .flexible(let minWidth, let height):
         return CGSize(width: proposal.width ?? max(intrinsicWidth, minWidth), height: height)
-    case .deterministic(let glassPadding, let legacyPadding, let minWidth, let glassHeight, let legacyHeight):
+    case .settings:
         let titleWidth = ceil((title as NSString).size(withAttributes: [.font: font]).width)
-        let padding = isGlass ? glassPadding : legacyPadding
-        return CGSize(width: max(titleWidth + padding, minWidth), height: isGlass ? glassHeight : legacyHeight)
+        return CGSize(width: titleWidth + 2 * SettingsMetrics.buttonInset, height: SettingsMetrics.buttonHeight)
     }
 }
 
@@ -250,8 +249,7 @@ private struct AppDialogNativeGlassActionButton: NSViewRepresentable {
         switch sizing {
         case .flexible(_, let height):
             return height <= 34
-        case .deterministic(_, _, _, let glassHeight, _):
-            return glassHeight <= 34
+        case .settings: return true
         }
     }
 
@@ -306,7 +304,7 @@ private struct AppDialogNativeGlassActionButton: NSViewRepresentable {
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSButton, context: Context) -> CGSize? {
         appDialogButtonSize(
             for: title, font: buttonFont, intrinsicWidth: nsView.intrinsicContentSize.width,
-            proposal: proposal, sizing: sizing, isGlass: true
+            proposal: proposal, sizing: sizing
         )
     }
 }
@@ -327,8 +325,7 @@ private struct AppDialogSolidActionButton: NSViewRepresentable {
         switch sizing {
         case .flexible(_, let height):
             return height <= 34
-        case .deterministic(_, _, _, _, let legacyHeight):
-            return legacyHeight <= 34
+        case .settings: return true
         }
     }
 
@@ -367,6 +364,14 @@ private struct AppDialogSolidActionButton: NSViewRepresentable {
         button.bezelColor = nil
         button.legacyScheme = scheme
         button.legacyContrast = contrast
+        if case .settings = sizing {
+            button.settingsSurface = .dialog
+        } else {
+            button.settingsSurface = role == .neutral && context.environment.settingsControlSurface == .dialog ? .dialog : nil
+        }
+        button.alphaValue = button.settingsSurface != nil && role == .neutral && !enabled ? 0.45 : 1
+        button.reduceMotion = context.environment.accessibilityReduceMotion
+        button.reduceTransparency = context.environment.accessibilityReduceTransparency
         switch role {
         case .prominent: button.legacyRole = .prominent
         case .neutral: button.legacyRole = .neutral
@@ -376,7 +381,7 @@ private struct AppDialogSolidActionButton: NSViewRepresentable {
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: LegacyCompatibleButton, context: Context) -> CGSize? {
         appDialogButtonSize(
             for: title, font: buttonFont, intrinsicWidth: nsView.intrinsicContentSize.width,
-            proposal: proposal, sizing: sizing, isGlass: false
+            proposal: proposal, sizing: sizing
         )
     }
 }

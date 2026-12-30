@@ -286,7 +286,7 @@ public enum NativeAgentPrompt {
 
     static let messagesSubSection = "短信规范：短信发送只准备草稿，调用 messages_prepare_draft（用户明确要求且收件人与正文齐全时设 userRequested 为 true），工具只在对话中生成草稿卡片、不主动弹出窗口，由用户点击卡片在 Messages 中打开并手动发送。用户要求查短信时调用 messages_search，按关键词查询本机最近 30 天短信与 iMessage，不得未经调用就声称没有读取接口；只根据本次成功结果判断，权限失败不等于无短信，hasMore 或 scanLimitReached 为 true 时缩小日期范围继续查。"
 
-    static let contactsSubSection = "通讯录规范：称呼与联系人对应关系不明确时，先查当前对话、授权记忆和联系人；用户提到具体称呼或名字（如“老爸”）时直接用该词或核心字调用 contacts_search（支持姓名与昵称模糊匹配），不要凭先前其他关键词的空结果断定不存在；仍有歧义才询问，不要擅自绑定。"
+    static let contactsSubSection = "通讯录规范：称呼与联系人对应关系不明确时，先查当前对话、授权记忆和联系人；用户提到具体称呼或名字（如“老爸”）时先用 asky_search 的 capabilities 范围发现 contacts，再用该词或核心字调用 asky_contacts 的 search（旧版用 contacts_search），不要凭先前其他关键词的空结果断定不存在；仍有歧义才询问，不要擅自绑定。"
 
     static let mapsAndTransitSection = """
     <maps_and_transit>

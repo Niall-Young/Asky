@@ -417,7 +417,7 @@ extension ComposerModelRegression {
         print("Offscreen composer previews passed in both themes: click to open, no Command-Y on hover, arrows, removal, IME and selection restoration")
     }
 
-    private static func snapshot(_ view: NSView) -> NSBitmapImageRep {
+    static func snapshot(_ view: NSView) -> NSBitmapImageRep {
         let bitmap = bitmap2x(view.bounds.size)
         view.cacheDisplay(in: view.bounds, to: bitmap)
         return bitmap

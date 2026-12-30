@@ -149,9 +149,14 @@ extension LocalAIClient {
                   delta: @escaping @Sendable (String) -> Void,
                   onActivity: (@Sendable () -> Void)? = nil) async throws -> NativeCompletion {
         guard !config.model.isEmpty, !config.model.hasPrefix("-") else { throw LocalAIError.unavailable }
+        if provider == .antigravity {
+            let chat = AntigravityChat(executable: executable)
+            return try await chat.single(config: config, messages: messages, tools: tools, delta: delta, onActivity: onActivity)
+        }
         return try await run(timeout: 120) { cli in
             let prompt = try LocalAIPrompt(messages, model: config.model)
             switch provider {
+            case .antigravity: throw LocalAIError.unavailable
             case .codex:
                 return try CodexSession(cli, forChat: true).complete(config, prompt: prompt, tools: tools, delta: delta, onActivity: onActivity)
             case .claude:

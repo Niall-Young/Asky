@@ -39,14 +39,16 @@ enum SettingsChoiceLayout {
 }
 
 enum SettingsMenuMotion {
-    case standard, quick
+    case standard, quick, anchoredSelect
 
     var open: Animation {
-        self == .quick ? .spring(response: 0.16, dampingFraction: 0.92) : SettingsChoiceLayout.openAnimation
+        if self == .anchoredSelect { return .easeOut(duration: 0.14) }
+        return self == .quick ? .spring(response: 0.16, dampingFraction: 0.92) : SettingsChoiceLayout.openAnimation
     }
 
     var close: Animation {
-        self == .quick ? .spring(response: 0.12, dampingFraction: 0.94) : SettingsChoiceLayout.closeAnimation
+        if self == .anchoredSelect { return .easeOut(duration: 0.10) }
+        return self == .quick ? .spring(response: 0.12, dampingFraction: 0.94) : SettingsChoiceLayout.closeAnimation
     }
 }
 
@@ -235,6 +237,14 @@ struct SettingsMenuGeometry {
 }
 
 extension NSView {
+    /// NSGlassEffectView composites only children of its content holder.
+    var choiceOverlayContainer: NSView {
+        if #available(macOS 26, *), let glass = self as? GlassSurfaceView {
+            return glass.overlayContainerView
+        }
+        return self
+    }
+
     @MainActor
     func resolveSettingsMenuWindowPlacement() -> (window: NSWindow, contentView: NSView, rect: CGRect, topInset: CGFloat)? {
         guard let window, let contentView = window.contentView else { return nil }
@@ -323,6 +333,7 @@ final class SettingsMenuSessionController<Overlay: NSView> {
     func isActive(sessionID: UUID) -> Bool { activeSession?.id == sessionID }
 
     func mount(session: Session, in contentView: NSView, onOpenChanged: @escaping (Bool) -> Void) {
+        if session.motion == .anchoredSelect, let window = session.window { SelectSessions.begin(in: window) }
         let overlay = session.overlay
         overlay.frame = contentView.bounds
         overlay.autoresizingMask = [.width, .height]
@@ -349,7 +360,7 @@ final class SettingsMenuSessionController<Overlay: NSView> {
             session.setExpanded(true)
         } else {
             let sessionID = session.id
-            let delay = session.motion == .quick ? 0 : SettingsChoiceLayout.openFrameDelay
+            let delay = session.motion == .standard ? SettingsChoiceLayout.openFrameDelay : 0
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 guard let self, self.activeSession?.id == sessionID, !session.isClosing() else { return }
                 withAnimation(session.motion.open) {
@@ -386,7 +397,8 @@ final class SettingsMenuSessionController<Overlay: NSView> {
             guard let self, let current = self.activeSession,
                   current.id == closingID, current.isClosing() else { return }
             #if DEBUG
-            MenuMorphOpacity.willUnmount?()
+            if current.motion == .anchoredSelect { SelectTransition.willUnmount?(closingID) }
+            else { MenuMorphOpacity.willUnmount?() }
             #endif
             self.teardownImmediately()
         }
@@ -406,11 +418,14 @@ final class SettingsMenuSessionController<Overlay: NSView> {
         let sessionID = session.id
         let center = NotificationCenter.default
         if let window = session.window {
-            let names: [Notification.Name] = [
+            var names: [Notification.Name] = [
                 NSWindow.didResignKeyNotification,
                 NSWindow.willCloseNotification,
                 NSWindow.didResizeNotification,
             ]
+            if session.motion == .anchoredSelect {
+                names += [NSWindow.didMoveNotification, NSWindow.didChangeScreenNotification, SelectSessions.willOpen]
+            }
             session.observers = names.map { name in
                 center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated {
@@ -424,6 +439,16 @@ final class SettingsMenuSessionController<Overlay: NSView> {
             }
         }
 
+        if session.motion == .anchoredSelect, let clip = session.returnFocus?.enclosingScrollView?.contentView {
+            let initialBounds = clip.bounds
+            session.observers.append(center.addObserver(forName: NSView.boundsDidChangeNotification,
+                                                       object: clip, queue: .main) { [weak self, weak clip] _ in
+                MainActor.assumeIsolated {
+                    guard clip?.bounds != initialBounds, self?.activeSession?.isClosing() == false else { return }
+                    self?.dismiss(sessionID: sessionID, animated: false)
+                }
+            })
+        }
         session.monitor = NSEvent.addLocalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .scrollWheel, .keyDown]
         ) { [weak self] event in
@@ -439,7 +464,17 @@ final class SettingsMenuSessionController<Overlay: NSView> {
                 case .leftMouseDown, .rightMouseDown:
                     if inOverlayWindow && current.containsWindowPoint(event.locationInWindow) { return false }
                     // A Select closes before dispatch so the original click can operate the next control.
-                    let consume = current.returnFocus == nil && (sameWindow || inOverlayWindow)
+                    let consume: Bool
+                    if current.motion == .anchoredSelect {
+                        consume = sameWindow && current.returnFocus.map {
+                            $0.bounds.contains($0.convert(event.locationInWindow, from: nil))
+                        } == true
+                    } else {
+                        consume = current.returnFocus == nil && (sameWindow || inOverlayWindow)
+                    }
+                    #if DEBUG
+                    if current.motion == .anchoredSelect { SelectTransition.sampleDismissal?(sessionID, consume) }
+                    #endif
                     self.dismiss(sessionID: sessionID, animated: true)
                     return consume
 
@@ -453,6 +488,7 @@ final class SettingsMenuSessionController<Overlay: NSView> {
                 case .keyDown:
                     guard sameWindow || event.window == nil else { return false }
                     if current.shouldIgnoreKeyDown() { return false }
+                    if current.motion == .anchoredSelect && event.modifierFlags.contains(.command) { return false }
                     if current.onSubmenuKey?(event.keyCode) == true { return true }
                     switch event.keyCode {
                     case 53, 48: // Escape, Tab

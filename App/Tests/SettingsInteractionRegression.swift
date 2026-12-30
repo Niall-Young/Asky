@@ -94,6 +94,7 @@ enum SettingsInteractionRegression {
         app.preferences.quicklinks = [Quicklink(name: "QA Quicklink", template: "https://example.com")]
         let only = ProcessInfo.processInfo.environment["ASKY_INTERACTION_GROUP"]
         if only == nil || only == "select" {
+            try await anchoredSelect()
             try await menuMorph()
             try await selectFocus(app)
             guard Keychain.systemOperationCount == 0 else { throw Failure("Live credentials") }
@@ -105,6 +106,12 @@ enum SettingsInteractionRegression {
         if only == "feedback" || only == "precision" {
             guard Keychain.systemOperationCount == 0 else { throw Failure("Regression accessed live credentials") }
             print("PASS system credential operations = 0")
+            return
+        }
+        if only == "apps-and-wm" {
+            try await applicationAndWindowPages(app)
+            guard Keychain.systemOperationCount == 0 else { throw Failure("Live credentials") }
+            print("PASS apps and window management, system credential operations = 0")
             return
         }
         try await coldWindowSearch(app)
@@ -1209,5 +1216,76 @@ enum SettingsInteractionRegression {
         try await wait("release onboarding windows") { windows.allObjects.isEmpty }
         guard finished == 5 && requests == [.accessibility, .fullDiskAccess] else { throw Failure("Onboarding actions") }
         print("ONBOARDING 10 cycles, 0 retained windows")
+    }
+}
+
+extension SettingsInteractionRegression {
+    static func applicationAndWindowPages(_ app: AppModel) async throws {
+        let router = app.settingsRouter
+        router.selectTab(.shortcuts)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1092, height: 692),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.appearance = NSAppearance(named: .aqua)
+        let plan = app.shortcutCoordinator.windowPresetPlan(.rectangle)
+        guard app.shortcutCoordinator.applyWindowPreset(.rectangle, confirming: plan) else { throw Failure("Preset") }
+        let pages = HStack(spacing: 12) {
+            VStack(spacing: 12) {
+                ShortcutsSettingsView(app: app).frame(height: 188)
+                CommandsAndAliasesSettingsView(app: app, selectedTab: .app)
+            }
+            .frame(width: 540)
+            WindowTilingCommandsSubpage(app: app, onBack: {}).frame(width: 540)
+        }
+        .frame(width: 1092, height: 692)
+        .background(Color(nsColor: .windowBackgroundColor))
+        let host = NSHostingView(rootView: pages)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        try await pause(400)
+        try await click("shortcut-search-open", host)
+        try await type("应用启动与切换快捷键", placeholder: L10n.text("搜索指令或名称"), in: host)
+        try await click("window-command-search-open", host)
+        try await type("六分屏", placeholder: L10n.text("搜索分屏指令或名称", table: .windowManagement), in: host)
+        window.makeFirstResponder(nil)
+        try await pause(450)
+        host.layoutSubtreeIfNeeded()
+        for id in ["application-hotkeys-entry", "add-application-button", "window-command-visible-top-left-sixth",
+                   "window-command-visible-bottom-right-sixth"] {
+            guard element(id, host) != nil else { throw Failure("Missing control " + id) }
+        }
+        if let path = ProcessInfo.processInfo.environment["ASKY_APPS_WM_IMAGE"] {
+            guard !NSApp.isActive, !window.isVisible, let image = host.bitmapImageRepForCachingDisplay(in: host.bounds),
+                  image.pixelsWide == 2184, image.pixelsHigh == 1384 else { throw Failure("Expected 2x hidden host") }
+            host.cacheDisplay(in: host.bounds, to: image)
+            try image.representation(using: .png, properties: [:])!.write(to: URL(filePath: path))
+        }
+        try await click("application-hotkeys-entry", host)
+        guard router.selectedTab == .apps else { throw Failure("Shortcut route") }
+        let existing = "/Applications/Existing.app"
+        let key = LauncherActionShortcut(code: 18, modifiers: 256, label: "⌘ 1")
+        app.preferences.setApplicationHotKey(key, forPath: existing)
+        let outside = app.store.root.appending(path: "Toolbox/Example.app")
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        SettingsFileSelectionFixture.url = outside
+        defer { SettingsFileSelectionFixture.url = nil }
+        try await click("add-application-button", host)
+        try await closeDialog(host)
+        guard app.preferences.addedApplicationPaths.isEmpty else { throw Failure("Picker cancellation persisted") }
+        try await click("add-application-button", host)
+        try await wait("manual application editor") { !views(SettingsDialogOverlay.self, host).isEmpty }
+        guard let overlay = views(SettingsDialogOverlay.self, host).first else { throw Failure("Missing alias editor") }
+        try await type("outsideapp", placeholder: L10n.text("不能包含空格，不区分大小写。", table: .commands), in: overlay)
+        guard let save = views(NSButton.self, overlay).first(where: { $0.keyEquivalent == "\r" && $0.isEnabled }) else {
+            throw Failure("Alias-only save")
+        }
+        save.performClick(nil)
+        let path = SettingsPreferences.normalizedApplicationPath(outside.path)
+        try await wait("added application") { app.preferences.addedApplicationPaths.contains(path) }
+        guard app.preferences.applicationHotKey(forPath: existing) == key,
+              app.preferences.aliases.contains(where: { $0.target == path && $0.alias == "outsideapp" }) else {
+            throw Failure("Lost shortcut or missing alias")
+        }
     }
 }

@@ -308,6 +308,7 @@ extension ScriptCommandsRegression {
                 let sz = CGSize(width: 220, height: 32)
                 let (rep, hasEd) = try await captureInputSample(name: "settings-input-\(tag)-\(state)", size: sz, scheme: scheme, focusField: focus, exportDir: exportDir) {
                     SettingsInputSampleView(text: val, placeholder: "文本")
+                        .environment(\.settingsControlSurface, .page)
                 }
                 let bg = CGPoint(x: 180, y: 16)
                 let text = measureInputInk(rep, roi: CGRect(x: 10, y: 3, width: 80, height: 26), bgPoint: bg)!
@@ -328,6 +329,7 @@ extension ScriptCommandsRegression {
                     name: "path-input-\(tag)-\(state)", size: size, scheme: scheme, focusField: focus, exportDir: exportDir
                 ) {
                     PathInputSampleView(text: value)
+                        .environment(\.settingsControlSurface, .page)
                 }
                 let ink = measureInputInk(image, roi: CGRect(x: 10, y: 3, width: 80, height: 26),
                                           bgPoint: CGPoint(x: 180, y: 16))!
@@ -342,6 +344,7 @@ extension ScriptCommandsRegression {
                 let sz = CGSize(width: 120, height: 32)
                 let (rep, hasEd) = try await captureInputSample(name: "settings-alias-\(tag)-\(state)", size: sz, scheme: scheme, focusField: focus, exportDir: exportDir) {
                     SettingsAliasSampleView(initialValue: val)
+                        .environment(\.settingsControlSurface, .page)
                 }
                 let bg = CGPoint(x: 95, y: 16)
                 let text = measureInputInk(rep, roi: CGRect(x: 5, y: 3, width: 65, height: 26), bgPoint: bg)!

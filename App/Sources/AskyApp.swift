@@ -57,6 +57,7 @@ final class StatusMenu: NSMenu {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var model: AppModel!
     private var launcher: LauncherController!
+    private var operationHost: AppLauncherOperations?
     private var launcherModel: LauncherModel!
     private var agentWindow: AgentWindowController!
     private var notepadWindow: NotepadWindowController!
@@ -68,6 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let pluginBackground = PluginBackground()
     private var snippetExpander: SnippetExpansionService?
     private var reminders: ProactiveReminders!
+    private let windowDragSnap = WindowDragSnapMonitor()
     private var activeWindowRoomRestoreTask: Task<OpenRouteOutcome, Never>?
     private var statusItem: NSStatusItem?
     private lazy var notepadMenu = makeNotepadStatusMenu(model: model)
@@ -221,6 +223,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.launcher.hide()
         }
         model.toolHostBox.captureHost = screenshotCoordinator
+        operationHost = AppLauncherOperations(dispatcher: commandDispatcher, agent: agentWindow.model, capture: screenshotCoordinator)
+        model.toolHostBox.operationHost = operationHost
         launcherModel.onExecuteScreenshot = { [weak self] command, afterHiding, preferredExternalPID in
             self?.screenshotCoordinator.execute(
                 command,
@@ -308,6 +312,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.systemActionsStatusItem?.isVisible = visible
             if !visible { self?.systemActionsMenuBar?.hide() }
         }
+        model.onWindowDragSnapChange = { [weak self] in
+            guard let self else { return }
+            windowDragSnap.configure(model.preferences)
+        }
+        windowDragSnap.configure(model.preferences)
         clipboard.start()
         syncPluginBackground()
         model.onLauncherFeaturesChange = { [weak self] in
@@ -655,6 +664,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             settingsWindow?.close()
             appearanceObserver?.stop()
             appearanceObserver = nil
+            windowDragSnap.stop()
             clipboard?.stop()
             model.hotKeyManager?.unregisterAll()
             model.hotKeyManager = nil
@@ -712,7 +722,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .applicationHotKey(let path):
             guard launcherModel.activeForm == nil, !model.preferences.isApplicationHidden(path: path) else { return }
             if launcher.isVisible { launcher.hide() }
-            Task { try? await ToolService.toggleOrLaunchApplication(at: URL(fileURLWithPath: path)) }
+            let mode = model.preferences.applicationHotKeyMode
+            Task {
+                let url = URL(filePath: path)
+                do {
+                    try await ToolService.toggleOrLaunchApplication(at: url, mode: mode)
+                } catch is CancellationError {
+                    return
+                } catch {
+                    WindowRoomHUD.shared.show(L10n.format("无法打开应用“%@”", url.deletingPathExtension().lastPathComponent), kind: .error)
+                }
+            }
         case .quickAction(let id):
             guard launcherModel.activeForm == nil else { return }
             model.quickActionRunner.dismiss()

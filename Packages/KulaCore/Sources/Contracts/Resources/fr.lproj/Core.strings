@@ -521,6 +521,7 @@
 "排除的应用" = "Applications exclues";
 "未找到本机 AI，请检查安装后重新连接" = "IA locale introuvable. Vérifiez l’installation et reconnectez-vous.";
 "请先在命令行工具中登录，然后重新连接" = "Connectez-vous à l’outil en ligne de commande, puis réessayez.";
+"本机 AI 拒绝了该操作，请检查命令行工具的权限设置" = "L’IA locale a refusé cette action. Vérifiez les autorisations de l’outil en ligne de commande.";
 "无法连接本机 AI，请检查版本和配置" = "Connexion à l’IA locale impossible. Vérifiez la version et les réglages.";
 "本机 AI 已断开，请重新连接" = "IA locale déconnectée. Veuillez vous reconnecter.";
 "插件状态数据超过大小上限（%d KB）" = "Les données d’état du module dépassent la taille maximale (%d Ko)";
@@ -578,6 +579,17 @@
 "剪贴板历史" = "Historique du presse-papiers";
 "已复制到剪贴板" = "Copié dans le presse-papiers";
 "快速链接" = "Liens rapides";
+"左上六分之一" = "Sixième supérieur gauche";
+"中上六分之一" = "Sixième supérieur central";
+"右上六分之一" = "Sixième supérieur droit";
+"左下六分之一" = "Sixième inférieur gauche";
+"中下六分之一" = "Sixième inférieur central";
+"右下六分之一" = "Sixième inférieur droit";
+"居中四分之三" = "Trois quarts centrés";
+"第一列 ¼" = "Colonne 1 ¼";
+"第二列 ¼" = "Colonne 2 ¼";
+"第三列 ¼" = "Colonne 3 ¼";
+"第四列 ¼" = "Colonne 4 ¼";
 "窗口管理" = "Gestion des fenêtres";
 "系统动作" = "Actions système";
 
@@ -824,3 +836,12 @@
 "优先使用剪贴板图片，否则截取选定区域" = "Utiliser l’image du presse-papiers ou, à défaut, capturer une zone";
 "剪贴板图片" = "Image du presse-papiers";
 "剪贴板历史图片" = "Image de l’historique du presse-papiers";
+
+"查找浏览器标签、书签和历史或打开网页" = "Rechercher des onglets, des favoris et des pages visitées ou ouvrir une page web";
+"预览、复制和管理启动器记录" = "Afficher, copier et gérer les entrées du lanceur";
+"查询、执行和配置启动器命令" = "Rechercher, exécuter et configurer les commandes du lanceur";
+"将命令交给终端" = "Transmettre une commande au terminal";
+"查找和编辑联系人或打开联系草稿" = "Rechercher et modifier des contacts ou ouvrir un brouillon";
+"计算、换算与历史续算" = "Calculer, convertir ou reprendre un calcul précédent";
+"用 capabilities 查找浏览器、记录、命令、终端和通讯录操作" = "Utiliser capabilities pour trouver les actions du navigateur, des entrées, des commandes, du terminal et des contacts";
+"清空" = "Tout effacer";

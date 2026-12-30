@@ -50,3 +50,19 @@ public enum PluginLauncherOutput {
         }
     }
 }
+
+extension PluginManager {
+    /// Called from an already confirmed desktop plan. Never substitute a Launcher origin.
+    public func invokeApprovedCommand(_ command: PluginLauncherCommand, expected: InstalledPlugin,
+                                      query: String) async throws -> JSONValue {
+        let ticket = UUID().uuidString
+        try await acquire(command.pluginID, requestID: ticket)
+        defer { release(command.pluginID, requestID: ticket) }
+        guard ToolAccess.inChat, ToolAccess.denial(for: .plugins, feature: .plugins) == nil,
+              expected.manifest.apiVersion != 4, installed().contains(expected),
+              expected.availableCommands.contains(command) else { throw ToolError(.conflict, command.command.title) }
+        let arguments: JSONValue = command.command.queryArgument.map { .object([$0: .string(query)]) } ?? [:]
+        return try await invoke(pluginID: command.pluginID, tool: command.command.tool,
+                                arguments: arguments, requestID: ticket, readback: false, output: nil)
+    }
+}

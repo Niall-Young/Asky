@@ -44,6 +44,11 @@ enum SettingsMetrics {
 
     // MARK: Controls
     static let controlHeight: CGFloat = 32
+    static let buttonHeight: CGFloat = 24
+    static let buttonInset: CGFloat = 12
+    static let buttonIconInset: CGFloat = 10
+    static let badgeHeight: CGFloat = 20
+    static let badgeInset: CGFloat = 8.5
     static let inputHorizontalPadding: CGFloat = 12
     static let standardInputWidth: CGFloat = 260
     static let aliasInputWidth: CGFloat = 84
@@ -275,71 +280,61 @@ struct SettingsRowLabel: View {
     }
 }
 
-/// Use a full-height status at the row edge and compact tags beside titles or in fields.
+/// Status, metadata and progress share the same borderless surface in both appearances.
 struct SettingsStatusBadge: View {
-    enum Tone {
-        case neutral, positive, warning, negative
-    }
+    enum Tone: CaseIterable {
+        case neutral, positive, warning, negative, emphasis
 
-    enum Placement {
-        case trailing, inline
-
-        var height: CGFloat { self == .trailing ? 26 : 20 }
-        @MainActor var radius: CGFloat {
-            self == .trailing ? SolidActionButtonStyle.cornerRadius : LauncherCommandTag.cornerRadius
+        func foreground(_ scheme: ColorScheme) -> Color {
+            switch self {
+            case .neutral: scheme == .dark ? Color.white.opacity(0.64) : ThemeColor.kText.color(for: scheme, opaque: true).opacity(0.58)
+            case .positive: ThemeColor.kTextPositive.color(for: scheme)
+            case .warning: ThemeColor.kWarning.color(for: scheme)
+            case .negative: ThemeColor.kTextNegative.color(for: scheme)
+            case .emphasis: ThemeColor.kTextAccentTeal.color(for: scheme)
+            }
         }
-        var inset: CGFloat { self == .trailing ? 10 : 6 }
+
+        func fill(_ scheme: ColorScheme) -> Color {
+            if self == .neutral {
+                return scheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.055)
+            }
+            return foreground(scheme).opacity(scheme == .dark ? 0.16 : 0.11)
+        }
     }
 
     let title: String
     var tone: Tone = .neutral
-    var placement: Placement = .trailing
+    var font: Font = .system(size: SettingsMetrics.badgeTextSize, weight: .medium)
+    /// A long model ID can shrink inside the picker after ViewThatFits exhausts wider options.
+    var allowsTruncation = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: placement.radius, style: .continuous)
-        let increased = contrast == .increased
         Text(title)
-            .font(.system(size: SettingsMetrics.badgeTextSize, weight: .medium))
-            .foregroundStyle(foreground)
+            .font(font)
+            .foregroundStyle(contrast == .increased && tone == .neutral ? Color.primary : tone.foreground(scheme))
             .lineLimit(1)
             .truncationMode(.middle)
-            .padding(.horizontal, placement.inset)
-            .frame(height: placement.height)
-            .background(background, in: shape)
-            .overlay {
-                shape.strokeBorder(foreground.opacity(increased ? 0.55 : 0.18), lineWidth: increased ? 1 : 0.5)
-                    .allowsHitTesting(false)
-            }
-            .fixedSize(horizontal: placement == .trailing, vertical: true)
-    }
-
-    private var foreground: Color {
-        switch tone {
-        case .neutral: ThemeColor.kTextSubtle.color(for: scheme)
-        case .positive: ThemeColor.kTextPositive.color(for: scheme)
-        case .warning: ThemeColor.kWarning.color(for: scheme)
-        case .negative: ThemeColor.kTextNegative.color(for: scheme)
-        }
-    }
-
-    private var background: Color {
-        switch tone {
-        case .neutral: ThemeColor.kBackgroundTag.color(for: scheme)
-        case .positive: ThemeColor.kBackgroundPositiveSubtle.color(for: scheme)
-        case .warning: ThemeColor.kBackgroundWarningSubtle.color(for: scheme)
-        case .negative: ThemeColor.kTextNegative.color(for: scheme).opacity(0.1)
-        }
+            .settingsBadgeSurface(tone, scheme: scheme)
+            .fixedSize(horizontal: !allowsTruncation, vertical: false)
     }
 }
 
-/// Source and tool metadata share the neutral command tag, including its font and fill.
+extension View {
+    func settingsBadgeSurface(_ tone: SettingsStatusBadge.Tone, scheme: ColorScheme) -> some View {
+        padding(.horizontal, SettingsMetrics.badgeInset)
+            .frame(height: SettingsMetrics.badgeHeight)
+            .background(tone.fill(scheme), in: Capsule(style: .continuous))
+    }
+}
+
 struct SettingsTag: View {
     let title: String
 
     var body: some View {
-        LauncherCommandTag(text: title)
+        SettingsStatusBadge(title: title, font: LauncherTypography.rowTag)
     }
 }
 

@@ -1309,8 +1309,12 @@ enum NotepadRegression {
                     view.layoutSubtreeIfNeeded()
                     let rect = menu.model.placement.menuRect
                     let hit = view.hitTest(NSPoint(x: rect.midX, y: view.bounds.height - rect.midY))
-                    let alignedToTrigger = abs(rect.minX - menu.model.triggerRect.minX) <= 0.5
-                        || abs(rect.maxX - menu.model.triggerRect.maxX) <= 0.5
+                    let trigger = menu.model.triggerRect
+                    let limit = view.bounds.width - SettingsChoiceLayout.edgeMargin
+                    let preferred = trigger.minX + rect.width <= limit ? trigger.minX : trigger.maxX - rect.width
+                    let expectedX = min(max(SettingsChoiceLayout.edgeMargin, preferred), limit - rect.width)
+                    let gap = menu.model.placement.expandsUpward ? trigger.minY - rect.maxY : rect.minY - trigger.maxY
+                    let alignedToTrigger = abs(rect.minX - expectedX) <= 0.5 && gap == 6 && !rect.intersects(trigger)
                     try require(alignedToTrigger && hit?.isDescendant(of: menu) == true,
                                 "Language choices must align to the trigger and receive clicks above the editor")
                     if let outDir {

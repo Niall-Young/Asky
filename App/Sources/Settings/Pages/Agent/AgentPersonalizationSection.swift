@@ -139,7 +139,7 @@ struct AgentPersonalizationSection: View {
                     }
                     .frame(minHeight: 44, maxHeight: 120)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .settingsInputChrome(scheme: scheme, focused: false, cornerRadius: 12)
+                    .settingsInputChrome(scheme: scheme, focused: false, cornerRadius: 12, hoverEnabled: false)
                     HStack(spacing: 12) {
                         Spacer()
                         SettingsButton(NSLocalizedString("移除旧文本", comment: "")) {

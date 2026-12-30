@@ -337,6 +337,7 @@ extension NativeAgentEngine {
         // Rebuild warm persistent CLI sessions cleanly when compaction alters history.
         codex.forget([cliSessionID])
         claude.forget([cliSessionID])
+        antigravity.forget([cliSessionID])
         let savedFile = try await laneCoordinator.checkpoint(taskID, messages: compacted, compacted: true)
         state(taskID, .running, file: savedFile)
         return (compacted, savedFile)
@@ -372,4 +373,28 @@ extension NativeAgentEngine {
         return try await laneCoordinator.checkpoint(taskID, messages: messages)
     }
 
+}
+
+struct DesktopDiscovery {
+    private var active: [String: (expiry: ContinuousClock.Instant, names: Set<String>)] = [:]
+
+    mutating func project(_ definitions: [ToolDefinition], session: String) -> [ToolDefinition] {
+        active = active.filter { $0.value.expiry > .now }
+        let enabled = active[session]?.names ?? []
+        return definitions.filter { !DesktopToolNames.operations.contains($0.name) || enabled.contains($0.name) }
+    }
+
+    mutating func append(_ result: JSONValue, session: String, available: [ToolDefinition],
+                         into catalogue: inout [ToolDefinition]) -> Bool {
+        guard !session.isEmpty, let entries = result["output"]?["results"]?.arrayValue else { return false }
+        let allowed = Set(entries.filter { $0["kind"] == "capability" }.compactMap { $0["tool"]?.stringValue })
+            .intersection(DesktopToolNames.operations)
+        let additions = available.filter { allowed.contains($0.name) && $0.agentExposable }
+        guard !additions.isEmpty else { return false }
+        let names = Set(additions.map(\.name))
+        active[session] = (.now + .seconds(300), names.union(active[session]?.names ?? []))
+        let current = Set(catalogue.map(\.name))
+        catalogue += additions.filter { !current.contains($0.name) }
+        return !names.isSubset(of: current)
+    }
 }
