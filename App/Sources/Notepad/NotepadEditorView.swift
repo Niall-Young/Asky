@@ -58,7 +58,7 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
     static let maxContentWidth: CGFloat = 680
 
     static func horizontalInset(for viewportWidth: CGFloat, lineFragmentPadding: CGFloat) -> CGFloat {
-        let margin = max(AgentLayout.headerControlInset, floor((viewportWidth - maxContentWidth) / 2))
+        let margin = max(NotepadLayout.headerControlInset, floor((viewportWidth - maxContentWidth) / 2))
         return max(0, margin - lineFragmentPadding)
     }
 

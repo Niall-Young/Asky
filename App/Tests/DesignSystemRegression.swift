@@ -1,6 +1,7 @@
 import AppKit
 import Contracts
 import LocalStore
+import ToolService
 import SwiftUI
 import os
 
@@ -1833,6 +1834,370 @@ enum DesignSystemRegression {
         print("AI replay \(scheme) \(state.progress) characters, blank channel delta \(delta)/255")
     }
 
+    private static func aiComposerGrowth(_ scheme: ColorScheme, output: URL) async throws {
+        let data = DSAIConversation(.window)
+        let window = AgentWindowController.makeWindow(model: data)
+        defer { window.close() }
+        let shell = HeightSamples()
+        let host = NSHostingView(rootView: Composer(model: data, showingReasoningMenu: .constant(false),
+                                                    compactState: ComposerCompactState())
+            .onGeometryChange(for: CGFloat.self) { $0.size.height - AgentLayout.composerBottomPadding }
+                action: { shell.values.append($0) }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom))
+        let surface = AgentWindowController.makeSurface(host, size: window.contentLayoutRect.size)
+        window.contentView = surface
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        try await flush(surface, delay: 500)
+        guard let editor = data.composerCapabilityEditor.editor, let scroll = editor.enclosingScrollView,
+              let shiftReturn = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .shift,
+                  timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "\r",
+                  charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36) else {
+            failures.append("missing AI growth fixture")
+            return
+        }
+        window.makeFirstResponder(editor)
+        let clip = scroll.contentView
+        @MainActor final class Trace {
+            var samples = [[CGFloat]]()
+            var event = 0
+        }
+        let trace = Trace()
+        let sample: @MainActor () -> Void = {
+            trace.samples.append([CGFloat(trace.event), shell.values.last ?? 0, clip.bounds.height, editor.frame.height,
+                            clip.bounds.minY, editor.visibleRect.minY, editor.textContainerOrigin.y])
+        }
+        // Include synchronous edits and every clip change, even between two display frames.
+        let token = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification,
+                                                           object: clip, queue: .main) { _ in
+            MainActor.assumeIsolated { sample() }
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+        func advance(_ count: Int) async throws {
+            trace.event += 1
+            sample()
+            for _ in 0..<count {
+                surface.layoutSubtreeIfNeeded()
+                sample()
+                try await Task.sleep(for: .milliseconds(7))
+            }
+        }
+        try await advance(2)
+        for line in 1...11 {
+            editor.insertText("第\(line)行", replacementRange: editor.selectedRange())
+            try await advance(3)
+            editor.setMarkedText("han", selectedRange: NSRange(location: 3, length: 0),
+                                 replacementRange: NSRange(location: NSNotFound, length: 0))
+            try await advance(3)
+            editor.insertText("汉", replacementRange: editor.markedRange())
+            try await advance(2)
+            if line == 2 {
+                for _ in 0..<36 {
+                    editor.insertText("文", replacementRange: editor.selectedRange())
+                    try await advance(1)
+                }
+                check(editor.naturalContentHeight() == 86, "AI natural wrap")
+            }
+            if line.isMultiple(of: 2) { editor.keyDown(with: shiftReturn) }
+            else { editor.insertNewline(nil) }
+            try await advance(line.isMultiple(of: 2) ? 3 : 42)
+            check(editor.string.hasSuffix("\n") && !editor.isCompact, "AI trailing newline \(line)")
+        }
+        try await advance(45)
+        let samples = trace.samples
+        let rows = samples.map { $0.map { String(Double($0)) }.joined(separator: ",") }
+        try (["event,shell,clip,document,offset,visibleY,textInset"] + rows).joined(separator: "\n")
+            .write(to: output.appending(path: "growth-\(scheme).csv"), atomically: true, encoding: .utf8)
+        func drop(_ values: [CGFloat]) -> CGFloat {
+            zip(values, values.dropFirst()).reduce(0) { max($0, $1.0 - $1.1) }
+        }
+        let heights = [drop(shell.values), drop(samples.map { $0[2] }), drop(samples.map { $0[3] })]
+        let offsets = [drop(samples.map { $0[4] }), drop(samples.map { $0[5] })]
+        print("AI growth \(scheme) samples=\(samples.count) shellFrames=\(shell.values.count) maxDrop=\(heights) scrollDrop=\(offsets) final=\(samples.last!)")
+        check(heights.allSatisfy { $0 == 0 } && offsets.allSatisfy { $0 == 0 }, "AI growth reversed")
+        check(samples.allSatisfy { $0[6] == 7 && ($0[2] >= 200 || ($0[4] == 0 && $0[5] == 0)) },
+              "AI early scroll or baseline shift")
+        check(shell.values.first == 48 && shell.values.last == 260 && clip.bounds.height == 200 &&
+              editor.frame.height == 336 && clip.bounds.minY > 110, "AI growth endpoints")
+    }
+
+    private static func aiComposerStates(_ scheme: ColorScheme, output: URL) async throws {
+        let data = DSAIConversation(.window)
+        let window = AgentWindowController.makeWindow(model: data)
+        defer { window.close() }
+        let state = ComposerCompactState()
+        let host = NSHostingView(rootView: Composer(model: data, showingReasoningMenu: .constant(false), compactState: state)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom))
+        let surface = AgentWindowController.makeSurface(host, size: window.contentLayoutRect.size)
+        window.contentView = surface
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        try await flush(surface, delay: 500)
+        guard let editor = data.composerCapabilityEditor.editor, let scroll = editor.enclosingScrollView,
+              let layout = editor.layoutManager, let container = editor.textContainer,
+              let indicator = scroll.subviews.compactMap({ $0 as? AppKitScrollIndicatorView }).first else {
+            failures.append("missing AI editor or indicator")
+            return
+        }
+        func replace(_ text: String) {
+            editor.insertText(text, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        }
+        func capture(_ name: String, lines: Int, growingFrom: CGFloat? = nil, overflow: Bool = false) async throws {
+            let label = "AI composer \(scheme) \(name)"
+            let expected = min(CGFloat(36 + (lines - 1) * 25), 200)
+            var intermediate = 0
+            for _ in 0..<24 {
+                try await flush(surface, delay: 16)
+                check(!scroll.hasVerticalScroller && !scroll.hasHorizontalScroller, label + " native scroller")
+                if !overflow || scroll.contentSize.height < ComposerTextView.maxEditorHeight {
+                    check(indicator.isHidden, label + " early thumb")
+                }
+                if let growingFrom {
+                    let clip = scroll.contentView.bounds
+                    check(editor.frame.height <= clip.height && clip.minY == 0, label + " scrolling during growth")
+                    if clip.height > growingFrom && clip.height < expected { intermediate += 1 }
+                }
+            }
+            if growingFrom != nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                check(intermediate > 0, label + " skipped height transition")
+            }
+            scroll.flashScrollers()
+            try await flush(surface)
+            let frame = surface.convert(scroll.bounds, from: scroll)
+            let clip = scroll.contentView.bounds
+            let document = editor.frame
+            check(clip.height == expected && frame.height == expected, "\(label) height \(frame)")
+            check(editor.textContainerInset == NSSize(width: 8, height: 7) && container.lineFragmentPadding == 0,
+                  label + " text insets")
+            let image = try OffscreenWindowRenderer.capture(window)
+            try image.representation(using: .png, properties: [:])!.write(to: output.appending(path: "input-\(name)-\(scheme)@2x.png"))
+            // The last 8 pt are empty text padding, shared with the fading thumb.
+            let bitmap = pixels(scroll)
+            let thumbPixels = (0..<bitmap.pixelsHigh).filter { y in
+                (bitmap.pixelsWide - 12..<bitmap.pixelsWide - 4).contains { x in
+                    (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.01
+                }
+            }
+            print("\(label) document=\(document.height) clip=\(clip.height) y=\(clip.minY) thumbRows=\(thumbPixels.count) intermediate=\(intermediate)")
+            if overflow {
+                check(!indicator.isHidden && !thumbPixels.isEmpty && document.height > clip.height, label + " missing overflow")
+                editor.scrollRangeToVisible(NSRange(location: 0, length: 0))
+                try await flush(surface, delay: 300)
+                let top = scroll.contentView.bounds.minY
+                editor.scrollRangeToVisible(editor.selectedRange())
+                try await flush(surface, delay: 300)
+                let bottom = scroll.contentView.bounds.minY
+                check(abs(top) <= 0.5 && bottom > top, "\(label) scroll offsets \(top) to \(bottom)")
+            } else {
+                check(indicator.isHidden && thumbPixels.isEmpty && document.height <= clip.height && clip.minY == 0,
+                      label + " false overflow")
+            }
+            if lines == 1 {
+                check(frame.midY == 32 && ComposerTextView.lineHeight / 2 + editor.textContainerOrigin.y == clip.midY,
+                      label + " baseline")
+                let ink = (0..<bitmap.pixelsHigh).filter { y in
+                    (0..<bitmap.pixelsWide).contains { x in (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.15 }
+                }
+                if let first = ink.first, let last = ink.last {
+                    check(abs(first + last + 1 - bitmap.pixelsHigh) <= 4 && first >= 12 && last < bitmap.pixelsHigh - 12,
+                          "\(label) ink \(first)...\(last)")
+                } else { failures.append(label + " missing text") }
+                if editor.isCompact {
+                    check(!editor.shouldDrawInsertionPoint, label + " caret")
+                    let columns = (0..<bitmap.pixelsWide).filter { x in
+                        (0..<bitmap.pixelsHigh).contains { y in (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.15 }
+                    }
+                    if let end = columns.last {
+                        let dots = columns.filter { $0 > end - 22 && !columns.contains($0 - 1) }
+                        check(dots.count == 3, "\(label) expected three dots, found \(dots)")
+                    }
+                }
+            }
+        }
+
+        replace("帮我整理一下这三份资料")
+        try await capture("single", lines: 1)
+        let long = "帮我整理一下这三份资料，分别概括每份资料的主要观点，并按时间顺序列出其中的重要事件。"
+        replace(long)
+        try await capture("wrapped", lines: 2, growingFrom: 36)
+        let selection = editor.selectedRange()
+        state.collapse()
+        try await capture("compact", lines: 1)
+        let truncated = layout.truncatedGlyphRange(inLineFragmentForGlyphAt: 0)
+        check(editor.isCompact && container.maximumNumberOfLines == 1 && container.lineBreakMode == .byTruncatingTail
+              && truncated.location != NSNotFound && truncated.length > 0, "AI compact missing ellipsis")
+        state.expand()
+        try await capture("reopened", lines: 2)
+        check(editor.string == long && editor.selectedRange() == selection && container.maximumNumberOfLines == 0,
+              "AI compact changed draft or selection")
+        replace("帮我整理一下这三份资料\n分别概括每份资料的主要观点")
+        try await capture("two", lines: 2)
+        editor.insertText("\n按时间顺序列出其中的重要事件", replacementRange: editor.selectedRange())
+        try await capture("three", lines: 3, growingFrom: 61)
+        state.collapse()
+        try await capture("compact-newline", lines: 1)
+        state.expand()
+        try await flush(surface, delay: 400)
+        replace((1...7).map { "第\($0)行" }.joined(separator: "\n"))
+        try await capture("seven", lines: 7, growingFrom: 86)
+        replace((1...10).map { "第\($0)行" }.joined(separator: "\n"))
+        try await capture("ten", lines: 10, overflow: true)
+        replace("回到单行")
+        try await capture("reset", lines: 1)
+    }
+
+    private static func aiFirstSend(_ scheme: ColorScheme, output: URL) async throws {
+        let data = DSAIConversation(.window)
+        let window = AgentWindowController.makeWindow(model: data)
+        // Unordered windows receive no system hover tracking.
+        let host = NSHostingView(rootView: AgentView(model: data).environment(\.simulatedMoreHoverID, "summary"))
+        window.contentView = AgentWindowController.makeSurface(host, size: window.contentLayoutRect.size)
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        defer { window.close() }
+        guard let surface = window.contentView else { throw CocoaError(.fileReadUnknown) }
+        try await flush(surface, delay: 2200)
+        let children = descendants(surface)
+        guard let editor = children.compactMap({ $0 as? ComposerTextView }).first,
+              let scroll = editor.enclosingScrollView,
+              let close = children.compactMap({ $0 as? GlassPointerButton }).last else {
+            failures.append("missing AI chrome")
+            return
+        }
+        func frame(_ view: NSView) -> CGRect { surface.convert(view.bounds, from: view) }
+        func save(_ name: String) throws {
+            let image = try OffscreenWindowRenderer.capture(window)
+            try image.representation(using: .png, properties: [:])!.write(to: output.appending(path: "\(name)-\(scheme)@2x.png"))
+        }
+        func buttonFrame(_ label: String) -> CGRect {
+            guard let rect = aiButton(L10n.text(label), in: surface)?.value(forKey: "accessibilityFrame") as? NSValue else {
+                failures.append("missing AI button \(label)")
+                return .zero
+            }
+            return surface.convert(window.convertFromScreen(rect.rectValue), from: nil)
+        }
+        let edge = GlassWindowLayout.edgeInset
+        let height = LauncherAppMenuTriggerPlaceholder.size
+        let top = surface.bounds.maxY - edge - height
+        let menu = buttonFrame("菜单")
+        let button = frame(close)
+        check(menu == CGRect(x: edge, y: top, width: height, height: height), "AI menu \(menu)")
+        let buttons = children.compactMap { $0 as? GlassPointerButton }.map { frame($0) }
+        check(buttons.count == 2 && buttons.allSatisfy { $0.minY == top && $0.height == height && $0.width == 48 }
+              && button.maxX == surface.bounds.maxX - edge, "AI header layout \(buttons)")
+        let composer = CGRect(x: edge, y: edge, width: surface.bounds.width - 2 * edge, height: 48)
+        let toolbar = composer.insetBy(dx: 6, dy: 6)
+        let add = children.compactMap { $0 as? SettingsMoreMenuAnchorView }.first.map(frame)
+        check(add == CGRect(x: toolbar.minX, y: toolbar.minY, width: 36, height: 36), "AI add \(String(describing: add))")
+        func checkPrimary(_ label: String) {
+            let action = buttonFrame(label)
+            check(action == CGRect(x: toolbar.maxX - 36, y: toolbar.minY, width: 36, height: 36), "AI \(label) \(action)")
+            let dx = action.midX - (composer.maxX - AgentLayout.composerCornerRadius)
+            let dy = action.midY - composer.midY
+            check(dx == 0 && dy == 0, "AI button and composer end cap centers")
+            print("AI \(scheme) \(label) \(action), capsule center delta (\(dx), \(dy))")
+        }
+        checkPrimary("语音输入")
+        let before = frame(scroll)
+        check(before.midY == edge + AgentLayout.singleLineComposerHeight / 2, "AI composer bottom \(before)")
+        try save("empty")
+        let sites = ["zh.wikipedia.org", "香港01", "opentherank.com"]
+        let links = sites.enumerated().map { index, site in
+            let url = URL(string: "https://example.invalid/ai/\(index)")!
+            ChatLinkService.shared.seed(url: url, title: nil, siteName: site, markCompleted: true)
+            return "[\(index + 1)](\(url.absoluteString))"
+        }
+        let question = "帮我整理一下这三份资料"
+        data.draft = question
+        try await flush(surface, delay: 350)
+        checkPrimary("发送消息")
+        check(frame(scroll).minY == before.minY, "AI draft moved composer")
+        data.onReplay = { [weak data] in
+            data?.items = [.init(id: "query", kind: .user, text: question)]
+        }
+        data.send()
+        for _ in 0..<20 {
+            try await flush(surface, delay: 16)
+            check(scroll.window === window && frame(scroll).minY == before.minY, "AI first send moved composer")
+        }
+        check(data.items.count == 1, "first send missing")
+        data.items.append(.init(id: "summary", kind: .assistant, text: """
+        可以按**背景、报道和数据**分成三组。
+
+        先看百科条目，梳理事件的时间线。\(links[0])
+
+        再对照本地报道，补充当事人的说法。\(links[1])
+
+        最后核对排名和统计口径。\(links[2])
+        """))
+        data.items.append(.init(id: "follow", kind: .user, text: "先从哪一份开始？"))
+        data.items.append(.init(id: "answer", kind: .assistant, text: "建议先看时间线，再把报道和数据放到对应的日期下。"))
+        try await flush(surface, delay: 600)
+        let textViews = descendants(surface).compactMap { $0 as? ChatSelectableTextView }
+        let badges = textViews.compactMap { $0 as? ChatSourceTextView }.filter(\.hasSourceBadges)
+        check(badges.count == sites.count, "missing AI citations \(badges.count)")
+        for badge in badges {
+            let index = badge.string.utf16.count - 1
+            guard index >= 0, let storage = badge.textStorage,
+                  let attachment = storage.attribute(.attachment, at: index, effectiveRange: nil) as? NSTextAttachment,
+                  let size = attachment.attachmentCell?.cellSize(),
+                  let anchor = badge.sourceAnchor(at: index) else {
+                failures.append("missing native source attachment")
+                continue
+            }
+            let rect = window.convertFromScreen(anchor)
+            let point = NSPoint(x: rect.midX, y: rect.midY)
+            guard let hit = badge.source(at: point), hit.sources.count == 1, let url = hit.sources.first else {
+                failures.append("missing citation target")
+                continue
+            }
+            var opened = [URL]()
+            let original = badge.openLinkHandler
+            badge.openLinkHandler = { opened.append($0); return true }
+            defer { badge.openLinkHandler = original }
+            check(badge.textView(badge, clickedOnLink: url, at: index) && opened == [url], "citation click")
+            check(size.height == DSAISizing.citationHeight && badge.sourceAnchor(at: index) == anchor,
+                  "citation geometry changed on action")
+            print("AI \(scheme) citation \(size) r=\(DSRadius.AI.citation) at \(rect)")
+        }
+        let inset = AgentLayout.messageHorizontalInset
+        let left = textViews.map { frame($0).minX }.min() ?? 0
+        let right = textViews.map { frame($0).maxX }.max() ?? 0
+        let margins = [left - inset, surface.bounds.width - right - inset]
+        check(margins.allSatisfy { abs($0 - DSAISizing.messagePadding) < 1 }, "AI margins \(margins)")
+        let delta = frame(scroll).minY - before.minY
+        check(delta == 0 && scroll.window === window, "AI composer changed after reply")
+        print("AI \(scheme) header \(button), editor \(before), Δy=\(delta), margins=\(margins), tags=\(badges.count)")
+        let actions = ["贴表情", "回复消息", "更多操作"].map(buttonFrame)
+        check(actions.allSatisfy { $0.size == CGSize(width: 28, height: 28) }, "AI message actions \(actions)")
+        print("AI \(scheme) message actions \(actions)")
+        // Scroll a real conversation away from its end so the production overlay
+        // appears above the composer alongside the citation and hover samples.
+        data.items.append(.init(id: "details", kind: .user, text: "可以给我一份核对清单吗？"))
+        data.items.append(.init(id: "checklist", kind: .assistant, text: """
+        1. 记录每份资料的发布日期和更新时间。
+        2. 对照报道中的人物、地点和事件。
+        3. 标记不同来源之间有出入的说法。
+        4. 核对数据的统计范围和样本量。
+        5. 给每条结论附上对应的原文链接。
+        """))
+        data.items.append(.init(id: "dates", kind: .user, text: "发布日期和事件日期不一致时怎么排？"))
+        data.items.append(.init(id: "timeline", kind: .assistant, text: "先按事件发生的日期排序，另列一栏记录报道时间。"))
+        try await flush(surface, delay: 1000)
+        guard let transcript = descendants(surface).compactMap({ $0 as? NSScrollView })
+            .first(where: { $0.contentSize.height > 200 }) else {
+            failures.append("missing AI transcript")
+            return
+        }
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: transcript)
+        transcript.contentView.scroll(to: .zero)
+        transcript.reflectScrolledClipView(transcript.contentView)
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: transcript)
+        try await flush(surface, delay: 650)
+        let arrow = buttonFrame("回到底部")
+        check(arrow.size == CGSize(width: 32, height: 32) && arrow.midX == surface.bounds.midX &&
+              arrow.minY == composer.maxY + 8, "AI return button \(arrow)")
+        print("AI \(scheme) return button \(arrow)")
+        try save("chat")
+    }
+
     private static func aiNavigation() async throws {
         let probe = DSActionProbe()
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
@@ -1929,6 +2294,12 @@ enum DesignSystemRegression {
         let size = CGSize(width: 560, height: 680)
         let surfaces = descendants(host).compactMap { $0 as? FrostedSurfaceContainerView }
         guard surfaces.count == 2 else { failures.append("missing gallery surface " + name); return }
+        // Capture the entire hierarchy before CARenderer takes ownership of individual pane layers.
+        if scene == .messages {
+            try await flush(host, delay: 350)
+            let shot = try OffscreenWindowRenderer.capture(gallery)
+            try shot.representation(using: .png, properties: [:])!.write(to: output.appending(path: "ai-storybook@2x.png"))
+        }
         var pairs = [CGImage]()
         var choices = [CGImage]()
         for scheme in [ColorScheme.light, .dark] {
@@ -1943,7 +2314,7 @@ enum DesignSystemRegression {
                   }) else { failures.append("missing native pane " + name); return }
             check(window.hasShadow && window.frame.size == size && data.runtime == nil, "AgentWindow contract")
             for surface in [reference, pane] {
-                check(surface.bounds.size == size && surface.layer?.cornerRadius == 36 &&
+                check(surface.bounds.size == size && surface.layer?.cornerRadius == DSRadius.window &&
                       surface.layer?.cornerCurve == .circular, "AI corners " + name)
                 try await flush(surface, delay: 160)
                 let children = descendants(surface)
@@ -2031,10 +2402,25 @@ enum DesignSystemRegression {
         defer { URLProtocol.unregisterClass(NetworkTrap.self) }
         let glass = SurfaceCompatibility.state.liquidGlassEnabled
         check(DSStorybook.Tab.allCases.map(\.rawValue) == ["Tokens", "Settings", "Launcher", "AI"], "gallery navigation")
-        check(DSAIScene.allCases.count == 7 && DSAISizing.column == 524 && DSRadius.AI.window == 36 &&
-              AgentLayout.composerBottomPadding == 18 && AgentLayout.assistantBubbleMaxWidth == 430 &&
-              AgentLayout.userBubbleMaxWidth == 458, "AI geometry")
+        check(DSAIScene.allCases.count == 7 && DSRadius.window == LauncherLayout.shellCornerRadius &&
+              AgentLayout.radius == DSRadius.window && DSRadius.window == 24 &&
+              AgentLayout.headerControlSize == LauncherAppMenuTriggerPlaceholder.size && AgentLayout.headerControlSize == 36 &&
+              DSAISizing.chromeInset == GlassWindowLayout.edgeInset && DSAISizing.chromeInset == 8 &&
+              AgentLayout.singleLineComposerHeight == 48 && AgentLayout.composerButtonSize == 36 &&
+              AgentLayout.composerCornerRadius == 24 && AgentLayout.composerToolbarInset == 6 &&
+              AgentLayout.composerButtonRadius == AgentLayout.composerButtonSize / 2 &&
+              AgentLayout.composerButtonRadius == AgentLayout.composerCornerRadius - AgentLayout.composerToolbarInset &&
+              DSRadius.AI.sideAction == 8 && DSAISizing.returnToBottom == 32 &&
+              AgentLayout.composerBottomPadding == DSAISizing.chromeInset &&
+              DSAISizing.messagePadding == 20 && AgentLayout.defaultContentWidth == DSAISizing.column &&
+              AgentLayout.assistantBubbleMaxWidth + DSAISizing.assistantRail + DSSpacing.sm == DSAISizing.column &&
+              AgentLayout.userBubbleMaxWidth + DSAISizing.userRail + DSSpacing.sm == DSAISizing.column, "AI geometry")
         await aiFixtureActions()
+        for scheme in [ColorScheme.light, .dark] {
+            try await aiFirstSend(scheme, output: output)
+            try await aiComposerStates(scheme, output: output)
+            try await aiComposerGrowth(scheme, output: output)
+        }
         try await aiNavigation()
         for scene in DSAIScene.allCases {
             let state = DSAIPreviewState(scene)

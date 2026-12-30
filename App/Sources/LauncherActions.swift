@@ -306,7 +306,7 @@ struct LauncherActionLabel: View {
         .foregroundStyle(ThemeColor.kText)
         .padding(.leading, 14)
         .padding(.trailing, shortcut == nil ? 14 : 8)
-        .frame(height: 36)
+        .frame(height: DSLauncherSizing.action)
         .contentShape(Capsule())
     }
 }

@@ -235,7 +235,7 @@ struct AgentToolbarControls: NSViewRepresentable {
     }
 }
 
-struct AgentHeaderButtonStyle: ButtonStyle {
+struct TranscriptReturnButtonStyle: ButtonStyle {
     let colorScheme: ColorScheme
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -247,22 +247,20 @@ struct AgentHeaderButtonStyle: ButtonStyle {
 }
 
 struct AgentIconButtonStyle: ButtonStyle {
+    var cornerRadius = DSRadius.AI.sideAction
+    var isActive = false
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let showsHover = isEnabled && hovering
+        let shape = DSRadius.shape(cornerRadius)
         configuration.label
-            .contentShape(Circle())
+            .contentShape(shape)
             .background {
-                if showsHover {
-                    Circle().fill(ThemeColor.kInteractionHover)
+                if isEnabled && isActive {
+                    shape.fill(ThemeColor.kInteractionHover)
                 }
             }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: showsHover)
-            .onHover { hovering = $0 }
-            .glassHoverFeedback(in: Circle(), illumination: false)
+            .glassHoverFeedback(in: shape, illumination: !isActive)
             .buttonPressScale(configuration.isPressed)
     }
 }

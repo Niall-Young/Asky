@@ -126,24 +126,30 @@ struct SettingsRefreshButton: View {
 }
 
 private struct SettingsRowHoverFillModifier: ViewModifier {
+    let shape: RoundedRectangle?
     let visible: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
             .background {
-                Capsule()
-                    .fill(ThemeColor.kInteractionHover)
-                    .opacity(visible ? 1 : 0)
-                    .allowsHitTesting(false)
+                Group {
+                    if let shape {
+                        shape.fill(ThemeColor.kInteractionHover)
+                    } else {
+                        Capsule().fill(ThemeColor.kInteractionHover)
+                    }
+                }
+                .opacity(visible ? 1 : 0)
+                .allowsHitTesting(false)
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: visible)
     }
 }
 
 extension View {
-    func settingsRowHoverFill(_ visible: Bool) -> some View {
-        modifier(SettingsRowHoverFillModifier(visible: visible))
+    func settingsRowHoverFill(_ visible: Bool, in shape: RoundedRectangle? = nil) -> some View {
+        modifier(SettingsRowHoverFillModifier(shape: shape, visible: visible))
     }
 }
 

@@ -39,7 +39,10 @@ extension View {
 
 extension DSRadius {
     enum AI {
-        static let window = DSRadius.windowAgent
+        static let composer = DSAISizing.composer / 2
+        static let composerButton = DSRadius.concentric(outer: composer, inset: DSAISizing.toolbarInset)
+        static let sideAction = DSRadius.md
+        static let citation = DSRadius.sm
         static let bubble: CGFloat = 21.5, joined = DSRadius.xs
         static let field = DSRadius.lg, snapshot = DSRadius.lg
         static let toolbar = Capsule(style: .circular)
@@ -48,17 +51,22 @@ extension DSRadius {
 
 enum DSAISizing {
     static let width: CGFloat = WindowMetrics.agentWidth, height: CGFloat = WindowMetrics.agentInitialSize.height
-    static let header: CGFloat = 86, headerControl: CGFloat = 36, headerAction: CGFloat = 48
-    static let inset = DSRadius.AI.window - headerControl / 2
-    static let avatar: CGFloat = 48, nameplate: CGFloat = 26
-    static let composer: CGFloat = 48, tool: CGFloat = 28, toolbarInset: CGFloat = 10
+    static let chromeInset = GlassWindowLayout.edgeInset
+    static let messagePadding = DSSpacing.xl
+    static let header: CGFloat = 86, headerAction: CGFloat = 48
+    static let headerControl = DSLauncherSizing.action
+    static let citationHeight = DSSizing.tagHeight, citationInset = DSSpacing.tagInset
+    static let avatar: CGFloat = 48, avatarInset: CGFloat = 10, nameplate: CGFloat = 26
+    static let composer: CGFloat = 48, composerButton: CGFloat = 36
+    static let toolbarInset = (composer - composerButton) / 2
+    static let tool: CGFloat = 28, returnToBottom: CGFloat = 32
     static let typingDot: CGFloat = 5
     static let modelGap: CGFloat = 5, modelInset: CGFloat = 7, menu: CGFloat = 220
     static let trackInset: CGFloat = 12, thumbInset: CGFloat = 3, detent: CGFloat = 5
     static let track = menu - trackInset * 2, thumb = tool - thumbInset * 2
     static let previewInset = EdgeInsets(top: 11, leading: 14, bottom: 14, trailing: 14)
-    static let greeting: CGFloat = 34
-    static let column = width - inset * 2
+    static let column = width - messagePadding * 2
+    static let composerWidth = width - chromeInset * 2
     static let assistantRail: CGFloat = 86, userRail: CGFloat = 58
     static let pane: CGFloat = 600, sceneBar: CGFloat = 40
 }

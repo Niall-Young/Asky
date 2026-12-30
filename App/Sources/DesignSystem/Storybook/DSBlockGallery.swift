@@ -189,8 +189,8 @@ private struct DSSettingsPreview: View {
         }
         .frame(height: DSSizing.previewHeight)
         .background(DSColor.Background.canvas)
-        .clipShape(DSRadius.shape(DSRadius.windowSettings))
-        .overlay { DSRadius.shape(DSRadius.windowSettings).strokeBorder(DSColor.Border.default, lineWidth: DSBorderWidth.thin) }
+        .clipShape(DSRadius.shape(DSRadius.window))
+        .overlay { DSRadius.shape(DSRadius.window).strokeBorder(DSColor.Border.default, lineWidth: DSBorderWidth.thin) }
         .dsElevation(.card)
     }
 

@@ -42,9 +42,6 @@ struct ComposerVoiceButton: View {
     let primary: Bool
     let toggle: () -> Void
 
-    @Environment(\.isEnabled) private var enabled
-    @State private var hovered = false
-
     @ViewBuilder private var glyph: some View {
         if let controller, controller.inWindow {
             VoiceFrame(controller: controller) { sample, _ in VoiceBars(sample: sample) }
@@ -64,13 +61,11 @@ struct ComposerVoiceButton: View {
                 Button(action: toggle) {
                     glyph
                         .foregroundStyle(ThemeColor.kIconSubtle)
-                        .frame(width: SettingsMoreMenuLayout.triggerSize, height: SettingsMoreMenuLayout.triggerSize)
-                        .settingsRowHoverFill(hovered && enabled)
-                        .contentShape(Capsule())
+                        .frame(width: AgentLayout.composerButtonSize, height: AgentLayout.composerButtonSize)
+                        .contentShape(Circle())
+                        .glassHoverFeedback(in: Circle())
                 }
                 .buttonStyle(.pressScale)
-                .onHover { hovered = $0 }
-                .actionArrowCursor()
             }
         }
         .accessibilityLabel(controller?.inWindow == true ? L10n.text("停止语音输入") : L10n.text("语音输入"))

@@ -50,9 +50,9 @@ struct NotepadView: View {
         .overlay(alignment: .bottom) {
             if !model.showingPostDeleteEmptyState {
                 formattingBar
-                    .padding(.horizontal, AgentLayout.headerControlInset)
-                    .padding(.bottom, AgentLayout.headerControlInset)
-                    .frame(maxWidth: .infinity, minHeight: AgentLayout.headerControlSize + AgentLayout.headerControlInset, alignment: .bottom)
+                    .padding(.horizontal, NotepadLayout.headerControlInset)
+                    .padding(.bottom, NotepadLayout.headerControlInset)
+                    .frame(maxWidth: .infinity, minHeight: NotepadLayout.headerControlSize + NotepadLayout.headerControlInset, alignment: .bottom)
                     .background(NotepadWindowDragStrip())
             }
         }
@@ -143,20 +143,20 @@ struct NotepadView: View {
         NotepadPicker.actionsFrame(in: size, count: count)
     }
 
-    static let headerInset: CGFloat = AgentLayout.headerControlInset + AgentLayout.headerControlSize + 12
-    private static let footerInset: CGFloat = AgentLayout.headerControlInset + AgentLayout.headerControlSize + 12
+    static let headerInset: CGFloat = NotepadLayout.headerControlInset + NotepadLayout.headerControlSize + 12
+    private static let footerInset: CGFloat = NotepadLayout.headerControlInset + NotepadLayout.headerControlSize + 12
 
     private var header: some View {
         HStack(alignment: .top, spacing: 0) {
             headerMenuButton
-                .padding(.top, AgentLayout.headerControlInset)
-                .padding(.leading, AgentLayout.headerControlInset)
+                .padding(.top, NotepadLayout.headerControlInset)
+                .padding(.leading, NotepadLayout.headerControlInset)
             WindowSnapDragArea(placement: nil)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
             headerActions
-                .padding(.top, AgentLayout.headerControlInset)
-                .padding(.trailing, AgentLayout.headerControlInset)
+                .padding(.top, NotepadLayout.headerControlInset)
+                .padding(.trailing, NotepadLayout.headerControlInset)
         }
         .frame(height: Self.headerInset, alignment: .top)
         .background(NotepadWindowDragStrip())
@@ -330,7 +330,7 @@ private struct NotepadButton: View {
     @State private var showTip = false
 
     private var iconSize: CGFloat { role == .standard ? 20 : 16 }
-    private var buttonWidth: CGFloat { role == .standard ? AgentLayout.headerControlSize : 28 }
+    private var buttonWidth: CGFloat { role == .standard ? NotepadLayout.headerControlSize : 28 }
 
     private var tint: ThemeColor { .kIcon }
 
@@ -339,12 +339,12 @@ private struct NotepadButton: View {
             if circular {
                 Image(mingCute: symbol, size: iconSize)
                     .foregroundStyle(tint)
-                    .frame(width: buttonWidth, height: AgentLayout.headerControlSize)
+                    .frame(width: buttonWidth, height: NotepadLayout.headerControlSize)
                     .interactiveGlassSurface(in: Circle())
             } else {
                 Image(mingCute: symbol, size: iconSize)
                     .foregroundStyle(tint)
-                    .frame(width: buttonWidth, height: AgentLayout.headerControlSize)
+                    .frame(width: buttonWidth, height: NotepadLayout.headerControlSize)
                     .contentShape(Rectangle())
             }
         }
@@ -447,7 +447,7 @@ private struct NotepadPicker: View {
     }
 
     static func actionsFrame(in size: CGSize, count: Int) -> CGRect {
-        let inset = AgentLayout.headerControlInset
+        let inset = NotepadLayout.headerControlInset
         let available = max(0, size.height - inset * 2)
         let width = max(0, min(248, size.width - inset * 2))
         let filteredHeight = SettingsChoiceLayout.searchHeaderTotalHeight + max(78, CGFloat(count) * 36 + 30)

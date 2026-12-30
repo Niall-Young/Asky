@@ -769,7 +769,8 @@ enum ComposerCardMetrics {
     static let maxVisibleQuoteRows: CGFloat = 2.35
     static let mediaTrayInset: CGFloat = 12
     static let mediaTrayExtraInset = mediaTrayInset - outerPadding
-    static let mediaCardCornerRadius = AgentLayout.composerCornerRadius - mediaTrayInset
+    // Preserve room for the close button and the inset source badge on attachment tiles.
+    static let mediaCardCornerRadius = DSRadius.xl
     static var mediaCardShape: RoundedRectangle {
         RoundedRectangle(cornerRadius: mediaCardCornerRadius, style: .continuous)
     }

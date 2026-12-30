@@ -263,6 +263,7 @@ struct SettingsMoreMenu: View {
                                                       canvas: SettingsMoreMenuLayout.triggerSize))
     var triggerIdentifier = "settings-more-menu-trigger"
     var menuRows: MenuRowMetrics = .settings
+    var roundedTrigger: (size: CGFloat, radius: CGFloat)?
     var aboveTriggerGap: CGFloat? = nil
     @State private var hovered = false
     @Environment(\.settingsMoreMenuMotion) private var motion
@@ -286,19 +287,24 @@ struct SettingsMoreMenu: View {
                     .renderingMode(.template)
                     .foregroundStyle(enabled ? ThemeColor.kIcon : ThemeColor("iconSubtlest"))
                     .padding(.horizontal, 9)
-                    .frame(height: AgentLayout.headerControlSize)
+                    .frame(height: DSSizing.floatingToolbarHeight)
                     .modifier(GlassToolbarCapsule())
                     .contentShape(Capsule())
             }
             .buttonStyle(.pressScale)
         } else {
             Button(action: openMenu) {
-                triggerIcon
+                let size = roundedTrigger?.size ?? SettingsMoreMenuLayout.triggerSize
+                let icon = triggerIcon
                     .renderingMode(.template)
                     .foregroundStyle(ThemeColor.kIconSubtle)
-                    .frame(width: SettingsMoreMenuLayout.triggerSize, height: SettingsMoreMenuLayout.triggerSize)
-                    .settingsRowHoverFill(hovered && enabled)
-                    .contentShape(Capsule())
+                    .frame(width: size, height: size)
+                if let roundedTrigger {
+                    let shape = RoundedRectangle(cornerRadius: roundedTrigger.radius, style: .circular)
+                    icon.settingsRowHoverFill(hovered && enabled, in: shape).contentShape(shape)
+                } else {
+                    icon.settingsRowHoverFill(hovered && enabled).contentShape(Capsule())
+                }
             }
             .buttonStyle(.pressScale)
         }
