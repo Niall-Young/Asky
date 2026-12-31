@@ -26,6 +26,10 @@
 "设计评审.pdf" = "Design Review.pdf";
 "文稿" = "Documents";
 "桌面" = "Desktop";
-"把这句话整理成待办：周五两点评审，提前发原型" = "Make a to-do list. Review on Friday at 2 PM, send the prototype first.";
-"提前发送原型" = "Send the prototype in advance";
-"周五 14:00 参加评审" = "Join the review on Friday at 2 PM";
+"看看周五的日程，帮我安排评审前的准备工作" = "Check Friday’s calendar and help me prep for the review.";
+"周五日程" = "Friday’s schedule";
+"设计同步会" = "Design sync";
+"产品原型评审" = "Prototype review";
+"两场会议间隔 3 小时 30 分钟，建议这样安排" = "You have 3½ hours between the sync and the review. Here’s a plan.";
+"整理同步会反馈，更新原型并发给参会人" = "Apply feedback and share the updated prototype.";
+"检查演示链接和访问权限，预演关键流程" = "Check link access and rehearse the key flows.";

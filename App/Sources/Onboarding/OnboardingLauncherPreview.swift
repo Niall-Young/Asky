@@ -4,39 +4,29 @@ import Theme
 import ToolService
 
 struct OnboardingLauncherPreview: View {
-    enum Mode { case home, search, tiling, files }
+    enum Mode { case home, search, tiling, files, clipboard }
     let app: AppModel
     let mode: Mode
     var selection = 0
     var query = ""
-    var expanded = true
     @Environment(\.colorScheme) private var scheme
 
     private var text: String {
         switch mode {
         case .home: ""
-        case .search: expanded ? query : ""
+        case .search: query
+        case .clipboard: L10n.text("剪贴板历史")
         case .tiling: L10n.text("窗口管理")
         case .files: L10n.text("评审", table: .onboarding)
         }
     }
 
-    private var count: Int {
-        switch mode {
-        case .home: 10
-        case .search: 10
-        case .files: 2
-        case .tiling: 10
-        }
-    }
-
+    // A single shell stays mounted at its expanded height as results change.
     var body: some View {
-        let height = DSLauncherSizing.search + (expanded ? CGFloat(count) * DSLauncherSizing.row
-            + DSLauncherSizing.footer + 21 : 0)
-        DSLauncherShell(height: height) {
+        DSLauncherShell(height: DSLauncherSizing.expanded) {
             VStack(spacing: 0) {
                 DSLauncherCommandBar {
-                    if mode == .files { Image(mingCute: "chevron.left", size: 16) }
+                    if mode == .files || mode == .clipboard { Image(mingCute: "chevron.left", size: 16) }
                     else { DSLauncherMark() }
                 } input: {
                     LauncherSearchField(text: .constant(text), fontSize: LauncherLayout.inputFontSize,
@@ -50,26 +40,59 @@ struct OnboardingLauncherPreview: View {
                         DSKeycaps(shortcut: app.preferences.launcherHotKey.label)
                     }
                 }
-                if expanded {
+                HStack(alignment: .top, spacing: 12) {
                     VStack(spacing: DSLauncherSizing.rowSpacing) {
                         DSLauncherSectionHeader(title: heading)
                         VStack(spacing: 0) { rows }
+                            .id(mode)
+                            .transition(.opacity.combined(with: .offset(y: 4)))
                             .background(alignment: .top) {
                                 DSLauncherSelectionBackground(selected: true)
                                     .frame(height: DSLauncherSizing.row)
                                     .offset(y: CGFloat(selection) * DSLauncherSizing.row)
                             }
                     }
-                    .padding(.horizontal, DSLauncherSizing.rowHighlightOuterInset)
-                    footer
+                    .frame(width: mode == .clipboard ? 192 : nil)
+                    if mode == .clipboard {
+                        clipboardPreview
+                        Spacer(minLength: 0)
+                    }
                 }
+                .padding(.horizontal, DSLauncherSizing.rowHighlightOuterInset)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .clipped()
+                footer
             }
         }
         .onboardingPreviewWindow()
     }
 
+    // An isolated clipboard palette uses the product's swatches, preview and color
+    // conversions without reading the user's pasteboard or starting its observer.
+    private static let palette = [
+        ScreenColor(red: 108, green: 99, blue: 255), ScreenColor(red: 75, green: 153, blue: 255),
+        ScreenColor(red: 36, green: 192, blue: 160), ScreenColor(red: 255, green: 171, blue: 91),
+        ScreenColor(red: 255, green: 112, blue: 129), ScreenColor(red: 195, green: 105, blue: 211),
+        ScreenColor(red: 55, green: 62, blue: 84), ScreenColor(red: 220, green: 225, blue: 238)
+    ]
+
+    private var clipboardPreview: some View {
+        let sample = Self.palette[selection]
+        return VStack(alignment: .leading, spacing: 12) {
+            ColorPreviewCard(color: sample.previewColor, text: sample.formatted(.hex))
+                .frame(height: 168)
+            ForEach([ScreenColorFormat.rgb, .hsl], id: \.self) { format in
+                DSLabel(sample.formatted(format)).launcherText(.subtitle)
+                    .foregroundStyle(DSColor.Text.secondary)
+            }
+        }
+        .frame(width: 220)
+        .padding(.top, 24)
+    }
+
     private var heading: String {
         switch mode {
+        case .clipboard: L10n.text("颜色", table: .clipboard)
         case .home: L10n.text("常用推荐", table: .launcher)
         case .search: L10n.text("搜索指令")
         case .tiling: L10n.text("窗口管理")
@@ -102,8 +125,18 @@ struct OnboardingLauncherPreview: View {
             command("menuItems", L10n.text("搜索应用菜单"), preferences.searchCommandHotKeys?["menuItems"])
             command("quickLinks", L10n.text("搜索快速链接"), preferences.searchCommandHotKeys?["quickLinks"])
             command("plugins", L10n.text("搜索插件"), preferences.searchCommandHotKeys?["plugins"])
+        case .clipboard:
+            ForEach(Self.palette, id: \.self) { sample in
+                DSLauncherCommandRow(selected: false) {
+                    HStack(spacing: DSLauncherSizing.iconGap) {
+                        ColorRowSwatch(color: sample.previewColor)
+                        DSLabel(sample.formatted(.hex)).launcherText(.title)
+                        Spacer()
+                    }
+                }
+            }
         case .tiling:
-            ForEach(WindowTilingCommandID.allCases.prefix(count)) { id in
+            ForEach(WindowTilingCommandID.allCases.prefix(8)) { id in
                 let tile = WindowTilingCatalog.command(id)
                 DSLauncherCommandRow(selected: false) {
                     HStack(spacing: DSLauncherSizing.iconGap) {

@@ -170,6 +170,13 @@ if test_source in ("DesignSystemRegression.swift", "ScriptCommandsRegression.swi
 if test_source in ("SettingsRegression.swift", "SettingsInteractionRegression.swift", "ScriptCommandsRegression.swift"):
     test_files.append(root / "App/Tests/ToastActionRegression.swift")
 if "--settings-interactions" in sys.argv:
+    tour = root / "App/Sources/Onboarding"
+    window = (tour / "OnboardingWindow.swift").read_text()
+    glass = window.split("struct OnboardingGlass<", 1)[1].split("\n}", 1)[0]
+    action = (tour / "OnboardingStyle.swift").read_text().split("struct OnboardingAction:", 1)[1].split("\n}", 1)[0]
+    controls = window + action + (tour / "OnboardingLauncherPreview.swift").read_text()
+    if "scope: .control" not in glass or any(effect in controls for effect in (".shadow(", ".dsElevation(")):
+        sys.exit("Onboarding glass controls must use the native control surface without additional shadows")
     test_files += [root / "App/Tests/SelectFocusRegression.swift",
                    root / "App/Tests/SettingsDocumentationRegression.swift",
                    root / "App/Tests/MenuMorphRegression.swift",

@@ -71,6 +71,7 @@ struct HotKeyRecorderControl: NSViewRepresentable {
     var destination: DSHotkeyRecorderPopover.Destination?
     var onHover: ((Bool) -> Void)?
     var onMount: ((HotKeyRecorderField) -> Void)? = nil
+    var inlineState: HotKeyRecorderPopoverState?
 
     func makeNSView(context: Context) -> HotKeyRecorderField {
         let field = HotKeyRecorderField(label: label, allowsPlainKey: allowsPlainKey,
@@ -84,13 +85,14 @@ struct HotKeyRecorderControl: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ view: HotKeyRecorderField, coordinator: ()) {
-        guard view.destination != nil else { return }
+        guard view.destination != nil || view.inlineState != nil else { return }
         view.onVisualStateChange = nil
         view.onHover = nil
         view.cancelRecording()
     }
 
     func updateNSView(_ view: HotKeyRecorderField, context: Context) {
+        view.inlineState = inlineState
         view.destination = destination
         view.onHover = onHover
         view.toast = toast
@@ -116,6 +118,43 @@ final class HotKeyRecorderPopoverState {
     var errorMessage: String?
     var allowsPlainKey = false
     var allowsDoubleTapModifier = false
+
+    var displayedTokens: [String] {
+        if errorMessage != nil, !rejectedTokens.isEmpty { return rejectedTokens }
+        if allowsDoubleTapModifier, isSecondPress, let pending = pendingDoubleTapModifier {
+            return [pending.symbol, pending.symbol]
+        }
+        if !liveModifiers.isEmpty { return liveModifiers }
+        if allowsDoubleTapModifier, let pending = pendingDoubleTapModifier {
+            return [pending.symbol]
+        }
+        return []
+    }
+
+    var promptText: String {
+        if let error = errorMessage { return error }
+        if allowsDoubleTapModifier {
+            if isSecondPress, let pending = pendingDoubleTapModifier {
+                return String(format: NSLocalizedString("再按一次 %@", comment: ""), pending.symbol)
+            }
+            if liveModifiers.count == 1, let symbol = liveModifiers.first {
+                return String(format: NSLocalizedString("按下主按键，或双击 %@", comment: ""), symbol)
+            }
+            if !liveModifiers.isEmpty {
+                return NSLocalizedString("请按下主按键", comment: "")
+            }
+            if let pending = pendingDoubleTapModifier {
+                return String(format: NSLocalizedString("再按一次 %@", comment: ""), pending.symbol)
+            }
+            return NSLocalizedString("按下组合键，或双击修饰键", comment: "")
+        }
+        if !liveModifiers.isEmpty {
+            return NSLocalizedString("请按下主按键", comment: "")
+        }
+        return allowsPlainKey
+            ? NSLocalizedString("按下快捷键", comment: "")
+            : NSLocalizedString("按下快捷键组合", comment: "")
+    }
 }
 
 struct HotKeyRecorderPopoverView: View {
@@ -129,43 +168,6 @@ struct HotKeyRecorderPopoverView: View {
     @Environment(\.colorScheme) private var scheme
 
     private var isError: Bool { state.errorMessage != nil }
-
-    private var displayedTokens: [String] {
-        if isError, !state.rejectedTokens.isEmpty { return state.rejectedTokens }
-        if state.allowsDoubleTapModifier, state.isSecondPress, let pending = state.pendingDoubleTapModifier {
-            return [pending.symbol, pending.symbol]
-        }
-        if !state.liveModifiers.isEmpty { return state.liveModifiers }
-        if state.allowsDoubleTapModifier, let pending = state.pendingDoubleTapModifier {
-            return [pending.symbol]
-        }
-        return []
-    }
-
-    private var promptText: String {
-        if let error = state.errorMessage { return error }
-        if state.allowsDoubleTapModifier {
-            if state.isSecondPress, let pending = state.pendingDoubleTapModifier {
-                return String(format: NSLocalizedString("再按一次 %@", comment: ""), pending.symbol)
-            }
-            if state.liveModifiers.count == 1, let symbol = state.liveModifiers.first {
-                return String(format: NSLocalizedString("按下主按键，或双击 %@", comment: ""), symbol)
-            }
-            if !state.liveModifiers.isEmpty {
-                return NSLocalizedString("请按下主按键", comment: "")
-            }
-            if let pending = state.pendingDoubleTapModifier {
-                return String(format: NSLocalizedString("再按一次 %@", comment: ""), pending.symbol)
-            }
-            return NSLocalizedString("按下组合键，或双击修饰键", comment: "")
-        }
-        if !state.liveModifiers.isEmpty {
-            return NSLocalizedString("请按下主按键", comment: "")
-        }
-        return state.allowsPlainKey
-            ? NSLocalizedString("按下快捷键", comment: "")
-            : NSLocalizedString("按下快捷键组合", comment: "")
-    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -197,13 +199,13 @@ struct HotKeyRecorderPopoverView: View {
             Spacer(minLength: 4)
 
             HStack(spacing: 7) {
-                if displayedTokens.isEmpty {
+                if state.displayedTokens.isEmpty {
                     ForEach(["⌃", "⌥", "⇧", "⌘"], id: \.self) { symbol in
                         KeycapBadge(key: symbol, size: .recording)
                             .opacity(0.6)
                     }
                 } else {
-                    ForEach(Array(displayedTokens.enumerated()), id: \.offset) { _, token in
+                    ForEach(Array(state.displayedTokens.enumerated()), id: \.offset) { _, token in
                         KeycapBadge(key: token, size: .recording, rejected: isError)
                     }
                 }
@@ -211,7 +213,7 @@ struct HotKeyRecorderPopoverView: View {
             .frame(height: Self.keyRowHeight)
             .padding(.horizontal, 14)
 
-            Text(promptText)
+            Text(state.promptText)
                 .font(Font(SettingsMetrics.commandFieldFont))
                 .foregroundStyle(isError ? ThemeColor.kTextNegative.color(for: scheme) : ThemeColor.kTextSubtle.color(for: scheme))
                 .multilineTextAlignment(.center)
@@ -252,7 +254,10 @@ final class HotKeyRecorderField: NSView {
     private var armedForRecording = false
     private var doubleTapDetector = ModifierDoubleTapDetector(maxHoldDuration: 0.45, maxInterval: 0.50)
     private var pendingTapResetWorkItem: DispatchWorkItem?
-    private var popoverState = HotKeyRecorderPopoverState()
+    // Inline clients own the preview and receive the same validation and double-tap state.
+    var inlineState: HotKeyRecorderPopoverState?
+    private var panelState = HotKeyRecorderPopoverState()
+    private var popoverState: HotKeyRecorderPopoverState { inlineState ?? panelState }
     private(set) var popover: NSPopover?
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
@@ -336,7 +341,7 @@ final class HotKeyRecorderField: NSView {
             defer { armedForRecording = false }
             guard window?.makeFirstResponder(self) == true, recording else { return }
             // Present only after AppKit has finished the first-responder transition.
-            showPopover()
+            if inlineState == nil { showPopover() }
         }
     }
 
@@ -552,7 +557,7 @@ final class HotKeyRecorderField: NSView {
             if let anchoredPopover {
                 // Leave the final chord in the fading panel, independent of the next recording.
                 self.anchoredPopover = nil
-                popoverState = HotKeyRecorderPopoverState()
+                panelState = HotKeyRecorderPopoverState()
                 anchoredPopover.dismiss(accepted: built)
             }
             window?.makeFirstResponder(nil)
@@ -567,7 +572,7 @@ final class HotKeyRecorderField: NSView {
         popoverState.rejectedTokens = tokens
         popoverState.errorMessage = message
         onVisualStateChange?(recording, true)
-        if anchoredPopover == nil { toast?.showError(message) }
+        if inlineState == nil, anchoredPopover == nil { toast?.showError(message) }
     }
 
     private static func modifierSymbols(for flags: NSEvent.ModifierFlags) -> [String] {

@@ -26,6 +26,10 @@
 "设计评审.pdf" = "Revue de la maquette.pdf";
 "文稿" = "Documents";
 "桌面" = "Bureau";
-"把这句话整理成待办：周五两点评审，提前发原型" = "Liste les tâches. Revue vendredi à 14 h, envoyer le prototype avant.";
-"提前发送原型" = "Envoyer le prototype à l’avance";
-"周五 14:00 参加评审" = "Participer à la revue vendredi à 14 h";
+"看看周五的日程，帮我安排评审前的准备工作" = "Regarde mon agenda de vendredi et prépare la revue.";
+"周五日程" = "Agenda de vendredi";
+"设计同步会" = "Point design";
+"产品原型评审" = "Revue du prototype";
+"两场会议间隔 3 小时 30 分钟，建议这样安排" = "Vous avez 3 h 30 entre les deux réunions. Voici le programme proposé.";
+"整理同步会反馈，更新原型并发给参会人" = "Intégrer les retours et partager le prototype à jour.";
+"检查演示链接和访问权限，预演关键流程" = "Vérifier les accès et répéter la démonstration.";

@@ -8,17 +8,21 @@ final class OnboardingFlow {
     enum Action { case back, next, launcherHotKey }
     enum Outcome { case stay, openLauncher }
 
+    private(set) var movingForward = true
     private(set) var step: Step = .welcome
     var contentOpacity = 1.0
 
     func handle(_ action: Action) -> Outcome {
         switch action {
         case .back:
-            step = Step(rawValue: step.rawValue - 1) ?? .welcome
+            guard let previous = Step(rawValue: step.rawValue - 1) else { return .stay }
+            movingForward = false
+            step = previous
         case .launcherHotKey:
             return step == .ready ? .openLauncher : .stay
         case .next:
             guard let next = Step(rawValue: step.rawValue + 1) else { return .openLauncher }
+            movingForward = true
             step = next
         }
         return .stay
@@ -121,8 +125,6 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
 
     // Keep System Settings and other apps unobstructed while the user grants access.
     func windowDidResignKey(_ notification: Notification) {
-        // NSPopover can briefly take key status while it attaches to the floating window.
-        if let recorder = window?.firstResponder as? HotKeyRecorderField, recorder.presentingPopover { return }
         entrance.finish()
         if window?.firstResponder is HotKeyRecorderField { window?.makeFirstResponder(nil) }
         window?.level = .normal
@@ -146,6 +148,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     private func navigate(_ action: OnboardingFlow.Action) {
         guard isOpen else { return }
         entrance.finish()
+        (window?.firstResponder as? HotKeyRecorderField)?.cancelRecording()
         switch flow.handle(action) {
         case .stay: break
         case .openLauncher: finish()
@@ -192,11 +195,30 @@ private final class OnboardingWindow: SettingsEditingWindow {
 enum OnboardingLayout {
     static let size = CGSize(width: 1200, height: 680)
     static let leading: CGFloat = 64
+    static let welcomeInset: CGFloat = 2
     static let column: CGFloat = 480
     static let footerHeight: CGFloat = 76
 
     static func top(in height: CGFloat) -> CGFloat {
         max(48, 160 - max(0, size.height - height))
+    }
+}
+
+// Read direction at removal time as well. A page may leave by the same edge it entered.
+struct OnboardingSlide: Transition {
+    let flow: OnboardingFlow
+
+    func offset(_ phase: TransitionPhase) -> CGFloat {
+        let distance: CGFloat = flow.movingForward ? 56 : -56
+        return switch phase {
+        case .willAppear: distance
+        case .identity: 0
+        case .didDisappear: -distance
+        }
+    }
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content.offset(x: offset(phase)).opacity(phase.isIdentity ? 1 : 0)
     }
 }
 
@@ -213,28 +235,29 @@ struct OnboardingView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var pageAnimation: Animation? {
-        reduceMotion ? nil : .timingCurve(0.22, 0.72, 0.24, 1, duration: 0.24)
+        reduceMotion ? nil : .timingCurve(0.22, 0.76, 0.24, 1, duration: 0.34)
     }
 
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .topLeading) {
-                OnboardingHeroStageView(app: app, step: flow.step)
-                    .padding(.bottom, flow.step == .welcome ? 0 : OnboardingLayout.footerHeight + 4)
-                    .animation(pageAnimation, value: flow.step)
-                page
-                    .frame(width: flow.step == .welcome ? 400 : OnboardingLayout.column, alignment: .leading)
-                    .padding(.leading, OnboardingLayout.leading)
-                    .padding(.top, OnboardingLayout.top(in: geo.size.height))
-                    .id(flow.step)
-                    .transition(.opacity)
-                    .animation(pageAnimation, value: flow.step)
+                let step = flow.step
+                ZStack(alignment: .topLeading) {
+                    OnboardingHeroStageView(app: app, step: step, flow: flow)
+                    page(step)
+                        .frame(width: step == .welcome ? 400 : OnboardingLayout.column, alignment: .leading)
+                        .padding(.leading, OnboardingLayout.leading)
+                        .padding(.top, OnboardingLayout.top(in: geo.size.height))
+                }
+                .id(step)
+                .transition(OnboardingSlide(flow: flow))
                 header
                 if flow.step != .welcome {
                     footer.frame(maxHeight: .infinity, alignment: .bottom)
                         .transition(.opacity)
                 }
             }
+            .animation(pageAnimation, value: flow.step)
         }
         .opacity(reviewingBackup ? 0 : flow.contentOpacity)
         .allowsHitTesting(flow.contentOpacity == 1)
@@ -245,12 +268,12 @@ struct OnboardingView: View {
         .solidWindowBackground(in: DSRadius.shape(Self.radius))
     }
 
-    @ViewBuilder private var page: some View {
-        switch flow.step {
+    @ViewBuilder private func page(_ step: OnboardingFlow.Step) -> some View {
+        switch step {
         case .welcome:
             OnboardingWelcome {
                 HStack(spacing: 12) {
-                    next
+                    next(for: step)
                     BackupImportButton(app: app, listMaxHeight: Self.importListMaxHeight,
                                        reviewing: $reviewingBackup, onImported: completesOnImport ? close : nil) { beginImport in
                         OnboardingAction(title: L10n.text("导入配置", table: .onboarding), action: beginImport)
@@ -289,7 +312,7 @@ struct OnboardingView: View {
             .help(L10n.text("上一步", table: .onboarding))
             .accessibilityIdentifier("onboarding-back")
             Spacer()
-            next
+            next(for: flow.step)
         }
         .padding(.horizontal, 20)
         .frame(height: OnboardingLayout.footerHeight)
@@ -309,15 +332,15 @@ struct OnboardingView: View {
         }
     }
 
-    private var next: some View {
-        OnboardingAction(title: primaryTitle, prominent: flow.step == .welcome, showsReturn: true) {
+    private func next(for step: OnboardingFlow.Step) -> some View {
+        OnboardingAction(title: primaryTitle(for: step), prominent: step == .welcome, showsReturn: true) {
             navigate(.next)
         }
         .accessibilityIdentifier("onboarding-next")
     }
 
-    private var primaryTitle: String {
-        switch flow.step {
+    private func primaryTitle(for step: OnboardingFlow.Step) -> String {
+        switch step {
         case .welcome: L10n.text("开始配置", table: .onboarding)
         case .ready: L10n.text("开启 Asky", table: .onboarding)
         default: L10n.text("下一步", table: .onboarding)
@@ -325,33 +348,26 @@ struct OnboardingView: View {
     }
 
     private var shortcut: some View {
-        let status = app.shortcutCoordinator.status(for: .launcher)
-        return VStack(alignment: .leading, spacing: 24) {
+        VStack(alignment: .leading, spacing: 0) {
             OnboardingTitle(title: L10n.text("设置呼出快捷键", table: .onboarding),
                             detail: L10n.text("请设置你喜欢的启动台触发快捷键，让这一切悄然开始。如果你愿意的话，还可以设置 Asky 在登录后自动启动，无需每次手动启动", table: .onboarding))
             OnboardingShortcutRecorder(app: app)
-                .help(L10n.text("如要使用 ⌘ Space，请先在系统设置中停用 Spotlight 快捷键", table: .onboarding))
-            if !status.isEmpty, status != L10n.text("已注册") {
-                DSFeedback(message: status)
-            }
+                .padding(.top, 24)
             LaunchAtLoginRow(app: app)
                 .font(.system(size: 16, weight: .medium))
                 .padding(.horizontal, 21)
                 .frame(height: 66)
                 .onboardingCard()
-                .padding(.top, status.isEmpty || status == L10n.text("已注册") ? 24 : 0)
         }
     }
 }
 
 struct OnboardingGlass<Shape: InsettableShape>: View {
     let shape: Shape
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Color.clear
             .nativeGlassBackground(in: shape, clear: false, scope: .control, fallbackBorderWidth: 0.75)
-            .shadow(color: .black.opacity(scheme == .dark ? 0.28 : 0.12), radius: 3, y: 2)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }

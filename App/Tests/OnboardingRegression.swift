@@ -124,8 +124,10 @@ extension SettingsInteractionRegression {
                     }
                     let suffix = glass ? "" : "-off"
                     try await onboardingCapture(root, "onboarding-step\(step.rawValue + 1)-\(style)\(suffix)@2x", step: step)
+                    if glass && step == .shortcut { try await checkInlineRecorder(app, root, style) }
                     if glass && !layoutOnly {
                         try await checkTransparentScene(step, app: app, style: style)
+                        if step == .shortcut && style == "light" { try await checkScenePlayback(app) }
                         if step == .welcome { try await checkOpening(window, flow: controller.flow, style: style) }
                     }
                     if step == .permissions {
@@ -175,6 +177,81 @@ extension SettingsInteractionRegression {
         }
         guard NSImage(named: "OnboardingAmbience") != nil else { throw Failure("Missing ambience") }
         print("PASS three destinations and provider states")
+    }
+
+    private static func checkInlineRecorder(_ app: AppModel, _ root: NSView, _ style: String) async throws {
+        let initial = app.preferences.launcherHotKey
+        let handler = app.onHotKeyChange
+        defer { app.onHotKeyChange = handler }
+        app.onHotKeyChange = { _, _ in false }
+        let login = try onboardingFrame("settings-launch-at-login", root)
+        guard let window = root.window, let field = views(HotKeyRecorderField.self, root).first,
+              let state = field.inlineState, field.accessibilityPerformPress(), window.firstResponder === field
+        else { throw Failure("Missing inline recorder") }
+        func send(_ code: UInt16, _ flags: NSEvent.ModifierFlags = [], _ type: NSEvent.EventType = .keyDown) {
+            window.sendEvent(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!)
+        }
+        send(58, [.option, .control], .flagsChanged)
+        try await pause(220)
+        guard field.recording, state.displayedTokens == ["⌃", "⌥"], !state.promptText.isEmpty,
+              field.popover == nil, field.anchoredPopover == nil, (window.childWindows ?? []).isEmpty,
+              try onboardingFrame("settings-launch-at-login", root) == login
+        else { throw Failure("Inline modifiers, stable layout or no popovers") }
+        try await onboardingCapture(root, "onboarding-recording-\(style)@2x")
+        send(0)
+        guard state.errorMessage != nil, field.recording else { throw Failure("Plain letter accepted") }
+        send(111, [.option, .control])
+        try await pause(180)
+        guard field.recording, field.rejectedMessage != nil, state.errorMessage == field.rejectedMessage,
+              state.displayedTokens.last == "F12", field.popover == nil, field.anchoredPopover == nil,
+              app.preferences.launcherHotKey == initial else { throw Failure("Inline conflict") }
+        try await onboardingCapture(root, "onboarding-conflict-\(style)@2x")
+        send(53)
+        guard !field.recording, state.errorMessage == nil, app.preferences.launcherHotKey == initial
+        else { throw Failure("Escape did not cancel recording") }
+        print("PASS inline modifiers, conflict, Esc and zero popovers " + style)
+    }
+
+    private static func checkScenePlayback(_ app: AppModel) async throws {
+        let frame = NSRect(origin: .zero, size: OnboardingLayout.size)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let scene = OnboardingScene(app: app, step: .shortcut, playing: true)
+        let host = NSHostingView(rootView: scene.frame(width: DSLauncherSizing.width))
+        host.sizingOptions = [.intrinsicContentSize]
+        window.contentView = host
+        host.frame = frame
+        host.layoutSubtreeIfNeeded()
+        try await pause(90)
+        let initial = host.intrinsicContentSize
+        guard let field = views(CompletionTextField.self, host).first, field.stringValue.isEmpty,
+              initial.height == DSLauncherSizing.expanded else { throw Failure("Initial search layout \(initial)") }
+        let target = L10n.text("搜索", table: .onboarding)
+        try await wait("Search typing") { !field.stringValue.isEmpty }
+        guard target.hasPrefix(field.stringValue), host.intrinsicContentSize == initial else { throw Failure("Typing collapsed") }
+        try await wait("Search results") { field.stringValue == target }
+        try await pause(450)
+        guard field.window === window, host.intrinsicContentSize == initial else { throw Failure("Search shell changed") }
+
+        let chat = OnboardingConversation()
+        let playback = Task { try await chat.stream() }
+        defer { playback.cancel() }
+        try await wait("Streaming") { chat.isGenerating }
+        let first = chat.items.last!
+        try await pause(250)
+        guard chat.items.last?.id == first.id, chat.items.last?.text.hasPrefix(first.text) == true,
+              chat.items.last!.text.count > first.text.count,
+              chat.schedule.resultCard?.kind == .calendarSchedule, chat.schedule.resultCard?.rows.count == 2
+        else { throw Failure("Streaming reply or schedule") }
+        playback.cancel()
+        _ = await playback.result
+        let paused = chat.items
+        try await pause(110)
+        guard chat.items == paused else { throw Failure("Cancelled scene kept playing") }
+        print("PASS fixed-height Launcher search, native calendar card, continuous and cancellable stream")
     }
 
     private static func checkNavigationKeys(_ window: NSWindow, flow: OnboardingFlow) throws {
@@ -302,7 +379,7 @@ extension SettingsInteractionRegression {
         }
         if step == .welcome {
             let secondary = try onboardingFrame("onboarding-import", root)
-            guard secondary.height == 44, abs(secondary.minX - next.maxX - 12) <= 1,
+            guard next.minX == 66, secondary.height == 44, abs(secondary.minX - next.maxX - 12) <= 1,
                   secondary.maxX <= 545 else { throw Failure("Welcome actions \(secondary) / \(next)") }
         } else {
             let back = try onboardingFrame("onboarding-back", root)

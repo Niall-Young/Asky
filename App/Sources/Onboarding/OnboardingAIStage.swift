@@ -7,25 +7,25 @@ import ToolService
 struct OnboardingAIStage: View {
     let playing: Bool
     @State private var conversation = OnboardingConversation()
+    @State private var started = false
 
     var body: some View {
         AgentView(model: conversation)
-            .frame(height: WindowMetrics.agentInitialSize.height)
+            // Let the native transcript follow the reply before it reaches the stage fade.
+            .frame(height: 546)
             .onboardingPreviewWindow()
             .task(id: playing) {
-                guard playing else { conversation.displayReply(); return }
                 do {
-                    while !Task.isCancelled {
-                        try await Task.sleep(for: .seconds(3))
-                        conversation.items = [conversation.prompt]
-                        try await Task.sleep(for: .milliseconds(450))
-                        let reply = conversation.reply
-                        for end in stride(from: 1, to: reply.count, by: 2) {
-                            conversation.displayReply(length: end)
-                            try await Task.sleep(for: .milliseconds(85))
-                        }
+                    // Let AppKit report window activity before settling the static preview.
+                    if !playing {
+                        guard !started else { return }
+                        try await Task.sleep(for: .milliseconds(150))
                         conversation.displayReply()
+                        return
                     }
+                    started = true
+                    try await Task.sleep(for: .milliseconds(640))
+                    try await conversation.stream()
                 } catch { return }
             }
     }
@@ -34,12 +34,23 @@ struct OnboardingAIStage: View {
 /// Presentation-only state for the production chat window. No AgentModel,
 /// network, credentials, history, file access or action handlers.
 @MainActor @Observable
-private final class OnboardingConversation: AgentWindowState {
+final class OnboardingConversation: AgentWindowState {
     let prompt = ChatItem(id: "prompt", kind: .user,
-                          text: L10n.text("把这句话整理成待办：周五两点评审，提前发原型", table: .onboarding))
-    let reply = [L10n.text("提前发送原型", table: .onboarding),
-                 L10n.text("周五 14:00 参加评审", table: .onboarding)].enumerated()
-        .map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n")
+                          text: L10n.text("看看周五的日程，帮我安排评审前的准备工作", table: .onboarding))
+    let schedule = ChatItem(id: "schedule", kind: .tool(.completed), text: "",
+        toolName: "calendar_search_events",
+        resultCard: ToolResultCard(id: "friday", kind: .calendarSchedule, source: .calendar,
+            categoryTitle: L10n.text("周五日程", table: .onboarding), headline: "",
+            rows: [
+                .init(id: "sync", title: L10n.text("设计同步会", table: .onboarding), trailing: "10:00–10:30"),
+                .init(id: "review", title: L10n.text("产品原型评审", table: .onboarding), trailing: "14:00–15:00")
+            ]))
+    private let paragraphs = [
+        L10n.text("两场会议间隔 3 小时 30 分钟，建议这样安排", table: .onboarding),
+        L10n.text("整理同步会反馈，更新原型并发给参会人", table: .onboarding),
+        L10n.text("检查演示链接和访问权限，预演关键流程", table: .onboarding)
+    ]
+    private let markers = ["", "\n\n• **10:30**  ", "\n\n• **13:30**  "]
     var items: [ChatItem] = []
     var isRunning: Bool { isGenerating }
     var isGenerating: Bool { items.last?.isStreaming == true }
@@ -62,11 +73,31 @@ private final class OnboardingConversation: AgentWindowState {
     var pendingTextInsertions: [ComposerPlainTextInsertion] = []
     var capabilityTags: [MessageCapabilityTag] = []
 
-    init() { displayReply() }
+    init() { items = [prompt, schedule] }
 
-    func displayReply(length: Int? = nil) {
-        items = [prompt, ChatItem(id: "reply", kind: .assistant,
-                                  text: String(reply.prefix(length ?? reply.count)), isStreaming: length != nil)]
+    func stream() async throws {
+        // Keep one message ID and resume in place after the window becomes active.
+        // A completed turn stays readable until the user leaves this step.
+        if items.last?.kind == .assistant && !isGenerating { return }
+        let sent = isGenerating ? items.last?.text.count ?? 0 : 0
+        var prefix = ""
+        for (marker, paragraph) in zip(markers, paragraphs) {
+            prefix += marker
+            if !marker.isEmpty { try await Task.sleep(for: .milliseconds(180)) }
+            for letter in paragraph {
+                prefix.append(letter)
+                guard prefix.count > sent else { continue }
+                try Task.checkCancellation()
+                displayReply(prefix)
+                try await Task.sleep(for: .milliseconds(letter.isASCII ? 24 : 48))
+            }
+        }
+        displayReply()
+    }
+
+    func displayReply(_ partial: String? = nil) {
+        let text = partial ?? zip(markers, paragraphs).map { $0 + $1 }.joined()
+        items = [prompt, schedule, ChatItem(id: "reply", kind: .assistant, text: text, isStreaming: partial != nil)]
     }
 
     func modelChoices(in catalog: ModelProfileCatalog) -> [ModelProfile] { [] }

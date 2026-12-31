@@ -189,7 +189,8 @@ struct OnboardingLaunchArt: View {
         }
         guard !glyphs.isEmpty else { return nil }
         field = glyphs
-        landing = CGPoint(x: window.minX - screen.midX + OnboardingLayout.leading + OnboardingMark.size / 2,
+        landing = CGPoint(x: window.minX - screen.midX + OnboardingLayout.leading
+                          + OnboardingLayout.welcomeInset + OnboardingMark.size / 2,
                           y: screen.midY - window.maxY + OnboardingLayout.top(in: window.height) + OnboardingMark.size / 2)
     }
 

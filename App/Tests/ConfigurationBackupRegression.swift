@@ -206,11 +206,16 @@ enum ConfigurationBackupRegression {
         let flow = OnboardingFlow()
         try require(flow.step == .welcome && flow.handle(.back) == .stay && flow.step == .welcome,
                     "Back must stay on the first step")
+        let slide = OnboardingSlide(flow: flow)
         for step in [OnboardingFlow.Step.shortcut, .permissions, .ai, .ready] {
             let previous = flow.step
             try require(flow.handle(.launcherHotKey) == .stay, "Only the final step handles the launcher shortcut")
             try require(flow.handle(.next) == .stay && flow.step == step, "Wrong next step")
+            try require(slide.offset(.willAppear) > 0 && slide.offset(.didDisappear) < 0 && slide.offset(.identity) == 0,
+                        "Forward must enter from the right and leave on the left")
             try require(flow.handle(.back) == .stay && flow.step == previous, "Wrong previous step")
+            try require(slide.offset(.willAppear) < 0 && slide.offset(.didDisappear) > 0 && slide.offset(.identity) == 0,
+                        "Back must reverse both sliding layers")
             try require(flow.handle(.next) == .stay && flow.step == step,
                         "Continue should advance without requiring setup")
         }
@@ -248,13 +253,13 @@ enum ConfigurationBackupRegression {
             throw NSError(domain: "Onboarding mark", code: 1)
         }
         try require(bounds.size == CGSize(width: 1200, height: 680) && landed.radius == 24
-                    && art.landing.x + visible.midX - window.minX == 100
+                    && art.landing.x + visible.midX - window.minX == 102
                     && window.maxY - visible.midY + art.landing.y == 196,
                     "The particle mark must land on the welcome logo without jumping")
         try require(expanding.markScale > 1 && expanding.background == 1 && expanding.content == 0
                     && gathered.compression < 1 && landed.solid == 1,
                     "Gather the mark before expanding the aperture and fading in the welcome page")
-        print("PASS particle intake, compression, expansion and landing (100,196) 1200x680 radius 24")
+        print("PASS particle intake, compression, expansion and landing (102,196) 1200x680 radius 24")
 
         let host = NSHostingView(rootView: ConfigurationImportConfirmDialog(
             preview: preview, mode: .constant(.replace), selection: .constant(preview.backup.availableSections),
@@ -360,9 +365,10 @@ enum ConfigurationBackupRegression {
                                           windowNumber: window.windowNumber, context: nil, eventNumber: 1,
                                           clickCount: 1, pressure: 1)!
             window.sendEvent(click)
-            try require(recorder.recording && window.firstResponder === recorder && recorder.popover != nil
+            try require(recorder.recording && window.firstResponder === recorder && recorder.popover == nil
+                        && recorder.anchoredPopover == nil && recorder.inlineState != nil && (window.childWindows ?? []).isEmpty
                         && content.subviews.count == baseCount,
-                        "The first mouse-down must start recording and prepare the native popover synchronously")
+                        "The first mouse-down must start recording inline without a popover")
             let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: code == kVK_Escape ? [] : [.control, .option],
                                        timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "",
                                        charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(code))!
@@ -377,6 +383,20 @@ enum ConfigurationBackupRegression {
         let saved = try AppModel(root: root).preferences.launcherHotKey
         try require(saved.code == UInt32(kVK_F12) && saved.modifiers == UInt32(controlKey | optionKey),
                     "The recorded launcher shortcut must survive reopening")
+        guard let field = content.hitTest(NSPoint(x: 99, y: frame.height - 310)) as? HotKeyRecorderField,
+              field.accessibilityPerformPress() else { throw NSError(domain: "Inline recorder", code: 1) }
+        for (index, flags) in [NSEvent.ModifierFlags.option, [], .option, []].enumerated() {
+            let event = NSEvent.keyEvent(with: .flagsChanged, location: .zero, modifierFlags: flags,
+                timestamp: 2 + Double(index) * 0.08, windowNumber: window.windowNumber, context: nil,
+                characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(kVK_Option))!
+            window.sendEvent(event)
+            if index == 1 {
+                try require(field.inlineState?.displayedTokens == ["⌥"] && field.recording, "Pending second tap")
+            }
+        }
+        try require(!field.recording && app.preferences.launcherHotKey.isDoubleTapModifier
+                    && field.popover == nil && field.anchoredPopover == nil, "Inline modifier double tap")
+        print("PASS inline shortcut, conflict, cancellation, persistence and double tap")
     }
 
     private static func run() async throws {
