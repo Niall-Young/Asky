@@ -1482,7 +1482,7 @@
 "截图取字" = "OCR de capture";
 "贴图" = "Épingler l'image";
 "从剪贴板贴图" = "Épingler depuis le presse-papiers";
-"剪贴板中没有可用的图片" = "Aucune image disponible dans le presse-papiers";
+"当前剪贴板中没有可用图片" = "Aucune image disponible dans le presse-papiers";
 "截图问 AI" = "Capturer pour demander à l'IA";
 "10 秒" = "10 secondes";
 "3 秒" = "3 secondes";

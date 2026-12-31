@@ -28,7 +28,7 @@ final class ScreenshotCoordinator {
     let app: AppModel
     let agentWindow: AgentWindowController
     private let clipboard: ClipboardMonitor
-    let pinPasteboard: NSPasteboard
+    private let pinPasteboard: NSPasteboard
     private let hideLauncher: () -> Void
     var agentSelection: AgentCaptureSelection?
     var screenBusy: Bool {
@@ -210,6 +210,7 @@ final class ScreenshotCoordinator {
             return
         }
 
+        let pinRequest = command == .pinFromClipboard ? ClipboardPinImage(from: pinPasteboard) : nil
         let capturedTargetApp = command == .askAI ? resolveTargetExternalApp?(preferredExternalPID) : nil
 
         cancelPendingLaunch()
@@ -223,7 +224,7 @@ final class ScreenshotCoordinator {
                     self.pendingLaunchCommand = nil
                 }
             }
-            if afterHidingLauncher {
+            if afterHidingLauncher && pinRequest == nil {
                 try? await Task.sleep(for: .milliseconds(160))
             }
             guard !Task.isCancelled, self.overlayLaunchGeneration == generation else { return .cancelled }
@@ -242,7 +243,8 @@ final class ScreenshotCoordinator {
             case .ocr:
                 await self.startSelectionOverlay(mode: .ocrOnly, generation: generation)
             case .pinFromClipboard:
-                return await self.pinClipboardImage()
+                guard let pinRequest else { return .cancelled }
+                return await self.pinClipboardImage(pinRequest)
             case .pin:
                 await self.startSelectionOverlay(mode: .pinOnly, generation: generation)
             case .fullScreen:

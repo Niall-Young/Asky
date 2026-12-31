@@ -29,7 +29,8 @@ enum PinFromClipboardRegression {
         let agent = AgentWindowController(model: AgentModel(app: app), presentation: WindowPresentation())
         var panels: [OffscreenPin] = []
         let coordinator = ScreenshotCoordinator(
-            app: app, agentWindow: agent, pinPasteboard: board,
+            app: app, agentWindow: agent, clipboard: ClipboardMonitor(app: app, pasteboard: board),
+            pinPasteboard: board,
             checkScreenRecordingPermission: { fatalError("Clipboard pins must not request screen recording") },
             makePinPanel: { rect in
                 let panel = OffscreenPin(contentRect: rect)
@@ -42,7 +43,8 @@ enum PinFromClipboardRegression {
         board.setString("no image", forType: .string)
         _ = await coordinator.executeFromRoute(.pinFromClipboard)
         precondition(panels.isEmpty && !WindowRoomHUD.shared.isVisible)
-        precondition(WindowRoomHUD.shared.current == StatusToast(message: L10n.text("剪贴板中没有可用的图片"), kind: .warning))
+        precondition(WindowRoomHUD.shared.current == StatusToast(message: L10n.text("当前剪贴板中没有可用图片"), kind: .warning))
+        print("Empty clipboard HUD: \(WindowRoomHUD.shared.current?.message ?? "")")
         WindowRoomHUD.shared.dismiss()
 
         let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 320, pixelsHigh: 200,
@@ -106,9 +108,29 @@ enum PinFromClipboardRegression {
         _ = await pending?.value
         precondition(panels.count == 3 && panels.allSatisfy { $0.presentations == 1 && !$0.isVisible })
         precondition(board.changeCount == revision && board.string(forType: .string) == "preserve")
+        // A history copy writes PNG/TIFF plus a restore marker. Simulate another app
+        // replacing that copy immediately when Launcher returns focus.
+        let prepared = await ClipboardAccess.prepareImage(image)
+        precondition(prepared?.write(to: board) == true)
+        let launcher = LauncherModel(app: app, searchProviders: [])
+        launcher.query = "pinfixture"
+        launcher.onExecuteScreenshot = { command, hidden, pid in
+            coordinator.execute(command, afterHidingLauncher: hidden, preferredExternalPID: pid)
+        }
+        launcher.onHide = {
+            board.clearContents()
+            board.setString("new owner", forType: .string)
+        }
+        launcher.executeSearchCommand(launcher.results.first { $0.target.identifier == ScreenshotCommand.pinFromClipboard.rawValue }!)
+        for _ in 0..<200 {
+            if !coordinator.screenBusy { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        precondition(!coordinator.screenBusy && panels.count == 4 && panels.last?.presentations == 1)
+        precondition(board.string(forType: .string) == "new owner" && WindowRoomHUD.shared.current == nil)
         precondition(!controller.isActionsMenuPresented && !NSApp.windows.contains(where: \.isVisible))
         precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
-        print("PASS command, alias, shortcut, empty HUD, bitmap, file, image-plus menu and selected history image. isActive=false Keychain.systemOperationCount=0")
+        print("PASS command, alias, shortcut, empty HUD, bitmap, file, image-plus menu, history restore and Launcher focus race. isActive=false Keychain.systemOperationCount=0")
     }
 
     static func verifyCommand(_ app: AppModel) {

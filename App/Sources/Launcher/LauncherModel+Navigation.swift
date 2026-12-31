@@ -756,8 +756,14 @@ extension LauncherModel {
         }
         if let screenshotCommand = ScreenshotCommand(rawValue: r.target.identifier) {
             let externalPID = behindLauncherExternalPID
-            onHide()
-            onExecuteScreenshot?(screenshotCommand, true, externalPID)
+            // Snapshot the pasteboard before focus returns to the source app. The pin itself is asynchronous.
+            if screenshotCommand == .pinFromClipboard {
+                onExecuteScreenshot?(screenshotCommand, false, externalPID)
+                onHide()
+            } else {
+                onHide()
+                onExecuteScreenshot?(screenshotCommand, true, externalPID)
+            }
             return
         }
         if r.target.identifier == "windowPreviousDisplay" || r.target.identifier == "windowNextDisplay" {

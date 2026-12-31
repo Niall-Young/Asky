@@ -1482,7 +1482,7 @@
 "截图取字" = "OCR de captura";
 "贴图" = "Fixar imagem";
 "从剪贴板贴图" = "Fixar da área de transferência";
-"剪贴板中没有可用的图片" = "Nenhuma imagem disponível na área de transferência";
+"当前剪贴板中没有可用图片" = "Nenhuma imagem disponível na área de transferência";
 "截图问 AI" = "Capturar para perguntar à IA";
 "10 秒" = "10 segundos";
 "3 秒" = "3 segundos";
