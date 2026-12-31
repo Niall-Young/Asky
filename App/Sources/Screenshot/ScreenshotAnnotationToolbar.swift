@@ -32,7 +32,7 @@ extension ScreenshotAnnotationTool {
         case .stepNumber: ("numbers-09-sort-ascending", L10n.text("步骤序号"), "N")
         case .mosaic: ("mosaic", L10n.text("马赛克"), "M")
         case .spotlight: ("focus", L10n.text("聚光灯"), "S")
-        case .magnifier: ("image-upscale", L10n.text("放大镜"), "G")
+        case .magnifier: ("search-3", L10n.text("放大镜"), "G")
         }
     }
 
@@ -216,7 +216,7 @@ struct ScreenshotAnnotationToolbar: View {
             ScreenshotToolbarIconButton(symbol: LauncherFunctionIcon.Kind.screenshotOCR.symbol, tooltip: L10n.text("提取文字"), selected: isOCRActive, action: onOCR)
             ScreenshotToolbarIconButton(symbol: "pin", tooltip: L10n.text("贴图置顶"), shortcut: "P", action: onPin)
             if let onScroll {
-                ScreenshotToolbarIconButton(symbol: "scroll-capture", tooltip: L10n.text("滚动截长图"), action: onScroll)
+                ScreenshotToolbarIconButton(symbol: ScreenshotScrollState.symbol, tooltip: L10n.text("滚动截长图"), action: onScroll)
             }
             ScreenshotToolbarIconButton(symbol: "sparkles", tooltip: L10n.text("问 Asky"), action: onAskAI)
 

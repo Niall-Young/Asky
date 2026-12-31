@@ -26,10 +26,17 @@ private enum ScreenshotAnnotationRegression {
         let symbols: [ScreenshotAnnotationTool: String] = [
             .pen: "screenshot-pencil", .highlighter: "mark-pen", .text: "text-2",
             .stepNumber: "numbers-09-sort-ascending", .mosaic: "mosaic",
-            .spotlight: "focus", .magnifier: "image-upscale",
+            .spotlight: "focus", .magnifier: "search-3",
         ]
         for (tool, name) in symbols {
             precondition(tool.symbol == name && MingCute.image(name).isValid)
+        }
+        precondition(ScreenshotAnnotationTool.magnifier.shortcut == "G")
+        precondition(ScreenshotScrollState.symbol == "arrows-down")
+        for (key, asset) in [("search-3", "MingCute-search_3"), ("arrows-down", "MingCute-arrows_down")] {
+            let image = MingCute.image(key, size: ScreenshotBarMetrics.toolbar.icon)
+            precondition(MingCute.assets[key] == asset && image.isTemplate && image.isValid)
+            precondition(image.size == NSSize(width: 18, height: 18))
         }
         precondition(ScreenshotAnnotationTool.pen.shortcut == "B")
         precondition(ScreenshotAnnotationTool.allCases.allSatisfy { $0.shortcut != "P" })

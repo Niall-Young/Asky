@@ -20,6 +20,8 @@ enum ScreenshotScrollOutcome {
 @MainActor
 @Observable
 final class ScreenshotScrollState {
+    static let symbol = "arrows-down"
+
     enum Phase: Equatable, CaseIterable {
         case starting
         case capturing
@@ -863,7 +865,7 @@ struct ScreenshotScrollPreviewView: View {
                                 )
                         } else {
                             VStack(spacing: 6) {
-                                Image(mingCute: "scroll-capture", size: 22)
+                                Image(mingCute: ScreenshotScrollState.symbol, size: 22)
                                     .foregroundStyle(DSColor.Icon.secondary)
                                 DSLabel(L10n.text("向下滚动以开始拼接"))
                                     .dsTextStyle(.caption, color: DSColor.Text.secondary, alignment: .center)
