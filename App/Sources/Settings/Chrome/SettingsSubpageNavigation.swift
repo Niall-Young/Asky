@@ -301,6 +301,7 @@ struct SettingsPageIconAction {
     var isLoading = false
     var isDisabled = false
     var menu: SettingsListMenu?
+    var followsSearch = false
     var selected = false
     let action: () -> Void
 }
@@ -363,27 +364,30 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
             .overlay(alignment: .top) {
                 HStack(spacing: 0) {
                     headerSlot
-                    if let iconAction {
-                        Group {
-                            if let menu = iconAction.menu {
-                                headerButton(iconAction).settingsListAnchor(menu, open: iconAction.action)
-                            } else {
-                                headerButton(iconAction)
-                            }
-                        }
-                            .dsActionProbe(iconAction.identifier, action: iconAction.action)
-                            .disabled(iconAction.isDisabled || iconAction.isLoading)
-                            .help(iconAction.title)
-                            .accessibilityLabel(iconAction.title)
-                            .accessibilityIdentifier(iconAction.identifier)
-                    }
-                    if let search {
-                        search.padding(.leading, iconAction == nil ? 0 : 8)
+                    HStack(spacing: DSSpacing.sm) {
+                        if let iconAction, !iconAction.followsSearch { headerAction(iconAction) }
+                        if let search { search }
+                        if let iconAction, iconAction.followsSearch { headerAction(iconAction) }
                     }
                     SettingsTitlebarDragArea().frame(width: SettingsMetrics.headerEdgeInset)
                 }
                 .frame(height: SettingsPageLayout.headerHeight)
             }
+    }
+
+    private func headerAction(_ item: SettingsPageIconAction) -> some View {
+        Group {
+            if let menu = item.menu {
+                headerButton(item).settingsListAnchor(menu, open: item.action)
+            } else {
+                headerButton(item)
+            }
+        }
+        .dsActionProbe(item.identifier, action: item.action)
+        .disabled(item.isDisabled || item.isLoading)
+        .help(item.title)
+        .accessibilityLabel(item.title)
+        .accessibilityIdentifier(item.identifier)
     }
 
     private func headerButton(_ item: SettingsPageIconAction) -> some View {

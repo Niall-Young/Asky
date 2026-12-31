@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RecommendedShortcutsBanner: View {
     let app: AppModel
+    let onApplied: () -> Void
     @State private var pending: RecommendedShortcuts?
 
     var body: some View {
@@ -51,7 +52,9 @@ struct RecommendedShortcutsBanner: View {
         #endif
         switch app.shortcutCoordinator.applyRecommendedShortcuts(confirming: plan) {
         case .confirm(let changes): pending = changes
-        case .applied: app.settingsToast.showSuccess(L10n.text("已应用推荐快捷键"))
+        case .applied:
+            app.settingsToast.showSuccess(L10n.text("已应用推荐快捷键"))
+            onApplied()
         case .rejected(let message): app.settingsToast.showError(message)
         }
     }

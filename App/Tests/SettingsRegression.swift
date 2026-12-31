@@ -2851,7 +2851,8 @@ enum SettingsRegression {
                     let sorted = recorders.map { $0.convert($0.bounds, to: host) }.sorted {
                         host.isFlipped ? $0.minY < $1.minY : $0.minY > $1.minY
                     }
-                    let firstCenter = contentTop + 66 + SettingsMetrics.sectionSpacing + DSSizing.commandRow / 2
+                    let bannerSpace: CGFloat = app.shortcutBannerDismissed ? 0 : 66 + SettingsMetrics.sectionSpacing
+                    let firstCenter = contentTop + bannerSpace + DSSizing.commandRow / 2
                     let center = host.isFlipped ? sorted[0].midY : host.bounds.height - sorted[0].midY
                     precondition(abs(center - firstCenter) <= 1)
                     let edge = size.width - DSSpacing.lg - DSSpacing.cardRowHorizontalPadding
@@ -5722,9 +5723,11 @@ enum SettingsRegression {
             }
         }
         func checkSearch(_ id: String, prompt: String) async throws {
+            let trailingAction = id == "shortcut-search" ? SettingsMetrics.controlHeight + DSSpacing.sm : 0
+            let right = content.bounds.width - SettingsMetrics.headerEdgeInset - trailingAction
             try await waitForSearch("search button \(id)") {
                 guard let button = searchButton, button.id == id else { return false }
-                return abs(content.bounds.width - button.frame.maxX - SettingsMetrics.headerEdgeInset) <= 1 && field(prompt) == nil
+                return abs(right - button.frame.maxX) <= 1 && field(prompt) == nil
             }
             guard let button = searchButton, button.id == id else { preconditionFailure("Missing search button \(id)") }
             precondition(button.frame.size == NSSize(width: 32, height: 32)
@@ -5734,7 +5737,7 @@ enum SettingsRegression {
                 button.expand()
                 try await waitForSearch("expanded search \(id)") {
                     guard let local = field(prompt), local.currentEditor() != nil else { return false }
-                    return local.convert(local.bounds, to: content).maxX <= content.bounds.width - SettingsMetrics.headerEdgeInset
+                    return local.convert(local.bounds, to: content).maxX <= right
                 }
             }
             func waitForCollapse() async throws {
@@ -5742,12 +5745,11 @@ enum SettingsRegression {
                 // final frame so a late geometry update cannot be attributed to the next tab.
                 try await waitForSearch("collapsed search \(id)") {
                     guard let trigger = searchButton, trigger.id == id else { return false }
-                    return field(prompt) == nil && abs(content.bounds.width - trigger.frame.maxX - SettingsMetrics.headerEdgeInset) < 0.01
+                    return field(prompt) == nil && abs(right - trigger.frame.maxX) < 0.01
                 }
             }
             try await openSearch()
             if id == "shortcut-search" || id == "command-search" {
-                let right = content.bounds.width - SettingsMetrics.headerEdgeInset
                 let collapsed = CGRect(x: right - 32, y: 12, width: 32, height: 32)
                 let expanded = CGRect(x: right - SettingsMetrics.searchFieldWidth, y: 12,
                                       width: SettingsMetrics.searchFieldWidth, height: 32)
@@ -5763,7 +5765,7 @@ enum SettingsRegression {
             let sidebarRect = sidebar.convert(sidebar.bounds, to: content)
             let sidebarY = content.isFlipped ? sidebarRect.midY : content.bounds.height - sidebarRect.midY
             let localY = content.isFlipped ? rect.midY : content.bounds.height - rect.midY
-            precondition(rect.width >= width && rect.minX > SettingsMetrics.sidebarWidth && rect.maxX <= content.bounds.width - SettingsMetrics.headerEdgeInset,
+            precondition(rect.width >= width && rect.minX > SettingsMetrics.sidebarWidth && rect.maxX <= right,
                          "Clipped search prompt \(prompt) at \(rect), required \(width)")
             let sidebarCenter = SettingsMetrics.headerHeight + SettingsMetrics.controlHeight / 2
             precondition(abs(sidebarY - sidebarCenter) <= 1 && abs(localY - SettingsPageLayout.headerHeight / 2) <= 1,

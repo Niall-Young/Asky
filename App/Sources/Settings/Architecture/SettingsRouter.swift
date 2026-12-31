@@ -54,7 +54,7 @@ final class SettingsRouter {
     var focusSearchNonce: UInt64 = 0
 
     #if DEBUG
-    // Keep a simulated success hidden until leaving this page or editing a recommended binding.
+    // Keep a simulated success hidden until leaving this page or starting another preview.
     enum ShortcutBannerPreview { case off, active, completed }
     var shortcutBannerPreview: ShortcutBannerPreview = .off
 

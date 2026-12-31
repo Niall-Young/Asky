@@ -1,6 +1,7 @@
 import AppKit
 import LocalStore
 import SwiftUI
+import ToolService
 
 extension LocalShortcutsRegression {
     static func checkRecommendedShortcuts() async throws {
@@ -12,10 +13,10 @@ extension LocalShortcutsRegression {
         let coordinator = app.shortcutCoordinator
         precondition(app.keychain.isIsolated)
         let initial = app.preferences
-        precondition(initial == SettingsPreferences())
+        precondition(initial == SettingsPreferences() && !app.shortcutBannerDismissed)
         precondition(HotKeyManager.bindings(in: initial) == [.global(.launcher): GlobalHotKeySlot.launcher.defaultShortcut])
         let reopened = try AppModel(root: fresh)
-        precondition(reopened.preferences == initial)
+        precondition(reopened.preferences == initial && !reopened.shortcutBannerDismissed)
         let plan = RecommendedShortcuts(in: initial)
         precondition(plan.changes.count == 5 && !plan.isApplied && !plan.needsConfirmation)
         precondition(Set(plan.changes.map { $0.recommended.label }) == ["⌃⇧ W", "⌃⇧ C", "⌃⇧ A", "⌃⇧ Space", "⌥ N"])
@@ -25,7 +26,7 @@ extension LocalShortcutsRegression {
             let store = try LocalStore(root: root.appending(path: marker))
             store.setSetting(marker, marker == AppSettings.key ? "{}" : "1")
             let upgraded = try AppModel(root: store.root)
-            precondition(RecommendedShortcuts(in: upgraded.preferences).isApplied)
+            precondition(upgraded.shortcutBannerDismissed && RecommendedShortcuts(in: upgraded.preferences).isApplied)
         }
 
         let custom = LauncherActionShortcut(code: 38, modifiers: 6144, label: "⌃⌥ J")
@@ -40,6 +41,8 @@ extension LocalShortcutsRegression {
         let original = store.setting(SettingsPreferences.key)
         let upgraded = try AppModel(root: store.root)
         precondition(upgraded.preferences == prior && store.setting(SettingsPreferences.key) == original)
+        precondition(upgraded.shortcutBannerDismissed)
+        try checkManualDismissal(root: root, custom: custom)
 
         GlobalHotKeySlot.launcher.write(custom, into: &app.preferences)
         app.preferences.searchCommandHotKeys = prior.searchCommandHotKeys
@@ -98,20 +101,47 @@ extension LocalShortcutsRegression {
         app.preferences.snippetsEnabled = false
         precondition(coordinator.applyRecommendedShortcuts() == .applied)
         precondition(!app.preferences.snippetsEnabled && app.preferences.snippetsHotKey == occupied.snippetsHotKey)
-        try await checkShortcutBanner(app, legacy: legacy, custom: custom)
+        try await checkShortcutBanner(root: root, legacy: upgraded, custom: custom)
         precondition(Keychain.systemOperationCount == 0 && !NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
         print("PASS preset, upgrade, persistence, conflicts, confirmation, isActive=false, Keychain.systemOperationCount=0")
     }
 
-    private static func checkShortcutBanner(_ app: AppModel, legacy: SettingsPreferences,
-                                            custom: LauncherActionShortcut) async throws {
+    private static func checkManualDismissal(root: URL, custom: LauncherActionShortcut) throws {
+        let edits: [(String, (AppModel) -> Void)] = [
+            ("launcher", { $0.shortcutCoordinator.clearGlobal(.launcher) }),
+            ("local", { $0.shortcutCoordinator.clearLocal(.copyPath) }),
+            ("module", { $0.preferences.snippetHotKeys["sample"] = custom }),
+            ("quickAction", { $0.preferences.quickActions.actions[0].shortcut = custom }),
+            ("app", { $0.preferences.setApplicationHotKey(custom, forPath: "/Applications/Example.app") }),
+            ("plugin", { $0.preferences.pluginHotKeys["example/action"] = custom })
+        ]
+        for (name, edit) in edits {
+            let path = root.appending(path: name)
+            let app = try AppModel(root: path)
+            app.preferences.quickActions.actions[0].enabled.toggle()
+            app.preferences.windowRooms.append(WindowRoom(name: "Room"))
+            app.preferences.aliases.append(LauncherAlias(alias: "qa", kind: "shortcut", target: "Test"))
+            app.preferences.voiceInputEnabled.toggle()
+            let launcher = app.preferences.launcherHotKey
+            guard case .rejected = app.shortcutCoordinator.applyGlobal(.agent, code: launcher.code,
+                modifiers: launcher.modifiers, label: launcher.label) else { preconditionFailure("Expected collision") }
+            precondition(!app.shortcutBannerDismissed)
+            edit(app)
+            precondition(app.shortcutBannerDismissed && app.store.setting(SettingsPreferences.shortcutBannerDismissedKey) == "1", name)
+            let reopened = try AppModel(root: path)
+            precondition(reopened.shortcutBannerDismissed, name)
+        }
+        print("PASS manual edits persist, rejected shortcuts and non-binding edits leave banner eligible")
+    }
+
+    private static func checkShortcutBanner(root: URL, legacy: AppModel, custom: LauncherActionShortcut) async throws {
         let size = CGSize(width: SettingsMetrics.detailMinimumWidth, height: SettingsMetrics.windowInitialSize.height)
         for language in ["zh-Hans", "zh-Hant", "en", "ja", "ko", "es", "fr", "pt"] {
             let bundle = Bundle(url: Bundle.main.url(forResource: language, withExtension: "lproj")!)!
             func width(_ key: String, _ token: DSTypography.Token) -> CGFloat {
                 ceil((L10n.text(key, bundle: bundle) as NSString).size(withAttributes: [.font: token.font]).width)
             }
-            let button = width("一键应用", .button) + 2 * DSSpacing.buttonInset
+            let button = width("一键应用", .button) + 2 * DSSpacing.lg
             let copy = max(width("一键应用推荐快捷键", .bannerTitle), width("为五项常用功能设置快捷键，省去逐条录制", .caption))
             let available = size.width - 2 * DSSpacing.lg - 3 * DSSpacing.sm - 84 - DSSpacing.md - DSSpacing.xl - button
             precondition(copy <= available, "Truncated banner for \(language): \(copy) > \(available)")
@@ -119,10 +149,9 @@ extension LocalShortcutsRegression {
         print("PASS single-line banner labels in 8 locales")
         for appearance in ["light", "dark"] {
             let button = "apply-recommended-shortcuts"
+            let app = try AppModel(root: root.appending(path: appearance))
             let router = app.settingsRouter
             router.selectTab(.shortcuts)
-            app.preferences = legacy
-            app.settingsToast.dismiss()
             let window = SettingsEditingWindow(contentRect: CGRect(origin: .zero, size: size),
                                                styleMask: .borderless, backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
@@ -139,25 +168,28 @@ extension LocalShortcutsRegression {
                 if role == "shortcut-banner-copy" { copy = frame }
             }
             let probe = DSActionProbe()
-            let view = ShortcutsSettingsView(app: app)
-                .frame(width: size.width, height: size.height)
-                .background(SolidWindowPalette.settingsWindowBackground(dark ? .dark : .light))
-                .environment(\.colorScheme, dark ? .dark : .light)
-                .environment(\.displayScale, 2)
-                .environment(\.dsActionProbe, probe)
-                .environment(app.settingsToast)
-            let host = NSHostingView(rootView: view)
-            host.wantsLayer = true
-            window.contentView = host
+            func mount(_ app: AppModel) {
+                let view = ShortcutsSettingsView(app: app)
+                    .frame(width: size.width, height: size.height)
+                    .background(SolidWindowPalette.settingsWindowBackground(dark ? .dark : .light))
+                    .environment(\.colorScheme, dark ? .dark : .light)
+                    .environment(\.displayScale, 2)
+                    .environment(\.dsActionProbe, probe)
+                    .environment(app.settingsToast)
+                let host = NSHostingView(rootView: view)
+                host.wantsLayer = true
+                window.contentView = host
+            }
             func settle() async throws {
-                host.layoutSubtreeIfNeeded()
+                window.contentView?.layoutSubtreeIfNeeded()
                 try await Task.sleep(for: .milliseconds(420))
-                host.layoutSubtreeIfNeeded()
+                window.contentView?.layoutSubtreeIfNeeded()
                 precondition(!NSApp.isActive && !window.isVisible && Keychain.systemOperationCount == 0)
             }
+            mount(legacy)
             try await settle()
             precondition(probe.actions[button] == nil && probe.mounts[button] == nil)
-            app.preferences = SettingsPreferences()
+            mount(app)
             try await settle()
             func save(_ image: NSBitmapImageRep, _ state: String) throws {
                 guard let path = ProcessInfo.processInfo.environment["ASKY_SHORTCUT_IMAGES"] else { return }
@@ -171,6 +203,10 @@ extension LocalShortcutsRegression {
             precondition(banner.minX == 16 && size.width - banner.maxX == 16 &&
                          next.minX == banner.minX && next.maxX == banner.maxX, "\(cards)")
             let action = probe.frames[button]!
+            let label = (L10n.text("一键应用") as NSString).size(withAttributes: [.font: DSTypography.Token.button.font])
+            precondition(action.height == 32 && DSButton.Style.banner.radius == 8 &&
+                         abs(action.width - label.width - 32) <= 1 && action.midY == thumbnail.midY,
+                         "Banner action \(action), label \(label), thumbnail \(thumbnail)")
             precondition(thumbnail.minX - banner.minX == 8 && thumbnail.minY - banner.minY == 8 &&
                          banner.maxY - thumbnail.maxY == 8 && copy.width > 0 && action.minX - copy.maxX >= 20)
             // Sample inside the leading padding so translated labels cannot affect the gradient check.
@@ -181,15 +217,22 @@ extension LocalShortcutsRegression {
             }
             let top = gray(action.minY + 3), middle = gray(action.midY), bottom = gray(action.maxY - 3)
             precondition(top < middle && middle < bottom, "Expected dark to light: \(top), \(middle), \(bottom)")
-            print("PASS \(appearance) banner delta X = 0 pt, inset 8 pt, gap \(action.minX - copy.maxX) pt, gray \(top) to \(bottom)")
+            print("PASS \(appearance) banner delta X = 0 pt, inset 8 pt, gap \(action.minX - copy.maxX) pt, action \(action), gray \(top) to \(bottom)")
+            // A separate visit exercises immediate application with no existing assignments.
+            let fresh = try AppModel(root: root.appending(path: appearance + "-apply"))
+            mount(fresh)
+            try await settle()
+            let revision = fresh.store.settingsRevision
             probe.actions[button]!()
             try await settle()
-            precondition(RecommendedShortcuts(in: app.preferences).isApplied && app.settingsToast.current?.kind == .success)
+            precondition(fresh.store.settingsRevision == revision + 1)
+            precondition(RecommendedShortcuts(in: fresh.preferences).isApplied && fresh.settingsToast.current?.kind == .success)
             precondition(probe.actions[button] == nil && cards.last(where: { $0.height == 92 })?.minY == banner.minY,
                          "Applied banner should leave no gap: \(cards.suffix(6))")
             try save(OffscreenWindowRenderer.capture(window), "applied")
 
-            func simulateApply() async throws {
+            func simulateApply(_ app: AppModel) async throws {
+                let router = app.settingsRouter
                 app.settingsToast.dismiss()
                 let before = app.preferences
                 let raw = app.store.setting(SettingsPreferences.key)
@@ -205,24 +248,51 @@ extension LocalShortcutsRegression {
                              app.store.setting(SettingsPreferences.key) == raw)
                 app.settingsToast.dismiss()
             }
-            try await simulateApply()
-            app.shortcutCoordinator.clearGlobal(.agent)
+            mount(fresh)
             try await settle()
-            precondition(router.shortcutBannerPreview == .off && probe.actions[button] != nil)
-            GlobalHotKeySlot.agent.write(custom, into: &app.preferences)
+            precondition(probe.actions[button] == nil)
+            try await simulateApply(fresh)
+
+            mount(app)
             try await settle()
-            try await simulateApply()
-            router.selectTab(.general)
-            router.selectTab(.shortcuts)
+            let before = cards.last { $0.height == 92 }
+            precondition(before == next && probe.actions[button] != nil)
+            func voiceRecorder() -> HotKeyRecorderField {
+                func find(_ view: NSView) -> HotKeyRecorderField? {
+                    if let field = view as? HotKeyRecorderField,
+                       field.label == app.preferences.voiceInputHotKey.label { return field }
+                    for child in view.subviews {
+                        if let field = find(child) { return field }
+                    }
+                    return nil
+                }
+                return find(window.contentView!)!
+            }
+            func recorderY() -> CGFloat {
+                let field = voiceRecorder()
+                return field.convert(field.bounds, to: window.contentView).midY
+            }
+            let originalY = recorderY()
+            func record() {
+                precondition(voiceRecorder().apply(custom.code, custom.modifiers, custom.label) == .accepted)
+            }
+            record()
+            precondition(app.shortcutBannerDismissed && app.store.setting(SettingsPreferences.shortcutBannerDismissedKey) == "1")
             try await settle()
-            precondition(router.shortcutBannerPreview == .off && probe.actions[button] != nil)
-            print("PASS \(appearance) hide, restore, repeated preview and unchanged stored preferences")
+            precondition(probe.actions[button] != nil && recorderY() == originalY && cards.last(where: { $0.height == 92 }) == before)
+            voiceRecorder().onClear?()
+            try await settle()
+            precondition(probe.actions[button] != nil && recorderY() == originalY && cards.last(where: { $0.height == 92 }) == before)
+            let reopened = try AppModel(root: app.store.root)
+            precondition(reopened.shortcutBannerDismissed && reopened.preferences == SettingsPreferences())
+            record()
+            try await settle()
             for index in [1, 0] {
                 probe.actions[button]!()
                 try await settle()
                 guard let dialog = presenter.activeOverlay(in: window), dialog.buttonCount == 2,
                       let action = dialog.button(at: index) else { fatalError("Missing shortcut confirmation") }
-                precondition(app.preferences.agentHotKey == custom && app.settingsToast.current == nil)
+                precondition(app.preferences.voiceInputHotKey == custom && app.settingsToast.current == nil)
                 let card = dialog.cardBox.view!
                 let frame = card.convert(card.bounds, to: nil)
                 precondition(abs(frame.width - DSSizing.alertWidth) <= 0.5 && abs(frame.midX - size.width / 2) <= 1,
@@ -231,7 +301,7 @@ extension LocalShortcutsRegression {
                 try await settle()
                 precondition(presenter.activeOverlay(in: window) == nil)
                 if index == 1 {
-                    precondition(app.preferences.agentHotKey == custom && app.settingsToast.current == nil)
+                    precondition(app.preferences.voiceInputHotKey == custom && app.settingsToast.current == nil)
                 } else {
                     precondition(RecommendedShortcuts(in: app.preferences).isApplied && app.settingsToast.current?.kind == .success)
                     // The confirmation closes before the banner starts its own transition.
@@ -239,6 +309,11 @@ extension LocalShortcutsRegression {
                     precondition(probe.actions[button] == nil, "Banner still mounted after confirming")
                 }
             }
+            mount(reopened)
+            try await settle()
+            precondition(probe.actions[button] == nil && cards.last(where: { $0.height == 92 })?.minY == banner.minY)
+            try await simulateApply(reopened)
+            print("PASS \(appearance) manual record/clear delta Y = 0 pt, hidden on re-entry, preview leaves disk unchanged")
         }
     }
 }

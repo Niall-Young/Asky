@@ -148,8 +148,8 @@ enum SettingsInteractionRegression {
         guard let close = controller.window?.standardWindowButton(.closeButton) else { throw Failure("Close button") }
         close.performClick(nil)
         try await wait("native close") { controller.window == nil }
-        guard Keychain.systemOperationCount == 0 else { throw Failure("Regression accessed live credentials") }
-        print("PASS system credential operations = 0")
+        guard !NSApp.isActive && Keychain.systemOperationCount == 0 else { throw Failure("Regression isolation failed") }
+        print("PASS isActive=false Keychain.systemOperationCount=0")
     }
 
     static func permissions(_ store: LocalStore) async throws {
@@ -625,6 +625,8 @@ enum SettingsInteractionRegression {
         else { throw Failure("Settings window constraints") }
         func checkButtons() throws {
             frameView.layoutSubtreeIfNeeded()
+            // Offscreen windows do not receive the normal AppKit chrome update after layout.
+            window.update()
             guard window.hasShadow, !window.isOpaque, window.isMovable,
                   let frame = frameView.layer, frame.masksToBounds,
                   frame.cornerRadius == LauncherLayout.shellCornerRadius, frame.cornerCurve == .circular,
@@ -683,7 +685,7 @@ enum SettingsInteractionRegression {
         else { throw Failure("Disabled " + id) }
         let rect = window.convertFromScreen(frame)
         print("HEADER \(id) \(rect)")
-        if id.hasSuffix("-refresh") || id.hasSuffix("-search-open") {
+        if id.hasSuffix("-refresh") || id.hasSuffix("-search-open") || id == "shortcut-filter" {
             guard rect.size == CGSize(width: 32, height: 32) else { throw Failure("Header icon button \(id) \(rect)") }
         }
         guard abs(rect.maxX - window.frame.width + 18) <= 0.5,
@@ -699,7 +701,7 @@ enum SettingsInteractionRegression {
         let initialCount = app.settingsToast.presentationCount
         try await tab(.about, app, root)
         let actions: [SettingsTab: String] = [
-            .shortcuts: "shortcut-search-open",
+            .shortcuts: "shortcut-filter",
             .apps: "command-search-open",
             .quicklinks: "command-search-open", .shortcutAliases: "command-search-open",
             .extensions: "plugin-search-open", .snippets: "snippets-search-open",
@@ -827,7 +829,7 @@ enum SettingsInteractionRegression {
             try snapshot("general-" + theme)
             try await tab(.apps, app, root)
             try await wait("Commands search trigger") { frames["command-search"]?.width == SettingsMetrics.controlHeight }
-            let trigger = frames["command-search"]
+            let commandTrigger = frames["command-search"]
             try snapshot("commands-collapsed-" + theme)
             try await click("command-search-open", root)
             try await pause(400)
@@ -839,21 +841,28 @@ enum SettingsInteractionRegression {
             try await tab(.shortcuts, app, root)
             try await pause(300)
             try snapshot("shortcuts-" + theme)
-            guard element("shortcut-scope", root) == nil, element("shortcut-filter", root) != nil,
+            let filterFrame = try await checkHeader("shortcut-filter", root)
+            guard element("shortcut-scope", root) == nil,
                   let scroll = shortcutScroll(), let state = mounted,
-                  let sibling = frames["command-search"], sibling.width == SettingsMetrics.searchFieldWidth,
-                  let trigger, frames["shortcut-search"] == trigger else {
+                  let commandField = frames["command-search"], commandField.width == SettingsMetrics.searchFieldWidth,
+                  let commandTrigger, filterFrame.minX == commandTrigger.minX else {
                 throw Failure("Missing search geometry \(frames)")
             }
+            let offset = -(filterFrame.width + DSSpacing.sm)
+            let trigger = commandTrigger.offsetBy(dx: offset, dy: 0)
+            let expanded = commandField.offsetBy(dx: offset, dy: 0)
+            guard frames["shortcut-search"] == trigger && trigger.maxX == filterFrame.minX - 8 &&
+                  expanded.maxX == trigger.maxX else { throw Failure("Shortcut search and filter order \(frames) \(filterFrame)") }
             let title = state.compactTitleFrame
-            guard title.midY == 28, title.midY == trigger.midY, title.midY == sibling.midY else { throw Failure("Shortcut title or scope alignment") }
+            guard title.midY == 28, title.midY == trigger.midY, title.midY == expanded.midY else { throw Failure("Shortcut title or scope alignment") }
             func checkPinned(_ expected: CGRect) async throws {
                 for y: CGFloat in [160, 0] {
                     scroll.contentView.scroll(to: CGPoint(x: 0, y: y))
                     scroll.reflectScrolledClipView(scroll.contentView)
                     try await pause(150)
                     root.layoutSubtreeIfNeeded()
-                    guard scroll.contentView.bounds.minY == y, state.titleProgress == 1,
+                    let pinnedFilter = try await checkHeader("shortcut-filter", root)
+                    guard pinnedFilter == filterFrame, scroll.contentView.bounds.minY == y, state.titleProgress == 1,
                           state.compactTitleFrame == title, frames["shortcut-search"] == expected
                     else { throw Failure("Shortcut header moved at \(y) pt: \(frames)") }
                 }
@@ -862,9 +871,9 @@ enum SettingsInteractionRegression {
             try await pause(400)
             try await checkPinned(trigger)
             try await click("shortcut-search-open", root)
-            try await wait("Shortcut field matching Commands") { frames["shortcut-search"] == sibling }
-            try await checkPinned(sibling)
-            print("FIELDS \(theme) trigger=\(trigger) expanded=\(sibling) title=\(title) scroll=160")
+            try await wait("Shortcut field left of filter") { frames["shortcut-search"] == expanded }
+            try await checkPinned(expanded)
+            print("FIELDS \(theme) trigger=\(trigger) expanded=\(expanded) filter=\(filterFrame) title=\(title) scroll=160")
             let original = recorders().count
             guard original == 2 else { throw Failure("Global shortcut rows") }
             try await filter("剪贴")
@@ -910,7 +919,12 @@ enum SettingsInteractionRegression {
             try await pause(400)
             let local = recorders().count
             guard local == LocalShortcutAction.allCases.filter(\.isConfigurable).count else { throw Failure("Local rows") }
+            // Accessibility presses bypass the mouse-down that normally ends editing outside the field.
+            NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+            try await wait("Collapsed search beside the active filter") { frames["shortcut-search"] == trigger }
+            guard try await checkHeader("shortcut-filter", root) == filterFrame else { throw Failure("Filter moved on collapse") }
             try await click("shortcut-search-open", root)
+            try await wait("Reopened search beside the active filter") { frames["shortcut-search"] == expanded }
             for term in ["关闭对话", "Cmd+W", "⌘ W"] {
                 try await filter(term)
                 guard recorders().map(\.label) == ["⌘ W"] else { throw Failure("Local filter \(term)") }
@@ -926,9 +940,14 @@ enum SettingsInteractionRegression {
             guard recorders().count == local else { throw Failure("Clear local") }
             try await filter("unmatched-84729")
             router.navigate(to: .tab(.shortcuts, highlightID: "hotkey-global-launcher"))
-            try await pause(350)
-            guard recorders().count == original,
-                  element("shortcut-search-clear", root) == nil else { throw Failure("Global highlight under filter") }
+            // Revealing a global binding clears filters but preserves the expanded local group.
+            try await wait("Global highlight under filter") {
+                let visible = recorders()
+                return visible.count == original + local &&
+                    visible.contains { $0.label == app.preferences.launcherHotKey.label } &&
+                    visible.contains { $0.label == app.preferences.voiceInputHotKey.label } &&
+                    element("shortcut-search-clear", root) == nil
+            }
             print("PASS shortcut search \(theme) global=\(original) local=\(local)")
         }
     }

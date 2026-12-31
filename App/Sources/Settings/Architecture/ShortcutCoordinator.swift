@@ -754,7 +754,7 @@ extension ShortcutCoordinator {
         // One preferences mutation persists all five and synchronously refreshes HotKeyManager.
         var proposed = original
         plan.write(into: &proposed)
-        app.preferences = proposed
+        app.setRecommendedShortcutPreferences(proposed)
         if let manager = app.hotKeyManager, !manager.isPaused {
             for change in plan.changes {
                 let message: String
@@ -764,7 +764,7 @@ extension ShortcutCoordinator {
                 default: continue
                 }
                 if !message.isEmpty && message != L10n.text("已注册") {
-                    app.preferences = original
+                    app.setRecommendedShortcutPreferences(original)
                     return .rejected(message)
                 }
             }

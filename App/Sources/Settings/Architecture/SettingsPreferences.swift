@@ -217,6 +217,9 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var windowManagementHotKey: LauncherActionShortcut? = nil
     var systemActionsHotKey: LauncherActionShortcut? = nil
     static let key = "app.preferences.v1"
+    // Local onboarding state. Only a fresh install opts in, so even legacy users
+    // who explicitly cleared every binding keep their existing setup undisturbed.
+    static let shortcutBannerDismissedKey = "settings.shortcutBannerDismissed"
 
     /// Run before the first settings write and before PluginManager takes its snapshot.
     static func migrateBuiltInFeatures(in store: LocalStore) throws {
@@ -256,6 +259,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         } else {
             // Persist cleared slots atomically with the first-run marker, even if Settings never opens.
             updates.append((key, String(decoding: try encoder.encode(Self()), as: UTF8.self)))
+            updates.append((shortcutBannerDismissedKey, "0"))
         }
         try store.replaceSettings(updates)
     }
@@ -279,6 +283,19 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         code: UInt32(kVK_Space), modifiers: UInt32(controlKey | shiftKey), label: "⌃⇧ Space"
     )
     static let defaultAgentHotKey = (code: UInt32(kVK_ANSI_A), modifiers: UInt32(controlKey | shiftKey), label: "⌃⇧ A")
+
+    // Adding or renaming an unbound record must not count as recording a shortcut.
+    func embeddedShortcutsDiffer(from other: Self) -> Bool {
+        func bindings<T: Identifiable, Key: Equatable>(_ records: [T], _ key: KeyPath<T, Key?>) -> [T.ID: Key] {
+            var result = [T.ID: Key]()
+            for record in records { result[record.id] = record[keyPath: key] }
+            return result
+        }
+        return (aliases != other.aliases && bindings(aliases, \.hotKey) != bindings(other.aliases, \.hotKey))
+            || (windowRooms != other.windowRooms && bindings(windowRooms, \.hotKey) != bindings(other.windowRooms, \.hotKey))
+            || (quickActions.actions != other.quickActions.actions &&
+                bindings(quickActions.actions, \.shortcut) != bindings(other.quickActions.actions, \.shortcut))
+    }
 
     var launcherHotKey: LauncherActionShortcut {
         .init(code: hotKeyCode, modifiers: hotKeyModifiers, label: hotKeyLabel)

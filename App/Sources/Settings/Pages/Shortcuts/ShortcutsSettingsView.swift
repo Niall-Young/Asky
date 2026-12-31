@@ -24,7 +24,16 @@ struct ShortcutsSettingsView: View {
     private var coordinator: ShortcutCoordinator { app.shortcutCoordinator }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State var query = ""
+    @State var query: String
+    @State private var offerForThisVisit: Bool
+
+    init(app: AppModel, query: String = "") {
+        self.app = app
+        _query = State(initialValue: query)
+        // Freeze eligibility for this visit so editing a row never moves it out from under the pointer.
+        _offerForThisVisit = State(initialValue: !app.shortcutBannerDismissed && !RecommendedShortcuts(in: app.preferences).isApplied)
+    }
+
     @State private var categories = Set<String>()
     @State private var filter = SettingsListMenu()
     @State private var collapsed = Set(ShortcutCategory.allCases.map(\.rawValue)
@@ -42,7 +51,7 @@ struct ShortcutsSettingsView: View {
         case .off: break
         }
         #endif
-        return !RecommendedShortcuts(in: app.preferences).isApplied
+        return offerForThisVisit
     }
 
     var body: some View {
@@ -52,12 +61,12 @@ struct ShortcutsSettingsView: View {
             search: .init(query: $query, prompt: L10n.text("搜索指令或名称"), identifier: "shortcut-search"),
             iconAction: .init(image: Image(systemName: "line.3.horizontal.decrease"),
                               title: L10n.text("筛选类型"), identifier: "shortcut-filter",
-                              menu: filter, selected: !categories.isEmpty, action: showFilter)) {
+                              menu: filter, followsSearch: true, selected: !categories.isEmpty, action: showFilter)) {
             ScrollViewReader { proxy in
                 SettingsPageScrollView(horizontalPadding: DSSpacing.lg) {
                     let search = SettingsCommandSearch(query)
                     if showBanner && search.term.isEmpty && categories.isEmpty {
-                        RecommendedShortcutsBanner(app: app)
+                        RecommendedShortcutsBanner(app: app) { offerForThisVisit = false }
                             .id("apply-recommended-shortcuts")
                             .transition(.opacity)
                     }
@@ -73,11 +82,6 @@ struct ShortcutsSettingsView: View {
                 }
             }
         }
-        #if DEBUG
-        .onChange(of: RecommendedShortcuts(in: app.preferences)) { _, _ in
-            if router.shortcutBannerPreview == .completed { router.shortcutBannerPreview = .off }
-        }
-        #endif
         .onChange(of: query) { _, _ in searchCollapsed.removeAll() }
         .environment(\.isShortcutsSettingsPage, true)
         .task(id: needsApps ? app.applicationIndexRevision : nil) {
